@@ -254,6 +254,27 @@ CASES: list[tuple[str, str, dict[str, Any], bool, Any]] = [
     # --- sending -----------------------------------------------------------
     ("sending keys", "hijack_send", {"worker_id": "w-1", "hijack_id": "h-1", "keys": "ls\n"}, True, {"sent": True}),
     (
+        "sending keys that are held for approval",
+        "hijack_send",
+        {"worker_id": "w-1", "hijack_id": "h-1", "keys": "sudo id\n"},
+        False,
+        {"ok": False, "status": "approval_required", "request_id": "r-1", "expires_at": 1000.0},
+    ),
+    (
+        "sending keys that are kept until the line is complete",
+        "hijack_send",
+        {"worker_id": "w-1", "hijack_id": "h-1", "keys": "su"},
+        False,
+        {"ok": False, "status": "buffered"},
+    ),
+    (
+        "sending keys that are refused",
+        "hijack_send",
+        {"worker_id": "w-1", "hijack_id": "h-1", "keys": "rm x\n"},
+        False,
+        {"error": "Command part blocked by policy: rm x\n"},
+    ),
+    (
         "sending keys guarded by a prompt",
         "hijack_send",
         {"worker_id": "w-1", "hijack_id": "h-1", "keys": "y", "expect_prompt_id": "p-1"},

@@ -324,7 +324,9 @@ func TestAWholeSessionRevokeNeverLetsACheckSeeNeitherCutoff(t *testing.T) {
 
 func TestRevokedSessionsAreNamedOnce(t *testing.T) {
 	s := &AuthorizationService{}
-	s.RevokeShareViewers("both", 100)
+	if _, err := s.RevokeShareViewers("both", 100); err != nil {
+		t.Fatal(err)
+	}
 	for _, id := range []string{"both", "subject"} {
 		if _, err := s.RevokeShareViewerSubject(id, "share:"+id+":1", 200); err != nil {
 			t.Fatal(err)

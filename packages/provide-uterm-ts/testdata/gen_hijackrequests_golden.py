@@ -154,6 +154,18 @@ async def main_async() -> None:
             lambda c: c.update_previous_session("sess-1", owner="blackbetty:7", visibility="operator"),
         ),
         # Outcomes
+        await _call(
+            "keys that are held for approval",
+            lambda c: c.send("w1", "h1", keys="sudo id\n"),
+            status=202,
+            body={"ok": False, "status": "approval_required", "request_id": "r1", "expires_at": 1000.0},
+        ),
+        await _call(
+            "keys that are kept until the line is complete",
+            lambda c: c.send("w1", "h1", keys="su"),
+            status=202,
+            body={"ok": False, "status": "buffered"},
+        ),
         await _call("a refusal", lambda c: c.step("w1", "h1"), status=409, body={"error": "held by somebody else"}),
         await _call("a server fault", lambda c: c.step("w1", "h1"), status=500, body={"error": "broken"}),
         await _call("an answer that is not json", lambda c: c.step("w1", "h1"), status=200, no_json=True),

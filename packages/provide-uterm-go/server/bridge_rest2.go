@@ -19,10 +19,8 @@ func (s *Server) handleHijackSend(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeHubRoute(w, r, workerID, hubHijack) {
 		return
 	}
-	clientID := sourceIP(r)
-	if !s.deps.Hub.AllowRESTSendFor(clientID) {
-		s.deps.Hub.Metric("rest_send_rate_limited_total", 1)
-		bridgeError(w, http.StatusTooManyRequests, "rate_limited")
+	if !s.deps.Hub.AllowRESTSendFor(sourceIP(r)) {
+		s.refuseRate(w, r, workerID, "rest_send")
 		return
 	}
 	ctx := r.Context()
@@ -146,8 +144,7 @@ func (s *Server) handleHijackStep(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.deps.Hub.AllowRESTSendFor(sourceIP(r)) {
-		s.deps.Hub.Metric("rest_step_rate_limited_total", 1)
-		bridgeError(w, http.StatusTooManyRequests, "rate_limited")
+		s.refuseRate(w, r, workerID, "rest_step")
 		return
 	}
 	ctx := r.Context()

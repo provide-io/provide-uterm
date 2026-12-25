@@ -97,11 +97,11 @@ func TestLeaseHubInternalHelpers(t *testing.T) {
 	mustEqual(t, err, nil, "resolve err")
 	mustEqual(t, role, "viewer", "default role")
 	mustFalse(t, h.CanSendInput(st, newBrowserWS("y")), "CanSendInput leasehub")
-	// emitTelemetry nil-metadata branch (no sink -> returns early, but with a
+	// EmitTelemetry nil-metadata branch (no sink -> returns early, but with a
 	// sink and nil metadata the {} branch is taken).
 	sink := &recordingSink{}
 	h.telemetrySink = sink
-	h.emitTelemetry(bg(), "custom", "w1", nil, nil, nil)
+	h.EmitTelemetry(bg(), "custom", "w1", nil, nil, nil)
 	mustEqual(t, len(sink.events), 1, "telemetry with nil metadata")
 	if sink.events[0].Metadata == nil {
 		t.Fatal("nil metadata should be replaced with empty map")

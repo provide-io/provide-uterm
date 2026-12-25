@@ -311,9 +311,7 @@ type PamConfig struct {
 	// pam_uterm writes that one as root.
 	CaptureSocketMode int `json:"capture_socket_mode" toml:"capture_socket_mode"`
 	// CaptureOwner is how a capture session's owner is set at creation:
-	// "pam_user" (default), "hook" (ask a configured URL), or "none". This server does not ask the
-	// hook: it says so at startup, and the sessions stay without an owner, as
-	// they do when a hook does not answer.
+	// "pam_user" (default), "hook" (ask a configured URL), or "none".
 	CaptureOwner             string  `json:"capture_owner" toml:"capture_owner"`
 	CaptureOwnerHookURL      *string `json:"capture_owner_hook_url" toml:"capture_owner_hook_url"`
 	CaptureOwnerHookSecret   *string `json:"capture_owner_hook_secret" toml:"capture_owner_hook_secret"`
@@ -427,7 +425,11 @@ type UtermServerConfig struct {
 	RestSendRateLimitPerSec    float64 `json:"rest_send_rate_limit_per_sec" toml:"rest_send_rate_limit_per_sec"`
 	WorkerFrameOnInvalid       string  `json:"worker_frame_on_invalid" toml:"worker_frame_on_invalid"`
 	MaxConnectionsPerPrincipal int     `json:"max_connections_per_principal" toml:"max_connections_per_principal"`
-	MaxWorkers                 int     `json:"max_workers" toml:"max_workers"`
+	// AllowStaleOwnerRoleResume lets a browser that held the hijack when it
+	// went come back without it, in its role only, when somebody else has it by
+	// then. Otherwise its resume is refused.
+	AllowStaleOwnerRoleResume bool `json:"allow_stale_owner_role_resume" toml:"allow_stale_owner_role_resume"`
+	MaxWorkers                int  `json:"max_workers" toml:"max_workers"`
 }
 
 // DefaultServerConfig returns a runnable default config, mirroring

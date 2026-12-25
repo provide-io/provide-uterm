@@ -83,6 +83,54 @@
         }
       ],
       "name": "after the negative ttl, recovered"
+    },
+    {
+      "elapsed": 433.0,
+      "endpoint_failing": true,
+      "error": null,
+      "fetched": true,
+      "keys": [
+        {
+          "kid": "k1"
+        }
+      ],
+      "name": "the endpoint down again, the copy nearly as old as it may be"
+    },
+    {
+      "elapsed": 434.0,
+      "endpoint_failing": true,
+      "error": "ConnectionError",
+      "fetched": false,
+      "keys": null,
+      "name": "inside the negative ttl, the copy too old to serve"
+    },
+    {
+      "elapsed": 439.0,
+      "endpoint_failing": true,
+      "error": "RuntimeError",
+      "fetched": true,
+      "keys": null,
+      "name": "after the negative ttl, nothing left to serve"
+    },
+    {
+      "elapsed": 443.0,
+      "endpoint_failing": true,
+      "error": "ConnectionError",
+      "fetched": false,
+      "keys": null,
+      "name": "inside the negative ttl, nothing left to serve"
+    },
+    {
+      "elapsed": 444.0,
+      "endpoint_failing": false,
+      "error": null,
+      "fetched": true,
+      "keys": [
+        {
+          "kid": "k1"
+        }
+      ],
+      "name": "recovered from nothing"
     }
   ],
   "cache_ttl_s": 60.0,
@@ -316,6 +364,7 @@
       }
     ]
   },
+  "stale_max_s": 300.0,
   "unconfigured": {
     "error": "missing jwt public key"
   },

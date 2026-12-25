@@ -39,6 +39,11 @@ type sessionEntry struct {
 	lifecycle server.SessionLifecycleState
 	inputMode string
 	conn      connectors.Connector // nil when no live connector
+	// dialing is closed when the dial that conn is to come from ends, nil while
+	// there is none.
+	dialing chan struct{}
+	// restartOwed is that conn runs with another connector_config than def's.
+	restartOwed bool
 	// bridge is the worker-side link that attaches this session to the hub
 	// (nil when no hub is wired, or the session is stopped). See
 	// registry_worker.go.
@@ -103,6 +108,8 @@ type SessionRegistryImpl struct {
 	// defaultVisibility is security.default_session_visibility: who may see a
 	// session created without a visibility.
 	defaultVisibility string
+	// maxSessions is server.max_sessions; nil is no limit.
+	maxSessions *int
 	// tunnels holds the share links and tokens of the sessions, which go when
 	// their session does. Wired by SetTunnelStore; nil in a registry without.
 	tunnels tunnel.Store
@@ -134,6 +141,7 @@ func NewSessionRegistry(cfg *serverconfig.UtermServerConfig) *SessionRegistryImp
 		// A config built in code rather than loaded leaves it zero, which is
 		// the reference's default: owner-only.
 		captureSocketMode: cmp.Or(cfg.Pam.CaptureSocketMode, uptty.OwnerOnlySocketMode),
+		maxSessions:       cfg.Server.MaxSessions,
 		defaultVisibility: cmp.Or(cfg.Security.DefaultSessionVisibility, "public"),
 	}
 	r.connect = func(ctx context.Context, def serverconfig.SessionDefinition) (connectors.Connector, error) {
@@ -214,7 +222,9 @@ func (r *SessionRegistryImpl) snapshotStatus(e *sessionEntry) *server.SessionSta
 		Owner:              e.def.Owner,
 		Visibility:         e.def.Visibility,
 		StoppedAt:          e.stoppedAt,
-		LastError:          e.lastErr,
+
+		ConfigPendingRestart: e.restartOwed,
+		LastError:            e.lastErr,
 	}
 }
 
@@ -320,6 +330,9 @@ func (r *SessionRegistryImpl) createSession(
 	if retireErr != nil {
 		return nil, retireErr
 	}
+	if err := r.fullLocked(); err != nil {
+		return nil, err
+	}
 	r.seed(def)
 	e := r.entries[def.SessionID]
 	flush = r.setDefinitionLocked(e)
@@ -366,6 +379,10 @@ func (r *SessionRegistryImpl) reserveForCreate(ctx context.Context, id string) (
 	defer timer.Stop()
 	for {
 		r.mu.Lock()
+		if err := r.fullLocked(); err != nil {
+			r.mu.Unlock()
+			return nil, err
+		}
 		if _, exists := r.entries[id]; exists {
 			r.mu.Unlock()
 			return nil, &server.SessionConflictError{Msg: "session already exists: " + id}
@@ -388,6 +405,15 @@ func (r *SessionRegistryImpl) reserveForCreate(ctx context.Context, id string) (
 	}
 }
 
+// fullLocked says that there is no room for another session, nil if there is.
+// Caller holds r.mu.
+func (r *SessionRegistryImpl) fullLocked() error {
+	if r.maxSessions == nil || len(r.entries) < *r.maxSessions {
+		return nil
+	}
+	return &server.SessionConflictError{Msg: fmt.Sprintf("session limit reached: max_sessions=%d", *r.maxSessions)}
+}
+
 // releaseLocked releases a reserved id and wakes whatever waits on it.
 // Caller holds r.mu.
 func (r *SessionRegistryImpl) releaseLocked(id string) {
@@ -405,57 +431,22 @@ func retireIn(store recording.Store, id string) error {
 	return recording.Retire(store, id)
 }
 
-// UpdateSession applies a partial update (display_name, input_mode, visibility,
-// tags). Unknown id → 404.
-func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payload map[string]any) (*server.SessionStatus, error) {
-	if err := unusableSessionField(payload); err != nil {
-		return nil, err
-	}
-	var flush func()
-	// Deferred first, so it runs once r.mu is released: no disk under the lock.
-	defer func() {
-		if flush != nil {
-			flush()
-		}
-	}()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	e, ok := r.entries[id]
-	if !ok {
-		return nil, server.ErrSessionNotFound
-	}
-	visibility, given := payload["visibility"]
-	if given && !knownVisibility(visibility) {
-		return nil, &server.SessionValidationError{
-			Msg: "Value error, invalid visibility for " + id + ": " + server.PythonRepr(visibility),
-		}
-	}
-	if v, ok := payload["display_name"].(string); ok {
-		e.def.DisplayName = v
-	}
-	if v, ok := payload["input_mode"].(string); ok {
-		if v != "hijack" && v != "open" {
-			return nil, &server.SessionValidationError{Msg: "invalid input_mode: " + v}
-		}
-		e.inputMode = v
-		e.def.InputMode = v
-	}
-	if given {
-		e.def.Visibility = visibility.(string)
-	}
-	if tags, given := server.StringList(payload["tags"]); given {
-		e.def.Tags = tags
-	}
-	flush = r.setDefinitionLocked(e)
-	return r.snapshotStatus(e), nil
-}
-
 // DeleteSession removes a session (idempotent), detaching its worker bridge and
 // stopping any live connector. However a session ends for good, it ends here,
 // and the credentials of its tunnel, tokens and pending invites, go with it:
 // they would otherwise open a later session of the same name.
 func (r *SessionRegistryImpl) DeleteSession(ctx context.Context, id string) error {
+	return r.remove(ctx, id, nil)
+}
+
+// remove is DeleteSession of the session that only names, or of any under id
+// when it is nil.
+func (r *SessionRegistryImpl) remove(ctx context.Context, id string, only *sessionEntry) error {
 	r.mu.Lock()
+	if only != nil && r.entries[id] != only {
+		r.mu.Unlock()
+		return nil
+	}
 	if _, held := r.retiring[id]; held {
 		// Already being torn down by another call; that call retires it.
 		r.mu.Unlock()

@@ -65,23 +65,46 @@ func (w *SignedWebhook) verifies(body []byte, header http.Header) bool {
 		w.Secret, body, header.Get("X-Uterm-Signature"), header.Get("X-Uterm-Timestamp"), DefaultMaxAgeS, &now)
 }
 
+// WebhookAnswer is what a webhook said.
+type WebhookAnswer struct {
+	Status int
+	// Signed reports a body under a signature that verifies. With no secret
+	// configured there is none to verify, and every body is.
+	Signed bool
+	Body   []byte
+}
+
+// Post posts body and returns the answer. The error is of a webhook that the
+// egress guard refuses or that gave none.
+func (w *SignedWebhook) Post(ctx context.Context, body []byte) (WebhookAnswer, error) {
+	return w.PostOnce(ctx, body, "")
+}
+
+// PostOnce is Post with a nonce, which the webhook is to repeat in its answer:
+// an answer to another request, replayed, repeats another. The caller compares
+// them.
+func (w *SignedWebhook) PostOnce(ctx context.Context, body []byte, nonce string) (WebhookAnswer, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
+	if err != nil {
+		return WebhookAnswer{}, err
+	}
+	req.Header = w.headers(body)
+	if nonce != "" {
+		req.Header.Set("X-Uterm-Nonce", nonce)
+	}
+	resp, err := w.client.Do(req)
+	if err != nil {
+		return WebhookAnswer{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxWebhookAnswer))
+	return WebhookAnswer{Status: resp.StatusCode, Signed: w.verifies(raw, resp.Header), Body: raw}, err
+}
+
 // Ask posts body and decodes the answer into into. It reports false, which every
 // caller reads as no, unless the webhook is one the egress guard allows and
 // answers 200 under a signature that verifies.
 func (w *SignedWebhook) Ask(ctx context.Context, body []byte, into any) bool {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
-	if err != nil {
-		return false
-	}
-	req.Header = w.headers(body)
-	resp, err := w.client.Do(req)
-	if err != nil {
-		return false
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxWebhookAnswer))
-	if err != nil || resp.StatusCode != http.StatusOK || !w.verifies(raw, resp.Header) {
-		return false
-	}
-	return json.Unmarshal(raw, into) == nil
+	answer, err := w.Post(ctx, body)
+	return err == nil && answer.Status == http.StatusOK && answer.Signed && json.Unmarshal(answer.Body, into) == nil
 }

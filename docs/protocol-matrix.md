@@ -351,8 +351,8 @@ so read and type into the terminal.
   at the last geometry, not the configured size.
 - An admin `PATCH` that carries the size the config already named (a stored
   definition replaced for another reason) leaves a geometry-set size alone in
-  Python; one naming a new size applies. The Go capture connector has no live
-  reconfigure. The stored definition keeps the configured size either way.
+  Python and Go; one naming a new size applies. The stored definition keeps the
+  configured size either way.
 - Geometry is state, but it shares the capture queue (4096 frames, oldest
   dropped first): under backpressure a geometry frame can be lost, so a
   producer resends it on its next resize, or periodically.
@@ -491,11 +491,6 @@ waited on.
   the bind fails (`capture socket is in use: <path>` in Python, `EADDRINUSE`),
   as is one that does not say (another error, or no answer in time); a file
   that is not a socket is left for the bind to refuse.
-- Go's session create ignores `auto_start`, so a Go PAM capture session (kept
-  or not) runs once a client starts it, as before.
-- Go does not adopt logins found at startup (below), nor ask
-  `pam.capture_owner = "hook"`: it announces neither in `/api/health`, and
-  names a configured hook in the log at startup.
 
 ## Login record (adoption)
 

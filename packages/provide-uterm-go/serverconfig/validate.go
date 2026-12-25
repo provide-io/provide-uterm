@@ -99,11 +99,13 @@ func normalizeUI(ui *UiConfig) {
 }
 
 func literalError(field string, options ...string) error {
-	quoted := make([]string, len(options))
-	for i, o := range options {
-		quoted[i] = "'" + o + "'"
-	}
-	return fmt.Errorf("%s: input should be %s", field, strings.Join(quoted, " or "))
+	return settingError(field, InputError(oneOf(options)))
+}
+
+// oneOf is the reference's refusal of a value that is none of options.
+func oneOf(options []string) string {
+	last := len(options) - 1
+	return fmt.Sprintf("Input should be '%s' or '%s'", strings.Join(options[:last], "', '"), options[last])
 }
 
 func inSet(v string, options ...string) bool {
@@ -460,7 +462,8 @@ func validatePam(p *PamConfig) error {
 		if p.CaptureOwnerHookURL == nil {
 			return fmt.Errorf("pam.capture_owner_hook_url is required when pam.capture_owner is hook")
 		}
-		if p.CaptureOwnerHookSecret == nil { // pragma: allowlist secret
+		// A blank one signs for anybody, who could then name an owner.
+		if p.CaptureOwnerHookSecret == nil || trimSpace(*p.CaptureOwnerHookSecret) == "" { // pragma: allowlist secret
 			return fmt.Errorf("pam.capture_owner_hook_secret is required when pam.capture_owner is hook") // pragma: allowlist secret
 		}
 	}

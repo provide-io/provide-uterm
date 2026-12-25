@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
@@ -12,10 +13,13 @@ from typing import TYPE_CHECKING, Any, cast
 # in different isolates), so the TTL only matters within a single long-lived isolate.
 _JWKS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _JWKS_CACHE_TTL_S: float = 60.0
-# After a refresh failure, keep serving the stale cached JWKS for this long
-# before attempting another network fetch — so a transient or flapping JWKS
-# endpoint cannot take down all authentication, and a known-bad endpoint is not
-# re-hit on every request.
+# How long a set is still served when it cannot be refreshed, counted from its
+# fetch: a flapping endpoint does not take down authentication, and a withdrawn
+# key does not outlive this however long the endpoint is down. The server
+# believes a set for as long.
+_JWKS_STALE_MAX_S: float = 300.0
+# How long after a failed fetch no other is attempted, so that a known-bad
+# endpoint is not re-hit on every request.
 _JWKS_NEGATIVE_TTL_S: float = 5.0
 # url → monotonic deadline before which a failed refresh will not be retried.
 _JWKS_RETRY_AFTER: dict[str, float] = {}
@@ -87,6 +91,8 @@ async def _request_jwks(url: str) -> dict[str, Any]:
         )
 
         response = await _js_fetch(url)  # pragma: no cover
+        if not response.ok:  # pragma: no cover
+            raise ConnectionError(f"the JWKS endpoint answered {response.status}")
         result: dict[str, Any] = (await response.json()).to_py()  # pragma: no cover
         return result  # pragma: no cover
     except ImportError:
@@ -108,31 +114,28 @@ async def _fetch_jwks(url: str) -> dict[str, Any]:
     """Fetch JWKS with a per-isolate TTL cache and stale-on-error fallback.
 
     On a cache miss or TTL expiry we attempt a refresh. If that refresh fails
-    but a previously-fetched copy is still held, the stale copy is served and
-    further refresh attempts are suppressed for ``_JWKS_NEGATIVE_TTL_S`` — so a
-    transient or flapping JWKS endpoint cannot take down all authentication. A
-    first-ever fetch with no cached fallback still propagates the error.
+    but a previously-fetched copy is still held, the stale copy is served, until
+    it is ``_JWKS_STALE_MAX_S`` old — so a transient or flapping JWKS endpoint
+    cannot take down all authentication. Without such a copy the error propagates.
+    Either way no other attempt is made for ``_JWKS_NEGATIVE_TTL_S``.
     """
     now = time.monotonic()
-    cached = _JWKS_CACHE.get(url)
-    if cached is not None:
-        fetched_at, jwks_dict = cached
-        if now - fetched_at < _JWKS_CACHE_TTL_S:
-            return jwks_dict
-        # TTL expired: while a recent refresh is still backed off, keep serving
-        # the stale copy rather than re-hitting a known-bad endpoint.
-        if now < _JWKS_RETRY_AFTER.get(url, 0.0):
-            return jwks_dict
-
-    try:
-        result = await _request_jwks(url)
-    except Exception:
-        if cached is not None:
-            # Transient refresh failure, but a usable copy is cached: serve it
-            # and back off before the next attempt.
+    fetched_at, held = _JWKS_CACHE.get(url, (-math.inf, None))
+    if held is not None and now - fetched_at < _JWKS_CACHE_TTL_S:
+        return held
+    if now >= _JWKS_RETRY_AFTER.get(url, -math.inf):
+        try:
+            result = await _request_jwks(url)
+        except Exception:
+            now = time.monotonic()  # a fetch that hung has taken its time
             _JWKS_RETRY_AFTER[url] = now + _JWKS_NEGATIVE_TTL_S
-            return cached[1]
-        raise
+            if held is None or now - fetched_at >= _JWKS_STALE_MAX_S:
+                raise
+            return held
+    elif held is not None and now - fetched_at < _JWKS_STALE_MAX_S:
+        return held
+    else:
+        raise ConnectionError("the signing keys could not be fetched a moment ago")
 
     _JWKS_CACHE[url] = (time.monotonic(), result)
     _JWKS_RETRY_AFTER.pop(url, None)

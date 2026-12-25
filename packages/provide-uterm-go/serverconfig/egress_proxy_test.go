@@ -27,6 +27,15 @@ func readCorpus(t *testing.T, name string, into any) {
 	}
 }
 
+// asDocument is a part of a configuration as a document has it.
+func asDocument(part any) (document map[string]any, err error) {
+	raw, err := json.Marshal(part)
+	if err == nil {
+		err = json.Unmarshal(raw, &document)
+	}
+	return document, err
+}
+
 // TestEgressProxyURLCorpus replays the rows of configschema_golden.json that set
 // security.egress_proxy_url: which values name a proxy, what is said of the
 // others, and how one is shown.
@@ -51,7 +60,10 @@ func TestEgressProxyURLCorpus(t *testing.T) {
 		cfg, err := ConfigFromMapping(map[string]any{"security": row.Kwargs})
 		if len(row.Errors) > 0 {
 			want, isValue := strings.CutPrefix(row.Errors[0].Msg, "Value error, ")
-			if err == nil || (isValue && err.Error() != want) {
+			if !isValue {
+				want = "security.egress_proxy_url: " + want
+			}
+			if err == nil || err.Error() != want {
 				t.Errorf("%s: %v, want %q", row.Name, err, want)
 			}
 			continue
@@ -63,7 +75,7 @@ func TestEgressProxyURLCorpus(t *testing.T) {
 		if string(*cfg.Security.EgressProxyURL) != value {
 			t.Errorf("%s: read as %q", row.Name, string(*cfg.Security.EgressProxyURL))
 		}
-		shown, err := structToMap(cfg.Security)
+		shown, err := asDocument(cfg.Security)
 		if err != nil || !reflect.DeepEqual(shown, row.Accepted) {
 			t.Errorf("%s: shown as %v (%v), want %v", row.Name, shown, err, row.Accepted)
 		}
@@ -96,7 +108,7 @@ func TestSecurityDefaultsCorpus(t *testing.T) {
 	// The top-level scalars do not decode as tables, which is no error here.
 	_ = json.Unmarshal(raw, &corpus)
 	want := corpus.Config["security"]
-	got, err := structToMap(DefaultServerConfig().Security)
+	got, err := asDocument(DefaultServerConfig().Security)
 	if err != nil || len(want) == 0 || !reflect.DeepEqual(got, want) {
 		t.Errorf("%v (%v), want %v", got, err, want)
 	}

@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"reflect"
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
@@ -35,6 +36,10 @@ import (
 // A dial failure is reported on the session rather than as a failed request, so
 // one unreachable target does not turn into an HTTP error for the operator who
 // asked for it — they get a session that says what went wrong.
+//
+// A session is dialled once however many ask for it: the others wait for that
+// dial and answer with what became of it. One that is stopped, or deleted, while
+// it is dialled stays so, and what the dial then brings is hung up.
 func (r *SessionRegistryImpl) StartSession(ctx context.Context, id string) (*server.SessionStatus, error) {
 	r.mu.Lock()
 	e, ok := r.entries[id]
@@ -42,11 +47,22 @@ func (r *SessionRegistryImpl) StartSession(ctx context.Context, id string) (*ser
 		r.mu.Unlock()
 		return nil, server.ErrSessionNotFound
 	}
-	if e.conn != nil && e.conn.IsConnected() {
-		st := r.snapshotStatus(e)
+	if dial := e.dialing; dial != nil {
 		r.mu.Unlock()
-		return st, nil
+		select {
+		case <-dial:
+			return r.GetSession(ctx, id)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
+	if e.conn != nil && e.conn.IsConnected() {
+		defer r.mu.Unlock()
+		return r.snapshotStatus(e), nil
+	}
+	dial := make(chan struct{})
+	defer close(dial)
+	e.dialing = dial
 	def := e.def
 	connect := r.connect
 	// Published before the lock is dropped, so a concurrent GET during a slow
@@ -57,14 +73,15 @@ func (r *SessionRegistryImpl) StartSession(ctx context.Context, id string) (*ser
 	conn, err := connect(ctx, def)
 
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	e, ok = r.entries[id]
-	if !ok {
+	if r.entries[id] != e || e.dialing != dial {
+		r.mu.Unlock()
 		if conn != nil {
 			_ = conn.Stop(ctx)
 		}
-		return nil, server.ErrSessionNotFound
+		return r.GetSession(ctx, id)
 	}
+	defer r.mu.Unlock()
+	e.dialing = nil
 	e.stoppedAt = nil
 	if err != nil {
 		msg := err.Error()
@@ -79,6 +96,11 @@ func (r *SessionRegistryImpl) StartSession(ctx context.Context, id string) (*ser
 	}
 	e.lastErr = nil
 	e.conn = conn // may be nil for "no live connector" types
+	// A PATCH during the dial stored a config that this was not built from.
+	e.restartOwed = conn != nil && !reflect.DeepEqual(def.ConnectorConfig, e.def.ConnectorConfig)
+	if e.inputMode != def.InputMode {
+		setModeLocked(e, e.inputMode)
+	}
 	e.lifecycle = server.LifecycleRunning
 	if keeper := r.keeperFor(e); keeper != nil {
 		keeper.attach(conn)
@@ -121,6 +143,37 @@ func (r *SessionRegistryImpl) StartAutoStartSessions(ctx context.Context) {
 	}
 }
 
+// emptySessionGrace is how long an ephemeral session outlasts its last viewer,
+// who may be reloading the page. A function, as for reservedIDWait.
+var emptySessionGrace = defaultEmptySessionGrace()
+
+func defaultEmptySessionGrace() time.Duration { return 5 * time.Second }
+
+// RemoveIfDeserted deletes an ephemeral session whose last viewer has gone,
+// unless one is back within the grace or another session has the name by then.
+// It is what the hub calls (hub.TermHubConfig.OnWorkerEmpty). Port of
+// _on_worker_empty.
+func (r *SessionRegistryImpl) RemoveIfDeserted(ctx context.Context, id string) error {
+	r.mu.Lock()
+	e, watched := r.entries[id], r.hub
+	passing := e != nil && e.def.Ephemeral
+	r.mu.Unlock()
+	if !passing {
+		return nil
+	}
+	grace := time.NewTimer(emptySessionGrace)
+	defer grace.Stop()
+	select {
+	case <-grace.C:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if watched.BrowserCount(ctx, id) > 0 {
+		return nil
+	}
+	return r.remove(ctx, id, e)
+}
+
 // StopSession tears down any live connector and marks the session stopped.
 func (r *SessionRegistryImpl) StopSession(ctx context.Context, id string) (*server.SessionStatus, error) {
 	r.mu.Lock()
@@ -132,6 +185,7 @@ func (r *SessionRegistryImpl) StopSession(ctx context.Context, id string) (*serv
 	conn, rec, keeper := e.conn, e.recorder, e.keeper
 	br := takeBridge(e)
 	e.conn = nil
+	e.dialing = nil // Whoever dials for it finds that it is no longer wanted.
 	e.lifecycle = server.LifecycleStopped
 	now := float64(time.Now().UnixNano()) / 1e9
 	e.stoppedAt = &now
@@ -191,15 +245,11 @@ func (r *SessionRegistryImpl) SetMode(ctx context.Context, id, mode string) (*se
 		r.mu.Unlock()
 		return nil, server.ErrSessionNotFound
 	}
-	if mode != "hijack" && mode != "open" {
+	if !knownInputMode(mode) {
 		r.mu.Unlock()
-		return nil, &server.SessionValidationError{Msg: "invalid input_mode: " + mode}
+		return nil, unknownInputMode(id, mode)
 	}
-	e.inputMode = mode
-	e.def.InputMode = mode
-	if e.conn != nil {
-		_ = e.conn.SetMode(mode) // mode already validated above
-	}
+	setModeLocked(e, mode)
 	flush := r.setDefinitionLocked(e)
 	st := r.snapshotStatus(e)
 	r.mu.Unlock()
@@ -208,6 +258,18 @@ func (r *SessionRegistryImpl) SetMode(ctx context.Context, id, mode string) (*se
 	}
 	r.syncHubInputMode(ctx, id, mode)
 	return st, nil
+}
+
+// setModeLocked puts a session, its connector and its worker bridge in mode, a
+// known one. The hub is the caller's, once r.mu, which it holds, is released.
+func setModeLocked(e *sessionEntry, mode string) {
+	e.inputMode, e.def.InputMode = mode, mode
+	if e.conn != nil {
+		_ = e.conn.SetMode(mode)
+	}
+	if e.bridge != nil {
+		e.bridge.SetInputMode(mode)
+	}
 }
 
 // ClearSession clears the emulated screen when a live connector exists.

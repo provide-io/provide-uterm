@@ -163,6 +163,9 @@ func buildServerFromConfig(
 		return nil, err
 	}
 	logger := ptel.GetLogger(ctx, "provide.uterm")
+	if err := refuseUnservedSettings(cfg, logger); err != nil {
+		return nil, err
+	}
 
 	apiKeys := serverauth.NewApiKeyStore()
 	clock := hub.NewRealClock()
@@ -188,8 +191,23 @@ func buildServerFromConfig(
 	if webhook := server.NewPolicyWebhook(cfg, guard.Guard, clock.Wall); webhook != nil {
 		policy = webhook
 	}
+	var behavior hub.BehavioralAuditGate
+	if webhook := server.NewBehavioralAuditWebhook(cfg, guard.Guard, clock.Wall); webhook != nil {
+		behavior = webhook
+	}
+	var telemetry hub.TelemetrySink
+	if webhook := server.NewTelemetryWebhook(cfg, guard.Guard, clock.Wall, logger); webhook != nil {
+		telemetry = webhook
+	}
+	registry := NewSessionRegistry(cfg)
 	h := hub.NewTermHub(hub.TermHubConfig{
-		PolicyGate:                 policy,
+		OnWorkerEmpty:       registry.RemoveIfDeserted,
+		PolicyGate:          policy,
+		BehavioralAuditGate: behavior,
+		TelemetrySink:       telemetry,
+		BehavioralThresholds: hub.BehavioralThresholds{
+			MaxCPS: cfg.Governance.BehavioralMaxCPS, MinJitter: cfg.Governance.BehavioralMinJitter,
+		},
 		Clock:                      clock,
 		Logger:                     logger,
 		EventBus:                   bus,
@@ -207,8 +225,6 @@ func buildServerFromConfig(
 		// unset. serverconfig defaults it to true, matching the hub default.
 		DelegateRoles: &cfg.Auth.DelegateRoles,
 		// governance.behavioral_audit_interval_s, mirroring the Python factory.
-		// NOTE: no consumer reads this yet in the Go port — there is no port of
-		// run_behavioral_audit_loop, so the value is currently inert either way.
 		BehavioralAuditIntervalS: cfg.Governance.BehavioralAuditIntervalS,
 		// Match Python create_server_app: mint resume tokens on browser connect.
 		ResumeStore: hub.NewInMemoryResumeStore(clock, nil),
@@ -250,7 +266,6 @@ func buildServerFromConfig(
 	// which drops a session's shares with the session.
 	tunnelStore := tunnel.NewMemStore()
 
-	registry := NewSessionRegistry(cfg)
 	registry.SetTunnelStore(tunnelStore)
 	// Every started session attaches itself to this hub as a worker, dialing
 	// back into this same server on public_base_url — the reference's
@@ -290,6 +305,9 @@ func buildServerFromConfig(
 
 	webhooks := webhookManagerFor(cfg, bus, tunnelStore, clock, metrics, logger, guard)
 
+	pam := server.NewPamIntegration(cfg.Pam, registry, guard, logger)
+	pam.OnMetric = metrics.Inc
+
 	srv, err := newServer(server.Deps{
 		Hub:              h,
 		Auth:             auth,
@@ -308,11 +326,18 @@ func buildServerFromConfig(
 		Logger:           logger,
 		Recording:        recordings,
 		CaptureState:     captureState,
+		Profiles:         serverconfig.NewFileProfileStore(cfg.Profiles.Directory),
+		Reap:             engine.Reap,
 		FrontendDir:      frontendDir,
 		// The one boot step: bring up the auto_start sessions once the socket is
 		// bound. Every way of starting this server goes through Serve, so no
 		// entry point can quietly ship without it.
-		OnStarted: registry.StartAutoStartSessions,
+		OnStarted: func(ctx context.Context) {
+			// Logins that opened while no server was there, whose sessions then
+			// start with the others.
+			pam.AdoptLogins(ctx)
+			registry.StartAutoStartSessions(ctx)
+		},
 	})
 	if err != nil {
 		_ = engine.Close(ctx)
@@ -322,12 +347,14 @@ func buildServerFromConfig(
 	// PAM integration (opt-in): a no-op unless pam.notify_socket is set. Started
 	// on the server context so it stops on shutdown. Port of run_pam_integration.
 	if cfg.Pam.NotifySocket != nil && *cfg.Pam.NotifySocket != "" {
-		pam := server.NewPamIntegration(cfg.Pam, registry, guard, logger)
 		go func() {
 			if err := pam.Run(ctx); err != nil {
 				logger.Warn("pam_integration_error", "error", err)
 			}
 		}()
+	}
+	if behavior != nil {
+		h.StartBehavioralAudit()
 	}
 	closeAudit := func() {}
 	if cfg.Audit.ChainEnabled {

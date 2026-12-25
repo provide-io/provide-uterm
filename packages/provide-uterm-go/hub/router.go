@@ -239,32 +239,6 @@ func (r *MessageRouter) SetBrowserRole(_ context.Context, workerID string, ws Br
 	}
 }
 
-// TryReclaimHijack acquires hijack ownership for ws when the session is
-// unhijacked and in a reclaimable state. Port of try_reclaim_hijack.
-func (r *MessageRouter) TryReclaimHijack(ctx context.Context, workerID string, ws BrowserConn) bool {
-	hub := r.hub
-	for {
-		hub.lock.Lock()
-		st := hub.registry.Get(workerID)
-		if done := statePendingDone(st, true); done != nil {
-			hub.lock.Unlock()
-			if waitInputReservation(ctx, done) != nil {
-				return false
-			}
-			continue
-		}
-		if st != nil && st.WorkerWS != nil && st.InputMode != InputModeOpen &&
-			st.HijackOwner == nil && !hub.State.IsHijacked(st) {
-			exp := hub.clock.Monotonic() + float64(hub.Lease.DashboardHijackLeaseS())
-			st.setDashboardOwner(ws, &exp)
-			hub.lock.Unlock()
-			return true
-		}
-		hub.lock.Unlock()
-		return false
-	}
-}
-
 // GetWorkerBrowserRole returns the role assigned to ws for workerID. Port of
 // get_worker_browser_role. ok is false when the worker or ws is unknown.
 func (r *MessageRouter) GetWorkerBrowserRole(_ context.Context, workerID string, ws BrowserConn) (string, bool) {

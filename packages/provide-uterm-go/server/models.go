@@ -36,10 +36,7 @@ type SessionStatus struct {
 	StoppedAt          *float64              `json:"stopped_at"`
 	LastError          *string               `json:"last_error"`
 	// ConfigPendingRestart reports a stored connector_config change the running
-	// connector could not take in place. Always false in this port: the
-	// reference sets it from a PATCH that reconfigures a running session, and
-	// this port's PATCH does not accept connector_config, so nothing stored can
-	// be waiting on a restart. Emitted so the wire shape matches the reference.
+	// connector could not take in place.
 	ConfigPendingRestart bool `json:"config_pending_restart"`
 }
 
@@ -114,6 +111,9 @@ type SessionRegistry interface {
 	CreateSessionInternal(ctx context.Context, payload map[string]any) (*SessionStatus, error)
 	// UpdateSession applies a partial update. *SessionValidationError → 422,
 	// ErrSessionNotFound → 404.
+	// UpdateSession applies the fields of payload that may change after a
+	// session was created. An owner is one of them, which only an administrator
+	// may name: the caller checks that.
 	UpdateSession(ctx context.Context, sessionID string, payload map[string]any) (*SessionStatus, error)
 	// DeleteSession removes a session (idempotent).
 	DeleteSession(ctx context.Context, sessionID string) error

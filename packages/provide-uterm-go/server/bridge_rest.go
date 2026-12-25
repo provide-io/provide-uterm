@@ -64,36 +64,44 @@ const (
 // error and returns false on denial; the worker id must already be pattern-valid.
 func (s *Server) authorizeHubRoute(w http.ResponseWriter, r *http.Request, workerID string, kind hubAuthKind) bool {
 	p := principalOf(r)
+	deny := func(status int, detail, reason string) bool {
+		s.deps.Hub.EmitTelemetry(r.Context(), "auth.denied", workerID, &p.SubjectID, nil,
+			map[string]any{"status": status, "reason": reason})
+		detailError(w, status, detail)
+		return false
+	}
 	if kind == hubAdmin {
 		if !s.deps.Authz.IsAdmin(p) {
-			detailError(w, http.StatusForbidden, "admin role required")
-			return false
+			return deny(http.StatusForbidden, "admin role required", "admin_required")
 		}
 		return true
 	}
 	def, ok := s.deps.Registry.GetDefinition(r.Context(), workerID)
 	if !ok {
-		detailError(w, http.StatusNotFound, "unknown session: "+workerID)
-		return false
+		return deny(http.StatusNotFound, "unknown session: "+workerID, "unknown_session")
 	}
-	switch kind {
-	case hubRead:
+	if kind == hubRead {
 		if !s.deps.Authz.CanReadSession(p, def) {
-			detailError(w, http.StatusForbidden, "insufficient privileges")
-			return false
+			return deny(http.StatusForbidden, "insufficient privileges", "read_denied")
 		}
-	case hubMode:
-		if !s.deps.Authz.CanMutateSession(p, def, "session.control.mode") {
-			detailError(w, http.StatusForbidden, "insufficient privileges")
-			return false
-		}
-	default: // hubHijack
-		if !s.deps.Authz.CanMutateSession(p, def, "session.control.hijack") {
-			detailError(w, http.StatusForbidden, "insufficient privileges")
-			return false
-		}
+		return true
+	}
+	capability := "session.control.hijack"
+	if kind == hubMode {
+		capability = "session.control.mode"
+	}
+	if !s.deps.Authz.CanMutateSession(p, def, capability) {
+		return deny(http.StatusForbidden, "insufficient privileges", "mutate_denied")
 	}
 	return true
+}
+
+// refuseRate answers a request that comes too soon after the client's last.
+func (s *Server) refuseRate(w http.ResponseWriter, r *http.Request, workerID, kind string) {
+	s.deps.Hub.Metric(kind+"_rate_limited_total", 1)
+	s.deps.Hub.EmitTelemetry(r.Context(), "rate_limit.triggered", workerID, nil, nil,
+		map[string]any{"client_id": sourceIP(r), "limit_type": kind})
+	bridgeError(w, http.StatusTooManyRequests, "rate_limited")
 }
 
 // monoToWall converts a hub monotonic timestamp to wall-clock using the shared
@@ -128,10 +136,8 @@ func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeHubRoute(w, r, workerID, hubHijack) {
 		return
 	}
-	clientID := sourceIP(r)
-	if !s.deps.Hub.AllowRESTAcquireFor(clientID) {
-		s.deps.Hub.Metric("rest_acquire_rate_limited_total", 1)
-		bridgeError(w, http.StatusTooManyRequests, "rate_limited")
+	if !s.deps.Hub.AllowRESTAcquireFor(sourceIP(r)) {
+		s.refuseRate(w, r, workerID, "rest_acquire")
 		return
 	}
 	body, _ := decodeJSONBody(r)

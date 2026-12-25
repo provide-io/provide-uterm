@@ -14,6 +14,7 @@ import json
 import os
 import tempfile
 import warnings
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
@@ -259,6 +260,80 @@ def _jwks_fetch_case(name: str, status: int, headers: dict[str, str], body: str,
             outcome = {"key": None}
     row = {"name": name, "status": status, "headers": headers, "body": body, "padded_to": padded_to}
     return {**row, "requests": requests, **outcome}
+
+
+# What happens to one key set: seconds since the start, what the issuer publishes
+# from then on (null: it is down), and the key ids of the tokens that come then.
+JWKS_TIMELINES: list[tuple[str, list[tuple[float, list[str] | None, list[str]]]]] = [
+    ("a withdrawn key", [(0, ["k1"], ["k1"]), (299, ["k2"], ["k1"]), (301, ["k2"], ["k1", "k2"])]),
+    ("a new key", [(0, ["k1"], ["k1"]), (29, ["k1", "k2"], ["k2", "k1"]), (31, ["k1", "k2"], ["k2", "k1"])]),
+    ("a key replaced early", [(0, ["k1"], ["k1"]), (31, ["k2"], ["k2", "k1"])]),
+    (
+        "made-up key ids",
+        [
+            (0, ["k1"], ["x1", "x2", "k1", "x3"]),
+            (29, ["k1"], ["x4", "x5"]),
+            (31, ["k1"], ["x6", "x7", "x8", "k1"]),
+            (60, ["k1"], ["x9"]),
+            (62, ["k1"], ["x10", "x11"]),
+        ],
+    ),
+    (
+        "an issuer that goes down",
+        [
+            (0, ["k1"], ["k1"]),
+            (200, None, ["x1", "x2", "k1"]),
+            (204, None, ["x3"]),
+            (206, None, ["x4", "x5", "k1"]),
+            (299, None, ["k1"]),
+            (301, None, ["k1", "k1"]),
+            (305, None, ["k1"]),
+            (307, ["k1"], ["k1", "x6"]),
+        ],
+    ),
+    ("an issuer that was never up", [(0, None, ["k1", "k1", "x1"]), (4, ["k1"], ["k1"]), (6, ["k1"], ["k1"])]),
+]
+
+
+def _jwks_timeline(name: str, moments: list[tuple[float, list[str] | None, list[str]]]) -> dict[str, Any]:
+    public = jwt.algorithms.RSAAlgorithm.to_jwk(_private_key(RSA_PRIVATE).public_key(), as_dict=True)
+    clock = SimpleNamespace(now=1000.0)
+    published: list[str] | None = None
+    fetches = 0
+
+    async def answer(*_args: Any, **_kwargs: Any) -> httpx2.Response:
+        nonlocal fetches
+        fetches += 1
+        if published is None:
+            return httpx2.Response(503)
+        return httpx2.Response(200, json={"keys": [{**public, "kid": kid} for kid in published]})
+
+    steps = []
+    fake_time = SimpleNamespace(monotonic=lambda: clock.now)
+    with (
+        mock.patch.object(_http, "send_checked", answer),
+        mock.patch.object(jwks, "time", fake_time),
+        mock.patch("jwt.jwks_client.time", fake_time),
+        mock.patch("jwt.jwk_set_cache.time", fake_time),
+        mock.patch("jwt.api_jwk.time", fake_time),
+    ):
+        client = jwks.JwksClient(JWKS_FETCH_URL)
+        for at, published, kids in moments:
+            clock.now = 1000.0 + at
+            for kid in kids:
+                before = fetches
+                try:
+                    found = client.get_signing_key(kid).key_id == kid
+                except jwt.PyJWKClientError:
+                    found = False
+                steps.append(
+                    {"at": at, "published": published, "kid": kid, "found": found, "fetched": fetches > before}
+                )
+    return {"name": name, "steps": steps}
+
+
+def jwks_cache_cases() -> list[dict[str, Any]]:
+    return [_jwks_timeline(name, moments) for name, moments in JWKS_TIMELINES]
 
 
 def jwks_fetch_cases() -> dict[str, Any]:

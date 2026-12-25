@@ -8,6 +8,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -85,7 +86,7 @@ func TestTelemetryFailOpen(t *testing.T) {
 
 func TestNilSinkNoTelemetry(t *testing.T) {
 	h, _ := newTestHub(t, nil)
-	// No sink: emitTelemetry is a no-op (exercises the nil-guard).
+	// No sink: EmitTelemetry is a no-op (exercises the nil-guard).
 	_, _ = h.RegisterWorker(bg(), "w1", &fakeWorkerWS{})
 }
 
@@ -320,4 +321,40 @@ func TestCleanupBrowserDisconnectFacadeForgets(t *testing.T) {
 		}
 	}
 	mustTrue(t, found, "disconnect telemetry emitted")
+}
+
+// settledSink notes a transition that is still pending while it is told.
+type settledSink struct {
+	recordingSink
+	hub     *TermHub
+	pending bool
+}
+
+func (s *settledSink) Emit(ctx context.Context, event TelemetryEvent) error {
+	s.hub.lock.Lock()
+	st := s.hub.registry.Get(event.WorkerID)
+	s.pending = s.pending || st.LifecyclePending != nil
+	s.hub.lock.Unlock()
+	return s.recordingSink.Emit(ctx, event)
+}
+
+// A sink that takes its time keeps nobody else from the session.
+func TestDashboardHijackIsSettledBeforeItsTelemetry(t *testing.T) {
+	sink := &settledSink{}
+	h, _ := newTestHub(t, func(c *TermHubConfig) { c.TelemetrySink = sink })
+	sink.hub = h
+	if _, err := h.RegisterWorkerWithTransport(bg(), "w1", &fakeWorkerWS{}, false); err != nil {
+		t.Fatal(err)
+	}
+	ws := newBrowserWS("b")
+	if ok, reason := h.AcquireWsHijackAndPause(bg(), "w1", ws); !ok {
+		t.Fatal(reason)
+	}
+	if released, _, err := h.ReleaseWsHijack(bg(), "w1", ws); !released || err != nil {
+		t.Fatal(released, err)
+	}
+	mustFalse(t, sink.pending, "told within a transition")
+	if got := strings.Join(sink.types(), " "); got != "session.registered hijack.acquired hijack.released" {
+		t.Errorf("told of %s", got)
+	}
 }

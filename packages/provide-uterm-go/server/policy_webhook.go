@@ -37,13 +37,26 @@ func NewPolicyWebhook(cfg *serverconfig.UtermServerConfig, guard *egress.Guard, 
 	if !configured(g.PolicyWebhookURL) {
 		return nil
 	}
-	secret := ""
-	if g.PolicyWebhookSecret != nil { // pragma: allowlist secret
-		secret = *g.PolicyWebhookSecret
+	return &PolicyWebhook{
+		webhook:  governanceWebhook(*g.PolicyWebhookURL, g.PolicyWebhookSecret, g.PolicyWebhookTimeoutS, guard, now),
+		redactor: hub.NewStreamRedactor(hub.DefaultRules()),
 	}
-	webhook := serverauth.NewSignedWebhook(*g.PolicyWebhookURL, secret, g.PolicyWebhookTimeoutS, guard)
-	webhook.Now = now
-	return &PolicyWebhook{webhook: webhook, redactor: hub.NewStreamRedactor(hub.DefaultRules())}
+}
+
+// governanceWebhook is an endpoint of the [governance] section. No timeout is
+// two seconds, and no clock the real one.
+func governanceWebhook(
+	url string, secret *string, timeoutS float64, guard *egress.Guard, now func() float64,
+) *serverauth.SignedWebhook {
+	key := ""
+	if secret != nil { // pragma: allowlist secret
+		key = *secret
+	}
+	webhook := serverauth.NewSignedWebhook(url, key, timeoutS, guard)
+	if now != nil {
+		webhook.Now = now
+	}
+	return webhook
 }
 
 func configured(url *string) bool { return url != nil && *url != "" }
@@ -84,21 +97,27 @@ func (p *PolicyWebhook) ask(ctx context.Context, pc hub.PolicyContext, payload m
 	return answer
 }
 
-// policyDecision reads a decision. One with a field that cannot be used denies.
-// Port of ext.PolicyDecision.
+// policyDecision reads a decision. One that cannot be read denies.
 func policyDecision(answer map[string]any) hub.PolicyDecision {
+	decision, _ := readDecision(answer)
+	return decision
+}
+
+// readDecision reads a decision; ok=false, with one that denies, when a field
+// cannot be used. Port of ext.PolicyDecision.
+func readDecision(answer map[string]any) (decision hub.PolicyDecision, ok bool) {
 	denied := hub.PolicyDecision{Action: "deny", TimeoutS: hub.AllowDecision().TimeoutS}
-	decision := denied
+	decision = denied
 	switch action := answer["action"]; action {
 	case "allow", "deny", "hold":
 		decision.Action = action.(string)
 	default:
-		return denied
+		return denied, false
 	}
 	if timeout, given := answer["timeout_s"]; given {
 		seconds, ok := timeout.(float64)
 		if !ok || seconds != math.Trunc(seconds) || math.Abs(seconds) > math.MaxInt32 {
-			return denied
+			return denied, false
 		}
 		decision.TimeoutS = int(seconds)
 	}
@@ -106,9 +125,9 @@ func policyDecision(answer map[string]any) hub.PolicyDecision {
 	decision.RequestID, usable[0] = optionalText(answer["request_id"])
 	decision.Reason, usable[1] = optionalText(answer["reason"])
 	if !usable[0] || !usable[1] {
-		return denied
+		return denied, false
 	}
-	return decision
+	return decision, true
 }
 
 // optionalText reads a string or null; ok=false when it is neither.

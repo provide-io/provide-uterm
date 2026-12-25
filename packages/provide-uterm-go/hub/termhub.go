@@ -282,6 +282,9 @@ func (h *TermHub) EventBus() *EventBus { return h.eventBus }
 // ResumeStore returns the configured resume-token store (nil when unset).
 func (h *TermHub) ResumeStore() ResumeTokenStore { return h.resumeStore }
 
+// ResumeTTLS is how long a resume token is good for, in seconds.
+func (h *TermHub) ResumeTTLS() float64 { return h.resumeTTLS }
+
 // WorkerFrameOnInvalid returns the malformed-worker-frame policy ("drop"|"reject").
 func (h *TermHub) WorkerFrameOnInvalid() string { return h.workerFrameOnInvalid }
 

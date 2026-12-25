@@ -76,11 +76,6 @@ func (h *TermHub) SetBrowserRole(ctx context.Context, workerID string, ws Browse
 	h.Router.SetBrowserRole(ctx, workerID, ws, role)
 }
 
-// TryReclaimHijack acquires hijack ownership for ws when reclaimable.
-func (h *TermHub) TryReclaimHijack(ctx context.Context, workerID string, ws BrowserConn) bool {
-	return h.Router.TryReclaimHijack(ctx, workerID, ws)
-}
-
 // ReplaceBrowserResumeToken binds a successful resume's fresh token to ws.
 func (h *TermHub) ReplaceBrowserResumeToken(ctx context.Context, ws BrowserConn, token string) error {
 	return h.Conn.ReplaceBrowserResumeToken(ctx, ws, token)
@@ -139,7 +134,7 @@ func (h *TermHub) RegisterWorker(ctx context.Context, workerID string, ws Worker
 	if err != nil {
 		return false, err
 	}
-	h.emitTelemetry(ctx, "session.registered", workerID, nil, nil, map[string]any{"session_type": "worker"})
+	h.EmitTelemetry(ctx, "session.registered", workerID, nil, nil, map[string]any{"session_type": "worker"})
 	return result, nil
 }
 
@@ -153,11 +148,17 @@ func (h *TermHub) SetWorkerTunnelFlag(ctx context.Context, workerID string, valu
 	h.Conn.SetWorkerTunnelFlag(ctx, workerID, value)
 }
 
-// RegisterWorkerWithTransport atomically registers a worker and its wire mode.
+// RegisterWorkerWithTransport atomically registers a worker and its wire mode,
+// and emits telemetry.
 func (h *TermHub) RegisterWorkerWithTransport(
 	ctx context.Context, workerID string, ws WorkerWS, isTunnel bool,
 ) (bool, error) {
-	return h.Conn.RegisterWorkerWithTransport(ctx, workerID, ws, isTunnel)
+	result, err := h.Conn.RegisterWorkerWithTransport(ctx, workerID, ws, isTunnel)
+	if err != nil {
+		return false, err
+	}
+	h.EmitTelemetry(ctx, "session.registered", workerID, nil, nil, map[string]any{"session_type": "worker"})
+	return result, nil
 }
 
 // SetWorkerHello applies a worker_hello.
@@ -236,7 +237,7 @@ func (h *TermHub) RegisterBrowser(
 	if err != nil {
 		return nil, err
 	}
-	h.emitTelemetry(ctx, "session.registered", workerID, nil, strp(role), map[string]any{"session_type": "browser"})
+	h.EmitTelemetry(ctx, "session.registered", workerID, nil, strp(role), map[string]any{"session_type": "browser"})
 	return result, nil
 }
 
@@ -260,7 +261,7 @@ func (h *TermHub) CleanupBrowserDisconnect(
 	delete(h.holdBuffers, ws)
 	delete(h.pausedBrowsers, ws)
 	h.lock.Unlock()
-	h.emitTelemetry(ctx, "session.disconnected", workerID, nil, nil, map[string]any{"session_type": "browser"})
+	h.EmitTelemetry(ctx, "session.disconnected", workerID, nil, nil, map[string]any{"session_type": "browser"})
 	return result, nil
 }
 

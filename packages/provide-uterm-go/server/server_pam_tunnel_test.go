@@ -527,7 +527,7 @@ func TestPamProvisionTunnelStartsAndStopsBridge(t *testing.T) {
 	pi.newTunnel = func(string, string) tunnelConn { return ft }
 
 	ev := pty.PamEvent{Event: "open", Username: "a", TTY: "/dev/pts/1"}
-	pi.onOpen(context.Background(), ev)
+	pi.onOpen(context.Background(), ev, false)
 
 	pi.bridgesMu.Lock()
 	_, ok := pi.bridges["pam-a-1"]

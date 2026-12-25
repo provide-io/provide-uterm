@@ -7,11 +7,7 @@ package serverauth
 
 import (
 	"context"
-	"crypto/rsa"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -80,19 +76,6 @@ func TestSetupDevIDPWriteError(t *testing.T) {
 	if tok, err := SetupDevIDP(&auth, DevIDPOptions{TokenPath: dir}); err == nil || tok != "" {
 		t.Fatalf("SetupDevIDP = %q, %v; want write error", tok, err)
 	}
-}
-
-func jwksServer(t *testing.T, key *rsa.PublicKey) *httptest.Server {
-	t.Helper()
-	n := base64.RawURLEncoding.EncodeToString(key.N.Bytes())
-	e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{
-			map[string]any{"kty": "RSA", "kid": "k1", "n": n, "e": e},
-		}})
-	}))
-	t.Cleanup(srv.Close)
-	return srv
 }
 
 func TestFetchJWKSInvalidURL(t *testing.T) {

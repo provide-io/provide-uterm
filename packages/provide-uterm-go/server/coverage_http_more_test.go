@@ -8,6 +8,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -158,6 +159,24 @@ func TestCreateSessionErrorMapping(t *testing.T) {
 		t.Fatalf("generic detail = %v, want %q", got, sessionCreateFailed)
 	}
 	ts.reg.createErr = nil
+}
+
+// Only an administrator may give a session to somebody else, or to nobody.
+func TestOnlyAnAdministratorReassignsASession(t *testing.T) {
+	ts := newTestServer(t, nil)
+	ts.reg.add("s1", "op1", "private")
+	for _, body := range []string{`{"owner":"u2"}`, `{"owner":null}`} {
+		if rec := ts.do("PATCH", "/api/sessions/s1", body, operatorHeaders()); rec.Code != http.StatusForbidden ||
+			!strings.Contains(rec.Body.String(), "admin privileges required to reassign owner") {
+			t.Errorf("%s from its owner: %d %s", body, rec.Code, rec.Body)
+		}
+		if rec := ts.do("PATCH", "/api/sessions/s1", body, adminHeaders()); rec.Code != http.StatusOK {
+			t.Errorf("%s from an administrator: %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if rec := ts.do("PATCH", "/api/sessions/s1", `{"display_name":"mine"}`, operatorHeaders()); rec.Code != http.StatusOK {
+		t.Errorf("a rename by its owner: %d %s", rec.Code, rec.Body)
+	}
 }
 
 // TestPatchSessionErrorBranches covers the patch validation/not-found + body

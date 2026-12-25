@@ -53,7 +53,7 @@ func TestSessionPersistenceBounds(t *testing.T) {
 		{map[string]any{"previous_scrollback_lines": 10001}, lines + "10001"},
 		{map[string]any{"previous_keep_days": 3650, "previous_scrollback_lines": 10000, "state_dir": "/s"}, ""},
 		{map[string]any{"previous_keep_days": 0, "previous_scrollback_lines": 0}, ""},
-		{map[string]any{"persist_captures": true}, "Extra inputs are not permitted"},
+		{map[string]any{"persist_captures": true}, "session_persistence.persist_captures: Extra inputs are not permitted"},
 	} {
 		_, err := ConfigFromMapping(map[string]any{"session_persistence": tc.section})
 		switch {

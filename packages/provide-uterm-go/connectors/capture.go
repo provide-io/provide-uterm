@@ -99,6 +99,14 @@ func newCapture(sessionID, displayName string, config map[string]any) (*captureC
 	return c, nil
 }
 
+// Reconfigurer is a connector that can take a changed connector_config while it
+// runs. It is given the whole config, not the change. False leaves the change
+// for the next start; an error means that no start could use it, and nothing
+// was changed.
+type Reconfigurer interface {
+	Reconfigure(config map[string]any) (applied bool, err error)
+}
+
 // CaptureState is what a "pty_capture" connector offers the server that keeps
 // its session across a restart (capturestate): the rows that scrolled off its
 // screen, and a screen to start from when the session is re-created.
@@ -135,7 +143,13 @@ type captureConnector struct {
 var (
 	_ Connector    = (*captureConnector)(nil)
 	_ CaptureState = (*captureConnector)(nil)
+	_ Reconfigurer = (*captureConnector)(nil)
 )
+
+// Reconfigure applies what it can to the running capture.
+func (c *captureConnector) Reconfigure(config map[string]any) (applied bool, err error) {
+	return c.capture.Reconfigure(config)
+}
 
 // KeepScrollback starts the scrollback from rows, at most lines of them.
 func (c *captureConnector) KeepScrollback(lines int, rows []string) {

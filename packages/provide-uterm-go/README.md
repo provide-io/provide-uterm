@@ -57,7 +57,9 @@ Highlights:
   presence/resume + TermHub) → `hub`
 - server `auth*` / `authorization` / `webhook*` / `api_keys` / `dev_idp` →
   `serverauth`; `config*` / `profiles` → `serverconfig`
-- server `routes/*` + `app/*` + `runtime` (HTTP/WS) → `server`
+- server `routes/*` + `app/*` + `runtime` (HTTP/WS) → `server`; `audit_chain` →
+  `audit`; `capture_state` / `capture_record` → `capturestate`; the egress guard
+  (`conformance/EGRESS_GUARD.md`) → `egress`
 - server `connectors/*` (shell/ssh/telnet/websocket sessions) → `connectors`
 - server `bridge/fanout` (difflib-exact divergence controller) → `fanout`
 - server `gateway` (telnet/SSH listener) → `gateway`
@@ -94,6 +96,26 @@ e2e test running a real Go worker ↔ hub ↔ browser).
 > Go operators use `uterm proxy` for the browser WS → telnet/SSH wire path;
 > `--frontend-dir` names a built frontend to serve the terminal page from.
 
+### Settings
+
+The configuration document is the one every backend reads, and
+[`cli/setting_support_table.go`](cli/setting_support_table.go) says of each
+setting in it what this server does:
+
+- **applied**: it acts on the setting. That is almost all of them;
+- **refused**: ignoring the setting would leave a protection off or lose data,
+  so the server does not start when it is set to anything but its default:
+  `auth.require_upstream_proxy_secret`, since no upstream proxy's signature is
+  checked;
+- **warned**: ignoring it is harmless, and the server logs
+  `setting_without_effect` with its name: `auth.upstream_proxy_secret`,
+  `tunnel.token_transport`, `governance.external_connectors`, the `presence`,
+  `auto_transfer_idle_s` and `keystroke_queue` of a session, and the
+  `description` and `is_static` of a graphical target.
+
+A name that the schema does not define and a value of the wrong type stop the
+server too. A setting that is new in the schema fails a test until the table
+says what becomes of it.
 
 ## Dependencies
 

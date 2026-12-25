@@ -172,3 +172,15 @@ func sharedCorpus(t *testing.T, name string) []byte {
 		dir = parent
 	}
 }
+
+// Anybody can sign with a blank secret, and so answer who owns a login.
+func TestAnOwnerHookNeedsASecretThatIsOne(t *testing.T) {
+	hook := map[string]any{"capture_owner": "hook", "capture_owner_hook_url": "https://owners.example/"}
+	for secret, usable := range map[string]bool{"": false, " \t": false, "between us": true} {
+		hook["capture_owner_hook_secret"] = secret // pragma: allowlist secret
+		_, err := ConfigFromMapping(map[string]any{"pam": hook})
+		if usable != (err == nil) || (err != nil && err.Error() != "pam.capture_owner_hook_secret is required when pam.capture_owner is hook") {
+			t.Errorf("%q: %v", secret, err)
+		}
+	}
+}

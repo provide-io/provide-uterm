@@ -22,6 +22,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -47,7 +48,11 @@ type PamIntegration struct {
 	cfg      serverconfig.PamConfig
 	registry SessionRegistry
 	client   *egress.WebhookClient
-	logger   loggerLike
+	// owner asks who owns a login, with pam.capture_owner = "hook"; nil without.
+	owner  *serverauth.SignedWebhook
+	logger loggerLike
+	// OnMetric counts what the owner hook answers; nil counts nothing.
+	OnMetric func(name string, value int)
 
 	// bridges tracks the live PamTunnelBridge per session id so onClose can stop
 	// it. Guarded by bridgesMu because PAM events may be dispatched concurrently.
@@ -70,6 +75,7 @@ type PamIntegration struct {
 // loggerLike is the subset of slog.Logger PamIntegration uses (kept narrow so
 // tests can pass the server logger directly).
 type loggerLike interface {
+	Debug(msg string, args ...any)
 	Info(msg string, args ...any)
 	Warn(msg string, args ...any)
 }
@@ -93,6 +99,7 @@ func NewPamIntegration(cfg serverconfig.PamConfig, registry SessionRegistry, gua
 	}
 	return &PamIntegration{
 		cfg:       cfg,
+		owner:     captureOwnerHook(cfg, guard),
 		registry:  registry,
 		client:    guard.WebhookClient(pamRelayTimeout),
 		logger:    logger,
@@ -116,9 +123,6 @@ func (p *PamIntegration) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if p.cfg.CaptureOwner == "hook" {
-		p.logger.Warn("pam_capture_owner_hook_unsupported")
-	}
 	if err := listener.Start(ctx, p.handle); err != nil {
 		return err
 	}
@@ -136,18 +140,19 @@ func (p *PamIntegration) handle(ctx context.Context, ev pty.PamEvent) {
 		"event", ev.Event, "username", ev.Username, "tty", ev.TTY, "pid", ev.PID, "mode", ev.Mode)
 	switch ev.Event {
 	case "open":
-		p.onOpen(ctx, ev)
+		p.onOpen(ctx, ev, false)
 	case "close":
 		p.onClose(ctx, ev)
 	}
 }
 
 // onOpen creates the companion/live session then best-effort relays the event.
-func (p *PamIntegration) onOpen(ctx context.Context, ev pty.PamEvent) {
+// adopted says that the login was found at startup rather than seen to open.
+func (p *PamIntegration) onOpen(ctx context.Context, ev pty.PamEvent, adopted bool) {
 	sessionID := p.beginLogin(ev)
 	switch {
 	case p.cfg.Mode == "capture" && ev.CaptureSocket != "":
-		p.createCaptureSession(ctx, ev, sessionID)
+		p.createCaptureSession(ctx, ev, sessionID, adopted)
 	case p.cfg.AutoSession:
 		p.createNotifySession(ctx, ev, sessionID)
 	}
@@ -215,7 +220,7 @@ func (p *PamIntegration) createNotifySession(ctx context.Context, ev pty.PamEven
 // createCaptureSession attaches to the live SSH session's capture socket, after
 // confining the socket path to a trusted directory. Port of
 // _create_capture_session (including the path-confinement guard).
-func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEvent, sessionID string) {
+func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEvent, sessionID string, adopted bool) {
 	if ev.CaptureSocket == "" {
 		return
 	}
@@ -244,6 +249,11 @@ func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEve
 		payload["owner"] = ev.Username
 	}
 	p.safeCreate(ctx, payload)
+	if p.cfg.CaptureOwner == "hook" {
+		// Beside the session, which exists without an owner until the hook has
+		// answered: a login waits for nothing that this server does.
+		go p.resolveOwner(ctx, ev, sessionID, adopted)
+	}
 }
 
 // filepathAbs / filepathRel are filepath.Abs / filepath.Rel, swappable in
@@ -260,6 +270,18 @@ func (p *PamIntegration) captureSocketConfined(socket string) bool {
 	return CaptureSocketConfined(p.cfg, socket, p.logger)
 }
 
+// captureBase is the directory that PAM's capture sockets and login records are
+// in: capture_socket_dir, else the notify socket's own; empty when neither is set.
+func captureBase(cfg serverconfig.PamConfig) string {
+	switch {
+	case cfg.CaptureSocketDir != nil && *cfg.CaptureSocketDir != "":
+		return *cfg.CaptureSocketDir
+	case cfg.NotifySocket != nil && *cfg.NotifySocket != "":
+		return filepath.Dir(*cfg.NotifySocket)
+	}
+	return ""
+}
+
 // CaptureSocketConfined reports whether a capture socket lives under the
 // trusted base dir (explicit capture_socket_dir, else the notify socket's
 // parent). No configured base → no confinement (returns true), matching
@@ -267,13 +289,7 @@ func (p *PamIntegration) captureSocketConfined(socket string) bool {
 // re-created from its file after a restart: a path read back from disk is
 // trusted no further than one PAM sent.
 func CaptureSocketConfined(cfg serverconfig.PamConfig, socket string, logger interface{ Warn(string, ...any) }) bool {
-	base := ""
-	switch {
-	case cfg.CaptureSocketDir != nil && *cfg.CaptureSocketDir != "":
-		base = *cfg.CaptureSocketDir
-	case cfg.NotifySocket != nil && *cfg.NotifySocket != "":
-		base = filepath.Dir(*cfg.NotifySocket)
-	}
+	base := captureBase(cfg)
 	if base == "" {
 		return true
 	}

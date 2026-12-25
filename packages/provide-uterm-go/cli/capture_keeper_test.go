@@ -447,6 +447,25 @@ func TestALoginThatEndedWhileTheServerWasDownBecomesAPreviousSession(t *testing.
 	}
 }
 
+// With no room for it a login's session stays on file for the next start.
+func TestAFullServerRestoresNoLogin(t *testing.T) {
+	dir, id := t.TempDir(), liveID(t)
+	socket := shortCaptureDir(t) + "/cap.sock"
+	keptBeforeRestart(t, dir, id, socket)
+	ctx := context.Background()
+	for limit, restored := range []bool{false, true} {
+		r := newKeptRegistry(t, dir, true, 7)
+		for _, item := range r.ListWithDefinitions(ctx) {
+			must(t, r.DeleteSession(ctx, item.Status.SessionID))
+		}
+		r.maxSessions = &limit
+		r.RestoreCaptureSessions(ctx, func(string) bool { return true })
+		if _, ok := r.GetDefinition(ctx, id); ok != restored {
+			t.Errorf("with room for %d: restored %v", limit, ok)
+		}
+	}
+}
+
 func TestASocketOutsideTheCaptureDirectoryIsNotBound(t *testing.T) {
 	dir := t.TempDir()
 	id := liveID(t)

@@ -131,7 +131,6 @@ type TermBridge struct {
 	worker            Worker
 	workerID          string
 	managerURL        string
-	inputMode         string
 	maxWSMessageBytes int
 	capabilities      map[string]any
 	encoding          string
@@ -151,6 +150,7 @@ type TermBridge struct {
 	sendQ chan queuedFrame
 
 	mu              sync.Mutex
+	inputMode       string // what the next worker_hello announces
 	running         bool
 	cancel          context.CancelFunc
 	done            chan struct{}
@@ -171,6 +171,14 @@ type queuedFrame struct {
 	isTerm  bool
 	data    string
 	control map[string]any
+}
+
+// SetInputMode has the worker_hello of the next connection announce mode: a
+// worker that reconnects must not put its session back in an earlier one.
+func (b *TermBridge) SetInputMode(mode string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.inputMode = mode
 }
 
 // New builds a TermBridge from cfg.

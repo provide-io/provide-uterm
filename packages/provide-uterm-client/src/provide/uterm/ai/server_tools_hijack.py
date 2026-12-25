@@ -31,7 +31,7 @@ from provide.uterm.ai.server_validators import (
     _reject_bad_ids,
     _reject_bad_pattern,
 )
-from provide.uterm.client.mcp_tools import _ok
+from provide.uterm.client.mcp_tools import _ok, _send_result
 from provide.uterm.client.sanitizer import prepare_keystrokes
 
 if TYPE_CHECKING:
@@ -147,7 +147,12 @@ def register_hijack_tools(
         poll_interval_ms: int = 120,
         ctx: Context | None = None,
     ) -> dict[str, Any]:
-        """Send input to a hijacked worker, optionally guarded by prompt/regex."""
+        """Send input to a hijacked worker, optionally guarded by prompt/regex.
+
+        ``success`` means the keys were typed. Keys that are held for approval or
+        kept until the line is complete are not, and ``status`` and ``message``
+        say so.
+        """
         rejection = _reject_bad_ids((worker_id, "worker_id"), (hijack_id, "hijack_id"))
         if rejection is not None:
             return rejection
@@ -166,7 +171,7 @@ def register_hijack_tools(
             timeout_ms=timeout_ms,
             poll_interval_ms=poll_interval_ms,
         )
-        return _ok(ok, data)
+        return _send_result(ok, data)
 
     @mcp.tool()
     @authorized("hijack_step", auth_ctx)

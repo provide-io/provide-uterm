@@ -237,3 +237,24 @@ func TestACaptureBuiltThroughBuildOffersItsState(t *testing.T) {
 		t.Fatal("a capture with no socket was built")
 	}
 }
+
+// A size given to a running capture is drawn as the producer's own would be.
+func TestAReconfiguredCaptureIsRedrawnAtItsSize(t *testing.T) {
+	config := map[string]any{"socket_path": captureSock(t, "size"), "cols": 20, "rows": 5}
+	built, err := Build("s", "n", "pty_capture", config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := built.(*captureConnector)
+	start(t, c)
+	sendCapture(t, config["socket_path"].(string), "a line of more than twenty")
+	eventually(t, "the output", func() bool { return strings.Contains(c.Snapshot().Screen, "a line") })
+	config["cols"] = 60
+	if applied, err := c.Reconfigure(config); !applied || err != nil {
+		t.Fatalf("applied %v, %v", applied, err)
+	}
+	eventually(t, "the redraw", func() bool {
+		snap := c.Snapshot()
+		return snap.Cols == 60 && strings.Contains(snap.Screen, "a line of more than twenty")
+	})
+}

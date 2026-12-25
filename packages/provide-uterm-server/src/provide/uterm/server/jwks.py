@@ -39,6 +39,19 @@ class JwksClient(jwt.PyJWKClient):
         self._egress_proxy_url = egress_proxy_url
         self._failed_at: float | None = None
 
+    def get_signing_key(self, kid: str) -> jwt.PyJWK:
+        """The key a token names; one that is cached does not wait for a fetch.
+
+        The library holds a lock while it fetches, so an issuer that hangs and a
+        token with a made-up key id would hold up everybody else's.
+        """
+        cached = self.jwk_set_cache.get() if self.jwk_set_cache else None
+        if cached is not None:
+            known = self.match_kid(self._get_signing_keys_from_jwk_set(cached), kid)
+            if known is not None:
+                return known
+        return super().get_signing_key(kid)
+
     def fetch_data(self) -> jwt.PyJWKSet:
         """Fetch the key set; blocks, for :data:`_FETCH_TIMEOUT_S` at most."""
         if self._failed_at is not None and time.monotonic() - self._failed_at < _FAILURE_BACKOFF_S:

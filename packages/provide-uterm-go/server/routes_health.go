@@ -43,14 +43,17 @@ const (
 // owner-only in its own private directory. Port of CAPTURE_SOCKET_MODE_FEATURE.
 const captureSocketModeFeature = "capture.socket_mode"
 
-// captureOwnerPamUserFeature says that a capture session belongs to who logged
-// in (pam.capture_owner = "pam_user"), and captureInputFeature that a producer
-// may announce its keystroke socket (channel 0x06). A client goes by these: the
-// hook that names an owner and the adoption of logins found at startup are not
-// in this server, so neither is announced.
+// The features of a server that PAM gives its logins to (pam.mode = "capture").
 const (
+	// A capture session belongs to who logged in, or to who the operator's hook
+	// says (pam.capture_owner).
 	captureOwnerPamUserFeature = "sessions.capture.owner.pam_user"
-	captureInputFeature        = "capture.input"
+	captureOwnerHookFeature    = "sessions.capture.owner.hook"
+	// A producer may announce its keystroke socket (channel 0x06).
+	captureInputFeature = "capture.input"
+	// Logins that opened while this server was down are found at startup, so a
+	// client need not create their sessions again.
+	captureAdoptFeature = "sessions.capture.adopt"
 )
 
 // features is what /api/health lists, given the config.
@@ -66,10 +69,13 @@ func (s *Server) features() []string {
 		out = append(out, captureSocketModeFeature)
 	}
 	if s.cfg.Pam.Mode == "capture" {
-		if s.cfg.Pam.CaptureOwner == "pam_user" {
+		switch s.cfg.Pam.CaptureOwner {
+		case "pam_user":
 			out = append(out, captureOwnerPamUserFeature)
+		case "hook":
+			out = append(out, captureOwnerHookFeature)
 		}
-		out = append(out, captureInputFeature)
+		out = append(out, captureInputFeature, captureAdoptFeature)
 	}
 	return out
 }

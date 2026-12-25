@@ -18,32 +18,6 @@ func TestPyTypeNameDefault(t *testing.T) {
 	}
 }
 
-func TestStructToMapErrors(t *testing.T) {
-	// json.Marshal fails on a channel value.
-	if _, err := structToMap(make(chan int)); err == nil {
-		t.Fatal("expected marshal error")
-	}
-	// Marshals fine to "123" but does not unmarshal into a map.
-	if _, err := structToMap(123); err == nil {
-		t.Fatal("expected unmarshal-into-map error")
-	}
-}
-
-func TestDecodeSectionExtraInputs(t *testing.T) {
-	type mini struct {
-		A int `json:"a"`
-	}
-	var m mini
-	// Unknown key must be rejected (extra="forbid").
-	if err := decodeSection(&m, map[string]any{"zzz": 1}); err == nil {
-		t.Fatal("expected extra-inputs error")
-	}
-	// Non-map userVal is a no-op.
-	if err := decodeSection(&m, "not-a-map"); err != nil {
-		t.Fatalf("non-map userVal should be a no-op: %v", err)
-	}
-}
-
 func TestApplyGraphicalTargetsWithConfigTable(t *testing.T) {
 	cfg := DefaultServerConfig()
 	data := map[string]any{
@@ -53,7 +27,6 @@ func TestApplyGraphicalTargetsWithConfigTable(t *testing.T) {
 				"target_address": "127.0.0.1:5900",
 				"config":         map[string]any{"k": "v"},
 			},
-			"not-a-table", // skipped
 		},
 	}
 	if err := applyGraphicalTargets(cfg, data); err != nil {
