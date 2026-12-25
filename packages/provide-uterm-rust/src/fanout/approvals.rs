@@ -1,0 +1,320 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Commands that need a second person's approval.
+
+use async_trait::async_trait;
+use serde_json::json;
+use uuid::Uuid;
+
+use super::controller::FanOutController;
+use super::models::FanOutResult;
+use crate::hub::{
+    ApprovalRequest, ApprovalStatus, PolicyAction, PolicyContext, PolicyDecision, PolicyGateError,
+    Role as HubRole,
+};
+use crate::serverauth::{Principal, Role};
+
+/// Seconds a held command waits.
+pub const APPROVAL_TIMEOUT_S: f64 = 300.0;
+
+/// Characters of a held command that the event about it shows.
+const EVENT_COMMAND_CHARS: usize = 500;
+
+/// Judges fan-out commands.
+#[async_trait]
+pub trait FanOutPolicyGate: Send + Sync {
+    /// Judges one command.
+    ///
+    /// # Errors
+    ///
+    /// When no decision could be made; the command is then not sent.
+    async fn intercept_fanout(
+        &self,
+        command: &str,
+        context: &PolicyContext,
+        group_id: &str,
+    ) -> Result<PolicyDecision, PolicyGateError>;
+}
+
+/// A command that waits, with everything needed to send it.
+pub(super) struct Held {
+    revision: u64,
+    group_id: String,
+    command: String,
+    timings: (Option<i64>, Option<i64>),
+    principal: Principal,
+}
+
+/// How a decision about a held command turned out.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FanOutResolution {
+    /// `Approved`, `Rejected`, or `Refused` when an approved command reached
+    /// nobody.
+    pub status: ApprovalStatus,
+    /// Why it was refused, or which members failed.
+    pub detail: Option<String>,
+    /// The dispatch, if there was one.
+    pub result: Option<FanOutResult>,
+}
+
+/// The reference's verdict on a released command: whether it counts as
+/// delivered, and what to say.
+fn verdict(result: &FanOutResult) -> (ApprovalStatus, Option<String>) {
+    let any_ok = result.results.iter().any(|member| member.ok);
+    let failed = result.failed_sessions.join(",");
+    if let Some(error) = &result.error {
+        let detail = format!("fanout_error:{error}");
+        (ApprovalStatus::Refused, Some(detail))
+    } else if !failed.is_empty() && any_ok {
+        let detail = format!("fanout_partial_failure:{failed}");
+        (ApprovalStatus::Approved, Some(detail))
+    } else if !failed.is_empty() {
+        let detail = format!("fanout_delivery_failed:{failed}");
+        (ApprovalStatus::Refused, Some(detail))
+    } else if !any_ok {
+        let detail = "fanout_no_targets".to_owned();
+        (ApprovalStatus::Refused, Some(detail))
+    } else {
+        (ApprovalStatus::Approved, None)
+    }
+}
+
+/// Settles a claimed request should its release die halfway.
+struct Settlement<'a> {
+    controller: &'a FanOutController,
+    request: &'a ApprovalRequest,
+    status: ApprovalStatus,
+}
+
+impl Drop for Settlement<'_> {
+    fn drop(&mut self) {
+        // Approved and Refused are the statuses a request can end in.
+        let _ = self.controller.hub.approvals().finalize(
+            &self.request.id,
+            self.request.revision,
+            self.status,
+        );
+    }
+}
+
+impl FanOutController {
+    pub(super) fn forget_expired_holds(&self) {
+        let held = std::sync::Arc::downgrade(&self.held);
+        self.hub.approvals().subscribe_expired(move |request| {
+            let Some(held) = held.upgrade() else {
+                return;
+            };
+            let mut held = held
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if held
+                .get(&request.id)
+                .is_some_and(|h| h.revision == request.revision)
+            {
+                held.remove(&request.id);
+            }
+        });
+    }
+
+    fn take_held(&self, request: &ApprovalRequest) -> Option<Held> {
+        let mut held = self.held();
+        held.get(&request.id)
+            .filter(|h| h.revision == request.revision)?;
+        held.remove(&request.id)
+    }
+
+    /// Asks the policy gate. `None` means go ahead; anything else is the
+    /// answer to the caller.
+    pub(super) async fn consult_gate(
+        &self,
+        group_id: &str,
+        command: &str,
+        principal: &Principal,
+        timings: (Option<i64>, Option<i64>),
+    ) -> Option<FanOutResult> {
+        let gate = self.config.policy_gate.as_ref()?;
+        let role = match principal.roles.last() {
+            Some(Role::Admin) => HubRole::Admin,
+            Some(Role::Operator) => HubRole::Operator,
+            Some(Role::Viewer) | None => HubRole::Viewer,
+        };
+        let context = PolicyContext {
+            worker_id: format!("group:{group_id}"),
+            client_id: principal.subject_id.clone(),
+            role: Some(role),
+            action: Some("fanout_send".to_owned()),
+            metadata: [
+                ("is_fanout".to_owned(), json!(true)),
+                ("group_id".to_owned(), json!(group_id)),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        let decision = match gate.intercept_fanout(command, &context, group_id).await {
+            Ok(decision) => decision,
+            Err(error) => {
+                Self::log().error(&format!("fanout_policy_failed error={error}"));
+                let error = Some("fan-out policy check failed");
+                return Some(self.unsent(group_id, command, error));
+            }
+        };
+        match decision.action {
+            PolicyAction::Allow => None,
+            PolicyAction::Deny => {
+                let reason = decision.reason.filter(|reason| !reason.is_empty());
+                let reason = reason
+                    .as_deref()
+                    .unwrap_or("Command blocked by fan-out policy");
+                Some(self.unsent(group_id, command, Some(reason)))
+            }
+            PolicyAction::Hold => Some(self.hold(group_id, command, principal, timings)),
+        }
+    }
+
+    fn hold(
+        &self,
+        group_id: &str,
+        command: &str,
+        principal: &Principal,
+        timings: (Option<i64>, Option<i64>),
+    ) -> FanOutResult {
+        let id = Uuid::new_v4().simple().to_string();
+        let now = self.config.clock.wall();
+        let request = ApprovalRequest {
+            id: id.clone(),
+            worker_id: format!("group:{group_id}"),
+            submitter_id: principal.subject_id.clone(),
+            command: command.to_owned(),
+            status: ApprovalStatus::Pending,
+            created_at: now,
+            expires_at: now + APPROVAL_TIMEOUT_S,
+            group_id: Some(group_id.to_owned()),
+            is_fanout: true,
+            revision: 0,
+            origin_browser: None,
+            origin_generation: None,
+        };
+        {
+            // Held across both steps: a decision must find the command.
+            let mut held = self.held();
+            let revision = match self.hub.approvals().add(request) {
+                Ok(revision) => revision,
+                Err(error) => {
+                    return self.unsent(group_id, command, Some(&error.to_string()));
+                }
+            };
+            held.insert(
+                id.clone(),
+                Held {
+                    revision,
+                    group_id: group_id.to_owned(),
+                    command: command.to_owned(),
+                    timings,
+                    principal: principal.clone(),
+                },
+            );
+        }
+        let shown: String = command.chars().take(EVENT_COMMAND_CHARS).collect();
+        let event = [
+            ("group_id".to_owned(), json!(group_id)),
+            ("command".to_owned(), json!(shown)),
+            ("request_id".to_owned(), json!(id)),
+            ("principal".to_owned(), json!(principal.subject_id)),
+        ];
+        self.hub.append_event(
+            &format!("group:{group_id}"),
+            "terminal.fanout.hold",
+            event.into_iter().collect(),
+        );
+        FanOutResult {
+            send_id: id.clone(),
+            approval_required: true,
+            approval_id: Some(id),
+            ..self.unsent(group_id, command, None)
+        }
+    }
+
+    /// Decides a held command, once: later or concurrent decisions, ones that
+    /// come too late, and requests that are not fan-out get `None`.
+    ///
+    /// An approved command is authorized again, as its submitter, and sent.
+    /// The caller checks that `resolver` is an admin and not the submitter.
+    /// The decision is carried out even if this future is dropped.
+    pub async fn resolve_approval(
+        &self,
+        request_id: &str,
+        approve: bool,
+        resolver: &str,
+    ) -> Option<FanOutResolution> {
+        let (controller, id) = (self.clone(), request_id.to_owned());
+        let resolver = resolver.to_owned();
+        let decided = tokio::spawn(async move { controller.decide(&id, approve, &resolver).await });
+        decided.await.unwrap_or_else(|error| {
+            Self::log().error(&format!("fanout_release_failed error={error}"));
+            None
+        })
+    }
+
+    async fn decide(
+        &self,
+        request_id: &str,
+        approve: bool,
+        resolver: &str,
+    ) -> Option<FanOutResolution> {
+        let approvals = self.hub.approvals();
+        let found = approvals.get(request_id).filter(|r| r.is_fanout)?;
+        let claimed_as = if approve {
+            ApprovalStatus::Resolving
+        } else {
+            ApprovalStatus::Rejected
+        };
+        // An expired hold is forgotten by the hub's sweep.
+        let request = approvals.claim(request_id, found.revision, claimed_as)?;
+        let held = self.take_held(&request);
+        if !approve {
+            Self::log().info(&format!(
+                "fanout_approval_rejected request_id={request_id} by={resolver}"
+            ));
+            return Some(FanOutResolution {
+                status: ApprovalStatus::Rejected,
+                detail: None,
+                result: None,
+            });
+        }
+        let mut settlement = Settlement {
+            controller: self,
+            request: &request,
+            status: ApprovalStatus::Refused,
+        };
+        let result = match held {
+            Some(held) => Some(self.release(held).await),
+            None => None,
+        };
+        let not_pending = Some("fanout_approval_not_pending".to_owned());
+        let (status, detail) = result
+            .as_ref()
+            .map_or((ApprovalStatus::Refused, not_pending), verdict);
+        settlement.status = status;
+        Self::log().info(&format!(
+            "fanout_approval_released request_id={request_id} by={resolver} status={}",
+            status.as_str()
+        ));
+        Some(FanOutResolution {
+            status,
+            detail,
+            result,
+        })
+    }
+
+    /// Sends an approved command, without asking the gate again.
+    async fn release(&self, held: Held) -> FanOutResult {
+        match self.authorize(&held.group_id, &held.principal).await {
+            Ok(snapshot) => {
+                self.dispatch(snapshot, &held.command, &held.principal, held.timings)
+                    .await
+            }
+            Err(error) => self.unsent(&held.group_id, &held.command, Some(error)),
+        }
+    }
+}
