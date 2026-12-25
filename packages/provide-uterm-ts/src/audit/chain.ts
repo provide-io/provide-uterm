@@ -309,6 +309,33 @@ function saysTheUnreadable(parsed: unknown): boolean {
   }
 }
 
+/**
+ * One line of a log as a record, or why it is none: it is not JSON, says
+ * something no other verifier could read, or names a field twice.
+ */
+function parseLine(line: string): { record: AuditRecord } | { problem: string } {
+  let parsed: unknown;
+  try {
+    // Keeping what the hash was taken over: `1.0`, and integers past 2**53.
+    parsed = pyJsonLoads(line);
+  } catch {
+    return { problem: "unparseable" };
+  }
+  const depth = nestingOf(line);
+  if (depth === undefined) {
+    return { problem: "duplicate field on" };
+  }
+  return depth > MAX_RECORD_DEPTH || saysTheUnreadable(parsed)
+    ? { problem: "unparseable" }
+    : { record: parsed as AuditRecord };
+}
+
+/** One line of a log as a verifier reads it, or nothing when none could. */
+export function readRecord(line: string): AuditRecord | undefined {
+  const read = parseLine(line);
+  return "record" in read ? read.record : undefined;
+}
+
 /** What verifying a written log found, including one that will not parse. */
 export interface VerifyLogResult extends Omit<VerifyResult, "reason"> {
   reason: VerifyReason | string | undefined;
@@ -355,21 +382,11 @@ export function verifyAuditLog(contents: string | Uint8Array | undefined, option
     if (line === "") {
       continue;
     }
-    let parsed: unknown;
-    try {
-      // Keeping what the hash was taken over: `1.0`, and integers past 2**53.
-      parsed = pyJsonLoads(line);
-    } catch {
-      return refuseLine("unparseable");
+    const read = parseLine(line);
+    if ("problem" in read) {
+      return refuseLine(read.problem);
     }
-    const depth = nestingOf(line);
-    if (depth === undefined) {
-      return refuseLine("duplicate field on");
-    }
-    if (depth > MAX_RECORD_DEPTH || saysTheUnreadable(parsed)) {
-      return refuseLine("unparseable");
-    }
-    records.push(parsed as AuditRecord);
+    records.push(read.record);
   }
 
   return verifyRecords(records, options);
