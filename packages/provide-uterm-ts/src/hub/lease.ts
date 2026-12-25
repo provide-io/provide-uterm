@@ -94,6 +94,13 @@ export interface AcquireRestOptions {
   hijackId: string;
   /** Monotonic time the lease is measured from. */
   now: number;
+  /**
+   * The authenticated subject the lease belongs to, when there is one.
+   *
+   * Part of the lease from the moment it exists, so nobody else can release it
+   * in between.
+   */
+  acquiredBy?: string | undefined;
 }
 
 /** The outcome of an acquire attempt. */
@@ -235,6 +242,7 @@ export class HijackLeaseManager {
         acquiredAt: options.now,
         leaseExpiresAt: options.now + options.leaseSeconds,
         lastHeartbeat: options.now,
+        acquiredBy: options.acquiredBy,
       };
       current.hijackPending = undefined;
     } finally {

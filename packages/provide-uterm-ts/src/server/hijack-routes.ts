@@ -80,7 +80,7 @@
  */
 
 import { extractPromptId, type HijackSession, type InputMode } from "../hub/index.ts";
-import { canMutateSession, canReadSession } from "./authorization.ts";
+import { type AuthorizableSession, canMutateSession, canReadSession, isAdmin, isOwner } from "./authorization.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionRegistry } from "./session-registry.ts";
 import type { ShareViewerRevocations } from "./viewer-revocation.ts";
@@ -502,6 +502,9 @@ async function acquire(request: Request, workerId: string, options: HijackRouteO
     leaseSeconds,
     hijackId,
     now: hub.monotonic(),
+    // The *authenticated* subject, which is not the self-declared `owner`
+    // label: release checks ownership against this one.
+    acquiredBy: options.principal.subject_id,
   });
   if (!result.ok) {
     if (result.reason !== "already_hijacked") {
@@ -522,12 +525,6 @@ async function acquire(request: Request, workerId: string, options: HijackRouteO
   hub.store.notifyHijackChanged(workerId, { enabled: true, owner });
   await hub.appendEvent(workerId, "hijack_acquired", { hijack_id: hijackId, owner, lease_s: leaseSeconds });
   await hub.router.broadcastHijackState(workerId);
-  // The *authenticated* subject, which is not the self-declared `owner`
-  // label: release checks ownership against this one. Present, because the
-  // acquire above committed it and nothing has awaited since — the same
-  // reading the reference marks `pragma: no branch`.
-  const held = (await hub.lease.getRestSession(workerId, hijackId)) as HijackSession;
-  held.acquiredBy = options.principal.subject_id;
   return Response.json({
     ok: true,
     worker_id: workerId,
@@ -706,6 +703,20 @@ async function step(
   });
 }
 
+/**
+ * Whether a caller may drop a lease: whoever took it, the session's owner, or
+ * a global administrator. A lease with no acquirer recorded keeps the older
+ * model: possession of the unguessable id is the capability.
+ */
+function mayRelease(principal: HijackPrincipal, held: HijackSession, session: AuthorizableSession): boolean {
+  return (
+    held.acquiredBy === undefined ||
+    held.acquiredBy === principal.subject_id ||
+    isOwner(principal, session) ||
+    isAdmin(principal)
+  );
+}
+
 /** Give the lease back. */
 async function release(
   workerId: string,
@@ -715,10 +726,9 @@ async function release(
 ): Promise<Response> {
   const hub = options.hub;
   const owner = held.owner;
-  // Only whoever took the lease may drop it — not every operator who can
-  // reach the route. A lease with no acquirer recorded keeps the older
-  // model: possession of the unguessable id is the capability.
-  if (held.acquiredBy !== undefined && held.acquiredBy !== options.principal.subject_id) {
+  // Present, because the gate found it.
+  const session = options.registry.definition(workerId) as AuthorizableSession;
+  if (!mayRelease(options.principal, held, session)) {
     return leaseError(403, "Not the lease owner.");
   }
   const { ok, shouldResume } = await hub.lease.releaseRest(workerId, hijackId);

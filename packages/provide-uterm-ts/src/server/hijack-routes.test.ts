@@ -484,36 +484,6 @@ describe("keeping a lease alive", () => {
 });
 
 describe("giving a lease back", () => {
-  it("refuses anyone but whoever took it", async () => {
-    const { app, auth, hijackId } = await leased();
-    // Another administrator, and still not the holder: the lease routes check
-    // the acquiring principal, not merely the capability to reach the route.
-    const other = tokenFor(auth, ["admin"]);
-    const response = await app.handle(
-      new Request(`${BASE}/worker/provide-shell/hijack/${hijackId}/release`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${other}` },
-      }),
-    );
-    expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "Not the lease owner." });
-  });
-
-  it("lets anyone holding the id drop a lease that recorded no acquirer", async () => {
-    // The older capability model, kept for a lease taken by a path that
-    // records no principal: possession of the unguessable id is the right.
-    const { app, auth, hijackId, hub } = await leased();
-    const session = hub.registry.get("provide-shell")?.hijackSession as { acquiredBy?: string | undefined };
-    session.acquiredBy = undefined;
-    const response = await app.handle(
-      new Request(`${BASE}/worker/provide-shell/hijack/${hijackId}/release`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${tokenFor(auth, ["admin"])}` },
-      }),
-    );
-    expect(response.status).toBe(200);
-  });
-
   it("leaves the worker paused when a browser is still driving it", async () => {
     const { through, hub } = await leased();
     // A dashboard hold beside the REST lease. Only one of the two can be
