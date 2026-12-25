@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { type ControlChunk, ControlFrameDecoder, encodeControlFrame } from "../control-channel/index.ts";
+import { pyJsonLoads } from "../pycompat/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import { DeckMuxPresence, type DeckMuxPresenceOptions } from "./index.ts";
 
@@ -290,8 +291,10 @@ describe("a presence update", () => {
     const length = Buffer.byteLength(record.raw).toString(16).padStart(8, "0");
     const frame = `\x10\x02${length}:${record.raw}`;
     if (record.raw.includes("1e400")) {
-      // It never gets as far as the service.
+      // It gets no further than the decoder, and no further than the service
+      // from a caller that does not use one.
       expect(() => new ControlFrameDecoder().feed(frame)).toThrow("invalid control json");
+      await service.handleMessage("w1", ws, pyJsonLoads(record.raw) as Record<string, unknown>, who);
     } else {
       const [chunk] = new ControlFrameDecoder().feed(frame);
       await service.handleMessage("w1", ws, (chunk as ControlChunk).control, who);
