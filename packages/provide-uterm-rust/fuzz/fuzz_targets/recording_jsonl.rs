@@ -10,7 +10,8 @@ use provide_uterm::recording::{LocalFileStore, Query, Store};
 
 fuzz_target!(|data: &[u8]| {
     let dir = std::env::temp_dir().join(format!("uterm-fuzz-recording-{}", std::process::id()));
-    if std::fs::create_dir_all(&dir).is_err() || std::fs::write(dir.join("s.jsonl"), data).is_err() {
+    if std::fs::create_dir_all(&dir).is_err() || std::fs::write(dir.join("s.jsonl"), data).is_err()
+    {
         return;
     }
     let store = LocalFileStore::new(&dir);

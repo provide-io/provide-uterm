@@ -13,6 +13,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { PyFloat } from "../pycompat/index.ts";
 import type { WorkerMessage } from "./base.ts";
 
 /** The screen the overlay is drawn for. */
@@ -140,8 +141,11 @@ export function modeBanner(mode: string): string {
  * host-key check.
  */
 export function pyTruthy(value: unknown): boolean {
-  // Only containers need saying: JavaScript and Python already agree that a
+  // Only containers and marked floats need saying: JavaScript and Python already agree that a
   // zero, an empty string, a false and a nothing are all false.
+  if (value instanceof PyFloat) {
+    return value.value !== 0;
+  }
   if (typeof value === "object" && value !== null) {
     return Object.keys(value).length > 0;
   }

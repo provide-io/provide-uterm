@@ -143,3 +143,13 @@ Network code must: bind/connect with explicit timeouts, cap message and
 frame sizes, never disable certificate verification by default, and take its
 default ports/timeouts from `defaults`. Async tests use `#[tokio::test]` and
 must not sleep for fixed wall-clock time where an event can be awaited.
+
+## Working in parallel
+
+- Scratch files go in a directory of your own (`mktemp -d`), never loose in a
+  shared temp directory, and you delete only what you created.
+- Build output is large: when a module is finished, remove the worktree's
+  `target/` and `fuzz/target/` directories.
+- A dependency conflict in `Cargo.toml` is resolved as the union of both
+  sides; lock files are regenerated, never hand-merged; `fuzz/Cargo.toml`
+  keeps every target. Never commit a file with conflict markers.

@@ -18,5 +18,7 @@ const SECRET: &str = "AKIAIOSFODNN7EXAMPLE"; // pragma: allowlist secret
 
 fuzz_target!(|data: &str| {
     let _ = REDACTOR.redact(data);
-    assert!(!REDACTOR.redact(&format!("{data} {SECRET} ")).contains(SECRET));
+    assert!(!REDACTOR
+        .redact(&format!("{data} {SECRET} "))
+        .contains(SECRET));
 });

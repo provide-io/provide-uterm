@@ -13,26 +13,11 @@
  * `screen.menuScan`, which finds the same matches.
  */
 
+import { PY_SPACE, pyStrip } from "../pycompat/index.ts";
+
 /** The start of an option: an opener, the key, a closer. */
 const OPTION_HEAD = /[<[(]([A-Z0-9])[>\])]/g;
 const OPENERS: ReadonlySet<string> = new Set("<[(");
-
-/**
- * What `\s` and `str.strip` take for whitespace in CPython. ECMAScript's `\s`
- * lacks U+001C to U+001F and U+0085, and adds U+FEFF.
- */
-const PY_SPACE_CLASS = "[\\t-\\r\\x1c- \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]";
-const PY_SPACE = new RegExp(PY_SPACE_CLASS);
-const PY_STRIP = new RegExp(`^${PY_SPACE_CLASS}+`);
-
-/** `str.strip`, whose trailing half must not be a regex: `\s+$` is quadratic. */
-function pyStrip(text: string): string {
-  let end = text.length;
-  while (end > 0 && PY_SPACE.test(text[end - 1] as string)) {
-    end -= 1;
-  }
-  return text.slice(0, end).replace(PY_STRIP, "");
-}
 
 /** For every index, the two answers that matching a description needs. */
 interface MenuScan {

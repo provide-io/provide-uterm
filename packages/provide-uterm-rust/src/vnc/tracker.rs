@@ -1,0 +1,93 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The client's copy of a remote screen.
+
+use super::error::VncError;
+use crate::gui::RgbaImage;
+
+/// A framebuffer updated by raw RGBA rectangles.
+#[derive(Debug, Clone)]
+pub struct FramebufferTracker {
+    image: RgbaImage,
+}
+
+/// The part of `[at, at + len)` inside `[0, side)`, as (offset into the
+/// source, offset into the screen, length).
+fn clip(at: i64, len: i64, side: u32) -> Option<(usize, usize, usize)> {
+    let start = at.max(0);
+    let end = at.saturating_add(len).min(side.into());
+    let visible = usize::try_from(end.checked_sub(start)?).ok()?;
+    let source = usize::try_from(start.checked_sub(at)?).ok()?;
+    (visible > 0).then_some((source, usize::try_from(start).ok()?, visible))
+}
+
+impl FramebufferTracker {
+    /// A transparent-black screen.
+    ///
+    /// # Errors
+    /// [`VncError::Dimensions`] for a side outside `1..=MAX_RFB_DIMENSION`.
+    pub fn new(width: i64, height: i64) -> Result<Self, VncError> {
+        RgbaImage::new(width, height, None)
+            .map(|image| Self { image })
+            .map_err(|_| VncError::Dimensions { width, height })
+    }
+
+    /// Copy a `w`×`h` RGBA rectangle to `(x, y)`; whatever falls outside the
+    /// screen is clipped, and bytes beyond the rectangle are ignored.
+    ///
+    /// # Errors
+    /// [`VncError::UpdateDimensions`] for a negative or overflowing size;
+    /// [`VncError::PixelBuffer`] for too few pixels.
+    pub fn apply_raw_update(
+        &mut self,
+        x: i64,
+        y: i64,
+        w: i64,
+        h: i64,
+        pixels: &[u8],
+    ) -> Result<(), VncError> {
+        let sizes = usize::try_from(w).ok().zip(usize::try_from(h).ok());
+        let Some((stride, need)) = sizes.and_then(|(w, h)| {
+            let stride = w.checked_mul(4)?;
+            Some((stride, stride.checked_mul(h)?))
+        }) else {
+            return Err(VncError::UpdateDimensions { w, h });
+        };
+        if pixels.len() < need {
+            return Err(VncError::PixelBuffer {
+                need,
+                got: pixels.len(),
+            });
+        }
+        let (Some((src_x, dst_x, cols)), Some((src_y, dst_y, rows))) = (
+            clip(x, w, self.image.width()),
+            clip(y, h, self.image.height()),
+        ) else {
+            return Ok(());
+        };
+        let screen_stride = self.image.width() as usize * 4;
+        let source = pixels.chunks_exact(stride).skip(src_y).take(rows);
+        let screen = self
+            .image
+            .pixels_mut()
+            .chunks_exact_mut(screen_stride)
+            .skip(dst_y);
+        for (from, to) in source.zip(screen) {
+            // Both ranges lie inside their rows: `clip` bounds them.
+            if let (Some(from), Some(to)) = (
+                from.get(src_x * 4..(src_x + cols) * 4),
+                to.get_mut(dst_x * 4..(dst_x + cols) * 4),
+            ) {
+                to.copy_from_slice(from);
+            }
+        }
+        Ok(())
+    }
+
+    /// A detached copy of the screen.
+    #[must_use]
+    pub fn image(&self) -> RgbaImage {
+        self.image.clone()
+    }
+}

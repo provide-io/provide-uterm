@@ -4,6 +4,7 @@
 //
 
 import { describe, expect, it } from "vitest";
+import { type ControlChunk, ControlFrameDecoder, encodeControlFrame } from "../control-channel/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import { DeckMuxPresence, type DeckMuxPresenceOptions } from "./index.ts";
 
@@ -46,6 +47,7 @@ interface ServiceGolden {
     broadcast_on_unknown_type: Broadcast[];
   };
   update_wire: Array<{ raw: string; broadcast: Broadcast[]; raised: string | null; warning_reset: boolean }>;
+  update_numbers: Array<{ raw: string; sent: string[]; warning_reset: boolean }>;
   queue: {
     broadcast_on_queue: Broadcast[];
     broadcast_on_arrow: Broadcast[];
@@ -272,6 +274,23 @@ describe("a presence update", () => {
 
     await service.handleMessage("w1", ws, JSON.parse(record.raw) as Record<string, unknown>, who);
     expect(hub.drain()).toStrictEqual(record.broadcast);
+    expect(manager.checkAutoTransfer(25, ["u2"]).shouldWarn).toBe(record.warning_reset);
+  });
+
+  it.each(golden.update_numbers)("keeps the numbers of $raw as the reference does", async (record) => {
+    const { hub, service } = build();
+    const ws = socket();
+    const who = { subjectId: "u1", displayName: "Alice" };
+    await service.onBrowserConnect("w1", ws, "operator", who);
+    hub.drain();
+    service.getPresenceStore("w1").setOwner("u1");
+    const manager = service.getTransferManager("w1");
+    manager.checkAutoTransfer(25, ["u2"]);
+
+    const length = Buffer.byteLength(record.raw).toString(16).padStart(8, "0");
+    const [chunk] = new ControlFrameDecoder().feed(`\x10\x02${length}:${record.raw}`);
+    await service.handleMessage("w1", ws, (chunk as ControlChunk).control, who);
+    expect(hub.drain().map(({ msg }) => encodeControlFrame(msg))).toStrictEqual(record.sent);
     expect(manager.checkAutoTransfer(25, ["u2"]).shouldWarn).toBe(record.warning_reset);
   });
 

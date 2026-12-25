@@ -552,43 +552,38 @@ export class Screen {
    * Erase within the current line.
    *
    * `how` is 0 to the end of the line, 1 from its start to the cursor
-   * inclusive, and 2 the whole line.
+   * inclusive, and 2 the whole line. Any other erases nothing.
    */
   eraseInLine(how: number): void {
-    if (how === 1) {
-      this.#blankRange(this.cursor.y, 0, this.cursor.x + 1);
-      return;
+    if (how <= 2) {
+      this.#blankRange(this.cursor.y, how === 0 ? this.cursor.x : 0, how === 1 ? this.cursor.x + 1 : this.cols);
     }
-    if (how === 2) {
-      this.#blankRange(this.cursor.y, 0, this.cols);
-      return;
-    }
-    this.#blankRange(this.cursor.y, this.cursor.x, this.cols);
   }
 
   /**
    * Erase within the screen.
    *
    * `how` is 0 to the end of the screen, 1 from its start to the cursor, and
-   * 2 the whole screen.
+   * 2 or 3 the whole screen. Any other erases nothing.
    */
   eraseInDisplay(how: number): void {
-    if (how === 1) {
-      for (let y = 0; y < this.cursor.y; y += 1) {
-        this.#blankRange(y, 0, this.cols);
-      }
-      this.#blankRange(this.cursor.y, 0, this.cursor.x + 1);
+    if (how > 3) {
       return;
     }
-    if (how === 2) {
-      for (let y = 0; y < this.rows; y += 1) {
-        this.#blankRange(y, 0, this.cols);
-      }
-      return;
-    }
-    this.#blankRange(this.cursor.y, this.cursor.x, this.cols);
-    for (let y = this.cursor.y + 1; y < this.rows; y += 1) {
+    const last = how === 1 ? this.cursor.y : this.rows;
+    for (let y = how === 0 ? this.cursor.y + 1 : 0; y < last; y += 1) {
       this.#blankRange(y, 0, this.cols);
+    }
+    if (how < 2) {
+      this.eraseInLine(how);
+    }
+  }
+
+  /** Fill every cell with an `E`, in the style it has (DECALN). */
+  alignmentDisplay(): void {
+    for (let i = 0; i < this.rows * this.cols; i += 1) {
+      const [y, x] = [Math.floor(i / this.cols), i % this.cols];
+      this.#set(y, x, { ...(this.peek(y, x) ?? defaultChar()), data: "E" });
     }
   }
 
