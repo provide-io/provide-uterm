@@ -138,6 +138,26 @@ describe("what a session says about itself", () => {
   });
 });
 
+describe("being woken", () => {
+  it("is at the earliest of the times asked for", async () => {
+    const ctx = new FakeContext("s1");
+    const subject = state(ctx);
+    subject.wakeAt(START + 60.5);
+    subject.wakeAt(START + 90);
+    await ctx.settle();
+    expect(ctx.alarmAt).toBe((START + 60) * 1000 + 500);
+    subject.wakeAt(START + 30);
+    subject.wakeAt(START + 40);
+    await ctx.settle();
+    expect(ctx.alarmAt).toBe((START + 30) * 1000);
+    // Taken off when it goes, so that the next one can be later.
+    ctx.alarmAt = undefined;
+    subject.wakeAt(START + 90);
+    await ctx.settle();
+    expect(ctx.alarmAt).toBe((START + 90) * 1000);
+  });
+});
+
 describe("what the next runtime finds", () => {
   it("is the mode, the screen and the worker", () => {
     const ctx = new FakeContext("s1");
@@ -157,12 +177,13 @@ describe("what the next runtime finds", () => {
     expect(next.workerGeneration).toBeUndefined();
   });
 
-  it("is the lease, for as long as it had left", () => {
+  it("is the lease, for as long as it had left", async () => {
     const ctx = new FakeContext("s1");
     const subject = state(ctx);
     const { session } = subject.hijack.acquire("alice", 60);
     Object.assign(session as object, { acquiredBy: "user-1" });
     subject.persistLease(session as never);
+    await ctx.settle();
     expect(ctx.alarmAt).toBe((START + 60) * 1000);
 
     vi.advanceTimersByTime(59_000);

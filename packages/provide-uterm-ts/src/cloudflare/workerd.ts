@@ -31,6 +31,7 @@ export interface DurableObjectContext {
   storage: {
     /** Absent from a class that was not migrated to SQLite. */
     sql?: { exec(query: string, ...bindings: unknown[]): Iterable<Row> };
+    getAlarm(): Promise<number | null>;
     setAlarm(scheduledTime: number): Promise<void>;
   };
   acceptWebSocket(socket: RuntimeSocket): void;

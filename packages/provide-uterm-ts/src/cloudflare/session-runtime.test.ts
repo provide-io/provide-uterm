@@ -1,0 +1,456 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hashToken } from "../serverauth/token-hash.ts";
+import type { FakeSocket } from "../testing/cf-durable-object.ts";
+import { type Asked, Deployment, ORIGIN, stubWorkerd, tokenFor, WORKER_TOKEN } from "../testing/cf-session.ts";
+import { KV_REFRESH_S, SessionRuntime } from "./index.ts";
+
+const START = 1_800_000_000;
+
+beforeEach(async () => {
+  await stubWorkerd();
+  vi.useFakeTimers({ now: START * 1000, toFake: ["Date", "performance"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const later = (seconds: number): void => void vi.advanceTimersByTime(seconds * 1000);
+
+/** What a refusal says. */
+async function refusal(response: Response): Promise<unknown> {
+  return { status: response.status, ...((await response.json()) as object) };
+}
+
+describe("who is let in", () => {
+  it("does not start on settings that are not safe", () => {
+    const { ctx, env } = new Deployment();
+    expect(() => new SessionRuntime(ctx, { ...env, WORKER_BEARER_TOKEN: "short" } as never)).toThrow(
+      "WORKER_BEARER_TOKEN",
+    );
+    expect(() => new SessionRuntime(ctx, { ...env, AUTH_MODE: "none" } as never)).toThrow("AUTH_MODE");
+  });
+
+  it.each(["/ws/worker/s1/term", "/ws/raw/s1/term"])("is nobody without the worker's token on %s", async (path) => {
+    const app = new Deployment();
+    const denied = { status: 403, error: "worker authentication required" };
+    expect(await refusal(await app.upgrade(path))).toEqual(denied);
+    expect(await refusal(await app.upgrade(path, { token: `${WORKER_TOKEN}x` }))).toEqual(denied);
+    expect(await refusal(await app.upgrade(path, { token: await tokenFor("root", ["admin"]) }))).toEqual(denied);
+    expect(app.ctx.sockets).toEqual([]);
+    expect(app.ctx.rows("runtime_activations")).toBe(0);
+    expect((await app.upgrade(path, { token: WORKER_TOKEN })).status).toBe(101);
+  });
+
+  it("is the agent of a tunnel by the tunnel's own token, until that is revoked", async () => {
+    const app = new Deployment();
+    app.register({ worker_token_hash: hashToken("tunnel-token") });
+    const path = "/ws/worker/s1/term";
+    expect((await app.upgrade(path, { token: "tunnel-token" })).status).toBe(101);
+    expect((await app.upgrade(path, { token: "another" })).status).toBe(403);
+    app.register({ worker_token_hash: null });
+    later(60);
+    expect((await app.upgrade(path, { token: "tunnel-token" })).status).toBe(403);
+  });
+
+  it("is a browser by its caller's token", async () => {
+    const app = new Deployment();
+    const path = "/ws/browser/s1/term";
+    expect(await refusal(await app.upgrade(path))).toEqual({ status: 401, error: "authentication required" });
+    expect(await refusal(await app.upgrade(path, { token: "x.y.z" }))).toMatchObject({
+      status: 401,
+      error: "invalid token",
+    });
+    const expired = await tokenFor("user-1", ["admin"], { exp: START - 3600 });
+    expect((await app.upgrade(path, { token: expired })).status).toBe(401);
+    expect((await app.upgrade(path, { token: WORKER_TOKEN })).status).toBe(401);
+    expect(app.ctx.rows("runtime_activations")).toBe(0);
+    expect(app.ctx.rows("resume_tokens")).toBe(0);
+    expect((await app.upgrade(path, { token: await tokenFor("user-1", ["viewer"]) })).status).toBe(101);
+  });
+
+  it("is a browser by the cookie of a share of this session", async () => {
+    const app = new Deployment();
+    app.register({
+      share_token_hash: hashToken("look"),
+      control_token_hash: hashToken("drive"),
+      expires_at: START + 100,
+    });
+    const cookie = (token: string): Asked => ({ headers: { Cookie: `uterm_tunnel_s1=${token}` } });
+    const viewer = await app.connect("/ws/browser/s1/term", cookie("look"));
+    expect(viewer.take()[0]).toMatchObject({ type: "hello", role: "viewer", can_hijack: false });
+    const driver = await app.connect("/ws/browser/s1/term", cookie("drive"));
+    expect(driver.take()[0]).toMatchObject({ type: "hello", role: "admin", can_hijack: true });
+    expect((await app.upgrade("/ws/browser/s1/term", cookie("other"))).status).toBe(401);
+    later(101);
+    expect((await app.upgrade("/ws/browser/s1/term", cookie("look"))).status).toBe(401);
+  });
+
+  it("is no page of another site", async () => {
+    const app = new Deployment();
+    const token = await tokenFor("user-1", ["admin"]);
+    const path = "/ws/browser/s1/term";
+    const from = (Origin: string): Asked => ({ token, headers: { Origin } });
+    expect(await refusal(await app.upgrade(path, from("https://evil.example.test")))).toEqual({
+      status: 403,
+      error: "cross_site_blocked",
+    });
+    expect(app.ctx.sockets).toEqual([]);
+    expect((await app.upgrade(path, from(ORIGIN))).status).toBe(101);
+  });
+
+  it.each([
+    ["private", "viewer", "user-2", 403],
+    ["private", "operator", "user-2", 403],
+    ["private", "viewer", "user-1", 101],
+    ["private", "admin", "user-2", 101],
+    ["operator", "viewer", "user-2", 403],
+    ["operator", "operator", "user-2", 101],
+    ["operator", "viewer", "user-1", 101],
+    ["public", "viewer", "user-2", 101],
+  ])("sees a %s session as %s %s: %i", async (visibility, role, subject, status) => {
+    const app = new Deployment();
+    app.register({ visibility, owner: "user-1" });
+    const response = await app.upgrade("/ws/browser/s1/term", { token: await tokenFor(subject, [role]) });
+    expect(response.status).toBe(status);
+    if (status === 403) {
+      expect(await response.json()).toEqual({ error: "forbidden" });
+    }
+  });
+
+  it("is not a stranger while nobody can say whose session it is", async () => {
+    const app = new Deployment();
+    app.kv.broken = true;
+    const path = "/ws/browser/s1/term";
+    expect((await app.upgrade(path, { token: await tokenFor("user-1", ["operator"]) })).status).toBe(403);
+    expect((await app.upgrade(path, { token: await tokenFor("root", ["admin"]) })).status).toBe(101);
+  });
+
+  it("says nothing of a deleted session to a stranger", async () => {
+    const app = new Deployment();
+    await app.worker();
+    app.ctx.db.exec("UPDATE session_state SET deleted_at = 1");
+    app.evict();
+    expect((await app.upgrade("/ws/browser/s1/term")).status).toBe(401);
+    const token = await tokenFor("root", ["admin"]);
+    expect(await refusal(await app.upgrade("/ws/browser/s1/term", { token }))).toEqual({
+      status: 404,
+      error: "not_found",
+      path: "/ws/browser/s1/term",
+    });
+    expect((await app.upgrade("/ws/worker/s1/term", { token: WORKER_TOKEN })).status).toBe(404);
+  });
+
+  it("finds nothing at a path that nothing serves", async () => {
+    const app = new Deployment();
+    const token = await tokenFor("root", ["admin"]);
+    expect((await app.ask("/ws/browser/s1/term")).status).toBe(401);
+    expect((await app.ask("/ws/browser/s1/term", { token })).status).toBe(404);
+    expect((await app.upgrade("/elsewhere", { token })).status).toBe(404);
+  });
+});
+
+describe("a worker", () => {
+  it("is announced to whoever is watching, and to the registry", async () => {
+    const app = new Deployment();
+    app.register({ display_name: "one", owner: "user-1", visibility: "operator" });
+    const browser = await app.browser();
+    expect(browser.take()[0]).toMatchObject({ type: "hello", worker_online: false });
+    const raw = await app.connect("/ws/raw/s1/term", { token: WORKER_TOKEN });
+    await app.worker();
+    expect(browser.take()).toEqual([{ type: "worker_connected", worker_id: "s1", ts: START }]);
+    expect(raw.sent).toEqual(["\r\n[worker connected]\r\n"]);
+    expect(app.kv.session("s1")).toMatchObject({
+      connected: true,
+      hijacked: false,
+      display_name: "one",
+      owner: "user-1",
+      visibility: "operator",
+    });
+    expect(app.ctx.alarmAt).toBe((START + KV_REFRESH_S) * 1000);
+  });
+
+  it("gives way to the next one, which it does not outlive", async () => {
+    const app = new Deployment();
+    const browser = await app.browser();
+    const first = await app.worker();
+    const second = await app.worker();
+    expect(first.closed).toEqual([{ code: 1012, reason: "worker replaced" }]);
+    browser.take();
+
+    await app.hangUp(first);
+    expect(browser.take()).toEqual([]);
+    expect(app.kv.session("s1")).toMatchObject({ connected: true });
+
+    first.readyState = 1;
+    await app.say(first, "late");
+    expect(first.closed.at(-1)).toEqual({ code: 1008, reason: "stale worker generation" });
+    expect(browser.take()).toEqual([]);
+
+    await app.say(second, "now");
+    expect(browser.take()).toEqual([{ type: "term", data: "now" }]);
+  });
+
+  it.each(["close", "error"] as const)("is missed when it goes by %s", async (how) => {
+    const app = new Deployment();
+    const browser = await app.browser();
+    const worker = await app.worker();
+    const raw = await app.connect("/ws/raw/s1/term", { token: WORKER_TOKEN });
+    browser.take();
+    await app.hangUp(worker, how);
+    await app.hangUp(worker, how);
+    expect(browser.take()).toEqual([{ type: "worker_disconnected", worker_id: "s1", ts: START }]);
+    expect(raw.sent).toEqual(["\r\n[worker disconnected]\r\n"]);
+    expect(app.kv.session("s1")).toBeUndefined();
+  });
+
+  it("is paused at once when it comes back to a session that is hijacked", async () => {
+    const app = new Deployment();
+    const first = await app.worker();
+    const browser = await app.browser();
+    await app.say(browser, { type: "hijack_request" });
+    await app.hangUp(first);
+    later(20);
+    const second = await app.worker();
+    expect(second.take()).toEqual([
+      { type: "control", action: "pause", owner: "browser", lease_s: 40, ts: START + 20 },
+    ]);
+  });
+
+  it("is turned away from a hijacked session when it cannot be paused", async () => {
+    const app = new Deployment();
+    const first = await app.worker();
+    const browser = await app.browser();
+    await app.say(browser, { type: "hijack_request" });
+    browser.take();
+    const { WebSocketPair } = globalThis as unknown as { WebSocketPair: new () => { 1: FakeSocket } };
+    vi.stubGlobal(
+      "WebSocketPair",
+      class extends WebSocketPair {
+        constructor() {
+          super();
+          this[1].broken = true;
+        }
+      },
+    );
+    const response = await app.upgrade("/ws/worker/s1/term", { token: WORKER_TOKEN });
+    expect(await refusal(response)).toEqual({ status: 409, error: "worker replacement rejected" });
+    expect(app.ctx.sockets.at(-1)?.closed).toEqual([{ code: 1011, reason: "failed to restore active lease" }]);
+    expect(first.closed).toEqual([]);
+    await app.say(first, "still here");
+    expect(browser.take()).toEqual([{ type: "term", data: "still here" }]);
+  });
+
+  it("does not talk in bytes here", async () => {
+    const app = new Deployment();
+    const worker = await app.worker();
+    await app.say(worker, new ArrayBuffer(3));
+    expect(worker.closed).toEqual([{ code: 1003, reason: "text expected" }]);
+  });
+});
+
+describe("a plain terminal", () => {
+  it("is shown the screen and what follows, and types without asking", async () => {
+    const app = new Deployment();
+    const worker = await app.worker();
+    await app.say(worker, { type: "snapshot", screen: "$ ls", ts: 1 });
+    const raw = await app.connect("/ws/raw/s1/term", { token: WORKER_TOKEN });
+    expect(raw.sent.splice(0)).toEqual(["$ ls"]);
+    await app.say(worker, "file\r\n");
+    await app.say(worker, { type: "snapshot", screen: "$ ", ts: 2 });
+    await app.say(worker, { type: "analysis", formatted: "a prompt", ts: 2 });
+    expect(raw.sent).toEqual(["file\r\n", "$ "]);
+    await app.say(raw, "pwd\r");
+    await app.say(raw, new Uint8Array([0x1b, 0xe9]).buffer);
+    expect(worker.take()).toEqual([
+      { type: "term", data: "pwd\r" },
+      { type: "term", data: "\u001b\u00e9" },
+    ]);
+  });
+
+  it("is hung up on when it says too much at once", async () => {
+    const app = new Deployment("s1", { MAX_WS_MESSAGE_BYTES: "1024" });
+    const worker = await app.worker();
+    const raw = await app.connect("/ws/raw/s1/term", { token: WORKER_TOKEN });
+    await app.say(raw, "\u00e9".repeat(512));
+    expect(worker.take()).toHaveLength(1);
+    await app.say(raw, "\u00e9".repeat(513));
+    expect(raw.closed).toEqual([{ code: 1009, reason: "message too large" }]);
+    expect(worker.take()).toEqual([]);
+    raw.readyState = 1;
+    await app.say(raw, new ArrayBuffer(1025));
+    expect(raw.closed).toHaveLength(2);
+  });
+
+  it("is forgotten once it is gone", async () => {
+    const app = new Deployment();
+    const worker = await app.worker();
+    const raw = await app.connect("/ws/raw/s1/term", { token: WORKER_TOKEN });
+    await app.hangUp(raw);
+    await app.say(worker, "x");
+    expect(raw.sent).toEqual([]);
+    const broken = await app.connect("/ws/raw/s1/term", { token: WORKER_TOKEN });
+    broken.broken = true;
+    await app.say(worker, "y");
+    broken.broken = false;
+    await app.say(worker, "z");
+    expect(broken.sent).toEqual([]);
+  });
+});
+
+describe("after hibernation", () => {
+  it("goes on with everybody who is still connected", async () => {
+    const app = new Deployment();
+    await app.worker();
+    await app.browser("admin");
+    await app.browser("viewer");
+    await app.connect("/ws/raw/s1/term", { token: WORKER_TOKEN });
+    await app.say(app.ctx.sockets[1] as FakeSocket, { type: "hijack_request" });
+    for (const socket of app.ctx.sockets) {
+      socket.sent.length = 0;
+    }
+
+    const [worker, admin, viewer, raw] = app.evict() as [FakeSocket, FakeSocket, FakeSocket, FakeSocket];
+    await app.say(worker, "out");
+    expect(admin.take()).toEqual([{ type: "term", data: "out" }]);
+    expect(viewer.take()).toEqual([{ type: "term", data: "out" }]);
+    expect(raw.sent).toEqual(["out"]);
+    await app.say(admin, "in");
+    expect(worker.take()).toEqual([{ type: "term", data: "in" }]);
+    await app.say(viewer, "in");
+    expect(viewer.take()).toEqual([{ type: "error", message: "not_owner" }]);
+    await app.say(admin, { type: "ping" });
+    expect(admin.take()[0]).toMatchObject({ type: "heartbeat", runtime_activation_seq: 2 });
+
+    const late = await app.browser("viewer");
+    expect(late.take()[0]).toMatchObject({ type: "hello", worker_online: true });
+  });
+
+  it("goes on without the name of the object, which its sockets know", async () => {
+    const app = new Deployment(null);
+    const worker = await app.worker();
+    const browser = await app.browser();
+    browser.take();
+    app.ctx.db.exec("DELETE FROM runtime_activations");
+    const [workerNow, browserNow] = app.evict() as [FakeSocket, FakeSocket];
+    expect(worker.closed).toEqual([]);
+    await app.ring();
+    await app.say(workerNow, "out");
+    expect(browserNow.take()).toEqual([{ type: "term", data: "out" }]);
+  });
+
+  it("does not listen to a worker that was replaced", async () => {
+    const app = new Deployment();
+    const old = await app.worker();
+    await app.worker();
+    old.readyState = 1;
+    const [oldNow] = app.evict() as [FakeSocket];
+    const browser = await app.browser();
+    browser.take();
+    await app.say(oldNow, "late");
+    expect(browser.take()).toEqual([]);
+    expect(oldNow.closed.at(-1)).toEqual({ code: 1008, reason: "stale worker generation" });
+  });
+
+  it("does not give a browser a hijack that has gone to somebody else", async () => {
+    const app = new Deployment();
+    await app.worker();
+    const browser = await app.browser();
+    await app.say(browser, { type: "hijack_request" });
+    app.ctx.db.exec("UPDATE session_state SET owner = 'somebody'");
+    const [, browserNow] = app.evict() as [FakeSocket, FakeSocket];
+    browserNow.take();
+    await app.say(browserNow, "in");
+    expect(browserNow.take()).toEqual([{ type: "error", message: "not_owner" }]);
+  });
+
+  it("hangs up on whoever is still in a deleted session", async () => {
+    const app = new Deployment();
+    await app.worker();
+    const browser = await app.browser();
+    app.ctx.db.exec("UPDATE session_state SET deleted_at = 1");
+    const [workerNow, browserNow] = app.evict() as [FakeSocket, FakeSocket];
+    browser.take();
+    await app.say(workerNow, "out");
+    await app.say(browserNow, "in");
+    expect(workerNow.closed).toEqual([{ code: 1001, reason: "session deleted" }]);
+    expect(browserNow.closed).toEqual([{ code: 1001, reason: "session deleted" }]);
+    expect(browserNow.take()).toEqual([]);
+    await app.ring();
+    expect(app.ctx.alarmAt).toBeUndefined();
+  });
+});
+
+describe("a request that names no session", () => {
+  it("is asked who it is from, and finds nothing", async () => {
+    const app = new Deployment(null);
+    expect((await app.ask("/elsewhere")).status).toBe(401);
+    expect((await app.ask("/elsewhere", { token: await tokenFor("root", ["admin"]) })).status).toBe(404);
+  });
+});
+
+describe("the alarm", () => {
+  it("ends a lease that nobody extended", async () => {
+    const app = new Deployment();
+    const worker = await app.worker();
+    const browser = await app.browser();
+    await app.say(browser, { type: "hijack_request" });
+    worker.take();
+    browser.take();
+    later(59);
+    await app.ring();
+    expect(worker.take()).toEqual([]);
+    expect(app.ctx.alarmAt).toBe((START + 60) * 1000);
+    later(1);
+    await app.ring();
+    expect(worker.take()).toMatchObject([{ type: "control", action: "resume", owner: "lease_expired" }]);
+    expect(browser.take()).toMatchObject([{ type: "hijack_state", hijacked: false }]);
+    expect(app.ctx.alarmAt).toBe((START + 60 + KV_REFRESH_S) * 1000);
+  });
+
+  it("ends it in a runtime that was started for it", async () => {
+    const app = new Deployment();
+    await app.worker();
+    const browser = await app.browser();
+    await app.say(browser, { type: "hijack_request" });
+    later(60);
+    const [worker, browserNow] = app.evict() as [FakeSocket, FakeSocket];
+    worker.take();
+    browserNow.take();
+    await app.ring();
+    expect(worker.take()).toMatchObject([{ action: "resume", owner: "lease_expired" }]);
+    expect(browserNow.take()).toMatchObject([{ type: "hijack_state", hijacked: false }]);
+  });
+
+  it("does not write what it assumes over what the registry has", async () => {
+    const app = new Deployment();
+    app.register({ visibility: "private", owner: "user-1" });
+    app.kv.broken = true;
+    await app.worker();
+    app.kv.broken = false;
+    await app.browser();
+    expect(app.kv.session("s1")).toEqual({ session_id: "s1", visibility: "private", owner: "user-1" });
+    later(KV_REFRESH_S);
+    await app.ring();
+    expect(app.kv.session("s1")).toMatchObject({ connected: true, visibility: "private", owner: "user-1" });
+  });
+
+  it("keeps the registry's entry of a session that has a worker", async () => {
+    const app = new Deployment();
+    const worker = await app.worker();
+    app.kv.entries.clear();
+    later(KV_REFRESH_S);
+    await app.ring();
+    expect(app.kv.session("s1")).toMatchObject({ connected: true });
+    await app.hangUp(worker);
+    app.kv.entries.clear();
+    await app.ring();
+    expect(app.kv.entries.size).toBe(0);
+    expect(app.ctx.alarmAt).toBeUndefined();
+  });
+});

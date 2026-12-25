@@ -1,0 +1,600 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * A session's connections, and everything that goes over them.
+ *
+ * Port of the socket half of `provide.uterm.cloudflare.do.session_runtime.io`
+ * and of `.lifecycle`.
+ *
+ * What an arriving or departing socket causes is decided in
+ * `session-lifecycle.ts`; here it is done. workerd tells an object about a
+ * message, a close and a failure, but not that a socket has opened, so a socket
+ * is taken in where it is accepted.
+ *
+ * A send either works at once or throws. So what is decided and sent in one go
+ * cannot be overtaken, and {@link Session.exclusive} is for what has to wait
+ * for something in between.
+ */
+
+import { TokenBucket } from "../ratelimit/ratelimit.ts";
+import {
+  attachmentFields,
+  type BrowserRole,
+  browserRole,
+  encodeAttachment,
+  type SocketKind,
+  socketKind,
+} from "./attachment.ts";
+import type { CloudflareConfig } from "./config.ts";
+import { FlowController, PAUSE } from "./flow-control.ts";
+import { updateKvSession } from "./registry.ts";
+import { SessionEntry } from "./session-entry.ts";
+import { broadcastHijackState, type HijackStateInput, hijackStateFrame } from "./session-io.ts";
+import {
+  type LifecycleAction,
+  lifecycleStateAfter,
+  onSocketClose,
+  onSocketError,
+  onSocketOpen,
+} from "./session-lifecycle.ts";
+import { randomId, SessionState } from "./session-state.ts";
+import { SocketRegistry, wsKey } from "./socket-registry.ts";
+import { type DurableObjectContext, monotonicNow, type RuntimeSocket, type WorkerEnv, wallNow } from "./workerd.ts";
+import { frameForWire } from "./ws-send.ts";
+
+/** How many random bytes a resume token is made of. */
+export const RESUME_TOKEN_BYTES = 32;
+
+/**
+ * How many frames a browser may send in a second: that much input, and as much
+ * of everything else. The hosted server's own default.
+ */
+export const BROWSER_FRAMES_PER_S = 300;
+
+/** What the owner of a browser's lease begins with. */
+export const BROWSER_OWNER = "browser:";
+
+/** `readyState` of a socket that is open. */
+const OPEN = 1;
+
+/** What a browser is counted against. */
+interface BrowserLimits {
+  input: TokenBucket;
+  control: TokenBucket;
+}
+
+/** The connections of one session. */
+export class Session {
+  readonly state: SessionState;
+  readonly entry: SessionEntry;
+  readonly config: CloudflareConfig;
+  readonly registry: SocketRegistry;
+  readonly flow: FlowController;
+  readonly #ctx: DurableObjectContext;
+  readonly #env: WorkerEnv;
+  /** Sockets that left, which the runtime may go on listing. */
+  readonly #gone = new WeakSet<RuntimeSocket>();
+  readonly #limits = new WeakMap<RuntimeSocket, BrowserLimits>();
+  #turn: Promise<unknown> = Promise.resolve();
+
+  constructor(ctx: DurableObjectContext, env: WorkerEnv, config: CloudflareConfig) {
+    this.#ctx = ctx;
+    this.#env = env;
+    this.config = config;
+    this.state = new SessionState(ctx, config);
+    this.entry = new SessionEntry(env.SESSION_REGISTRY);
+    this.flow = new FlowController({
+      highWater: config.limits.backpressure_high_water_bytes,
+      lowWater: config.limits.backpressure_low_water_bytes,
+      ackGraceS: config.limits.backpressure_ack_grace_s,
+    });
+    this.registry = new SocketRegistry(this.flow);
+    this.recall();
+  }
+
+  /** Take up the sockets that were open before this runtime was started. */
+  recall(): void {
+    if (this.state.deleted) {
+      return;
+    }
+    for (const socket of this.#ctx.getWebSockets()) {
+      this.#recall(socket);
+    }
+  }
+
+  #recall(socket: RuntimeSocket): void {
+    const kind = socketKind(socket);
+    if (kind === "worker" && !this.isCurrentWorker(socket)) {
+      return;
+    }
+    this.registry.register(socket, kind);
+    if (kind === "worker") {
+      this.state.lifecycle = "running";
+      return;
+    }
+    const { resume_token: token, hijack_id: hijackId } = attachmentFields(socket);
+    if (token !== undefined) {
+      this.registry.resumeTokens.set(wsKey(socket), token);
+    }
+    // Both have to agree: the lease may since have gone to somebody else.
+    const active = this.state.hijack.session;
+    if (active !== undefined && active.hijackId === hijackId && active.owner === this.ownerOf(socket)) {
+      this.registry.hijackOwners.set(wsKey(socket), hijackId);
+    }
+  }
+
+  /** Do one thing after the other, where each may have to wait for something. */
+  exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const result = this.#turn.then(work);
+    this.#turn = result.catch(() => undefined);
+    return result;
+  }
+
+  // ---------------------------------------------------------------------
+  // Who is connected
+  // ---------------------------------------------------------------------
+
+  /** The worker, if one is attached. */
+  get worker(): RuntimeSocket | undefined {
+    return this.registry.worker as RuntimeSocket | undefined;
+  }
+
+  /** The browsers that are still there. */
+  get browsers(): RuntimeSocket[] {
+    return this.#ctx
+      .getWebSockets()
+      .filter((socket) => !this.#gone.has(socket) && socketKind(socket) === "browser" && isOpen(socket));
+  }
+
+  /** What a browser may do. */
+  roleOf(socket: RuntimeSocket): BrowserRole {
+    return browserRole(socket, { mode: this.config.jwt.mode });
+  }
+
+  /**
+   * Whom a lease belongs to that a browser takes.
+   *
+   * What it may come back with, so that it is still its own when it does.
+   */
+  ownerOf(socket: RuntimeSocket): string {
+    const id = wsKey(socket);
+    return `${BROWSER_OWNER}${this.registry.resumeTokens.get(id) ?? id}`;
+  }
+
+  /** Whether this browser holds the hijack. */
+  holdsHijack(socket: RuntimeSocket): boolean {
+    const active = this.state.hijack.session;
+    return active !== undefined && this.registry.hijackOwners.get(wsKey(socket)) === active.hijackId;
+  }
+
+  /** Whether this is the worker that is listened to. */
+  isCurrentWorker(socket: RuntimeSocket): boolean {
+    const generation = attachmentFields(socket).worker_generation;
+    return generation !== undefined && generation === this.state.workerGeneration;
+  }
+
+  /** Whether a browser may send another frame just now. */
+  allows(socket: RuntimeSocket, kind: keyof BrowserLimits): boolean {
+    let limits = this.#limits.get(socket);
+    if (limits === undefined) {
+      limits = { input: new TokenBucket(BROWSER_FRAMES_PER_S), control: new TokenBucket(BROWSER_FRAMES_PER_S) };
+      this.#limits.set(socket, limits);
+    }
+    return limits[kind].allow();
+  }
+
+  // ---------------------------------------------------------------------
+  // Arriving and leaving
+  // ---------------------------------------------------------------------
+
+  /**
+   * Accept a socket and tell it, and everybody else, what it is there for.
+   *
+   * @returns Whether it was taken. A worker is not when the session is hijacked
+   *   and it cannot be told so.
+   */
+  async join(socket: RuntimeSocket, kind: SocketKind, role: BrowserRole): Promise<boolean> {
+    this.#ctx.acceptWebSocket(socket);
+    const { resume_enabled: resumeEnabled, resume_ttl_s: resumeTtlS } = this.config;
+    const resumeToken = kind === "browser" && resumeEnabled ? randomId(RESUME_TOKEN_BYTES) : undefined;
+    this.attach(socket, kind, role, randomId(), { resumeToken });
+    if (kind === "worker" && !this.#installWorker(socket)) {
+      return false;
+    }
+    const actions = onSocketOpen({
+      role: kind,
+      deleted: false,
+      workerId: this.state.workerId,
+      wsId: wsKey(socket),
+      browserRole: role,
+      workerCurrent: true,
+      inputMode: this.state.inputMode,
+      presence: this.entry.presence,
+      workerOnline: this.worker !== undefined,
+      alreadyInitialized: false,
+      resumeEnabled,
+      resumeTtlS,
+      resumeToken: resumeToken ?? "",
+      lastSnapshot: this.state.snapshot,
+      now: wallNow(),
+    });
+    if (kind === "worker") {
+      this.state.lifecycle = "running";
+    }
+    await this.#carryOut(socket, actions);
+    return true;
+  }
+
+  /** Let a socket go, and everything that was its own. */
+  async leave(socket: RuntimeSocket, event: "close" | "error"): Promise<void> {
+    if (this.#gone.has(socket)) {
+      return;
+    }
+    this.#gone.add(socket);
+    const role = socketKind(socket);
+    const departure = {
+      role,
+      deleted: this.state.deleted,
+      workerId: this.state.workerId,
+      wsId: wsKey(socket),
+      presence: this.entry.presence,
+      heldHijack: this.holdsHijack(socket),
+      resumeToken: this.registry.resumeTokens.get(wsKey(socket)),
+      workerCurrent: role === "worker" && this.isCurrentWorker(socket),
+      now: wallNow(),
+    };
+    this.state.lifecycle = lifecycleStateAfter(event, departure) ?? this.state.lifecycle;
+    await this.#carryOut(socket, event === "close" ? onSocketClose(departure) : onSocketError(departure));
+  }
+
+  /** Do what was decided about a socket. */
+  async #carryOut(socket: RuntimeSocket, actions: readonly LifecycleAction[]): Promise<void> {
+    for (const action of actions) {
+      switch (action.kind) {
+        case "restore_browser_identity":
+          this.registry.register(socket, "browser");
+          break;
+        case "register_socket":
+          this.registry.register(socket, action.role);
+          break;
+        case "create_resume_token":
+          // Nothing else would ever take away the ones nobody came back with.
+          this.state.store.cleanupExpiredTokens();
+          this.state.store.createResumeToken(action.token, action.worker_id, action.role, action.ttl);
+          this.registry.resumeTokens.set(wsKey(socket), action.token);
+          break;
+        case "send":
+          this.send(socket, action.frame);
+          break;
+        case "send_text":
+          this.#sendRaw(socket, action.text);
+          break;
+        case "presence_sync":
+          this.#sendPresence(socket);
+          break;
+        case "send_hijack_state":
+          this.send(socket, { ...this.hijackState(socket) });
+          break;
+        case "broadcast_browsers":
+          this.broadcast(action.frame);
+          break;
+        case "broadcast_worker_frame":
+          this.publish(action.frame);
+          break;
+        case "broadcast_hijack_state":
+          await this.broadcastHijackState();
+          break;
+        case "mark_resume_hijack_owner":
+          this.state.store.markResumeHijackOwner(action.token, action.owner);
+          break;
+        case "remove_browser_socket":
+          await this.#removeBrowser(socket, action.released);
+          break;
+        case "unregister_worker_socket":
+          if (action.current) {
+            this.registry.worker = undefined;
+            this.state.workerGeneration = undefined;
+          }
+          break;
+        case "remove_socket":
+          this.registry.remove(socket);
+          break;
+        case "update_kv":
+          await this.updateRegistry(action.connected);
+          break;
+      }
+    }
+  }
+
+  /** Forget a browser, and give up the hijack it held. */
+  async #removeBrowser(socket: RuntimeSocket, held: boolean): Promise<void> {
+    if (held) {
+      await this.exclusive(async () => {
+        const active = this.state.hijack.session;
+        if (active !== undefined && this.holdsHijack(socket)) {
+          await this.endHijack(active.hijackId, "browser_disconnected");
+        }
+      });
+    }
+    this.registry.remove(socket);
+  }
+
+  /** Make this the worker that is listened to, in the place of any other. */
+  #installWorker(socket: RuntimeSocket): boolean {
+    const active = this.state.hijack.session;
+    if (active !== undefined) {
+      const lease = Math.max(1, Math.trunc(active.leaseExpiresAt - monotonicNow()));
+      // Before it counts as the worker: a new one is not paused yet, and what
+      // it does until it is would be nobody's.
+      if (!trySend(socket, frameForWire(controlFrame("pause", active.owner, lease)))) {
+        tryClose(socket, 1011, "failed to restore active lease");
+        return false;
+      }
+    }
+    const generation = randomId();
+    this.attach(socket, "worker", "admin", `worker-${generation}`, { workerGeneration: generation });
+    const before = this.worker;
+    this.registry.register(socket, "worker");
+    this.state.workerGeneration = generation;
+    if (before !== undefined) {
+      tryClose(before, 1012, "worker replaced");
+    }
+    return true;
+  }
+
+  /** Write down on a socket what it is. */
+  attach(
+    socket: RuntimeSocket,
+    kind: SocketKind,
+    role: BrowserRole,
+    socketId: string,
+    more: { resumeToken?: string | undefined; workerGeneration?: string; hijackId?: string | undefined },
+  ): void {
+    socket.serializeAttachment(encodeAttachment({ kind, role, workerId: this.state.workerId, socketId, ...more }));
+  }
+
+  /** Record that a browser holds a hijack, or that it holds none. */
+  setHijackOwner(socket: RuntimeSocket, hijackId: string | undefined, role = this.roleOf(socket)): void {
+    const id = wsKey(socket);
+    if (hijackId === undefined) {
+      this.registry.hijackOwners.delete(id);
+    } else {
+      this.registry.hijackOwners.set(id, hijackId);
+    }
+    this.attach(socket, "browser", role, id, { resumeToken: this.registry.resumeTokens.get(id), hijackId });
+  }
+
+  /** End a hijack and let the worker go on. */
+  async endHijack(hijackId: string, owner: string): Promise<boolean> {
+    this.state.hijack.release(hijackId);
+    this.state.clearLease();
+    return await this.controlWorker("resume", owner, 0);
+  }
+
+  // ---------------------------------------------------------------------
+  // Sending
+  // ---------------------------------------------------------------------
+
+  /** Send a browser one frame. A browser that cannot take it has left. */
+  send(socket: RuntimeSocket, frame: Record<string, unknown>): void {
+    this.#sendBrowser(socket, frameForWire(frame));
+  }
+
+  #sendBrowser(socket: RuntimeSocket, message: string): void {
+    if (trySend(socket, message)) {
+      // Counted as the browser counts what it acknowledges.
+      this.flow.onSent(wsKey(socket), Buffer.byteLength(message, "utf-8"));
+    } else {
+      this.#dismiss(socket);
+    }
+  }
+
+  /** Send plain text to a socket that takes no frames. */
+  #sendRaw(socket: RuntimeSocket, text: string): void {
+    if (!trySend(socket, text)) {
+      this.#dismiss(socket);
+    }
+  }
+
+  /** Let a socket go that failed, once what is going on is done. */
+  #dismiss(socket: RuntimeSocket): void {
+    this.#ctx.waitUntil(this.leave(socket, "error"));
+  }
+
+  /** Send every browser a frame, as far as they keep up. */
+  broadcast(frame: Record<string, unknown>, except?: RuntimeSocket): void {
+    const message = frameForWire(frame);
+    if (message.length > this.config.limits.max_buffer_bytes) {
+      console.warn(`frame of ${message.length} is over the buffer limit worker_id=${this.state.workerId}`);
+      return;
+    }
+    for (const socket of this.browsers) {
+      // Output a browser is too slow for is left out; the screen it is sent
+      // once it has caught up stands for it.
+      if (socket === except || (frame.type === "term" && this.flow.isCongested(wsKey(socket)))) {
+        continue;
+      }
+      this.#sendBrowser(socket, message);
+    }
+    this.applyFlow();
+  }
+
+  /** Tell the worker to hold or go on, and refresh whoever has caught up. */
+  applyFlow(): void {
+    const decision = this.flow.decide(monotonicNow());
+    if (decision !== undefined) {
+      this.sendWorker({
+        type: "control",
+        action: decision === PAUSE ? "flow_pause" : "flow_resume",
+        ts: wallNow(),
+      });
+    }
+    if (this.flow.takeRecovered().size > 0) {
+      this.requestSnapshot();
+    }
+  }
+
+  /** Ask the worker for the whole screen. */
+  requestSnapshot(): void {
+    this.sendWorker({ type: "snapshot_req", req_id: crypto.randomUUID(), ts: wallNow() });
+  }
+
+  /** Record what the worker said, and pass it on to whoever is watching. */
+  publish(frame: Record<string, unknown>): void {
+    this.state.store.appendEvent(this.state.workerId, String(frame.type), frame);
+    this.broadcast(frame);
+    const text = plainText(frame);
+    if (text !== undefined) {
+      for (const socket of [...this.registry.raw.values()] as RuntimeSocket[]) {
+        this.#sendRaw(socket, text);
+      }
+    }
+  }
+
+  /** Send the worker a frame, if there is one that takes it. */
+  sendWorker(frame: Record<string, unknown>): boolean {
+    const worker = this.worker;
+    if (worker === undefined) {
+      return false;
+    }
+    if (trySend(worker, frameForWire(frame))) {
+      return true;
+    }
+    tryClose(worker, 1011, "worker send failed");
+    this.#dismiss(worker);
+    return false;
+  }
+
+  /** Have the worker pause, step or go on. */
+  async controlWorker(action: "pause" | "step" | "resume", owner: string, leaseS: number): Promise<boolean> {
+    return this.sendWorker(controlFrame(action, owner, leaseS));
+  }
+
+  /** Type into the session. */
+  async typeIn(data: string): Promise<boolean> {
+    return this.sendWorker({ type: "input", data });
+  }
+
+  // ---------------------------------------------------------------------
+  // Telling where things stand
+  // ---------------------------------------------------------------------
+
+  /** Where the hijack stands, for one browser. */
+  hijackState(socket: RuntimeSocket): ReturnType<typeof hijackStateFrame> {
+    return hijackStateFrame({
+      ...this.#hijackNow(),
+      browserHijackId: this.registry.hijackOwners.get(wsKey(socket)),
+    });
+  }
+
+  #hijackNow(): Omit<HijackStateInput, "browserHijackId"> {
+    return {
+      session: this.state.hijack.session,
+      inputMode: this.state.inputMode,
+      now: wallNow(),
+      monotonic: monotonicNow(),
+    };
+  }
+
+  /** Tell every browser where the hijack stands. */
+  async broadcastHijackState(): Promise<void> {
+    const byId = new Map(this.browsers.map((socket) => [wsKey(socket), socket]));
+    const targets = [...byId.keys()].map((wsId) => ({ wsId, hijackId: this.registry.hijackOwners.get(wsId) }));
+    await broadcastHijackState(targets, this.#hijackNow(), async (wsId, frame) => {
+      this.send(byId.get(wsId) as RuntimeSocket, { ...frame });
+    });
+  }
+
+  /** Tell an arriving browser who else is there. */
+  #sendPresence(socket: RuntimeSocket): void {
+    if (!this.entry.presence) {
+      return;
+    }
+    const ids = this.registry.presenceIds({ exclude: socket, liveSockets: () => this.browsers });
+    this.send(socket, {
+      type: "presence_sync",
+      users: ids.map((id) => ({ user_id: id })),
+      config: {
+        auto_transfer_idle_s: this.config.deckmux_auto_transfer_idle_s,
+        keystroke_queue: this.config.deckmux_keystroke_queue,
+      },
+      ts: wallNow(),
+    });
+  }
+
+  /**
+   * Write to the registry whether the session has a worker.
+   *
+   * What the session is goes along, so that has to be known: written from an
+   * assumption, it would stand in the place of what the registry really has.
+   */
+  async updateRegistry(connected: boolean): Promise<void> {
+    if (connected && !this.state.described) {
+      await this.entry.refresh(this.state.workerId);
+      this.state.describe(this.entry);
+      if (this.entry.unreadable) {
+        return;
+      }
+    }
+    await updateKvSession(this.#env, this.state.workerId, {
+      connected,
+      hijacked: this.state.hijack.session !== undefined,
+      input_mode: this.state.inputMode,
+      meta: this.state.meta,
+    });
+  }
+}
+
+/** Whether a socket can still be sent something. */
+function isOpen(socket: RuntimeSocket): boolean {
+  return socket.readyState === undefined || socket.readyState === OPEN;
+}
+
+/** Send, and say whether that worked. */
+function trySend(socket: RuntimeSocket, message: string): boolean {
+  try {
+    socket.send(message);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Close a socket that may be closed already. */
+export function tryClose(socket: RuntimeSocket, code: number, reason: string): void {
+  try {
+    socket.close(code, reason);
+  } catch {
+    // It is gone, which is what was asked for.
+  }
+}
+
+/**
+ * A control frame for the worker.
+ *
+ * A browser's lease is in the name of its resume token. The worker is told that
+ * it is a browser's, and not what that browser could be resumed with.
+ */
+function controlFrame(action: string, owner: string, leaseS: number): Record<string, unknown> {
+  const shown = owner.startsWith(BROWSER_OWNER) ? BROWSER_OWNER.slice(0, -1) : owner;
+  return { type: "control", action, owner: shown, lease_s: leaseS, ts: wallNow() };
+}
+
+/** What a plain terminal is shown of a frame, if anything. */
+function plainText(frame: Record<string, unknown>): string | undefined {
+  switch (frame.type) {
+    case "term":
+      return String(frame.data);
+    case "snapshot":
+      return String(frame.screen);
+    case "worker_connected":
+      return "\r\n[worker connected]\r\n";
+    case "worker_disconnected":
+      return "\r\n[worker disconnected]\r\n";
+    default:
+      return undefined;
+  }
+}

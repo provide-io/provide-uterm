@@ -76,6 +76,7 @@ export class SessionState {
   #inputMode: SessionInputMode = "hijack";
   #snapshot: Snapshot | undefined;
   #workerGeneration: string | undefined;
+  #alarm: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectContext, config: CloudflareConfig) {
     this.#ctx = ctx;
@@ -173,6 +174,11 @@ export class SessionState {
     this.#metaStored = true;
   }
 
+  /** Whether what the session is was ever learned, and is not just assumed. */
+  get described(): boolean {
+    return this.#metaStored;
+  }
+
   get inputMode(): SessionInputMode {
     return this.#inputMode;
   }
@@ -220,8 +226,20 @@ export class SessionState {
     this.store.clearLease(this.workerId);
   }
 
-  /** Have the object woken, in seconds since the epoch. */
+  /**
+   * Have the object woken by then, in seconds since the epoch.
+   *
+   * There is one alarm for everything that has to be seen to, so it is only
+   * ever moved forward. Whoever is woken too early asks again.
+   */
   wakeAt(wallSeconds: number): void {
-    this.#ctx.waitUntil(this.#ctx.storage.setAlarm(Math.trunc(wallSeconds * 1000)));
+    const at = Math.trunc(wallSeconds * 1000);
+    this.#alarm = this.#alarm.then(async () => {
+      const set = await this.#ctx.storage.getAlarm();
+      if (set === null || at < set) {
+        await this.#ctx.storage.setAlarm(at);
+      }
+    });
+    this.#ctx.waitUntil(this.#alarm);
   }
 }

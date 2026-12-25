@@ -83,6 +83,7 @@ export class FakeContext implements DurableObjectContext {
       sql: {
         exec: (query, ...bindings) => this.db.prepare(query).all(...(bindings as SQLInputValue[])),
       },
+      getAlarm: async () => this.alarmAt ?? null,
       setAlarm: async (at) => {
         this.alarmAt = at;
       },
