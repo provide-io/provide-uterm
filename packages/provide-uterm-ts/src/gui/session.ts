@@ -68,6 +68,8 @@ export interface GraphicalSession {
   injectPointer(x: number, y: number, buttonMask: number): void;
   /** Press (`down`) or release an X11 keysym. */
   injectKey(keySym: number, down: boolean): void;
+  /** Let go of the console, where there is something to let go of. */
+  close?(): void;
 }
 
 /** The in-memory console behind the `memory` protocol. */
