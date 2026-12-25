@@ -1,4 +1,118 @@
 {
+  "admin_session_scope": [
+    {
+      "claims": {},
+      "name": "absent",
+      "refused": false,
+      "scope": null
+    },
+    {
+      "claims": {
+        "admin_session_scope": "session-a_1"
+      },
+      "name": "a session id",
+      "refused": false,
+      "scope": "session-a_1"
+    },
+    {
+      "claims": {
+        "admin_session_scope": "  session-a  "
+      },
+      "name": "padded",
+      "refused": false,
+      "scope": "session-a"
+    },
+    {
+      "claims": {
+        "admin_session_scope": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "name": "at the length limit",
+      "refused": false,
+      "scope": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "claims": {
+        "admin_session_scope": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "name": "one past the limit",
+      "refused": true,
+      "scope": null
+    },
+    {
+      "claims": {
+        "admin_session_scope": ""
+      },
+      "name": "empty",
+      "refused": true,
+      "scope": null
+    },
+    {
+      "claims": {
+        "admin_session_scope": "   "
+      },
+      "name": "whitespace only",
+      "refused": true,
+      "scope": null
+    },
+    {
+      "claims": {
+        "admin_session_scope": "session a"
+      },
+      "name": "with a space inside",
+      "refused": true,
+      "scope": null
+    },
+    {
+      "claims": {
+        "admin_session_scope": "../session"
+      },
+      "name": "with a slash",
+      "refused": true,
+      "scope": null
+    },
+    {
+      "claims": {
+        "admin_session_scope": "session-a\n"
+      },
+      "name": "with a trailing newline inside the padding",
+      "refused": false,
+      "scope": "session-a"
+    },
+    {
+      "claims": {
+        "admin_session_scope": null
+      },
+      "name": "null",
+      "refused": true,
+      "scope": null
+    },
+    {
+      "claims": {
+        "admin_session_scope": 42
+      },
+      "name": "a number",
+      "refused": true,
+      "scope": null
+    },
+    {
+      "claims": {
+        "admin_session_scope": true
+      },
+      "name": "a boolean",
+      "refused": true,
+      "scope": null
+    },
+    {
+      "claims": {
+        "admin_session_scope": [
+          "session-a"
+        ]
+      },
+      "name": "a list",
+      "refused": true,
+      "scope": null
+    }
+  ],
   "header_mode": [
     {
       "cookies": {

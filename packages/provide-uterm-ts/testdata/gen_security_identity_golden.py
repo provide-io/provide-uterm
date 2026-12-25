@@ -15,6 +15,9 @@ differently admits somebody the reference refuses.
 * ``header_mode``: the principal in ``header`` auth mode. Cookies are the
   caller's own claim and are consulted only when the proxy sent no identity
   header at all — one that is present but empty still counts as sent.
+* ``admin_session_scope``: the JWT claim confining an admin to one session. A
+  claim that is present but unreadable refuses the token (``refused``); only an
+  absent claim means unscoped.
 
 Usage (from the repository root)::
 
@@ -31,7 +34,7 @@ from typing import Any
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
 
 from provide.uterm.auth import ResolvedIdentity
-from provide.uterm.server.auth import LocalIdentityProvider
+from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
 from provide.uterm.server.models import AuthConfig
 
 OUT = Path(__file__).with_name("security_identity_golden.json")
@@ -90,6 +93,33 @@ def _header_case(name: str, headers: dict[str, str], cookies: dict[str, str]) ->
     }
 
 
+# (name, claims).
+SCOPE_CASES: list[tuple[str, dict[str, Any]]] = [
+    ("absent", {}),
+    ("a session id", {"admin_session_scope": "session-a_1"}),
+    ("padded", {"admin_session_scope": "  session-a  "}),
+    ("at the length limit", {"admin_session_scope": "a" * 128}),
+    ("one past the limit", {"admin_session_scope": "a" * 129}),
+    ("empty", {"admin_session_scope": ""}),
+    ("whitespace only", {"admin_session_scope": "   "}),
+    ("with a space inside", {"admin_session_scope": "session a"}),
+    ("with a slash", {"admin_session_scope": "../session"}),
+    ("with a trailing newline inside the padding", {"admin_session_scope": "session-a\n"}),
+    ("null", {"admin_session_scope": None}),
+    ("a number", {"admin_session_scope": 42}),
+    ("a boolean", {"admin_session_scope": True}),
+    ("a list", {"admin_session_scope": ["session-a"]}),
+]
+
+
+def _scope_case(name: str, claims: dict[str, Any]) -> dict[str, Any]:
+    try:
+        scope, refused = _admin_session_scope_from_claims(claims), False
+    except ValueError:
+        scope, refused = None, True
+    return {"name": name, "claims": claims, "refused": refused, "scope": scope}
+
+
 class _Key:
     """A key as far as the gateway looks: a fingerprint and a public blob."""
 
@@ -138,6 +168,7 @@ async def _ssh_case(name: str, with_resolver: bool, requests: list[str]) -> dict
 
 def main() -> None:
     corpus = {
+        "admin_session_scope": [_scope_case(*case) for case in SCOPE_CASES],
         "header_mode": [_header_case(*case) for case in HEADER_CASES],
         "ssh_gateway": [asyncio.run(_ssh_case(*case)) for case in SSH_SEQUENCES],
     }
