@@ -56,13 +56,23 @@ export type SessionHandler = (
 /** Who sent a request that was let in. */
 export async function callerOf(request: Request, context: SessionAuthContext): Promise<Caller> {
   const now = wallNow();
+  const guest = shareRoleForRequest(request, context, now) !== undefined;
+  const role = (await browserRoleForRequest(request, context, decodeJwt, now)) as BrowserRole;
   const withoutLinks = { ...context, controlTokenHash: undefined, shareTokenHash: undefined };
-  return {
-    guest: shareRoleForRequest(request, context, now) !== undefined,
-    role: (await browserRoleForRequest(request, context, decodeJwt, now)) as BrowserRole,
-    subject: await browserSubjectForRequest(request, context, decodeJwt),
-    admin: (await browserRoleForRequest(request, withoutLinks, decodeJwt, now)) === "admin",
-  };
+  try {
+    return {
+      guest,
+      role,
+      subject: await browserSubjectForRequest(request, context, decodeJwt),
+      admin: (await browserRoleForRequest(request, withoutLinks, decodeJwt, now)) === "admin",
+    };
+  } catch (error) {
+    if (!guest) {
+      throw error;
+    }
+    // Who it is cannot be told now, so the link is all that counts.
+    return { guest, role, subject: undefined, admin: false };
+  }
 }
 
 /** Whether a session is somebody's own. */
