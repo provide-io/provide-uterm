@@ -122,8 +122,6 @@ func TestAPublicKeyIsNoHMACSecret(t *testing.T) {
 func TestGenuineKeysStillVerify(t *testing.T) {
 	key := rsaKey(t)
 	public := rsPublicPEM(t, &key.PublicKey)
-	cert := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate(t, key)}))
-	signed := signRS256(t, key, "")
 	for _, secret := range []string{testKey, "ssh-is-not-the-name-of-a-key-type", `{"only": "looks like JSON"}`} { // pragma: allowlist secret
 		for _, method := range []jwt.SigningMethod{jwt.SigningMethodHS256, jwt.SigningMethodHS384, jwt.SigningMethodHS512} {
 			auth := jwtAuthConfig()
@@ -133,68 +131,121 @@ func TestGenuineKeysStillVerify(t *testing.T) {
 			}
 		}
 	}
-	for name, text := range map[string]string{"a public key": public, "a certificate": cert} {
-		for _, algorithms := range [][]string{{"RS256"}, {"RS256", "HS256"}} {
-			auth := jwtAuthConfig()
-			auth.JWTPublicKeyPEM, auth.JWTAlgorithms = &text, algorithms
-			if _, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(signed); err != nil {
-				t.Errorf("RS256 with %s, %v: %v", name, algorithms, err)
-			}
+	for _, algorithms := range [][]string{{"RS256"}, {"RS256", "HS256"}} {
+		auth := jwtAuthConfig()
+		auth.JWTPublicKeyPEM, auth.JWTAlgorithms = &public, algorithms
+		if _, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(signRS256(t, key, "")); err != nil {
+			t.Errorf("RS256, %v: %v", algorithms, err)
 		}
 	}
 }
 
-// An algorithm this port has no kind of key for verifies nothing.
-func TestAnUnknownAlgorithmFamilyHasNoKey(t *testing.T) {
-	provider := NewLocalIdentityProvider(jwtAuthConfig(), nil)
-	for _, method := range []jwt.SigningMethod{jwt.SigningMethodEdDSA, jwt.SigningMethodNone} {
-		if key, err := provider.jwtKeyFunc(&jwt.Token{Method: method}); err == nil {
-			t.Errorf("%s: %T", method.Alg(), key)
-		}
-	}
-}
-
-// A published key set verifies only what its keys are for: an RSA key no HMAC,
-// and a shared secret, which has no business being published, nothing at all.
-func TestAKeySetVerifiesOnlyWithItsOwnKindOfKey(t *testing.T) {
+// A public key is found in every form it is written in, and only a public key.
+func TestThePublicKeyIsFound(t *testing.T) {
 	key := rsaKey(t)
-	n := base64.RawURLEncoding.EncodeToString(key.N.Bytes())
-	secret := strings.Repeat("s", 32)
-	rsaJWK := map[string]string{"kty": "RSA", "kid": "r", "n": n, "e": "AQAB"}
-	octJWK := map[string]string{"kty": "oct", "kid": "o", "k": base64.RawURLEncoding.EncodeToString([]byte(secret))}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		keys := []any{rsaJWK, octJWK}
-		if r.URL.Path == "/oct" {
-			keys = keys[1:]
+	pkcs1 := &pem.Block{Type: "RSA PUBLIC KEY", Bytes: x509.MarshalPKCS1PublicKey(&key.PublicKey)}
+	for name, text := range map[string]string{
+		"PEM": rsPublicPEM(t, &key.PublicKey), "PKCS #1": string(pem.EncodeToMemory(pkcs1)), "OpenSSH": sshRSA(&key.PublicKey),
+	} {
+		if got, err := publicKey(text); err != nil || !key.PublicKey.Equal(got) {
+			t.Errorf("%s: %v, %v", name, got, err)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"keys": keys})
+	}
+	for name, text := range map[string]string{
+		"a secret":      testKey,
+		"a certificate": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate(t, key)})),
+	} {
+		if got, err := publicKey(text); err == nil {
+			t.Errorf("%s: %T", name, got)
+		}
+	}
+}
+
+func TestAKeySetsUnusableKeysAreSkipped(t *testing.T) {
+	for _, key := range []jwkKey{{Kty: "oct"}, {Kty: "oct", K: "?"}, {Kty: "EC"}} {
+		if got, err := key.key(); err == nil {
+			t.Errorf("%+v: %v", key, got)
+		}
+	}
+}
+
+// keyCase is a row of the corpus: a token that says mallory is an admin.
+type keyCase struct {
+	Key, Kid, Signed, Token, Outcome, Startup string
+	With                                      *string
+	Algorithms                                []string
+}
+
+// auth is the configuration of a row, whose null algorithms are the default.
+func (c keyCase) auth() *serverconfig.AuthConfig {
+	auth := &serverconfig.DefaultServerConfig().Auth
+	worker := strings.Repeat("w", 32)
+	auth.Mode, auth.WorkerBearerToken = "jwt", &worker
+	if c.Algorithms != nil {
+		auth.JWTAlgorithms = c.Algorithms
+	}
+	return auth
+}
+
+func (c keyCase) replay(t *testing.T, auth *serverconfig.AuthConfig, now int64) {
+	t.Helper()
+	provider := NewLocalIdentityProvider(auth, nil)
+	provider.now = func() time.Time { return time.Unix(now, 0) }
+	_, err := provider.PrincipalFromJWTToken(c.Token)
+	if (err == nil) != (c.Outcome == "accepted") {
+		with := ""
+		if c.With != nil {
+			with = " with " + *c.With
+		}
+		t.Errorf("key %q, algorithms %v, signed %s%s: %v, want it %s", c.Key+c.Kid, c.Algorithms, c.Signed, with, err, c.Outcome)
+	}
+}
+
+// TestJWTKeyConfusionCorpus: what anybody can sign with a public key's text
+// makes nobody, and a server with such a pairing does not start.
+func TestJWTKeyConfusionCorpus(t *testing.T) {
+	var corpus struct {
+		Keys  map[string]string
+		Now   int64
+		Cases []keyCase
+	}
+	securityCorpus(t, "jwt_key_confusion", &corpus)
+	if len(corpus.Cases) == 0 {
+		t.Fatal("no rows")
+	}
+	for _, row := range corpus.Cases {
+		auth, key := row.auth(), corpus.Keys[row.Key]
+		auth.JWTPublicKeyPEM = &key
+		row.replay(t, auth, corpus.Now)
+		cfg := serverconfig.DefaultServerConfig()
+		cfg.Auth = *auth
+		if err := ValidateStartup(cfg); (err == nil) != (row.Startup == "accepted") {
+			t.Errorf("key %q, algorithms %v: startup %v, want it %s", row.Key, row.Algorithms, err, row.Startup)
+		}
+	}
+}
+
+// TestJWKSKeyConfusionCorpus: a published key verifies only its own kind of
+// signature, whatever algorithms are allowed.
+func TestJWKSKeyConfusionCorpus(t *testing.T) {
+	var corpus struct {
+		Keys  json.RawMessage
+		Now   int64
+		Cases []keyCase
+	}
+	securityCorpus(t, "jwks_key_confusion", &corpus)
+	if len(corpus.Cases) == 0 {
+		t.Fatal("no rows")
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": corpus.Keys})
 	}))
 	t.Cleanup(server.Close)
 	resetJWKSCache()
 	t.Cleanup(resetJWKSCache)
-	all := []string{"RS256", "PS256", "ES256", "HS256", "HS384", "HS512"}
-	provider := func(path string) *LocalIdentityProvider {
-		auth, url := jwtAuthConfig(), server.URL+path
-		auth.JWTPublicKeyPEM, auth.JWTJWKSURL, auth.JWTAlgorithms = nil, &url, all
-		return NewLocalIdentityProvider(auth, nil)
-	}
-	if _, err := provider("/both").PrincipalFromJWTToken(signRS256(t, key, "r")); err != nil {
-		t.Errorf("a genuine token: %v", err)
-	}
-	pkix, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, path := range []string{"/both", "/oct"} {
-		for _, material := range []string{secret, n, string(key.N.Bytes()), string(pkix), rsPublicPEM(t, &key.PublicKey)} {
-			if p, err := provider(path).PrincipalFromJWTToken(forge(t, jwt.SigningMethodHS256, material)); err == nil {
-				t.Errorf("%s: a forged token made %s", path, p.SubjectID)
-			}
-		}
-		if path == "/oct" {
-			if _, err := provider(path).PrincipalFromJWTToken(signRS256(t, key, "o")); err == nil {
-				t.Error("a shared secret verified an RS256 token")
-			}
-		}
+	for _, row := range corpus.Cases {
+		auth := row.auth()
+		auth.JWTJWKSURL = &server.URL
+		row.replay(t, auth, corpus.Now)
 	}
 }

@@ -33,6 +33,8 @@ type LocalIdentityProvider struct {
 	Auth        *serverconfig.AuthConfig
 	APIKeyStore *ApiKeyStore
 	logger      *slog.Logger
+	// now is the clock tokens are dated by.
+	now func() time.Time
 }
 
 // NewLocalIdentityProvider builds a provider over auth and an optional key store.
@@ -41,6 +43,7 @@ func NewLocalIdentityProvider(auth *serverconfig.AuthConfig, store *ApiKeyStore)
 		Auth:        auth,
 		APIKeyStore: store,
 		logger:      ptel.GetLogger(context.Background(), "provide.uterm.server.auth"),
+		now:         time.Now,
 	}
 }
 
@@ -207,6 +210,7 @@ func (p *LocalIdentityProvider) PrincipalFromJWTToken(token string) (*Principal,
 		// An iat in the future (beyond the skew) would make a share token immune
 		// to every viewer-revocation cutoff; PyJWT refuses it, and so does this.
 		jwt.WithIssuedAt(),
+		jwt.WithTimeFunc(p.now),
 	)
 	claims := jwt.MapClaims{}
 	if _, err := parser.ParseWithClaims(token, claims, p.jwtKeyFunc); err != nil {
@@ -259,18 +263,10 @@ func (p *LocalIdentityProvider) jwtKeyFunc(token *jwt.Token) (any, error) {
 		return resolveJWKSKey(*p.Auth.JWTJWKSURL, token)
 	}
 	if p.Auth.JWTPublicKeyPEM != nil && *p.Auth.JWTPublicKeyPEM != "" {
-		pem := []byte(*p.Auth.JWTPublicKeyPEM)
-		alg := token.Method.Alg()
-		switch {
-		case strings.HasPrefix(alg, "HS"):
+		if strings.HasPrefix(token.Method.Alg(), "HS") {
 			return hmacSecret(*p.Auth.JWTPublicKeyPEM)
-		case strings.HasPrefix(alg, "RS"), strings.HasPrefix(alg, "PS"):
-			return jwt.ParseRSAPublicKeyFromPEM(pem)
-		case strings.HasPrefix(alg, "ES"):
-			return jwt.ParseECPublicKeyFromPEM(pem)
-		default:
-			return nil, fmt.Errorf("no key verifies the algorithm %q", alg)
 		}
+		return publicKey(*p.Auth.JWTPublicKeyPEM)
 	}
 	return nil, errors.New("jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode")
 }

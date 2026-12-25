@@ -25,7 +25,7 @@ import (
 // auth._JWKS_CLIENT_CACHE (one entry per issuer in practice, capped).
 var (
 	jwksCacheMu  sync.Mutex
-	jwksCache    = map[string]map[string]any{} // url -> kid -> public key
+	jwksCache    = map[string]map[string]any{} // url -> kid -> key
 	jwksCacheMax = 16
 	// jwksHTTPClient is the fetcher; overridable in tests.
 	jwksHTTPClient = &http.Client{Timeout: 10 * time.Second}
@@ -36,6 +36,7 @@ type jwkKey struct {
 	Kid string `json:"kid"`
 	N   string `json:"n"`
 	E   string `json:"e"`
+	K   string `json:"k"`
 }
 
 type jwkSet struct {
@@ -43,7 +44,7 @@ type jwkSet struct {
 }
 
 // resolveJWKSKey fetches (and caches) the JWKS document for url and returns the
-// public key matching the token's kid header. Ports the JWKS path of
+// key matching the token's kid header. Ports the JWKS path of
 // _resolve_jwt_key (which Python delegates to PyJWKClient).
 func resolveJWKSKey(url string, token *jwt.Token) (any, error) {
 	kid, _ := token.Header["kid"].(string)
@@ -101,17 +102,12 @@ func fetchJWKS(url string) (map[string]any, error) {
 	}
 	out := map[string]any{}
 	for _, k := range set.Keys {
-		if k.Kty != "RSA" {
-			continue // only RSA JWKs are supported by this port
-		}
-		pub, err := rsaFromJWK(k)
-		if err != nil {
-			continue // it may serve another client; it does not spoil the set
-		}
-		out[k.Kid] = pub
+		if key, err := k.key(); err == nil {
+			out[k.Kid] = key
+		} // else it may serve another client; it does not spoil the set
 	}
 	if len(out) == 0 {
-		return nil, errors.New("JWKS document contained no usable RSA keys")
+		return nil, errors.New("JWKS document contained no usable keys")
 	}
 	return out, nil
 }
@@ -129,6 +125,23 @@ func readResponse(body io.Reader) ([]byte, error) {
 		return nil, fmt.Errorf("the response is longer than %d bytes", maxResponseBytes)
 	}
 	return raw, nil
+}
+
+// key returns what k verifies with. Its type is what keeps it to its own kind of
+// signature: only bytes verify an HMAC, and nothing else.
+func (k jwkKey) key() (any, error) {
+	switch k.Kty {
+	case "RSA":
+		return rsaFromJWK(k)
+	case "oct":
+		secret, err := base64.RawURLEncoding.DecodeString(k.K)
+		if err != nil || len(secret) == 0 {
+			return nil, errors.New("the shared secret is unreadable")
+		}
+		return hmacSecret(string(secret))
+	default:
+		return nil, fmt.Errorf("no key of the type %q is supported", k.Kty)
+	}
 }
 
 func rsaFromJWK(k jwkKey) (*rsa.PublicKey, error) {
