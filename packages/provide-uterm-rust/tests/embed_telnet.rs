@@ -320,6 +320,25 @@ async fn a_transport_makes_an_upstream() {
     assert!(!upstream.is_connected());
 }
 
+/// A login's secrets are among the options, and what was typed is on the wire.
+#[test]
+fn debug_output_says_where_and_not_what() {
+    let mut options = ConnectOptions::default();
+    options.ssh.password = Some("hunter2".into()); // pragma: allowlist secret
+    let transport = stub(&[], || Ok(Vec::new()));
+    let printed = format!(
+        "{:?}",
+        ConnectionTransportUpstream::new(transport, "h", 23, options)
+    );
+    assert!(
+        printed.contains("\"h\"") && printed.contains("23"),
+        "{printed}"
+    );
+    assert!(!printed.contains("hunter2"), "{printed}");
+    let printed = format!("{:?}", ScriptedTelnetUpstream::default());
+    assert!(printed.starts_with("ScriptedTelnetUpstream"), "{printed}");
+}
+
 #[tokio::test]
 async fn a_session_over_a_telnet_connection() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();

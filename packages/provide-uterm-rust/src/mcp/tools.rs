@@ -390,3 +390,29 @@ max_events:
         params: &[WORKER_ID, HIJACK_ID, required("start_x", ANY_INTEGER), required("start_y", ANY_INTEGER), required("end_x", ANY_INTEGER), required("end_y", ANY_INTEGER)],
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The table is built from these while compiling. A mix-up here would
+    /// change what a tool publishes for a parameter it leaves out.
+    #[test]
+    fn a_parameter_is_what_its_helper_says() {
+        let param = required("a", Text);
+        assert!(matches!(param.kind, Text) && matches!(param.presence, Presence::Required));
+        let param = nullable("b", LEASE_S);
+        assert!(matches!(param.kind, Integer(1, 14_400)));
+        assert!(matches!(param.presence, Presence::Nullable));
+        let param = text("c", "fallback");
+        assert!(matches!(param.kind, Text));
+        assert!(matches!(param.presence, Presence::Text("fallback")));
+        let param = integer("d", WAIT_MS, 7);
+        assert!(matches!(param.kind, Integer(0, 10_000)));
+        assert!(matches!(param.presence, Presence::Integer(7)));
+        let param = number("e", Number(0.0, 9.0), 2.5);
+        assert!(matches!(param.kind, Number(..)));
+        assert!(matches!(param.presence, Presence::Number(n) if n.to_bits() == 2.5_f64.to_bits()));
+        assert_eq!(param.name, "e");
+    }
+}

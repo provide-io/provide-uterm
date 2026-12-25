@@ -8,7 +8,7 @@
 CARGO ?= cargo
 # Line-coverage floor enforced by `make cover`. Raised as modules land; never
 # lowered to make a red gate green.
-COVER_THRESHOLD ?= 95
+COVER_THRESHOLD ?= 96
 # Seconds each fuzz target runs under `make fuzz-smoke`.
 FUZZ_SECONDS ?= 20
 
@@ -32,8 +32,10 @@ test:
 doc:
 	RUSTDOCFLAGS="-D warnings" $(CARGO) doc --no-deps --all-features
 
+# src/vnc/gen is protobuf code written by a generator: most of it is the parts
+# of each message this crate never calls, and it is not ours to test.
 cover:
-	$(CARGO) llvm-cov --all-features --fail-under-lines $(COVER_THRESHOLD)
+	$(CARGO) llvm-cov --all-features --ignore-filename-regex 'src/vnc/gen/' --fail-under-lines $(COVER_THRESHOLD)
 
 # Advisories, licenses, banned and unknown sources (deny.toml).
 deny:

@@ -328,3 +328,30 @@ fn the_epoch_is_stored_as_zero() {
     assert_eq!(row.created_at.to_bits(), 0.0_f64.to_bits());
     assert_eq!(row.updated_at, None);
 }
+
+/// The double adds its faults and nothing else, so that what the tests above
+/// see is the injected fault.
+#[test]
+fn without_a_fault_the_double_is_the_engine() {
+    let engine = faulty(Fault::None);
+    let real = bootstrap::new(Config::default());
+    engine.open().unwrap();
+    engine.migrate().unwrap();
+    assert_eq!(
+        format!("{:?}", engine.capabilities()),
+        format!("{:?}", real.capabilities())
+    );
+    engine.set_audit_head(3, "abc").unwrap();
+    assert_eq!(engine.audit_head().unwrap().map(|head| head.seq), Some(3));
+    assert_eq!(engine.reap(1.0, 60).unwrap(), real.reap(1.0, 60).unwrap());
+
+    let mut tx = engine.begin().unwrap();
+    assert_eq!(tx.session_store().get("s").unwrap(), None);
+    assert_eq!(tx.token_store().get_session_token("s", "t").unwrap(), None);
+    assert_eq!(tx.approval_store().get_approval("a").unwrap(), None);
+    assert_eq!(tx.lease_store().get_lease("s").unwrap(), None);
+    assert!(!tx.is_closed());
+    tx.rollback().unwrap();
+    assert!(tx.is_closed());
+    engine.close().unwrap();
+}

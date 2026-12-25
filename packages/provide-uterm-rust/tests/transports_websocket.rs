@@ -451,3 +451,66 @@ async fn tls_verifies_the_server() {
         );
     }
 }
+
+#[tokio::test]
+async fn bad_arguments_are_refused_before_any_traffic() {
+    let (transport, mut peer) = connected(|_| {}).await;
+    assert!(matches!(
+        transport.receive(0, SOON).await,
+        Err(TransportError::InvalidParameter { .. })
+    ));
+    let error = transport.send(&vec![0; (64 << 20) + 1]).await.unwrap_err();
+    assert!(error.to_string().contains("longer than"), "{error}");
+    // Neither cost the connection.
+    transport.send(b"fine").await.unwrap();
+    assert_eq!(
+        soon(peer.next()).await.unwrap().unwrap(),
+        Message::text("fine")
+    );
+}
+
+/// Two connects at once leave one connection, and the other is closed.
+#[tokio::test]
+async fn racing_connects_leave_one_connection() {
+    let (listener, port) = listen().await;
+    let options = at(port);
+    let transport = WebSocketTransport::new();
+    let (first, second, mut peers) = tokio::join!(
+        transport.connect("", 0, &options),
+        transport.connect("", 0, &options),
+        async {
+            let mut peers = Vec::new();
+            for _ in 0..2 {
+                let (stream, _) = listener.accept().await.unwrap();
+                peers.push(tokio_tungstenite::accept_async(stream).await.unwrap());
+            }
+            peers
+        }
+    );
+    first.unwrap();
+    second.unwrap();
+    transport.send(b"to the last").await.unwrap();
+    let mut heard = Vec::new();
+    for peer in &mut peers {
+        heard.push(match soon(peer.next()).await {
+            Some(Ok(message)) => message.is_text(),
+            _ => false,
+        });
+    }
+    heard.sort_unstable();
+    assert_eq!(heard, [false, true]);
+    assert!(transport.is_connected());
+}
+
+/// A ping is answered and is not data.
+#[tokio::test]
+async fn a_ping_is_not_received() {
+    let (transport, mut peer) = connected(|_| {}).await;
+    peer.send(Message::Ping(b"p".to_vec().into()))
+        .await
+        .unwrap();
+    peer.send(Message::text("data")).await.unwrap();
+    assert_eq!(transport.receive(1, SOON).await.unwrap(), b"data");
+    let pong = soon(peer.next()).await.unwrap().unwrap();
+    assert_eq!(pong, Message::Pong(b"p".to_vec().into()));
+}
