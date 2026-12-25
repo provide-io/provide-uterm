@@ -17,12 +17,12 @@ use axum::response::Response;
 use provide_uterm::hub::{ManualClock, TermHub};
 use provide_uterm::server::{
     AppState, MemoryRegistry, Metrics, ServerBuilder, ServerCore, SessionRegistry as _,
-    WebhookManager as _, WebhookOptions, WebhookRegistry, WebhookRequest,
+    WebhookManager as _, WebhookOptions, WebhookRegistry,
 };
 use provide_uterm::serverauth::{
     validate_startup, verify_webhook_signature, DevIdpOptions, Egress, Resolver,
 };
-use provide_uterm::serverconfig::{Secret, UtermServerConfig};
+use provide_uterm::serverconfig::UtermServerConfig;
 use provide_uterm::tunnel::{MemStore, Store as _, TokenRecord};
 use serde_json::{json, Value};
 use server_admin_kit::{clock, status, until, Names, Receiver};
