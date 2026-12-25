@@ -13,7 +13,7 @@ use rcgen::{KeyPair, PublicKeyData as _, RsaKeySize};
 use serde_json::{json, Map, Value};
 
 use super::super::*;
-use super::{claims, clock, jwt_config, plain, serve, shared, token, KEY, NOW};
+use super::{claims, clock, jwt_config, loopback, plain, serve, shared, token, KEY, NOW};
 use crate::serverconfig::{AuthConfig, Secret};
 
 fn options(algorithms: &[&str]) -> JwtOptions {
@@ -258,7 +258,7 @@ async fn keys_from_an_issuer() {
     encryption["use"] = json!("enc");
     let (auth, set, fetches) = issuer(json!([jwk("one", &first), encryption, 5, {"kty": "oct", "kid": "sym", "k": URL_SAFE_NO_PAD.encode(KEY)}])).await;
     let clock = clock();
-    let provider = LocalIdentityProvider::new(auth, None, shared(&clock), None);
+    let provider = LocalIdentityProvider::new(auth, None, loopback(), shared(&clock), None);
     let read = |key: &KeyPair, kid: Option<&str>| {
         let token = sign(key, Algorithm::RS256, kid, json!({}));
         let provider = &provider;
@@ -318,7 +318,7 @@ async fn unusable_key_sets() {
     ] {
         let (auth, set, _) = issuer(json!([])).await;
         *set.lock().unwrap() = (status, body);
-        let provider = LocalIdentityProvider::new(auth, None, clock(), None);
+        let provider = LocalIdentityProvider::new(auth, None, loopback(), clock(), None);
         let error = provider
             .principal_from_jwt(&token)
             .await
@@ -391,7 +391,7 @@ async fn a_set_is_fetched_again_when_its_time_is_up() {
     let key = rsa();
     let (auth, _, fetches) = issuer(json!([jwk("one", &key)])).await;
     let clock = clock();
-    let provider = LocalIdentityProvider::new(auth, None, shared(&clock), None);
+    let provider = LocalIdentityProvider::new(auth, None, loopback(), shared(&clock), None);
     let token = sign(&key, Algorithm::RS256, Some("one"), json!({}));
     for (now, fetched) in [(1000.0, 1), (1299.0, 1), (1300.0, 2)] {
         clock.set_monotonic(now);

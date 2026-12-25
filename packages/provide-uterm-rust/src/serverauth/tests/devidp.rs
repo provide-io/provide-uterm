@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use super::super::devidp::token_path_from;
 use super::super::*;
-use super::{clock, NOW_S};
+use super::{clock, loopback, NOW_S};
 use crate::serverconfig::{AuthConfig, Secret};
 
 fn options(path: PathBuf) -> DevIdpOptions {
@@ -40,7 +40,7 @@ async fn the_token_is_written_and_accepted() {
     }
     let left = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
     assert_eq!(left, 1, "no temporary file");
-    let provider = LocalIdentityProvider::new(auth.clone(), None, clock(), None);
+    let provider = LocalIdentityProvider::new(auth.clone(), None, loopback(), clock(), None);
     let principal = provider.principal_from_jwt(token.expose()).await.unwrap();
     assert_eq!(
         (
@@ -56,7 +56,7 @@ async fn the_token_is_written_and_accepted() {
         ..AuthConfig::default()
     };
     setup_dev_idp(&mut second, &options).unwrap();
-    let provider = LocalIdentityProvider::new(second, None, clock(), None);
+    let provider = LocalIdentityProvider::new(second, None, loopback(), clock(), None);
     let error = provider
         .principal_from_jwt(token.expose())
         .await

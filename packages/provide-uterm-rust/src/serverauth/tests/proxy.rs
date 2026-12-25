@@ -208,8 +208,9 @@ async fn every_webhook_goes_through_the_proxy() {
             head
         };
         let (head, ()) = heard(hearing, ask(kind, TARGET, behind(proxy))).await;
+        let method = if kind == "jwks" { "GET" } else { "POST" };
         assert!(
-            head.starts_with(&format!("POST {TARGET} HTTP/1.1\r\n")),
+            head.starts_with(&format!("{method} {TARGET} HTTP/1.1\r\n")),
             "{kind}: {head}"
         );
         // `ops:hunt@er2`

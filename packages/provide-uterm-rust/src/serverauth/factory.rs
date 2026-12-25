@@ -43,8 +43,9 @@ pub fn identity_provider_from_config(
 ) -> Arc<dyn IdentityProvider> {
     let auth = &config.auth;
     if auth.identity_provider != serverconfig::IdentityProvider::Webhook {
-        let auth = auth.clone();
-        return Arc::new(LocalIdentityProvider::new(auth, api_keys, clock, audit));
+        let egress = operator_egress(&config.security, &clock);
+        let local = LocalIdentityProvider::new(auth.clone(), api_keys, egress, clock, audit);
+        return Arc::new(local);
     }
     let headers = [
         "authorization",

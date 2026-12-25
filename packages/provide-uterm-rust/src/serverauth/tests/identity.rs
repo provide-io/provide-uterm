@@ -11,7 +11,9 @@ use proptest::prelude::*;
 use serde_json::{json, Value};
 
 use super::super::*;
-use super::{claims, clock, jwt_config, names, recorder, session_named, shared, token, NOW, NOW_S};
+use super::{
+    claims, clock, jwt_config, loopback, names, recorder, session_named, shared, token, NOW, NOW_S,
+};
 use crate::serverconfig::{AuthConfig, Secret};
 
 fn header_config() -> AuthConfig {
@@ -28,7 +30,7 @@ fn header_config() -> AuthConfig {
 }
 
 fn provider(auth: AuthConfig) -> LocalIdentityProvider {
-    LocalIdentityProvider::new(auth, None, clock(), None)
+    LocalIdentityProvider::new(auth, None, loopback(), clock(), None)
 }
 
 fn from(peer: &str, headers: &[(&str, &str)]) -> AuthRequest {
@@ -143,7 +145,7 @@ async fn only_trusted_peers_may_name_somebody() {
         "::ffff:10.0.0.6".to_owned(),
         "x".to_owned(),
     ];
-    let listed = LocalIdentityProvider::new(auth, None, clock(), Some(audit));
+    let listed = LocalIdentityProvider::new(auth, None, loopback(), clock(), Some(audit));
     for peer in ["10.0.0.5", "::ffff:10.0.0.5", "10.0.0.6"] {
         assert_eq!(
             resolve(&listed, &from(peer, &headers)).await.subject_id,
@@ -208,7 +210,8 @@ async fn an_unknown_mode_takes_api_keys_only() {
             api_keys_enabled: true,
             ..jwt_config()
         };
-        let provider = LocalIdentityProvider::new(auth, Some(keys.clone()), clock(), None);
+        let provider =
+            LocalIdentityProvider::new(auth, Some(keys.clone()), loopback(), clock(), None);
         for request in [AuthRequest::default(), bearer(&token(json!({})))] {
             assert!(provider.resolve(&request).await.is_err(), "{mode:?}");
         }
@@ -234,7 +237,7 @@ async fn jwt_sources_in_order() {
     let mut auth = jwt_config();
     auth.token_cookie = "uterm_token".to_owned();
     let (audit, events) = recorder();
-    let provider = LocalIdentityProvider::new(auth, None, clock(), Some(audit));
+    let provider = LocalIdentityProvider::new(auth, None, loopback(), clock(), Some(audit));
     let named = |name: &str| token(json!({"sub": name}));
     let mut request = AuthRequest::default();
     assert_eq!(resolve(&provider, &request).await, anonymous());
@@ -398,7 +401,7 @@ fn key_provider(store: &Arc<ApiKeyStore>, enabled: bool) -> LocalIdentityProvide
         api_keys_enabled: enabled,
         ..jwt_config()
     };
-    LocalIdentityProvider::new(auth, Some(store.clone()), clock(), None)
+    LocalIdentityProvider::new(auth, Some(store.clone()), loopback(), clock(), None)
 }
 
 fn with_key(key: &str) -> AuthRequest {
@@ -462,7 +465,7 @@ async fn an_api_key_comes_first_and_falls_through() {
         api_keys_enabled: true,
         ..jwt_config()
     };
-    let storeless = LocalIdentityProvider::new(auth, None, clock(), None);
+    let storeless = LocalIdentityProvider::new(auth, None, loopback(), clock(), None);
     assert_eq!(
         resolve(&storeless, &with_key(raw.expose())).await,
         anonymous()

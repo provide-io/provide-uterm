@@ -12,21 +12,22 @@ use serde_json::{Map, Value};
 
 use super::jwt::{JwtError, JwtVerifier};
 use super::object;
-use super::outbound::HttpClient;
+use super::outbound::{HttpClient, WebhookError};
+use super::route::Egress;
 use crate::hub::SharedClock;
 
-/// The longest a fetch may take.
-const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
+/// The longest a fetch may take, in all.
+pub(super) const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How long a fetched key set is used, in seconds.
-const LIFESPAN_S: f64 = 300.0;
+pub(super) const LIFESPAN_S: f64 = 300.0;
 
 /// How long after a fetch an unknown key id does not cause another. Anyone
 /// can make up a key id.
-const COOLDOWN_S: f64 = 30.0;
+pub(super) const COOLDOWN_S: f64 = 30.0;
 
 /// How long after a failed fetch the failure stands, in seconds.
-const FAILURE_BACKOFF_S: f64 = 5.0;
+pub(super) const FAILURE_BACKOFF_S: f64 = 5.0;
 
 /// The most keys kept from one set.
 const MAX_KEYS: usize = 256;
@@ -56,10 +57,10 @@ impl fmt::Debug for JwksClient {
 }
 
 impl JwksClient {
-    pub(super) fn new(url: String, clock: SharedClock) -> Self {
+    pub(super) fn new(url: String, egress: Egress, clock: SharedClock) -> Self {
         Self {
             url,
-            http: HttpClient::unguarded(FETCH_TIMEOUT),
+            http: HttpClient::new(FETCH_TIMEOUT, egress),
             clock,
             cache: Mutex::new(Cache::default()),
             fetching: tokio::sync::Mutex::new(()),
@@ -134,6 +135,9 @@ impl JwksClient {
         };
         let answer = self.http.get(&self.url, HeaderMap::new()).await;
         let answer = answer.map_err(|e| failed(&e))?;
+        if answer.status != 200 {
+            return Err(failed(&WebhookError::Status(answer.status)));
+        }
         let set = serde_json::from_slice(&answer.body)
             .map_err(|e| failed(&e))
             .map(object)?
