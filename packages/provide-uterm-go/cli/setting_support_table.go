@@ -162,7 +162,7 @@ var settingSupports = map[string]settingSupport{
 	"governance.policy_webhook_timeout_s":    applied("how long the policy webhook may take"),
 	"governance.discovery_provider":          applied("how it makes itself known"),
 	"governance.registry_webhook_url":        applied("the registry it announces itself to"),
-	"governance.registry_webhook_secret":     applied("what its announcements are signed with"),
+	"governance.registry_webhook_secret":     applied("the bearer token that its announcements are sent with"),
 	"governance.registry_webhook_interval_s": applied("how often it announces itself"),
 	"governance.authz_webhook_url":           applied("who is asked what a caller may do"),
 	"governance.authz_webhook_secret":        applied("what the authorization webhook's messages are signed with"),
