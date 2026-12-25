@@ -16,8 +16,7 @@ namespace Provide.Uterm.DeckMux;
 /// <remarks>
 /// The caps bound a memory-amplification surface, since each value goes to every
 /// viewer. Python checks only selection and pin. Like the Go port, this holds
-/// every field to the same size, and refuses a scroll_range that is not iterable:
-/// Python stores one and then raises whenever it serializes that user.
+/// every field to the same size. A scroll_range that cannot be listed is refused.
 /// </remarks>
 internal static class PresenceValue
 {
