@@ -169,7 +169,7 @@ pub(super) async fn list(
     let offset = page_argument(&query, "offset", 0, |_| true, "offset must be non-negative")?;
     let targets = registry(&state, move |registry| registry.list(&scope)).await?;
     let page = targets.iter().skip(offset).take(limit);
-    let items: Vec<Value> = page.map(|target| wire(&target)).collect();
+    let items: Vec<Value> = page.map(wire).collect();
     let answer = json!({
         "items": items,
         "limit": limit,

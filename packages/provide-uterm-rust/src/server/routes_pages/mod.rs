@@ -8,15 +8,10 @@
 //!
 //! # Differences from the reference
 //!
-//! - A bad stream pattern is a 422 before the stream starts, where the
-//!   reference breaks off a 200.
 //! - An event stream ends after [`sse::IDLE_TIMEOUT`] without an event, when
 //!   its client stops reading for [`sse::WRITE_TIMEOUT`], and when the server
 //!   stops. An event over [`sse::MAX_EVENT_BYTES`] is replaced by a notice.
-//! - A malformed fan-out body is a 422 `{"error": …}`, not a 500.
 //! - Assets have an `ETag` but no `Last-Modified`, and ignore `Range`.
-//! - Every `<` in a page's bootstrap data is escaped, not only that of `</`: a
-//!   browser takes `<!--<script>` for the start of a nested script.
 
 mod assets;
 mod fanout;

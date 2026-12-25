@@ -9,7 +9,6 @@
 //!
 //! Differences from the reference:
 //!
-//! - A `ttl_s` that is no number is a 422, not a 500.
 //! - An agent's HTTP messages must have a type starting with `http`; any other
 //!   could pass for one of the server's own control frames.
 //! - Only a worker token serves a tunnel, and one that has expired does not.

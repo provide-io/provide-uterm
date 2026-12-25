@@ -10,13 +10,8 @@
 //!
 //! Differences from the reference:
 //!
-//! - A caller changing another tenant's static target is told that there is
-//!   none, not that it is immutable.
-//! - An IPv6 endpoint is shown in brackets, so it can be sent back.
-//! - The console relay looks for its target in the caller's tenant only,
-//!   needs `graphical.session.attach` on the session besides its lease, dials
-//!   only addresses the egress rules allow, and drops input once the lease is
-//!   gone. It always verifies TLS: `tls_insecure` is not honoured. It relays
+//! - The console relay needs `graphical.session.attach` on the session besides
+//!   its lease, and drops input once the lease is gone. It always verifies TLS: `tls_insecure` is not honoured. It relays
 //!   litevirt too.
 //! - The PAM relay listens to the session through the hub. The reference reads
 //!   the login's terminal itself, and so takes output away from the session.
