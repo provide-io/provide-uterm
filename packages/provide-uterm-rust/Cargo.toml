@@ -14,8 +14,9 @@ readme = "README.md"
 keywords = ["terminal", "websocket", "pty", "session", "xterm"]
 categories = ["command-line-utilities", "network-programming", "emulators"]
 # Differential goldens are shared with the Go port (one corpus, no drift) and
-# read from ../provide-uterm-go at test time, so tests are not shipped.
-exclude = ["tests/", "ci/", "fuzz/", "target/", ".cargo/"]
+# read from ../provide-uterm-go at test time, so tests are not shipped, nor is
+# what drives the gates.
+exclude = ["tests/", "ci/", "fuzz/", "target/", ".cargo/", "Makefile", "deny.toml", "mutation_equivalents.toml"]
 
 [lib]
 name = "provide_uterm"

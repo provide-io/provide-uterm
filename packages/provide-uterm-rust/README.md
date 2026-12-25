@@ -24,14 +24,27 @@ cargo install provide-uterm   # the binaries
 ```
 
 The minimum supported Rust version is **1.89** (`rust-version` in
-`Cargo.toml`). The crate declares no feature flags. The `pty` module and
-`uterm share` need Unix.
+`Cargo.toml`). The crate declares no feature flags. The `pty` module, the
+`shell` and `pty_capture` connectors and `uterm share` need Unix. What is async
+runs on [`tokio`](https://docs.rs/tokio), and JSON is
+[`serde_json`](https://docs.rs/serde_json)'s: most programs need both beside
+this crate.
 
 ## Examples
 
-This page is the crate's documentation root, so `cargo test --doc` compiles
-every example. It also runs those that need no server of yours: all but the
-takeover and the worker bridge.
+Three complete programs are in
+[`examples/`](https://github.com/provide-io/provide-uterm/tree/main/packages/provide-uterm-rust/examples),
+and `tests/examples.rs` runs them:
+
+| `cargo run --example` | What it does |
+|---|---|
+| `client` | Takes over a session of a running server, types, reads the answer off the screen, hands it back |
+| `embed_server` | Hosts the whole server in a program of yours, with a session that runs a shell |
+| `custom_connector` | Adds a connector type: sessions whose upstream is your own code |
+
+The shorter ones below are part of the crate's documentation, so
+`cargo test --doc` compiles every one. It also runs those that need no server
+of yours: all but the takeover and the worker bridge.
 
 ### Emulate a terminal and read the screen
 
@@ -123,6 +136,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### Take over a session with the HTTP client
 
+The session's `input_mode` has to be `hijack`: in `open` mode, the default,
+everybody types and there is no lease to take.
+
 ```rust,no_run
 use provide_uterm::client::{AcquireOptions, HijackClient, SendOptions};
 
@@ -180,6 +196,7 @@ impl Worker for Bot {
     }
 }
 
+// `token` is the hub's worker token: without one, no worker is admitted.
 async fn run(
     session: Arc<dyn Session>,
     hub: &str,
@@ -250,7 +267,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `cli` | The `uterm` command line, the hosted server behind `uterm server`, audit-log verification |
 | `client` | `HijackClient` (REST) and `ControlWsClient` (control-channel WebSocket) |
 | `colors` | Truecolor SGR to 256-colour or 16-colour downgrades |
-| `connectors` | What a hosted session connects to: telnet, SSH, WebSocket, a local PTY shell, a capture socket |
+| `connectors` | What a hosted session connects to: telnet, SSH, WebSocket, a local PTY shell, a capture socket, or a type of your own |
 | `controlchannel` | The DLE/STX codec for control messages inline with terminal data |
 | `controlplane` | Session, token, approval, lease and graphical-target records, in memory or `SQLite` |
 | `ctrlmsg` | Control-message builders, identity signing and the link-pattern registry |
