@@ -3,24 +3,26 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Generate the differential golden corpus for the TypeScript pattern-safety port.
+"""Generate the differential golden corpus for the patterns that callers give.
 
-This validator is what stops a caller pinning the event loop. The guard regex
-it protects is ``re.search``ed against a full screen inside the hijack poll
-loop, so a pattern like ``(a+)+`` is not a slow query — it is a denial of
-service against every other session on the hub.
+A pattern chooses the events of a watch or of a webhook, or says what a guarded
+send waits for. The search runs in the event loop: with ``(a+)+``, or with
+``(a|a)`` 26 times, it is not slow, it ends the service for everybody.
 
-The rule it enforces is narrow and worth stating exactly: a quantifier applied
-to a group is rejected when that group already contained a quantifier, or
-contained an alternation. Both conditions propagate outwards, so
-``(?=(a+))+`` and ``((a|b))+`` are caught too. Everything else compiles.
+So a pattern is taken only if it cannot take long:
 
-Two details are easy to lose in a reimplementation and are recorded here in
-force. Group prefixes — ``(?:``, ``(?=``, ``(?<=``, ``(?P<name>`` — are
-skipped so the marker characters do not count as content. And a counted
-quantifier is only a quantifier if it *looks* like one: ``{2,3}`` is,
-``{foo}`` is not, and CPython decides that with ``str.isdigit()``, which
-accepts non-ASCII digits that a JavaScript ``\\d`` check would reject.
+* It is no longer than the limit, which is 256 characters in ``patterns``.
+* It is a regular expression as Python has them. ``error`` is
+  ``not a valid regex`` where it is none.
+* From one place on it can be tried in at most 10,000 ways, and it is at most
+  that long; otherwise ``error`` is ``may take too long``. Parts that stand one
+  after the other multiply their ways, alternatives add them. What is repeated
+  has as many ways as there are numbers of times, at most 1000, and if it has
+  several ways itself, one more than those to the power of the most times.
+  The length is that of the shortest text, where an empty part counts as one.
+
+Whoever has an engine that cannot go astray refuses the same patterns: a
+webhook that one server takes, the next one takes too.
 
 Usage (from the repository root)::
 
@@ -33,7 +35,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from provide.uterm.server.bridge.hub.event_bus import _validate_pattern_safety
+from provide.uterm.server._patterns import compile_bounded
 
 OUT = Path(__file__).with_name("pattern_safety_golden.json")
 
@@ -63,8 +65,8 @@ PATTERNS: list[tuple[str, str]] = [
     ("counted group", "(abc){2}"),
     ("open-ended count", "a{2,}"),
     ("dot star", ".*"),
-    ("realistic prompt guard", r"(?m)^[\w.-]+@[\w.-]+:.*[$#] $"),
     # -- the unsafe shapes ---------------------------------------------------
+    ("a prompt with three repeats in it", r"(?m)^[\w.-]+@[\w.-]+:.*[$#] $"),
     ("nested quantifier", "(a+)+"),
     ("nested star", "(a*)*"),
     ("nested counted", "(a+){2}"),
@@ -103,6 +105,34 @@ PATTERNS: list[tuple[str, str]] = [
     ("escaped quantifier after a group", r"(a+)\+"),
     ("literal resets the group memory", "(a+)x+"),
     ("alternation outside the group", "(a)|b+"),
+    # -- how much there is to try --------------------------------------------
+    ("the same twice over, 26 times", "(a|a)" * 26),
+    ("the same twice over, 13 times", "(a|a)" * 13),
+    ("the same twice over, 14 times", "(a|a)" * 14),
+    ("optional, 13 times", "a?" * 13),
+    ("optional, 14 times", "a?" * 14),
+    ("a hundred times a hundred", "a{0,99}a{0,99}"),
+    ("one more than that", "a{0,99}a{0,100}"),
+    ("one repeat without a limit", "foo.*bar"),
+    ("two of them", ".*foo.*"),
+    ("one and a count of ten", "a*b{0,9}"),
+    ("one and a count of eleven", "a*b{0,10}"),
+    ("as long as may be", "a{10000}"),
+    ("longer than that", "a{10001}"),
+    ("nothing, very often", "(?:(?:){60000}){60000}"),
+    ("alternatives add up", "(?:a*|b*|c*)d{0,2}"),
+    ("alternatives of several letters, repeated", "(?:foo|bar){3}"),
+    ("alternatives of several letters, without a limit", "(?:foo|bar)+"),
+    ("a repeat that gives nothing back", "a++b*"),
+    ("a group that gives nothing back", "(?>a+)b"),
+    ("a lazy repeat of a repeat", "(a+)*?b"),
+    ("a condition", "(a)?(?(1)b|c)"),
+    ("a condition with much in it", "(a+)(?(1)b*|c)"),
+    ("a reference", r"(\w)\1"),
+    ("a count upside down", "a{2,1}"),
+    ("a count that no computer has", "a{99999999999999999999}"),
+    ("the longest", "a" * 256),
+    ("one longer", "a" * 257),
 ]
 
 
@@ -111,7 +141,7 @@ def main() -> int:
     records: list[dict[str, Any]] = []
     for name, pattern in PATTERNS:
         try:
-            _validate_pattern_safety(pattern)
+            compile_bounded(pattern, 256)
             records.append({"name": name, "pattern": pattern, "safe": True, "error": None})
         except ValueError as exc:
             records.append({"name": name, "pattern": pattern, "safe": False, "error": str(exc)})

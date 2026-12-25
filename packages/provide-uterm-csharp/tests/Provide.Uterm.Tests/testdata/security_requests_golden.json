@@ -1431,7 +1431,7 @@
     },
     {
       "body": null,
-      "detail": "pattern is not a valid regex",
+      "detail": "invalid pattern: not a valid regex",
       "method": "GET",
       "name": "a watch pattern with an open group",
       "path": "/api/sessions/s1/events/watch?timeout_ms=100&pattern=(",
@@ -1442,7 +1442,7 @@
     },
     {
       "body": null,
-      "detail": "pattern is not a valid regex",
+      "detail": "invalid pattern: not a valid regex",
       "method": "GET",
       "name": "a watch pattern with an open class",
       "path": "/api/sessions/s1/events/watch?timeout_ms=100&pattern=%5B",
@@ -1453,7 +1453,7 @@
     },
     {
       "body": null,
-      "detail": "pattern is not a valid regex",
+      "detail": "invalid pattern: may take too long",
       "method": "GET",
       "name": "a watch pattern that backtracks forever",
       "path": "/api/sessions/s1/events/watch?timeout_ms=100&pattern=(a%2B)%2B%24",
@@ -1464,7 +1464,7 @@
     },
     {
       "body": null,
-      "detail": "pattern is not a valid regex",
+      "detail": "invalid pattern: not a valid regex",
       "method": "GET",
       "name": "a stream pattern with an open group",
       "path": "/api/sessions/s1/events/stream?pattern=(",
@@ -1475,7 +1475,7 @@
     },
     {
       "body": null,
-      "detail": "pattern is not a valid regex",
+      "detail": "invalid pattern: may take too long",
       "method": "GET",
       "name": "a stream pattern that backtracks forever",
       "path": "/api/sessions/s1/events/stream?pattern=(a%2B)%2B%24",

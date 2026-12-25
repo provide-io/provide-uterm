@@ -317,17 +317,15 @@
    "length": 5,
    "ok": false,
    "kind": "unsafe",
-   "message": "unsafe expect_regex: unsafe watch pattern: nested quantified groups are not allowed",
+   "message": "unsafe expect_regex: may take too long",
    "max_length": 200
   },
   {
    "name": "unsafe alternation",
    "pattern": "(a|b)+",
    "length": 6,
-   "ok": false,
-   "kind": "unsafe",
-   "message": "unsafe expect_regex: unsafe watch pattern: quantified groups containing alternation are not allowed",
-   "max_length": 200
+   "ok": true,
+   "is_none": false
   },
   {
    "name": "unsafe but over-long",
