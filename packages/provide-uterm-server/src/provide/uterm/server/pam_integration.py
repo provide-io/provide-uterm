@@ -227,10 +227,15 @@ _monotonic = time.monotonic
 
 
 class OpenLogins(dict[tuple[str, int], str]):
-    """The id each open login was given, plus when an entry was first seen gone."""
+    """The id each open login was given, plus when an entry was first seen gone.
+
+    The startup scan and the listener share one, for the listener hears the
+    close of what the scan adopted. ``bridges`` has the relay tunnel by id.
+    """
 
     def __init__(self) -> None:
         super().__init__()
+        self.bridges: dict[str, object] = {}
         self.gone_since: dict[tuple[str, int], float] = {}
 
 
@@ -276,9 +281,12 @@ async def run_pam_integration(
     config: ServerConfig,
     registry: SessionRegistry,
     on_metric: Callable[[str, int], None] | None = None,
+    logins: OpenLogins | None = None,
 ) -> None:
     """
     Long-running coroutine: start PamNotifyListener and dispatch events.
+
+    *logins* has those that are open already.
 
     Wrap in ``asyncio.create_task()``.  Cancelled cleanly on server shutdown.
     """
@@ -292,9 +300,9 @@ async def run_pam_integration(
         logger.warning("pam_integration: provide-uterm-platform not installed — PAM listener disabled")
         return
 
-    _bridges: dict[str, object] = {}
     # The id each open login was given, for its close to find (see _on_open).
-    _instances = OpenLogins()
+    _instances = OpenLogins() if logins is None else logins
+    _bridges = _instances.bridges
 
     async def handle(event: PamEvent) -> None:
         ev = event

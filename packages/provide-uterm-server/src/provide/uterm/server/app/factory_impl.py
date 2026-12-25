@@ -71,7 +71,7 @@ from provide.uterm.server.bridge.hub import ControlPlaneResumeStore, EventBus, R
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.capture_state import build_capture_state, restore_capture_sessions
 from provide.uterm.server.graphical_routes import seed_graphical_targets
-from provide.uterm.server.pam_integration import capture_socket_allowed
+from provide.uterm.server.pam_integration import OpenLogins, capture_socket_allowed
 from provide.uterm.server.policy import SessionPolicyResolver
 from provide.uterm.server.profiles import FileProfileStore
 from provide.uterm.server.registry import SessionRegistry
@@ -528,12 +528,17 @@ def create_server_app(
         # was down left a login record (pam_uterm writes it before notifying).
         # Runs after restore_capture_sessions (so the two never make the same
         # session) and before auto-start. Only in capture mode.
+        pam_logins = OpenLogins()
         if config.pam.mode == "capture":
             try:
                 from provide.uterm.server.capture_adopt import scan_login_records
 
                 adopted, skipped = await scan_login_records(
-                    config.pam, registry, egress_proxy_url=config.security.egress_proxy_url
+                    config.pam,
+                    registry,
+                    logins=pam_logins,
+                    on_metric=_inc_metric,
+                    egress_proxy_url=config.security.egress_proxy_url,
                 )
                 if adopted or skipped:
                     logger.info("capture_sessions_adopted adopted=%s skipped=%s", adopted, skipped)
@@ -576,7 +581,9 @@ def create_server_app(
         with contextlib.suppress(ImportError):
             from provide.uterm.server.pam_integration import run_pam_integration
 
-            pam_task = asyncio.create_task(run_pam_integration(config, registry, on_metric=_inc_metric))
+            pam_task = asyncio.create_task(
+                run_pam_integration(config, registry, on_metric=_inc_metric, logins=pam_logins)
+            )
         # All startup work complete — mark the app as ready so /readyz and
         # /api/health return 200.  If migrate() raised above (before we reach
         # here), uterm_ready stays False for the lifetime of the process.
