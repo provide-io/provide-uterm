@@ -8,6 +8,8 @@ package egress
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -69,8 +71,9 @@ func (g *Guard) Client(timeout time.Duration) *http.Client {
 
 // WebhookClient calls the webhooks an operator configures.
 type WebhookClient struct {
-	guard  *Guard
-	client *http.Client
+	guard   *Guard
+	timeout time.Duration
+	client  *http.Client
 }
 
 // WebhookClient returns a client whose timeout bounds one exchange. The DNS
@@ -79,7 +82,7 @@ func (g *Guard) WebhookClient(timeout time.Duration) *WebhookClient {
 	if g == nil {
 		g = NewGuard(nil, nil)
 	}
-	return &WebhookClient{guard: g, client: g.Client(timeout)}
+	return &WebhookClient{guard: g, timeout: timeout, client: g.Client(timeout)}
 }
 
 // Do sends req to an address the guard allows, or returns a [BlockedError].
@@ -89,6 +92,36 @@ func (c *WebhookClient) Do(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	return c.client.Do(Via(req, route))
+}
+
+// MaxAnswerBytes is the longest answer that [WebhookClient.Exchange] reads.
+const MaxAnswerBytes = 1 << 20
+
+// Exchange sends req as Do does and returns the status and all of the answer.
+// The timeout covers all of it, from the name lookup to the last byte. An answer
+// longer than [MaxAnswerBytes] is an error, and so is a compressed one, which
+// could be short and still fill the memory. Port of _http.send_checked.
+func (c *WebhookClient) Exchange(req *http.Request) (status int, body []byte, err error) {
+	ctx, cancel := context.WithTimeout(req.Context(), c.timeout)
+	defer cancel()
+	req = req.Clone(ctx)
+	req.Header.Set("Accept-Encoding", "identity")
+	resp, err := c.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if encoding := resp.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
+		return 0, nil, errors.New("the answer is compressed, which was not asked for")
+	}
+	body, err = io.ReadAll(io.LimitReader(resp.Body, MaxAnswerBytes+1))
+	if err != nil {
+		return 0, nil, err
+	}
+	if len(body) > MaxAnswerBytes {
+		return 0, nil, fmt.Errorf("the answer is longer than %d bytes", MaxAnswerBytes)
+	}
+	return resp.StatusCode, body, nil
 }
 
 // DialFirst connects to the first of the checked addresses that answers, on the

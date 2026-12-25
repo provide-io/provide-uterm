@@ -26,10 +26,9 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
-// unnamed are what operatorWebhooks calls and the corpus does not name: the relay
-// of the PAM integration, the key set of the identity provider, and the policy
-// that the manager asks before it spawns an agent.
-var unnamed = []string{"pam_relay", "pam_tunnel", "key_set", "spawn_policy"}
+// unnamed are what operatorWebhooks calls and the corpus does not name: the relay of
+// the PAM integration.
+var unnamed = []string{"pam_relay", "pam_tunnel"}
 
 // operatorWebhooks calls each webhook the corpus names that this port has, and
 // the unnamed.
@@ -84,7 +83,7 @@ var operatorWebhooks = map[string]func(url string, guard *EgressGuard){
 		NewPamIntegration(cfg, newFakeRegistry(), guard, quietLogger()).
 			provisionTunnel(context.Background(), pty.PamEvent{Username: "ada"}, "s1")
 	},
-	"key_set": func(url string, guard *EgressGuard) {
+	"jwks": func(url string, guard *EgressGuard) {
 		cfg := &serverconfig.AuthConfig{Mode: "jwt", JWTJWKSURL: &url, JWTAlgorithms: []string{"RS256"}}
 		part := base64.RawURLEncoding.EncodeToString
 		token := part([]byte(`{"alg":"RS256","kid":"k"}`)) + "." + part([]byte(`{}`)) + "." + part([]byte("signature"))

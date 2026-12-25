@@ -6,13 +6,16 @@
 package manager
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -55,6 +58,51 @@ func TestWebhookSpawnAllowCorpus(t *testing.T) {
 		if got != row.Allowed {
 			t.Errorf("%s: %s allowed = %v", row.Name, row.Body, got)
 		}
+	}
+}
+
+// TestSpawnPolicyCorpus: only a 200 that the webhook itself gives, no longer than
+// may be, lets an agent spawn.
+func TestSpawnPolicyCorpus(t *testing.T) {
+	var rows []struct {
+		Status   int
+		Headers  map[string]string
+		Body     string
+		PaddedTo int `json:"padded_to"`
+		Requests int
+		Allowed  bool
+	}
+	securityCorpus(t, "platform", "spawn_policy", &rows)
+	for _, row := range rows {
+		requests := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			requests++
+			for name, value := range row.Headers {
+				w.Header().Set(name, value)
+			}
+			w.WriteHeader(row.Status)
+			_, _ = w.Write([]byte(row.Body + strings.Repeat(" ", max(0, row.PaddedTo-len(row.Body)))))
+		}))
+		got := NewWebhookAgentSpawnPolicyGate(srv.URL, "", 2, nil).InterceptSpawn(context.Background(), "a", "c", nil)
+		srv.Close()
+		if got != row.Allowed || requests != row.Requests {
+			t.Errorf("%d %s of %d bytes: allowed = %v after %d requests", row.Status, row.Body, row.PaddedTo, got, requests)
+		}
+	}
+}
+
+// An operator has to be able to see why no agent spawns, and to paste that
+// anywhere.
+func TestAFailedSpawnPolicyIsLogged(t *testing.T) {
+	var log bytes.Buffer
+	gate := NewWebhookAgentSpawnPolicyGate("http://ops:hunter2@169.254.169.254/spawn?key=hunter2", "", 2, nil)
+	gate.logger = slog.New(slog.NewTextHandler(&log, nil))
+	if gate.InterceptSpawn(context.Background(), "a", "c", nil) {
+		t.Error("a webhook that cannot be asked allowed a spawn")
+	}
+	if text := log.String(); !strings.Contains(text, "spawn_policy_webhook_failed") ||
+		!strings.Contains(text, "169.254.169.254/spawn") || strings.Contains(text, "hunter2") {
+		t.Error(text)
 	}
 }
 

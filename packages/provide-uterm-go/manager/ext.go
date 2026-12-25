@@ -12,7 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -49,6 +49,7 @@ type WebhookAgentSpawnPolicyGate struct {
 	url    string
 	secret string
 	client *egress.WebhookClient
+	logger *slog.Logger
 }
 
 // NewWebhookAgentSpawnPolicyGate constructs a webhook gate. The answer that
@@ -62,6 +63,7 @@ func NewWebhookAgentSpawnPolicyGate(url, secret string, timeoutS float64, guard 
 		url:    url,
 		secret: secret,
 		client: guard.WebhookClient(time.Duration(timeoutS * float64(time.Second))),
+		logger: getLogger("provide.uterm.manager.ext"),
 	}
 }
 
@@ -74,8 +76,8 @@ func canonicalJSON(payload map[string]any) []byte {
 	return b
 }
 
-// InterceptSpawn posts the signed request to the webhook and returns the
-// "allow" decision.
+// InterceptSpawn posts the signed request to the webhook. Only a 200 whose body
+// says "allow": true allows a spawn.
 func (g *WebhookAgentSpawnPolicyGate) InterceptSpawn(ctx context.Context, agentID, configPath string, rawConfig map[string]any) bool {
 	if rawConfig == nil {
 		rawConfig = map[string]any{}
@@ -88,6 +90,7 @@ func (g *WebhookAgentSpawnPolicyGate) InterceptSpawn(ctx context.Context, agentI
 	body := canonicalJSON(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.url, bytes.NewReader(body))
 	if err != nil {
+		g.failed(err)
 		return false
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -96,22 +99,23 @@ func (g *WebhookAgentSpawnPolicyGate) InterceptSpawn(ctx context.Context, agentI
 		mac.Write(body)
 		req.Header.Set("X-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
-	resp, err := g.client.Do(req)
+	status, answer, err := g.client.Exchange(req)
 	if err != nil {
+		g.failed(err)
 		return false
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return false
-	}
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
+	if status != http.StatusOK {
 		return false
 	}
 	var decoded map[string]any
-	if err := json.Unmarshal(raw, &decoded); err != nil {
+	if err := json.Unmarshal(answer, &decoded); err != nil {
+		g.failed(err)
 		return false
 	}
 	allow, _ := decoded["allow"].(bool)
 	return allow
+}
+
+func (g *WebhookAgentSpawnPolicyGate) failed(err error) {
+	g.logger.Warn("spawn_policy_webhook_failed", "url", egress.DisplayURL(g.url), "error", egress.ErrorText(err))
 }
