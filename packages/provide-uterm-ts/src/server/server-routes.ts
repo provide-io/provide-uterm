@@ -11,7 +11,7 @@
  * `route-access.test.ts` names each one again, by which of the two it is.
  */
 
-import { API_ROUTES, type HttpMethod, type RouteDef } from "../api-routes/index.ts";
+import type { HttpMethod } from "../api-routes/index.ts";
 import type { ServerFeature } from "./feature.ts";
 import { FEATURES } from "./features.ts";
 import { matchesShape } from "./route-binding.ts";
@@ -25,42 +25,11 @@ export interface ServerRoute {
   public?: true;
 }
 
-/** The capabilities of the shared contract this server implements. */
-export const SERVED_CAPABILITIES: readonly string[] = [
-  "sessions.list",
-  "sessions.get",
-  "sessions.snapshot",
-  "sessions.set_mode",
-  "sessions.recording",
-  "sessions.recording_entries",
-  "sessions.recording_download",
-];
-
-/** The shared routes this server binds, which is the read half of the family. */
-export const SERVED_ROUTES: readonly RouteDef[] = API_ROUTES.filter((route) =>
-  SERVED_CAPABILITIES.includes(route.capability),
-);
-
-/** The shared routes, and those that are this runtime's own. */
+/** The probes, and what each feature adds. */
 export const SERVER_ROUTES: readonly ServerRoute[] = [
-  // The probes: the Worker has its own liveness story.
   { method: "GET", template: "/api/health", public: true },
   { method: "GET", template: "/healthz", public: true },
   { method: "GET", template: "/readyz", public: true },
-  ...SERVED_ROUTES,
-  // The Worker has no share-viewer grant to revoke.
-  { method: "POST", template: "/api/sessions/{session_id}/viewers/revoke" },
-  { method: "GET", template: "/api/approvals" },
-  { method: "POST", template: "/api/approvals/{request_id}/approve" },
-  { method: "POST", template: "/api/approvals/{request_id}/reject" },
-  // The hub's own.
-  { method: "POST", template: "/worker/{worker_id}/hijack/acquire" },
-  { method: "POST", template: "/worker/{worker_id}/hijack/{hijack_id}/heartbeat" },
-  { method: "GET", template: "/worker/{worker_id}/hijack/{hijack_id}/snapshot" },
-  { method: "POST", template: "/worker/{worker_id}/hijack/{hijack_id}/send" },
-  { method: "POST", template: "/worker/{worker_id}/hijack/{hijack_id}/step" },
-  { method: "POST", template: "/worker/{worker_id}/hijack/{hijack_id}/release" },
-  { method: "POST", template: "/worker/{worker_id}/input_mode" },
   ...FEATURES.flatMap(routesOf),
 ];
 

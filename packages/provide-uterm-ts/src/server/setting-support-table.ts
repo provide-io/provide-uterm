@@ -63,7 +63,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "server.title": warned(NO_UI),
   "server.node_id": warned("it announces itself to no registry"),
   "server.allowed_origins": applied("the pages that may open a WebSocket, besides its own"),
-  "server.max_sessions": warned("it serves no route that creates a session"),
+  "server.max_sessions": applied("how many sessions there may be when another is asked for"),
 
   "auth.mode": applied("how a caller is authenticated", ["dev_token", "jwt"]),
   "auth.principal_header": warned(NO_HEADER_AUTH),
@@ -146,9 +146,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "security.permissions_policy": applied(RESPONSE_HEADER),
   "security.block_private_connector_targets": applied("which addresses a session may connect to"),
   "security.metrics_require_auth": warned("it serves no metrics route"),
-  "security.default_session_visibility": warned(
-    "it serves no route that creates a session, and a configured one is as it says",
-  ),
+  "security.default_session_visibility": applied("who may see a session that was made without saying"),
   "security.egress_proxy_url": applied("what the policy webhook is reached through"),
 
   "tunnel.token_ttl_s": warned(NO_TUNNELS),
@@ -215,7 +213,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "sessions.created_at": applied("when it was made"),
   "sessions.owner": applied("whose it is"),
   "sessions.visibility": applied("who may see it"),
-  "sessions.ephemeral": warned("it removes no session"),
+  "sessions.ephemeral": applied("whether it goes with its last browser"),
   "sessions.presence": warned(NO_PRESENCE),
   "sessions.auto_transfer_idle_s": warned(NO_PRESENCE),
   "sessions.keystroke_queue": warned(NO_PRESENCE),
@@ -223,7 +221,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   graphical_targets: warned("it serves no graphical consoles"),
 
   session_idle_timeout_s: refused("it disconnects no idle session"),
-  session_retention_s: warned("it removes no session"),
+  session_retention_s: warned("it removes a stopped session only when it is asked to"),
   browser_rate_limit_per_sec: applied("how much one browser may type"),
   rest_acquire_rate_limit_per_sec: applied("how many leases one address may ask for"),
   rest_send_rate_limit_per_sec: applied("how much one address may type"),

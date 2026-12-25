@@ -3,10 +3,27 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-/** Everything the server is made of beside the shared session routes. One line for each part. */
+/** Everything the server is made of beside its probes. One line for each part. */
 
+import { APPROVALS } from "./approval-routes.ts";
 import { APPROVALS_SWEEP } from "./approvals-sweep.ts";
 import type { ServerFeature } from "./feature.ts";
+import { LEASES } from "./lease-routes.ts";
+import { RECORDINGS } from "./recording-routes.ts";
+import { SESSION_OUTPUT } from "./session-output-routes.ts";
+import { SESSIONS } from "./session-routes.ts";
 import { TERMINAL_SOCKETS } from "./terminal-sockets.ts";
+import { VIEWERS } from "./viewer-routes.ts";
+import { WORKERS } from "./worker-routes.ts";
 
-export const FEATURES: readonly ServerFeature[] = [TERMINAL_SOCKETS, APPROVALS_SWEEP];
+export const FEATURES: readonly ServerFeature[] = [
+  SESSIONS,
+  SESSION_OUTPUT,
+  RECORDINGS,
+  VIEWERS,
+  LEASES,
+  WORKERS,
+  TERMINAL_SOCKETS,
+  APPROVALS,
+  APPROVALS_SWEEP,
+];

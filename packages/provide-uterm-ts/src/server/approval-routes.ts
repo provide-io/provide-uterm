@@ -13,6 +13,7 @@
 
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { isAdmin } from "./authorization.ts";
+import { type FeatureRoute, refusal, type ServerFeature } from "./feature.ts";
 import type { SessionHub } from "./session-hub.ts";
 
 /** What waits for a decision. */
@@ -28,11 +29,6 @@ export interface ApprovalRouteDeps {
   authenticated: boolean;
   /** Why a command is rejected, for whoever typed it to read. */
   reason?: string | undefined;
-}
-
-/** One refusal, in the shape the reference's framework emits. */
-function refusal(status: number, detail: string, headers: Record<string, string> = {}): Response {
-  return Response.json({ detail }, { status, headers });
 }
 
 /** The name a policy gave a command, which may hold what a path has to escape. */
@@ -102,3 +98,29 @@ export async function handleApprovalRequest(
   // The command was typed, and what went wrong after that is worth knowing.
   return Response.json({ status: approves ? "approved" : "rejected", ...(detail == null ? {} : { detail }) });
 }
+
+/** A route of these, answered to whoever the server knows. */
+function route(method: FeatureRoute["method"], template: string): FeatureRoute {
+  return {
+    method,
+    template,
+    async handle({ hub }, { url, principal }) {
+      const reason = url.searchParams.get("reason") ?? undefined;
+      // Present, because the path is one of these.
+      return (await handleApprovalRequest(method, url.pathname, {
+        hub,
+        principal,
+        authenticated: true,
+        reason,
+      })) as Response;
+    },
+  };
+}
+
+export const APPROVALS: ServerFeature = {
+  routes: [
+    route("GET", "/api/approvals"),
+    route("POST", "/api/approvals/{request_id}/approve"),
+    route("POST", "/api/approvals/{request_id}/reject"),
+  ],
+};

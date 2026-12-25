@@ -26,6 +26,8 @@ const PUBLIC = ["GET /api/health", "GET /healthz", "GET /readyz"];
 
 /** For somebody the server knows. */
 const GUARDED = [
+  "DELETE /api/sessions",
+  "DELETE /api/sessions/{session_id}",
   "GET /api/approvals",
   "GET /api/sessions",
   "GET /api/sessions/{session_id}",
@@ -34,10 +36,19 @@ const GUARDED = [
   "GET /api/sessions/{session_id}/recording/entries",
   "GET /api/sessions/{session_id}/snapshot",
   "GET /worker/{worker_id}/hijack/{hijack_id}/snapshot",
+  "PATCH /api/sessions/{session_id}",
   "POST /api/approvals/{request_id}/approve",
   "POST /api/approvals/{request_id}/reject",
+  "POST /api/sessions",
+  "POST /api/sessions/{session_id}/analyze",
+  "POST /api/sessions/{session_id}/annotate",
+  "POST /api/sessions/{session_id}/clear",
+  "POST /api/sessions/{session_id}/connect",
+  "POST /api/sessions/{session_id}/disconnect",
   "POST /api/sessions/{session_id}/mode",
+  "POST /api/sessions/{session_id}/restart",
   "POST /api/sessions/{session_id}/viewers/revoke",
+  "POST /worker/{worker_id}/disconnect_worker",
   "POST /worker/{worker_id}/hijack/acquire",
   "POST /worker/{worker_id}/hijack/{hijack_id}/heartbeat",
   "POST /worker/{worker_id}/hijack/{hijack_id}/release",
@@ -125,12 +136,15 @@ describe("the hub's own routes, mounted without the server's gate", () => {
     return answer?.status;
   }
 
-  it.each(GUARDED.filter((route) => /\/worker\/|\/approvals/.test(route)))("ask who is calling: %s", async (route) => {
-    const [method, template] = route.split(" ") as [string, string];
-    const path = template.replace(/\{\w+\}/g, "abc");
-    expect(await ask(method, path)).toBe(401);
-    expect(await ask(method === "GET" ? "POST" : "GET", path)).toBe(405);
-  });
+  it.each(GUARDED.filter((route) => /\/hijack\/|\/input_mode|\/approvals/.test(route)))(
+    "ask who is calling: %s",
+    async (route) => {
+      const [method, template] = route.split(" ") as [string, string];
+      const path = template.replace(/\{\w+\}/g, "abc");
+      expect(await ask(method, path)).toBe(401);
+      expect(await ask(method === "GET" ? "POST" : "GET", path)).toBe(405);
+    },
+  );
 
   it("know their verbs", async () => {
     expect(await ask("POST", "/worker/s/hijack/abc/steal")).toBe(404);

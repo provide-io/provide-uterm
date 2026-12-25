@@ -120,7 +120,7 @@ export const WORKER_MODE_ACTIVE_HIJACK_ERROR = "Cannot switch to open while hija
  * parameters and the query validators already carry.
  *
  * Note that the *session* route's 422 is a real sentence in the reference too
- * (`app.ts`'s `INPUT_MODE_DETAIL`), because that one is hand-written rather
+ * (`session-routes.ts`'s `INPUT_MODE_DETAIL`), because that one is hand-written rather
  * than generated. Two routes onto one field, refused in two envelopes, and
  * both are the reference's.
  */

@@ -42,6 +42,7 @@ import {
 import { registerHostedConnectors } from "./connect/index.ts";
 import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
 import { SessionHub } from "./session-hub.ts";
+import { SessionLifecycle } from "./session-lifecycle.ts";
 import { buildRecordingStore, recordingSettingsFrom } from "./session-recording.ts";
 import { SessionRegistry } from "./session-registry.ts";
 import { SessionRuntimes } from "./session-runtime.ts";
@@ -299,6 +300,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
       metrics.set(name, (metrics.get(name) ?? 0) + value);
     },
     onHijackChanged: options.onHijackChanged,
+    onBrowsersGone: (sessionId) => sessions.browsersGone(sessionId),
   });
   // The runtimes record: the store the configuration chose, and its knobs.
   const runtimes = new SessionRuntimes(registry, hub, {
@@ -310,11 +312,21 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     detector: new PatternDetector(),
     blockPrivateConnectorTargets: security.block_private_connector_targets,
   });
+  const sessions = new SessionLifecycle({
+    registry,
+    hub,
+    runtimes,
+    now: options.now,
+    logger: options.logger,
+    maxSessions: (section(config, "server").max_sessions as number | null) ?? undefined,
+    defaultVisibility: section(config, "security").default_session_visibility as string,
+    blockPrivateConnectorTargets: security.block_private_connector_targets,
+  });
   const app = createServerApp({
     registry,
     auth,
     hub,
-    connectors: runtimes,
+    sessions,
     recordings: runtimes,
     version: SERVER_VERSION,
     controlPlaneBackend: String(section(config, "control_plane").backend),

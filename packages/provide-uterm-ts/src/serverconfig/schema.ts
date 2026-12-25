@@ -350,15 +350,7 @@ const BEFORE_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
       if (sessionId === "") {
         return "session_id is required for each [[sessions]] entry";
       }
-      // CPython's `\w` is Unicode-aware, so `café` and `端末` are identifiers
-      // and a JavaScript `\w` — ASCII-only — would refuse them. A combining
-      // accent is not a letter, so `cafe\u0301` is refused by both.
-      if (!SESSION_ID_PATTERN.test(sessionId)) {
-        return `session_id must match ^[\\w\\-]+$, got: ${pyRepr(sessionId)}`;
-      }
-      return Buffer.byteLength(sessionId) > MAX_SESSION_ID_BYTES
-        ? `session_id must be at most ${MAX_SESSION_ID_BYTES} bytes (UTF-8), got: ${pyRepr(sessionId)}`
-        : undefined;
+      return sessionIdComplaint(sessionId);
     },
   },
 };
@@ -370,12 +362,28 @@ const BEFORE_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
  */
 export const MAX_SESSION_ID_BYTES = 200;
 
-/** What the reference's `\w` matches: a letter, a number, or an underscore. */
+/**
+ * What the reference's `\w` matches: a letter, a number, or an underscore.
+ *
+ * CPython's is Unicode-aware, so `café` and `端末` are identifiers and a
+ * JavaScript `\w` — ASCII-only — would refuse them. A combining accent is not
+ * a letter, so `cafe\u0301` is refused by both.
+ */
 const SESSION_ID_PATTERN = /^[\p{L}\p{N}_-]+$/u;
+
+/** Why no session can have the id `value`, or nothing when one can. */
+export function sessionIdComplaint(value: string): string | undefined {
+  if (!SESSION_ID_PATTERN.test(value)) {
+    return `session_id must match ^[\\w\\-]+$, got: ${pyRepr(value)}`;
+  }
+  return Buffer.byteLength(value) > MAX_SESSION_ID_BYTES
+    ? `session_id must be at most ${MAX_SESSION_ID_BYTES} bytes (UTF-8), got: ${pyRepr(value)}`
+    : undefined;
+}
 
 /** Whether a session could have the id `value`. */
 export function isSessionId(value: string): boolean {
-  return SESSION_ID_PATTERN.test(value) && Buffer.byteLength(value) <= MAX_SESSION_ID_BYTES;
+  return sessionIdComplaint(value) === undefined;
 }
 
 /** How the reference names the entry a complaint is about. */

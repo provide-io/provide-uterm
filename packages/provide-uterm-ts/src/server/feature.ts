@@ -13,9 +13,10 @@
  * `call.principal` as somebody the server knows.
  */
 
-import type { HttpMethod } from "../api-routes/index.ts";
+import { API_ROUTES, type HttpMethod, type RouteDef } from "../api-routes/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import type { ServerAppOptions } from "./app.ts";
+import { routeGuard } from "./route-binding.ts";
 import type { ShareViewerRevocations } from "./viewer-revocation.ts";
 import type { SocketHandler } from "./ws/connection.ts";
 
@@ -50,6 +51,20 @@ export interface FeatureSocket {
   template: string;
   /** The conversation to have, or the answer when there is to be none. */
   open(app: AppServices, call: RouteCall): SocketHandler | Response;
+}
+
+/**
+ * A route of the contract the backends share, by the name it has there.
+ *
+ * Its path and method are the contract's, and so is what an id in it may be.
+ */
+export function sharedRoute(capability: string, handle: FeatureRoute["handle"]): FeatureRoute {
+  const route = API_ROUTES.find((one) => one.capability === capability) as RouteDef;
+  return {
+    method: route.method,
+    template: route.template,
+    handle: async (app, call) => (await routeGuard(route, call.url.pathname)) ?? handle(app, call),
+  };
 }
 
 /**

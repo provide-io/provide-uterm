@@ -16,7 +16,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { registerConnector, type SessionConnector } from "../connectors/index.ts";
 import { encodeTerminalData } from "../control-channel/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
@@ -24,8 +24,10 @@ import { deepMerge } from "../serverconfig/index.ts";
 import { noopLogger } from "../telemetry/index.ts";
 import { must } from "../testing/golden.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
+import { ask } from "../testing/served.ts";
 import { FakeSocket, settled } from "../testing/socket-harness.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
+import { EPHEMERAL_GRACE_MS } from "./session-lifecycle.ts";
 import { SETTING_SUPPORT } from "./setting-support-table.ts";
 
 type Document = Record<string, unknown>;
@@ -90,6 +92,10 @@ const recorded =
       JSON.stringify(entries),
     );
   };
+
+/** Make one more session. */
+const create = (server: Parameters<Question>[0]) =>
+  ask(server, "POST", "/api/sessions", { session_id: "more" }, { Authorization: `Bearer ${server.token}` });
 
 /** What the policy says about a command. */
 const policy: Question = async ({ hub }) => {
@@ -423,6 +429,18 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     ask: asking({ roles: ["viewer"] }),
     answers: [403, 200],
   }),
+  "sessions.ephemeral": () => ({
+    given: session({ auto_start: false }),
+    set: session({ auto_start: false, ephemeral: true }),
+    ask: async ({ hub, registry }) => {
+      vi.useFakeTimers({ toFake: ["setTimeout"] });
+      hub.browserLeft("one");
+      await vi.advanceTimersByTimeAsync(EPHEMERAL_GRACE_MS);
+      vi.useRealTimers();
+      return registry.size;
+    },
+    answers: [1, 0],
+  }),
   "sessions.visibility": () => ({
     given: over(JWT, session({})),
     set: session({ visibility: "private" }),
@@ -450,6 +468,17 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
       return hub.registry.size;
     },
     answers: [2, 1],
+  }),
+  "server.max_sessions": () => ({
+    given: session({ auto_start: false }),
+    set: { server: { max_sessions: 1 } },
+    ask: async (server) => (await create(server)).status,
+    answers: [200, 409],
+  }),
+  "security.default_session_visibility": () => ({
+    set: { security: { default_session_visibility: "private" } },
+    ask: async (server) => (await create(server)).body.visibility,
+    answers: ["public", "private"],
   }),
   "server.allowed_origins": () => ({
     set: { server: { allowed_origins: ["https://ui.example"] } },

@@ -48,7 +48,7 @@ import { within } from "./connect/byte-reader.ts";
 import type { SessionHub } from "./session-hub.ts";
 import { type RecordingSettings, recordingSettingsFrom, SessionRecording } from "./session-recording.ts";
 import type { SessionRegistry } from "./session-registry.ts";
-import type { SessionDefinition, SessionRuntimeStatus } from "./session-status.ts";
+import type { SessionDefinition, SessionRuntimeState, SessionRuntimeStatus } from "./session-status.ts";
 import { type AttachedWorker, attachConnector, untilAborted } from "./worker-attach.ts";
 
 /** How long to wait before each further attempt, staying on the last. */
@@ -306,7 +306,9 @@ export class SessionRuntimes {
     this.#running.set(sessionId, running);
     this.#registry.setState(sessionId, { lifecycle_state: "starting", stopped_at: null, last_error: null });
     running.over = this.#keepUp(sessionId, running, decided).finally(() => {
-      this.#running.delete(sessionId);
+      if (this.#running.get(sessionId) === running) {
+        this.#running.delete(sessionId);
+      }
       decided();
     });
     return running.tried;
@@ -316,13 +318,13 @@ export class SessionRuntimes {
   async #keepUp(sessionId: string, running: Running, decided: () => void): Promise<void> {
     const { signal } = running.abort;
     for (let attempt = 0; !signal.aborted; attempt += 1) {
-      this.#registry.setState(sessionId, { lifecycle_state: "starting" });
+      this.#tell(sessionId, running, { lifecycle_state: "starting" });
       const { error, closing } = await this.#connect(sessionId, running, decided);
       if (signal.aborted) {
         break;
       }
       const why = closing === undefined ? errorText(error) : `${errorText(error)}; ${errorText(closing)}`;
-      this.#registry.setState(sessionId, { lifecycle_state: "error", last_error: why });
+      this.#tell(sessionId, running, { lifecycle_state: "error", last_error: why });
       this.#logger.warn({ session_id: sessionId, error: why }, "hosted_session_runtime_failed");
       if (isFinal(error)) {
         break;
@@ -333,7 +335,7 @@ export class SessionRuntimes {
     }
     await this.#discardConnector(sessionId, running);
     const { failure } = running;
-    this.#registry.setState(sessionId, {
+    this.#tell(sessionId, running, {
       lifecycle_state: "stopped",
       connected: false,
       stopped_at: this.#now(),
@@ -374,10 +376,10 @@ export class SessionRuntimes {
         logger: this.#logger,
         // A failure the attachment survives is kept as `last_error`: the
         // session stays up, and a client can still see what went wrong.
-        onError: (error) => this.#registry.setState(sessionId, { last_error: errorText(error) }),
+        onError: (error) => this.#tell(sessionId, running, { last_error: errorText(error) }),
       });
       signal.throwIfAborted();
-      this.#registry.setState(sessionId, { lifecycle_state: "running", connected: true });
+      this.#tell(sessionId, running, { lifecycle_state: "running", connected: true });
       decided();
       await untilAborted(running.attached.dropped, signal);
       ended = new Error("the hub closed the worker's connection");
@@ -400,7 +402,7 @@ export class SessionRuntimes {
   async #disconnect(sessionId: string, running: Running, recording: SessionRecording | undefined): Promise<unknown> {
     const { attached } = running;
     running.attached = undefined;
-    this.#registry.setState(sessionId, { connected: false });
+    this.#tell(sessionId, running, { connected: false });
     let first: { error: unknown } | undefined;
     for (const step of [() => attached?.detach(), () => recording?.stop()]) {
       try {
@@ -454,7 +456,7 @@ export class SessionRuntimes {
     const { connector } = running;
     running.connector = undefined;
     // The next one is built from what is stored.
-    this.#registry.setState(sessionId, { config_pending_restart: false });
+    this.#tell(sessionId, running, { config_pending_restart: false });
     await connector?.stop().catch(() => undefined);
   }
 
@@ -476,9 +478,20 @@ export class SessionRuntimes {
     }
   }
 
-  /** Forget a session that is deleted. Another with its id begins afresh. */
+  /**
+   * Forget a session that is deleted. Another with its id begins afresh, even
+   * when this one has still not stopped.
+   */
   forget(sessionId: string): void {
     this.#recordings.delete(sessionId);
+    this.#running.delete(sessionId);
+  }
+
+  /** Say how a session is doing, as long as it is this one that has the id. */
+  #tell(sessionId: string, running: Running, state: Partial<SessionRuntimeState>): void {
+    if (this.#running.get(sessionId) === running) {
+      this.#registry.setState(sessionId, state);
+    }
   }
 
   /**
