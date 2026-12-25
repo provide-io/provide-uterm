@@ -85,6 +85,16 @@ describe("a conversation", () => {
     expect(heard).toEqual(["heard héllo", "heard é\x1b"]);
   });
 
+  it("carries bytes as they are, until it is over", async () => {
+    const { connection, peer } = await pair();
+    const heard = once(peer, "message");
+    await connection.sendBytes(Uint8Array.of(0, 128, 255));
+    expect(await heard).toEqual([Buffer.of(0, 128, 255), true]);
+    peer.close();
+    expect(await connection.receive(5)).toBeUndefined();
+    await expect(connection.sendBytes(Uint8Array.of(1))).rejects.toThrow("connection closed");
+  });
+
   it("ends for its handler when the peer leaves, after what it still said", async () => {
     const { connection, peer } = await pair();
     peer.send("last");

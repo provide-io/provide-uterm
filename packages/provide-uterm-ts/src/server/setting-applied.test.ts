@@ -126,7 +126,15 @@ const second =
 
 const tokenFor = (server: BootstrappedServer, sub: string, roles = ["admin"]): string => {
   const now = Math.trunc(Date.now() / 1000);
-  const claims = { sub, roles, iss: "provide-uterm", aud: "provide-uterm-server", iat: now, exp: now + 60 };
+  const claims = {
+    sub,
+    roles,
+    tenant_id: "acme",
+    iss: "provide-uterm",
+    aud: "provide-uterm-server",
+    iat: now,
+    exp: now + 60,
+  };
   return encodeJwt(claims, server.auth.jwt_public_key_pem as string);
 };
 const bearer = (server: BootstrappedServer, sub = "alice", roles?: string[]) => ({
@@ -354,6 +362,13 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     ask: async (server) =>
       (await ask(server, "POST", "/api/fanout/groups", { worker_ids: ["ghost"] }, bearer(server))).status,
     answers: [400, 200],
+  }),
+
+  graphical_targets: () => ({
+    given: JWT,
+    set: { graphical_targets: [{ target_id: "t", tenant_id: "acme", protocol: "memory" }] },
+    ask: async (server) => (await ask(server, "GET", "/api/graphical-targets", undefined, bearer(server))).body.total,
+    answers: [0, 1],
   }),
 
   "profiles.directory": () => ({

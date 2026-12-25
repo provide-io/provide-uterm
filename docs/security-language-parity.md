@@ -205,6 +205,7 @@ WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc?target_id=<graphical_target>
 - **C#**: `RfbInputFilter` + `HumanRelay`; ASP.NET WS route (RFB TCP dial)
 - **Go**: `vnc.ServeHumanRelay` (litevirt ProxyVNC) mounted on the same path
 - **Rust**: `src/server/routes_platform/vnc.rs` on the same path (litevirt `ProxyVNC` or RFB TCP dial)
+- **TypeScript**: `src/server/vnc-socket.ts` on the same path (RFB TCP dial; a litevirt target is answered `1013`)
 
 Null / missing inject callback drops KeyEvent, PointerEvent, and ClientCutText (fail closed). Non-input client messages always pass through after the None-security handshake. Inject requires operator/admin + owned hijack lease.
 

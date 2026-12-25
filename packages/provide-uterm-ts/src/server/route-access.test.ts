@@ -28,12 +28,15 @@ const PUBLIC = ["GET /api/health", "GET /healthz", "GET /readyz"];
 /** For somebody the server knows. */
 const GUARDED = [
   "DELETE /api/fanout/groups/{group_id}",
+  "DELETE /api/graphical-targets/{target_id}",
   "DELETE /api/profiles/{profile_id}",
   "DELETE /api/sessions",
   "DELETE /api/sessions/{session_id}",
   "DELETE /api/sessions/{session_id}/webhooks/{webhook_id}",
   "GET /api/approvals",
   "GET /api/fanout/groups",
+  "GET /api/graphical-targets",
+  "GET /api/graphical-targets/{target_id}",
   "GET /api/profiles",
   "GET /api/profiles/{profile_id}",
   "GET /api/sessions",
@@ -47,6 +50,7 @@ const GUARDED = [
   "GET /api/sessions/{session_id}/snapshot",
   "GET /api/sessions/{session_id}/webhooks",
   "GET /worker/{worker_id}/hijack/{hijack_id}/events",
+  "GET /worker/{worker_id}/hijack/{hijack_id}/gui/screenshot",
   "GET /worker/{worker_id}/hijack/{hijack_id}/snapshot",
   "PATCH /api/sessions/{session_id}",
   "POST /api/approvals/{request_id}/approve",
@@ -54,6 +58,7 @@ const GUARDED = [
   "POST /api/fanout/groups",
   "POST /api/fanout/groups/{group_id}/grants",
   "POST /api/fanout/groups/{group_id}/send",
+  "POST /api/graphical-targets",
   "POST /api/profiles",
   "POST /api/profiles/{profile_id}/connect",
   "POST /api/sessions",
@@ -67,17 +72,27 @@ const GUARDED = [
   "POST /api/sessions/{session_id}/viewers/revoke",
   "POST /api/sessions/{session_id}/webhooks",
   "POST /worker/{worker_id}/disconnect_worker",
+  "POST /worker/{worker_id}/gui/attach",
   "POST /worker/{worker_id}/hijack/acquire",
+  "POST /worker/{worker_id}/hijack/{hijack_id}/gui/click",
+  "POST /worker/{worker_id}/hijack/{hijack_id}/gui/drag",
+  "POST /worker/{worker_id}/hijack/{hijack_id}/gui/key",
+  "POST /worker/{worker_id}/hijack/{hijack_id}/gui/type",
   "POST /worker/{worker_id}/hijack/{hijack_id}/heartbeat",
   "POST /worker/{worker_id}/hijack/{hijack_id}/release",
   "POST /worker/{worker_id}/hijack/{hijack_id}/send",
   "POST /worker/{worker_id}/hijack/{hijack_id}/step",
   "POST /worker/{worker_id}/input_mode",
+  "PUT /api/graphical-targets/{target_id}",
   "PUT /api/profiles/{profile_id}",
 ];
 
 /** The paths that are upgraded, for somebody the server knows. */
-const SOCKETS = ["WS /ws/browser/{worker_id}/term", "WS /ws/worker/{worker_id}/term"];
+const SOCKETS = [
+  "WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc",
+  "WS /ws/browser/{worker_id}/term",
+  "WS /ws/worker/{worker_id}/term",
+];
 
 const { server: REFERENCE } = loadGolden<{ server: { method: string; path: string; status: number }[] }>(
   "routeaccess_golden.json",
@@ -155,7 +170,7 @@ describe("the hub's own routes, mounted without the server's gate", () => {
     return answer?.status;
   }
 
-  it.each(GUARDED.filter((route) => /\/hijack\/|\/input_mode|\/approvals/.test(route)))(
+  it.each(GUARDED.filter((route) => /\/hijack\/(?!.*\/gui\/)|\/input_mode|\/approvals/.test(route)))(
     "ask who is calling: %s",
     async (route) => {
       const [method, template] = route.split(" ") as [string, string];

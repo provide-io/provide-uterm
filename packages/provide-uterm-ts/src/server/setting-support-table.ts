@@ -18,8 +18,8 @@
  * * **warned**: ignoring it is harmless, and starting says that it has no
  *   effect.
  *
- * `[[graphical_targets]]` is one row and not twelve: no part of it is served,
- * so a field it gains has the same answer.
+ * `[[graphical_targets]]` is one row and not twelve: a field of it says what
+ * the console is, and `graphical/seed.test.ts` holds each of them.
  */
 
 /** What becomes of a setting. */
@@ -219,7 +219,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "sessions.auto_transfer_idle_s": warned("it is 30 seconds for every session"),
   "sessions.keystroke_queue": warned("queued keys are shown and not typed, in every session"),
 
-  graphical_targets: warned("it serves no graphical consoles"),
+  graphical_targets: applied("the consoles that are there from the start"),
 
   session_idle_timeout_s: refused("it disconnects no idle session"),
   session_retention_s: warned("it removes a stopped session only when it is asked to"),

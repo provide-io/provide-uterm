@@ -211,3 +211,6 @@ export function decoded(segment: string): string {
  * script's: a session that may be called `café` is reached by that name.
  */
 export const SESSION_IN_PATH = /^[\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\p{Join_Control}-]+$/u;
+
+/** What a hijack id may be. A UUID's alphabet, and nothing wider. */
+export const HIJACK_IN_PATH = /^[0-9a-f-]{1,64}$/;

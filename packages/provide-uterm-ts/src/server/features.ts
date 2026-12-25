@@ -10,6 +10,8 @@ import { APPROVALS_SWEEP } from "./approvals-sweep.ts";
 import { SESSION_EVENTS } from "./event-routes.ts";
 import { FANOUT } from "./fanout.ts";
 import type { ServerFeature } from "./feature.ts";
+import { GRAPHICAL_TARGETS } from "./graphical-target-routes.ts";
+import { CONSOLES } from "./gui-routes.ts";
 import { LEASES } from "./lease-routes.ts";
 import { PRESENCE } from "./presence.ts";
 import { PROFILES } from "./profile-routes.ts";
@@ -19,6 +21,7 @@ import { SESSIONS } from "./session-routes.ts";
 import { SESSION_WEBHOOKS } from "./session-webhooks.ts";
 import { TERMINAL_SOCKETS } from "./terminal-sockets.ts";
 import { VIEWERS } from "./viewer-routes.ts";
+import { CONSOLE_RELAY } from "./vnc-socket.ts";
 import { WORKERS } from "./worker-routes.ts";
 
 export const FEATURES: readonly ServerFeature[] = [
@@ -36,4 +39,7 @@ export const FEATURES: readonly ServerFeature[] = [
   PRESENCE,
   SESSION_WEBHOOKS,
   PROFILES,
+  GRAPHICAL_TARGETS,
+  CONSOLES,
+  CONSOLE_RELAY,
 ];
