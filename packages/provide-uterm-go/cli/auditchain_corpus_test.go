@@ -23,6 +23,27 @@ func verifyLines(t *testing.T, lines []string, head *expectedHead) verifyResult 
 	return verifyAuditLog(path, head)
 }
 
+type corpusVerdict struct {
+	OK          bool    `json:"ok"`
+	Count       int     `json:"count"`
+	HeadSeq     *int64  `json:"head_seq"`
+	HeadHash    *string `json:"head_hash"`
+	FirstBadSeq *int64  `json:"first_bad_seq"`
+	Reason      *string `json:"reason"`
+}
+
+func (v corpusVerdict) check(t *testing.T, name string, result verifyResult) {
+	t.Helper()
+	want := verifyResult{OK: v.OK, Count: v.Count, HeadSeq: v.HeadSeq, HeadHash: v.HeadHash, FirstBadSeq: v.FirstBadSeq}
+	if v.Reason != nil {
+		want.Reason = *v.Reason
+	}
+	got, _ := json.Marshal(result)
+	if wanted, _ := json.Marshal(want); string(got) != string(wanted) {
+		t.Errorf("%s:\n got %s\nwant %s", name, got, wanted)
+	}
+}
+
 // Every verdict of the shared corpus.
 func TestAuditChainCorpus(t *testing.T) {
 	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/auditchain_golden.json")
@@ -34,21 +55,19 @@ func TestAuditChainCorpus(t *testing.T) {
 			Name         string            `json:"name"`
 			Records      []json.RawMessage `json:"records"`
 			ExpectedHead []json.RawMessage `json:"expected_head"`
-			Result       struct {
-				OK          bool    `json:"ok"`
-				Count       int     `json:"count"`
-				HeadSeq     *int64  `json:"head_seq"`
-				HeadHash    *string `json:"head_hash"`
-				FirstBadSeq *int64  `json:"first_bad_seq"`
-				Reason      *string `json:"reason"`
-			} `json:"result"`
+			Result       corpusVerdict     `json:"result"`
 		} `json:"verified"`
+		Lines []struct {
+			Name   string        `json:"name"`
+			Text   string        `json:"text"`
+			Result corpusVerdict `json:"result"`
+		} `json:"lines"`
 	}
 	if err := json.Unmarshal(raw, &corpus); err != nil {
 		t.Fatal(err)
 	}
-	if len(corpus.Verified) != 20 {
-		t.Fatalf("%d rows", len(corpus.Verified))
+	if len(corpus.Verified) != 21 || len(corpus.Lines) != 14 {
+		t.Fatalf("%d records rows, %d lines rows", len(corpus.Verified), len(corpus.Lines))
 	}
 	for _, row := range corpus.Verified {
 		var lines []string
@@ -66,17 +85,10 @@ func TestAuditChainCorpus(t *testing.T) {
 				t.Fatalf("%s: head %s", row.Name, row.ExpectedHead)
 			}
 		}
-		want := verifyResult{
-			OK: row.Result.OK, Count: row.Result.Count, HeadSeq: row.Result.HeadSeq,
-			HeadHash: row.Result.HeadHash, FirstBadSeq: row.Result.FirstBadSeq,
-		}
-		if row.Result.Reason != nil {
-			want.Reason = *row.Result.Reason
-		}
-		got, _ := json.Marshal(verifyLines(t, lines, head))
-		if wanted, _ := json.Marshal(want); string(got) != string(wanted) {
-			t.Errorf("%s:\n got %s\nwant %s", row.Name, got, wanted)
-		}
+		row.Result.check(t, row.Name, verifyLines(t, lines, head))
+	}
+	for _, row := range corpus.Lines {
+		row.Result.check(t, row.Name, verifyLines(t, []string{row.Text}, nil))
 	}
 }
 
@@ -90,10 +102,10 @@ func TestAuditChainRefusesWhatTheHashDoesNotCover(t *testing.T) {
 	for name, c := range map[string]struct{ line, reason string }{
 		"an unknown field":     {strings.Replace(good, "{", `{"approved_by":"root",`, 1), "malformed record"},
 		"a field in capitals":  {strings.Replace(good, "{", `{"Principal":"user:mallory",`, 1), "malformed record"},
-		"a field twice":        {strings.Replace(good, "{", `{"principal":"user:mallory",`, 1), "unparseable line 1"},
-		"a field twice inside": {strings.Replace(good, `{"k":`, `{"k":"forged","k":`, 1), "unparseable line 1"},
-		"twice within a list":  {strings.Replace(good, `{"k":`, `{"k":[{"n":1,"n":2}],"j":`, 1), "unparseable line 1"},
-		"an escaped twin":      {strings.Replace(good, "{", `{"princip\u0061l":"user:mallory",`, 1), "unparseable line 1"},
+		"a field twice":        {strings.Replace(good, "{", `{"principal":"user:mallory",`, 1), "duplicate field on line 1"},
+		"a field twice inside": {strings.Replace(good, `{"k":`, `{"k":"forged","k":`, 1), "duplicate field on line 1"},
+		"twice within a list":  {strings.Replace(good, `{"k":`, `{"k":[{"n":1,"n":2}],"j":`, 1), "duplicate field on line 1"},
+		"an escaped twin":      {strings.Replace(good, "{", `{"princip\u0061l":"user:mallory",`, 1), "duplicate field on line 1"},
 		"a closing bracket":    {good + "]", "unparseable line 1"},
 		"a closing brace":      {good + "}", "unparseable line 1"},
 	} {
