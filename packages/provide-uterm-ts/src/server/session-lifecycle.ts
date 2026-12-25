@@ -159,14 +159,21 @@ export class SessionLifecycle {
   /**
    * Add a session, and start it if it asks for that.
    *
+   * @param options.dials Whether it has a connector that goes somewhere. The
+   *   program that shares a session by a tunnel comes here instead.
    * @throws {SessionValidationError} When `payload` is no session.
    * @throws {SessionConflictError} When there is one of that name, or no room.
    */
-  async create(payload: Readonly<Record<string, unknown>>): Promise<SessionRuntimeStatus> {
+  async create(
+    payload: Readonly<Record<string, unknown>>,
+    { dials = true }: { dials?: boolean } = {},
+  ): Promise<SessionRuntimeStatus> {
     const createdAt = new Date(Math.trunc((this.#options.now ?? (() => Date.now() / 1000))() * 1000)).toISOString();
     const definition = sessionFromBody(payload, this.#options.defaultVisibility ?? "public", createdAt);
     const sessionId = definition.session_id;
-    await this.#mayReach(definition.connector_type, definition.connector_config);
+    if (dials) {
+      await this.#mayReach(definition.connector_type, definition.connector_config);
+    }
     const release = await this.#reserve(sessionId);
     try {
       // A recording left under this id, by a session from before a restart,

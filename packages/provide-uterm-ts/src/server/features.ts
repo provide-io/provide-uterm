@@ -20,6 +20,8 @@ import { SESSION_OUTPUT } from "./session-output-routes.ts";
 import { SESSIONS } from "./session-routes.ts";
 import { TELEMETRY_WEBHOOK } from "./telemetry-webhook.ts";
 import { TERMINAL_SOCKETS } from "./terminal-sockets.ts";
+import { TUNNELS } from "./tunnel-routes.ts";
+import { TUNNEL_TOKENS } from "./tunnels.ts";
 import { VIEWERS } from "./viewer-routes.ts";
 import { WORKERS } from "./worker-routes.ts";
 
@@ -35,6 +37,8 @@ export const FEATURES: readonly ServerFeature[] = [
   APPROVALS,
   APPROVALS_SWEEP,
   AUDIT_CHAIN,
+  TUNNEL_TOKENS,
+  TUNNELS,
   API_KEYS,
   BEHAVIORAL_AUDIT,
   TELEMETRY_WEBHOOK,

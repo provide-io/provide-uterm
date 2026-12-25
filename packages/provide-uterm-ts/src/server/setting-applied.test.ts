@@ -30,6 +30,7 @@ import { Issuer } from "../testing/issuer.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { ask } from "../testing/served.ts";
 import { FakeSocket, settled } from "../testing/socket-harness.ts";
+import { tunnelProbes } from "../testing/tunnel-setting-probes.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
 import { EPHEMERAL_GRACE_MS } from "./session-lifecycle.ts";
 import { SETTING_SUPPORT } from "./setting-support-table.ts";
@@ -217,6 +218,7 @@ const session = (fields: Document): Document => ({ sessions: [{ session_id: "one
 
 /** Built once the listeners are up: some rows name one. */
 const PROBES: Readonly<Record<string, () => Probe>> = {
+  ...tunnelProbes,
   ...governanceProbes(() => engineUrl),
   ...authProbes(
     () => engineUrl,

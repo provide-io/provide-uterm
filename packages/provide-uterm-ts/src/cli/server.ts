@@ -14,6 +14,7 @@ import { parseArgs } from "node:util";
 import { type BootstrappedServer, bootstrapServer } from "../server/bootstrap.ts";
 import { devTokenPath, writeDevToken } from "../server/dev-token-file.ts";
 import { type RunningServer, serveApp } from "../server/node-http.ts";
+import { movedTo } from "../server/public-url.ts";
 import { loadServerDocument } from "../serverconfig/index.ts";
 
 /** How to run it. */
@@ -56,11 +57,10 @@ function documentOf(argv: readonly string[]): Record<string, unknown> {
     throw new UsageError(`--port must be a number from 0 to ${MAX_PORT}, got ${JSON.stringify(port)}`);
   }
   const document = config === undefined ? {} : loadServerDocument(config);
-  const server = {
-    ...(document.server as Record<string, unknown> | undefined),
+  const server = movedTo((document.server as Record<string, unknown> | undefined) ?? {}, {
     ...(host && { host }),
     ...(port !== undefined && { port: Number(port) }),
-  };
+  });
   return { ...document, server };
 }
 

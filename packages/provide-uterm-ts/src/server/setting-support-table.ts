@@ -46,7 +46,6 @@ const warned = (reason: string): SettingSupport => ({ handling: "warned", reason
 const PROXY_HEADER = "the header a trusted proxy names it in, with auth.mode='header'";
 const PROXY_COOKIE = "the cookie that names it where no proxy did, with auth.mode='header'";
 const NO_PRESENCE = "it tells no browser who else is in its session";
-const NO_TUNNELS = "it serves no tunnel sharing";
 const NO_UI = "it serves no web interface";
 const NO_PAM = "it serves no PAM integration";
 const NO_CAPTURE = "it keeps no captured sessions";
@@ -58,7 +57,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
 
   "server.host": applied("where it listens, and what auth.mode='dev_token' and security.mode='dev' are judged by"),
   "server.port": applied("where it listens"),
-  "server.public_base_url": warned("it hands out no links"),
+  "server.public_base_url": applied("where the links to a tunnel lead"),
   "server.title": warned(NO_UI),
   "server.node_id": applied("what the registry knows this server by"),
   "server.allowed_origins": applied("the pages that may open a WebSocket, besides its own"),
@@ -150,11 +149,11 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "security.default_session_visibility": applied("who may see a session that was made without saying"),
   "security.egress_proxy_url": applied("what webhooks and key sets are reached through"),
 
-  "tunnel.token_ttl_s": warned(NO_TUNNELS),
-  "tunnel.token_transport": warned(NO_TUNNELS),
-  "tunnel.cookie_secure": warned(NO_TUNNELS),
-  "tunnel.cookie_samesite": warned(NO_TUNNELS),
-  "tunnel.ip_binding": warned(NO_TUNNELS),
+  "tunnel.token_ttl_s": applied("how long the links to a tunnel are good"),
+  "tunnel.token_transport": warned("a link always leaves its token in a cookie"),
+  "tunnel.cookie_secure": applied("whether the cookie of a link is for encrypted connections only"),
+  "tunnel.cookie_samesite": applied("whether other sites' pages send the cookie of a link"),
+  "tunnel.ip_binding": applied("whether a link is good only where its tunnel was made"),
 
   "webhooks.allow_loopback_destinations": warned("it serves no session webhooks"),
 

@@ -226,7 +226,7 @@ describe("a document that asks for nothing new", () => {
 
   it("starts from the one for Cloudflare Access, and says what the one for consoles has too much", () => {
     const load = (name: string) => loadServerDocument(join(REPOSITORY, "scripts", `uterm-server.${name}.example.toml`));
-    expect(warningsOf(load("cf-access")).map(([{ name }]) => name)).toEqual(["server.public_base_url", "server.title"]);
+    expect(warningsOf(load("cf-access")).map(([{ name }]) => name)).toEqual(["server.title"]);
     expect(warningsOf(load("vnc-lab")).map(([{ name }]) => name)).toContain("graphical_targets");
   });
 });

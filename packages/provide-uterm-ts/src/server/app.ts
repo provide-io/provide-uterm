@@ -40,7 +40,7 @@ import { FEATURES } from "./features.ts";
 import { healthReport, livenessReport, readinessReport } from "./health.ts";
 import { OutputPolicyUnavailableError } from "./output-policy.ts";
 import type { RecordingAccess } from "./recording-routes.ts";
-import { identityProviderFor, type RequestAuthSettings, upgradePrincipal } from "./request-auth.ts";
+import { identityProviderFor, type RequestAuthSettings, requestCaller, upgradeCaller } from "./request-auth.ts";
 import { loggedRequest } from "./request-log.ts";
 import { matchesShape } from "./route-binding.ts";
 import { featureRoutes, isAt, pathParams, type ServerRoute, SOCKET_ROUTES } from "./server-routes.ts";
@@ -231,13 +231,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     if (route.public === true) {
       return route.handle(services, { request, url, params, principal: anonymousPrincipal(), clientAddress });
     }
-    const principal = await services.identity.principal({ headers: request.headers, clientAddress });
+    const known = await requestCaller(services, { headers: request.headers, clientAddress }, path);
+    const { principal } = known;
     if (principal.subject_id === ANONYMOUS_SUBJECT) {
       options.hub.store.metric("auth_failures_http_total");
       return refusal(401, UNAUTHENTICATED_DETAIL);
     }
     try {
-      return await route.handle(services, { request, url, params, principal, clientAddress });
+      return await route.handle(services, { request, url, params, ...known, clientAddress });
     } catch (error) {
       if (!(error instanceof OutputPolicyUnavailableError)) {
         throw error;
@@ -265,7 +266,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       logger.warn({ origin: request.headers.get("origin") }, "websocket_origin_rejected");
       return refusal(403, "origin not allowed");
     }
-    const principal = await upgradePrincipal(services, { headers: request.headers, clientAddress }, url.pathname);
+    const known = await upgradeCaller(services, { headers: request.headers, clientAddress }, url.pathname);
+    const { principal } = known;
     if (principal.subject_id === ANONYMOUS_SUBJECT) {
       options.hub.store.metric("auth_failures_ws_total");
       return refusal(401, UNAUTHENTICATED_DETAIL, { "WWW-Authenticate": "Bearer" });
@@ -275,7 +277,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       return refusal(404, "Not Found");
     }
     const params = pathParams(url.pathname, socket.template);
-    return socket.open(services, { request, url, params, principal, clientAddress });
+    return socket.open(services, { request, url, params, ...known, clientAddress });
   }
 
   async function start(): Promise<Stop> {

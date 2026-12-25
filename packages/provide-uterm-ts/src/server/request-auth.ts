@@ -21,6 +21,9 @@ import {
 import { getLogger } from "../telemetry/index.ts";
 import { type AppServices, outboundWay } from "./feature.ts";
 import { type Caller, type IdentityProvider, LocalIdentity, type LocalIdentitySettings } from "./identity.ts";
+import { decodedPath } from "./route-binding.ts";
+import { type Known, withLink } from "./share-link.ts";
+import { tunnelsOf } from "./tunnels.ts";
 import { WebhookIdentity } from "./webhook-identity.ts";
 
 /** The settings a caller is known by. Every other one of `[auth]` has its default when it is not here. */
@@ -41,8 +44,9 @@ interface WebhookIdpSettings {
   webhook_idp_forward_cookies: readonly string[];
 }
 
-/** Where the workers connect. */
+/** Where the workers connect, and the programs that share a session by a tunnel. */
 const WORKER_SOCKETS = "/ws/worker/";
+const TUNNEL_SOCKETS = "/tunnel/";
 
 function admin(subjectId: string): ServerPrincipal {
   return { ...anonymousPrincipal(), subject_id: subjectId, roles: new Set(["admin"]), scopes: new Set(["*"]) };
@@ -77,14 +81,28 @@ export function identityProviderFor(app: Omit<AppServices, "identity">): Identit
   });
 }
 
-/** Who an upgrade to `path` is from. A worker brings the workers' token, which is no JWT. */
-export async function upgradePrincipal(app: AppServices, caller: Caller, path: string): Promise<ServerPrincipal> {
+/** Who a request to `path` is from, with the tunnel link they hold. */
+export async function requestCaller(app: AppServices, caller: Caller, path: string): Promise<Known> {
+  return withLink(app, caller, path, await app.identity.principal(caller));
+}
+
+/** Whether what an upgrade to `path` brings is a worker's token, which is no JWT. */
+function isWorker(app: AppServices, { headers, clientAddress }: Caller, path: string): boolean {
+  const token = extractBearerToken(headers) ?? "";
+  const { worker_bearer_token: expected } = app.auth;
+  const isTunnel = path.startsWith(TUNNEL_SOCKETS);
+  if (expected && (isTunnel || path.startsWith(WORKER_SOCKETS)) && digestsMatch(token, expected)) {
+    return true;
+  }
+  // One of a tunnel's own opens that tunnel, and nothing else.
+  const tunnelId = decodedPath(path.slice(TUNNEL_SOCKETS.length));
+  return isTunnel && tunnelsOf(app).holderOf(tunnelId, token, clientAddress) === "worker";
+}
+
+/** Who an upgrade to `path` is from. */
+export async function upgradeCaller(app: AppServices, caller: Caller, path: string): Promise<Known> {
   if (app.testMode === true) {
-    return admin("test-admin");
+    return { principal: admin("test-admin") };
   }
-  const expected = app.auth.worker_bearer_token;
-  if (expected && path.startsWith(WORKER_SOCKETS) && digestsMatch(extractBearerToken(caller.headers) ?? "", expected)) {
-    return admin("worker");
-  }
-  return app.identity.principal(caller);
+  return isWorker(app, caller, path) ? { principal: admin("worker") } : requestCaller(app, caller, path);
 }

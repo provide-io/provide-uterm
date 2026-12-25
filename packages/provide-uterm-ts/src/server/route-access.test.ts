@@ -24,11 +24,15 @@ import { handleHijackRequest } from "./hijack-routes.ts";
 /** Open to anyone. */
 const PUBLIC = ["GET /api/health", "GET /healthz", "GET /readyz"];
 
+/** Open to anyone, and leads to a page that is not. */
+const SHORT_LINK = ["GET /s/{session_id}"];
+
 /** For somebody the server knows. */
 const GUARDED = [
   "DELETE /api/keys/{key_id}",
   "DELETE /api/sessions",
   "DELETE /api/sessions/{session_id}",
+  "DELETE /api/tunnels/{tunnel_id}/tokens",
   "GET /api/approvals",
   "GET /api/keys",
   "GET /api/metrics",
@@ -48,6 +52,7 @@ const GUARDED = [
   "PATCH /api/sessions/{session_id}",
   "POST /api/approvals/{request_id}/approve",
   "POST /api/approvals/{request_id}/reject",
+  "POST /api/connect",
   "POST /api/keys",
   "POST /api/sessions",
   "POST /api/sessions/{session_id}/analyze",
@@ -58,6 +63,8 @@ const GUARDED = [
   "POST /api/sessions/{session_id}/mode",
   "POST /api/sessions/{session_id}/restart",
   "POST /api/sessions/{session_id}/viewers/revoke",
+  "POST /api/tunnels",
+  "POST /api/tunnels/{tunnel_id}/tokens/rotate",
   "POST /worker/{worker_id}/disconnect_worker",
   "POST /worker/{worker_id}/hijack/acquire",
   "POST /worker/{worker_id}/hijack/{hijack_id}/heartbeat",
@@ -109,9 +116,10 @@ describe("a caller nobody knows", () => {
   ])("gets what is public with %s, and a 401 from everything else", async (_name, headers) => {
     const seen = await walk(headers);
     expect(seen.get(200)).toEqual(PUBLIC);
+    expect(seen.get(302)).toEqual(SHORT_LINK);
     expect(seen.get(401)).toEqual([...GUARDED, ...SOCKETS]);
     // The other methods of the same paths.
-    expect([...seen.keys()].sort()).toEqual([200, 401, 405]);
+    expect([...seen.keys()].sort()).toEqual([200, 302, 401, 405]);
   });
 
   it("gets from every route here what the reference gives it there", async () => {
@@ -134,7 +142,7 @@ describe("a caller nobody knows", () => {
   it("is not told whether an id is well formed", async () => {
     const seen = await walk({}, "not%20an%20id");
     expect(seen.get(401)).toEqual([...GUARDED, ...SOCKETS]);
-    expect(seen.get(422)).toBeUndefined();
+    expect(seen.get(422)).toEqual(SHORT_LINK);
   });
 });
 
