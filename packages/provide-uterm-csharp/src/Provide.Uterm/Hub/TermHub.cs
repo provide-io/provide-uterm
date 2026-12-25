@@ -33,6 +33,9 @@ public sealed class TermHubConfig
     public double RestSendRateLimitPerSec { get; set; } = 20;
     public string? WorkerToken { get; set; }
     public int EventDequeMaxlen { get; set; } = 2000;
+
+    /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
+    public string WorkerFrameOnInvalid { get; set; } = "drop";
     public int MaxWorkers { get; set; } = 10000;
     public int MaxConnectionsPerPrincipal { get; set; } = 25;
     public TimeSpan BrowserSendTimeout { get; set; } = TimeSpan.FromSeconds(5);
@@ -153,6 +156,9 @@ public sealed partial class TermHub : ILeaseHub
 
     public string? WorkerToken { get; }
 
+    /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
+    internal string WorkerFrameOnInvalid { get; }
+
     public TermHub(TermHubConfig? config = null)
     {
         config ??= new TermHubConfig();
@@ -168,6 +174,7 @@ public sealed partial class TermHub : ILeaseHub
             : TimeSpan.FromSeconds(5);
         MaxWsMessageBytes = Math.Max(1024, config.MaxWsMessageBytes <= 0 ? 1_048_576 : config.MaxWsMessageBytes);
         WorkerToken = config.WorkerToken;
+        WorkerFrameOnInvalid = config.WorkerFrameOnInvalid;
         _onLog = config.OnLog;
         _onTelemetry = config.OnTelemetryEvent;
         // Floored the way the reference floors them (`core_impl`: max(0.1, ...)),

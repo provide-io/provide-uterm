@@ -410,6 +410,9 @@ public sealed class UtermServerConfig
     public int MaxConnectionsPerPrincipal { get; set; } = 25;
     public int MaxWorkers { get; set; } = 10000;
 
+    /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
+    public string WorkerFrameOnInvalid { get; set; } = "drop";
+
     public static UtermServerConfig Default()
     {
         var cfg = new UtermServerConfig

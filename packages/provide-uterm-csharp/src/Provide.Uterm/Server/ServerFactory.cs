@@ -69,6 +69,7 @@ public static class ServerFactory
             WorkerToken = cfg.Auth.WorkerBearerToken,
             PolicyGate = PolicyWebhook(cfg) is { } policyWebhook ? new WebhookPolicyGate(policyWebhook) : null,
             MaxWorkers = cfg.MaxWorkers,
+            WorkerFrameOnInvalid = cfg.WorkerFrameOnInvalid,
             MaxConnectionsPerPrincipal = cfg.MaxConnectionsPerPrincipal,
             BrowserRateLimitPerSec = cfg.BrowserRateLimitPerSec,
             RestAcquireRateLimitPerSec = cfg.RestAcquireRateLimitPerSec,

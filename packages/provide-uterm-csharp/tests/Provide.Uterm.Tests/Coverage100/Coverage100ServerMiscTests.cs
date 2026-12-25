@@ -50,7 +50,7 @@ public sealed class Coverage100ServerMiscTests
         {
             ["type"] = "worker_hello",
             ["input_mode"] = "hijack",
-            ["protocol_version"] = "2",
+            ["protocol_version"] = "1",
         })));
         Assert.Equal("hijack", s.Hub.Registry.Get("tw")!.InputMode);
     }

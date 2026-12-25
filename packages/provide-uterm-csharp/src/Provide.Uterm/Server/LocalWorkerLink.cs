@@ -218,7 +218,7 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     /// <summary>
     /// Put the worker's frames where a WebSocket worker's would have gone:
     /// snapshots become the hub's last snapshot, terminal output becomes a
-    /// <c>term</c> event, and every frame is fanned out to the browsers —
+    /// <c>term</c> event, and every frame but a hello is fanned out to the browsers —
     /// the same three things <c>HandleWorkerWs</c> does with what it reads.
     /// </summary>
     private async Task PublishAsync(
@@ -227,6 +227,8 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
         foreach (var frame in frames)
         {
             var type = frame.TryGetValue("type", out var t) ? t?.ToString() ?? "term" : "term";
+            // For the hub, which set the mode it names itself: no browser is told.
+            if (type == "worker_hello") continue;
             var shown = frame;
             bool accepted;
             if (type == "snapshot")

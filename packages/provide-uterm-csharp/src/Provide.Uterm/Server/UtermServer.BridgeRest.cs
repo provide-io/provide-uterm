@@ -489,59 +489,6 @@ public sealed partial class UtermServer
         return true;
     }
 
-    /// <summary>
-    /// Apply a worker's <c>worker_hello</c> frame: its announced input mode and
-    /// negotiated protocol version.
-    /// </summary>
-    /// <remarks>
-    /// An unrecognised <c>input_mode</c> is counted and ignored rather than
-    /// refused, as the reference does — a worker that announces nonsense is not
-    /// a reason to drop a working session. A refused mode change is counted too,
-    /// because it means an operator's decision held against a reconnect and
-    /// somebody watching needs to see that rather than infer it.
-    ///
-    /// Both are logged as well as counted, through <see cref="TermHubConfig.OnLog"/>
-    /// — see there for why a counter alone was not enough to debug a stuck session.
-    /// </remarks>
-    private async Task<bool> ApplyWorkerHelloAsync(
-        string workerId,
-        IWorkerWs worker,
-        Dictionary<string, object?> hello,
-        CancellationToken cancellationToken)
-    {
-        var mode = hello.TryGetValue("input_mode", out var raw) ? raw?.ToString() : null;
-        if (mode is not (InputModes.Hijack or InputModes.Open))
-        {
-            if (!_deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker)) return false;
-            if (mode is not null)
-            {
-                _deps.Hub.Metric("worker_hello_invalid_mode_total", 1);
-                _deps.Hub.Log("warning", $"worker_hello_invalid_mode worker_id={workerId} "
-                    + $"input_mode='{mode}' — expected 'hijack' or 'open', ignoring");
-            }
-
-            return true;
-        }
-
-        int? protocolVersion = null;
-        if (hello.TryGetValue("protocol_version", out var version) && version is not null
-            && int.TryParse(version.ToString(), out var parsed))
-        {
-            protocolVersion = parsed;
-        }
-
-        var result = _deps.Hub.Conn.SetWorkerHelloFrame(workerId, worker, mode, protocolVersion);
-        if (result.Applied)
-        {
-            await _deps.Hub.Conn.BroadcastHijackStateAsync(workerId, cancellationToken).ConfigureAwait(false);
-        }
-
-        // No `else` counting the refusal: `SetWorkerHello` counts its own
-        // decision, and counting it here as well would double every refusal
-        // that arrives over this route.
-        return result.Current;
-    }
-
     private static IResult DetailError(int status, string detail) =>
         Results.Json(new { detail }, statusCode: status);
 

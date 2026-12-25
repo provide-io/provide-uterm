@@ -60,6 +60,7 @@ public static class ConfigLoader
         Take<double>(root, "browser_rate_limit_per_sec", v => cfg.BrowserRateLimitPerSec = v);
         Take<double>(root, "rest_acquire_rate_limit_per_sec", v => cfg.RestAcquireRateLimitPerSec = v);
         Take<double>(root, "rest_send_rate_limit_per_sec", v => cfg.RestSendRateLimitPerSec = v);
+        Take<string>(root, "worker_frame_on_invalid", v => cfg.WorkerFrameOnInvalid = v);
         Take<long>(root, "max_workers", v => cfg.MaxWorkers = Clamped(v));
         Take<long>(root, "max_connections_per_principal", v => cfg.MaxConnectionsPerPrincipal = Clamped(v));
         Take<bool>(root, "fanout_allow_unknown_members", v => cfg.FanoutAllowUnknownMembers = v);
