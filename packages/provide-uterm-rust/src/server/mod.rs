@@ -94,8 +94,12 @@
 //! [`AuthPrincipal::require_any_role`] certain roles.
 //!
 //! **Extractors.** [`State<AppState>`](axum::extract::State),
-//! [`AuthPrincipal`], [`AdminPrincipal`], [`PathId`], [`PathIds`],
-//! [`WorkerId`], [`HijackPath`], [`QueryParams`], [`JsonBody`], [`WsUpgrade`].
+//! [`AuthPrincipal`], [`AdminPrincipal`], [`QueryParams`], [`JsonBody`],
+//! [`WsUpgrade`], and for the ids in a path the one with the reference's rule for
+//! that route: [`PathId`] and [`PathIds`] for what is in its shared route table
+//! (sessions, profiles, tunnels, webhooks, recordings), [`SessionId`] for the
+//! session routes that are not (pages, previous sessions, viewers),
+//! [`WorkerId`] and [`HijackPath`] for the bridge.
 //! Do not take axum's `Json`, `Query` or `Path`: their refusals are plain text.
 //! `JsonBody` goes last, as it consumes the request.
 //!
@@ -125,7 +129,7 @@
 //!
 //! # Differences from the reference
 //!
-//! - Ids are at most [`MAX_ID_BYTES`] bytes long.
+//! - Ids of sessions and workers are at most [`MAX_ID_BYTES`] bytes long.
 //! - A path with a trailing slash is a 404, not a redirect.
 //! - An id with an encoded slash is a 422, not a 404.
 //! - A malformed JSON body's 422 does not say where it is malformed.
@@ -177,8 +181,8 @@ pub use models::{
     SessionAnnotation, SessionLifecycle, SessionListItem, SessionStatus, WatchParams,
 };
 pub use pathvalidate::{
-    invalid_path_param, is_valid_hijack_id, is_valid_id, HijackPath, PathId, PathIds, WorkerId,
-    HIJACK_ID_PATTERN, ID_PATTERN, MAX_ID_BYTES,
+    invalid_path_param, is_valid_hijack_id, is_valid_id, is_valid_route_id, HijackPath, PathId,
+    PathIds, SessionId, WorkerId, HIJACK_ID_PATTERN, ID_PATTERN, MAX_ID_BYTES, MAX_ROUTE_ID_BYTES,
 };
 pub use posture::security_posture;
 pub use query::QueryParams;

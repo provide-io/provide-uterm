@@ -5,9 +5,8 @@
 
 use std::sync::Arc;
 
-use axum::extract::{FromRequestParts, State};
+use axum::extract::State;
 use axum::http::header::HOST;
-use axum::http::request::Parts;
 use axum::http::uri::Authority;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -39,8 +38,6 @@ const SESSION_KEYS: [&str; 9] = [
 const SECRET_KEYS: [&str; 4] = ["password", "passphrase", "secret", "token"];
 /// What stands there instead.
 const SCRUBBED: &str = "***";
-/// The longest id the token routes take.
-const MAX_TUNNEL_ID: usize = 64;
 /// The shortest life of a tunnel's tokens, in seconds.
 const MIN_TTL_S: i64 = 60;
 /// The longest, in multiples of the configured one.
@@ -338,30 +335,12 @@ async fn require_owner(
     }
 }
 
-/// The `{tunnel_id}` of the token routes. They are in the reference's shared
-/// route registry, whose ids are ASCII and at most 64 long, unlike the ids of
-/// other routes.
-pub(super) struct TunnelId(String);
-
-impl<S: Send + Sync> FromRequestParts<S> for TunnelId {
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
-        let PathId(id) = PathId::from_request_parts(parts, state).await?;
-        if id.is_ascii() && id.len() <= MAX_TUNNEL_ID {
-            Ok(Self(id))
-        } else {
-            Err(ApiError::unprocessable("invalid route path parameters"))
-        }
-    }
-}
-
 /// `DELETE /api/tunnels/{tunnel_id}/tokens`. A tunnel that is gone has no
 /// tokens left to revoke, which is fine.
 pub(super) async fn revoke_tokens(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    TunnelId(id): TunnelId,
+    PathId(id): PathId,
     caller: Credentials,
 ) -> Result<Response, ApiError> {
     if let Some(session) = state.registry.definition(&id).await {
@@ -379,7 +358,7 @@ pub(super) async fn revoke_tokens(
 pub(super) async fn rotate_tokens(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    TunnelId(id): TunnelId,
+    PathId(id): PathId,
     caller: Credentials,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {

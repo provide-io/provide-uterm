@@ -12,21 +12,31 @@ use serde_json::json;
 
 use super::error::{ApiError, Invalid};
 
-/// The grammar of session, worker and profile ids.
+/// The grammar of session and worker ids.
 pub const ID_PATTERN: &str = r"^[\w\-]+$";
 /// The grammar of hijack ids.
 pub const HIJACK_ID_PATTERN: &str = r"^[0-9a-f\-]{1,64}$";
 /// Longest id accepted, in UTF-8 bytes. The reference has no limit.
 pub const MAX_ID_BYTES: usize = 200;
+/// Longest id in the reference's shared route table (`api_routes.py`).
+pub const MAX_ROUTE_ID_BYTES: usize = 64;
 
-/// Said of a bad id by the session, profile and tunnel routes.
+/// Said of a bad id by the routes of the shared table.
 const INVALID_PATH: &str = "invalid route path parameters";
 
 // Both patterns are constants a test compiles; without one nothing matches.
 static ID: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(ID_PATTERN).ok());
 static HIJACK_ID: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(HIJACK_ID_PATTERN).ok());
 
-/// Whether `id` is a well-formed session, worker or profile id.
+/// Whether `id` is what the shared route table takes: 1 to 64 of
+/// `[A-Za-z0-9_-]`.
+#[must_use]
+pub fn is_valid_route_id(id: &str) -> bool {
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
+    (1..=MAX_ROUTE_ID_BYTES).contains(&id.len()) && id.bytes().all(plain)
+}
+
+/// Whether `id` is a well-formed session or worker id.
 #[must_use]
 pub fn is_valid_id(id: &str) -> bool {
     id.len() <= MAX_ID_BYTES && ID.as_ref().is_some_and(|regex| regex.is_match(id))
@@ -81,11 +91,12 @@ fn param(params: &RawPathParams, name: &str) -> Option<String> {
         .find_map(|(key, value)| (key == name).then(|| value.to_owned()))
 }
 
-/// The path's one id, whatever the route calls it: `{session_id}`,
-/// `{profile_id}`, `{tunnel_id}`. A malformed one is a 422 with a plain
-/// `detail`, as the session routes answer.
+/// The one id in the path of a route the reference keeps in its shared table:
+/// `/api/sessions/…`, `/api/profiles/…`, `/api/tunnels/…`. One that is not
+/// [`is_valid_route_id`] is a 422 with a plain `detail`.
 ///
-/// For a path with several ids use [`PathIds`].
+/// For a path with several ids use [`PathIds`]; for a session route outside
+/// the table, [`SessionId`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathId(pub String);
 
@@ -101,7 +112,8 @@ impl<S: Send + Sync> FromRequestParts<S> for PathId {
     }
 }
 
-/// Every id in the path, by name; all of them well-formed.
+/// Every id in the path of a route in the shared table, by name; all of them
+/// [`is_valid_route_id`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathIds(Vec<(String, String)>);
 
@@ -124,13 +136,35 @@ impl<S: Send + Sync> FromRequestParts<S> for PathIds {
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
         let params = path_params(parts, state).await?;
-        if params.iter().any(|(_, id)| !is_valid_id(id)) {
+        if params.iter().any(|(_, id)| !is_valid_route_id(id)) {
             return Err(ApiError::unprocessable(INVALID_PATH));
         }
         let ids = params.iter();
         Ok(Self(
             ids.map(|(k, v)| (k.to_owned(), v.to_owned())).collect(),
         ))
+    }
+}
+
+/// The one id in the path of a session route that is not in the shared table:
+/// the pages, the previous sessions, the revocation of viewers. A malformed one
+/// is a 422 with a list, as `FastAPI` answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionId(pub String);
+
+impl<S: Send + Sync> FromRequestParts<S> for SessionId {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
+        let params = path_params(parts, state).await?;
+        let (name, id) = params.iter().next().unwrap_or_default();
+        if is_valid_id(id) {
+            Ok(Self(id.to_owned()))
+        } else {
+            Err(ApiError::invalid(&[invalid_path_param(
+                name, id, ID_PATTERN,
+            )]))
+        }
     }
 }
 

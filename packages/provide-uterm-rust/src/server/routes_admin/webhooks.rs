@@ -13,7 +13,6 @@ use axum::routing::{delete, get};
 use serde_json::{json, Map, Value};
 
 use super::audit::Source;
-use super::registry_ids;
 use crate::server::{
     json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, PathId, PathIds,
     RouteGroup, WebhookManager, WebhookRejected, WebhookRequest,
@@ -121,7 +120,6 @@ async fn register(
     PathId(session_id): PathId,
     body: JsonBody,
 ) -> Result<Response, ApiError> {
-    registry_ids(&[&session_id])?;
     let body = body.object(BodyShape::Dict)?;
     admit(&state, &principal, &session_id).await?;
     let request = read(&body, &session_id, &state).await?;
@@ -141,7 +139,6 @@ async fn list(
     principal: AuthPrincipal,
     PathId(session_id): PathId,
 ) -> Result<Response, ApiError> {
-    registry_ids(&[&session_id])?;
     admit(&state, &principal, &session_id).await?;
     let webhooks = manager(&state)?.list(&session_id);
     Ok(json_response(
@@ -157,7 +154,6 @@ async fn unregister(
     ids: PathIds,
 ) -> Result<Response, ApiError> {
     let (session_id, webhook_id) = (ids.get("session_id")?, ids.get("webhook_id")?);
-    registry_ids(&[session_id, webhook_id])?;
     admit(&state, &principal, session_id).await?;
     let manager = manager(&state)?;
     // One of another session is as unknown as one that never was.

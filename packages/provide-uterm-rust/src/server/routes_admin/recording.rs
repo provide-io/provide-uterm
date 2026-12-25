@@ -14,7 +14,6 @@ use axum::routing::get;
 use serde_json::Value;
 
 use super::file_response::Attachment;
-use super::registry_ids;
 use crate::recording::{Query, Store};
 use crate::server::{
     json_response, ApiError, AppState, AuthPrincipal, PathId, QueryParams, RouteGroup,
@@ -75,7 +74,6 @@ async fn meta(
     principal: AuthPrincipal,
     PathId(id): PathId,
 ) -> Result<Response, ApiError> {
-    registry_ids(&[&id])?;
     admit(&state, &principal, &id).await?;
     let status = state.registry.status(&id).await;
     let status = status.map_err(|error| ApiError::from_registry(&id, &error))?;
@@ -94,7 +92,6 @@ async fn entries(
     PathId(id): PathId,
     mut params: QueryParams,
 ) -> Result<Response, ApiError> {
-    registry_ids(&[&id])?;
     let limit = params.int("limit", DEFAULT_ENTRIES, 1, Some(MAX_ENTRIES));
     let from = params.int("offset", 0, 0, None);
     let query = Query {
@@ -115,7 +112,6 @@ async fn download(
     PathId(id): PathId,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    registry_ids(&[&id])?;
     admit(&state, &principal, &id).await?;
     let directory = state.config.recording.directory.clone();
     let file = ask(&state, move |store| {

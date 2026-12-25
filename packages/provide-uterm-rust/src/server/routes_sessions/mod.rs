@@ -20,7 +20,6 @@ pub(super) mod audit;
 mod control;
 mod crud;
 mod events;
-mod id;
 mod list;
 mod metrics;
 mod previous;
@@ -31,7 +30,6 @@ use axum::response::Response;
 use axum::routing::{get, post};
 
 pub(super) use self::events::watch_filter;
-pub(super) use self::id::RouteId;
 use super::error::{json_of, ApiError, SERVER_FAILED};
 use super::models::SessionStatus;
 use super::registry::RegistryResult;

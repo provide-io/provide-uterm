@@ -9,11 +9,10 @@ use axum::response::Response;
 use serde_json::{json, Map, Value};
 
 use super::audit::{Audit, SourceIp};
-use super::id::RouteId;
 use super::status_of;
 use crate::pycompat::{str_value, strip};
 use crate::server::{
-    json_response, ApiError, AppState, AuthPrincipal, BodyShape, Invalid, JsonBody,
+    json_response, ApiError, AppState, AuthPrincipal, BodyShape, Invalid, JsonBody, PathId,
     SessionAnnotation,
 };
 use crate::serverauth::Capability;
@@ -23,7 +22,7 @@ const SEVERITIES: [&str; 4] = ["info", "warning", "high", "critical"];
 pub(super) async fn connect(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
 ) -> Result<Response, ApiError> {
     let connect = Capability::SessionConnect;
     state.mutable_session(&principal, &id, connect).await?;
@@ -34,7 +33,7 @@ pub(super) async fn connect(
 pub(super) async fn disconnect(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
 ) -> Result<Response, ApiError> {
     let connect = Capability::SessionConnect;
     state.mutable_session(&principal, &id, connect).await?;
@@ -44,7 +43,7 @@ pub(super) async fn disconnect(
 pub(super) async fn restart(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
 ) -> Result<Response, ApiError> {
     let connect = Capability::SessionConnect;
     state.mutable_session(&principal, &id, connect).await?;
@@ -54,7 +53,7 @@ pub(super) async fn restart(
 pub(super) async fn clear(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
 ) -> Result<Response, ApiError> {
     let clear = Capability::SessionClear;
     state.mutable_session(&principal, &id, clear).await?;
@@ -78,7 +77,7 @@ fn not_text(body: &Map<String, Value>) -> Vec<Invalid> {
 pub(super) async fn set_mode(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
     body: JsonBody,
 ) -> Result<Response, ApiError> {
     let body = body.object(BodyShape::Dict)?;
@@ -101,7 +100,7 @@ pub(super) async fn set_mode(
 pub(super) async fn annotate(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
     source: SourceIp,
     body: JsonBody,
 ) -> Result<Response, ApiError> {
@@ -149,7 +148,7 @@ pub(super) async fn annotate(
 pub(super) async fn analyze(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
 ) -> Result<Response, ApiError> {
     state.readable_session(&principal, &id).await?;
     let analysis = state.registry.analyze(&id).await;

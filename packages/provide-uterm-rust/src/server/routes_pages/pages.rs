@@ -13,7 +13,7 @@ use axum::response::{IntoResponse as _, Response};
 use serde_json::{Map, Value};
 
 use super::ui::{base_data, Shell, Ui};
-use crate::server::{ApiError, AppState, AuthPrincipal, PathId};
+use crate::server::{ApiError, AppState, AuthPrincipal, SessionId};
 use crate::serverauth::{extract_bearer_token, AuthRequest, Principal, ANONYMOUS};
 
 /// Which page.
@@ -159,7 +159,7 @@ pub(super) async fn page(
     let mut id = None;
     let mut title = state.config.server.title.clone();
     if page.has_session() {
-        let PathId(session_id) = PathId::from_request_parts(&mut parts, &state).await?;
+        let SessionId(session_id) = SessionId::from_request_parts(&mut parts, &state).await?;
         let session = state.readable_session(&principal, &session_id).await?;
         title.clone_from(&session.display_name);
         id = Some(session_id);

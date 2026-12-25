@@ -21,8 +21,8 @@ use tokio::time::{timeout, Instant};
 use super::streams::{admit, Slot, Watched};
 use crate::hub::{Delivery, Event, EventBusError, Subscription};
 use crate::pycompat::{dumps_map_bounded, DumpsLimits, DumpsOptions};
-use crate::server::routes_sessions::{watch_filter, RouteId};
-use crate::server::{ApiError, AppState, AuthPrincipal, QueryParams};
+use crate::server::routes_sessions::watch_filter;
+use crate::server::{ApiError, AppState, AuthPrincipal, PathId, QueryParams};
 use crate::serverauth::Principal;
 
 /// How long a stream is silent before it says that it is still there.
@@ -151,7 +151,7 @@ fn not_watched(error: &EventBusError) -> ApiError {
 pub(super) async fn stream(
     State(state): State<AppState>,
     AuthPrincipal(principal): AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
     mut query: QueryParams,
 ) -> Result<Response, ApiError> {
     let (types, pattern) = watch_filter(&mut query)?;

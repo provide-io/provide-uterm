@@ -15,7 +15,7 @@ use subtle::ConstantTimeEq as _;
 
 use super::super::auth::Peer;
 use super::super::error::ApiError;
-use super::super::pathvalidate::{is_valid_id, PathId};
+use super::super::pathvalidate::{is_valid_id, SessionId};
 use super::super::query::QueryParams;
 use super::super::state::AppState;
 use super::super::{log_info, SERVER_FAILED};
@@ -169,9 +169,11 @@ pub(in crate::server) fn resolve_tunnel_worker(
 /// cookie and goes on to the session's page. Without an invite it only goes on.
 pub(super) async fn short_link(
     State(state): State<AppState>,
-    PathId(id): PathId,
+    id: Result<SessionId, ApiError>,
     query: QueryParams,
 ) -> Result<Response, ApiError> {
+    let malformed = |_| ApiError::unprocessable("invalid route path parameters");
+    let SessionId(id) = id.map_err(malformed)?;
     let record = state.tunnels.get_token(&id).unwrap_or_default();
     let mut page = match record.share_page.as_str() {
         "inspect" => "inspect",

@@ -9,12 +9,12 @@ use axum::response::Response;
 use serde_json::{json, Value};
 
 use super::audit::{Audit, SourceIp};
-use super::id::RouteId;
 use super::status_of;
 use crate::pycompat::str_value;
 use crate::server::registry::RegistryError;
 use crate::server::{
-    json_of, json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, SESSION_FAILED,
+    json_of, json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, PathId,
+    SESSION_FAILED,
 };
 use crate::serverauth::Capability;
 
@@ -65,7 +65,7 @@ pub(super) async fn create(
 pub(super) async fn read(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
 ) -> Result<Response, ApiError> {
     state.readable_session(&principal, &id).await?;
     status_of(&id, state.registry.status(&id).await)
@@ -74,7 +74,7 @@ pub(super) async fn read(
 pub(super) async fn update(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
     body: JsonBody,
 ) -> Result<Response, ApiError> {
     let changes = body.object(BodyShape::Dict)?;
@@ -103,7 +103,7 @@ pub(super) async fn remove(state: &AppState, session_id: &str) -> Result<(), Api
 pub(super) async fn delete(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
     source: SourceIp,
 ) -> Result<Response, ApiError> {
     state

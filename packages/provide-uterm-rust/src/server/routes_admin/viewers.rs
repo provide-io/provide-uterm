@@ -7,8 +7,7 @@
 use std::collections::HashSet;
 
 use axum::body::Body;
-use axum::extract::{FromRequestParts, State};
-use axum::http::request::Parts;
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::post;
@@ -17,10 +16,8 @@ use serde_json::{json, Value};
 use super::audit::Source;
 use crate::hub::BrowserConn;
 use crate::pycompat::float_repr;
-use crate::server::pathvalidate::path_params;
 use crate::server::{
-    invalid_path_param, is_valid_id, json_response, read_body, ApiError, AppState, AuthPrincipal,
-    RouteGroup, ID_PATTERN,
+    json_response, read_body, ApiError, AppState, AuthPrincipal, RouteGroup, SessionId,
 };
 use crate::serverauth::{
     is_share_subject_of, Capability, ShareViewerRevocationError, SHARE_VIEWER_REVOKE_BODY_MAX_BYTES,
@@ -74,24 +71,6 @@ fn requested_subject(body: &[u8], session_id: &str) -> Result<Option<String>, Ap
             "subject must be a share subject of this session",
         )),
         Some(_) => Err(invalid_body()),
-    }
-}
-
-/// The session a path names. This route is not in the reference's registry, so
-/// a malformed id is refused as `FastAPI` does it.
-struct SessionId(String);
-
-impl<S: Send + Sync> FromRequestParts<S> for SessionId {
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
-        let params = path_params(parts, state).await?;
-        let id = params.iter().next().map_or("", |(_, id)| id);
-        if is_valid_id(id) {
-            return Ok(Self(id.to_owned()));
-        }
-        let invalid = invalid_path_param("session_id", id, ID_PATTERN);
-        Err(ApiError::invalid(&[invalid]))
     }
 }
 
