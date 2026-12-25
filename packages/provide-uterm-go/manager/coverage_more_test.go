@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -521,13 +520,6 @@ func TestSpawnProcessEmptyAndBadBinary(t *testing.T) {
 	cfg2 := writeConfig(t, m2, "agent.yaml")
 	if _, err := m2.SpawnAgent(context.Background(), cfg2, "agent_001"); err == nil {
 		t.Fatal("bad binary should fail to spawn")
-	}
-}
-
-func TestSignalGroupByPIDBadPID(t *testing.T) {
-	// A pid that does not exist -> Getpgid error is surfaced.
-	if err := signalGroupByPID(1<<30, syscall.SIGTERM); err == nil {
-		t.Fatal("expected error for nonexistent pid")
 	}
 }
 

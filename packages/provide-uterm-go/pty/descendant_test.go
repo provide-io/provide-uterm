@@ -9,54 +9,33 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
-	"slices"
-	"strconv"
+	"strings"
 	"testing"
 )
 
-// fakeProc is a /proc of the given stat lines, by pid.
+// fakeProc is a process table of the parents, by pid.
 func fakeProc(t *testing.T, stats map[int]string) {
 	t.Helper()
-	saved := procRoot
-	t.Cleanup(func() { procRoot = saved })
-	procRoot = t.TempDir()
-	for pid, line := range stats {
-		dir := filepath.Join(procRoot, strconv.Itoa(pid))
-		if err := os.Mkdir(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(line), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func TestProcStatReadsPastTheCommandName(t *testing.T) {
-	fakeProc(t, map[int]string{7: "7 (a) b) c) S 1 2\n", 8: "8 no name"})
-	if fields, ok := ProcStat(7); !ok || !slices.Equal(fields, []string{"S", "1", "2"}) {
-		t.Fatalf("ProcStat = %q, %t", fields, ok)
-	}
-	for _, pid := range []int{8, 9, 0, -1} {
-		if fields, ok := ProcStat(pid); ok {
-			t.Errorf("ProcStat(%d) = %q", pid, fields)
-		}
+	saved := procStat
+	t.Cleanup(func() { procStat = saved })
+	procStat = func(pid int) ([]string, bool) {
+		stat, ok := stats[pid]
+		return strings.Fields(stat), ok
 	}
 }
 
 // Who announces a keystroke socket must descend from the login it is for.
 func TestIsDescendantOfWalksUpTheParents(t *testing.T) {
 	stats := map[int]string{
-		1:  "1 (init) S 0 0",
-		20: "20 (sshd) S 1 1",
-		21: "21 (bash) S 20 1",
-		22: "22 (sh) S 21 1",
-		30: "30 (short) S",
-		31: "31 (odd) S parent",
+		1:  "S 0 0",
+		20: "S 1 1",
+		21: "S 20 1",
+		22: "S 21 1",
+		30: "S",
+		31: "S parent",
 	}
 	for pid := 1000; pid < 1100; pid++ {
-		stats[pid] = fmt.Sprintf("%d (deep) S %d 1", pid, pid-1)
+		stats[pid] = fmt.Sprintf("S %d 1", pid-1)
 	}
 	fakeProc(t, stats)
 	for _, row := range []struct {

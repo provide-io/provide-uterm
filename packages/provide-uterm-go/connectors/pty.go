@@ -12,9 +12,11 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/creack/pty"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
@@ -113,7 +115,8 @@ func (t *PTYTransport) readLoop(master io.Reader, rxCh chan []byte, closed, quit
 	}
 }
 
-// Disconnect closes the PTY master and reaps the child. Idempotent.
+// Disconnect closes the PTY master, kills the child and its process group, and
+// reaps the child. Idempotent.
 func (t *PTYTransport) Disconnect(_ context.Context) error {
 	t.mu.Lock()
 	master := t.master
@@ -131,8 +134,12 @@ func (t *PTYTransport) Disconnect(_ context.Context) error {
 		_ = master.Close()
 	}
 	if cmd != nil && cmd.Process != nil {
+		// Not reaped, the child keeps its number, so the signal cannot stray. It
+		// leads its session, so the group is its own.
+		_ = processgroup.Signal(cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
+		processgroup.KillTheRest(cmd.Process.Pid)
 	}
 	return nil
 }

@@ -12,6 +12,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup/processgrouptest"
 )
 
 func TestConfigHelpers(t *testing.T) {
@@ -183,5 +186,32 @@ func TestListenerOversizedLineDropped(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("valid event after an oversized line was not delivered")
+	}
+}
+
+// A child that is stopped takes along whoever its group is forking just then.
+func TestStopLeavesNobodyInTheGroup(t *testing.T) {
+	orig := stopGraceWindow
+	stopGraceWindow = 60 * time.Millisecond
+	defer func() { stopGraceWindow = orig }()
+	for range 6 {
+		c := makeConn(t, "/bin/sh", []string{"-c", processgrouptest.Forking}, nil)
+		if err := c.Start(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+			if screen, _ := c.GetSnapshot()["screen"].(string); strings.Contains(screen, "up") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the script did not come up")
+			}
+		}
+		leader := c.child.cmd.Process.Pid
+		_ = c.Stop(context.Background())
+		if processgroup.Alive(leader) {
+			t.Error("somebody got away")
+		}
+		processgroup.KillTheRest(leader)
 	}
 }
