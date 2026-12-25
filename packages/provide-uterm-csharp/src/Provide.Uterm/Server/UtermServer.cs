@@ -220,68 +220,7 @@ public sealed partial class UtermServer : IAsyncDisposable
             }), JsonOpts);
         });
 
-        app.MapPost("/api/sessions", async (HttpContext ctx) =>
-        {
-            var p = await Authenticate(ctx).ConfigureAwait(false);
-            if (!_deps.Authz.CanCreateSession(p))
-            {
-                return DetailError(403, "insufficient privileges");
-            }
-
-            var body = await ReadJson(ctx).ConfigureAwait(false);
-            if (!body.TryGetValue("session_id", out var sessionId) || sessionId.ValueKind == JsonValueKind.Null)
-            {
-                return DetailError(422, "session_id is required");
-            }
-
-            var id = Str(body, "session_id");
-            if (!SafeId.IsMatch(id) || SessionIdError(id) is not null)
-            {
-                return DetailError(422, "invalid session_id: " + (SessionIdError(id) ?? "unsafe characters"));
-            }
-
-            if (SessionFieldRefusal(body) is { } badField)
-            {
-                return badField;
-            }
-
-            // A live id is the live session's: creating over it would hand its
-            // recording (and the session) to a new owner. As the reference: 409.
-            if (await ReserveForCreateAsync(id).ConfigureAwait(false) is { } conflict)
-            {
-                return DetailError(409, conflict);
-            }
-
-            try
-            {
-                // A recording left under the id is not this new session's. The
-                // id is reserved, so nothing else can create it meanwhile.
-                await RetireSessionRecordingAsync(id).ConfigureAwait(false);
-                if (CreateDefinition(id, body, p.SubjectId) is { } full)
-                {
-                    return DetailError(409, full);
-                }
-            }
-            finally
-            {
-                ReleaseId(id);
-            }
-
-            return Results.Json(new { ok = true, session_id = id }, JsonOpts);
-        });
-
-        string? CreateDefinition(string id, Dictionary<string, JsonElement> body, string owner)
-        {
-            return InsertNewSession(new SessionDefinition
-            {
-                SessionId = id,
-                DisplayName = Str(body, "display_name", id),
-                ConnectorType = Str(body, "connector_type", "shell"),
-                Visibility = Str(body, "visibility", _deps.Config.Security.DefaultSessionVisibility),
-                Owner = owner,
-                Tags = body.TryGetValue("tags", out var tags) ? StringList(tags) : [],
-            });
-        }
+        app.MapPost("/api/sessions", (Delegate)HandleCreateSession);
 
         app.MapDelete("/api/sessions/{sessionId}", async (HttpContext ctx, string sessionId) =>
         {

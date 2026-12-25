@@ -86,12 +86,10 @@ public sealed class SessionStatus
 
     /// <summary>
     /// Whether a stored <c>connector_config</c> change waits for a restart because
-    /// the running connector could not take it in place. Always false in this
-    /// port: the reference sets it from a PATCH that reconfigures a running
-    /// session, and this port's PATCH does not accept <c>connector_config</c>, so
-    /// nothing stored can be owed a restart. Emitted so the wire shape matches.
+    /// the running connector could not take it in place. None here can, so one that
+    /// comes while the session runs always waits.
     /// </summary>
-    public bool ConfigPendingRestart { get; }
+    public bool ConfigPendingRestart { get; set; }
 
     /// <summary>Whether a hijack lease is held. Hub state, not wire state.</summary>
     [JsonIgnore]
@@ -149,8 +147,8 @@ public interface ISessionRegistry
     SessionStatus? RestartSession(string sessionId);
     SessionStatus? ClearSession(string sessionId);
     SessionStatus? SetMode(string sessionId, string inputMode);
-    /// <summary>Partial update of definition + status display fields.</summary>
-    SessionStatus? PatchSession(string sessionId, string? displayName, string? visibility, IReadOnlyList<string>? tags);
+    /// <summary>Change the definition of a session, and what its status says of it.</summary>
+    SessionStatus? PatchSession(string sessionId, Action<SessionDefinition> change);
 }
 
 /// <summary>In-memory session registry seeded from config sessions.</summary>
@@ -227,6 +225,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             if (!_status.TryGetValue(sessionId, out var st)) return null;
             st.LifecycleState = SessionLifecycleState.Running;
             st.Connected = true;
+            st.ConfigPendingRestart = false;
             st.StoppedAt = null;
             return CloneStatus(st);
         }
@@ -252,6 +251,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             if (!_status.TryGetValue(sessionId, out var st)) return null;
             st.LifecycleState = SessionLifecycleState.Running;
             st.Connected = true;
+            st.ConfigPendingRestart = false;
             st.IsHijacked = false;
             st.StoppedAt = null;
             return CloneStatus(st);
@@ -279,8 +279,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
         }
     }
 
-    public SessionStatus? PatchSession(
-        string sessionId, string? displayName, string? visibility, IReadOnlyList<string>? tags)
+    public SessionStatus? PatchSession(string sessionId, Action<SessionDefinition> change)
     {
         lock (_gate)
         {
@@ -289,26 +288,29 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
                 return null;
             }
 
-            if (displayName is not null)
-            {
-                def.DisplayName = displayName;
-                st.DisplayName = displayName;
-            }
-
-            if (visibility is not null)
-            {
-                def.Visibility = visibility;
-                st.Visibility = visibility;
-            }
-
-            if (tags is not null)
-            {
-                def.Tags = tags.ToList();
-                st.Tags = tags.ToList();
-            }
-
+            var startedWith = def.ConnectorConfig;
+            change(def);
+            Describe(st, def);
+            st.InputMode = def.InputMode;
+            // No connector here takes a new config while it runs.
+            st.ConfigPendingRestart |= st.Connected && !ReferenceEquals(startedWith, def.ConnectorConfig);
             return CloneStatus(st);
         }
+    }
+
+    /// <summary>Say of a session what its definition says. The caller holds the lock.</summary>
+    private void Describe(SessionStatus st, SessionDefinition def)
+    {
+        var recording = def.RecordingEnabled ?? _recordingEnabledByDefault;
+        st.DisplayName = string.IsNullOrEmpty(def.DisplayName) ? def.SessionId : def.DisplayName;
+        st.ConnectorType = def.ConnectorType;
+        st.Visibility = def.Visibility;
+        st.Owner = def.Owner;
+        st.Tags = def.Tags.ToList();
+        st.AutoStart = def.AutoStart;
+        if (recording && !st.RecordingEnabled) st.RecordingGeneration++;
+        st.RecordingEnabled = recording;
+        st.RecordingAvailable = recording;
     }
 
     private static SessionStatus CloneStatus(SessionStatus st) => new()
@@ -331,6 +333,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
         LastError = st.LastError,
         IsHijacked = st.IsHijacked,
         ConnectorConfig = new Dictionary<string, object?>(st.ConnectorConfig),
+        ConfigPendingRestart = st.ConfigPendingRestart,
     };
 
     public SessionDefinition Upsert(SessionDefinition def)
@@ -361,15 +364,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             else
             {
                 var st = _status[def.SessionId];
-                st.DisplayName = string.IsNullOrEmpty(def.DisplayName) ? def.SessionId : def.DisplayName;
-                st.ConnectorType = def.ConnectorType;
-                st.Visibility = def.Visibility;
-                st.Owner = def.Owner;
-                st.Tags = def.Tags.ToList();
-                st.AutoStart = def.AutoStart;
-                if (recording && !st.RecordingEnabled) st.RecordingGeneration++;
-                st.RecordingEnabled = recording;
-                st.RecordingAvailable = recording;
+                Describe(st, def);
             }
 
             return def;

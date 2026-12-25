@@ -250,6 +250,9 @@ public sealed class GovernanceConfig
 /// </summary>
 public sealed class SessionDefinition
 {
+    /// <summary>What <see cref="Visibility"/> may be.</summary>
+    public static readonly IReadOnlyList<string> Visibilities = ["public", "operator", "private"];
+
     public string SessionId { get; set; } = "";
     public string DisplayName { get; set; } = "";
     public string ConnectorType { get; set; } = "shell";

@@ -79,15 +79,12 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleConnectSession(HttpContext ctx, string sessionId)
     {
-        var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.connect").ConfigureAwait(false);
+        var (_, def, err) = await TryGatedSession(ctx, sessionId, "session.control.connect").ConfigureAwait(false);
         if (err is not null) return err;
-        var st = _deps.Registry.StartSession(sessionId);
-        if (st is not null)
-        {
-            var hubSt = _deps.Hub.Registry.Get(sessionId);
-            if (hubSt is not null) hubSt.InputMode = st.InputMode;
-        }
-
+        // One that runs goes on; one that was stopped gets a new connector.
+        var st = _deps.Registry.TryGetStatus(sessionId, out var now) && now.Connected
+            ? now
+            : await ActivateSessionAsync(sessionId, def!, ctx.RequestAborted).ConfigureAwait(false);
         return StatusOrNotFound(sessionId, st);
     }
 

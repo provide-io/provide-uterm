@@ -1,0 +1,202 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Provide.Uterm.Hub;
+using Provide.Uterm.Screen;
+using Provide.Uterm.ServerConfig;
+
+namespace Provide.Uterm.Server;
+
+/// <summary>
+/// Creating a session and changing one: which fields each takes, and what a value
+/// must be. Python's <c>SessionRegistry.create_session</c> and <c>update_session</c>,
+/// whose refusals these are.
+/// </summary>
+public sealed partial class UtermServer
+{
+    /// <summary>The connectors a session may name, in order.</summary>
+    private static readonly string[] ConnectorTypes = ["pty", "shell", "ssh", "telnet", "ushell", "websocket"];
+
+    private static IResult? ConnectorTypeRefusal(string type) => ConnectorTypes.Contains(type, StringComparer.Ordinal)
+        ? null
+        : DetailError(422, $"connector_type must be one of [{string.Join(", ", ConnectorTypes.Select(PyText.PyRepr))}], got: {PyText.PyRepr(type)}");
+
+    /// <summary>A field as Python's <c>str()</c> has it.</summary>
+    private static string PyStr(Dictionary<string, JsonElement> body, string key, string absent) =>
+        !body.TryGetValue(key, out var value) ? absent : value.ValueKind == JsonValueKind.Null ? "None" : Str(body, key);
+
+    private async Task<IResult> HandleCreateSession(HttpContext ctx)
+    {
+        var p = await Authenticate(ctx).ConfigureAwait(false);
+        if (!_deps.Authz.CanCreateSession(p)) return DetailError(403, "insufficient privileges");
+        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        var owner = body.TryGetValue("owner", out var named) && named.ValueKind != JsonValueKind.Null ? Str(body, "owner") : null;
+        if (!_deps.Authz.IsAdmin(p))
+        {
+            if (owner is not null && owner != p.SubjectId) return DetailError(403, "owner must match authenticated subject");
+            owner = p.SubjectId;
+        }
+
+        if (!body.TryGetValue("session_id", out var given) || given.ValueKind == JsonValueKind.Null)
+        {
+            return DetailError(422, "session_id is required");
+        }
+
+        var id = Str(body, "session_id");
+        if (SessionIdError(id) is { } unusable) return DetailError(422, $"{unusable}, got: {PyText.PyRepr(id)}");
+        var type = PyStr(body, "connector_type", "shell");
+        if (ConnectorTypeRefusal(type) is { } unknown) return unknown;
+        if (SessionFieldRefusal(body) is { } wrongType) return wrongType;
+        var mode = PyStr(body, "input_mode", InputModes.Open);
+        if (mode is not (InputModes.Open or InputModes.Hijack))
+        {
+            return DetailError(422, $"input_mode must be 'open' or 'hijack', got: {PyText.PyRepr(mode)}");
+        }
+
+        var visibility = PyStr(body, "visibility", _deps.Config.Security.DefaultSessionVisibility);
+        if (!SessionDefinition.Visibilities.Contains(visibility))
+        {
+            return DetailError(422, $"visibility must be 'public', 'operator', or 'private', got: {PyText.PyRepr(visibility)}");
+        }
+
+        var def = new SessionDefinition
+        {
+            SessionId = id,
+            DisplayName = PyStr(body, "display_name", id),
+            ConnectorType = type,
+            ConnectorConfig = body.TryGetValue("connector_config", out var config) ? ConfigOf(config) : [],
+            InputMode = mode,
+            AutoStart = Truthy(body, "auto_start") ?? false,
+            Tags = body.TryGetValue("tags", out var tags) ? StringList(tags) : [],
+            RecordingEnabled = Truthy(body, "recording_enabled"),
+            Owner = owner,
+            Visibility = visibility,
+            Ephemeral = Truthy(body, "ephemeral") ?? false,
+        };
+
+        // A live id is the live session's: creating over it would hand its
+        // recording (and the session) to a new owner.
+        if (await ReserveForCreateAsync(id).ConfigureAwait(false) is { } conflict) return DetailError(409, conflict);
+        try
+        {
+            // A recording left under the id is not this new session's. The
+            // id is reserved, so nothing else can create it meanwhile.
+            await RetireSessionRecordingAsync(id).ConfigureAwait(false);
+            if (InsertNewSession(def) is { } full) return DetailError(409, full);
+        }
+        finally
+        {
+            ReleaseId(id);
+        }
+
+        if (def.AutoStart) await ActivateSessionAsync(id, def, ctx.RequestAborted).ConfigureAwait(false);
+        return StatusOrNotFound(id, _deps.Registry.TryGetStatus(id, out var status) ? status : null);
+    }
+
+    /// <summary>What Python's <c>bool()</c> makes of a field, or null for one that is absent or null.</summary>
+    private static bool? Truthy(Dictionary<string, JsonElement> body, string key) =>
+        body.TryGetValue(key, out var value) && value.ValueKind != JsonValueKind.Null ? !IsFalsy(value) : null;
+
+    private static Dictionary<string, object?> ConfigOf(JsonElement config) =>
+        Fields(config).ToDictionary(field => field.Key, field => ConfigValue(field.Value), StringComparer.Ordinal);
+
+    private async Task<IResult> HandlePatchSession(HttpContext ctx, string sessionId)
+    {
+        var (p, _, refusal) = await TryGatedSession(ctx, sessionId, "session.control.update").ConfigureAwait(false);
+        if (refusal is not null) return refusal;
+        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        if (body.ContainsKey("owner") && !_deps.Authz.IsAdmin(p!))
+        {
+            return DetailError(403, "admin privileges required to reassign owner");
+        }
+
+        if (SessionFieldRefusal(body) is { } wrongType) return wrongType;
+        var changes = new List<Action<SessionDefinition>>();
+        if (FirstProblem(sessionId, body, changes) is { } problem) return DetailError(422, problem);
+
+        var before = _deps.Registry.TryGetStatus(sessionId, out var was) ? was.InputMode : null;
+        var st = _deps.Registry.PatchSession(sessionId, def => changes.ForEach(change => change(def)));
+        if (st is not null && st.InputMode != before)
+        {
+            await _deps.Hub.Router.SetInputModeAsync(sessionId, st.InputMode, ctx.RequestAborted).ConfigureAwait(false);
+        }
+
+        return StatusOrNotFound(sessionId, st);
+    }
+
+    /// <summary>
+    /// Read the fields of <paramref name="body"/> that may change into
+    /// <paramref name="changes"/>, in the order of the reference's model, or say what
+    /// is wrong with the first that no session can hold.
+    /// </summary>
+    private static string? FirstProblem(string sessionId, Dictionary<string, JsonElement> body, List<Action<SessionDefinition>> changes)
+    {
+        if (Given("display_name") is { } name)
+        {
+            var display = "";
+            if (name.Item1 is not null && LaxValue.Text(name.Item1, out display) is { } problem) return problem;
+            changes.Add(def => def.DisplayName = display.Length > 0 ? display : sessionId);
+        }
+
+        if (body.TryGetValue("connector_config", out var config))
+        {
+            changes.Add(def => def.ConnectorConfig = ConfigOf(config));
+        }
+
+        if (body.ContainsKey("input_mode"))
+        {
+            var mode = PyStr(body, "input_mode", "");
+            if (mode is not (InputModes.Open or InputModes.Hijack))
+            {
+                return $"Value error, invalid input_mode for {sessionId}: {mode}";
+            }
+
+            changes.Add(def => def.InputMode = mode);
+        }
+
+        if (Given("auto_start") is { } start)
+        {
+            if (LaxValue.Flag(start.Item1, out var autoStart) is { } problem) return problem;
+            changes.Add(def => def.AutoStart = autoStart);
+        }
+
+        if (body.TryGetValue("tags", out var tags))
+        {
+            changes.Add(def => def.Tags = StringList(tags));
+        }
+
+        if (Given("recording_enabled") is { } record)
+        {
+            var recorded = false;
+            if (record.Item1 is not null && LaxValue.Flag(record.Item1, out recorded) is { } problem) return problem;
+            changes.Add(def => def.RecordingEnabled = record.Item1 is null ? null : recorded);
+        }
+
+        if (Given("owner") is { } given)
+        {
+            var owner = "";
+            if (given.Item1 is not null && LaxValue.Text(given.Item1, out owner) is { } problem) return problem;
+            changes.Add(def => def.Owner = given.Item1 is null ? null : owner);
+        }
+
+        if (body.TryGetValue("visibility", out var seen))
+        {
+            var visibility = PyStr(body, "visibility", "");
+            if (!SessionDefinition.Visibilities.Contains(visibility))
+            {
+                var shown = seen.ValueKind == JsonValueKind.String ? PyText.PyRepr(visibility) : visibility;
+                return $"Value error, invalid visibility for {sessionId}: {shown}";
+            }
+
+            changes.Add(def => def.Visibility = visibility);
+        }
+
+        return null;
+
+        ValueTuple<object?>? Given(string field) => body.TryGetValue(field, out var value) ? new(ConfigValue(value)) : null;
+    }
+}

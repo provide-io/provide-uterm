@@ -108,8 +108,8 @@ public sealed class Coverage100ServerRestTests
         using var admin = s.Http(s.AdminToken);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync($"/api/sessions/{C100Server.Session}/analyze", null)).StatusCode);
 
-        Assert.Null(inner.PatchSession("ghost", "x", null, null));
-        Assert.Equal("private", inner.PatchSession(C100Server.Session, null, "private", null)!.Visibility);
+        Assert.Null(inner.PatchSession("ghost", _ => { }));
+        Assert.Equal("private", inner.PatchSession(C100Server.Session, def => def.Visibility = "private")!.Visibility);
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public sealed class Coverage100ServerRestTests
         public SessionStatus? RestartSession(string sessionId) => inner.RestartSession(sessionId);
         public SessionStatus? ClearSession(string sessionId) => inner.ClearSession(sessionId);
         public SessionStatus? SetMode(string sessionId, string inputMode) => inner.SetMode(sessionId, inputMode);
-        public SessionStatus? PatchSession(string sessionId, string? displayName, string? visibility, IReadOnlyList<string>? tags) =>
-            inner.PatchSession(sessionId, displayName, visibility, tags);
+        public SessionStatus? PatchSession(string sessionId, Action<SessionDefinition> change) =>
+            inner.PatchSession(sessionId, change);
     }
 }
