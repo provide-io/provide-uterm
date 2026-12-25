@@ -55,10 +55,13 @@ from provide.uterm.server.egress import EgressBlockedError, assert_webhook_targe
 from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
     from provide.uterm.server._net import EgressRoute
     from provide.uterm.server.config_schema import PamConfig
+
+    # (url, headers, body, timeout_s) to (status, response headers, response body).
+    _HttpPost = Callable[[str, Mapping[str, str], bytes, float], Awaitable[tuple[int, Mapping[str, str], bytes]]]
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +126,7 @@ def fingerprint_ssh_keys(ssh_auth_info: list[str] | None) -> list[SshKey]:
         blob_b64 = match.group(2)
         try:
             blob = base64.b64decode(blob_b64, validate=True)
-        except (ValueError, base64.binascii.Error):
+        except ValueError:
             continue
         # The blob starts with a 4-byte length prefix, then the key-type string.
         # Check that the embedded type matches the line's; a mismatch drops the key.
@@ -226,8 +229,8 @@ async def call_capture_owner_hook(
     ssh_keys: list[SshKey],
     adopted: bool = False,
     egress_proxy_url: str | None = None,
-    http_post=None,
-    clock=time.time,
+    http_post: _HttpPost | None = None,
+    clock: Callable[[], float] = time.time,
 ) -> HookAnswer:
     """Ask the configured hook who owns a capture session's login.
 
@@ -323,7 +326,7 @@ async def _http_post(
     Returns ``(status_code, response_headers, response_body)``. httpx2's
     exception tree is not rooted at stdlib ``OSError``/``TimeoutError``; this
     function re-raises the two kinds the hook cares about back to stdlib so
-    :func:`call_capture_owner_hook`'s except clauses stay free of httpx imports.
+    :func:`call_capture_owner_hook`'s except clauses need no HTTP library.
     """
 
     import httpx2
