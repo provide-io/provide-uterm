@@ -17,7 +17,7 @@
 import { pyFloat } from "../pycompat/index.ts";
 
 /**
- * Read a number, or fall back.
+ * Read a finite number, or fall back.
  *
  * An absent value and an unreadable one are not distinguished: a caller that
  * omitted a field and one that sent nonsense both want whatever the server
@@ -25,10 +25,16 @@ import { pyFloat } from "../pycompat/index.ts";
  *
  * The parse is CPython's `float`, not the host's `Number` — the two disagree
  * on values a client can actually send. `Number("")` is zero where `float("")`
- * raises; `Number("0x10")` is sixteen where `float("0x10")` raises; and
- * `float` takes `inf` and `nan` by name where `Number` does not.
+ * raises, and `Number("0x10")` is sixteen where `float("0x10")` raises. What
+ * `float` makes of `inf` and `nan` is no time and no rate, and falls back like
+ * the rest.
  */
 export function safeFloat(value: unknown, fallback: number): number {
+  const read = asFloat(value);
+  return read !== undefined && Number.isFinite(read) ? read : fallback;
+}
+
+function asFloat(value: unknown): number | undefined {
   if (typeof value === "number") {
     return value;
   }
@@ -39,8 +45,5 @@ export function safeFloat(value: unknown, fallback: number): number {
   }
   // Everything else that is not text — a list, an object, nothing at all —
   // has no numeric reading, and the caller wanted a number.
-  if (typeof value !== "string") {
-    return fallback;
-  }
-  return pyFloat(value) ?? fallback;
+  return typeof value === "string" ? pyFloat(value) : undefined;
 }

@@ -113,10 +113,11 @@ export async function writeResponse(response: Response, out: ServerResponse): Pr
 /**
  * Serve an application until it is closed.
  *
- * Resolves once the socket is bound, so a caller can announce the port it was
- * given — which is the whole shape of the conformance protocol's `serve`.
+ * What it does in the background begins before the socket is bound. Resolves
+ * once that is, so a caller can announce the port it was given — which is the
+ * whole shape of the conformance protocol's `serve`.
  */
-export function serveApp(app: ServerApp, options: ListenOptions = {}): Promise<RunningServer> {
+export async function serveApp(app: ServerApp, options: ListenOptions = {}): Promise<RunningServer> {
   const host = options.host ?? SERVER_HOST;
   // An offer of anything but a WebSocket, HTTP/2 say, is answered as if it had not been made.
   const shouldUpgradeCallback = ({ headers }: IncomingMessage) => headers.upgrade?.toLowerCase() === "websocket";
@@ -130,14 +131,15 @@ export function serveApp(app: ServerApp, options: ListenOptions = {}): Promise<R
     void upgrade(app, sockets, message, raw, head, `http://${host}`);
   });
 
+  const stop = await app.start();
   return new Promise<RunningServer>((resolve, reject) => {
     // A bind that fails must reject rather than leave the caller waiting for
     // a `listening` that will never come.
-    server.once("error", reject);
+    const failed = (error: Error) => void stop().then(() => reject(error));
+    server.once("error", failed);
     server.listen(options.port ?? 0, host, () => {
-      server.removeListener("error", reject);
+      server.removeListener("error", failed);
       const address = server.address() as AddressInfo;
-      const stop = app.start();
       resolve({
         host: address.address,
         port: address.port,

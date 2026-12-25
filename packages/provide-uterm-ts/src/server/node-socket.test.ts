@@ -29,7 +29,7 @@ async function serve(handler: SocketHandler, upgrade?: ServerApp["upgrade"]): Pr
     ready: true,
     handle: async () => new Response("plain"),
     upgrade: upgrade ?? (async () => handler),
-    start: () => async () => undefined,
+    start: async () => async () => undefined,
   };
   const server = await serveApp(app);
   cleanups.push(() => server.close());

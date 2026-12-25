@@ -8,14 +8,7 @@
 import { userInfo } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { ConnectorRefusedError, type SessionConnector } from "../../connectors/index.ts";
-import { type PasswdEntry, PtyConnector, spawnNodePty, UidMap } from "../../pty/index.ts";
-
-/**
- * Runs what follows with nothing echoed: a viewer sees what the program
- * prints, not what was typed at it.
- */
-const WITHOUT_ECHO = ["-c", 'stty -echo 2>/dev/null; exec "$0" "$@"'] as const;
-const SHELL = "/bin/sh";
+import { childEnvironment, type PasswdEntry, PtyConnector, spawnNodePty, UidMap } from "../../pty/index.ts";
 
 /** How often, and how many times, a program that was told to stop is looked for. */
 const STOP_POLL_MS = 10;
@@ -81,11 +74,13 @@ export class HostedPty extends PtyConnector implements SessionConnector {
       throw new ConnectorRefusedError(OTHER_ACCOUNT);
     }
     const backend = await spawnNodePty({
-      command: SHELL,
-      args: [...WITHOUT_ECHO, this.command, ...this.args],
+      command: this.command,
+      args: this.args,
+      // A viewer sees what the program prints, not what was typed at it.
+      echo: false,
       cols: this.cols,
       rows: this.rows,
-      env: (this.#config.env ?? {}) as Record<string, string>,
+      env: childEnvironment(process.env, { user, configured: this.#config.env as Record<string, string> | undefined }),
     });
     this.#pid = backend.pid;
     this.attach(backend);

@@ -28,6 +28,28 @@ export class WorkerCapacityError extends Error {
   }
 }
 
+/** Raised when a newer connection of the worker stands: the older one is not to displace it. */
+export class WorkerReplacedError extends Error {
+  constructor(workerId: string) {
+    super(`a newer connection of ${workerId} stands`);
+    this.name = "WorkerReplacedError";
+  }
+}
+
+let arrivals = 0;
+
+/**
+ * The place of a worker's connection in the order in which they arrive.
+ *
+ * Taken before the upgrade is answered, for the answer may take longer than
+ * the worker waits: it comes back, and its older connection is ready after the
+ * newer.
+ */
+export function workerArrival(): number {
+  arrivals += 1;
+  return arrivals;
+}
+
 /** Raised when a principal already holds as many browsers as it may. */
 export class ConnectionQuotaError extends Error {
   constructor() {
@@ -184,16 +206,22 @@ export class ConnectionManager {
    * a long run cratered. Time-bounded expiry is the security guarantee; a
    * reconnect is not a security event.
    *
+   * @param arrival The connection's {@link workerArrival}; without one it
+   *   arrives now.
+   * @throws {WorkerReplacedError} When one that arrived later stands.
    * @throws {WorkerCapacityError} When a *new* worker id arrives at capacity.
    *   A known id is always readmitted, or the cap would leave a full hub
    *   unable to heal.
    */
-  registerWorker(workerId: string, ws: WorkerSocket): boolean {
+  registerWorker(workerId: string, ws: WorkerSocket, arrival: number = workerArrival()): boolean {
     const known = this.#hub.registry.contains(workerId);
     if (!known && this.#hub.registry.size >= this.#hub.maxWorkers) {
       throw new WorkerCapacityError();
     }
     const state = this.#hub.registry.setDefault(workerId, new WorkerTermState({ now: this.#now }));
+    if (state.workerWs !== undefined && arrival < state.workerArrival) {
+      throw new WorkerReplacedError(workerId);
+    }
 
     const now = this.#now();
     const session = state.hijackSession;
@@ -207,6 +235,7 @@ export class ConnectionManager {
       state.hijackOwnerExpiresAt = undefined;
     }
     state.workerWs = ws;
+    state.workerArrival = arrival;
     return prevWasHijacked;
   }
 

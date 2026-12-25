@@ -11,7 +11,7 @@
  * answers the same twice, whatever the table claims.
  */
 
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -96,6 +96,16 @@ const recorded =
 /** Make one more session. */
 const create = (server: Parameters<Question>[0]) =>
   ask(server, "POST", "/api/sessions", { session_id: "more" }, { Authorization: `Bearer ${server.token}` });
+
+/** Whether there is an audit chain in this file once something was done. */
+const audited =
+  (file: string): Question =>
+  async (server) => {
+    const stop = await server.app.start();
+    await create(server);
+    await stop();
+    return existsSync(join(directories[0], file));
+  };
 
 /** What the policy says about a command. */
 const policy: Question = async ({ hub }) => {
@@ -255,6 +265,19 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     set: { auth: { require_jwt_in_production: true } },
     ask: started,
     answers: ["started", REFUSED],
+  }),
+
+  "audit.chain_enabled": () => ({
+    given: { audit: { chain_file: join(directories[0], "off.jsonl") } },
+    set: { audit: { chain_enabled: true } },
+    ask: audited("off.jsonl"),
+    answers: [false, true],
+  }),
+  "audit.chain_file": () => ({
+    given: { audit: { chain_enabled: true, chain_file: join(directories[0], "here.jsonl") } },
+    set: { audit: { chain_file: join(directories[0], "there.jsonl") } },
+    ask: audited("there.jsonl"),
+    answers: [false, true],
   }),
 
   "recording.enabled_by_default": () => ({

@@ -12,13 +12,15 @@
  * fixed amount of memory, not an unbounded one.
  */
 
+import { writeSync } from "node:fs";
 import type { IPty } from "node-pty";
+import { getLogger, type Logger } from "../telemetry/index.ts";
 import type { PtyBackend } from "./connector.ts";
+import { childEnvironment } from "./environment.ts";
 
 /** How much unread output is kept before the oldest is dropped. */
 export const QUEUE_CAP = 1 << 20;
 
-/** What to run, and how. */
 /**
  * Append `bytes` to `queue`, keeping at most the newest `cap` bytes.
  *
@@ -32,13 +34,101 @@ export function appendCapped(queue: Uint8Array, bytes: Uint8Array, cap: number =
   return combined.length > cap ? combined.slice(-cap) : combined;
 }
 
+/** What to run, and how. */
 export interface SpawnOptions {
   command: string;
   args?: readonly string[];
   cols?: number;
   rows?: number;
   cwd?: string;
+  /** All of the program's environment. What a session gets that asks for nothing, when left out. */
   env?: Record<string, string>;
+  /** Whether the terminal shows what is typed, which it does unless told otherwise. */
+  echo?: boolean;
+  /** Where dropped input is written down. */
+  logger?: Logger;
+}
+
+/** The most input that waits for a program to read it. What does not fit is dropped. */
+export const INPUT_CAP = 1 << 20;
+
+/** How long before a terminal that is full is offered the rest. */
+const RETRY_MS = 10;
+
+const SHELL = "/bin/sh";
+
+/**
+ * Runs what follows with nothing echoed, and says so with a null byte: what is
+ * typed before is held back, or the terminal would echo it.
+ */
+const WITHOUT_ECHO = ["-c", `PATH="$PATH:/usr/bin:/bin" stty -echo 2>/dev/null; printf '\\0'; exec "$0" "$@"`] as const;
+
+/** What of a terminal is not in node-pty's types. Windows has none of it. */
+interface Descriptor {
+  fd?: number;
+  _socket?: { destroyed: boolean };
+}
+
+/**
+ * The way in to a program: takes what is typed at once, and gives it to the
+ * terminal as that has room.
+ *
+ * Not node-pty's own, which asks a full terminal again without a pause and
+ * goes on writing to the number of a descriptor that is closed, by then
+ * perhaps somebody else's.
+ */
+class TerminalInput {
+  readonly #terminal: IPty & Descriptor;
+  readonly #logger: Logger;
+  #waiting: Uint8Array = new Uint8Array();
+  #retry: NodeJS.Timeout | undefined;
+  #open = false;
+
+  constructor(terminal: IPty, logger: Logger) {
+    this.#terminal = terminal;
+    this.#logger = logger;
+  }
+
+  /** From now on the program is there. */
+  open(): void {
+    this.#open = true;
+    this.#give();
+  }
+
+  add(data: Uint8Array): void {
+    if (this.#waiting.length + data.length > INPUT_CAP) {
+      this.#logger.warn({ pid: this.#terminal.pid, bytes: data.length }, "pty_input_dropped");
+      return;
+    }
+    this.#waiting = Buffer.concat([this.#waiting, data]);
+    this.#give();
+  }
+
+  close(): void {
+    clearTimeout(this.#retry);
+    this.#waiting = new Uint8Array();
+  }
+
+  #give(): void {
+    clearTimeout(this.#retry);
+    const { fd, _socket: socket } = this.#terminal;
+    while (this.#open && this.#waiting.length > 0 && socket?.destroyed !== true) {
+      if (fd === undefined) {
+        this.#terminal.write(Buffer.from(this.#waiting));
+        this.#waiting = new Uint8Array();
+        return;
+      }
+      try {
+        this.#waiting = this.#waiting.subarray(writeSync(fd, this.#waiting));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EAGAIN") {
+          this.#retry = setTimeout(() => this.#give(), RETRY_MS);
+        }
+        // Anything else is the program's end, which is told by itself.
+        return;
+      }
+    }
+  }
 }
 
 /**
@@ -51,25 +141,37 @@ export async function spawnNodePty(options: SpawnOptions): Promise<PtyBackend & 
   // a runtime without it should still be able to use everything else.
   const pty = await import("node-pty");
 
-  const child: IPty = pty.spawn(options.command, [...(options.args ?? [])], {
-    name: "xterm-256color",
+  const { command, args = [], echo = true } = options;
+  const child: IPty = pty.spawn(echo ? command : SHELL, echo ? [...args] : [...WITHOUT_ECHO, command, ...args], {
     cols: options.cols ?? 80,
     rows: options.rows ?? 24,
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-    env: { ...process.env, ...options.env } as Record<string, string>,
+    env: options.env ?? childEnvironment(process.env),
   });
 
+  const input = new TerminalInput(child, options.logger ?? getLogger("provide.uterm.pty"));
   let queue = new Uint8Array();
   let alive = true;
+  let started = echo;
+  if (started) {
+    input.open();
+  }
 
   child.onData((chunk) => {
     // node-pty hands over a string it decoded itself; the connector decodes,
     // so this goes back to bytes rather than being decoded twice.
-    queue = appendCapped(queue, Buffer.from(chunk, "utf8"));
+    let text = chunk;
+    if (!started) {
+      started = true;
+      text = chunk.replace("\0", "");
+      input.open();
+    }
+    queue = appendCapped(queue, Buffer.from(text, "utf8"));
   });
 
   child.onExit(() => {
     alive = false;
+    input.close();
   });
 
   return {
@@ -91,7 +193,7 @@ export async function spawnNodePty(options: SpawnOptions): Promise<PtyBackend & 
         // connector treats that as the session ending.
         throw Object.assign(new Error("the child has exited"), { code: "EIO" });
       }
-      child.write(new TextDecoder().decode(data));
+      input.add(data);
     },
     isAlive(): boolean {
       return alive;
@@ -100,6 +202,7 @@ export async function spawnNodePty(options: SpawnOptions): Promise<PtyBackend & 
       if (alive) {
         child.kill();
         alive = false;
+        input.close();
       }
     },
   };

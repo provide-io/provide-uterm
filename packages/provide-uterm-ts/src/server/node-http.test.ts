@@ -32,7 +32,7 @@ async function withServer(app: ServerApp, body: (server: RunningServer) => Promi
 const IDLE: Omit<ServerApp, "handle"> = {
   ready: true,
   upgrade: async () => Response.json({ detail: "Not Found" }, { status: 404 }),
-  start: () => async () => undefined,
+  start: async () => async () => undefined,
 };
 
 /** An application that answers with whatever it was asked. */
