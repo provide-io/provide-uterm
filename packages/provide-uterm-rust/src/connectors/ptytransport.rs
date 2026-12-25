@@ -8,14 +8,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pty_process::{Command, OwnedReadPty, OwnedWritePty, Size};
-use rustix::process::{kill_process_group, Pid, Signal};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Child;
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::time::timeout;
 
 use super::base::lock;
 use super::LOGGER;
+use crate::processgroup::{self, GroupSignal};
 use crate::pty::{validate_args, FORK};
 use crate::transports::{
     close_from_io_error, CloseInitiator, ConnectOptions, ConnectionTransport, TransportClose,
@@ -51,22 +52,36 @@ struct Live {
     over: watch::Sender<bool>,
 }
 
-/// Kills what the child left running in its process group, and the child.
-fn kill(child: &mut Child) {
+/// Kills the child and its process group, and answers the group's number.
+fn kill(child: &mut Child) -> Option<i32> {
     // Unreaped, the child keeps its pid, so the signal cannot stray. It leads
     // its session, so the group is its own.
     let group = child.id().and_then(|pid| i32::try_from(pid).ok());
-    if let Some(group) = group.and_then(Pid::from_raw) {
-        let _ = kill_process_group(group, Signal::KILL);
+    if let Some(group) = group {
+        let _ = processgroup::signal(group, GroupSignal::Kill);
     }
     let _ = child.start_kill();
+    group
+}
+
+/// Reaps a child that was killed, and sees to whoever the kill missed.
+async fn bury(mut child: Child, group: Option<i32>) {
+    if timeout(REAP_WAIT, child.wait()).await.is_err() {
+        provide_telemetry::get_logger(Some(LOGGER))
+            .warn("shell_child_outlived_kill; leaving it to be reaped later");
+    } else if let Some(group) = group {
+        processgroup::kill_the_rest(group).await;
+    }
 }
 
 impl Drop for Live {
     fn drop(&mut self) {
-        if let Some(child) = lock(&self.child).as_mut() {
-            // The runtime reaps it, as it is dropped here unreaped.
-            kill(child);
+        if let Some(mut child) = lock(&self.child).take() {
+            let group = kill(&mut child);
+            // Without a runtime there is nobody to wait for it.
+            if let Ok(runtime) = Handle::try_current() {
+                runtime.spawn(bury(child, group));
+            }
         }
     }
 }
@@ -152,11 +167,9 @@ impl PtyTransport {
         ending.over.send_replace(true);
         let child = lock(&ending.child).take();
         if let Some(mut child) = child {
-            kill(&mut child);
-            if timeout(REAP_WAIT, child.wait()).await.is_err() {
-                provide_telemetry::get_logger(Some(LOGGER))
-                    .warn("shell_child_outlived_kill; leaving it to be reaped later");
-            }
+            let group = kill(&mut child);
+            // A task of its own, as whoever disconnects may stop waiting.
+            let _ = tokio::spawn(bury(child, group)).await;
         }
     }
 }
@@ -203,6 +216,7 @@ impl ConnectionTransport for PtyTransport {
                 writer.write_all(data).await
             };
             let failed = tokio::select! {
+                biased;
                 error = ended(&live) => return Err(error),
                 written = timeout(live.write_timeout, writing) => match written {
                     Ok(Ok(())) => return Ok(()),
@@ -232,6 +246,8 @@ impl ConnectionTransport for PtyTransport {
             let reading = async { live.reader.lock().await.read(&mut data).await };
             // A read that is dropped has taken nothing.
             let read = tokio::select! {
+                // First, as ending it ends the reading too.
+                biased;
                 error = ended(&live) => return Err(error),
                 read = timeout(within, reading) => read,
             };

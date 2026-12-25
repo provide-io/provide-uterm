@@ -10,6 +10,7 @@ use serde_json::json;
 
 use super::pam::FakePam;
 use super::*;
+use crate::processgroup::tests::{nobody_is_left, FORKING};
 use crate::pty::connector::read_loop;
 use crate::pty::spawn::disable_echo;
 
@@ -338,6 +339,22 @@ async fn dropping_a_connector_kills_and_reaps_the_child() {
     let pid = printed_pid(&connector).await;
     drop(connector);
     until(|| (!alive(&pid)).then_some(())).await;
+}
+
+/// Asked to stop, and when nobody is left to ask.
+#[tokio::test]
+async fn whoever_is_forked_during_the_kill_is_killed_too() {
+    for round in 0..6 {
+        let connector = shell(&format!("echo $$; {FORKING}"));
+        connector.start().await.unwrap();
+        let screen = screen_with(&connector, "up").await;
+        let group = screen.lines().next().unwrap().trim().parse().unwrap();
+        if round % 2 == 0 {
+            soon(connector.stop()).await;
+        }
+        drop(connector);
+        nobody_is_left(group).await;
+    }
 }
 
 /// `stop` is not held up by a write the child will never read.

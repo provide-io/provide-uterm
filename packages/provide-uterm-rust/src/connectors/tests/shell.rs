@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::super::{build, PtyTransport};
 use super::*;
+use crate::processgroup::tests::{nobody_is_left, FORKING};
 use crate::transports::CloseInitiator;
 
 fn argv(command: &[&str]) -> Vec<String> {
@@ -175,6 +176,20 @@ async fn a_dropped_transport_takes_its_children_along() {
         test_kill_process_group(group).is_err()
     })
     .await;
+}
+
+#[tokio::test]
+async fn whoever_is_forked_during_the_kill_is_killed_too() {
+    for round in 0..6 {
+        let transport = running(&["/bin/sh", "-c", FORKING]).await;
+        read_until(&transport, "up", 64).await;
+        let group = pid(&transport);
+        if round % 2 == 0 {
+            transport.disconnect().await.expect("disconnect");
+        }
+        drop(transport);
+        nobody_is_left(group.as_raw_pid()).await;
+    }
 }
 
 fn shell(value: &Value) -> Box<dyn Connector> {

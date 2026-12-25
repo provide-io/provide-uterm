@@ -32,7 +32,7 @@ use super::options::{
 };
 use super::ws_tls::client_config;
 use super::{ConnectionTransport, TransportFuture};
-use crate::pycompat::display_url;
+use crate::pycompat::bare_url;
 
 /// Status codes from RFC 6455, section 7.4.1.
 const CLOSE_NORMAL: u16 = 1000;
@@ -390,7 +390,7 @@ impl ConnectionTransport for WebSocketTransport {
             }
             self.disconnect().await?;
             let url = options.ws.target_url(host, port);
-            let target = display_url(&url);
+            let target = bare_url(&url);
             let (socket, peer_ip) = within(
                 options.timeout,
                 &target,

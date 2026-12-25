@@ -49,7 +49,12 @@ async fn admin() -> (Backend, McpServer) {
 
 /// Runs a recorded call: the result as sent on the wire, and the requests.
 async fn replay(backend: &Backend, server: &McpServer, case: &Value) -> (Value, Vec<Value>) {
-    let status = if case["ok"] == true { 200 } else { 503 };
+    let status = match (&case["ok"], &case["data"]["ok"]) {
+        (Value::Bool(true), _) => 200,
+        // Taken, but not typed.
+        (_, Value::Bool(false)) => 202,
+        _ => 503,
+    };
     backend.answer(status, &case["data"]);
     let tool = case["tool"].as_str().unwrap();
     let result = server.call(None, tool, arguments(case)).await;

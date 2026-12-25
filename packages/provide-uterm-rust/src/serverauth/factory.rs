@@ -18,14 +18,19 @@ use super::webhook_policy::WebhookPolicyGate;
 use super::webhook_telemetry::WebhookTelemetrySink;
 use crate::hub::SharedClock;
 use crate::pycompat::strip;
-use crate::serverconfig::{self, SecurityConfig, UtermServerConfig};
+use crate::serverconfig::{self, EgressProxy, SecurityConfig, UtermServerConfig};
 
 /// The way to the webhooks the operator configured. They are asked at every
 /// step, so what the system's resolver finds is remembered for a while.
 pub(crate) fn operator_egress(config: &SecurityConfig, clock: &SharedClock) -> Egress {
+    webhook_egress(config.egress_proxy_url.clone(), clock)
+}
+
+/// The same for whoever is configured in another way.
+pub(crate) fn webhook_egress(proxy: Option<EgressProxy>, clock: &SharedClock) -> Egress {
     let system = Arc::new(SystemResolver);
     let resolver = Arc::new(CachingResolver::new(system, Arc::clone(clock)));
-    Egress::new(resolver, config.egress_proxy_url.clone())
+    Egress::new(resolver, proxy)
 }
 
 /// The identity provider of a configuration that
@@ -43,8 +48,9 @@ pub fn identity_provider_from_config(
 ) -> Arc<dyn IdentityProvider> {
     let auth = &config.auth;
     if auth.identity_provider != serverconfig::IdentityProvider::Webhook {
-        let auth = auth.clone();
-        return Arc::new(LocalIdentityProvider::new(auth, api_keys, clock, audit));
+        let egress = operator_egress(&config.security, &clock);
+        let local = LocalIdentityProvider::new(auth.clone(), api_keys, egress, clock, audit);
+        return Arc::new(local);
     }
     let headers = [
         "authorization",

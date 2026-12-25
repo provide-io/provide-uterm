@@ -65,6 +65,13 @@ fn refuses_to_start_exposed() {
     assert!(exposed.contains("UTERM_MANAGER_API_TOKEN"), "{exposed}");
     assert!(error(&[], |c| c.spawn_policy_webhook_url = "nope".into()).contains("webhook"));
     assert!(error(&[], |c| c.worker_env_prefix.clear()).contains("worker_env_prefix"));
+    let proxy = error(&[], |c| {
+        c.egress_proxy_url = Some("ftp://hunter2@p:1".into());
+    });
+    assert_eq!(
+        proxy,
+        "manager config: egress_proxy_url must use http or https"
+    );
 }
 
 async fn cors(router: Router, method: &str, origin: &str) -> (u16, Object) {
@@ -161,6 +168,7 @@ fn features_not_applied_are_named() {
         worker_rlimit_as_mb: 512,
         auto_shutdown_enabled: true,
         spawn_policy_webhook_secret: "hunter2".to_owned(), // pragma: allowlist secret
+        egress_proxy_url: Some("http://hunter2@proxy.example:1".to_owned()),
         ..ManagerConfig::default()
     };
     assert_eq!(
@@ -189,4 +197,29 @@ fn arguments_override_the_config() {
     for port in ["-1", "65536", "x", ""] {
         assert!(config.apply_args(&["--port", port]).is_err(), "{port}");
     }
+}
+
+#[tokio::test]
+async fn the_policy_webhook_is_asked_through_the_proxy() {
+    let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = proxy.local_addr().unwrap();
+    let app = app(&[], |c| {
+        c.spawn_policy_webhook_url = "http://policy.example/in".into();
+        c.egress_proxy_url = Some(format!("http://{address}"));
+    });
+    let gate = Arc::clone(&app.manager.options.policy_gate);
+    let config = Object::new();
+    let asking = gate.intercept_spawn("a", "c", &config);
+    let hearing = async {
+        let (stream, _) = proxy.accept().await.unwrap();
+        let mut line = String::new();
+        let mut stream = tokio::io::BufReader::new(stream);
+        tokio::io::AsyncBufReadExt::read_line(&mut stream, &mut line)
+            .await
+            .unwrap();
+        line
+    };
+    let (allowed, line) = tokio::join!(asking, hearing);
+    assert_eq!(line, "POST http://policy.example/in HTTP/1.1\r\n");
+    assert!(!allowed);
 }

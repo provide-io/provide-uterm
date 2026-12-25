@@ -43,7 +43,7 @@ async fn cookies_complete_no_identity_a_proxy_sent() {
         mode: "header".to_owned(),
         ..AuthConfig::default()
     };
-    let provider = LocalIdentityProvider::new(auth, None, clock(), None);
+    let provider = LocalIdentityProvider::new(auth, None, loopback(), clock(), None);
     for row in section("security_identity_golden.json", "header_mode", 9) {
         let mut request = AuthRequest::default().with_source_ip([127, 0, 0, 1].into());
         for (name, value) in row["headers"].as_object().unwrap() {
@@ -65,7 +65,7 @@ async fn cookies_complete_no_identity_a_proxy_sent() {
 
 #[tokio::test]
 async fn a_malformed_session_scope_refuses_the_token() {
-    let provider = LocalIdentityProvider::new(jwt_config(), None, clock(), None);
+    let provider = LocalIdentityProvider::new(jwt_config(), None, loopback(), clock(), None);
     for row in section("security_identity_golden.json", "admin_session_scope", 14) {
         let name = &row["name"];
         let mut claims = claims(json!({"roles": "admin"}));

@@ -177,7 +177,7 @@ fn debug_output_holds_no_credentials() {
         ),
         (
             "JwksClient",
-            format!("{:?}", jwks::JwksClient::new(url, clock())),
+            format!("{:?}", jwks::JwksClient::new(url, loopback(), clock())),
         ),
         ("WebhookPolicyGate", format!("{gate:?}")),
         ("Egress { proxy: None", format!("{:?}", loopback())),
@@ -192,7 +192,7 @@ fn debug_output_holds_no_credentials() {
             "LocalIdentityProvider { mode: \"jwt\"",
             format!(
                 "{:?}",
-                LocalIdentityProvider::new(auth, Some(store), clock(), None)
+                LocalIdentityProvider::new(auth, Some(store), loopback(), clock(), None)
             ),
         ),
         (

@@ -76,6 +76,8 @@ pub mod manager;
 pub mod mcp;
 pub mod policy;
 #[cfg(not(mutation_slice))]
+mod processgroup;
+#[cfg(not(mutation_slice))]
 pub mod pty;
 pub mod pycompat;
 #[cfg(not(mutation_slice))]

@@ -4,6 +4,7 @@
 //! Bounded HTTP requests to the services that vouch for a request.
 
 use std::error::Error as _;
+use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -108,8 +109,8 @@ impl Resolve for Pinned {
     }
 }
 
-/// A client that follows no redirect. Given a way it connects to the addresses
-/// of it and nowhere else, and asks no proxy that the environment names.
+/// A client that follows no redirect, connects to the addresses of the way and
+/// nowhere else, and asks no proxy that the environment names.
 ///
 /// This is the one place where the client of a webhook is made. `clippy.toml`
 /// refuses others, so that a new webhook cannot forget any of this.
@@ -117,7 +118,7 @@ impl Resolve for Pinned {
     clippy::disallowed_methods,
     reason = "the one place that makes the clients of webhooks"
 )]
-fn client(timeout: Duration, way: Option<&Way>) -> Result<Client, WebhookError> {
+fn client(timeout: Duration, way: &Way) -> Result<Client, WebhookError> {
     // The crate's one TLS configuration: the platform verifier over the
     // aws-lc-rs provider.
     let tls = crate::client::wsconn::tls_config()
@@ -125,20 +126,17 @@ fn client(timeout: Duration, way: Option<&Way>) -> Result<Client, WebhookError> 
     let mut builder = Client::builder()
         .tls_backend_preconfigured((*tls).clone())
         .redirect(redirect::Policy::none())
-        .timeout(timeout);
-    if let Some(way) = way {
-        builder = builder
-            .no_proxy()
-            .dns_resolver(Arc::new(Pinned(way.addresses.clone())));
-        if let Some(proxy) = &way.proxy {
-            if way.addresses.is_empty() {
-                return Err(WebhookError::Http("the egress proxy has no address".into()));
-            }
-            // Its error would quote the URL.
-            let proxy = Proxy::all(proxy.expose_url())
-                .map_err(|_| WebhookError::Http("the egress proxy is unusable".into()))?;
-            builder = builder.proxy(proxy);
+        .timeout(timeout)
+        .no_proxy()
+        .dns_resolver(Arc::new(Pinned(way.addresses.clone())));
+    if let Some(proxy) = &way.proxy {
+        if way.addresses.is_empty() {
+            return Err(WebhookError::Http("the egress proxy has no address".into()));
         }
+        // Its error would quote the URL.
+        let proxy = Proxy::all(proxy.expose_url())
+            .map_err(|_| WebhookError::Http("the egress proxy is unusable".into()))?;
+        builder = builder.proxy(proxy);
     }
     builder.build().map_err(|error| describe(&error))
 }
@@ -156,7 +154,7 @@ pub(crate) async fn post_along(
     headers: HeaderMap,
     body: Vec<u8>,
 ) -> Result<u16, WebhookError> {
-    let request = client(timeout, Some(&route.way))?.post(route.url.clone());
+    let request = client(timeout, &route.way)?.post(route.url.clone());
     let response = json(request, headers, body).send().await;
     Ok(response
         .map_err(|error| describe(&error))?
@@ -170,27 +168,17 @@ pub(crate) async fn post_along(
 pub(crate) struct HttpClient {
     timeout: Duration,
     max_answer: usize,
-    /// `None` for what no guard rules on.
-    egress: Option<Egress>,
+    egress: Egress,
     /// The last client, which has open connections, and the way it goes.
-    kept: Mutex<Option<(Option<Way>, Client)>>,
+    kept: Mutex<Option<(Way, Client)>>,
 }
 
 impl HttpClient {
     pub(crate) fn new(timeout: Duration, egress: Egress) -> Self {
         Self {
-            egress: Some(egress),
-            ..Self::unguarded(timeout)
-        }
-    }
-
-    /// For a URL that is no webhook. It is fetched like any other: the name is
-    /// resolved by the system, and a proxy in the environment is used.
-    pub(super) fn unguarded(timeout: Duration) -> Self {
-        Self {
             timeout,
             max_answer: MAX_RESPONSE_BYTES,
-            egress: None,
+            egress,
             kept: Mutex::new(None),
         }
     }
@@ -205,25 +193,22 @@ impl HttpClient {
     /// A client for this URL, and the URL to give it. The connections of the
     /// one before are used again unless the way is another.
     async fn along(&self, url: &str) -> Result<(Client, Url), WebhookError> {
-        let (url, way) = if let Some(egress) = &self.egress {
-            let Route { url, way } = egress.operator_route(url).await?;
-            (url, Some(way))
-        } else {
-            let url = Url::parse(url).map_err(|_| WebhookError::Http("bad URL".to_owned()));
-            (url?, None)
-        };
+        let Route { url, way } = self.egress.operator_route(url).await?;
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((_, client)) = kept.as_ref().filter(|(kept, _)| *kept == way) {
             return Ok((client.clone(), url));
         }
-        let client = client(self.timeout, way.as_ref())?;
+        let client = client(self.timeout, &way)?;
         *kept = Some((way, client.clone()));
         Ok((client, url))
     }
 
     pub(crate) async fn get(&self, url: &str, headers: HeaderMap) -> Result<Reply, WebhookError> {
-        let (client, url) = self.along(url).await?;
-        self.send(client.get(url).headers(headers)).await
+        self.in_time(async {
+            let (client, url) = self.along(url).await?;
+            self.send(client.get(url).headers(headers)).await
+        })
+        .await
     }
 
     /// Posts JSON.
@@ -233,8 +218,20 @@ impl HttpClient {
         headers: HeaderMap,
         body: Vec<u8>,
     ) -> Result<Reply, WebhookError> {
-        let (client, url) = self.along(url).await?;
-        self.send(json(client.post(url), headers, body)).await
+        self.in_time(async {
+            let (client, url) = self.along(url).await?;
+            self.send(json(client.post(url), headers, body)).await
+        })
+        .await
+    }
+
+    /// `asking`, which has the timeout for all of it, from the name lookup on.
+    async fn in_time(
+        &self,
+        asking: impl Future<Output = Result<Reply, WebhookError>>,
+    ) -> Result<Reply, WebhookError> {
+        let answer = tokio::time::timeout(self.timeout, asking).await;
+        answer.unwrap_or_else(|_| Err(WebhookError::Http("timed out".to_owned())))
     }
 
     async fn send(&self, request: RequestBuilder) -> Result<Reply, WebhookError> {

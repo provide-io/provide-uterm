@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use super::super::*;
-use super::{jwt_config, plain, security, serve};
+use super::{jwt_config, loopback, plain, security, serve};
 use crate::hub::ManualClock;
 use crate::serverconfig::{AuthConfig, Secret, UtermServerConfig};
 
@@ -46,7 +46,7 @@ fn starts(auth: &AuthConfig) -> bool {
 }
 
 async fn outcome(auth: AuthConfig, clock: &Arc<ManualClock>, token: &str) -> &'static str {
-    let provider = LocalIdentityProvider::new(auth, None, clock.clone(), None);
+    let provider = LocalIdentityProvider::new(auth, None, loopback(), clock.clone(), None);
     match provider.principal_from_jwt(token).await {
         Ok(caller) => {
             assert_eq!(caller.subject_id, "mallory");

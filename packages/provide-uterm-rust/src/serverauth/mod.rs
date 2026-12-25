@@ -67,7 +67,7 @@ pub use egress::{
 pub use factory::{authorization_service_from_config, identity_provider_from_config};
 pub(crate) use factory::{
     behavioral_gate_from_config, operator_egress, policy_gate_from_config,
-    telemetry_sink_from_config,
+    telemetry_sink_from_config, webhook_egress,
 };
 pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES};
 pub use local::LocalIdentityProvider;
@@ -87,6 +87,8 @@ pub use revocation::{
     SHARE_VIEWER_SUBJECT_REVOCATIONS_PER_SESSION_MAX,
 };
 pub use roles::{filter_known_roles, roles_from_value, Role, RoleError};
+#[cfg(all(test, not(mutation_slice)))]
+pub(crate) use route::Way;
 pub use route::{assert_webhook_target_allowed, Egress};
 pub(crate) use route::{NoRoute, Route};
 pub use security_headers::resolve_security_headers;

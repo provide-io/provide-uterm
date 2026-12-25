@@ -34,7 +34,11 @@ async fn logins_that_opened_while_the_server_was_down_are_found() {
     let registry = Arc::new(MemoryRegistry::new());
     let server = ServerBuilder::new(config, core, Arc::<MemoryRegistry>::clone(&registry)).build();
     let me = std::fs::metadata(path).unwrap().uid();
-    let integration = Integration::new(server.state().clone(), STARTED, me);
+    let owners = Owners {
+        directory: [me, me],
+        record: me,
+    };
+    let integration = Integration::new(server.state().clone(), STARTED, owners);
 
     integration.adopt().await;
     let made = ["create pam-ada-capture-7-70", "create pam-ada-capture-8-80"];

@@ -208,6 +208,25 @@ pub(super) fn whole_number(body: &Map<String, Value>, key: &str) -> Result<Optio
     }
 }
 
+/// A number a client gives, as the reference's `float()` reads one, or its
+/// text. `None` when the key is absent or `null`.
+///
+/// # Errors
+///
+/// A 422 for anything else, a boolean among it, and for one that is not finite:
+/// `NaN` compares false with every number, so a filter would let all through.
+pub(super) fn finite_number(body: &Map<String, Value>, key: &str) -> Result<Option<f64>, ApiError> {
+    let number = match body.get(key) {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Number(number)) => number.as_f64(),
+        Some(Value::String(text)) => strip(text).parse().ok(),
+        Some(_) => None,
+    };
+    let number = number.filter(|number| number.is_finite());
+    let refused = || ApiError::unprocessable(format!("{key} must be a finite number"));
+    number.map(Some).ok_or_else(refused)
+}
+
 /// `int(text)`: surrounding space, a sign, and single underscores between
 /// digits are fine. One that does not fit counts as the nearest that does.
 pub(super) fn python_int(text: &str) -> Option<i64> {

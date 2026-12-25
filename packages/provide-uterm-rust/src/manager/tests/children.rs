@@ -89,7 +89,15 @@ pub(super) async fn wait_for(what: &str, condition: impl Fn() -> bool) {
 
 /// Whether a process or process group (a negative id) still exists.
 pub(super) fn is_alive(pid: i32) -> bool {
-    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok()
+    use rustix::process::{test_kill_process, test_kill_process_group, Pid};
+
+    let id = Pid::from_raw(pid.abs()).unwrap();
+    let found = if pid < 0 {
+        test_kill_process_group(id)
+    } else {
+        test_kill_process(id)
+    };
+    found.is_ok()
 }
 
 /// A scripted process: `exit` is its exit code, `timeouts` how many waits

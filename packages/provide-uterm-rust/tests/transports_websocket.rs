@@ -187,10 +187,10 @@ async fn failures_read_as_in_the_reference() {
     let (listener, port) = listen().await;
     drop(listener);
     let error = transport.connect("", 0, &at(port)).await.unwrap_err();
-    // The query string has the token.
+    // Neither the query string nor the token in it.
     assert_eq!(
         error.to_string(),
-        format!("Failed to connect to ws://127.0.0.1:{port}/ws?***")
+        format!("Failed to connect to ws://127.0.0.1:{port}/ws")
     );
     let error = transport.send(b"x").await.unwrap_err();
     assert!(matches!(error, TransportError::NotConnected));
@@ -513,4 +513,30 @@ async fn a_ping_is_not_received() {
     assert_eq!(transport.receive(1, SOON).await.unwrap(), b"data");
     let pong = soon(peer.next()).await.unwrap().unwrap();
     assert_eq!(pong, Message::Pong(b"p".to_vec().into()));
+}
+
+/// Neither the message nor what caused it repeats what is secret in a URL. One
+/// with user info is refused before there is any traffic.
+#[tokio::test]
+async fn a_failed_connect_does_not_say_the_credentials() {
+    let (listener, port) = listen().await;
+    drop(listener);
+    let mut urls = vec![format!("ws://127.0.0.1:{port}/ws?t=hunter2#hunter2")];
+    let doc = corpus();
+    let rows = cases(&doc, "shown_urls", 10).iter();
+    let rows = rows.map(|row| row["url"].as_str().unwrap());
+    urls.extend(rows.filter(|url| url.contains('@')).map(str::to_owned));
+    assert_eq!(urls.len(), 8);
+    for url in urls {
+        let mut options = at(port);
+        options.ws.url = Some(url);
+        let transport = WebSocketTransport::new();
+        let error = transport.connect("", 0, &options).await.unwrap_err();
+        let mut cause: Option<&dyn std::error::Error> = Some(&error);
+        while let Some(error) = cause {
+            let said = format!("{error} {error:?}");
+            assert!(!said.contains("hunter"), "{said}");
+            cause = error.source();
+        }
+    }
 }

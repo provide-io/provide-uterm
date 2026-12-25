@@ -18,7 +18,7 @@ use provide_uterm::serverauth::{
     roles_from_value, setup_dev_idp, verify_webhook_signature, ApiKeyStore, AuthRequest,
     AuthorizationProvider, Capability, DevIdpOptions, Egress, EgressError, JwtError, JwtOptions,
     JwtVerifier, LocalAuthorizationProvider, LocalIdentityProvider, Principal, Resolver, Role,
-    EGRESS_DNS_TTL_S, EGRESS_RESOLVE_TIMEOUT_S, WEBHOOK_SIGNATURE_MAX_AGE_S,
+    SystemResolver, EGRESS_DNS_TTL_S, EGRESS_RESOLVE_TIMEOUT_S, WEBHOOK_SIGNATURE_MAX_AGE_S,
 };
 use provide_uterm::serverconfig::{
     AuthConfig, ConfigValue, ConnectorTypes, Secret, SecurityConfig, SecurityMode,
@@ -209,7 +209,13 @@ async fn go_parity() {
         jwt_audience: text(&jwt["audience"]).to_owned(),
         ..AuthConfig::default()
     };
-    let provider = LocalIdentityProvider::new(auth, None, clock(NOW), None);
+    let provider = LocalIdentityProvider::new(
+        auth,
+        None,
+        Egress::direct(Arc::new(SystemResolver)),
+        clock(NOW),
+        None,
+    );
     let principal = provider
         .principal_from_jwt(text(&jwt["token"]))
         .await
@@ -386,7 +392,13 @@ async fn jwt_vectors() {
                 other => panic!("{other}"),
             }
         }
-        let provider = LocalIdentityProvider::new(auth, None, clock(NOW), None);
+        let provider = LocalIdentityProvider::new(
+            auth,
+            None,
+            Egress::direct(Arc::new(SystemResolver)),
+            clock(NOW),
+            None,
+        );
         let result = match provider.principal_from_jwt(text(&case["token"])).await {
             Ok(principal) => json!({
                 "accepted": true,
@@ -458,7 +470,13 @@ async fn development_tokens() {
             }
         }
         let token = setup_dev_idp(&mut auth, &options).unwrap();
-        let provider = LocalIdentityProvider::new(auth.clone(), None, clock(NOW), None);
+        let provider = LocalIdentityProvider::new(
+            auth.clone(),
+            None,
+            Egress::direct(Arc::new(SystemResolver)),
+            clock(NOW),
+            None,
+        );
         let mut claims = provider
             .principal_from_jwt(token.expose())
             .await

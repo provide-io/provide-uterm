@@ -8,6 +8,8 @@ use std::fmt;
 
 use serde::Deserialize;
 
+use crate::serverconfig::EgressProxy;
+
 /// Most agents a manager may be configured to register.
 pub const MAX_AGENTS_LIMIT: usize = 10_000;
 /// Largest configuration document accepted.
@@ -127,6 +129,10 @@ pub struct ManagerConfig {
     pub spawn_policy_webhook_secret: String,
     /// Seconds the webhook has to answer; `0` means the default.
     pub spawn_policy_webhook_timeout_s: f64,
+    /// The proxy the webhook is reached through, `http(s)://host:port`. Without
+    /// one the request goes straight to the addresses that were checked. The
+    /// proxies of the environment are never used. It may hold credentials.
+    pub egress_proxy_url: Option<String>,
 
     /// Stop when no client and no agent is left (not implemented).
     pub auto_shutdown_enabled: bool,
@@ -170,6 +176,7 @@ impl Default for ManagerConfig {
             spawn_policy_webhook_url: String::new(),
             spawn_policy_webhook_secret: String::new(),
             spawn_policy_webhook_timeout_s: POLICY_WEBHOOK_TIMEOUT_S,
+            egress_proxy_url: None,
             auto_shutdown_enabled: false,
             auto_shutdown_grace_s: 30.0,
             auth_public_paths: strings(&[
@@ -184,7 +191,7 @@ impl Default for ManagerConfig {
     }
 }
 
-/// The webhook secret is never printed.
+/// Neither the webhook secret nor the proxy's credentials are printed.
 impl fmt::Debug for ManagerConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ManagerConfig")
@@ -318,6 +325,7 @@ impl ManagerConfig {
                 return Err(invalid(field, "must be at most a year of seconds"));
             }
         }
+        self.egress_proxy()?;
         if !is_env_name(&self.auth_token_env_var) {
             return Err(invalid("auth_token_env_var", "must be a variable name"));
         }
@@ -338,6 +346,13 @@ impl ManagerConfig {
             ));
         }
         Ok(())
+    }
+
+    /// The proxy of the webhook, if one is set.
+    pub(super) fn egress_proxy(&self) -> Result<Option<EgressProxy>, ConfigError> {
+        let read = self.egress_proxy_url.as_deref().map(EgressProxy::read_url);
+        read.transpose()
+            .map_err(|reason| invalid("egress_proxy_url", reason))
     }
 
     /// Configured features this port accepts but does not act on. The caller

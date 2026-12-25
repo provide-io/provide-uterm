@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use tokio::net::TcpListener;
 
 use super::super::egress::is_metadata_address;
+use super::super::jwks::JwksClient;
 use super::super::outbound::{bearer_headers, HttpClient};
 use super::super::*;
 use super::security::section;
@@ -28,12 +29,13 @@ use crate::hub::{
 use crate::serverconfig::Secret;
 
 /// Every kind of operator webhook in this module.
-pub(super) const KINDS: [&str; 6] = [
+pub(super) const KINDS: [&str; 7] = [
     "authorization",
     "behavioral_audit",
     "fanout_policy",
     "identity_provider",
     "input_policy",
+    "jwks",
     "telemetry",
 ];
 
@@ -78,6 +80,10 @@ pub(super) async fn ask(kind: &str, url: &str, egress: Egress) {
         }
         "input_policy" => {
             let _ = policy().intercept_input("ls", &context).await;
+        }
+        "jwks" => {
+            let keys = JwksClient::new(url.to_owned(), egress, clock());
+            assert!(keys.key(Some("k1")).await.is_err());
         }
         "telemetry" => {
             let sink = WebhookTelemetrySink::new(url, secret, 5.0, egress, clock());
@@ -125,7 +131,13 @@ fn addresses(list: &Value) -> Vec<IpAddr> {
 
 /// The kinds that are asked from elsewhere are held to the same rows in
 /// `tests/server_operator_webhooks.rs`. No webhook here answers `output_policy`.
-const KINDS_ELSEWHERE: [&str; 4] = ["discovery", "output_policy", "pam_owner", "recording"];
+const KINDS_ELSEWHERE: [&str; 5] = [
+    "discovery",
+    "output_policy",
+    "pam_owner",
+    "recording",
+    "spawn_policy",
+];
 
 #[tokio::test]
 async fn operator_webhooks_go_to_the_addresses_that_were_checked() {

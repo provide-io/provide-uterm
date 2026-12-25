@@ -12,6 +12,7 @@
 
 mod client;
 mod control;
+mod dial;
 mod forward;
 mod http_proxy;
 mod inspect;

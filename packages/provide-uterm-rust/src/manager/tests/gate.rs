@@ -3,7 +3,7 @@
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 use hmac::{Hmac, Mac};
@@ -11,6 +11,7 @@ use serde_json::json;
 
 use super::*;
 use crate::manager::{AgentSpawnPolicyGate, NoOpSpawnPolicyGate, WebhookSpawnPolicyGate};
+use crate::serverauth::{Egress, SystemResolver};
 
 const TIMEOUT_S: f64 = 5.0;
 
@@ -39,9 +40,13 @@ fn answer(status: &str, body: &str) -> String {
     format!("HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}")
 }
 
+fn direct() -> Egress {
+    Egress::direct(Arc::new(SystemResolver))
+}
+
 async fn allows(url: &str, secret: &str) -> bool {
     let config = json!({"k": "é<v>", "a": 1});
-    let gate = WebhookSpawnPolicyGate::new(url, secret, TIMEOUT_S).unwrap();
+    let gate = WebhookSpawnPolicyGate::new(url, secret, TIMEOUT_S, direct()).unwrap();
     gate.intercept_spawn("agent_1", "c.yaml", config.as_object().unwrap())
         .await
 }
@@ -77,7 +82,6 @@ async fn sends_a_signed_canonical_request() {
 async fn anything_but_a_clear_yes_is_a_refusal() {
     let truncated = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{\"allow\": true}";
     let redirect = "HTTP/1.1 302 Found\r\nLocation: /yes\r\nContent-Length: 0\r\n\r\n";
-    let huge = format!(r#"{{"allow": true, "pad": "{}"}}"#, "x".repeat(100_000));
     for response in [
         answer("403 Forbidden", r#"{"allow": true}"#),
         answer("201 Created", r#"{"allow": true}"#),
@@ -86,7 +90,6 @@ async fn anything_but_a_clear_yes_is_a_refusal() {
         answer("200 OK", "{}"),
         answer("200 OK", "[]"),
         answer("200 OK", "not json"),
-        answer("200 OK", &huge),
         truncated.to_owned(),
         redirect.to_owned(),
     ] {
@@ -105,16 +108,50 @@ async fn anything_but_a_clear_yes_is_a_refusal() {
 
 #[test]
 fn a_gate_is_built_from_usable_settings_only() {
-    let timeout =
-        |s| WebhookSpawnPolicyGate::new("http://example.invalid", "", s).map(|g| g.timeout());
+    let gate = |url: &str, secret: &str, s| WebhookSpawnPolicyGate::new(url, secret, s, direct());
+    let timeout = |s| gate("http://example.invalid", "", s).map(|g| g.timeout());
     assert_eq!(timeout(0.0).unwrap(), Duration::from_secs(2));
     assert_eq!(timeout(0.5).unwrap(), Duration::from_millis(500));
     assert!(timeout(f64::NAN).is_err() && timeout(f64::INFINITY).is_err());
     for url in ["", "://x", "relative", "ftp://x/y", "file:///etc/passwd"] {
-        assert!(WebhookSpawnPolicyGate::new(url, "", 1.0).is_err(), "{url}");
+        assert!(gate(url, "", 1.0).is_err(), "{url}");
     }
     let secret = "hunter2"; // pragma: allowlist secret
-    let gate = WebhookSpawnPolicyGate::new("http://u:pw@h.invalid/t0ken", secret, 1.0).unwrap();
+    let gate = gate("http://u:pw@h.invalid/t0ken", secret, 1.0).unwrap();
     let shown = format!("{gate:?}");
     assert!(!shown.contains(secret) && !shown.contains("pw") && !shown.contains("t0ken"));
+}
+
+/// The reference's rows. A `Location` leads to nobody who is asked.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_answer_allows_what_the_reference_lets_it() {
+    for row in super::security::section("spawn_policy", 13) {
+        let mut body = row["body"].as_str().unwrap().to_owned();
+        let padded = usize::try_from(row["padded_to"].as_u64().unwrap()).unwrap();
+        body.push_str(&" ".repeat(padded.saturating_sub(body.len())));
+        let headers = row["headers"].as_object().unwrap().iter();
+        let headers =
+            headers.map(|(name, value)| format!("\r\n{name}: {}", value.as_str().unwrap()));
+        let status = format!("{} -{}", row["status"], headers.collect::<String>());
+        let (url, requests) = webhook(answer(&status, &body));
+        assert_eq!(json!(allows(&url, "").await), row["allowed"], "{row:.200}");
+        assert_eq!(json!(requests.iter().count()), row["requests"]);
+    }
+}
+
+/// Where a refusal is logged, the URL is shown without what is secret in it.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_metadata_service_is_not_asked() {
+    use super::super::log::capture;
+    capture::take();
+    let url = "http://ops:hunter2@169.254.169.254/in?key=hunter2"; // pragma: allowlist secret
+    assert!(!allows(url, "").await);
+    let said = capture::take();
+    assert!(said.contains("spawn_policy_webhook_failed"), "{said}");
+    assert!(
+        said.contains("blocked metadata address") && !said.contains("hunter2"),
+        "{said}"
+    );
 }

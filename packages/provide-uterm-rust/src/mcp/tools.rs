@@ -162,7 +162,7 @@ tail_lines:
         tool: Tool::HijackSend,
         name: "hijack_send",
         role: Role::Admin,
-        description: "Send input to a hijacked worker, optionally guarded by prompt/regex.",
+        description: "Send input to a hijacked worker, optionally guarded by prompt/regex.\n\n``success`` means the keys were typed. Keys that are held for approval or\nkept until the line is complete are not, and ``status`` and ``message``\nsay so.\n",
         params: &[WORKER_ID, HIJACK_ID, required("keys", Text), nullable("expect_prompt_id", Text), nullable("expect_regex", Text), integer("timeout_ms", TIMEOUT_MS, 2000), integer("poll_interval_ms", POLL_MS, 120)],
     },
     ToolSpec {

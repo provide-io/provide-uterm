@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 
 use crate::fanout::{FanOutGroup, MAX_COLLECT_MS};
 use crate::server::audit::{Audit, SourceIp};
+use crate::server::body::{finite_number, whole_number};
 use crate::server::pathvalidate::path_params;
 use crate::server::{is_valid_id, json_response, ApiError, AppState, AuthPrincipal, JsonBody};
 use crate::serverauth::Principal;
@@ -68,8 +69,8 @@ fn no_group() -> ApiError {
     ApiError::error(StatusCode::NOT_FOUND, "group not found")
 }
 
-fn unprocessable(message: impl Into<String>) -> ApiError {
-    ApiError::error(StatusCode::UNPROCESSABLE_ENTITY, message)
+fn unusable(name: &str, kind: &str) -> ApiError {
+    ApiError::unprocessable(format!("{name} must be {kind}"))
 }
 
 /// The strings of a list of nothing else.
@@ -84,75 +85,90 @@ struct Fields(Map<String, Value>);
 impl Fields {
     async fn read(request: Request) -> Result<Self, ApiError> {
         let body = JsonBody::from_request(request, &()).await;
-        let unusable = || ApiError::unprocessable("request body must be a JSON object");
+        let refused = || ApiError::unprocessable("request body must be a JSON object");
         let body = body.map_err(|error| match error.status() {
-            StatusCode::UNPROCESSABLE_ENTITY => unusable(),
+            StatusCode::UNPROCESSABLE_ENTITY => refused(),
             _ => error,
         })?;
         match body.value() {
             Some(Value::Object(fields)) => Ok(Self(fields.clone())),
-            _ => Err(unusable()),
+            _ => Err(refused()),
         }
     }
 
-    /// A field through `read`; `None` when it is absent or `null`.
+    /// The field `name`, which `read` must accept if it is there, `null` or not.
     fn field<T>(
         &self,
         name: &str,
         kind: &str,
         read: impl FnOnce(&Value) -> Option<T>,
     ) -> Result<Option<T>, ApiError> {
-        let value = self.0.get(name).filter(|value| !value.is_null());
-        value
-            .map(|value| read(value).ok_or_else(|| unprocessable(format!("{name} must be {kind}"))))
-            .transpose()
+        let read = |value| read(value).ok_or_else(|| unusable(name, kind));
+        self.0.get(name).map(read).transpose()
     }
 
-    fn text(&self, name: &str, max: usize) -> Result<Option<String>, ApiError> {
-        let kind = format!("a string of at most {max} characters");
-        self.field(name, &kind, |value| {
-            let text = value.as_str()?;
-            text.chars().nth(max).is_none().then(|| text.to_owned())
-        })
+    /// The text of a field, empty when it is absent.
+    fn text(&self, name: &str) -> Result<String, ApiError> {
+        let text = self.field(name, "a string", |value| value.as_str().map(str::to_owned))?;
+        Ok(text.unwrap_or_default())
     }
 
-    /// A duration no longer than a member's answer may take.
+    /// The same for one of at most `max` characters.
+    fn short_text(&self, name: &str, max: usize) -> Result<String, ApiError> {
+        let text = self.text(name)?;
+        if text.chars().nth(max).is_some() {
+            let kind = format!("a string of at most {max} characters");
+            return Err(unusable(name, &kind));
+        }
+        Ok(text)
+    }
+
+    /// A duration no longer than a member's answer may take. Like the number
+    /// below it may be `null` for the default.
     fn millis(&self, name: &str) -> Result<Option<i64>, ApiError> {
-        let kind = format!("a whole number from 0 to {MAX_COLLECT_MS}");
-        self.field(name, &kind, |value| {
-            let value = value.as_i64()?;
-            (0..=MAX_COLLECT_MS).contains(&value).then_some(value)
-        })
+        match whole_number(&self.0, name)? {
+            // It stands for those that do not fit as well.
+            Some(i64::MAX | i64::MIN) => Err(unusable(name, "a whole number")),
+            Some(value) if !(0..=MAX_COLLECT_MS).contains(&value) => {
+                let kind = format!("a whole number from 0 to {MAX_COLLECT_MS}");
+                Err(unusable(name, &kind))
+            }
+            value => Ok(value),
+        }
+    }
+
+    fn threshold(&self, name: &str) -> Result<Option<f64>, ApiError> {
+        match finite_number(&self.0, name)? {
+            Some(value) if !(0.0..=1.0).contains(&value) => {
+                Err(unusable(name, "a number from 0 to 1"))
+            }
+            value => Ok(value),
+        }
     }
 
     fn group(&self, now: f64) -> Result<FanOutGroup, ApiError> {
-        let ids = match self.0.get("worker_ids") {
-            None => Vec::new(),
-            Some(ids) => strings(ids)
-                .ok_or_else(|| ApiError::unprocessable("worker_ids must be a list of strings"))?,
-        };
+        let ids = self.field("worker_ids", "a list of strings", strings)?;
+        let ids = ids.unwrap_or_default();
         if !ids.iter().all(|id| is_valid_id(id)) {
-            return Err(unprocessable("worker_ids must be a list of session ids"));
+            return Err(unusable("worker_ids", "a list of session ids"));
         }
         let id = uuid::Uuid::new_v4().simple().to_string();
-        let name = self.text("name", MAX_NAME_CHARS)?.unwrap_or_default();
+        let name = self.short_text("name", MAX_NAME_CHARS)?;
         let mut group = FanOutGroup::new(id, name, ids, now);
         let mode = self.field("mode", "parallel or sequential", |mode| {
             let mode = mode.as_str()?;
             matches!(mode, "parallel" | "sequential").then(|| mode.to_owned())
         })?;
         group.mode = mode.unwrap_or(group.mode);
-        let stop = self.field("stop_on_first_error", "a boolean", Value::as_bool)?;
+        let stop = self.field("stop_on_first_error", "true or false", Value::as_bool)?;
         group.stop_on_first_error = stop.unwrap_or(group.stop_on_first_error);
-        group.error_pattern = self.field("error_pattern", "a string", |pattern| {
-            pattern.as_str().map(str::to_owned)
-        })?;
+        if self.0.get("error_pattern").is_some_and(|p| !p.is_null()) {
+            group.error_pattern = Some(self.text("error_pattern")?);
+        }
         group.quiesce_ms = self.millis("quiesce_ms")?.unwrap_or(group.quiesce_ms);
         let longest = self.millis("max_response_ms")?;
         group.max_response_ms = longest.unwrap_or(group.max_response_ms);
-        let threshold = self.field("divergence_threshold", "a number from 0 to 1", |value| {
-            value.as_f64().filter(|value| (0.0..=1.0).contains(value))
-        })?;
+        let threshold = self.threshold("divergence_threshold")?;
         group.divergence_threshold = threshold.unwrap_or(group.divergence_threshold);
         Ok(group)
     }
@@ -285,11 +301,7 @@ pub(super) async fn send(
 ) -> Result<Response, ApiError> {
     visible(&state, &principal, &id)?;
     let fields = Fields::read(request).await?;
-    let command = match fields.0.get("data") {
-        None => String::new(),
-        Some(Value::String(data)) => data.clone(),
-        Some(_) => return Err(ApiError::unprocessable("data must be a string")),
-    };
+    let command = fields.text("data")?;
     let quiesce_ms = fields.millis("quiesce_ms")?;
     let max_response_ms = fields.millis("max_response_ms")?;
     let sending = state
@@ -322,8 +334,7 @@ pub(super) async fn grant(
     let refusal = "only the group creator can grant access";
     own(&state, &principal, &id, refusal)?;
     let fields = Fields::read(request).await?;
-    let grantee = fields.text("grantee", MAX_GRANTEE_CHARS)?;
-    let grantee = grantee.unwrap_or_default();
+    let grantee = fields.short_text("grantee", MAX_GRANTEE_CHARS)?;
     let creator = &principal.subject_id;
     if !state.fanout.grant_access(&id, &grantee, creator) {
         return Err(ApiError::error(

@@ -31,6 +31,7 @@ mod confusion;
 mod devidp;
 mod egress;
 mod identity;
+mod jwks;
 mod jwt_keys;
 mod jwt_props;
 mod limits;
@@ -200,7 +201,9 @@ pub(crate) async fn asked_on(mut stream: TcpStream, tls: bool) -> String {
                 let hello = hello.client_hello();
                 return hello.server_name().unwrap_or_default().to_owned();
             }
-        } else if heard.ends_with(b"}") {
+        } else if heard.ends_with(b"}")
+            || (heard.starts_with(b"GET ") && heard.ends_with(b"\r\n\r\n"))
+        {
             let head = String::from_utf8(heard).unwrap();
             let host = head.lines().find_map(|line| line.strip_prefix("host: "));
             return host.unwrap().to_owned();

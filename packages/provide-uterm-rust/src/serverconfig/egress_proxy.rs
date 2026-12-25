@@ -33,12 +33,15 @@ impl EgressProxy {
     /// The reference's messages. None quotes any part of the value: what is
     /// wrong with it may be that its password is in the wrong place.
     pub fn parse(text: &str) -> Result<Self, ErrorDetail> {
-        let refuse = |why: &str| ErrorDetail::value(format!("security.egress_proxy_url {why}"));
+        Self::read_url(text)
+            .map_err(|why| ErrorDetail::value(format!("security.egress_proxy_url {why}")))
+    }
+
+    /// The same for a setting of another name, which the reason leaves out.
+    pub(crate) fn read_url(text: &str) -> Result<Self, &'static str> {
         let is_unusable = |c: char| c <= ' ' || c == '\x7f' || c == '\\';
         if text.contains(is_unusable) {
-            return Err(refuse(
-                "must not contain spaces, control characters or backslashes",
-            ));
+            return Err("must not contain spaces, control characters or backslashes");
         }
         let (scheme, rest) = text.split_once(':').unwrap_or(("", text));
         let (authority, path) = match rest.strip_prefix("//") {
@@ -47,25 +50,25 @@ impl EgressProxy {
         };
         let (user, address) = authority.rsplit_once('@').unwrap_or(("", authority));
         let Some((host, port)) = host_and_port(address) else {
-            return Err(refuse("must be http(s)://host:port with a valid port"));
+            return Err("must be http(s)://host:port with a valid port");
         };
         if !["http", "https"].contains(&scheme.to_ascii_lowercase().as_str()) {
-            return Err(refuse("must use http or https"));
+            return Err("must use http or https");
         }
         if host.is_empty() || user.contains('@') {
-            return Err(refuse("must include a host"));
+            return Err("must include a host");
         }
         if port == 0 {
-            return Err(refuse("must include a port between 1 and 65535"));
+            return Err("must include a port between 1 and 65535");
         }
         if !["", "/"].contains(&path) {
-            return Err(refuse("must not have a path, a query or a fragment"));
+            return Err("must not have a path, a query or a fragment");
         }
         let mut addresses = addresses_in_host(host)
-            .ok_or_else(|| refuse("host is not allowed"))?
+            .ok_or("host is not allowed")?
             .into_iter();
         if addresses.any(is_metadata_address) {
-            return Err(refuse("host is not allowed"));
+            return Err("host is not allowed");
         }
         Ok(Self {
             url: Secret::new(text),

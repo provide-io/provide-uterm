@@ -139,7 +139,8 @@ class _Recorder:
             }
         )
         # Not ``json=``: that sends an empty body for ``None``.
-        return httpx2.Response(200 if self.ok else 503, text=json.dumps(self.data))
+        held = isinstance(self.data, dict) and self.data.get("ok") is False
+        return httpx2.Response(200 if self.ok else 202 if held else 503, text=json.dumps(self.data))
 
 
 def _call(tool: str, args: dict[str, Any], ok: bool, data: Any) -> dict[str, Any]:

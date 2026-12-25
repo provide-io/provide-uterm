@@ -213,7 +213,12 @@ impl HijackClient {
             .await
     }
 
-    /// Sends keystrokes, optionally only once an expectation holds.
+    /// Types keystrokes, optionally only once an expectation holds.
+    ///
+    /// # Errors
+    ///
+    /// Among others [`ClientError::NotTyped`] when a server with an input
+    /// policy holds them back.
     pub async fn send(
         &self,
         worker_id: &str,
@@ -229,8 +234,14 @@ impl HijackClient {
             ("expect_prompt_id", text(&options.expect_prompt_id)),
             ("expect_regex", text(&options.expect_regex)),
         ]);
-        self.hijack_post(worker_id, hijack_id, "send", Some(body))
-            .await
+        let answer = self
+            .hijack_post(worker_id, hijack_id, "send", Some(body))
+            .await?;
+        if answer.get("ok") == Some(&Value::Bool(false)) {
+            let body = Value::Object(answer);
+            return Err(ClientError::NotTyped { body });
+        }
+        Ok(answer)
     }
 
     /// Lets the paused worker run one loop iteration.

@@ -15,12 +15,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use pty_process::{Command, OwnedReadPty, OwnedWritePty, Pts, Size};
-use rustix::process::{kill_process, kill_process_group, Pid, Signal};
+use rustix::process::{kill_process, Pid, Signal};
 use rustix::termios::{tcgetattr, tcsetattr, LocalModes, OptionalActions};
 use tokio::process::Child;
 use tokio::sync::oneshot;
 
 use super::{lock, warn, PtyError, ResolvedUser, TerminalSize, FORK};
+use crate::processgroup::{self, GroupSignal};
 
 /// How long a child sent SIGKILL gets to be reaped before `stop` returns. One
 /// stuck in the kernel longer is reaped by the runtime when it does end.
@@ -220,12 +221,15 @@ pub(super) async fn supervise(mut child: Child, stop: oneshot::Receiver<Stop>) {
             return;
         }
     }
-    if let Some(pid) = pid {
+    let group = pid.map(Pid::as_raw_pid);
+    if let Some(group) = group {
         // The child leads a session, so its process group is its own.
-        let _ = kill_process_group(pid, Signal::KILL);
+        let _ = processgroup::signal(group, GroupSignal::Kill);
     }
     let _ = child.start_kill();
     if tokio::time::timeout(KILL_WAIT, child.wait()).await.is_err() {
         warn("pty child outlived SIGKILL; leaving it to be reaped later");
+    } else if let Some(group) = group {
+        processgroup::kill_the_rest(group).await;
     }
 }

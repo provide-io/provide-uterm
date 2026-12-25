@@ -97,6 +97,13 @@ async fn invoke(c: &HijackClient, name: &str) -> Result<Value, ClientError> {
         "a heartbeat" => c.heartbeat("w1", "h1", None).await,
         "a heartbeat with a lease" => c.heartbeat("w1", "h1", Some(15)).await,
         "sending keys" => c.send("w1", "h1", "ls\n", &SendOptions::default()).await,
+        "keys that are held for approval" => {
+            c.send("w1", "h1", "sudo id\n", &SendOptions::default())
+                .await
+        }
+        "keys that are kept until the line is complete" => {
+            c.send("w1", "h1", "su", &SendOptions::default()).await
+        }
         "sending keys with an expected prompt" => {
             c.send("w1", "h1", "ls\n", &send(Some("p1"), None)).await
         }
@@ -163,7 +170,7 @@ async fn invoke(c: &HijackClient, name: &str) -> Result<Value, ClientError> {
 async fn requests_match_the_reference() {
     let corpus: Value = serde_json::from_str(&std::fs::read_to_string(GOLDEN).unwrap()).unwrap();
     let cases = corpus["calls"].as_array().unwrap();
-    assert_eq!(cases.len(), 39);
+    assert_eq!(cases.len(), 41);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let body = if case["no_json"] == true {

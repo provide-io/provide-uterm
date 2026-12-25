@@ -19,6 +19,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::task::JoinSet;
 
+use self::adopt::Owners;
 use self::login::{start_ticks, Logins, StartTicks};
 use self::relay::{wire, Bridge, Relay};
 use crate::pty::{PamEvent, PamEventHandler, PamEventKind, PamNotifyListener};
@@ -43,7 +44,8 @@ pub(super) fn integration() -> BackgroundLoop {
                     return;
                 }
             };
-            let integration = Arc::new(Integration::new(state, start_ticks, adopt::ROOT));
+            let owners = Owners::of(rustix::process::geteuid().as_raw());
+            let integration = Arc::new(Integration::new(state, start_ticks, owners));
             let handler: PamEventHandler = {
                 let integration = Arc::clone(&integration);
                 Arc::new(move |event| {
@@ -81,7 +83,7 @@ struct Integration {
     /// The questions to the owner service.
     questions: Mutex<JoinSet<()>>,
     start_ticks: StartTicks,
-    record_owner: u32,
+    owners: Owners,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -89,7 +91,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Integration {
-    fn new(state: AppState, start_ticks: StartTicks, record_owner: u32) -> Self {
+    fn new(state: AppState, start_ticks: StartTicks, owners: Owners) -> Self {
         Self {
             relay: Relay::configured(&state),
             logins: tokio::sync::Mutex::new(Logins::new(start_ticks)),
@@ -97,7 +99,7 @@ impl Integration {
             questions: Mutex::default(),
             state,
             start_ticks,
-            record_owner,
+            owners,
         }
     }
 
@@ -137,8 +139,8 @@ impl Integration {
         let Some(directory) = capture_directory(self.pam()) else {
             return;
         };
-        let (start_ticks, owner) = (self.start_ticks, self.record_owner);
-        let scan = move || adopt::scan(&directory, owner, start_ticks);
+        let (start_ticks, owners) = (self.start_ticks, self.owners);
+        let scan = move || adopt::scan(&directory, owners, start_ticks);
         for event in tokio::task::spawn_blocking(scan).await.unwrap_or_default() {
             self.open(event, true).await;
         }

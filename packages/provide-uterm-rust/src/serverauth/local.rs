@@ -19,6 +19,7 @@ use super::principal::{
 };
 use super::request::{extract_bearer_token, parse_peer_ip, AuthRequest};
 use super::roles::{filter_known_roles, Role};
+use super::route::Egress;
 use super::{object, warn};
 use crate::hub::SharedClock;
 use crate::pycompat::{str_repr, str_value, strip, words};
@@ -68,19 +69,23 @@ impl fmt::Debug for LocalIdentityProvider {
 
 impl LocalIdentityProvider {
     /// A provider for settings that [`validate_startup`](super::validate_startup)
-    /// has accepted. API keys work only when enabled and with a store.
+    /// has accepted. API keys work only when enabled and with a store. `egress`
+    /// is the way to the issuer's keys.
     #[must_use]
     pub fn new(
         auth: AuthConfig,
         api_keys: Option<Arc<ApiKeyStore>>,
+        egress: Egress,
         clock: SharedClock,
         audit: Option<AuditHook>,
     ) -> Self {
         let present = |url: &&String| !url.is_empty();
         let keys = match (&auth.jwt_jwks_url, &auth.jwt_public_key_pem) {
-            (Some(url), _) if present(&url) => {
-                Keys::Published(Box::new(JwksClient::new(url.clone(), clock.clone())))
-            }
+            (Some(url), _) if present(&url) => Keys::Published(Box::new(JwksClient::new(
+                url.clone(),
+                egress,
+                clock.clone(),
+            ))),
             (_, Some(key)) if !strip(key.expose()).is_empty() => {
                 Keys::Fixed(JwtVerifier::from_key_text(key.expose()))
             }

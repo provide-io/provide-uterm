@@ -44,7 +44,7 @@ pub enum TransportError {
     /// The connection could not be established.
     #[error("Failed to connect to {target}")]
     Connect {
-        /// `host:port`, or the URL without its query string.
+        /// `host:port`, or the URL without its user info, query and fragment.
         target: String,
         /// Why.
         #[source]
@@ -54,7 +54,7 @@ pub enum TransportError {
     /// whole opening: name lookup, TCP, TLS and the protocol handshake.
     #[error("Failed to connect to {target}: timed out after {timeout:?}")]
     ConnectTimeout {
-        /// `host:port`, or the URL without its query string.
+        /// `host:port`, or the URL without its user info, query and fragment.
         target: String,
         /// The deadline that passed.
         timeout: Duration,

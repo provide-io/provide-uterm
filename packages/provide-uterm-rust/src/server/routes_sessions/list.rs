@@ -10,6 +10,7 @@ use serde_json::{json, Map, Value};
 
 use crate::pycompat::{str_value, strip};
 use crate::server::audit::{Audit, SourceIp};
+use crate::server::body::finite_number;
 use crate::server::{
     json_of, json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, QueryParams,
     SessionStatus,
@@ -123,23 +124,9 @@ impl Doomed {
         };
         let state = filter.get("state").map(str_value).unwrap_or_default();
         let state = strip(&state);
-        let older_than_s = match filter.get("older_than_s") {
-            None | Some(Value::Null) => None,
-            Some(Value::Number(number)) => Some(number.as_f64()),
-            Some(Value::String(text)) => Some(strip(text).parse().ok()),
-            Some(_) => Some(None),
-        };
-        let older_than_s = older_than_s
-            .map(|seconds| {
-                // NaN compares false with every age, which would take them all.
-                seconds
-                    .filter(|seconds: &f64| seconds.is_finite())
-                    .ok_or_else(|| ApiError::unprocessable("older_than_s must be a finite number"))
-            })
-            .transpose()?;
         Ok(Self {
             state: (!state.is_empty()).then(|| state.to_owned()),
-            older_than_s,
+            older_than_s: finite_number(filter, "older_than_s")?,
         })
     }
 
