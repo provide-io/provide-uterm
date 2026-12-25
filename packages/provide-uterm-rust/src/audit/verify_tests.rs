@@ -6,12 +6,19 @@ use std::io::Write as _;
 use proptest::prelude::*;
 use serde_json::{json, Value};
 
-use super::super::auditcanonical::{canonical_payload, compute_record_hash};
+use super::super::canonical::{canonical_payload, compute_record_hash};
 use super::{
     parse_record, verify_audit_log, verify_lines, verify_records, ExpectedHead, VerifyResult,
     GENESIS_HASH, HASH_KEY, MAX_AUDIT_LINE_BYTES,
 };
-use crate::cli::testing::golden;
+
+fn golden() -> Value {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/auditchain_golden.json"
+    );
+    crate::pycompat::loads(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
 
 fn chain(details: &[Value]) -> Vec<Value> {
     let mut prev = GENESIS_HASH.to_owned();
@@ -56,7 +63,7 @@ fn expected(value: &Value) -> Option<ExpectedHead> {
 
 #[test]
 fn the_reference_corpus_verifies_as_the_reference_says() {
-    let golden = golden("auditchain_golden.json");
+    let golden = golden();
     assert_eq!(golden["genesis"], GENESIS_HASH);
     let good = golden["chain"].as_array().unwrap();
     assert!(verify_records(good, None).ok);
@@ -81,7 +88,7 @@ fn the_reference_corpus_verifies_as_the_reference_says() {
 
 #[test]
 fn the_canonical_form_is_the_reference_form() {
-    let golden = golden("auditchain_golden.json");
+    let golden = golden();
     let first = &golden["chain"][0];
     let mut record = first.as_object().unwrap().clone();
     record.insert("detail".to_owned(), json!({"z": 1, "a": {"nested": true}}));

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use provide_uterm::cli::{verify_audit_log, ExpectedHead};
+use provide_uterm::audit::{verify_audit_log, ExpectedHead};
 use provide_uterm::controlplane::memory::MemoryEngine;
 use provide_uterm::controlplane::{Config, Engine};
 use serde_json::{json, Value};

@@ -94,8 +94,8 @@ doc = false
 bench = false
 
 [[bin]]
-name = "cli_audit_chain"
-path = "fuzz_targets/cli_audit_chain.rs"
+name = "audit_chain"
+path = "fuzz_targets/audit_chain.rs"
 test = false
 doc = false
 bench = false

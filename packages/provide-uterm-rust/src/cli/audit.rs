@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
 
-use super::auditchain::{verify_audit_log, ExpectedHead, VerifyResult};
 use super::{CliError, Console};
+use crate::audit::{verify_audit_log, ExpectedHead, VerifyResult};
 
 /// Arguments of `uterm audit`.
 #[derive(Args)]

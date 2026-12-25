@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use tempfile::TempDir;
 
 use super::{AuditChain, AuditEvent};
-use crate::cli::{verify_audit_log, ExpectedHead, VerifyResult};
+use crate::audit::{verify_audit_log, ExpectedHead, VerifyResult};
 use crate::controlplane::memory::MemoryEngine;
 use crate::controlplane::{Config, Engine};
 use crate::hub::ManualClock;

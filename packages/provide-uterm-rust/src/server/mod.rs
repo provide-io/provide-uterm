@@ -124,7 +124,7 @@
 //!
 //! **Audit.** A handler that changes something for a caller records it with
 //! `audit::Audit { … }.record(&state).await`, which writes the log line and, with
-//! `audit.chain_enabled`, the [`AuditChain`]. Nothing else writes either.
+//! `audit.chain_enabled`, the [`AuditChain`](crate::audit::AuditChain). Nothing else writes either.
 //!
 //! **Loops.** A sweep is a [`RouteGroup::background`] loop.
 //!
@@ -177,7 +177,6 @@ mod ws_worker;
 mod wsframe;
 
 pub use self::core::ServerCore;
-pub use audit::{AuditChain, AuditChainError, AuditEvent};
 pub use auth::{AdminPrincipal, AuthPrincipal, WorkerAccess};
 pub use body::{read_body, BodyShape, JsonBody, BODY_TIMEOUT, MAX_BODY_BYTES};
 pub use error::{

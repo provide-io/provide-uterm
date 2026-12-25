@@ -12,8 +12,6 @@
 //! does in Go: the `server` command's session registry is what owns one.
 
 mod audit;
-mod auditcanonical;
-mod auditchain;
 mod auth;
 mod console;
 mod hosted;
@@ -38,11 +36,6 @@ mod watchmodel;
 mod watchterm;
 mod watchview;
 
-pub use auditcanonical::{canonical_payload, compute_record_hash};
-pub use auditchain::{
-    parse_record, verify_audit_log, verify_records, ChainVerifier, ExpectedHead, VerifyResult,
-    GENESIS_HASH, MAX_AUDIT_LINE_BYTES, RECORD_KEYS,
-};
 pub use auth::{build_authenticator, AuthBuildError};
 pub use console::Console;
 pub use hosted::{wait_ready, HostedOptions, HostedServer};

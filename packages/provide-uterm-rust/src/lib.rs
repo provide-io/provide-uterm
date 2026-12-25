@@ -8,6 +8,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod annotation;
 pub mod ansi;
+pub mod audit;
 pub mod auth;
 pub mod bridge;
 pub mod capturestate;

@@ -7,7 +7,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use provide_uterm::cli::{parse_record, verify_records, ExpectedHead};
+use provide_uterm::audit::{parse_record, verify_records, ExpectedHead};
 use serde_json::Value;
 
 fuzz_target!(|text: &str| {

@@ -10,7 +10,7 @@
 use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
 
-use super::auditchain::RECORD_KEYS;
+use super::verify::RECORD_KEYS;
 use crate::pycompat::{dumps_map, DumpsOptions};
 
 /// The record field that is not hashed: it holds the hash.

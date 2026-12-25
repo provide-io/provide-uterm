@@ -11,7 +11,7 @@ mod server_ws_kit;
 
 use std::sync::Arc;
 
-use provide_uterm::cli::{verify_audit_log, ExpectedHead};
+use provide_uterm::audit::{verify_audit_log, ExpectedHead};
 use provide_uterm::controlplane::memory::MemoryEngine;
 use provide_uterm::controlplane::{Config, Engine};
 use provide_uterm::recording::{LocalFileStore, Store};

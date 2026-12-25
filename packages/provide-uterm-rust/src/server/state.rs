@@ -11,7 +11,6 @@ use std::sync::{Arc, OnceLock};
 use futures_util::future::BoxFuture;
 use tokio::sync::watch;
 
-use super::audit::AuditChain;
 use super::auth::hub_principal;
 use super::authorizers::FanOutAccess;
 use super::core::{BrowserRoles, ServerCore};
@@ -22,6 +21,7 @@ use super::registry::{SessionRegistry, WebhookManager};
 use super::routes::RouteGroup;
 use super::serve::Server;
 use super::testmode;
+use crate::audit::AuditChain;
 use crate::capturestate::CaptureStateStore;
 use crate::controlplane::Engine;
 use crate::deckmux::DeckMuxPresence;

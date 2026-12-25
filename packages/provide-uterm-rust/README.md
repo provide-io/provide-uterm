@@ -242,6 +242,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 |---|---|
 | `annotation` | Built-in detection rules, the pattern detector and the streaming secret detector |
 | `ansi` | BBS colour-token dialects to ANSI, and 16-colour to 256-colour or truecolor upgrades |
+| `audit` | The tamper-evident audit log: writing it and verifying it |
 | `auth` | SSH-key resolvers for gateways |
 | `bridge` | The worker side of the terminal bridge: protocol negotiation, hijack coordination, `TermBridge` |
 | `capturestate` | Capture sessions that outlive a server restart, and the previous sessions they leave |

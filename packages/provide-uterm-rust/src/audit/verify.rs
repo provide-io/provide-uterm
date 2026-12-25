@@ -17,7 +17,7 @@ use std::path::Path;
 use serde_json::Value;
 use subtle::ConstantTimeEq as _;
 
-use super::auditcanonical::{canonical_payload, compute_record_hash, HASH_KEY};
+use super::canonical::{canonical_payload, compute_record_hash, HASH_KEY};
 use crate::pycompat::strip;
 
 /// The `prev_hash` of a chain's first record.
@@ -359,5 +359,5 @@ fn verify_lines(reader: impl BufRead, expected: Option<&ExpectedHead>) -> io::Re
 }
 
 #[cfg(test)]
-#[path = "auditchain_tests.rs"]
+#[path = "verify_tests.rs"]
 mod tests;

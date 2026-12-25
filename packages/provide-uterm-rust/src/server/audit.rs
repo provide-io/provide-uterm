@@ -8,30 +8,18 @@
 //! log and, with `audit.chain_enabled`, also to the [`AuditChain`], whose head
 //! the control plane remembers.
 
-mod chain;
-#[cfg(test)]
-mod tests;
-
-use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use serde_json::{json, Value};
-
-pub use chain::{AuditChain, AuditChainError, AuditEvent};
+use serde_json::Value;
 
 use super::auth::Peer;
 use super::routes::RouteGroup;
 use super::state::AppState;
-
-const LOGGER: &str = "provide.uterm.audit";
-
-fn log() -> provide_telemetry::Logger {
-    provide_telemetry::get_logger(Some(LOGGER))
-}
+use crate::audit::{announce, log, AuditChain, AuditChainError, AuditEvent};
 
 /// The caller's address as audit records name it.
 #[derive(Debug, Clone)]
@@ -88,37 +76,6 @@ impl Audit<'_> {
             "audit_chain_append_failed action={action} error={failure}"
         ));
     }
-}
-
-/// Writes an event to the log. Names come from callers, so whatever could forge
-/// a line is escaped in the text; the fields hold them as they are.
-fn announce(event: &AuditEvent, now: f64) {
-    let AuditEvent {
-        action,
-        principal,
-        session_id,
-        source_ip,
-        detail,
-    } = event;
-    let message = format!(
-        "audit action={action} principal={} session_id={} source_ip={source_ip}",
-        principal.escape_debug(),
-        session_id.escape_debug(),
-    );
-    let fields = [
-        ("audit", json!(true)),
-        ("action", json!(action)),
-        ("principal", json!(principal)),
-        ("session_id", json!(session_id)),
-        ("source_ip", json!(source_ip)),
-        ("detail", detail.clone()),
-        ("ts", json!(now)),
-    ];
-    let fields: BTreeMap<String, Value> = fields
-        .into_iter()
-        .map(|(name, value)| (name.to_owned(), value))
-        .collect();
-    log().info_fields(&message, &fields);
 }
 
 /// The loop that remembers the chain's head.

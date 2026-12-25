@@ -15,9 +15,8 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
-use super::announce;
-use crate::cli::{
-    canonical_payload, compute_record_hash, parse_record, verify_audit_log, ExpectedHead,
+use super::{
+    announce, canonical_payload, compute_record_hash, parse_record, verify_audit_log, ExpectedHead,
     GENESIS_HASH, MAX_AUDIT_LINE_BYTES,
 };
 use crate::controlplane::{ControlPlaneError, Engine};
@@ -275,3 +274,7 @@ fn write_line(mut file: &File, line: &str) -> io::Result<()> {
         let _ = file.set_len(before);
     })
 }
+
+#[cfg(test)]
+#[path = "chain_tests.rs"]
+mod tests;
