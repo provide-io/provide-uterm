@@ -319,7 +319,7 @@ func TestRevokeLeavesTheOwnerAndTheHijackHolderConnected(t *testing.T) {
 	defer closeFn()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	worker, _, err := websocket.Dial(ctx, base+"/ws/worker/bb/term", nil)
+	worker, _, err := websocket.Dial(ctx, base+"/ws/worker/bb/term", signedIn())
 	if err != nil {
 		t.Fatalf("worker dial: %v", err)
 	}

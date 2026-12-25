@@ -101,8 +101,7 @@ func TestLastSnapshotMissing(t *testing.T) {
 }
 
 func TestBuildAuthenticatorWebhookSecret(t *testing.T) {
-	cfg := serverconfig.DefaultServerConfig()
-	cfg.Auth.Mode = "jwt"
+	cfg := jwtConfig()
 	cfg.Auth.IdentityProvider = "webhook"
 	url := "https://idp.example.com/verify"
 	secret := "s3cr3t-value" // pragma: allowlist secret
@@ -128,6 +127,7 @@ identity_provider = "webhook"
 webhook_idp_url = "https://idp.example.com/verify"
 webhook_idp_secret = "webhook-idp-secret-abcdefghij0123456789"  # pragma: allowlist secret
 worker_bearer_token = "worker-token-abcdefghij0123456789"  # pragma: allowlist secret
+jwt_algorithms = ["RS256"]
 jwt_public_key_pem = "-----BEGIN PUBLIC KEY-----\nMFkwabc\n-----END PUBLIC KEY-----"
 `
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {

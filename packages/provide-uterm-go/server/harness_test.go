@@ -25,8 +25,14 @@ import (
 // empty X-Subject yields the anonymous principal.
 type fakeAuth struct{}
 
+// harnessToken signs a worker bridge in, which can send nothing else.
+const harnessToken = "harness-token"
+
 func (fakeAuth) Authenticate(_ context.Context, req *serverauth.Request) (*serverauth.Principal, error) {
 	subject := req.Header("x-subject")
+	if req.Header("authorization") == "Bearer "+harnessToken {
+		subject = "worker"
+	}
 	if subject == "" {
 		return serverauth.AnonymousPrincipal(), nil
 	}

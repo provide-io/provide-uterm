@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // hubLinkedRegistry is a registry wired to a real hub, with fake connectors and
@@ -175,18 +174,3 @@ func TestWorkersAttachedNeedsBothHalves(t *testing.T) {
 type stubWorkerWS struct{}
 
 func (stubWorkerWS) SendText(context.Context, string) error { return nil }
-
-// A deployment that sets a worker bearer token has its hosted sessions present
-// it: without the header the hub closes their handshake, and the server would
-// host sessions it could never lease.
-func TestWorkerBearerTokenIsReadFromConfig(t *testing.T) {
-	cfg := serverconfig.DefaultServerConfig()
-	if got := workerBearerToken(cfg); got != "" {
-		t.Fatalf("workerBearerToken = %q, want empty when none is configured", got)
-	}
-	token := "s3cret" //nolint:gosec // test fixture, not a credential
-	cfg.Auth.WorkerBearerToken = &token
-	if got := workerBearerToken(cfg); got != token {
-		t.Fatalf("workerBearerToken = %q, want %q", got, token)
-	}
-}

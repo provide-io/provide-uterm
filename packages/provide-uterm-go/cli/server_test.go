@@ -66,9 +66,16 @@ func TestControlPlaneConfig(t *testing.T) {
 	}
 }
 
-func TestBuildAuthenticatorLocal(t *testing.T) {
+// jwtConfig is the default configuration with what auth.mode jwt needs.
+func jwtConfig() *serverconfig.UtermServerConfig {
 	cfg := serverconfig.DefaultServerConfig()
-	cfg.Auth.Mode = "jwt"
+	worker, key := strings.Repeat("w", 40), strings.Repeat("k", 40)
+	cfg.Auth.Mode, cfg.Auth.WorkerBearerToken, cfg.Auth.JWTPublicKeyPEM = "jwt", &worker, &key
+	return cfg
+}
+
+func TestBuildAuthenticatorLocal(t *testing.T) {
+	cfg := jwtConfig()
 	cfg.Auth.IdentityProvider = "local"
 	auth, devToken, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore(), server.NewEgressGuard(nil, nil))
 	if err != nil || auth == nil {
@@ -97,8 +104,7 @@ func TestBuildAuthenticatorDevToken(t *testing.T) {
 }
 
 func TestBuildAuthenticatorWebhook(t *testing.T) {
-	cfg := serverconfig.DefaultServerConfig()
-	cfg.Auth.Mode = "jwt"
+	cfg := jwtConfig()
 	cfg.Auth.IdentityProvider = "webhook"
 	url := "https://idp.example.com/verify"
 	cfg.Auth.WebhookIDPURL = &url

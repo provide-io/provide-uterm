@@ -35,6 +35,16 @@ func bearerToken(r *http.Request) string {
 	return ""
 }
 
+// workerAuthenticated reports whether r carries the hub's worker token. A hub
+// without one takes a worker from anybody who is signed in, and from nobody
+// else.
+func (s *Server) workerAuthenticated(r *http.Request) bool {
+	if token := s.deps.Hub.WorkerToken(); token != nil {
+		return subtle.ConstantTimeCompare([]byte(bearerToken(r)), []byte(*token)) == 1
+	}
+	return !isAnonymous(s.resolvePrincipal(r))
+}
+
 // handleWorkerWS serves /ws/worker/{id}/term — the endpoint bridge.TermBridge
 // dials. Port of ws_worker_term.
 func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
@@ -52,12 +62,9 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 	// the C# port and this server's own HTTP paths, which already answer 401
 	// "authentication required" (middleware.go, routes_api.go,
 	// bridge_rest_gui_vnc.go).
-	if tok := s.deps.Hub.WorkerToken(); tok != nil {
-		provided := bearerToken(r)
-		if subtle.ConstantTimeCompare([]byte(provided), []byte(*tok)) != 1 {
-			detailError(w, http.StatusUnauthorized, "authentication required")
-			return
-		}
+	if !s.workerAuthenticated(r) {
+		detailError(w, http.StatusUnauthorized, "authentication required")
+		return
 	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {

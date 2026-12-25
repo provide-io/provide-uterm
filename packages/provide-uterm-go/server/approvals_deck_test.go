@@ -75,11 +75,12 @@ func (w *recWorker) RequestStep(context.Context) error       { return nil }
 // startWorkerBridge dials a real worker bridge into the server.
 func startWorkerBridge(ctx context.Context, url, workerID string, session *recSession) *bridge.TermBridge {
 	br := bridge.New(bridge.Config{
-		Worker:     &recWorker{session: session},
-		WorkerID:   workerID,
-		ManagerURL: url,
-		InputMode:  "hijack",
-		Encoding:   "latin-1",
+		Worker:      &recWorker{session: session},
+		WorkerID:    workerID,
+		ManagerURL:  url,
+		InputMode:   "hijack",
+		Encoding:    "latin-1",
+		BearerToken: harnessToken,
 	})
 	br.Start(ctx)
 	return br

@@ -31,11 +31,17 @@ func buildAuthenticator(
 	guard *server.EgressGuard,
 ) (auth serverauth.Authenticator, devToken string, err error) {
 	if strings.EqualFold(strings.TrimSpace(cfg.Auth.Mode), "dev_token") {
+		if err = serverauth.ValidateDevTokenBind(cfg); err != nil {
+			return nil, "", err
+		}
 		devToken, err = serverauth.SetupDevIDP(&cfg.Auth, serverauth.DevIDPOptions{})
 		if err != nil {
 			return nil, "", err
 		}
 		// SetupDevIDP mutated Auth.Mode → "jwt"; fall through to the local provider.
+	}
+	if err := serverauth.ValidateStartup(cfg); err != nil {
+		return nil, "", err
 	}
 
 	if cfg.Auth.IdentityProvider == "webhook" && cfg.Auth.WebhookIDPURL != nil && *cfg.Auth.WebhookIDPURL != "" {

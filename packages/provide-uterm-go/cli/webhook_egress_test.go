@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -236,9 +238,14 @@ func buildForWebhooksWithResolver(
 	cfg.Sessions = cfg.Sessions[:1]
 	cfg.Sessions[0].SessionID = egressSessionID
 	cfg.Sessions[0].AutoStart = false
-	// dev_token mints a JWT the standard validator accepts, so the tests can
-	// present a real admin bearer token instead of bypassing authentication.
-	cfg.Auth.Mode = "dev_token"
+	// The dev identity provider mints a JWT the standard validator accepts, so
+	// the tests can present a real admin bearer token instead of bypassing
+	// authentication. It is set up here because the server itself refuses to on
+	// a routable bind.
+	token, err := serverauth.SetupDevIDP(&cfg.Auth, serverauth.DevIDPOptions{TokenPath: filepath.Join(t.TempDir(), "token")})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if mutate != nil {
 		mutate(cfg)
 	}
@@ -246,6 +253,7 @@ func buildForWebhooksWithResolver(
 	if err != nil {
 		t.Fatalf("buildServerFromConfig: %v", err)
 	}
+	bundle.devToken = token
 	t.Cleanup(func() { _ = bundle.engine.Close(context.Background()) })
 	t.Cleanup(bundle.webhooks.Shutdown)
 	return bundle

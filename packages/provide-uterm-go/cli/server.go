@@ -242,7 +242,7 @@ func buildServerFromConfig(
 	// back into this same server on public_base_url — the reference's
 	// HostedSessionRuntime arrangement, and what gives the hijack routes a
 	// worker to lease.
-	registry.SetHubLink(ctx, h, cfg.Server.PublicBaseURL, workerBearerToken(cfg))
+	registry.SetHubLink(ctx, h, cfg.Server.PublicBaseURL, *cfg.Auth.WorkerBearerToken)
 	// One recording store, shared: the sessions write into the same instance
 	// the recording routes read from (for a memory store, the only way the
 	// routes can see anything at all).
@@ -356,16 +356,6 @@ func webhookManagerFor(
 			return server.LiveTunnelShare(tunnelStore, sessionID, clock.Wall())
 		},
 	})
-}
-
-// workerBearerToken resolves the hub's worker token, which hosted sessions
-// present on their own worker handshake. Empty when the deployment configures
-// none (the default — the worker endpoint is then open on the bind address).
-func workerBearerToken(cfg *serverconfig.UtermServerConfig) string {
-	if cfg.Auth.WorkerBearerToken == nil {
-		return ""
-	}
-	return *cfg.Auth.WorkerBearerToken
 }
 
 // buildRecordingStore selects the recording store from config, as the
