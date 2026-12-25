@@ -21,6 +21,7 @@ mod mutation_suites;
 pub mod annotation;
 #[cfg(not(mutation_slice))]
 pub mod ansi;
+#[cfg_attr(mutation_slice, path = "../ci/mutation_slice/audit.rs")]
 pub mod audit;
 pub mod auth;
 #[cfg(not(mutation_core))]
@@ -29,7 +30,7 @@ pub mod bridge;
 pub mod capturestate;
 #[cfg(not(mutation_slice))]
 pub mod channels;
-#[cfg_attr(mutation_slice, path = "../ci/mutation_slice/cli.rs")]
+#[cfg(not(mutation_slice))]
 pub mod cli;
 #[cfg(not(mutation_core))]
 pub mod client;

@@ -7,7 +7,7 @@
 
 use std::io::Write as _;
 
-use provide_uterm::cli::{parse_record, verify_audit_log, ChainVerifier, MAX_AUDIT_LINE_BYTES};
+use provide_uterm::audit::{parse_record, verify_audit_log, ChainVerifier, MAX_AUDIT_LINE_BYTES};
 use serde_json::{json, Value};
 
 #[test]

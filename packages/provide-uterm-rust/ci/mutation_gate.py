@@ -48,7 +48,7 @@ ALLOWLIST_FILE = CRATE / "mutation_equivalents.toml"
 CONFIG = CRATE / ".cargo" / "mutants.toml"
 
 #: The part of the perimeter built with ``--cfg mutation_core`` as well.
-CORE = ("auth", "cli", "controlchannel", "deckmux", "frames", "policy", "redaction", "sanitizer")
+CORE = ("audit", "auth", "controlchannel", "deckmux", "frames", "policy", "redaction", "sanitizer")
 
 #: Property-test cases per property, and the seed they start from.
 PROPTEST_CASES = "32"
