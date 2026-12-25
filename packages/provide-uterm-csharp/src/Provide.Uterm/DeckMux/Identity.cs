@@ -53,8 +53,8 @@ public static class Identity
     /// Extract an identity from a control-channel frame, or null when it is not
     /// one: another type, a version this port does not understand, no subject, or
     /// (given <paramref name="expectedSecret"/>) no valid HMAC signature. The
-    /// signature covers the version and claims as Python prints them, where 1,
-    /// 1.0 and True differ, so the frame's numbers must keep the type they had on
+    /// signature covers <see cref="Builders.IdentitySignaturePayload"/>, where 1,
+    /// 1.0 and true differ, so the frame's numbers must keep the type they had on
     /// the wire, as <see cref="ControlChannel.ControlFrameDecoder"/> leaves them.
     /// </summary>
     public static ResolvedIdentity? ParseIdentityFrame(
@@ -95,21 +95,17 @@ public static class Identity
             }
 
             var transport = frame.GetValueOrDefault("transport") as string ?? "";
-            string claimsStr;
+            byte[] payload;
             try
             {
-                claimsStr = CanonicalJson.Serialize(claims);
+                payload = Builders.IdentitySignaturePayload(version, subject, fingerprint, transport, claims);
             }
             catch (ArgumentException)
             {
                 return null; // a claim no peer could have signed
             }
 
-            var canonical = version + ":" + subject + ":" +
-                            fingerprint + ":" + transport + ":" + claimsStr;
-            using var hmac = new HMACSHA256(expectedSecret);
-            var expected = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(canonical)))
-                .ToLowerInvariant();
+            var expected = Convert.ToHexStringLower(HMACSHA256.HashData(expectedSecret, payload));
             if (!CryptographicOperations.FixedTimeEquals(
                     Encoding.UTF8.GetBytes(signature),
                     Encoding.UTF8.GetBytes(expected)))
@@ -125,7 +121,7 @@ public static class Identity
         ResolvedIdentity identity,
         string connectionId,
         ISet<string>? takenColors = null,
-        string role = "viewer")
+        string role = "")
     {
         takenColors ??= new HashSet<string>();
         var claims = identity.Claims;
@@ -176,16 +172,16 @@ public static class Identity
     }
 
     /// <summary>
-    /// The version as Python's f-string prints it in the signed text, or null
-    /// when it is not the one understood version. Python tests membership in {1},
-    /// and 1 == 1.0 == True there, so all three are accepted.
+    /// The version as it is signed, with its JSON type, or null when it is not the
+    /// one understood version. Python tests membership in {1}, and
+    /// 1 == 1.0 == True there, so all three are accepted.
     /// </summary>
-    private static string? SignedVersion(object? v) =>
+    private static object? SignedVersion(object? v) =>
         (v is JsonElement je ? ControlChannel.ControlChannelCodec.JsonElementToObject(je) : v) switch
         {
-            1 or 1L => "1",
-            1.0 => "1.0",
-            true => "True",
+            1 or 1L => (object)1L,
+            1.0 => 1.0,
+            true => true,
             _ => null,
         };
 

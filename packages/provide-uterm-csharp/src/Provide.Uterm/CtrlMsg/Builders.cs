@@ -24,9 +24,26 @@ public static class Builders
     ];
 
     /// <summary>
+    /// The bytes an "identity" frame's signature covers: the JSON array
+    /// [version,subject,fingerprint,transport,claims] as CPython's json.dumps
+    /// writes it, compact, ASCII, with sorted keys. The quotes mark where each
+    /// field ends, so no text can move from one field to the next under the same
+    /// signature. Numbers keep their JSON type: 1, 1.0 and true are three texts.
+    /// </summary>
+    /// <exception cref="ArgumentException">A value JSON cannot hold.</exception>
+    public static byte[] IdentitySignaturePayload(
+        object version,
+        string subject,
+        string fingerprint,
+        string transport,
+        IReadOnlyDictionary<string, object?> claims) =>
+        Encoding.ASCII.GetBytes(CanonicalJson.Serialize(
+            new object?[] { version, subject, fingerprint, transport, claims }));
+
+    /// <summary>
     /// Build an "identity" control message. When <paramref name="secret"/> is
-    /// non-empty, adds a lowercase hex HMAC-SHA256 signature over the canonical
-    /// payload "{version}:{subject}:{fingerprint}:{transport}:{claims_json}".
+    /// non-empty, adds the lowercase hex HMAC-SHA256 of
+    /// <see cref="IdentitySignaturePayload"/>.
     /// </summary>
     public static Dictionary<string, object?> MakeIdentity(
         string subject,
@@ -59,13 +76,9 @@ public static class Builders
 
         if (secret is { Length: > 0 })
         {
-            var claimsForSig = claims is null
-                ? new Dictionary<string, object?>()
-                : new Dictionary<string, object?>(claims);
-            var claimsJson = CanonicalJson.Serialize(claimsForSig);
-            var payload = $"{IdentityVersion}:{subject}:{fingerprint}:{transport}:{claimsJson}";
-            var hash = HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(payload));
-            msg["signature"] = Convert.ToHexString(hash).ToLowerInvariant();
+            var payload = IdentitySignaturePayload(
+                IdentityVersion, subject, fingerprint, transport, claims ?? new Dictionary<string, object?>());
+            msg["signature"] = Convert.ToHexStringLower(HMACSHA256.HashData(secret, payload));
         }
 
         return msg;

@@ -419,10 +419,8 @@ public class CoverageTo97Wave5Tests
             ["nested"] = new Dictionary<string, object?> { ["k"] = 1.0 },
             ["d"] = 1.5,
         };
-        var claimsStr = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(claimsDict);
-        var canonical = "1:carol:fp2:ws:" + claimsStr;
-        using var hmac = new HMACSHA256(secret);
-        var sig = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
+        const string signed = """[1,"carol","fp2","ws",{"a":"x","d":1.5,"list":[1,"s",null],"nested":{"k":1.0},"z":1}]""";
+        var sig = Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(signed)));
         var frame3 = new Dictionary<string, object?>
         {
             ["type"] = "identity",

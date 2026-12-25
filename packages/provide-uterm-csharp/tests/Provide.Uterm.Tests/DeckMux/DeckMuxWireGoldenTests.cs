@@ -80,7 +80,7 @@ public sealed class DeckMuxWireGoldenTests
     public void Claims_sign_as_the_reference_prints_them(object? value, string text)
     {
         var secret = "k"u8.ToArray();
-        var signature = Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes("1:x:::" + text)));
+        var signature = Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes($"[1,\"x\",\"\",\"\",{text}]")));
         Assert.NotNull(Identity.ParseIdentityFrame(
             new Dictionary<string, object?>
             {

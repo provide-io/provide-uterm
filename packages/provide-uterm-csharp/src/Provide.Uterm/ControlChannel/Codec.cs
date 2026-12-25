@@ -466,7 +466,18 @@ public class ControlFrameDecoder
                 throw ReportError("control payload must be an object");
             }
 
-            var obj = ControlChannelCodec.JsonElementToDictionary(doc.RootElement);
+            Dictionary<string, object?> obj;
+            try
+            {
+                obj = ControlChannelCodec.JsonElementToDictionary(doc.RootElement);
+            }
+            catch (InvalidOperationException)
+            {
+                // A string or key escaping half a surrogate pair parses, and
+                // only fails when it is read.
+                throw ReportError("invalid control json");
+            }
+
             CheckJsonDepth(obj, _maxFrameDepth);
             return obj;
         }
