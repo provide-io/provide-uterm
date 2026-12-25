@@ -47,8 +47,11 @@
     },
     {
       "pattern": "a+b*",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: multiple variable-width quantifiers are not allowed"
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
     },
     {
       "pattern": "a*",
@@ -82,13 +85,19 @@
     },
     {
       "pattern": "a+?",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: multiple variable-width quantifiers are not allowed"
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
     },
     {
       "pattern": "a|b",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: alternation is not allowed"
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
     },
     {
       "pattern": "a\\|b",
@@ -129,42 +138,49 @@
     {
       "pattern": "(a+)+",
       "refused": "unsafe",
-      "error": "unsafe expect_regex: multiple variable-width quantifiers are not allowed"
+      "error": "unsafe expect_regex: may take too long"
     },
     {
       "pattern": "(?i)login",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: regex extensions and lookarounds are not allowed"
+      "matches": [
+        "LOGIN: ",
+        "login: ",
+        "one\nlogin:\ntwo"
+      ]
     },
     {
       "pattern": "(?:a)",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: regex extensions and lookarounds are not allowed"
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
     },
     {
       "pattern": "(?=a)",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: regex extensions and lookarounds are not allowed"
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
     },
     {
       "pattern": "(a)\\1",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: backreferences are not allowed"
+      "matches": [
+        "aaaa"
+      ]
     },
     {
       "pattern": "\\1",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: backreferences are not allowed"
+      "refused": "invalid"
     },
     {
       "pattern": "\\9",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: backreferences are not allowed"
+      "refused": "invalid"
     },
     {
       "pattern": "\\g<1>",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: backreferences are not allowed"
+      "refused": "invalid"
     },
     {
       "pattern": "\\\\1",
@@ -172,8 +188,7 @@
     },
     {
       "pattern": "[\\1]",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: backreferences are not allowed"
+      "matches": []
     },
     {
       "pattern": "[\\]|]",
@@ -221,8 +236,18 @@
     },
     {
       "pattern": "a{,3}",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: counted quantifiers require a lower bound"
+      "matches": [
+        "",
+        "$ ",
+        "user@host:~$ ",
+        "LOGIN: ",
+        "login: ",
+        "one\nlogin:\ntwo",
+        "aaaa",
+        "a|b",
+        "a{,3}",
+        "x\n"
+      ]
     },
     {
       "pattern": "a{3}b{2}",
@@ -234,8 +259,7 @@
     },
     {
       "pattern": "a{2,3}b+",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: multiple variable-width quantifiers are not allowed"
+      "matches": []
     },
     {
       "pattern": "a{,x}",
@@ -285,13 +309,15 @@
     },
     {
       "pattern": "[a]b+c+",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: multiple variable-width quantifiers are not allowed"
+      "matches": []
     },
     {
       "pattern": "[a]|b",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: alternation is not allowed"
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
     },
     {
       "pattern": "[a][|]",
@@ -309,13 +335,15 @@
     },
     {
       "pattern": "\\(?a+",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: multiple variable-width quantifiers are not allowed"
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
     },
     {
       "pattern": "\\\\+a+",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: multiple variable-width quantifiers are not allowed"
+      "matches": []
     },
     {
       "pattern": "a{2,3}b{x}",
@@ -327,8 +355,7 @@
     },
     {
       "pattern": "a{\u0662,\u0663}b+",
-      "refused": "unsafe",
-      "error": "unsafe expect_regex: multiple variable-width quantifiers are not allowed"
+      "matches": []
     },
     {
       "pattern": "[",
