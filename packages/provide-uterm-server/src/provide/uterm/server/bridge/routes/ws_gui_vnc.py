@@ -10,9 +10,9 @@ Registers::
 
 Authz mirrors GUI inject: authenticated principal, operator+/admin role
 (``session.control.hijack``), live REST hijack session, and ``acquired_by``
-principal bind. Browser→upstream RFB input is gated by
-:func:`provide.uterm.bridge.policy.can_inject` via
-:func:`provide.uterm.vnc.run_human_relay_streams`.
+principal bind. Browser→upstream RFB input is gated by the same lease and by
+:func:`provide.uterm.bridge.policy.can_inject`, for each key, click and paste:
+whoever's lease has ended goes on watching.
 
 Without an upstream duplex factory (RFB dial not wired), the socket is
 accepted then closed with 1013 ``upstream unavailable`` after a successful
@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import socket
 import threading
+import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -114,9 +115,17 @@ def check_vnc_relay_authz(
     )
 
 
-def _policy_can_inject(sid: str, lid: str, _pid: str, role: str) -> bool:
-    """Adapt :func:`can_inject` (``None`` = allow) to the RFB filter bool callback."""
-    return can_inject(sid, lid, role) is None
+def _may_inject(hub: TermHub, worker_id: str, auth: VncRelayAuth) -> bool:
+    """Whether one more key, click or paste goes through: the role is right and the lease is still held.
+
+    Asked for each of them, on the relay's thread. It only reads, so it does not
+    wait for the hub's lock, which belongs to the event loop.
+    """
+    st = hub.registry.get(worker_id)
+    lease = st.hijack_session if st is not None else None
+    if lease is None or lease.hijack_id != auth.lease_id or lease.lease_expires_at <= time.monotonic():
+        return False
+    return can_inject(auth.session_id, auth.lease_id, auth.principal_role) is None
 
 
 def _close_quietly(obj: Any) -> None:
@@ -207,6 +216,7 @@ def register_gui_vnc_ws_routes(
             upstream_w=upstream_w,
             auth=auth,
             worker_id=worker_id,
+            may_inject=lambda: _may_inject(hub, worker_id, auth),
         )
 
 
@@ -217,6 +227,7 @@ async def _run_ws_relay(
     upstream_w: BinaryIO,
     auth: VncRelayAuth,
     worker_id: str,
+    may_inject: Callable[[], bool],
 ) -> None:
     """Bridge *websocket* ↔ upstream via :func:`run_human_relay_streams`."""
     browser_sock, relay_sock = socket.socketpair()
@@ -250,7 +261,7 @@ async def _run_ws_relay(
                     bw,
                     upstream_r,
                     upstream_w,
-                    can_inject=_policy_can_inject,
+                    can_inject=lambda *_who: may_inject(),
                     session_id=auth.session_id,
                     lease_id=auth.lease_id,
                     principal_id=auth.principal_id,

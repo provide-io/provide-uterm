@@ -282,12 +282,10 @@ class PTYConnector:
 
     def _child_has_ended(self) -> bool:
         if self._child_pid is not None:
-            try:
-                running = os.waitpid(self._child_pid, os.WNOHANG)[0] == 0
-            except ChildProcessError:
-                running = False  # reaped elsewhere
-            if running:
-                return False
+            # Without a child by that pid it was reaped elsewhere.
+            with contextlib.suppress(ChildProcessError):
+                if os.waitpid(self._child_pid, os.WNOHANG)[0] == 0:
+                    return False
             self._child_pid = None  # its pid may be another program's from now on
         return True
 
