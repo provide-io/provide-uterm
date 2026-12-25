@@ -454,8 +454,6 @@ fn update(raw: &str) -> (Vec<Message>, bool) {
 fn update_wire_golden() {
     for row in updates("update_wire", 26) {
         let raw = row["raw"].as_str().unwrap();
-        // A scroll_range that breaks the reference is refused here, which
-        // looks the same to everybody else.
         let (sent, reset) = update(raw);
         let sent: Vec<Value> = sent
             .into_iter()
