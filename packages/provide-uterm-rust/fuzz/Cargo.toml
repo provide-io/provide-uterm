@@ -21,7 +21,9 @@ cargo-fuzz = true
 flate2 = "1"
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
+russh = { version = "0.67", default-features = false, features = ["ring"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+tokio = { version = "1", default-features = false, features = ["io-util", "rt", "time"] }
 
 [[bin]]
 name = "annotation_pattern"
@@ -180,6 +182,34 @@ bench = false
 [[bin]]
 name = "screen_normalize"
 path = "fuzz_targets/screen_normalize.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transports_known_hosts"
+path = "fuzz_targets/transports_known_hosts.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transports_telnet_parse"
+path = "fuzz_targets/transports_telnet_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transports_telnet_session"
+path = "fuzz_targets/transports_telnet_session.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transports_utf8"
+path = "fuzz_targets/transports_utf8.rs"
 test = false
 doc = false
 bench = false
