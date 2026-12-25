@@ -1,4 +1,66 @@
 {
+  "adhoc_worker": [
+    {
+      "admin_session_scope": null,
+      "browser_role": "admin",
+      "observers": false,
+      "role": "admin"
+    },
+    {
+      "admin_session_scope": "w1",
+      "browser_role": null,
+      "observers": false,
+      "role": "admin"
+    },
+    {
+      "admin_session_scope": "another-session",
+      "browser_role": null,
+      "observers": false,
+      "role": "admin"
+    },
+    {
+      "admin_session_scope": null,
+      "browser_role": null,
+      "observers": false,
+      "role": "operator"
+    },
+    {
+      "admin_session_scope": null,
+      "browser_role": null,
+      "observers": false,
+      "role": "viewer"
+    },
+    {
+      "admin_session_scope": null,
+      "browser_role": "admin",
+      "observers": true,
+      "role": "admin"
+    },
+    {
+      "admin_session_scope": "w1",
+      "browser_role": "viewer",
+      "observers": true,
+      "role": "admin"
+    },
+    {
+      "admin_session_scope": "another-session",
+      "browser_role": "viewer",
+      "observers": true,
+      "role": "admin"
+    },
+    {
+      "admin_session_scope": null,
+      "browser_role": "operator",
+      "observers": true,
+      "role": "operator"
+    },
+    {
+      "admin_session_scope": null,
+      "browser_role": "viewer",
+      "observers": true,
+      "role": "viewer"
+    }
+  ],
   "admin_session_scope": [
     {
       "claims": {},

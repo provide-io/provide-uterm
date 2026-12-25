@@ -339,7 +339,7 @@ def create_server_app(
             # is no visibility policy to consult, so fail closed: only a global
             # admin may observe an unregistered worker. Operators/viewers are
             # rejected unless the operator explicitly opts in.
-            if "admin" in principal.roles:
+            if await authz.is_admin(principal):
                 return "admin"
             if config.auth.allow_adhoc_browser_observers:
                 if "operator" in principal.roles:

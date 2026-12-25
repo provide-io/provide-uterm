@@ -14,7 +14,7 @@ import json
 import time
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import Request
@@ -293,3 +293,18 @@ async def test_a_lease_that_is_gone_is_not_judged() -> None:
     _released(holder)
     assert await holder.send("ls\n") == NOT_THE_HOLDER
     assert holder.gate.asked == []
+
+
+async def test_a_refusal_is_logged_without_the_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = Mock()
+    monkeypatch.setattr(rest_input, "logger", logger)
+    holder = await _Holder(_Gate()).start()
+    await holder.send("rm x\n")
+    logger.debug.assert_called_once_with("rest_input_blocked_by_policy worker_id=%s action=%s", WID, "deny")
+
+
+async def test_a_lease_ends_at_the_instant_it_expires(monkeypatch: pytest.MonkeyPatch) -> None:
+    holder = await _Holder(_Gate()).start()
+    expires = holder.state.hijack_session.lease_expires_at
+    monkeypatch.setattr(rest_input, "time", SimpleNamespace(time=time.time, monotonic=lambda: expires))
+    assert await holder.send("ls\n") == NOT_THE_HOLDER

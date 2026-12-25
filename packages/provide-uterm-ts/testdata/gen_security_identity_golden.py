@@ -18,6 +18,10 @@ differently admits somebody the reference refuses.
 * ``admin_session_scope``: the JWT claim confining an admin to one session. A
   claim that is present but unreadable refuses the token (``refused``); only an
   absent claim means unscoped.
+* ``adhoc_worker``: the role a browser gets on worker ``w1``, which has no
+  registered session; null is a refusal (close code 1008). An admin whose
+  ``admin_session_scope`` is set is not a global one, whatever it names.
+  ``observers`` is ``auth.allow_adhoc_browser_observers``.
 * ``fanout_release``: a fan-out the policy held, approved once the policy says
   ``now``. It is asked again; only a deny keeps the command from the members,
   since holding is what the approval answers. ``typed`` is what they received.
@@ -51,11 +55,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from fastapi import Request
+from fastapi import Request, WebSocketException
 from fastapi.responses import JSONResponse
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
 
@@ -469,6 +475,47 @@ async def _release_case(action: Any, reason: str | None) -> dict[str, Any]:
     }
 
 
+# (role, admin_session_scope).
+ADHOC_CALLERS: list[tuple[str, str | None]] = [
+    ("admin", None),
+    ("admin", "w1"),
+    ("admin", "another-session"),
+    ("operator", None),
+    ("viewer", None),
+]
+
+
+def _adhoc_cases() -> list[dict[str, Any]]:
+    cases = []
+    with tempfile.TemporaryDirectory() as home:
+        isolated = {
+            "HOME": home,
+            "XDG_CACHE_HOME": f"{home}/cache",
+            "XDG_CONFIG_HOME": f"{home}/config",
+            "UTERM_DEV_TOKEN_PATH": f"{home}/dev_token",
+        }
+        with mock.patch.dict(os.environ, isolated):
+            from provide.uterm.server import create_server_app, default_server_config
+
+            for observers in (False, True):
+                config = default_server_config()
+                config.auth.allow_adhoc_browser_observers = observers
+                hub = create_server_app(config, api_only=True).state.uterm_hub
+                for role, scope in ADHOC_CALLERS:
+                    caller = Principal(subject_id="alice", roles=frozenset({role}), admin_session_scope=scope)
+                    browser = mock.Mock()
+                    browser.state.uterm_principal = caller
+                    try:
+                        given = asyncio.run(hub._resolve_browser_role(browser, "w1"))
+                    except WebSocketException as exc:
+                        assert exc.code == 1008
+                        given = None
+                    cases.append(
+                        {"observers": observers, "role": role, "admin_session_scope": scope, "browser_role": given}
+                    )
+    return cases
+
+
 def _graphical_case(call: str, target_id: str) -> dict[str, Any]:
     registry = InMemoryGraphicalTargetRegistry()
     for tenant in ("acme", "globex"):
@@ -493,6 +540,7 @@ def main() -> None:
             "now": WEBHOOK_NOW,
             "cases": [asyncio.run(_gate_answer_case(*case)) for case in GATE_ANSWERS],
         },
+        "adhoc_worker": _adhoc_cases(),
         "fanout_release": [asyncio.run(_release_case(*case)) for case in RELEASES],
         "graphical_static_targets": [
             _graphical_case(call, target_id)
