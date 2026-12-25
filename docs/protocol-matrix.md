@@ -70,16 +70,17 @@ Label definitions: [`docs/parity-labels.md`](./parity-labels.md).
 | Reject unknown members by default | Y | Y | Y | Y | Y — unserved |
 | Explicit dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | component option `allowUnknownMembers` — unserved |
 | Reauthorize every member on send | Y (REST + browser WS) | Y (REST + browser WS) | Y (REST) | Y (REST + browser WS) | Y — unserved (route/controller module) |
-| Reauthorize approval release | Y | N/A (no fan-out approval store) | N/A (no fan-out approval store) | Y | Y — unserved (controller module) |
+| Reauthorize approval release | Y | Y | N/A (no fan-out approval store) | Y | Y — unserved (controller module) |
 | Group grant cannot bypass session authz | Y | Y | Y | Y | Y — unserved |
-| Configured governance behavior | served — webhook deny/hold/release; errors fail closed | unsupported (501) — deterministic, no input | unsupported (501) — deterministic, no input | served — webhook deny/hold/release; errors fail closed | unserved — policy-gate module implemented, not mounted |
+| Configured governance behavior | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed | unsupported (501) — deterministic, no input | served — webhook deny/hold/release; errors fail closed | unserved — policy-gate module implemented, not mounted |
 | Parallel/sequential collection and divergence | Y | Y | Y | Y | Y — unserved |
 | Live `fanout.rest.strict` server cell | Y | Y | Y | Y | N — unsupported (not advertised) |
 
-The Rust server asks the webhook of `governance.policy_webhook_url` before a
-fan-out send, on both the REST route and the browser socket, and once more when
+The Go and Rust servers ask the webhook of `governance.policy_webhook_url` before
+a fan-out send, on both the REST route and the browser socket, and once more when
 an approval releases the command
-(`packages/provide-uterm-rust/tests/server_policy_webhook.rs`).
+(`packages/provide-uterm-go/server/routes_fanout_test.go`,
+`packages/provide-uterm-rust/tests/server_policy_webhook.rs`).
 
 The browser-WS row is the one place where "not implemented" is the honest
 answer rather than `unserved`. Python dispatches a `fanout_send` control message
