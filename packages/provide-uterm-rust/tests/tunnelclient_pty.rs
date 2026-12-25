@@ -48,8 +48,13 @@ fn read_until(mut reader: Box<dyn Read + Send>, needle: &'static [u8]) -> Vec<u8
 
 #[test]
 fn spawned_output_and_close() {
-    let pty = SpawnedPty::spawn(&command(&["sh", "-c", "echo hi; pwd; sleep 30"])).expect("spawn");
-    let cwd = std::env::current_dir().expect("cwd");
+    let pty =
+        SpawnedPty::spawn(&command(&["sh", "-c", "echo hi; pwd -P; sleep 30"])).expect("spawn");
+    // `pwd -P` and a canonical path: a shell's plain `pwd` echoes an inherited
+    // `$PWD`, which names a symlink when the checkout is reached through one.
+    let cwd = std::env::current_dir()
+        .and_then(std::fs::canonicalize)
+        .expect("cwd");
     let seen = read_until(pty.reader().expect("reader"), b"provide-uterm-rust\r\n");
     let seen = String::from_utf8_lossy(&seen);
     assert!(seen.starts_with("hi"), "{seen}");
