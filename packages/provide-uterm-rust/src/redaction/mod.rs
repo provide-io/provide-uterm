@@ -15,7 +15,7 @@ mod structure;
 
 use thiserror::Error;
 
-pub use defaults::default_rules;
+pub use defaults::{default_rules, redact_credentials};
 pub use pattern::PyPattern;
 pub use stream::{RedactionRule, StreamRedactor, DEFAULT_REPLACEMENT};
 pub use structure::{

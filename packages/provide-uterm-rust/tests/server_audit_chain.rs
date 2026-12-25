@@ -16,7 +16,7 @@ use provide_uterm::audit::{verify_audit_log, ExpectedHead};
 use provide_uterm::controlplane::memory::MemoryEngine;
 use provide_uterm::controlplane::{Config, Engine};
 use serde_json::{json, Value};
-use server_support::{config, token, within, TestServer};
+use server_support::{config, golden, token, within, TestServer};
 use tempfile::TempDir;
 
 struct Audited {
@@ -228,4 +228,28 @@ async fn the_reference_verifies_the_chain() {
     assert_eq!(verdict["ok"], true, "{verdict}");
     assert_eq!(verdict["count"], ACTIONS.len());
     assert_eq!(verdict["head_hash"], head.hash.as_str());
+}
+
+/// Credentials are looked for before a command is cut: a cut could leave part
+/// of one that no rule knows.
+#[tokio::test]
+async fn a_command_is_audited_without_its_credentials() {
+    let audited = Audited::new();
+    let server = audited.start().await;
+    let admin = &server.tokens.admin;
+    server.add_session("w1", None, "public");
+    let group = json!({"worker_ids": ["w1"], "quiesce_ms": 1, "max_response_ms": 1});
+    let made = server.send("POST", "/api/fanout/groups", admin, Some(&group));
+    let id = made.await.json()["group_id"].as_str().unwrap().to_owned();
+    let path = format!("/api/fanout/groups/{id}/send");
+    let rows = golden("fanout_routes")["audit_commands"].clone();
+    for row in rows.as_array().unwrap() {
+        let body = json!({"data": row["data"]});
+        let reply = server.send("POST", &path, admin, Some(&body)).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        let record = audited.records().pop().unwrap();
+        assert_eq!(record["action"], "fanout.send");
+        assert_eq!(record["detail"]["command"], row["command"]);
+    }
+    server.stop().await;
 }
