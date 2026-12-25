@@ -136,7 +136,7 @@ func TestServiceCorpusQueue(t *testing.T) {
 		t.Fatal("empty corpus")
 	}
 	d, h := newService()
-	ws, who := &fakeWS{}, subjectOnlyPrincipal{subjectID: "00000000000000000000000000000001"}
+	ws, who := &fakeWS{}, fakePrincipal{subjectID: "00000000000000000000000000000001", displayName: "Coral Cobra"}
 	_, _ = d.OnBrowserConnect("w1", ws, "viewer", who)
 	replay := func(sent string, want records) {
 		t.Helper()
