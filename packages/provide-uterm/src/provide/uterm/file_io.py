@@ -47,6 +47,9 @@ def secure_create(path: Path | str, *, mode: int = 0o600, dir_mode: int = 0o700)
     this call) but not a race where one is swapped in between the check and
     the open. A warning is logged once per process so the gap is visible at
     runtime rather than only in this docstring.
+
+    ``O_NONBLOCK`` keeps the open of a FIFO with no reader from waiting for one
+    forever; it fails with ``ENXIO`` instead. It has no effect on a regular file.
     """
     global _warned_no_symlink_guard
     target = Path(path)
@@ -57,7 +60,7 @@ def secure_create(path: Path | str, *, mode: int = 0o600, dir_mode: int = 0o700)
         if target.is_symlink():
             raise OSError(f"Refusing to open symlink as a recording sink: {target}")
     _ensure_owner_only_dir(target.parent, mode=dir_mode)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(target, flags, mode)
     try:
         st = os.fstat(fd)

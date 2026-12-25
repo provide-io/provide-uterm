@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import stat
+import subprocess
 import sys
 
 import pytest
@@ -116,5 +117,51 @@ def test_secure_create_succeeds_without_fchmod(monkeypatch, tmp_path) -> None:
 
     fd = secure_create(path)
     os.close(fd)
+
+    assert path.exists()
+
+
+# Run in a child process: before the fix the open never returned, and a thread
+# stuck in open(2) would keep the test process from exiting.
+_OPEN_IN_A_CHILD = """
+import sys
+from provide.uterm.file_io import secure_open_append
+try:
+    secure_open_append(sys.argv[1]).close()
+except OSError:
+    sys.exit(3)
+"""
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this platform")
+def test_a_fifo_with_no_reader_is_refused_without_blocking(tmp_path) -> None:
+    fifo = tmp_path / "session.jsonl"
+    os.mkfifo(fifo)
+
+    child = subprocess.run(  # our own interpreter and script
+        [sys.executable, "-c", _OPEN_IN_A_CHILD, str(fifo)], timeout=30, check=False
+    )
+
+    assert child.returncode == 3
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this platform")
+def test_a_fifo_with_a_reader_is_refused(tmp_path) -> None:
+    fifo = tmp_path / "session.jsonl"
+    os.mkfifo(fifo)
+    reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        with pytest.raises(OSError, match="non-regular recording sink"):
+            secure_create(fifo)
+    finally:
+        os.close(reader)
+
+
+def test_secure_create_succeeds_without_o_nonblock(monkeypatch, tmp_path) -> None:
+    """Windows has neither the flag nor named pipes at a path."""
+    monkeypatch.delattr(os, "O_NONBLOCK", raising=False)
+    path = tmp_path / "no_nonblock.txt"
+
+    os.close(secure_create(path))
 
     assert path.exists()

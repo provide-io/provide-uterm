@@ -34,7 +34,7 @@ from provide.uterm.recording import (
 
 # O_NOFOLLOW has no Windows equivalent; secure_create() omits it there (see
 # file_io.py), so the exact-flags pin below only holds on platforms that have it.
-_OPEN_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+_OPEN_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
 
 
 # == _ensure_owner_only_dir ==================================================

@@ -99,10 +99,11 @@ def _instance_on_file(path: Path) -> str | None:
 
     Read without following a symlink: a link planted at the path is not a
     recording this store wrote, and None retires it like any other stranger.
+    Nor wait for a writer on a FIFO, which reads as empty (``O_NONBLOCK``).
     So does anything that opens but cannot be read, such as a directory.
     """
     try:
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
     except OSError:
         return None
     try:
