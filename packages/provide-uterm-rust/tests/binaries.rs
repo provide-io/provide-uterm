@@ -4,6 +4,9 @@
 //! The installed binaries, run as processes: their usage, their exit codes,
 //! and that `uterm-mcp` speaks MCP on its standard streams.
 
+// Test helpers outside `#[test]` functions fail loudly, as the tests do.
+#![allow(clippy::expect_used)]
+
 use std::io::Write as _;
 use std::process::{Command, Output, Stdio};
 
