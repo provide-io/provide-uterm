@@ -44,6 +44,9 @@ hmac = "0.12"
 # hyper directly so a stalled client cannot hold a connection open.
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["http1", "server", "server-graceful", "service", "tokio"] }
+# JWT keys and signatures; the claims are checked in serverauth. No default
+# provider choice: aws-lc-rs is the one crypto backend.
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 percent-encoding = "2"
 prost = "0.14"

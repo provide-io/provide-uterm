@@ -378,6 +378,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "serverauth_headers"
+path = "fuzz_targets/serverauth_headers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "serverauth_jwt"
+path = "fuzz_targets/serverauth_jwt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "serverconfig_toml"
 path = "fuzz_targets/serverconfig_toml.rs"
 test = false

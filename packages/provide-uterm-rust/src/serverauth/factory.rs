@@ -1,0 +1,101 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The providers a configuration asks for.
+
+use std::sync::Arc;
+
+use super::apikeys::ApiKeyStore;
+use super::authorization::AuthorizationService;
+use super::egress::{CachingResolver, Resolver, SystemResolver};
+use super::local::LocalIdentityProvider;
+use super::principal::{AuditHook, IdentityProvider};
+use super::webhook_authz::{WebhookAuthorizationProvider, WebhookAuthzOptions};
+use super::webhook_idp::{WebhookIdentityProvider, WebhookIdpOptions};
+use crate::hub::SharedClock;
+use crate::pycompat::strip;
+use crate::serverconfig::{self, UtermServerConfig};
+
+fn system_resolver(clock: &SharedClock) -> Arc<dyn Resolver> {
+    Arc::new(CachingResolver::new(
+        Arc::new(SystemResolver),
+        clock.clone(),
+    ))
+}
+
+/// The identity provider of a configuration that
+/// [`validate_startup`](super::validate_startup) has accepted.
+///
+/// A webhook gets the headers and cookies that carry credentials, plus those
+/// the configuration adds. Without a URL it cannot be asked, and its
+/// `on_failure` applies to every request.
+#[must_use]
+pub fn identity_provider_from_config(
+    config: &UtermServerConfig,
+    api_keys: Option<Arc<ApiKeyStore>>,
+    clock: SharedClock,
+    audit: Option<AuditHook>,
+) -> Arc<dyn IdentityProvider> {
+    let auth = &config.auth;
+    if auth.identity_provider != serverconfig::IdentityProvider::Webhook {
+        let auth = auth.clone();
+        return Arc::new(LocalIdentityProvider::new(auth, api_keys, clock, audit));
+    }
+    let headers = [
+        "authorization",
+        "x-api-key",
+        &auth.principal_header,
+        &auth.role_header,
+    ];
+    let extra = auth.webhook_idp_forward_headers.iter().map(String::as_str);
+    let cookies = [
+        &auth.token_cookie,
+        &auth.principal_cookie,
+        &auth.role_cookie,
+    ];
+    let options = WebhookIdpOptions {
+        url: auth.webhook_idp_url.clone().unwrap_or_default(),
+        secret: auth.webhook_idp_secret.clone(),
+        timeout_s: auth.webhook_idp_timeout_s,
+        on_failure: auth.webhook_idp_on_failure,
+        require_signed_response: auth.webhook_idp_require_signed_response,
+        require_response_nonce: auth.webhook_idp_require_response_nonce,
+        forward_headers: headers
+            .into_iter()
+            .chain(extra)
+            .map(str::to_lowercase)
+            .collect(),
+        forward_cookies: cookies
+            .into_iter()
+            .chain(&auth.webhook_idp_forward_cookies)
+            .cloned()
+            .collect(),
+    };
+    let resolver = system_resolver(&clock);
+    Arc::new(WebhookIdentityProvider::new(
+        options, resolver, clock, audit,
+    ))
+}
+
+/// The authorization of a configuration: by webhook if it names one, else by
+/// the built-in rules.
+#[must_use]
+pub fn authorization_service_from_config(
+    config: &UtermServerConfig,
+    clock: SharedClock,
+) -> AuthorizationService {
+    let governance = &config.governance;
+    let url = governance.authz_webhook_url.as_ref();
+    let Some(url) = url.filter(|url| !strip(url).is_empty()) else {
+        return AuthorizationService::default();
+    };
+    let options = WebhookAuthzOptions {
+        secret: governance.authz_webhook_secret.clone(),
+        timeout_s: governance.authz_webhook_timeout_s,
+        ..WebhookAuthzOptions::new(url)
+    };
+    let resolver = system_resolver(&clock);
+    AuthorizationService::new(Arc::new(WebhookAuthorizationProvider::new(
+        options, resolver, clock,
+    )))
+}

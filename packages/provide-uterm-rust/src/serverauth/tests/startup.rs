@@ -1,0 +1,291 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What the server refuses to start with.
+
+use super::super::*;
+use super::{clock, KEY};
+use crate::serverconfig::{
+    Environment, IdentityProvider as Idp, IdpFailure, Secret, SecurityMode, UtermServerConfig,
+};
+
+const PUBLIC: &str = "0.0.0.0";
+
+fn config(mode: &str, host: &str) -> UtermServerConfig {
+    let mut config = UtermServerConfig::default();
+    config.server.host = host.to_owned();
+    config.auth.mode = mode.to_owned();
+    config.auth.worker_bearer_token = Some(Secret::from("w".repeat(32).as_str()));
+    config.auth.jwt_public_key_pem = Some(Secret::from(KEY));
+    config.auth.jwt_algorithms = vec!["HS256".to_owned()];
+    config
+}
+
+/// The setting the configuration is refused for, `ok` if it is not.
+fn refused(mut config: UtermServerConfig) -> &'static str {
+    let dir = tempfile::tempdir().unwrap();
+    let options = DevIdpOptions {
+        token_path: Some(dir.path().join("token")),
+        clock: clock(),
+        ..DevIdpOptions::default()
+    };
+    match validate_startup(&mut config, &options) {
+        Ok(()) => "ok",
+        Err(error) => {
+            let text = error.to_string();
+            assert!(!text.contains(KEY) && !text.contains("hunter2"), "{text}");
+            error.field().unwrap()
+        }
+    }
+}
+
+type Change = fn(&mut UtermServerConfig);
+
+fn check(mode: &str, host: &str, cases: &[(Change, &str)]) {
+    for (index, (change, field)) in cases.iter().enumerate() {
+        let mut config = config(mode, host);
+        change(&mut config);
+        assert_eq!(refused(config), *field, "case {index} of {mode} on {host}");
+    }
+}
+
+#[test]
+fn modes() {
+    for (mode, host, field) in [
+        ("jwt", PUBLIC, "ok"),
+        (" JWT ", "::1", "ok"),
+        ("dev_token", "localhost", "ok"),
+        ("dev_token", PUBLIC, "server.host"),
+        ("dev_token", "127.0.0.2", "server.host"),
+        ("dev", "127.0.0.1", "auth.mode"),
+        ("none", "127.0.0.1", "auth.mode"),
+        ("", "127.0.0.1", "auth.mode"),
+        ("oauth", "127.0.0.1", "auth.mode"),
+        ("header", "127.0.0.1", "auth.header_mode_acknowledged"),
+    ] {
+        assert_eq!(refused(config(mode, host)), field, "{mode} on {host}");
+    }
+}
+
+#[test]
+fn header_mode_needs_trusted_proxies() {
+    let acknowledged: Change = |c| c.auth.header_mode_acknowledged = true;
+    check("header", "127.0.0.1", &[(acknowledged, "ok")]);
+    check(
+        "header",
+        PUBLIC,
+        &[
+            (acknowledged, "auth.trusted_proxy_ips"),
+            (
+                |c| {
+                    c.auth.header_mode_acknowledged = true;
+                    c.auth.trusted_proxy_ips = vec!["10.0.0.1".to_owned(), "::1".to_owned()];
+                },
+                "ok",
+            ),
+            (
+                |c| {
+                    c.auth.header_mode_acknowledged = true;
+                    c.auth.trusted_proxy_ips = vec!["10.0.0.0/8".to_owned()];
+                },
+                "auth.trusted_proxy_ips",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn secrets_must_be_real_when_reachable() {
+    check(
+        "jwt",
+        PUBLIC,
+        &[
+            (
+                |c| c.auth.worker_bearer_token = None,
+                "auth.worker_bearer_token",
+            ),
+            (
+                |c| c.auth.worker_bearer_token = Some(Secret::from("")),
+                "auth.worker_bearer_token",
+            ),
+            (
+                |c| c.auth.worker_bearer_token = Some(Secret::from("hunter2")),
+                "auth.worker_bearer_token",
+            ),
+            (
+                |c| {
+                    c.auth.worker_bearer_token =
+                        Some(Secret::from("please-ChangeMe-before-you-deploy-this"));
+                },
+                "auth.worker_bearer_token",
+            ),
+            (
+                |c| c.auth.jwt_public_key_pem = Some(Secret::from("jwt-secret")),
+                "auth.jwt_public_key_pem",
+            ),
+            (
+                |c| c.auth.jwt_public_key_pem = Some(Secret::from("hunter2")),
+                "auth.jwt_public_key_pem",
+            ),
+            (
+                |c| {
+                    c.auth.identity_provider = Idp::Webhook;
+                    c.auth.webhook_idp_secret = Some(Secret::from("hunter2"));
+                },
+                "auth.webhook_idp_secret",
+            ),
+            (
+                |c| {
+                    c.auth.identity_provider = Idp::Webhook;
+                    c.auth.webhook_idp_secret = Some(Secret::from("secret"));
+                },
+                "auth.webhook_idp_secret",
+            ),
+            (
+                |c| c.auth.webhook_idp_secret = Some(Secret::from("hunter2")),
+                "ok",
+            ),
+        ],
+    );
+    check(
+        "jwt",
+        "127.0.0.1",
+        &[
+            (
+                |c| c.auth.worker_bearer_token = Some(Secret::from("hunter2")),
+                "ok",
+            ),
+            (
+                |c| c.auth.worker_bearer_token = None,
+                "auth.worker_bearer_token",
+            ),
+            (
+                |c| {
+                    c.auth.worker_bearer_token = Some(Secret::from("hunter2"));
+                    c.auth.require_jwt_in_production = true;
+                },
+                "auth.worker_bearer_token",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn jwt_keys_and_algorithms_must_fit() {
+    const PEM: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=\n-----END PUBLIC KEY-----";
+    check(
+        "jwt",
+        "127.0.0.1",
+        &[
+            (|c| c.auth.jwt_algorithms = vec![], "auth.jwt_algorithms"),
+            (
+                |c| c.auth.jwt_algorithms = vec![" None ".to_owned()],
+                "auth.jwt_algorithms",
+            ),
+            (
+                |c| c.auth.jwt_algorithms = vec!["hs256".to_owned()],
+                "auth.jwt_algorithms",
+            ),
+            (
+                |c| c.auth.jwt_algorithms = vec!["HS256".to_owned(), "RS256".to_owned()],
+                "auth.jwt_algorithms",
+            ),
+            (
+                |c| c.auth.jwt_public_key_pem = Some(Secret::from(PEM)),
+                "auth.jwt_algorithms",
+            ),
+            (
+                |c| c.auth.jwt_jwks_url = Some("https://idp.example/keys".to_owned()),
+                "auth.jwt_algorithms",
+            ),
+            (
+                |c| c.auth.jwt_public_key_pem = None,
+                "auth.jwt_public_key_pem",
+            ),
+            (
+                |c| c.auth.jwt_public_key_pem = Some(Secret::from("hunter2")),
+                "auth.jwt_public_key_pem",
+            ),
+            (
+                |c| c.auth.jwt_algorithms = vec!["RS256".to_owned()],
+                "auth.jwt_public_key_pem",
+            ),
+            (
+                |c| {
+                    c.auth.jwt_public_key_pem = Some(Secret::from(PEM));
+                    c.auth.jwt_algorithms = vec!["EdDSA".to_owned()];
+                },
+                "ok",
+            ),
+            (
+                |c| {
+                    c.auth.jwt_public_key_pem = None;
+                    c.auth.jwt_jwks_url = Some("https://idp.example/keys".to_owned());
+                    c.auth.jwt_algorithms = vec!["RS256".to_owned()];
+                },
+                "ok",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn relaxed_settings_stay_on_loopback() {
+    let cases: [(Change, &str); 4] = [
+        (|c| c.security.mode = SecurityMode::Dev, "security.mode"),
+        (
+            |c| c.auth.webhook_idp_on_failure = IdpFailure::Viewer,
+            "auth.webhook_idp_on_failure",
+        ),
+        (
+            |c| {
+                c.auth.identity_provider = Idp::Webhook;
+                c.auth.webhook_idp_require_signed_response = false;
+            },
+            "auth.webhook_idp_require_signed_response",
+        ),
+        (
+            |c| {
+                c.security.mode = SecurityMode::Dev;
+                c.security.dev_mode_acknowledged = true;
+                c.auth.webhook_idp_on_failure = IdpFailure::Viewer;
+                c.environment = Environment::Dev;
+            },
+            "ok",
+        ),
+    ];
+    let production: Vec<_> = cases
+        .iter()
+        .map(|(change, field)| (*change, *field))
+        .collect();
+    for (index, (change, field)) in production.iter().enumerate() {
+        for (host, expected) in [(PUBLIC, *field), ("127.0.0.1", "ok")] {
+            let mut config = config("jwt", host);
+            config.environment = Environment::Production;
+            change(&mut config);
+            assert_eq!(refused(config), expected, "case {index} on {host}");
+        }
+    }
+}
+
+#[test]
+fn a_dev_token_start_is_a_jwt_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("token");
+    let options = DevIdpOptions {
+        token_path: Some(path.clone()),
+        clock: clock(),
+        ..DevIdpOptions::default()
+    };
+    let mut config = UtermServerConfig::default();
+    config.auth.mode = "dev_token".to_owned();
+    validate_auth_config(&mut config, &options).unwrap();
+    assert_eq!((config.auth.mode.as_str(), path.exists()), ("jwt", true));
+    let bad = DevIdpOptions {
+        token_path: Some(path.join("under-a-file")),
+        ..options
+    };
+    config.auth.mode = "dev_token".to_owned();
+    let error = validate_auth_config(&mut config, &bad).unwrap_err();
+    assert_eq!(error.field(), None);
+}

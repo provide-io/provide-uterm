@@ -1,0 +1,118 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Who a request is from.
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use serde_json::{Map, Value};
+
+use super::request::AuthRequest;
+use super::roles::Role;
+
+/// The subject of an unauthenticated request.
+pub const ANONYMOUS: &str = "anonymous";
+
+/// An authenticated user, service or share link.
+#[derive(Clone, PartialEq)]
+pub struct Principal {
+    /// The stable id of the subject.
+    pub subject_id: String,
+    /// The tenant, already in canonical form.
+    pub tenant_id: Option<String>,
+    /// The roles held.
+    pub roles: BTreeSet<Role>,
+    /// The capabilities the principal is narrowed to. Empty, or holding `*`,
+    /// narrows nothing: the roles alone decide.
+    pub scopes: BTreeSet<String>,
+    /// The claims the identity was read from.
+    pub claims: Map<String, Value>,
+    /// A name for people to read.
+    pub display_name: Option<String>,
+    /// The one session an `admin` role is confined to.
+    pub admin_session_scope: Option<String>,
+    /// Whether this came from a tunnel share cookie, which has its own
+    /// revocation.
+    pub tunnel_share: bool,
+}
+
+impl Principal {
+    /// A principal with roles and nothing else.
+    pub fn new(subject_id: impl Into<String>, roles: impl IntoIterator<Item = Role>) -> Self {
+        Self {
+            subject_id: subject_id.into(),
+            tenant_id: None,
+            roles: roles.into_iter().collect(),
+            scopes: BTreeSet::new(),
+            claims: Map::new(),
+            display_name: None,
+            admin_session_scope: None,
+            tunnel_share: false,
+        }
+    }
+
+    /// The name to show: the display name, or the subject.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self.display_name.as_deref() {
+            Some(name) if !name.is_empty() => name,
+            _ => &self.subject_id,
+        }
+    }
+}
+
+/// Claims are personal data, so only their names are shown.
+impl fmt::Debug for Principal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Principal")
+            .field("subject_id", &self.subject_id)
+            .field("tenant_id", &self.tenant_id)
+            .field("roles", &self.roles)
+            .field("scopes", &self.scopes)
+            .field("claims", &self.claims.keys().collect::<Vec<_>>())
+            .field("display_name", &self.display_name)
+            .field("admin_session_scope", &self.admin_session_scope)
+            .field("tunnel_share", &self.tunnel_share)
+            .finish()
+    }
+}
+
+/// Nobody in particular: a viewer.
+#[must_use]
+pub fn anonymous() -> Principal {
+    Principal::new(ANONYMOUS, [Role::Viewer])
+}
+
+/// One entry for the audit trail. Never holds a credential.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AuditEvent {
+    /// `auth.success`, `auth.failure` or `auth.webhook_idp_failure`.
+    pub action: &'static str,
+    /// Who it is about, when known.
+    pub principal: Option<String>,
+    /// The particulars.
+    pub detail: Map<String, Value>,
+}
+
+/// Receives audit events. The server points it at its audit log; it is called
+/// inline, so it must not block.
+pub type AuditHook = Arc<dyn Fn(AuditEvent) + Send + Sync>;
+
+/// Why a request could not be authenticated at all, as opposed to being
+/// anonymous.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum AuthError {
+    /// The configured mode does not exist.
+    #[error("unknown auth mode: {0}")]
+    UnknownMode(String),
+}
+
+/// Turns the credentials of a request into a principal.
+#[async_trait]
+pub trait IdentityProvider: Send + Sync {
+    /// The principal, or `None` when the request is to be denied.
+    async fn authenticate(&self, request: &AuthRequest) -> Result<Option<Principal>, AuthError>;
+}
