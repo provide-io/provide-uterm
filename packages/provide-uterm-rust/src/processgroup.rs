@@ -46,7 +46,9 @@ mod group {
     /// Refuses the groups that must never be signalled: `init`'s (`kill(-1)`
     /// reaches every process) and this process's own.
     fn judged(leader: i32) -> io::Result<Pid> {
-        let group = Pid::from_raw(leader).filter(|_| leader > 1);
+        // `from_raw` must not be given a negative number.
+        let group = Some(leader).filter(|leader| *leader > 1);
+        let group = group.and_then(Pid::from_raw);
         let group = group.filter(|&group| group != getpgrp());
         group.ok_or_else(|| io::Error::from(io::ErrorKind::PermissionDenied))
     }
