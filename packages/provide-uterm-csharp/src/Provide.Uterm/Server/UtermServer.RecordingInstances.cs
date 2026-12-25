@@ -131,6 +131,7 @@ public sealed partial class UtermServer
                 return full;
             }
 
+            DropTunnelTokens(def.SessionId);
             _deps.Registry.Upsert(def);
             return null;
         }
@@ -343,7 +344,7 @@ public sealed partial class UtermServer
         });
 
     /// <summary>
-    /// Delete a session and retire its recording, holding the id until both
+    /// Delete a session, with what opens it, and retire its recording, holding the id until both
     /// are done. False when another delete of the id is already under way.
     /// </summary>
     private async Task<bool> DeleteSessionAsync(string sessionId)
@@ -356,6 +357,7 @@ public sealed partial class UtermServer
         try
         {
             var existed = _deps.Registry.Delete(sessionId);
+            DropTunnelTokens(sessionId);
             await RetireSessionRecordingAsync(sessionId).ConfigureAwait(false);
             return existed;
         }

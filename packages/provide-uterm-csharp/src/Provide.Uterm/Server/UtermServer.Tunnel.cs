@@ -33,7 +33,7 @@ public sealed partial class UtermServer
         app.MapGet("/s/{sessionId}", (Delegate)HandleShareConsumer).AllowAnonymous();
     }
 
-    private MemoryTunnelStore EnsureTunnelStore() =>
+    internal MemoryTunnelStore EnsureTunnelStore() =>
         _deps.TunnelStore ?? (_lazyTunnelStore ??= new MemoryTunnelStore());
 
     private MemoryTunnelStore? _lazyTunnelStore;
@@ -169,9 +169,7 @@ public sealed partial class UtermServer
             return DetailError(403, "insufficient privileges");
         }
 
-        var store = EnsureTunnelStore();
-        store.DeleteToken(tunnelId);
-        store.DiscardInvitesForSession(tunnelId);
+        DropTunnelTokens(tunnelId);
         return Results.Json(new { ok = true, session_id = tunnelId }, JsonOpts);
     }
 

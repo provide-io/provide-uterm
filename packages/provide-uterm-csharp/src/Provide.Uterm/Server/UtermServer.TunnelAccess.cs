@@ -31,6 +31,18 @@ public sealed partial class UtermServer
     private static string TunnelCookie(string sessionId) => "uterm_tunnel_" + sessionId;
 
     /// <summary>
+    /// Drop what opens <paramref name="sessionId"/> without an account. A session that
+    /// ends takes it along, and one that begins starts without: it would open a later
+    /// session of the same name. The cutoffs of its share viewers stay for that reason.
+    /// </summary>
+    private void DropTunnelTokens(string sessionId)
+    {
+        var store = EnsureTunnelStore();
+        store.DeleteToken(sessionId);
+        store.DiscardInvitesForSession(sessionId);
+    }
+
+    /// <summary>
     /// The tokens of <paramref name="sessionId"/>, if this caller may still use them:
     /// they have expired neither, nor were they given to another address.
     /// </summary>

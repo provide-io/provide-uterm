@@ -142,6 +142,12 @@ public sealed partial class UtermServer
         if (err is not null) return err;
         var (subject, refused) = await RequestedSubject(ctx, sessionId).ConfigureAwait(false);
         if (refused is not null) return refused;
+        // The cutoffs of sessions that are gone would fill the table.
+        foreach (var gone in _deps.Authz.ShareViewerRevokedSessions().Where(id => !_deps.Registry.TryGetDefinition(id, out _)))
+        {
+            _deps.Authz.ForgetShareViewers(gone);
+        }
+
         double revokedAt;
         if (subject is not null)
         {

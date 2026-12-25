@@ -55,7 +55,7 @@ public sealed class ServerIntegrationViewerRevocationTests
     internal static async Task<(UtermServer Server, int Port)> BootAsync() =>
         await BootAsync(new AuthorizationService());
 
-    internal static async Task<(UtermServer Server, int Port)> BootAsync(AuthorizationService authz)
+    internal static async Task<(UtermServer Server, int Port)> BootAsync(AuthorizationService authz, params IEnumerable<string> others)
     {
         var port = FreePort();
         var cfg = UtermServerConfig.Default();
@@ -70,6 +70,7 @@ public sealed class ServerIntegrationViewerRevocationTests
             Visibility = "public",
             Owner = "owner1",
         });
+        cfg.Sessions.AddRange(others.Select(id => new SessionDefinition { SessionId = id, AutoStart = false }));
         var clock = new RealClock();
         var hub = new TermHub(new TermHubConfig { Clock = clock });
         hub.Registry.Put("bb", new WorkerTermState());
@@ -357,20 +358,24 @@ public sealed class ServerIntegrationViewerRevocationTests
         }
     }
 
+    /// <summary>
+    /// A deleted session keeps its cutoff, which refuses the old viewers of a later one
+    /// of the same name. The next revoke of any session clears those of sessions that
+    /// do not exist, as the reference does.
+    /// </summary>
     [Fact]
-    public async Task Deleting_a_session_forgets_its_cutoff()
+    public async Task A_revoke_clears_the_cutoffs_of_sessions_that_are_gone()
     {
         var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
+        var (server, port) = await BootAsync(authz, "kept");
         try
         {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            authz.RevokeShareViewers("gone", now);
+            authz.RevokeShareViewerSubject("gone-too", "share:gone-too:v", now);
+            authz.RevokeShareViewers("kept", now);
             Assert.Equal(HttpStatusCode.OK, (await PostRevokeAsync(port, "admin1", "admin")).StatusCode);
-            Assert.NotNull(authz.ShareViewerRevocation("bb"));
-            using var http = new HttpClient();
-            using var req = new HttpRequestMessage(HttpMethod.Delete, $"http://127.0.0.1:{port}/api/sessions/bb");
-            Identify((k, v) => req.Headers.TryAddWithoutValidation(k, v), "admin1", "admin", 100);
-            Assert.Equal(HttpStatusCode.OK, (await http.SendAsync(req)).StatusCode);
-            Assert.Null(authz.ShareViewerRevocation("bb"));
+            Assert.Equal(["bb", "kept"], authz.ShareViewerRevokedSessions().Order(StringComparer.Ordinal));
         }
         finally
         {
@@ -382,7 +387,8 @@ public sealed class ServerIntegrationViewerRevocationTests
     public async Task A_full_cutoff_table_answers_429()
     {
         var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
+        var (server, port) = await BootAsync(
+            authz, Enumerable.Range(0, AuthorizationService.ShareViewerRevocationsMax).Select(i => "other-" + i));
         try
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -404,7 +410,8 @@ public sealed class ServerIntegrationViewerRevocationTests
     public async Task An_owners_revokes_are_capped_per_principal_but_a_global_admins_are_not()
     {
         var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
+        var (server, port) = await BootAsync(
+            authz, Enumerable.Range(0, AuthorizationService.ShareViewerRevocationsPerPrincipalMax).Select(i => "mine-" + i));
         try
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -430,7 +437,8 @@ public sealed class ServerIntegrationViewerRevocationTests
     public async Task A_cutoff_the_cap_evicts_is_audited_by_session_and_principal()
     {
         var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
+        var (server, port) = await BootAsync(
+            authz, Enumerable.Range(0, AuthorizationService.ShareViewerRevocationsPerPrincipalMax).Select(i => "mine-" + i));
         var records = new List<IReadOnlyDictionary<string, object?>>();
         UtermServer.ViewersAudit = fields =>
         {

@@ -241,6 +241,46 @@ public sealed partial class TunnelShareAccessTests
         Assert.Equal(200, await StatusAsync(visitor, HttpMethod.Get, page));
     }
 
+    /// <summary>
+    /// A later session of the same name is another session. Nothing of the old one opens it:
+    /// not a cookie, not an invite nobody has used, not the token of the tunnel's client.
+    /// </summary>
+    [Theory]
+    [InlineData("one")]
+    [InlineData("all")]
+    [InlineData("rotated meanwhile")]
+    public async Task A_link_does_not_outlive_its_session(string how)
+    {
+        await using var server = await C100Server.StartAsync(new() { Configure = c => c.Auth.WorkerBearerToken = new string('w', 40) });
+        var tunnel = await OpenTunnelAsync(server);
+        var (viewer, page, cookie) = await FollowAsync(server, tunnel.Share);
+        using var _ = viewer;
+        using var admin = server.Http(server.AdminToken);
+        Assert.Equal(200, await StatusAsync(admin, HttpMethod.Post, $"/api/sessions/{tunnel.Id}/viewers/revoke"));
+        var cutoff = server.Deps.Authz.ShareViewerRevocation(tunnel.Id);
+
+        var left = server.Server.EnsureTunnelStore().GetToken(tunnel.Id)!;
+        Assert.Equal(200, await StatusAsync(admin, HttpMethod.Delete, how == "all" ? "/api/sessions" : "/api/sessions/" + tunnel.Id, how == "all" ? new { } : null));
+        if (how == "rotated meanwhile")
+        {
+            // A rotation that was under way when the session went.
+            server.Server.EnsureTunnelStore().PutToken(tunnel.Id, left);
+            server.Server.EnsureTunnelStore().IssueInvites(tunnel.Id, "a", "b", left.ExpiresAt, left.CreatedAt, null);
+        }
+
+        Assert.Equal(200, await StatusAsync(admin, HttpMethod.Post, "/api/sessions", new { session_id = tunnel.Id, visibility = "private" }));
+        Assert.Equal(401, await StatusAsync(viewer, HttpMethod.Get, page));
+        Assert.Equal(401, await StatusAsync(viewer, HttpMethod.Get, "/api/sessions/" + tunnel.Id));
+        Assert.Equal(HttpStatusCode.Unauthorized, await SocketAsync(server, $"/ws/browser/{tunnel.Id}/term", "Cookie", cookie));
+        Assert.Equal(HttpStatusCode.Unauthorized, await SocketAsync(server, "/tunnel/" + tunnel.Id, "Authorization", "Bearer " + tunnel.WorkerToken));
+        Assert.Equal(403, await StatusAsync(viewer, HttpMethod.Get, tunnel.Control));
+        Assert.Null(server.Server.EnsureTunnelStore().GetToken(tunnel.Id));
+
+        // Whom an embedder's cutoff refused stays refused: its token still names this id.
+        Assert.NotNull(cutoff);
+        Assert.Equal(cutoff, server.Deps.Authz.ShareViewerRevocation(tunnel.Id));
+    }
+
     /// <summary>An embedder may name a subject like a link's. It is still a token and no link.</summary>
     [Fact]
     public async Task A_subject_named_like_a_link_is_not_one()
