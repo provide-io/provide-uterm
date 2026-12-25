@@ -19,6 +19,8 @@ type Frame = Record<string, unknown>;
 export class FakeSocket implements SocketConnection {
   /** Every frame the server sent, and its raw output as `{type: "data"}`. */
   readonly received: Frame[] = [];
+  /** Every byte the server sent outside the control channel. */
+  readonly bytes: number[] = [];
   /** How the server ended it, if it did. */
   closed: { code: number; reason: string } | undefined;
   /** Whether what is sent to the peer still arrives. */
@@ -51,6 +53,13 @@ export class FakeSocket implements SocketConnection {
       throw new Error("connection closed");
     }
     this.received.push(...this.#decoder.feed(payload).map(asFrame));
+  }
+
+  async sendBytes(payload: Uint8Array): Promise<void> {
+    if (this.broken || this.#over) {
+      throw new Error("connection closed");
+    }
+    this.bytes.push(...payload);
   }
 
   close(code: number, reason = ""): void {

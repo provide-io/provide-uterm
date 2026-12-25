@@ -11,7 +11,6 @@ import { recording } from "../testing/recording-logger.ts";
 import { ask, serve } from "../testing/served.ts";
 import { MAX_WATCHERS_PER_WORKER } from "./event-subscription.ts";
 import { matchesShape } from "./route-binding.ts";
-import { SERVER_ROUTES } from "./server-routes.ts";
 
 const { unanswerable } = loadGolden<{
   unanswerable: {
@@ -25,7 +24,7 @@ const { unanswerable } = loadGolden<{
 }>("security_requests_golden.json");
 
 const isServed = ({ method, path }: { method: string; path: string }) =>
-  SERVER_ROUTES.some((one) => one.method === method && matchesShape(path.split("?")[0] as string, one.template));
+  serve([]).app.routes.some((one) => one.method === method && matchesShape(path.split("?")[0] as string, one.template));
 
 describe("a read that cannot be answered now", () => {
   it.each(unanswerable.filter(isServed))(

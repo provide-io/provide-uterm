@@ -20,7 +20,6 @@ import { ask, serve } from "../testing/served.ts";
 import { handleApprovalRequest } from "./approval-routes.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { handleHijackRequest } from "./hijack-routes.ts";
-import { SERVER_ROUTES } from "./server-routes.ts";
 
 /** Open to anyone. */
 const PUBLIC = ["GET /api/health", "GET /healthz", "GET /readyz"];
@@ -75,22 +74,26 @@ const { server: REFERENCE } = loadGolden<{ server: { method: string; path: strin
   "routeaccess_golden.json",
 );
 
-/** What each route answers when `headers` are all that says who is asking, by status. */
-async function walk(headers: Record<string, string>, id = "s"): Promise<Map<number, string[]>> {
-  const { app } = bootstrapServer({
+function build() {
+  return bootstrapServer({
     document: { auth: JWT_AUTH, sessions: [{ session_id: "s", visibility: "public", input_mode: "hijack" }] },
   });
+}
+
+/** What each route answers when `headers` are all that says who is asking, by status. */
+async function walk(headers: Record<string, string>, id = "s"): Promise<Map<number, string[]>> {
+  const { app } = build();
   const seen = new Map<number, string[]>();
   const see = (status: number, route: string) => seen.set(status, [...(seen.get(status) ?? []), route].sort());
-  for (const { method, template } of SERVER_ROUTES.filter((route) => route.method === "WS")) {
-    const path = template.replace(/\{\w+\}/g, id);
+  for (const { method, template } of app.routes.filter((route) => route.method === "WS")) {
+    const path = template.replace(/\{\*?\w+\}/g, id);
     const opened = await app.upgrade(new Request(`http://127.0.0.1${path}`, { headers }));
     see(opened instanceof Response ? opened.status : 101, `${method} ${template}`);
   }
-  const plain = SERVER_ROUTES.filter((route) => route.method !== "WS");
+  const plain = app.routes.filter((route) => route.method !== "WS");
   for (const template of new Set(plain.map((route) => route.template))) {
     for (const method of HTTP_METHODS) {
-      const path = template.replace(/\{\w+\}/g, id);
+      const path = template.replace(/\{\*?\w+\}/g, id);
       const { status } = await app.handle(new Request(`http://127.0.0.1${path}`, { method, headers }));
       see(status, `${method} ${template}`);
     }
@@ -115,7 +118,7 @@ describe("a caller nobody knows", () => {
     const reference = new Map(REFERENCE.map(({ method, path, status }) => [`${method} ${path}`, status]));
     const seen = await walk({});
     const answered = [...seen].flatMap(([status, routes]) => routes.map((route) => [route, status] as const));
-    for (const { method, template } of SERVER_ROUTES) {
+    for (const { method, template } of build().app.routes) {
       const route = `${method} ${template}`;
       // One the reference does not have is nobody's until somebody decides otherwise.
       expect(new Map(answered).get(route), route).toBe(reference.get(route) ?? 401);

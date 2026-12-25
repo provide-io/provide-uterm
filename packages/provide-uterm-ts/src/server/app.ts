@@ -29,8 +29,9 @@
  */
 
 import type { OutboundWay } from "../egress/index.ts";
-import { ANONYMOUS_SUBJECT, ApiKeyStore } from "../serverauth/index.ts";
+import { ANONYMOUS_SUBJECT, ApiKeyStore, anonymousPrincipal } from "../serverauth/index.ts";
 import { coerceServerConfig, SERVER_CONFIG_DEFAULTS, type SecurityPosture } from "../serverconfig/index.ts";
+
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { type AuditChainSettings, AuditLog } from "./audit-log.ts";
 import { EventStreams } from "./event-streams.ts";
@@ -42,7 +43,7 @@ import type { RecordingAccess } from "./recording-routes.ts";
 import { identityProviderFor, type RequestAuthSettings, upgradePrincipal } from "./request-auth.ts";
 import { loggedRequest } from "./request-log.ts";
 import { matchesShape } from "./route-binding.ts";
-import { pathParams, routesAt } from "./server-routes.ts";
+import { featureRoutes, isAt, pathParams, type ServerRoute, SOCKET_ROUTES } from "./server-routes.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionLifecycle } from "./session-lifecycle.ts";
 import type { SessionRegistry } from "./session-registry.ts";
@@ -127,6 +128,8 @@ export interface ServerApp {
    * could not yet serve.
    */
   ready: boolean;
+  /** Every route there is, and which of them anybody may ask. */
+  readonly routes: readonly ServerRoute[];
 }
 
 /** The parts of the app an operational handler reads. */
@@ -157,7 +160,6 @@ const PROBES = new Map<string, Probe>([
   ["/readyz", (app) => readinessReport(app.ready)],
 ]);
 
-const FEATURE_ROUTES = FEATURES.flatMap(({ routes = [] }) => routes);
 const FEATURE_SOCKETS = FEATURES.flatMap(({ sockets = [] }) => sockets);
 
 /** Build the application. */
@@ -179,6 +181,18 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   for (const feature of FEATURES) {
     feature.install?.(services);
   }
+  const probes = [...PROBES].map(
+    ([template, probe]): FeatureRoute => ({
+      method: "GET",
+      template,
+      public: true,
+      handle: async () => {
+        const { status, body } = probe(app);
+        return Response.json(body, { status });
+      },
+    }),
+  );
+  const routes = [...probes, ...featureRoutes(services)];
   const origins = new OriginGate(options.allowedOrigins ?? []);
   const logger = options.logger ?? getLogger("provide.uterm.server.viewers");
   const requestLogger = options.logger ?? getLogger("provide.uterm.server.http");
@@ -204,7 +218,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     // below would make of it, and nothing in it that is not public before
     // the caller is known: neither whether a session exists nor the grammar
     // of an id is for an anonymous caller to probe.
-    const here = routesAt(path).filter((one) => one.method !== "WS");
+    const here = routes.filter((one) => isAt(path, one.template));
     if (here.length === 0) {
       return refusal(404, "Not Found");
     }
@@ -213,23 +227,17 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       const allowed = here.map((one) => one.method).sort();
       return refusal(405, "Method Not Allowed", { Allow: allowed.join(", ") });
     }
+    const params = pathParams(path, route.template);
     if (route.public === true) {
-      // Present, because nothing else is public.
-      const { status, body } = (PROBES.get(path) as Probe)(app);
-      return Response.json(body, { status });
+      return route.handle(services, { request, url, params, principal: anonymousPrincipal(), clientAddress });
     }
     const principal = await services.identity.principal({ headers: request.headers, clientAddress });
     if (principal.subject_id === ANONYMOUS_SUBJECT) {
       options.hub.store.metric("auth_failures_http_total");
       return refusal(401, UNAUTHENTICATED_DETAIL);
     }
-    // Present, because what is not public is a feature's.
-    const feature = FEATURE_ROUTES.find(
-      (one) => one.method === method && one.template === route.template,
-    ) as FeatureRoute;
-    const params = pathParams(path, route.template);
     try {
-      return await feature.handle(services, { request, url, params, principal, clientAddress });
+      return await route.handle(services, { request, url, params, principal, clientAddress });
     } catch (error) {
       if (!(error instanceof OutputPolicyUnavailableError)) {
         throw error;
@@ -288,6 +296,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   }
 
   return {
+    routes: [...routes, ...SOCKET_ROUTES],
     handle,
     upgrade,
     start,

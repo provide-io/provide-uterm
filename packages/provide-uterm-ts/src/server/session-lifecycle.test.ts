@@ -265,7 +265,8 @@ describe("a session that is made", () => {
 
   it("is seen by those the server says when it does not say, and tells when it goes", async () => {
     const gone: string[] = [];
-    const { sessions, registry } = build({ defaultVisibility: "private", onRemoved: (id) => gone.push(id) });
+    const { sessions, registry } = build({ defaultVisibility: "private" });
+    sessions.onRemoved.push((id) => gone.push(id));
     expect((await sessions.create({ session_id: "a" })).visibility).toBe("private");
     expect((await sessions.create({ session_id: "b", visibility: "public" })).visibility).toBe("public");
     await sessions.create({ session_id: "c", display_name: null, owner: 7, recording_enabled: 1, auto_start: "" });
