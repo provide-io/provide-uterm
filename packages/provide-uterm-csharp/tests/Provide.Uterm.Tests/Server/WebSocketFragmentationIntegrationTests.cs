@@ -13,6 +13,7 @@ using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
 using Provide.Uterm.TunnelClient;
+using Provide.Uterm.Tests.Hub;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -267,6 +268,7 @@ public sealed class WebSocketFragmentationIntegrationTests
         socket.Options.SetRequestHeader("Authorization", "Bearer " + fixture.BrowserToken);
         await socket.ConnectAsync(fixture.BrowserUri, CancellationToken.None);
         for (var i = 0; i < 3; i++) await ReceiveTextAsync(socket);
+        await fixture.Hub.BrowsersStartedAsync();
         return socket;
     }
 

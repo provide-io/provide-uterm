@@ -163,6 +163,7 @@ public sealed class WorkerFrameTests
             };
             // The last of what a browser is told on arrival.
             await watched.ShownAsync("presence_sync");
+            await server.Hub.BrowsersStartedAsync();
             return watched;
         }
 
