@@ -199,12 +199,12 @@ def test_restore_state_with_input_mode() -> None:
 def test_restore_state_with_deleted_tombstone() -> None:
     """A deleted session restores as deleted instead of reviving state."""
     rt = _make_runtime("w1")
-    rt.store.mark_deleted("w1")
+    rt.store.erase("w1", 1_000.0)
     rt.lifecycle_state = "running"
     rt._deleted_at = None
     rt._restore_state()
     assert rt.lifecycle_state == "deleted"
-    assert rt._deleted_at is not None
+    assert rt._deleted_at == 1_000.0
 
 
 def test_restore_state_ignores_runtime_null_tombstone(monkeypatch: pytest.MonkeyPatch) -> None:

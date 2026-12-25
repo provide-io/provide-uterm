@@ -91,7 +91,7 @@ class _Runtime(Reader):
             current_event_seq=lambda *_a, **_k: 0,
             min_event_seq=lambda *_a, **_k: 0,
             save_input_mode=lambda *_a, **_k: None,
-            mark_deleted=lambda *_a, **_k: None,
+            erase=lambda *_a, **_k: None,
         )
 
 

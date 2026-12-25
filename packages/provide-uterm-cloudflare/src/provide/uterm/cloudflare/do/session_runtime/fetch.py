@@ -198,6 +198,11 @@ class _FetchMixin:
                     self._restore_state()
                     return
 
+    @staticmethod
+    def _gone(path: str) -> Response:
+        """The answer to whatever is asked of a session that was deleted."""
+        return Response.json({"error": "not_found", "path": path}, status=404)
+
     async def fetch(self, request: Any) -> Response:
         with tracer.start_as_current_span("uterm.cloudflare.fetch"):
             return await self._fetch_impl(request)
@@ -227,11 +232,7 @@ class _FetchMixin:
                 return await self._take_other_credentials(request)
             return await self._redeem_tunnel_invite(request)
         if self._deleted_at is not None:
-            return Response(
-                json.dumps({"error": "not_found", "path": urlparse(str(request.url)).path}, ensure_ascii=True),
-                status=404,
-                headers={"content-type": "application/json"},
-            )
+            return self._gone(path)
         await self._ensure_entry()
 
         # Parse URL once — reused for worker WS check and socket role routing.
@@ -307,6 +308,9 @@ class _FetchMixin:
                         headers={"content-type": "application/json"},
                     )
 
+            # Meanwhile the registry and the keys of the sign-in were asked.
+            if self._deleted_at is not None:
+                return self._gone(path)
             self._admit()
             client, server = WebSocketPair.new().object_values()
             self.ctx.acceptWebSocket(server)

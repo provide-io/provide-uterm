@@ -285,6 +285,8 @@ class _SessionRuntimeIoMixin:
         # Python None.  Treat only real numeric timestamps as tombstones.
         if isinstance(deleted_at, (float, int)):
             self._deleted_at = float(deleted_at)
+            # An earlier version left the session's data where it was.
+            self.store.erase(self.worker_id, self._deleted_at)
             self.lifecycle_state = "deleted"
             return
         hijack_id = row.get("hijack_id")

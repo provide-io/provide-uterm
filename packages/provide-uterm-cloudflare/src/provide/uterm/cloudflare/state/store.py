@@ -28,8 +28,11 @@ class SqliteStateStore:
     def __init__(self, exec_sql: SqlExecutor, max_events_per_worker: int = 2000):
         self._exec = exec_sql
         self._max_events = max(1, max_events_per_worker)
+        self._erased = False
 
     def _run(self, sql: str, *params: object) -> Any:
+        if self._erased and not sql.lstrip().startswith("SELECT"):
+            return []
         if not params:
             return self._exec(sql)
         try:
@@ -213,27 +216,31 @@ class SqliteStateStore:
             worker_id,
         )
 
-    def mark_deleted(self, worker_id: str) -> None:
-        """Persist a tombstone for a deleted session."""
-        now = time.time()
+    def erase(self, worker_id: str, deleted_at: float) -> None:
+        """Forget the session, but for when it was deleted, and write nothing any more.
+
+        The object lives on for good, and so does what stays in here. That
+        goes for the events too, which are the recording: the hosted server
+        keeps its events in memory only, and a recording that is a file it
+        moves aside, for the operator. There is no such place here.
+        """
+        for table in (
+            "DELETE FROM session_state",
+            "DELETE FROM session_events",
+            "DELETE FROM session_meta",
+            "DELETE FROM resume_tokens",
+            "DELETE FROM webhooks",
+            "DELETE FROM tunnel_invite_state",
+        ):
+            self._run(table)
         self._run(
-            """
-            INSERT INTO session_state(worker_id, deleted_at, updated_at)
-            VALUES(?, ?, ?)
-            ON CONFLICT(worker_id) DO UPDATE SET
-                hijack_id = NULL,
-                owner = NULL,
-                lease_expires_at = NULL,
-                acquired_by = NULL,
-                last_snapshot_json = NULL,
-                worker_generation = NULL,
-                deleted_at = excluded.deleted_at,
-                updated_at = excluded.updated_at
-            """,
+            "INSERT INTO session_state(worker_id, deleted_at, updated_at) VALUES(?, ?, ?)",
             worker_id,
-            now,
-            now,
+            deleted_at,
+            deleted_at,
         )
+        # What was under way when the session was deleted must not put it back.
+        self._erased = True
 
     def save_worker_generation(self, worker_id: str, generation: str | None) -> None:
         """Persist the only worker generation allowed to publish or disconnect."""

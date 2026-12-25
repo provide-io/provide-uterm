@@ -166,10 +166,11 @@ async def _delete(
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     async with runtime.input_delivery_guard():
+        deleted_at = time.time()
+        # First: a session that cannot be erased would be back after a while.
+        runtime.store.erase(runtime.worker_id, deleted_at)
         runtime.lifecycle_state = "deleted"
-        runtime._deleted_at = time.time()  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-        with contextlib.suppress(Exception):
-            runtime.store.mark_deleted(runtime.worker_id)
+        runtime._deleted_at = deleted_at  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
         sockets = [
             runtime.worker_ws,
             *getattr(runtime, "browser_sockets", {}).values(),
