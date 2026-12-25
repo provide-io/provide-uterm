@@ -194,6 +194,8 @@ def _validate_auth_config(config: ServerConfig) -> None:
             "Direct exposure allows any client to claim any identity.",
             f"trusted proxy IPs {sorted(trusted_proxy_ips)}" if trusted_proxy_ips else "all callers",
         )
+    if config.auth.identity_provider == "webhook" and not config.auth.webhook_idp_url:
+        raise ValueError("auth.webhook_idp_url is required when auth.identity_provider='webhook'")
     # All authenticated modes (jwt, header, …) require a worker bearer token.
     if _is_blank(config.auth.worker_bearer_token):
         raise ValueError(f"auth.worker_bearer_token is required when auth.mode='{mode}'")

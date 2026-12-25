@@ -434,6 +434,12 @@ def _startup_settings() -> list[tuple[str, dict[str, Any]]]:
             for secret in (None, "short", "x" * 32)
         )
         rows.append((host, {**JWT, "webhook_idp_secret": "short"}))
+        # A webhook to ask, and no place to ask it at: nobody else answers for it.
+        rows.extend(
+            (host, {**WEBHOOK, "webhook_idp_secret": WORKER_TOKEN, "webhook_idp_url": url} | settings)
+            for url in (None, "")
+            for settings in ({}, {"mode": "api_key"}, {"webhook_idp_require_signed_response": False})
+        )
     # The switch that asks for on loopback what a routable bind always gets.
     strict = {"require_jwt_in_production": True}
     rows.extend(

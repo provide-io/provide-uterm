@@ -2744,6 +2744,80 @@
     },
     {
       "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "corpus-worker-bearer-value-of-forty-two-ch",
+        "webhook_idp_url": null,
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_url is required when auth.identity_provider='webhook'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "api_key",
+        "webhook_idp_secret": "corpus-worker-bearer-value-of-forty-two-ch",
+        "webhook_idp_url": null,
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_url is required when auth.identity_provider='webhook'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_require_signed_response": false,
+        "webhook_idp_secret": "corpus-worker-bearer-value-of-forty-two-ch",
+        "webhook_idp_url": null,
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_url is required when auth.identity_provider='webhook'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "corpus-worker-bearer-value-of-forty-two-ch",
+        "webhook_idp_url": "",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_url is required when auth.identity_provider='webhook'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "api_key",
+        "webhook_idp_secret": "corpus-worker-bearer-value-of-forty-two-ch",
+        "webhook_idp_url": "",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_url is required when auth.identity_provider='webhook'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_require_signed_response": false,
+        "webhook_idp_secret": "corpus-worker-bearer-value-of-forty-two-ch",
+        "webhook_idp_url": "",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_url is required when auth.identity_provider='webhook'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
         "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
         "mode": "dev",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
@@ -4346,6 +4420,80 @@
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
       "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "corpus-worker-bearer-value-of-forty-two-ch",
+        "webhook_idp_url": null,
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_url is required when auth.identity_provider='webhook'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "api_key",
+        "webhook_idp_secret": "corpus-worker-bearer-value-of-forty-two-ch",
+        "webhook_idp_url": null,
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_url is required when auth.identity_provider='webhook'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_require_signed_response": false,
+        "webhook_idp_secret": "corpus-worker-bearer-value-of-forty-two-ch",
+        "webhook_idp_url": null,
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_url is required when auth.identity_provider='webhook'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "corpus-worker-bearer-value-of-forty-two-ch",
+        "webhook_idp_url": "",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_url is required when auth.identity_provider='webhook'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "api_key",
+        "webhook_idp_secret": "corpus-worker-bearer-value-of-forty-two-ch",
+        "webhook_idp_url": "",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_url is required when auth.identity_provider='webhook'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_require_signed_response": false,
+        "webhook_idp_secret": "corpus-worker-bearer-value-of-forty-two-ch",
+        "webhook_idp_url": "",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_url is required when auth.identity_provider='webhook'",
       "host": "0.0.0.0"
     },
     {

@@ -26,8 +26,10 @@ def _config(host: str = _ROUTABLE, *, config: dict[str, Any] | None = None, **au
 
 
 _HEADER = {"mode": "header", "header_mode_acknowledged": True}
-_WEBHOOK = {"identity_provider": "webhook", "webhook_idp_secret": _STRONG}
-_UNSIGNED = {"identity_provider": "webhook", "webhook_idp_require_signed_response": False}
+_IDP = {"identity_provider": "webhook", "webhook_idp_url": "https://idp.example/who"}
+_WEBHOOK = {**_IDP, "webhook_idp_secret": _STRONG}
+_UNSIGNED = {**_IDP, "webhook_idp_require_signed_response": False}
+_NOWHERE = "auth.webhook_idp_url is required when auth.identity_provider='webhook'"
 
 
 @pytest.mark.parametrize(
@@ -67,6 +69,8 @@ _UNSIGNED = {"identity_provider": "webhook", "webhook_idp_require_signed_respons
                 "that can reach the listener can claim any role via X-Uterm-Role."
             ),
         ),
+        ({**_WEBHOOK, "webhook_idp_url": None}, ValueError, _NOWHERE),
+        ({**_WEBHOOK, "webhook_idp_url": ""}, ValueError, _NOWHERE),
         ({"worker_bearer_token": None}, ValueError, "auth.worker_bearer_token is required when auth.mode='jwt'"),
         (
             {"worker_bearer_token": f"Change-Me-{_STRONG}"},
