@@ -348,6 +348,14 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     answers: [false, true],
   }),
 
+  fanout_allow_unknown_members: () => ({
+    given: JWT,
+    set: { fanout_allow_unknown_members: true },
+    ask: async (server) =>
+      (await ask(server, "POST", "/api/fanout/groups", { worker_ids: ["ghost"] }, bearer(server))).status,
+    answers: [400, 200],
+  }),
+
   "governance.policy_webhook_url": () => ({
     set: { governance: { policy_webhook_url: engineUrl } },
     ask: policy,

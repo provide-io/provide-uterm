@@ -200,7 +200,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "audit.chain_enabled": refused("it keeps no audit chain"),
   "audit.chain_file": warned("it keeps no audit chain"),
 
-  fanout_allow_unknown_members: warned("it serves no fan-out routes"),
+  fanout_allow_unknown_members: applied("whether a group may hold sessions that are not there"),
 
   "sessions.session_id": applied("what the session is called"),
   "sessions.display_name": applied("what a reader is shown"),

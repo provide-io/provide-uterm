@@ -108,9 +108,9 @@ export interface FanOutControllerOptions {
 /** Per-send overrides for the group's timings. */
 export interface SendOptions {
   /** How long a session must be silent before its output is considered done. */
-  quiesceMs?: number;
+  quiesceMs?: number | undefined;
   /** Hard cap on how long to wait for any one session. */
-  maxResponseMs?: number;
+  maxResponseMs?: number | undefined;
 }
 
 /** A command held awaiting approval. */

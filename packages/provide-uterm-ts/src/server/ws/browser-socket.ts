@@ -53,8 +53,9 @@ export async function serveBrowser(
   principal: ServerPrincipal,
   role: BrowserRole,
   dismissed: () => Dismissal | undefined,
+  clientAddress?: string,
 ): Promise<void> {
-  const peer = new BrowserPeer(connection, principal);
+  const peer = new BrowserPeer(connection, principal, clientAddress);
   const session: BrowserSession = { hub, workerId, peer, tookOver: false };
   let joined: BrowserRegistration;
   try {

@@ -49,6 +49,28 @@ export interface PolicyWebhookOptions {
   ca?: string | undefined;
 }
 
+/** The policy engine `config` names, `governance.policy_webhook_url`, if it names one. */
+export function policyWebhookOf(
+  config: Readonly<Record<string, unknown>>,
+  now: PolicyWebhookOptions["now"],
+): PolicyWebhookOptions | undefined {
+  const governance = config.governance as {
+    policy_webhook_url: string | null;
+    policy_webhook_secret: string | null;
+    policy_webhook_timeout_s: number;
+  };
+  const security = config.security as { egress_proxy_url: string | null };
+  return governance.policy_webhook_url
+    ? {
+        url: governance.policy_webhook_url,
+        secret: governance.policy_webhook_secret ?? undefined,
+        timeoutS: governance.policy_webhook_timeout_s,
+        egressProxyUrl: security.egress_proxy_url ?? undefined,
+        now,
+      }
+    : undefined;
+}
+
 const ACTIONS: ReadonlySet<unknown> = new Set(["allow", "deny", "hold"]);
 
 /** Every secret the server knows the look of, masked. */

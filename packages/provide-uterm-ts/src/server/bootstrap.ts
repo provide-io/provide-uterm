@@ -42,6 +42,7 @@ import {
 import { registerHostedConnectors } from "./connect/index.ts";
 import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
 import type { OutputPolicy } from "./output-policy.ts";
+import { policyWebhookOf } from "./policy-webhook.ts";
 import { SessionHub } from "./session-hub.ts";
 import { SessionLifecycle } from "./session-lifecycle.ts";
 import { buildRecordingStore, recordingSettingsFrom } from "./session-recording.ts";
@@ -214,25 +215,6 @@ function checkedConfig(options: BootstrapOptions): Record<string, unknown> {
   return coerceServerConfig(merged);
 }
 
-/** The gate for the operator's policy engine, if one is configured. */
-function webhookInputPolicy(
-  config: Readonly<Record<string, unknown>>,
-  now: BootstrapOptions["now"],
-): InputPolicyGate | undefined {
-  const governance = section(config, "governance");
-  const url = governance.policy_webhook_url as string | null;
-  if (!url) {
-    return undefined;
-  }
-  return new WebhookInputPolicyGate({
-    url,
-    secret: (governance.policy_webhook_secret as string | null) ?? undefined,
-    timeoutS: governance.policy_webhook_timeout_s as number,
-    egressProxyUrl: section<SecuritySettings>(config, "security").egress_proxy_url ?? undefined,
-    now,
-  });
-}
-
 /**
  * Assemble a server.
  *
@@ -288,9 +270,10 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // metrics surface into nothing while every call site still read correctly.
   const metrics = new Map<string, number>();
   registerHostedConnectors(options.logger ?? getLogger("provide.uterm.server.connectors"));
+  const policyWebhook = policyWebhookOf(config, options.now);
   const hub = new SessionHub({
     wallNow: options.now,
-    inputPolicy: options.inputPolicy ?? webhookInputPolicy(config, options.now),
+    inputPolicy: options.inputPolicy ?? (policyWebhook && new WebhookInputPolicyGate(policyWebhook)),
     outputPolicy: options.outputPolicy,
     restAcquireRate: config.rest_acquire_rate_limit_per_sec as number,
     restSendRate: config.rest_send_rate_limit_per_sec as number,

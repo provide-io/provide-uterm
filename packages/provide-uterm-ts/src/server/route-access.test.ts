@@ -27,9 +27,11 @@ const PUBLIC = ["GET /api/health", "GET /healthz", "GET /readyz"];
 
 /** For somebody the server knows. */
 const GUARDED = [
+  "DELETE /api/fanout/groups/{group_id}",
   "DELETE /api/sessions",
   "DELETE /api/sessions/{session_id}",
   "GET /api/approvals",
+  "GET /api/fanout/groups",
   "GET /api/sessions",
   "GET /api/sessions/{session_id}",
   "GET /api/sessions/{session_id}/events",
@@ -44,6 +46,9 @@ const GUARDED = [
   "PATCH /api/sessions/{session_id}",
   "POST /api/approvals/{request_id}/approve",
   "POST /api/approvals/{request_id}/reject",
+  "POST /api/fanout/groups",
+  "POST /api/fanout/groups/{group_id}/grants",
+  "POST /api/fanout/groups/{group_id}/send",
   "POST /api/sessions",
   "POST /api/sessions/{session_id}/analyze",
   "POST /api/sessions/{session_id}/annotate",

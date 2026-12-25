@@ -12,7 +12,7 @@ import { UNKNOWN_CLIENT } from "./hijack-routes.ts";
 /** Write down that the caller did `action` to `sessionId`. Port of `audit_event`. */
 export function auditEvent(
   app: AppServices,
-  call: RouteCall,
+  call: Pick<RouteCall, "principal" | "clientAddress">,
   action: string,
   sessionId: string,
   detail: Readonly<Record<string, unknown>> = {},
