@@ -47,6 +47,12 @@ It serves:
 - `POST /api/sessions/{id}/viewers/revoke` and the held commands under
   `/api/approvals`;
 - the API keys, under `/api/keys`;
+- quick connect with `POST /api/connect`, and tunnels: `POST /api/tunnels` with
+  the links to share one by, new ones and none any more under
+  `/api/tunnels/{id}/tokens`, and `/s/{id}`, where a link is exchanged for a
+  cookie;
+- the counters under `/api/metrics` and `/api/metrics/prometheus`, and
+  `/api/security-posture`;
 - fan-out: the groups under `/api/fanout/groups` and what is sent to them, over
   HTTP and with `fanout_send` on a browser's socket;
 - DeckMux presence: who is in a session, what they look at and who drives;
