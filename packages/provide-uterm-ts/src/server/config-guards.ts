@@ -11,6 +11,7 @@
  */
 
 import { isLoopbackHost } from "../egress/index.ts";
+import { isPublicKeyText } from "../serverauth/public-key.ts";
 
 /** Secrets somebody meant to replace. */
 const PLACEHOLDER_VALUES: ReadonlySet<string> = new Set([
@@ -32,9 +33,6 @@ const PLACEHOLDER_MARKERS = ["change-me", "changeme", "placeholder", "replace-me
 /** The shortest secret taken: 32 characters are 128 bits in any common encoding. */
 const MIN_SECRET_CHARS = 32;
 
-/** What a PEM file starts with. */
-const PEM_PREFIX = "-----BEGIN";
-
 /** As much of `[auth]` as the token secret is judged by. */
 export interface TokenSecretSettings {
   jwt_public_key_pem: string | null;
@@ -50,13 +48,14 @@ export interface TokenSecretSettings {
  * asks for it.
  */
 export function tokenSecretComplaint(auth: TokenSecretSettings, host: string): string | undefined {
-  const secret = (auth.jwt_public_key_pem ?? "").trim();
-  if (secret.startsWith(PEM_PREFIX)) {
+  const configured = auth.jwt_public_key_pem ?? "";
+  if (isPublicKeyText(configured)) {
     return (
-      "auth.jwt_public_key_pem holds a PEM key, which this server would use as an HS256 secret: anybody who knows " +
-      "the public key could forge a token. It verifies HS256 only; set a shared secret"
+      "auth.jwt_public_key_pem holds a public key, which this server would use as an HS256 secret: anybody who " +
+      "knows the key could forge a token. It verifies HS256 only; set a shared secret"
     );
   }
+  const secret = configured.trim();
   if (secret === "" || (isLoopbackHost(host) && !auth.require_jwt_in_production)) {
     return undefined;
   }

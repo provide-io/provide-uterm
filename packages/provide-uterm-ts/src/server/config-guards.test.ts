@@ -24,8 +24,8 @@ describe("the secret tokens are verified with", () => {
     expect(() => start(key)).toThrow(ServerBootstrapError);
     expect(() => start(key)).toThrow(
       new ServerBootstrapError(
-        "auth.jwt_public_key_pem holds a PEM key, which this server would use as an HS256 secret: anybody who " +
-          "knows the public key could forge a token. It verifies HS256 only; set a shared secret",
+        "auth.jwt_public_key_pem holds a public key, which this server would use as an HS256 secret: anybody who " +
+          "knows the key could forge a token. It verifies HS256 only; set a shared secret",
       ),
     );
   });
