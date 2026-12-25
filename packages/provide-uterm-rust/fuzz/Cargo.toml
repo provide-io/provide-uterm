@@ -22,6 +22,7 @@ flate2 = "1"
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+tokio = { version = "1", features = ["io-util", "net", "rt", "time"] }
 tokio = { version = "1", features = ["rt", "time"] }
 
 [[bin]]
@@ -172,6 +173,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "emulator_process"
+path = "fuzz_targets/emulator_process.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "fileio_load_ans"
 path = "fuzz_targets/fileio_load_ans.rs"
 test = false
@@ -277,6 +285,27 @@ doc = false
 bench = false
 
 [[bin]]
+name = "render_image"
+path = "fuzz_targets/render_image.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "render_segments"
+path = "fuzz_targets/render_segments.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "render_snapshot"
+path = "fuzz_targets/render_snapshot.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "replay_log"
 path = "fuzz_targets/replay_log.rs"
 test = false
@@ -307,6 +336,27 @@ bench = false
 [[bin]]
 name = "session_snapshot"
 path = "fuzz_targets/session_snapshot.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shell_cast"
+path = "fuzz_targets/shell_cast.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shell_dispatch"
+path = "fuzz_targets/shell_dispatch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shell_linebuffer"
+path = "fuzz_targets/shell_linebuffer.rs"
 test = false
 doc = false
 bench = false

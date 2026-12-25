@@ -11,7 +11,6 @@
 //!
 //! Every exported type is safe for concurrent use.
 
-mod canonical;
 mod edge;
 mod identity;
 mod names;
@@ -40,6 +39,10 @@ pub use service::{AnonConn, Broadcaster, Conn, DeckMuxPresence, Principal};
 pub use transfer::{TransferManager, MAX_QUEUED_USERS, MAX_QUEUE_LENGTH};
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// Containers nested deeper than this are refused: the reference decoder's
+/// control-frame depth limit.
+const MAX_JSON_DEPTH: usize = 32;
 
 /// Errors raised by `DeckMux` operations.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -70,9 +73,4 @@ pub enum DeckMuxError {
 /// section here leaves the data consistent, so poisoning carries no meaning.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Python `str.isspace`: Unicode whitespace plus the information separators.
-fn is_py_space(c: char) -> bool {
-    c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)
 }

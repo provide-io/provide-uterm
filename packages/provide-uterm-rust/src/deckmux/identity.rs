@@ -11,15 +11,21 @@ use hmac::{Hmac, Mac};
 use serde_json::{Map, Value};
 use sha2::Sha256;
 
-use super::canonical::{dumps_object, number_repr, COMPACT_SORTED};
-use super::is_py_space;
 use super::names::{generate_color, generate_initials, generate_name};
 use super::presence::UserPresence;
 use super::service::Principal;
+use super::MAX_JSON_DEPTH;
+use crate::pycompat::is_py_space;
+use crate::pycompat::{dumps_map_bounded, json_number, DumpsLimits, DumpsOptions};
 
 /// Largest canonical claims encoding accepted: the reference's 1 MiB control
 /// payload limit, times the worst-case growth of `ensure_ascii` escaping.
 pub const MAX_CLAIMS_BYTES: usize = 6 * 1_048_576;
+
+const CLAIMS_LIMITS: DumpsLimits = DumpsLimits {
+    max_depth: MAX_JSON_DEPTH,
+    max_bytes: MAX_CLAIMS_BYTES,
+};
 
 /// An identity subject with free-form claims and an SSH fingerprint.
 #[derive(Clone, Default, PartialEq)]
@@ -50,7 +56,7 @@ fn supported_version(value: Option<&Value>) -> Option<String> {
     match value? {
         Value::Bool(true) => Some("True".to_owned()),
         Value::Number(n) => {
-            let repr = number_repr(n);
+            let repr = json_number(n);
             (n.as_f64() == Some(1.0)).then_some(repr)
         }
         _ => None,
@@ -85,7 +91,7 @@ pub fn parse_identity_frame(
         .cloned()
         .unwrap_or_default();
     // Bounds the claims whether or not a signature is checked.
-    let claims_json = dumps_object(&claims, COMPACT_SORTED, MAX_CLAIMS_BYTES)?;
+    let claims_json = dumps_map_bounded(&claims, &DumpsOptions::CANONICAL, CLAIMS_LIMITS)?;
     let fingerprint = text("fingerprint").unwrap_or_default();
 
     if let Some(secret) = expected_secret.filter(|s| !s.is_empty()) {

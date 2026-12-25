@@ -58,20 +58,54 @@ impl Default for DumpsOptions {
     }
 }
 
+/// Bounds on one [`dumps_bounded`] call over an untrusted value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DumpsLimits {
+    /// Most containers nested inside one another.
+    pub max_depth: usize,
+    /// Most bytes of output.
+    pub max_bytes: usize,
+}
+
+impl DumpsLimits {
+    const NONE: Self = Self {
+        max_depth: usize::MAX,
+        max_bytes: usize::MAX,
+    };
+}
+
 /// Serialises `value` exactly as `CPython`'s `json.dumps` would.
 #[must_use]
 pub fn dumps(value: &Value, options: &DumpsOptions) -> String {
-    let mut out = String::new();
-    write_value(&mut out, value, options);
-    out
+    // Without limits every write succeeds.
+    dumps_bounded(value, options, DumpsLimits::NONE).unwrap_or_default()
 }
 
 /// [`dumps`] for a bare object.
 #[must_use]
 pub fn dumps_map(map: &Map<String, Value>, options: &DumpsOptions) -> String {
-    let mut out = String::new();
-    write_map(&mut out, map, options);
-    out
+    dumps_map_bounded(map, options, DumpsLimits::NONE).unwrap_or_default()
+}
+
+/// [`dumps`], or `None` when the value nests deeper or its output is longer
+/// than `limits` allow. An oversized value is never expanded in full.
+#[must_use]
+pub fn dumps_bounded(value: &Value, options: &DumpsOptions, limits: DumpsLimits) -> Option<String> {
+    let mut writer = Writer::new(options, limits);
+    writer.value(value, 0)?;
+    writer.finish()
+}
+
+/// [`dumps_bounded`] for a bare object.
+#[must_use]
+pub fn dumps_map_bounded(
+    map: &Map<String, Value>,
+    options: &DumpsOptions,
+    limits: DumpsLimits,
+) -> Option<String> {
+    let mut writer = Writer::new(options, limits);
+    writer.map(map, 0)?;
+    writer.finish()
 }
 
 /// A float as `json.dumps` writes it: `repr()`, except that the non-finite
@@ -143,59 +177,103 @@ fn escaped_unit(text: &str) -> Option<u32> {
     u32::from_str_radix(hex, 16).ok()
 }
 
-fn write_value(out: &mut String, value: &Value, options: &DumpsOptions) {
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(true) => out.push_str("true"),
-        Value::Bool(false) => out.push_str("false"),
-        Value::Number(number) => write_number(out, number),
-        Value::String(text) => write_string(out, text, options.ensure_ascii),
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(options.item_separator);
+struct Writer<'a> {
+    out: String,
+    options: &'a DumpsOptions,
+    limits: DumpsLimits,
+}
+
+/// Every method returns `None` once a limit is passed. `depth` is the number
+/// of containers already open.
+impl<'a> Writer<'a> {
+    fn new(options: &'a DumpsOptions, limits: DumpsLimits) -> Self {
+        Self {
+            out: String::new(),
+            options,
+            limits,
+        }
+    }
+
+    fn finish(self) -> Option<String> {
+        (self.out.len() <= self.limits.max_bytes).then_some(self.out)
+    }
+
+    fn value(&mut self, value: &Value, depth: usize) -> Option<()> {
+        // Stop early so an oversized value is never expanded in full.
+        if self.out.len() > self.limits.max_bytes {
+            return None;
+        }
+        match value {
+            Value::Null => self.out.push_str("null"),
+            Value::Bool(true) => self.out.push_str("true"),
+            Value::Bool(false) => self.out.push_str("false"),
+            Value::Number(number) => self.out.push_str(&json_number(number)),
+            Value::String(text) => self.string(text)?,
+            Value::Array(items) => {
+                self.check_depth(depth)?;
+                self.out.push('[');
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        self.out.push_str(self.options.item_separator);
+                    }
+                    self.value(item, depth + 1)?;
                 }
-                write_value(out, item, options);
+                self.out.push(']');
             }
-            out.push(']');
+            Value::Object(map) => self.map(map, depth)?,
         }
-        Value::Object(map) => write_map(out, map, options),
+        Some(())
+    }
+
+    fn map(&mut self, map: &Map<String, Value>, depth: usize) -> Option<()> {
+        self.check_depth(depth)?;
+        let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+        if self.options.sort_keys {
+            // UTF-8 byte order is code-point order, which is Python's str order.
+            entries.sort_unstable_by_key(|(key, _)| *key);
+        }
+        self.out.push('{');
+        for (i, (key, value)) in entries.into_iter().enumerate() {
+            if i > 0 {
+                self.out.push_str(self.options.item_separator);
+            }
+            self.string(key)?;
+            self.out.push_str(self.options.key_separator);
+            self.value(value, depth + 1)?;
+        }
+        self.out.push('}');
+        Some(())
+    }
+
+    /// Whether another container may open inside `depth` others.
+    fn check_depth(&self, depth: usize) -> Option<()> {
+        (depth < self.limits.max_depth).then_some(())
+    }
+
+    fn string(&mut self, text: &str) -> Option<()> {
+        if text.len() > self.limits.max_bytes {
+            return None;
+        }
+        write_string(&mut self.out, text, self.options.ensure_ascii);
+        Some(())
     }
 }
 
-fn write_map(out: &mut String, map: &Map<String, Value>, options: &DumpsOptions) {
-    let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-    if options.sort_keys {
-        // UTF-8 byte order is code-point order, which is Python's str order.
-        entries.sort_unstable_by_key(|(key, _)| *key);
-    }
-    out.push('{');
-    for (i, (key, value)) in entries.into_iter().enumerate() {
-        if i > 0 {
-            out.push_str(options.item_separator);
-        }
-        write_string(out, key, options.ensure_ascii);
-        out.push_str(options.key_separator);
-        write_value(out, value, options);
-    }
-    out.push('}');
-}
-
-/// A literal with a fraction or exponent is a Python `float` and re-renders
-/// through `repr()`; anything else is an `int` and is written as-is.
-fn write_number(out: &mut String, number: &Number) {
+/// What `json.dumps(json.loads(literal))` writes for a number. A literal with
+/// a fraction or exponent is a Python `float` and re-renders through
+/// `repr()`; anything else is an `int` and is written as-is.
+pub(crate) fn json_number(number: &Number) -> String {
     let literal = number.to_string();
     if literal.contains(['.', 'e', 'E']) {
         match literal.parse::<f64>() {
-            Ok(value) => out.push_str(&json_float(value)),
-            Err(_) => out.push_str(&literal),
+            Ok(value) => json_float(value),
+            Err(_) => literal,
         }
     } else if literal == "-0" {
         // `json.loads("-0")` is the int 0, which has no sign.
-        out.push('0');
+        "0".to_owned()
     } else {
-        out.push_str(&literal);
+        literal
     }
 }
 

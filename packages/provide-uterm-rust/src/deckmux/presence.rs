@@ -10,9 +10,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 
-use super::canonical::{dumps_value, DEFAULT};
 use super::protocol::{make_presence_sync, object, Message};
-use super::{lock, DeckMuxError};
+use super::{lock, DeckMuxError, MAX_JSON_DEPTH};
+use crate::pycompat::{dumps_bounded, DumpsLimits, DumpsOptions};
 
 // Caps for the untrusted `selection` / `pin` objects a browser ships: they are
 // stored and re-broadcast, so an unbounded value amplifies memory.
@@ -200,7 +200,11 @@ fn reject(field: &str, reason: String) -> Result<(), DeckMuxError> {
 
 /// Check the encoded size of an untrusted value.
 fn validate_size(field: &str, value: &Value) -> Result<(), DeckMuxError> {
-    if dumps_value(value, DEFAULT, MAX_PRESENCE_DICT_BYTES).is_none() {
+    let limits = DumpsLimits {
+        max_depth: MAX_JSON_DEPTH,
+        max_bytes: MAX_PRESENCE_DICT_BYTES,
+    };
+    if dumps_bounded(value, &DumpsOptions::PYTHON_DEFAULT, limits).is_none() {
         return reject(
             field,
             format!("too large (> {MAX_PRESENCE_DICT_BYTES} bytes)"),
