@@ -12,10 +12,11 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use provide_uterm::hub::{
-    ManualClock, PolicyContext, PolicyDecision, PolicyGate, PolicyGateError, TermHubConfig,
+    ManualClock, PolicyAction, PolicyContext, PolicyDecision, PolicyGate, PolicyGateError,
+    TermHubConfig,
 };
 use serde_json::{json, Value};
-use server_support::{token, Reply, TestServer};
+use server_support::{golden, token, Reply, TestServer};
 use server_ws_kit::{browser, events, hub, worker, Guard, Peer, Setup};
 
 /// A session `s` its admin has taken over, with a policy.
@@ -261,9 +262,9 @@ impl PolicyGate for OnlyFor {
         assert_eq!(context.worker_id, "s");
         assert_eq!(context.action.as_deref(), Some("input"));
         let action = if context.client_id == self.0 {
-            provide_uterm::hub::PolicyAction::Allow
+            PolicyAction::Allow
         } else {
-            provide_uterm::hub::PolicyAction::Deny
+            PolicyAction::Deny
         };
         Ok(PolicyDecision::new(action))
     }
@@ -277,4 +278,92 @@ async fn the_policy_knows_who_types() {
         assert_eq!(taken.send("ls\r").await.status, status, "{who}");
         taken.server.stop().await;
     }
+}
+
+/// The policy the reference's corpus was recorded with.
+struct Recorded;
+
+#[async_trait]
+impl PolicyGate for Recorded {
+    async fn intercept_input(
+        &self,
+        data: &str,
+        _: &PolicyContext,
+    ) -> Result<PolicyDecision, PolicyGateError> {
+        Ok(PolicyDecision::new(if data.contains("rm") {
+            PolicyAction::Deny
+        } else if data.contains("sudo") {
+            PolicyAction::Hold
+        } else {
+            PolicyAction::Allow
+        }))
+    }
+}
+
+#[tokio::test]
+async fn keys_are_answered_as_the_reference_answers_them() {
+    let corpus = golden("security_requests");
+    let cases = corpus["hijack_send_policy"].as_array().unwrap();
+    assert_eq!(cases.len(), 8);
+    for case in cases {
+        let (mut taken, _) = Taken::with(|hub| hub.policy_gate = Some(Arc::new(Recorded))).await;
+        let mut typed = String::new();
+        let mut pending = String::new();
+        for step in case["steps"].as_array().unwrap() {
+            let action = step["action"].as_str().unwrap();
+            match action {
+                "send" => {
+                    let reply = taken.send(step["keys"].as_str().unwrap()).await;
+                    assert_eq!(reply.status, step["status"], "{case}: {}", reply.body);
+                    let answer = reply.json();
+                    for (key, value) in step["answer"].as_object().unwrap() {
+                        assert_eq!(answer[key], *value, "{case}: {answer}");
+                    }
+                    if let Some(id) = answer["request_id"].as_str() {
+                        id.clone_into(&mut pending);
+                    }
+                }
+                "retake" => {
+                    let path = format!("/worker/s/hijack/{}/release", taken.id);
+                    let admin = &taken.server.tokens.admin;
+                    let released = taken.server.send("POST", &path, admin, None).await;
+                    assert_eq!(released.status, 200);
+                    taken.id = acquire(&taken.server).await;
+                }
+                decision => {
+                    let boss = token("boss", "admin", json!({}));
+                    let path = format!("/api/approvals/{pending}/{decision}");
+                    let reply = taken.server.send("POST", &path, &boss, None).await;
+                    assert_eq!(reply.status == 200, step["delivered"], "{case}");
+                    if let Some(detail) = step["detail"].as_str() {
+                        assert!(reply.body.contains(detail), "{case}: {}", reply.body);
+                    }
+                }
+            }
+            typed.extend(taken.typed().await);
+            assert_eq!(typed, step["typed"], "{case}");
+        }
+        taken.server.stop().await;
+    }
+}
+
+/// A line sent in pieces is kept, but not without end.
+#[tokio::test]
+async fn a_line_that_is_too_long_is_refused() {
+    let (mut taken, _) = Taken::with(|hub| {
+        hub.policy_gate = Some(Arc::new(Recorded));
+        hub.max_input_chars = 1000;
+        hub.max_buffer_chars = 1000;
+    })
+    .await;
+    assert_eq!(taken.send(&"a".repeat(1000)).await.status, 202);
+    let reply = taken.send("b").await;
+    assert_eq!(
+        (reply.status, reply.json()),
+        (400, json!({"error": "Input too long."}))
+    );
+    // It is forgotten, so what comes next stands alone.
+    assert_eq!(taken.send("ls\n").await.status, 200);
+    assert_eq!(taken.typed().await, ["ls\n"]);
+    taken.server.stop().await;
 }
