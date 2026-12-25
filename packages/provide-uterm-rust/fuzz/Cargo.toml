@@ -137,6 +137,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "emulator_process"
+path = "fuzz_targets/emulator_process.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "fileio_load_ans"
 path = "fuzz_targets/fileio_load_ans.rs"
 test = false
