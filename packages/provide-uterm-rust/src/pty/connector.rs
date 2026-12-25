@@ -4,9 +4,8 @@
 //! A shell in a local PTY. Reference `connector.py`.
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -26,9 +25,9 @@ use super::frame::{py_bool, snapshot, worker_hello, TailBuffer};
 use super::socketutil::stopped;
 use super::spawn::{self, Spawn, Stop};
 use super::{
-    lock, validate_args, validate_command, validate_env, validate_username, warn, CaptureSocket,
-    ConfigError, Frame, InputMode, PamBackend, PamSession, PtyError, ResolveOpts, ResolvedUser,
-    StubPamBackend, TerminalSize, UidMap, DEFAULT_PAM_SERVICE,
+    child_environment, lock, validate_args, validate_command, validate_env, validate_username,
+    warn, Additions, CaptureSocket, ConfigError, Frame, InputMode, PamBackend, PamSession,
+    PtyError, ResolveOpts, ResolvedUser, StubPamBackend, TerminalSize, UidMap, DEFAULT_PAM_SERVICE,
 };
 use crate::pycompat::str_repr;
 use crate::screen::Utf8Decoder;
@@ -262,13 +261,16 @@ impl PtyConnector {
         let pam = self.log_in().await?;
         let user = self.resolve_user().await?;
         let capture = self.open_capture().await?;
-        let env = build_env(
-            pam.as_ref().map(PamSession::env),
-            user.as_ref(),
-            &self.extra_env,
-            capture.as_ref().map(Capture::path),
-            capture_library().as_deref(),
-            cfg!(target_os = "macos"),
+        let env = child_environment(
+            std::env::vars_os(),
+            Additions {
+                pam: pam.as_ref().map(PamSession::env),
+                user: user.as_ref(),
+                configured: Some(&self.extra_env),
+                capture_socket: capture.as_ref().map(Capture::path),
+                capture_library: capture_library().as_deref(),
+                darwin: cfg!(target_os = "macos"),
+            },
         );
         let spawned = spawn::spawn(Spawn {
             command: self.command.clone(),
@@ -542,50 +544,6 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|err| PtyError::io(context)(std::io::Error::other(err)))?
-}
-
-/// The child's environment: the server's, PAM's over it, the user's where
-/// neither says, then the configuration's, then the capture variables.
-pub(super) fn build_env(
-    pam: Option<&BTreeMap<String, String>>,
-    user: Option<&ResolvedUser>,
-    extra: &BTreeMap<String, String>,
-    capture_path: Option<&str>,
-    capture_library: Option<&Path>,
-    darwin: bool,
-) -> BTreeMap<OsString, OsString> {
-    let mut env: BTreeMap<OsString, OsString> = std::env::vars_os().collect();
-    let pairs = |vars: &BTreeMap<String, String>| {
-        vars.iter()
-            .map(|(key, value)| (key.into(), value.into()))
-            .collect::<Vec<(OsString, OsString)>>()
-    };
-    env.extend(pam.map(pairs).unwrap_or_default());
-    if let Some(user) = user {
-        for (key, value) in [
-            ("HOME", &user.home),
-            ("SHELL", &user.shell),
-            ("USER", &user.name),
-            ("LOGNAME", &user.name),
-        ] {
-            env.entry(key.into()).or_insert_with(|| value.into());
-        }
-    }
-    env.extend(pairs(extra));
-    if let Some(path) = capture_path {
-        env.insert("UTERM_CAPTURE_SOCKET".into(), path.into());
-        match capture_library {
-            Some(library) if darwin => {
-                env.insert("DYLD_INSERT_LIBRARIES".into(), library.into());
-                env.insert("DYLD_FORCE_FLAT_NAMESPACE".into(), "1".into());
-            }
-            Some(library) => {
-                env.insert("LD_PRELOAD".into(), library.into());
-            }
-            None => {}
-        }
-    }
-    env
 }
 
 /// Reads the terminal until the child is gone. The reference reads inside

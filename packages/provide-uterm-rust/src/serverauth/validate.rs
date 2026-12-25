@@ -20,6 +20,8 @@ use crate::serverconfig::{
 /// characters. That is 128 bits even in hex.
 pub const MIN_SECRET_CHARS: usize = 32;
 
+const AUTH_MODES: [&str; 5] = ["dev_token", "jwt", "header", "api_key", "webhook"];
+
 const PLACEHOLDERS: [&str; 10] = [
     "key",
     "token",
@@ -129,7 +131,15 @@ pub fn validate_auth_config(
                  'dev_token' for local development or 'jwt' for production.",
             );
         }
-        _ => {}
+        known if AUTH_MODES.contains(&known) => {}
+        unknown => {
+            let allowed = AUTH_MODES.map(str_repr).join(", ");
+            let unknown = str_repr(unknown);
+            return refuse(
+                "auth.mode",
+                format!("auth.mode must be one of {allowed}; got: {unknown}"),
+            );
+        }
     }
     if is_blank(config.auth.worker_bearer_token.as_ref()) {
         return refuse(

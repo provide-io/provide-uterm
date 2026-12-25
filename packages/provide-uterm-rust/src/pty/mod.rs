@@ -37,6 +37,8 @@ mod captureconnector;
 #[cfg(unix)]
 mod connector;
 #[cfg(unix)]
+mod environment;
+#[cfg(unix)]
 mod pamlistener;
 #[cfg(unix)]
 mod socketutil;
@@ -79,6 +81,9 @@ pub use captureconnector::CaptureConnector;
 pub use connector::{PtyConnector, BUFFER_CAP};
 #[cfg(unix)]
 pub use pamlistener::{PamEventHandler, PamNotifyListener, MAX_NOTIFY_CONNECTIONS};
+
+#[cfg(unix)]
+pub(crate) use environment::{child_environment, Additions};
 
 /// Held while a descriptor is made close-on-exec in a second step, as macOS
 /// needs, and while a child is forked: one forked in between would inherit

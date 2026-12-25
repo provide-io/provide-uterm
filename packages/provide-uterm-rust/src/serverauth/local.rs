@@ -326,6 +326,8 @@ impl LocalIdentityProvider {
         match self.mode.as_str() {
             "header" => Ok(self.resolve_header(request)),
             "jwt" => Ok(self.resolve_jwt(request).await),
+            // An API key would have been found above.
+            "api_key" | "webhook" => Ok(anonymous()),
             _ => Err(AuthError::UnknownMode(str_repr(&self.mode))),
         }
     }

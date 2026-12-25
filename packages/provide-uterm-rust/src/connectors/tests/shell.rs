@@ -234,3 +234,18 @@ async fn the_default_shell_starts_and_stops() {
     assert!(connector.is_connected());
     connector.stop().await.expect("stop");
 }
+
+/// Whoever may type in the session can print it all.
+#[tokio::test]
+async fn the_servers_own_environment_stays_with_the_server() {
+    // Cargo sets this one for every test, as an operator sets a secret.
+    const OF_THE_SERVER: &str = "CARGO_MANIFEST_DIR";
+    assert!(std::env::var_os(OF_THE_SERVER).is_some());
+    // Names only, so that a failure prints nobody's secrets.
+    let script = "env | sed 's/=.*//'; echo over";
+    let transport = running(&["/bin/sh", "-c", script]).await;
+    let printed = read_until(&transport, "over", 4096).await;
+    let names: Vec<_> = printed.lines().collect();
+    assert!(!names.contains(&OF_THE_SERVER));
+    assert!(names.contains(&"PATH"));
+}
