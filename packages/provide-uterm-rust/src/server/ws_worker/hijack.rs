@@ -18,6 +18,7 @@ use crate::hub::{
     extract_prompt_id, BrowserConn, HijackDenied, HijackSession, HubError, OwnedInputDenied,
     RestHijackRequest, RestInputError, RestInputOutcome, MAX_EXPECT_REGEX_LEN,
 };
+use crate::redaction::redact_credentials;
 use crate::server::auth::Peer;
 use crate::server::connection::Sender;
 use crate::server::state::AppState;
@@ -492,7 +493,9 @@ pub(super) async fn send(
     log_info(&format!(
         "rest_send_ok worker_id={worker_id} hijack_id={hijack_id} keys_len={length}"
     ));
-    let kept: String = sent.chars().take(EVENT_KEYS_CHARS).collect();
+    // Redacted whole: a cut could leave part of a secret that no rule knows.
+    let kept = redact_credentials(&sent);
+    let kept: String = kept.chars().take(EVENT_KEYS_CHARS).collect();
     let event = json!({
         "hijack_id": hijack_id,
         "keys": kept,

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Who is told that a command is held, and what of it (the reference's
-//! `security_identity`: `approvals_shown`, `fanout_hold`, `fanout_outcomes`).
+//! `security_identity`: `approvals_shown`, `fanout_hold`, `fanout_outcomes`,
+//! `typed_events`).
 
 #![cfg(test)]
 
@@ -352,5 +353,24 @@ async fn what_becomes_of_a_held_fan_out_is_told_where_it_would_type() {
             }
             assert_eq!(json!(found), want["events"], "{decision} {worker_id}");
         }
+    }
+}
+
+#[tokio::test]
+async fn what_a_browser_types_is_an_event_without_its_secrets() {
+    let golden = golden("security_identity");
+    let rows = cases(&golden, "typed_events");
+    assert_eq!(rows.len(), 4);
+    for row in rows {
+        let kit = kit();
+        kit.worker("w1").await;
+        let (ws, _) = kit.browser("w1", Role::Admin).await;
+        kit.hub.try_acquire_ws_hijack("w1", &ws).await.unwrap();
+        let keys = row["keys"].as_str().unwrap();
+        let sent = kit.hub.submit_browser_input("w1", &ws, keys).await;
+        assert_eq!(sent.unwrap(), InputOutcome::Sent);
+        let events = kit.hub.get_recent_events("w1", 10);
+        let event = events.iter().find(|event| event["type"] == "input_send");
+        assert_eq!(event.unwrap()["data"]["keys"], row["input_send"]);
     }
 }

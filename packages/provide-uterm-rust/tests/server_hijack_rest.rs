@@ -197,6 +197,29 @@ async fn what_the_worker_hears() {
     server.stop().await;
 }
 
+/// The reference's corpus: the events of a session are for all who may read it.
+#[tokio::test]
+async fn what_a_lease_types_is_an_event_without_its_secrets() {
+    let golden = golden("security_identity");
+    let rows = golden["typed_events"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    let server = Setup::new().start().await;
+    let _worker = worker(&server, "s").await;
+    let id = acquire(&server).await;
+    for row in rows {
+        let path = format!("/worker/s/hijack/{id}/send");
+        let body = json!({"keys": row["keys"]});
+        let reply = post(&server, &path, &server.tokens.admin, body).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+    let mut sent = events(&server, "s");
+    sent.retain(|(kind, _)| kind == "hijack_send");
+    let sent: Vec<_> = sent.iter().map(|(_, data)| &data["keys"]).collect();
+    let want: Vec<_> = rows.iter().map(|row| &row["hijack_send"]).collect();
+    assert_eq!(sent, want);
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn without_a_worker() {
     let server = Setup::new().start().await;

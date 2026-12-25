@@ -17,6 +17,7 @@ use super::semantics::split_commands;
 use super::socket::BrowserConn;
 use super::store::longer_than;
 use super::termhub::TermHub;
+use crate::redaction::redact_credentials;
 
 /// Characters of delivered input kept in the event ring.
 const EVENT_KEYS_CHARS: usize = 120;
@@ -364,7 +365,10 @@ impl TermHub {
         };
         match sent {
             Ok(()) => {
-                let keys: String = data.chars().take(EVENT_KEYS_CHARS).collect();
+                // Redacted whole: a cut could leave part of a secret that no
+                // rule knows.
+                let keys = redact_credentials(data);
+                let keys: String = keys.chars().take(EVENT_KEYS_CHARS).collect();
                 let event = object(json!({"owner": "dashboard_ws", "keys": keys}));
                 self.append_event(worker_id, "input_send", event);
                 InputOutcome::Sent
