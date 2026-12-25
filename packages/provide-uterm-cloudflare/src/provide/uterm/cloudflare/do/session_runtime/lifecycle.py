@@ -46,6 +46,15 @@ else:
 logger = logging.getLogger(__name__)
 
 
+def _plain(message: Any) -> str | bytes:
+    """A message as Python knows it. Pyodide hands over a proxy of a binary one."""
+    if hasattr(message, "to_py"):
+        message = message.to_py()
+    elif hasattr(message, "to_bytes"):
+        message = message.to_bytes()
+    return bytes(message) if isinstance(message, (bytes, bytearray, memoryview)) else str(message)
+
+
 class _LifecycleMixin:
     """Mixin providing Durable Object WebSocket lifecycle handlers for SessionRuntime."""
 
@@ -81,6 +90,7 @@ class _LifecycleMixin:
         broadcast_to_browsers: Any
         browser_hijack_owner: dict[str, str]
         push_worker_input: Any
+        input_delivery_guard: Any
         register_worker_socket: Any
         activate_worker_socket: Any
         _restore_browser_identity: Any
@@ -181,22 +191,24 @@ class _LifecycleMixin:
                 self._restore_browser_identity(ws)
             else:
                 self._register_socket(ws, role)
+        message = _plain(message)
+        size = len(message if isinstance(message, bytes) else message.encode("utf-8", errors="surrogatepass"))
+        too_large = size > self.config.limits.max_ws_message_bytes
         if role == "raw":
-            payload = (
-                message.decode("latin-1", errors="replace") if isinstance(message, (bytes, bytearray)) else str(message)
-            )
-            await self.push_worker_input(payload)
+            if too_large:
+                # There is no way to tell somebody who only types what became of it.
+                with contextlib.suppress(Exception):
+                    ws.close(1009, "message too large")
+                return
+            async with self.input_delivery_guard():
+                await self.push_worker_input(message.decode("latin-1") if isinstance(message, bytes) else message)
             return
 
         # Tunnel protocol: binary frames from the tunnel agent (worker role).
-        # In Pyodide, JS ArrayBuffer/Uint8Array arrives as a JsProxy, not Python bytes.
-        # Convert via to_py() or to_bytes() before checking isinstance.
-        _bin = message
-        if hasattr(_bin, "to_py"):  # pragma: no cover — Pyodide JsProxy only
-            _bin = _bin.to_py()
-        elif hasattr(_bin, "to_bytes"):  # pragma: no cover — Pyodide JsProxy only
-            _bin = _bin.to_bytes()
-        if isinstance(_bin, (bytes, bytearray, memoryview)) and role == "worker":
+        if isinstance(message, bytes) and role == "worker":
+            if too_large:
+                logger.warning("tunnel frame too large worker_id=%s bytes=%d", self.worker_id, size)
+                return
             if TYPE_CHECKING:
                 from provide.uterm.cloudflare.api.tunnel_routes import handle_tunnel_message
             else:
@@ -205,7 +217,7 @@ class _LifecycleMixin:
                 except ImportError:  # pragma: no cover
                     from api.tunnel_routes import handle_tunnel_message  # type: ignore[import-not-found,no-redef]
 
-            await handle_tunnel_message(cast("RuntimeProtocol", self), ws, bytes(_bin))
+            await handle_tunnel_message(cast("RuntimeProtocol", self), ws, message)
             return
 
         raw = message if isinstance(message, str) else str(message)
