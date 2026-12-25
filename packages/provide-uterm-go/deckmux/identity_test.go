@@ -268,12 +268,26 @@ func TestIdentityCorpusVerdicts(t *testing.T) {
 		Claims      map[string]any `json:"claims"`
 	}
 	var corpus struct {
+		Secret   string    `json:"secret"`
 		Signed   []verdict `json:"signed"`
 		Unsigned []verdict `json:"unsigned"`
+		Wire     []struct {
+			Raw              string `json:"raw"`
+			Accepted         bool   `json:"accepted"`
+			AcceptedUnsigned bool   `json:"accepted_unsigned"`
+		} `json:"wire"`
 	}
 	decodeUseNumber(t, string(raw), &corpus)
-	if len(corpus.Signed) == 0 || len(corpus.Unsigned) == 0 {
+	if len(corpus.Signed) == 0 || len(corpus.Unsigned) == 0 || len(corpus.Wire) == 0 {
 		t.Fatal("empty identity corpus")
+	}
+	for _, c := range corpus.Wire {
+		var frame map[string]any
+		decodeUseNumber(t, c.Raw, &frame)
+		signed, unsigned := ParseIdentityFrame(frame, []byte(corpus.Secret)) != nil, ParseIdentityFrame(frame, nil) != nil
+		if signed != c.Accepted || unsigned != c.AcceptedUnsigned {
+			t.Errorf("%s: accepted = %v, unsigned %v", c.Raw, signed, unsigned)
+		}
 	}
 	for _, c := range append(corpus.Signed, corpus.Unsigned...) {
 		got := ParseIdentityFrame(c.Frame, []byte(c.Secret))
