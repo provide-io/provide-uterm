@@ -72,31 +72,35 @@ export type LifecycleAction =
 /** How long a resume token lives when nobody says otherwise. */
 export const DEFAULT_RESUME_TTL_S = 300;
 
-/** What the runtime knows when a socket opens. */
-export interface SocketOpenState {
-  role: SocketRole;
-  /** A deleted session tells nobody anything. */
-  deleted: boolean;
+/** What a browser is told of the session on arriving, and on coming back. */
+export interface HelloState {
   workerId: string;
-  /** The socket's own identifier, used as a presence id. */
-  wsId: string;
   /** The role a JWT resolved, which is what `can_hijack` follows. */
   browserRole: string;
-  /** Whether an arriving worker socket becomes the socket of record. */
-  workerCurrent: boolean;
   inputMode: string;
   presence: boolean;
   /** Whether a worker or a ushell is behind this session. */
   workerOnline: boolean;
-  /** False on a hibernation restore, where `fetch` never ran. */
-  alreadyInitialized: boolean;
   resumeEnabled: boolean;
-  resumeTtlS?: number;
   /** The token to hand out, which the host generates. */
   resumeToken: string;
+  now: number;
+}
+
+/** What the runtime knows when a socket opens. */
+export interface SocketOpenState extends HelloState {
+  role: SocketRole;
+  /** A deleted session tells nobody anything. */
+  deleted: boolean;
+  /** The socket's own identifier, used as a presence id. */
+  wsId: string;
+  /** Whether an arriving worker socket becomes the socket of record. */
+  workerCurrent: boolean;
+  /** False on a hibernation restore, where `fetch` never ran. */
+  alreadyInitialized: boolean;
+  resumeTtlS?: number;
   /** The screen to replay, when there is one. */
   lastSnapshot?: Record<string, unknown> | undefined;
-  now: number;
 }
 
 /** What the runtime knows when a socket goes. */
@@ -122,7 +126,7 @@ export interface SocketCloseState {
  * take a session over, so anything that is not exactly `admin` — including a
  * role nobody defined — gets false.
  */
-export function buildHelloFrame(state: SocketOpenState): Record<string, unknown> {
+export function buildHelloFrame(state: HelloState): Record<string, unknown> {
   const hello: Record<string, unknown> = {
     type: "hello",
     worker_id: state.workerId,

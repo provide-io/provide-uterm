@@ -134,7 +134,8 @@ describe("a webhook", () => {
     await reading;
     expect((await app.ask("/api/sessions/s1", { method: "DELETE", token })).status).toBe(200);
     say(JSON.stringify({ url: HOOK, ...SIGNING }));
-    expect((await answered).status).toBe(404);
+    const refused = await answered;
+    expect([refused.status, await refused.json()]).toEqual([404, { error: "not_found" }]);
     expect(app.ctx.rows("webhooks")).toBe(0);
   });
 

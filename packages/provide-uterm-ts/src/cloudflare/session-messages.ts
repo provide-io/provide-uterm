@@ -15,6 +15,7 @@
 
 import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, negotiateProtocolVersion } from "../bridge/contracts.ts";
 import { makeHeartbeatAckFrame } from "../frames/builders.ts";
+import type { HijackSession } from "../hub/index.ts";
 import type { BrowserRole } from "./attachment.ts";
 import { type FrameProtocolError, parseStream, type SessionFrame } from "./frame-stream.ts";
 import { BROWSER_OWNER, RESUME_TOKEN_BYTES, type Session, tryClose } from "./session.ts";
@@ -23,8 +24,8 @@ import { randomId } from "./session-state.ts";
 import { wsKey } from "./socket-registry.ts";
 import { monotonicNow, type RuntimeSocket, wallAt, wallNow } from "./workerd.ts";
 
-/** The roles, by what each may do. */
-const ROLE_RANK: Readonly<Record<string, number>> = { viewer: 0, operator: 1, admin: 2 };
+/** The roles, from the one that may do least. */
+const ROLES: readonly string[] = ["viewer", "operator", "admin"] satisfies BrowserRole[];
 
 /**
  * Take one message off a socket.
@@ -222,8 +223,8 @@ async function controlHijack(
     if (asked === "hijack_request") {
       return await takeHijack(session, socket);
     }
-    const active = session.state.hijack.session;
-    if (active === undefined || !session.holdsHijack(socket)) {
+    const active = session.leaseOf(socket);
+    if (active === undefined) {
       return { refusal: "not_owner" };
     }
     if (asked === "hijack_step") {
@@ -252,20 +253,36 @@ async function takeHijack(session: Session, socket: RuntimeSocket): Promise<Hija
   if (session.worker === undefined) {
     return { refusal: "no_worker" };
   }
-  const leaseS = session.config.hijack_lease_s;
-  const { session: lease, error, isRenewal } = session.state.hijack.acquire(session.ownerOf(socket), leaseS);
-  if (error !== undefined || lease === undefined) {
-    return { refusal: "already_hijacked" };
+  const lease = await holdWorker(session, session.ownerOf(socket));
+  if (typeof lease === "string") {
+    return { refusal: lease };
   }
   session.setHijackOwner(socket, lease.hijackId);
-  session.state.persistLease(lease);
-  if (!isRenewal && !(await session.controlWorker("pause", lease.owner, leaseS))) {
-    session.setHijackOwner(socket, undefined);
-    session.state.hijack.release(lease.hijackId);
-    session.state.clearLease();
-    return { refusal: "no_worker" };
-  }
   return { changed: true };
+}
+
+/**
+ * Take the hijack, or take it again, and have the worker wait.
+ *
+ * The lease is put away first: a worker that waits for somebody of whom
+ * nothing is known would wait for ever.
+ *
+ * @returns The lease, or why there is none.
+ */
+async function holdWorker(session: Session, owner: string): Promise<HijackSession | "already_hijacked" | "no_worker"> {
+  const { state, config } = session;
+  const { ok, session: lease, isRenewal } = state.hijack.acquire(owner, config.hijack_lease_s);
+  if (!ok) {
+    return "already_hijacked";
+  }
+  const held = lease as HijackSession;
+  state.persistLease(held);
+  if (!isRenewal && !(await session.controlWorker("pause", owner, config.hijack_lease_s))) {
+    state.hijack.release(held.hijackId);
+    state.clearLease();
+    return "no_worker";
+  }
+  return held;
 }
 
 /**
@@ -274,8 +291,8 @@ async function takeHijack(session: Session, socket: RuntimeSocket): Promise<Hija
  */
 async function keepHijack(session: Session, socket: RuntimeSocket): Promise<void> {
   const expiresAt = await session.exclusive(async () => {
-    const active = session.state.hijack.session;
-    if (active === undefined || !session.holdsHijack(socket)) {
+    const active = session.leaseOf(socket);
+    if (active === undefined) {
       return undefined;
     }
     session.state.hijack.heartbeat(active.hijackId, session.config.hijack_lease_s);
@@ -283,7 +300,7 @@ async function keepHijack(session: Session, socket: RuntimeSocket): Promise<void
     return active.leaseExpiresAt;
   });
   if (expiresAt !== undefined) {
-    session.send(socket, { ...makeHeartbeatAckFrame(wallAt(expiresAt), { ts: wallNow() }) });
+    session.send(socket, { ...makeHeartbeatAckFrame(wallAt(expiresAt)) });
     await session.broadcastHijackState();
   }
 }
@@ -299,11 +316,9 @@ function askDriver(session: Session, socket: RuntimeSocket, frame: SessionFrame)
   }
 }
 
-/** The lesser of two roles. */
+/** The lesser of two roles, and the least for one that there is not. */
 function lesserRole(first: string, second: BrowserRole): BrowserRole {
-  return (ROLE_RANK[first] ?? 0) > (ROLE_RANK[second] as number)
-    ? second
-    : ((first in ROLE_RANK ? first : "viewer") as BrowserRole);
+  return (ROLES[Math.min(ROLES.indexOf(first), ROLES.indexOf(second))] ?? "viewer") as BrowserRole;
 }
 
 /**
@@ -328,8 +343,8 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
     const owner = `${BROWSER_OWNER}${token}`;
     const wasDriver = record.was_hijack_owner || session.state.hijack.session?.owner === owner;
     const mayDrive = wasDriver && role === "admin" && session.state.inputMode !== "open";
-    const lease = mayDrive ? await retakeHijack(session, owner) : undefined;
-    if (mayDrive && lease === undefined) {
+    const lease = mayDrive ? await holdWorker(session, owner) : undefined;
+    if (typeof lease === "string") {
       return undefined;
     }
 
@@ -351,43 +366,24 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
   if (resumed.driving) {
     await session.broadcastHijackState();
   }
-  session.send(socket, { ...helloAgain(session, socket, resumed.role, resumed.token), resumed: true });
+  session.send(socket, helloAgain(session, resumed.role, resumed.token));
   session.send(socket, { ...session.hijackState(socket) });
   if (session.state.snapshot !== undefined) {
     session.send(socket, session.state.snapshot);
   }
 }
 
-/** Take the hijack back in the name it was held in, if it is free or still that one's. */
-async function retakeHijack(session: Session, owner: string) {
-  const leaseS = session.config.hijack_lease_s;
-  const { session: lease, error, isRenewal } = session.state.hijack.acquire(owner, leaseS);
-  if (error !== undefined || lease === undefined) {
-    return undefined;
-  }
-  session.state.persistLease(lease);
-  if (!isRenewal && !(await session.controlWorker("pause", owner, leaseS))) {
-    session.state.hijack.release(lease.hijackId);
-    session.state.clearLease();
-    return undefined;
-  }
-  return lease;
-}
-
-function helloAgain(session: Session, socket: RuntimeSocket, role: BrowserRole, token: string) {
-  return buildHelloFrame({
-    role: "browser",
-    deleted: false,
+/** What a browser is told that came back. */
+function helloAgain(session: Session, role: BrowserRole, resumeToken: string): Record<string, unknown> {
+  const hello = buildHelloFrame({
     workerId: session.state.workerId,
-    wsId: wsKey(socket),
     browserRole: role,
-    workerCurrent: true,
     inputMode: session.state.inputMode,
     presence: session.entry.presence,
     workerOnline: session.worker !== undefined,
-    alreadyInitialized: false,
     resumeEnabled: true,
-    resumeToken: token,
+    resumeToken,
     now: wallNow(),
   });
+  return { ...hello, resumed: true };
 }

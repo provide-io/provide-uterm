@@ -19,6 +19,7 @@
  * for something in between.
  */
 
+import type { HijackSession } from "../hub/index.ts";
 import { TokenBucket } from "../ratelimit/ratelimit.ts";
 import {
   attachmentFields,
@@ -161,10 +162,15 @@ export class Session {
     return `${BROWSER_OWNER}${this.registry.resumeTokens.get(id) ?? id}`;
   }
 
+  /** The lease of the hijack, if this is the browser that holds it. */
+  leaseOf(socket: RuntimeSocket): HijackSession | undefined {
+    const active = this.state.hijack.session;
+    return this.registry.hijackOwners.get(wsKey(socket)) === active?.hijackId ? active : undefined;
+  }
+
   /** Whether this browser holds the hijack. */
   holdsHijack(socket: RuntimeSocket): boolean {
-    const active = this.state.hijack.session;
-    return active !== undefined && this.registry.hijackOwners.get(wsKey(socket)) === active.hijackId;
+    return this.leaseOf(socket) !== undefined;
   }
 
   /** Whether this is the worker that is listened to. */
@@ -342,8 +348,8 @@ export class Session {
   async #removeBrowser(socket: RuntimeSocket, held: boolean): Promise<void> {
     if (held) {
       await this.exclusive(async () => {
-        const active = this.state.hijack.session;
-        if (active !== undefined && this.holdsHijack(socket)) {
+        const active = this.leaseOf(socket);
+        if (active !== undefined) {
           await this.endHijack(active.hijackId, "browser_disconnected");
         }
       });
