@@ -6,6 +6,7 @@
 using System.Net;
 using Provide.Uterm.Server;
 using Provide.Uterm.Tests.Coverage100;
+using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -115,5 +116,44 @@ public sealed class WebhookSessionEndTests
         var late = await RegisterAsync(admin, "ends");
         Assert.Equal((HttpStatusCode.NotFound, """{"detail":"unknown session: ends"}"""), (late.StatusCode, await late.Content.ReadAsStringAsync()));
         Assert.Equal(0, server.Hub.EventBus.SubscriberCount("ends"));
+    }
+
+    /// <summary>
+    /// The recorded lives of a webhook, testdata/reports_golden.json. What an event of the
+    /// next session reaches is what still listens under the name.
+    /// </summary>
+    [Fact]
+    public async Task A_webhook_lives_as_long_as_the_reference_lets_it()
+    {
+        foreach (var row in Rows("reports_golden.json", "webhook_lifetime", 6))
+        {
+            var (server, admin, resolver) = await StartAsync();
+            await using var _s = server;
+            using var _a = admin;
+            async Task HappenAsync()
+            {
+                foreach (var step in row.GetProperty("meanwhile").EnumerateArray().Select(step => step.GetString()))
+                {
+                    if (step == "create")
+                    {
+                        await AgainAsync(admin);
+                        continue;
+                    }
+
+                    using var end = new HttpRequestMessage(HttpMethod.Delete, step == "delete" ? "/api/sessions/ends" : "/api/sessions") { Content = C100Server.Json(new { }) };
+                    (await admin.SendAsync(end)).EnsureSuccessStatusCode();
+                }
+            }
+
+            var during = Text(row, "when") == "during";
+            resolver.Asked = during ? HappenAsync : null;
+            var answer = await RegisterAsync(admin, "ends");
+            if (!during) await HappenAsync();
+            var listening = server.Hub.EventBus.SubscriberCount("ends");
+            Assert.Equal(
+                (row.ToString(), row.GetProperty("registered").GetInt32(), row.GetProperty("delivered").GetArrayLength()),
+                (row.ToString(), (int)answer.StatusCode, listening));
+            if (server.Deps.Registry.TryGetDefinition("ends", out _)) Assert.Equal(row.GetProperty("listed").GetInt32(), await CountAsync(admin, "ends"));
+        }
     }
 }
