@@ -4,6 +4,7 @@
 //
 
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.IdentityModel.Tokens;
@@ -11,15 +12,15 @@ using Microsoft.IdentityModel.Tokens;
 namespace Provide.Uterm.ServerAuth;
 
 /// <summary>
-/// Process-wide JWKS document cache (url → kid → RSA public key), mirroring Go
-/// <c>serverauth/jwks.go</c>: RSA-only, kid match with single-key fallback, max 16 URLs.
+/// Process-wide JWKS document cache (url → kid → key): kid match with
+/// single-key fallback, max 16 URLs.
 /// </summary>
 internal static class Jwks
 {
     private const int CacheMax = 16;
     private static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(10);
     private static readonly object CacheLock = new();
-    private static Dictionary<string, Dictionary<string, RsaSecurityKey>> _cache = new(StringComparer.Ordinal);
+    private static Dictionary<string, Dictionary<string, SecurityKey>> _cache = new(StringComparer.Ordinal);
     private static HttpClient? _httpClient;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -41,23 +42,23 @@ internal static class Jwks
     {
         lock (CacheLock)
         {
-            _cache = new Dictionary<string, Dictionary<string, RsaSecurityKey>>(StringComparer.Ordinal);
+            _cache = new Dictionary<string, Dictionary<string, SecurityKey>>(StringComparer.Ordinal);
         }
     }
 
     /// <summary>
     /// Fetch (and cache) the JWKS document for <paramref name="url"/> and return the
-    /// RSA public key matching <paramref name="kid"/>. Single-key documents accept
+    /// key matching <paramref name="kid"/>. Single-key documents accept
     /// tokens with empty/missing kid.
     /// </summary>
-    internal static RsaSecurityKey ResolveKey(string url, string? kid)
+    internal static SecurityKey ResolveKey(string url, string? kid)
     {
         if (string.IsNullOrWhiteSpace(url))
         {
             throw new SecurityTokenException("jwt_jwks_url is empty");
         }
 
-        Dictionary<string, RsaSecurityKey>? keys;
+        Dictionary<string, SecurityKey>? keys;
         lock (CacheLock)
         {
             _cache.TryGetValue(url, out keys);
@@ -116,7 +117,7 @@ internal static class Jwks
         return new HttpClient { Timeout = FetchTimeout };
     }
 
-    private static Dictionary<string, RsaSecurityKey> FetchJwks(string url)
+    private static Dictionary<string, SecurityKey> FetchJwks(string url)
     {
         // Use the async HTTP path so injectable HttpMessageHandler stubs only need SendAsync.
         using var response = Http.GetAsync(url).GetAwaiter().GetResult();
@@ -129,29 +130,49 @@ internal static class Jwks
         var set = JsonSerializer.Deserialize<JwkSet>(stream, JsonOptions)
                   ?? throw new SecurityTokenException("JWKS document was empty or invalid");
 
-        var outKeys = new Dictionary<string, RsaSecurityKey>(StringComparer.Ordinal);
+        var outKeys = new Dictionary<string, SecurityKey>(StringComparer.Ordinal);
         if (set.Keys is null || set.Keys.Count == 0)
         {
-            throw new SecurityTokenException("JWKS document contained no usable RSA keys");
+            throw new SecurityTokenException("JWKS document contained no usable keys");
         }
 
         foreach (var k in set.Keys)
         {
-            if (!string.Equals(k.Kty, "RSA", StringComparison.Ordinal))
+            if (k.Use is null or "sig" && FromJwk(k) is { } key)
             {
-                continue; // only RSA JWKs are supported
+                key.KeyId = k.Kid;
+                outKeys[k.Kid ?? ""] = key;
             }
-
-            var pub = RsaFromJwk(k);
-            outKeys[k.Kid ?? ""] = pub;
         }
 
         if (outKeys.Count == 0)
         {
-            throw new SecurityTokenException("JWKS document contained no usable RSA keys");
+            throw new SecurityTokenException("JWKS document contained no usable keys");
         }
 
         return outKeys;
+    }
+
+    /// <summary>
+    /// The key a JWK holds, or null for one of no use here. A symmetric key that
+    /// spells a public key is of none: anybody can sign with it.
+    /// </summary>
+    private static SecurityKey? FromJwk(JwkKey k)
+    {
+        switch (k.Kty)
+        {
+            case "RSA":
+                return RsaFromJwk(k);
+            case "EC" when k is { Crv: "P-256" or "P-384" or "P-521", X: not null, Y: not null }:
+                return JwtKeys.FromPoint(
+                    k.Crv.Replace("P-", "nistp", StringComparison.Ordinal),
+                    Base64UrlEncoder.DecodeBytes(k.X), Base64UrlEncoder.DecodeBytes(k.Y));
+            case "oct" when !string.IsNullOrEmpty(k.K):
+                var secret = Base64UrlEncoder.DecodeBytes(k.K);
+                return JwtKeys.IsPublicKeyText(Encoding.Latin1.GetString(secret)) ? null : JwtKeys.FromSecret(secret);
+            default:
+                return null;
+        }
     }
 
     internal static RsaSecurityKey RsaFromJwk(JwkKey k)
@@ -190,14 +211,14 @@ internal static class Jwks
         }
     }
 
-    /// <summary>JSON shape for a JWKS document (RSA subset).</summary>
+    /// <summary>JSON shape for a JWKS document.</summary>
     internal sealed class JwkSet
     {
         [JsonPropertyName("keys")]
         public List<JwkKey>? Keys { get; set; }
     }
 
-    /// <summary>Single JWK entry (RSA fields only).</summary>
+    /// <summary>Single JWK entry.</summary>
     internal sealed class JwkKey
     {
         [JsonPropertyName("kty")]
@@ -211,5 +232,20 @@ internal static class Jwks
 
         [JsonPropertyName("e")]
         public string? E { get; set; }
+
+        [JsonPropertyName("use")]
+        public string? Use { get; set; }
+
+        [JsonPropertyName("crv")]
+        public string? Crv { get; set; }
+
+        [JsonPropertyName("x")]
+        public string? X { get; set; }
+
+        [JsonPropertyName("y")]
+        public string? Y { get; set; }
+
+        [JsonPropertyName("k")]
+        public string? K { get; set; }
     }
 }

@@ -13,6 +13,7 @@ using Provide.Uterm.ServerConfig;
 namespace Provide.Uterm.Tests.Coverage100;
 
 /// <summary>JWT, JWKS, webhook-authz and config-coercion arms.</summary>
+[Collection("jwks")]
 public sealed class Coverage100AuthConfigTests
 {
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
@@ -102,7 +103,7 @@ public sealed class Coverage100AuthConfigTests
             }));
             Jwks.SetHttpClient(empty);
             var none = Assert.Throws<SecurityTokenException>(() => Jwks.ResolveKey("https://jwks.test/empty", null));
-            Assert.Contains("no usable RSA keys", none.Message, StringComparison.Ordinal);
+            Assert.Contains("no usable keys", none.Message, StringComparison.Ordinal);
 
             Assert.Throws<SecurityTokenException>(() => Jwks.RsaFromJwk(new Jwks.JwkKey { Kty = "RSA", N = "", E = "AQAB" }));
             // A zero-length modulus decodes but cannot be imported.

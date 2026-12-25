@@ -52,6 +52,11 @@ public static class ServerFactory
             devToken = DevIdp.Setup(cfg.Auth);
         }
 
+        if (cfg.Auth.Mode.Trim().Equals("jwt", StringComparison.OrdinalIgnoreCase))
+        {
+            JwtKeys.RefuseAlgorithmConfusion(cfg.Auth);
+        }
+
         var auth = new LocalIdentityProvider(cfg.Auth, apiKeys);
         var authz = AuthorizationService.FromConfig(cfg);
         clock ??= new RealClock();
