@@ -18,6 +18,10 @@ const (
 	OwnedInputSendFailed    = "send_failed"
 	OwnedInputUnsupported   = "unsupported"
 	OwnedInputNotOwner      = "not_owner"
+
+	// What a browser typed while its command waited was refused, or is held in turn.
+	replayBlocked = "replay_blocked"
+	replayPending = "replay_pending"
 )
 
 var errOwnedInputUnsupported = errors.New("worker transport does not support this input operation")
@@ -107,7 +111,7 @@ func (h *TermHub) SendApprovedBrowserInputAtGeneration(
 		case verdict.Buffered: // no complete line yet: it waits for the rest
 		case !ok:
 			batch.Total++
-			batch.Reason = "replay_blocked"
+			batch.Reason = replayBlocked
 		case verdict.Allowed():
 			batch.Total++
 			if sendErr = send(map[string]any{"type": "input", "data": verdict.Command, "ts": h.clock.Wall()}); sendErr == nil {
@@ -124,7 +128,7 @@ func (h *TermHub) SendApprovedBrowserInputAtGeneration(
 	case held != nil:
 		// Parked again only now: telling the browsers may prune a dead one, which
 		// waits for the reservation.
-		batch.Reason = "replay_pending"
+		batch.Reason = replayPending
 		if id, perr := h.ParkBrowserForApproval(opCtx, workerID, browser, held.Command, held.Decision, generation); id == "" {
 			h.logger.Debug("park_for_approval_failed", "worker_id", workerID, "error", perr)
 			h.releaseParkedBrowser(browser)

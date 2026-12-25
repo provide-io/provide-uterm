@@ -164,15 +164,14 @@ func (h *TermHub) ResolveApproval(
 	if !approve {
 		h.releaseWaiting(req)
 	}
+	detail := ""
 	if approve {
 		batch, err := h.sendApproved(ctx, req)
 		if batch.Delivered == 0 {
 			if !h.Approvals.SetStatusRevision(requestID, req.Revision, ApprovalRefused) {
 				return true, nil
 			}
-			_ = h.Router.Broadcast(ctx, workerID, map[string]any{
-				"type": "approval_resolved", "outcome": "refused", "request_id": requestID,
-			})
+			_ = h.announceOutcome(ctx, req, "refused", batch.refusal())
 			h.logger.Info("approval_resolved",
 				"request_id", requestID, "worker_id", workerID,
 				"approved", false, "outcome", "refused", "resolver", resolverSubject(resolver))
@@ -182,6 +181,7 @@ func (h *TermHub) ResolveApproval(
 			return true, ErrApprovalOwnershipInvalid
 		}
 		if batch.Delivered < batch.Total {
+			detail = batch.shortfall()
 			h.logger.Info("approval_replay_failed",
 				"request_id", requestID, "worker_id", workerID,
 				"delivered", batch.Delivered, "total", batch.Total, "reason", batch.Reason)
@@ -202,9 +202,7 @@ func (h *TermHub) ResolveApproval(
 	if approve {
 		outcome = "approved"
 	}
-	if err := h.Router.Broadcast(ctx, workerID, map[string]any{
-		"type": "approval_resolved", "outcome": outcome, "request_id": requestID,
-	}); err != nil {
+	if err := h.announceOutcome(ctx, req, outcome, detail); err != nil {
 		return true, err
 	}
 	h.logger.Info("approval_resolved",
@@ -223,11 +221,23 @@ func (h *TermHub) settleExpiredApproval(req *ApprovalRequest) {
 		return
 	}
 	h.releaseWaiting(req)
-	_ = h.Router.Broadcast(ctx, req.WorkerID, map[string]any{
-		"type": "approval_resolved", "outcome": "timeout", "request_id": req.ID, "detail": "expired",
-	})
-	_, _ = h.AppendEventData(ctx, req.WorkerID, "approval_resolved",
-		map[string]any{"request_id": req.ID, "outcome": "timeout", "detail": "expired"})
+	_ = h.announceOutcome(ctx, req, "timeout", "expired")
+}
+
+// refusal is why nothing of the batch was delivered, and shortfall why not all of
+// it. The words are those of core_orchestration.resolve_approval.
+func (b OwnedInputBatchResult) refusal() string {
+	if b.Reason == OwnedInputNoWorker || b.Reason == OwnedInputSendFailed {
+		return "no_worker"
+	}
+	return "invalid_owner"
+}
+
+func (b OwnedInputBatchResult) shortfall() string {
+	if b.Reason == replayPending || b.Reason == replayBlocked {
+		return b.Reason
+	}
+	return "replay_failed"
 }
 
 // sendApproved delivers an approved command to whom it was held for: under the

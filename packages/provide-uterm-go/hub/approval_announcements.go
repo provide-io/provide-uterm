@@ -114,15 +114,27 @@ func (h *TermHub) AnnounceFanoutHold(ctx context.Context, request *ApprovalReque
 // is "".
 func (h *TermHub) AnnounceFanoutOutcome(ctx context.Context, request *ApprovalRequest, outcome, detail string) {
 	ctx = context.WithoutCancel(ctx)
-	result := func() map[string]any {
-		return map[string]any{"request_id": request.ID, "outcome": outcome, "detail": emptyNil(detail)}
-	}
-	frame := result()
-	frame["type"] = "approval_resolved"
 	for _, workerID := range request.WorkerIDs {
-		_ = h.tellOfApproval(ctx, workerID, frame, nil)
-		_, _ = h.AppendEventData(ctx, workerID, "approval_resolved", result())
+		_ = h.tellOfApproval(ctx, workerID, outcomeFrame(request, outcome, detail), nil)
+		h.keepOutcome(ctx, workerID, request, outcome, detail)
 	}
+}
+
+// announceOutcome tells everybody in the session of request what became of it.
+func (h *TermHub) announceOutcome(ctx context.Context, request *ApprovalRequest, outcome, detail string) error {
+	h.keepOutcome(ctx, request.WorkerID, request, outcome, detail)
+	return h.Router.Broadcast(ctx, request.WorkerID, outcomeFrame(request, outcome, detail))
+}
+
+func outcomeFrame(request *ApprovalRequest, outcome, detail string) map[string]any {
+	return map[string]any{
+		"type": "approval_resolved", "request_id": request.ID, "outcome": outcome, "detail": emptyNil(detail),
+	}
+}
+
+func (h *TermHub) keepOutcome(ctx context.Context, workerID string, request *ApprovalRequest, outcome, detail string) {
+	_, _ = h.AppendEventData(ctx, workerID, "approval_resolved",
+		map[string]any{"request_id": request.ID, "outcome": outcome, "detail": emptyNil(detail)})
 }
 
 // ShowPendingApprovals shows ws, which just connected to workerID as role, what
