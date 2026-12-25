@@ -331,7 +331,7 @@ class WebhookAuthorizationProvider:
             if resp.status_code == 200:
                 if not self._response_signature_ok(resp):
                     return False
-                return bool(resp.json().get("allow", False))
+                return resp.json().get("allow") is True
             return False
         except Exception:
             return False

@@ -372,5 +372,67 @@
       ],
       "resolver": false
     }
+  ],
+  "webhook_allow": [
+    {
+      "allowed": true,
+      "body": "{\"allow\": true}",
+      "name": "true"
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": false}",
+      "name": "false"
+    },
+    {
+      "allowed": false,
+      "body": "{}",
+      "name": "absent"
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": null}",
+      "name": "null"
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": \"false\"}",
+      "name": "the string false"
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": \"true\"}",
+      "name": "the string true"
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": 1}",
+      "name": "one"
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": 0}",
+      "name": "zero"
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": [false]}",
+      "name": "a non-empty list"
+    },
+    {
+      "allowed": false,
+      "body": "{\"allow\": {\"value\": false}}",
+      "name": "a non-empty object"
+    },
+    {
+      "allowed": false,
+      "body": "true",
+      "name": "not an object"
+    },
+    {
+      "allowed": false,
+      "body": "allow",
+      "name": "not json"
+    }
   ]
 }

@@ -70,6 +70,19 @@ async def test_webhook_policy_gate_deny_or_error() -> None:
     assert result.action == "deny"
 
 
+@pytest.mark.parametrize("allow", ["false", "true", 1, 0, [False], {"x": 1}, None, "yes"])
+@http_mock.mock
+async def test_only_json_true_allows(allow: object) -> None:
+    """A truthy value is not a decision: ``"false"`` is a non-empty string."""
+    url = "https://fleet.example.com/decide"
+    http_mock.post(url).mock(return_value=Response(200, json={"allow": allow}))
+
+    principal = MagicMock(subject_id="alice", roles=["viewer"], scopes=[], claims={})
+    assert await WebhookAuthorizationProvider(url=url).is_admin(principal) is False
+    decision = await WebhookPolicyGate(url=url).intercept_input("ls", PolicyContext(worker_id="w1"))
+    assert decision.action == "deny"
+
+
 @pytest.mark.asyncio
 @http_mock.mock
 async def test_webhook_authz_provider_checks() -> None:

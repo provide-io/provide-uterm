@@ -18,6 +18,9 @@ differently admits somebody the reference refuses.
 * ``admin_session_scope``: the JWT claim confining an admin to one session. A
   claim that is present but unreadable refuses the token (``refused``); only an
   absent claim means unscoped.
+* ``webhook_allow``: a delegated decision, from the raw 200 response body. Only
+  the JSON literal ``true`` under ``allow`` allows. It binds every webhook that
+  answers ``allow``: authorization, input policy, and the manager's spawn gate.
 
 Usage (from the repository root)::
 
@@ -30,11 +33,14 @@ import asyncio
 import json
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
 
 from provide.uterm.auth import ResolvedIdentity
 from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
+from provide.uterm.server.authorization import WebhookAuthorizationProvider
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.models import AuthConfig
 
 OUT = Path(__file__).with_name("security_identity_golden.json")
@@ -120,6 +126,45 @@ def _scope_case(name: str, claims: dict[str, Any]) -> dict[str, Any]:
     return {"name": name, "claims": claims, "refused": refused, "scope": scope}
 
 
+# (name, raw response body).
+ALLOW_BODIES: list[tuple[str, str]] = [
+    ("true", '{"allow": true}'),
+    ("false", '{"allow": false}'),
+    ("absent", "{}"),
+    ("null", '{"allow": null}'),
+    ("the string false", '{"allow": "false"}'),
+    ("the string true", '{"allow": "true"}'),
+    ("one", '{"allow": 1}'),
+    ("zero", '{"allow": 0}'),
+    ("a non-empty list", '{"allow": [false]}'),
+    ("a non-empty object", '{"allow": {"value": false}}'),
+    ("not an object", "true"),
+    ("not json", "allow"),
+]
+
+
+class _Response:
+    status_code = 200
+
+    def __init__(self, body: str) -> None:
+        self._body = body
+
+    def json(self) -> Any:
+        return json.loads(self._body)
+
+
+async def _allow_case(name: str, body: str) -> dict[str, Any]:
+    provider = WebhookAuthorizationProvider("https://policy.invalid/")
+    principal = Principal(subject_id="alice", roles=frozenset({"viewer"}))
+    with (
+        mock.patch("provide.uterm.server.authorization.assert_webhook_target_allowed", mock.AsyncMock()),
+        mock.patch.object(provider._client, "post", mock.AsyncMock(return_value=_Response(body))),
+    ):
+        allowed = await provider.is_admin(principal)
+    await provider.aclose()
+    return {"name": name, "body": body, "allowed": allowed}
+
+
 class _Key:
     """A key as far as the gateway looks: a fingerprint and a public blob."""
 
@@ -171,6 +216,7 @@ def main() -> None:
         "admin_session_scope": [_scope_case(*case) for case in SCOPE_CASES],
         "header_mode": [_header_case(*case) for case in HEADER_CASES],
         "ssh_gateway": [asyncio.run(_ssh_case(*case)) for case in SSH_SEQUENCES],
+        "webhook_allow": [asyncio.run(_allow_case(*case)) for case in ALLOW_BODIES],
     }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")

@@ -140,6 +140,17 @@ async def test_webhook_policy_gate_allows_on_200_allow_true():
     assert "X-Signature" not in kwargs["headers"]
 
 
+@pytest.mark.parametrize("allow", ["false", "true", 1, [False], None])
+async def test_webhook_policy_gate_allows_only_json_true(allow):
+    """A truthy value is not a decision: ``"false"`` is a non-empty string."""
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.post.return_value = MagicMock(status_code=200, json=MagicMock(return_value={"allow": allow}))
+
+    with patch("provide.uterm.manager.ext.httpx2.AsyncClient", return_value=client):
+        assert await WebhookAgentSpawnPolicyGate("https://policy.example/allow").intercept_spawn("a1", "c", {}) is False
+
+
 @pytest.mark.asyncio
 async def test_webhook_policy_gate_signs_body_when_secret_set():
     """When a secret is configured the request body is HMAC-signed."""
