@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 
 use super::protocol::{make_presence_sync, object, Message};
 use super::{lock, DeckMuxError, MAX_JSON_DEPTH};
-use crate::pycompat::{dumps_bounded, DumpsLimits, DumpsOptions};
+use crate::pycompat::{dumps_bounded, json_number, DumpsLimits, DumpsOptions};
 
 // Caps for the untrusted `selection` / `pin` objects a browser ships: they are
 // stored and re-broadcast, so an unbounded value amplifies memory.
@@ -148,7 +148,7 @@ impl UserPresence {
         let text = || value.as_str().unwrap_or_default().to_owned();
         match key {
             "scroll_line" => self.scroll_line = value.clone(),
-            "scroll_range" => self.scroll_range = value.clone(),
+            "scroll_range" => self.scroll_range = items(value).map_or(Value::Null, Value::Array),
             "total_lines" => self.total_lines = value.clone(),
             "cols" => self.cols = value.clone(),
             "rows" => self.rows = value.clone(),
@@ -165,6 +165,28 @@ impl UserPresence {
             "last_activity_at" => self.last_activity_at = value.as_f64().unwrap_or_default(),
             _ => {}
         }
+    }
+}
+
+/// What Python's `list(value)` holds: a string's characters or an object's
+/// keys. `None` for a value that is no sequence.
+fn items(value: &Value) -> Option<Vec<Value>> {
+    match value {
+        Value::Array(items) => Some(items.clone()),
+        Value::String(text) => Some(text.chars().map(|c| c.to_string().into()).collect()),
+        Value::Object(map) => Some(map.keys().map(|key| key.as_str().into()).collect()),
+        _ => None,
+    }
+}
+
+/// Whether every number in `value` is one JSON can carry: `1e400` reads as an
+/// infinity, which no viewer's decoder takes back.
+fn is_finite(value: &Value) -> bool {
+    match value {
+        Value::Number(number) => !json_number(number).ends_with("Infinity"),
+        Value::Array(items) => items.iter().all(is_finite),
+        Value::Object(map) => map.values().all(is_finite),
+        _ => true,
     }
 }
 
@@ -198,7 +220,7 @@ fn reject(field: &str, reason: String) -> Result<(), DeckMuxError> {
     })
 }
 
-/// Check the encoded size of an untrusted value.
+/// Check the encoded size of an untrusted value and the numbers in it.
 fn validate_size(field: &str, value: &Value) -> Result<(), DeckMuxError> {
     let limits = DumpsLimits {
         max_depth: MAX_JSON_DEPTH,
@@ -209,6 +231,10 @@ fn validate_size(field: &str, value: &Value) -> Result<(), DeckMuxError> {
             field,
             format!("too large (> {MAX_PRESENCE_DICT_BYTES} bytes)"),
         );
+    }
+    // The nesting was bounded just now.
+    if !is_finite(value) {
+        return reject(field, "not a JSON number".to_owned());
     }
     Ok(())
 }
@@ -283,6 +309,9 @@ impl PresenceStore {
                 validate_presence_dict(key, value)?;
             } else if VERBATIM_FIELDS.contains(&key.as_str()) {
                 validate_size(key, value)?;
+            }
+            if key == "scroll_range" && items(value).is_none() {
+                return reject(key, "must be a sequence".to_owned()).map(|()| None);
             }
         }
         for (key, value) in fields {
