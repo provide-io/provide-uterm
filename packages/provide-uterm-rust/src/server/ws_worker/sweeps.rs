@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Maintenance that nothing else triggers: approvals nobody answered, workers
-//! nobody uses, records past their keep time.
+//! Maintenance that nothing else triggers: workers nobody uses, records past
+//! their keep time. Approvals and tunnel tokens expire in their own groups.
 
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use futures_util::future::{ready, BoxFuture};
+use futures_util::future::BoxFuture;
 use futures_util::FutureExt as _;
 
 use crate::capturestate::PRUNE_INTERVAL_S;
@@ -18,9 +18,7 @@ use crate::server::state::AppState;
 use crate::server::{log_error, log_info, SessionLifecycle, SessionStatus};
 use crate::serverconfig::RecordingStoreType;
 
-const APPROVALS: Duration = Duration::from_secs(30);
 const IDLE_SESSIONS: Duration = Duration::from_secs(60);
-const INVITES: Duration = Duration::from_secs(60);
 const EXPIRED_SESSIONS: Duration = Duration::from_secs(300);
 const RECORDINGS: Duration = Duration::from_secs(300);
 
@@ -48,12 +46,7 @@ fn every(interval: Duration, sweep: Sweep) -> BackgroundLoop {
 
 pub(super) fn add(group: RouteGroup) -> RouteGroup {
     group
-        .background(every(APPROVALS, |state| approvals(state).boxed()))
         .background(every(IDLE_SESSIONS, |state| idle_sessions(state).boxed()))
-        .background(every(INVITES, |state| {
-            invites(&state);
-            ready(()).boxed()
-        }))
         .background(every(EXPIRED_SESSIONS, |state| {
             expired_sessions(state).boxed()
         }))
@@ -63,12 +56,6 @@ pub(super) fn add(group: RouteGroup) -> RouteGroup {
         }))
         .background(Arc::new(|state, stop| reap_loop(state, stop).boxed()))
         .background(Arc::new(|state, stop| audit_loop(state, stop).boxed()))
-}
-
-/// Times out approvals and gives the browsers waiting for one their input
-/// back.
-pub(super) async fn approvals(state: AppState) {
-    state.hub.cleanup_expired_approvals().await;
 }
 
 #[allow(clippy::cast_precision_loss)] // Seconds far below 2^53.
@@ -90,11 +77,6 @@ pub(super) async fn idle_sessions(state: AppState) {
             ));
         }
     }
-}
-
-/// Drops tunnel invites nobody took up.
-fn invites(state: &AppState) {
-    state.tunnels.sweep_expired(state.clock.wall());
 }
 
 /// Whether a session stopped `retention_s` seconds before `now` or earlier.

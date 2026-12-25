@@ -21,6 +21,8 @@
 mod create;
 mod frame;
 mod share;
+#[cfg(test)]
+mod tests;
 mod ws;
 
 use std::sync::Arc;

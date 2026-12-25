@@ -324,6 +324,14 @@ impl SessionRegistry for Patient {
         self.sessions.set_mode(id, mode).await
     }
 
+    async fn flush_recording(&self, id: &str) -> RegistryResult<()> {
+        self.sessions.flush_recording(id).await
+    }
+
+    async fn set_tunnel_connected(&self, id: &str, connected: bool) -> RegistryResult<()> {
+        self.sessions.set_tunnel_connected(id, connected).await
+    }
+
     async fn clear(&self, id: &str) -> Status {
         self.sessions.clear(id).await
     }

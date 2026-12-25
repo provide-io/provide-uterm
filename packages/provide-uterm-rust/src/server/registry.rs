@@ -114,6 +114,15 @@ pub trait SessionRegistry: Send + Sync {
         params: WatchParams,
     ) -> RegistryResult<Map<String, Value>>;
 
+    /// Writes out what a session's recording still buffers, so that whoever reads
+    /// it next finds all of it. Nothing to do for a session that is not
+    /// recording.
+    async fn flush_recording(&self, session_id: &str) -> RegistryResult<()>;
+
+    /// Notes that the agent of a tunnel session came or went, which makes the
+    /// session running or stopped. A tunnel without a session is fine.
+    async fn set_tunnel_connected(&self, session_id: &str, connected: bool) -> RegistryResult<()>;
+
     /// Puts a note on a session's timeline, returning its time and sequence
     /// number.
     async fn annotate(
