@@ -5,21 +5,23 @@
 
 package serverauth
 
-import "sync"
+import (
+	"maps"
+	"sync"
+)
 
 // replayCacheMaxEntries ports auth_webhook._REPLAY_CACHE_MAX_ENTRIES.
 const replayCacheMaxEntries = 4096
 
-// boundedReplayCache ports auth_webhook._BoundedReplayCache — a bounded,
-// TTL-evicted cache of recently-seen response signatures (L9 replay
-// protection, layer 1).
+// boundedReplayCache knows the signatures of the responses there were, each until
+// it is too old to verify (L9 replay protection, layer 1). Port of
+// auth_webhook._BoundedReplayCache.
 type boundedReplayCache struct {
 	maxAgeS    float64
 	maxEntries int
 
-	mu    sync.Mutex
-	order []string           // FIFO insertion order (oldest at front)
-	seen  map[string]float64 // signature -> first-seen wall-clock timestamp
+	mu   sync.Mutex
+	seen map[string]float64 // signature -> when it was signed
 }
 
 func newBoundedReplayCache(maxAgeS float64, maxEntries int) *boundedReplayCache {
@@ -33,34 +35,24 @@ func (c *boundedReplayCache) contains(sig string) bool {
 	return ok
 }
 
-// purgeStale removes entries older than the freshness window; entries are in
-// time order so it stops at the first still-live entry.
-func (c *boundedReplayCache) purgeStale(now float64) {
-	for len(c.order) > 0 {
-		front := c.order[0]
-		if now-c.seen[front] > c.maxAgeS {
-			delete(c.seen, front)
-			c.order = c.order[1:]
-		} else {
-			break
-		}
-	}
-}
-
-// seenOrRecord ports seen_or_record: return true if sig is a replay; otherwise
-// record it.
-func (c *boundedReplayCache) seenOrRecord(sig string, now float64) bool {
+// seenOrRecord returns true if sig is a replay; otherwise it records it. The time
+// that counts is signedAt: a signature of a clock that is ahead verifies for longer
+// than maxAgeS after it was first seen. Port of seen_or_record.
+func (c *boundedReplayCache) seenOrRecord(sig string, signedAt, now float64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.purgeStale(now)
-	if ts, ok := c.seen[sig]; ok && now-ts <= c.maxAgeS {
+	maps.DeleteFunc(c.seen, func(_ string, signedAt float64) bool { return now-signedAt > c.maxAgeS })
+	if c.contains(sig) {
 		return true
 	}
-	c.seen[sig] = now
-	c.order = append(c.order, sig)
-	for len(c.seen) > c.maxEntries {
-		oldest := c.order[0]
-		c.order = c.order[1:]
+	c.seen[sig] = signedAt
+	if len(c.seen) > c.maxEntries {
+		oldest := sig
+		for other, at := range c.seen {
+			if at < c.seen[oldest] {
+				oldest = other
+			}
+		}
 		delete(c.seen, oldest)
 	}
 	return false

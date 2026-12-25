@@ -193,15 +193,17 @@ func (w *WebhookIdentityProvider) verifyResponse(
 	respBody []byte, respHeaders http.Header, nonce string,
 ) (map[string]any, error) {
 	now := w.now()
+	signedAt := now // Nobody vouches for the timestamp of a response that need not be signed.
 	if w.RequireSignedResponse {
 		if !VerifyWebhookSignature(w.Secret, respBody,
 			respHeaders.Get("X-Uterm-Signature"), respHeaders.Get("X-Uterm-Timestamp"), DefaultMaxAgeS, &now) {
 			return nil, errors.New("webhook IdP response signature verification failed")
 		}
+		signedAt, _ = strconv.ParseFloat(respHeaders.Get("X-Uterm-Timestamp"), 64) // It was one to verify.
 	}
 	// Not the header's text, which can spell one signature in many ways.
 	digest := signatureDigest(respHeaders.Get("X-Uterm-Signature"))
-	if digest != "" && w.replay.seenOrRecord(digest, now) {
+	if digest != "" && w.replay.seenOrRecord(digest, signedAt, now) {
 		return nil, errors.New("webhook IdP response replay detected")
 	}
 

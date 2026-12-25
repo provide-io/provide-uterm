@@ -392,3 +392,35 @@ func TestAKeySetThatFailsIsNamedWithoutItsCredentials(t *testing.T) {
 		}
 	}
 }
+
+// An answer is good until its timestamp plus the maximum age, which is up to twice
+// that age when the provider's clock is ahead. It is known for as long.
+func TestAnAnswerIsKnownForAsLongAsItIsGood(t *testing.T) {
+	const seen = 1_000_000.0
+	for _, ahead := range []float64{-DefaultMaxAgeS, 0, 1, DefaultMaxAgeS} {
+		idp := newIDP(t, "", WebhookIDPOptions{Secret: webhookSecret}, seen)
+		answer := func(signed float64) error {
+			rec := httptest.NewRecorder()
+			signedResponse(rec, signed, "", nil)
+			_, err := idp.verifyResponse(rec.Body.Bytes(), rec.Header(), "")
+			return err
+		}
+		if err := answer(seen + ahead); err != nil {
+			t.Fatalf("%v ahead: %v", ahead, err)
+		}
+		// Another one, which is forgotten at another time, changes nothing.
+		if err := answer(seen + ahead/2); (err == nil) != (ahead != 0) {
+			t.Fatalf("%v ahead: another answer: %v", ahead, err)
+		}
+		for later := 0.0; later <= 2*DefaultMaxAgeS+1; later++ {
+			idp.now = func() float64 { return seen + later }
+			if answer(seen+ahead) == nil {
+				t.Errorf("%v ahead: accepted again after %v s", ahead, later)
+				break
+			}
+		}
+		if err := answer(seen + 2*DefaultMaxAgeS); err != nil || idp.replay.len() != 1 {
+			t.Errorf("%v ahead: %d answers are known when all but one are too old: %v", ahead, idp.replay.len(), err)
+		}
+	}
+}
