@@ -64,36 +64,6 @@ class TestStopProcessTreeWindowsPaths:
     """Cover process.py Windows-only branches: lines 298-299 and branch 322->325."""
 
     @pytest.mark.asyncio
-    async def test_no_process_windows_calls_taskkill(self, pm):
-        """Lines 298-299: process=None on Windows → _taskkill_process_tree called."""
-        with (
-            patch("provide.uterm.manager.process.os.name", "nt"),
-            patch.object(
-                AgentProcessManager,
-                "_taskkill_process_tree",
-                new_callable=AsyncMock,
-            ) as mock_taskkill,
-        ):
-            await pm._stop_process_tree(agent_id="agent_win", pid=12345, process=None)
-
-        mock_taskkill.assert_awaited_once_with(12345)
-
-    @pytest.mark.asyncio
-    async def test_no_process_windows_suppresses_oserror(self, pm):
-        """Lines 298-299: OSError from _taskkill_process_tree is suppressed (process=None)."""
-        with (
-            patch("provide.uterm.manager.process.os.name", "nt"),
-            patch.object(
-                AgentProcessManager,
-                "_taskkill_process_tree",
-                new_callable=AsyncMock,
-                side_effect=OSError("access denied"),
-            ),
-        ):
-            # Should not raise
-            await pm._stop_process_tree(agent_id="agent_win", pid=12345, process=None)
-
-    @pytest.mark.asyncio
     async def test_sigkill_skipped_on_windows_after_sigterm_timeout(self, pm):
         """Branch 322->325 (False): os.name=='nt' → skip SIGKILL, go directly to second wait."""
         proc = MagicMock()

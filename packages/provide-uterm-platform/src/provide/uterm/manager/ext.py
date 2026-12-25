@@ -62,7 +62,7 @@ class WebhookAgentSpawnPolicyGate(AgentSpawnPolicyGate):
             async with httpx2.AsyncClient(timeout=self.timeout) as client:
                 resp = await client.post(self.url, content=body, headers=headers)
                 if resp.status_code == 200:
-                    return bool(resp.json().get("allow", False))
+                    return resp.json().get("allow") is True
                 return False
         except Exception:
             return False

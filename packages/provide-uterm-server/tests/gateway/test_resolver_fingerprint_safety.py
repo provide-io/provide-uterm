@@ -67,9 +67,6 @@ class TestFingerprintSafety:
         Desired behaviour: the gateway MUST ignore the resolver's fingerprint and
         replace it with the real client-key fingerprint so the audit log is accurate.
 
-        This test is EXPECTED TO FAIL against current code because the existing guard
-        only fires when ``identity.fingerprint`` is empty — a non-empty forged value
-        passes through unchanged.
         """
         identity_with_forged_fp = ResolvedIdentity(
             subject="sre:alice",
@@ -84,6 +81,7 @@ class TestFingerprintSafety:
         accepted = await server.validate_public_key("alice", key)
 
         assert accepted is True
+        server.auth_completed()
         assert server._resolved_identity is not None
         # The gateway must always use the actual client key's fingerprint,
         # never the resolver's claim — a resolver cannot be trusted to report
@@ -112,6 +110,7 @@ class TestFingerprintSafety:
         accepted = await server.validate_public_key("bob", key)
 
         assert accepted is True
+        server.auth_completed()
         assert server._resolved_identity is not None
         assert server._resolved_identity.fingerprint == _ACTUAL_FP
 
@@ -135,6 +134,7 @@ class TestFingerprintSafety:
         accepted = await server.validate_public_key("carol", key)
 
         assert accepted is True
+        server.auth_completed()
         assert server._resolved_identity is not None
         # Whether the gateway preserves the resolver's value or overwrites it,
         # the result must equal the actual key fingerprint (they agree here).

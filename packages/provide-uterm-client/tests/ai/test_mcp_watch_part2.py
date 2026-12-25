@@ -399,7 +399,7 @@ class TestSessionSubscribeMcpTool:
             await _call(mcp, "session_subscribe", {"session_id": "s1", "duration_s": 9999.0})
 
         call_kwargs = mock_watch.call_args
-        assert call_kwargs.kwargs["timeout_ms"] == 120000  # max 120 s
+        assert call_kwargs.kwargs["timeout_ms"] == 30000  # the route refuses more
 
     async def test_subscribe_clamps_max_events_min(self) -> None:
         app = self._make_app()
@@ -419,7 +419,7 @@ class TestSessionSubscribeMcpTool:
             await _call(mcp, "session_subscribe", {"session_id": "s1", "max_events": 10000})
 
         call_kwargs = mock_watch.call_args
-        assert call_kwargs.kwargs["max_events"] == 500  # max 500
+        assert call_kwargs.kwargs["max_events"] == 200  # the route refuses more
 
     async def test_subscribe_client_error_returns_failure(self) -> None:
         app = self._make_app()

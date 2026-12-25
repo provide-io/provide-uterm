@@ -29,7 +29,13 @@ if TYPE_CHECKING:
     import argparse
 
 from provide.uterm.defaults import TerminalDefaults
-from provide.uterm.tunnel.http_proxy import encode_body, format_log_line
+from provide.uterm.tunnel.http_proxy import (
+    encode_body,
+    format_log_line,
+    forwarded_request_headers,
+    forwarded_response_headers,
+    request_path,
+)
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
     CHANNEL_HTTP,
@@ -214,7 +220,7 @@ async def _run_inspect(
         req_body = b"".join(body_parts)
 
         method = scope["method"]
-        path = scope["path"]
+        path = request_path(scope)
         qs = scope.get("query_string", b"").decode()
         target_url = f"http://127.0.0.1:{target_port}{path}"
         if qs:
@@ -247,7 +253,7 @@ async def _run_inspect(
             )
 
         # Intercept gate: pause for browser decision if enabled
-        fwd_headers = {k: v for k, v in req_headers.items() if k.lower() not in ("host", "transfer-encoding")}
+        fwd_headers = forwarded_request_headers(req_headers)
         fwd_body = req_body
 
         if gate.enabled and gate.inspect_enabled:
@@ -306,11 +312,7 @@ async def _run_inspect(
                     await ws.send(encode_frame(CHANNEL_DATA, (log_line + "\n").encode()))
 
                 # Send response back to local client
-                resp_headers = [
-                    (k.encode(), v.encode())
-                    for k, v in upstream.headers.items()
-                    if k.lower() not in ("transfer-encoding", "content-encoding")
-                ]
+                resp_headers = forwarded_response_headers(upstream.headers.raw)
                 await send({"type": "http.response.start", "status": upstream.status_code, "headers": resp_headers})
                 await send({"type": "http.response.body", "body": resp_body})
 

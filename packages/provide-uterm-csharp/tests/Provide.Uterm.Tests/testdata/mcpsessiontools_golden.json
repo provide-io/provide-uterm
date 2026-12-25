@@ -135,22 +135,18 @@
       },
       "ok": true,
       "data": {
-        "snapshot": {
-          "screen": "\u001b[31mred\u001b[0m\nplain\nlast",
-          "cursor": [
-            1,
-            2
-          ],
-          "cols": 80,
-          "rows": 24,
-          "extra": "kept"
-        }
+        "screen": "\u001b[31mred\u001b[0m\nplain\nlast",
+        "cursor": [
+          1,
+          2
+        ],
+        "cols": 80,
+        "rows": 24,
+        "extra": "kept"
       },
       "result": {
         "success": true,
-        "snapshot": {
-          "screen": "red\nplain\nlast"
-        }
+        "screen": "red\nplain\nlast"
       },
       "calls": [
         {
@@ -168,29 +164,25 @@
       },
       "ok": true,
       "data": {
-        "snapshot": {
-          "screen": "\u001b[31mred\u001b[0m\nplain\nlast",
-          "cursor": [
-            1,
-            2
-          ],
-          "cols": 80,
-          "rows": 24,
-          "extra": "kept"
-        }
+        "screen": "\u001b[31mred\u001b[0m\nplain\nlast",
+        "cursor": [
+          1,
+          2
+        ],
+        "cols": 80,
+        "rows": 24,
+        "extra": "kept"
       },
       "result": {
         "success": true,
-        "snapshot": {
-          "screen": "\u001b[31mred\u001b[0m\nplain\nlast",
-          "cursor": [
-            1,
-            2
-          ],
-          "cols": 80,
-          "rows": 24,
-          "extra": "kept"
-        }
+        "screen": "\u001b[31mred\u001b[0m\nplain\nlast",
+        "cursor": [
+          1,
+          2
+        ],
+        "cols": 80,
+        "rows": 24,
+        "extra": "kept"
       },
       "calls": [
         {
@@ -208,28 +200,24 @@
       },
       "ok": true,
       "data": {
-        "snapshot": {
-          "screen": "\u001b[31mred\u001b[0m\nplain\nlast",
-          "cursor": [
-            1,
-            2
-          ],
-          "cols": 80,
-          "rows": 24,
-          "extra": "kept"
-        }
+        "screen": "\u001b[31mred\u001b[0m\nplain\nlast",
+        "cursor": [
+          1,
+          2
+        ],
+        "cols": 80,
+        "rows": 24,
+        "extra": "kept"
       },
       "result": {
         "success": true,
-        "snapshot": {
-          "screen": "red\nplain\nlast",
-          "cursor": [
-            1,
-            2
-          ],
-          "cols": 80,
-          "rows": 24
-        }
+        "screen": "red\nplain\nlast",
+        "cursor": [
+          1,
+          2
+        ],
+        "cols": 80,
+        "rows": 24
       },
       "calls": [
         {
@@ -247,22 +235,18 @@
       },
       "ok": true,
       "data": {
-        "snapshot": {
-          "screen": "\u001b[31mred\u001b[0m\nplain\nlast",
-          "cursor": [
-            1,
-            2
-          ],
-          "cols": 80,
-          "rows": 24,
-          "extra": "kept"
-        }
+        "screen": "\u001b[31mred\u001b[0m\nplain\nlast",
+        "cursor": [
+          1,
+          2
+        ],
+        "cols": 80,
+        "rows": 24,
+        "extra": "kept"
       },
       "result": {
         "success": true,
-        "snapshot": {
-          "screen": "last"
-        }
+        "screen": "last"
       },
       "calls": [
         {
@@ -278,12 +262,10 @@
         "session_id": "s-1"
       },
       "ok": true,
-      "data": {
-        "snapshot": {}
-      },
+      "data": {},
       "result": {
         "success": true,
-        "snapshot": {}
+        "screen": ""
       },
       "calls": [
         {
@@ -300,15 +282,11 @@
       },
       "ok": true,
       "data": {
-        "snapshot": {
-          "screen": "\u001b[31mred\u001b[0m\nplain\nlast"
-        }
+        "screen": "\u001b[31mred\u001b[0m\nplain\nlast"
       },
       "result": {
         "success": true,
-        "snapshot": {
-          "screen": "red\nplain\nlast"
-        }
+        "screen": "red\nplain\nlast"
       },
       "calls": [
         {
@@ -318,18 +296,16 @@
       ]
     },
     {
-      "name": "reading a session that said nothing",
+      "name": "reading a session that has shown nothing yet",
       "tool": "session_read",
       "args": {
         "session_id": "s-1"
       },
       "ok": true,
-      "data": {
-        "other": 1
-      },
+      "data": null,
       "result": {
         "success": true,
-        "other": 1
+        "data": null
       },
       "calls": [
         {
@@ -346,29 +322,11 @@
       },
       "ok": false,
       "data": {
-        "snapshot": {
-          "screen": "\u001b[31mred\u001b[0m\nplain\nlast",
-          "cursor": [
-            1,
-            2
-          ],
-          "cols": 80,
-          "rows": 24,
-          "extra": "kept"
-        }
+        "error": "down"
       },
       "result": {
         "success": false,
-        "snapshot": {
-          "screen": "\u001b[31mred\u001b[0m\nplain\nlast",
-          "cursor": [
-            1,
-            2
-          ],
-          "cols": 80,
-          "rows": 24,
-          "extra": "kept"
-        }
+        "error": "down"
       },
       "calls": [
         {
@@ -1979,7 +1937,7 @@
           "session_id": "s-1",
           "event_types": null,
           "pattern": null,
-          "timeout_ms": 120000,
+          "timeout_ms": 30000,
           "max_events": 200
         }
       ]
@@ -2110,7 +2068,7 @@
           "event_types": null,
           "pattern": null,
           "timeout_ms": 30000,
-          "max_events": 500
+          "max_events": 200
         }
       ]
     },
@@ -2178,6 +2136,145 @@
           "max_events": 1
         }
       ]
+    },
+    {
+      "name": "subscribing with the longest pattern the server takes",
+      "tool": "session_subscribe",
+      "args": {
+        "session_id": "s-1",
+        "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "ok": true,
+      "data": {
+        "events": [
+          {
+            "type": "snapshot",
+            "data": {
+              "screen": "waiting"
+            }
+          },
+          {
+            "type": "input_send",
+            "data": {
+              "keys": "ls"
+            }
+          },
+          {
+            "type": "snapshot",
+            "data": {
+              "screen": "ada@host:~$ "
+            }
+          }
+        ]
+      },
+      "result": {
+        "success": true,
+        "events": [
+          {
+            "type": "snapshot",
+            "data": {
+              "screen": "waiting"
+            }
+          },
+          {
+            "type": "input_send",
+            "data": {
+              "keys": "ls"
+            }
+          },
+          {
+            "type": "snapshot",
+            "data": {
+              "screen": "ada@host:~$ "
+            }
+          }
+        ],
+        "matched_pattern": false
+      },
+      "calls": [
+        {
+          "method": "watch_session_events",
+          "session_id": "s-1",
+          "event_types": null,
+          "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "timeout_ms": 30000,
+          "max_events": 200
+        }
+      ]
+    },
+    {
+      "name": "subscribing with a pattern one character longer",
+      "tool": "session_subscribe",
+      "args": {
+        "session_id": "s-1",
+        "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "ok": true,
+      "data": {
+        "events": [
+          {
+            "type": "snapshot",
+            "data": {
+              "screen": "waiting"
+            }
+          },
+          {
+            "type": "input_send",
+            "data": {
+              "keys": "ls"
+            }
+          },
+          {
+            "type": "snapshot",
+            "data": {
+              "screen": "ada@host:~$ "
+            }
+          }
+        ]
+      },
+      "result": {
+        "success": false,
+        "error": "invalid_pattern",
+        "detail": "pattern too long (max 200 chars)"
+      },
+      "calls": []
+    },
+    {
+      "name": "watching with a pattern one character too long",
+      "tool": "session_watch",
+      "args": {
+        "session_id": "s-1",
+        "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "ok": true,
+      "data": {
+        "events": [
+          {
+            "type": "snapshot",
+            "data": {
+              "screen": "waiting"
+            }
+          },
+          {
+            "type": "input_send",
+            "data": {
+              "keys": "ls"
+            }
+          },
+          {
+            "type": "snapshot",
+            "data": {
+              "screen": "ada@host:~$ "
+            }
+          }
+        ]
+      },
+      "result": {
+        "success": false,
+        "error": "invalid_pattern",
+        "detail": "pattern too long (max 200 chars)"
+      },
+      "calls": []
     },
     {
       "name": "subscribing to a session that is a path",

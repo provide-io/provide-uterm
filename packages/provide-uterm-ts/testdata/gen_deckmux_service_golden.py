@@ -209,7 +209,8 @@ async def _scenario_updates() -> dict[str, Any]:
 
 
 # Fields of an owner's presence_update, as wire text. The reference stores each
-# value as sent and broadcasts it back; it checks only selection and pin.
+# value as sent and broadcasts it back; it checks the shape of selection and pin
+# only, and refuses the whole update for any number that is not finite.
 UPDATE_FIELDS = [
     '"scroll_line": 3.7',
     '"scroll_line": "abc"',

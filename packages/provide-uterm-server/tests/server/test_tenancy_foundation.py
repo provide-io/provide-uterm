@@ -207,11 +207,15 @@ class TestHeaderTenantResolution:
 
     def test_tenant_from_cookie(self) -> None:
         p = _principal_from_header_auth(
-            {"x-uterm-principal": "alice"},
-            {"uterm_tenant": "beta"},
+            {},
+            {"uterm_principal": "alice", "uterm_tenant": "beta"},
             self._auth(),
         )
         assert p.tenant_id == "beta"
+
+    def test_a_cookie_does_not_choose_the_tenant_of_a_proxied_principal(self) -> None:
+        p = _principal_from_header_auth({"x-uterm-principal": "alice"}, {"uterm_tenant": "beta"}, self._auth())
+        assert (p.subject_id, p.tenant_id) == ("alice", None)
 
     def test_no_tenant_is_none(self) -> None:
         p = _principal_from_header_auth({"x-uterm-principal": "alice"}, {}, self._auth())

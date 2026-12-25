@@ -126,7 +126,9 @@ impl BrowserRoles {
         let _ = self.registry.set(registry);
     }
 
-    fn admitted(&self) -> std::sync::MutexGuard<'_, HashMap<BrowserConn, Arc<Principal>>> {
+    pub(super) fn admitted(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<BrowserConn, Arc<Principal>>> {
         self.admitted.lock().unwrap_or_else(PoisonError::into_inner)
     }
 

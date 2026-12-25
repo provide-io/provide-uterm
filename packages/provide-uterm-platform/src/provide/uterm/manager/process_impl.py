@@ -361,31 +361,17 @@ class AgentProcessManager:
         )
         await proc.wait()
 
-    @staticmethod
-    def _resolve_stop_pid(process: subprocess.Popen[bytes] | None, pid: int | None) -> int:
-        if pid is not None:
-            raw_pid = pid
-        elif process is not None:
-            raw_pid = process.pid
-        else:
-            return 0
-        if type(raw_pid) is int:
-            return raw_pid
-        return 0
-
     async def _stop_process_tree(
         self,
         *,
         agent_id: str,
-        process: subprocess.Popen[bytes] | None = None,
-        pid: int | None = None,
+        process: subprocess.Popen[bytes] | None,
         timeout_s: float = _STOP_TIMEOUT_S,
     ) -> None:
         return await process_impl_spawn._stop_process_tree(
             self,
             agent_id=agent_id,
             process=process,
-            pid=pid,
             timeout_s=timeout_s,
         )
 
@@ -440,15 +426,8 @@ class AgentProcessManager:
         logger.info(EVENT_AGENT_KILLED, agent_id=agent_id)
         async with self.manager._state_lock:
             process = self.manager.processes.get(agent_id)
-            agent = self.manager.agents.get(agent_id)
-            fallback_pid = int(getattr(agent, "pid", 0) or 0) if process is None else 0
 
-        await self._stop_process_tree(
-            agent_id=agent_id,
-            process=process,
-            pid=fallback_pid or None,
-            timeout_s=_STOP_TIMEOUT_S,
-        )
+        await self._stop_process_tree(agent_id=agent_id, process=process, timeout_s=_STOP_TIMEOUT_S)
 
         async with self.manager._state_lock:
             if agent_id in self.manager.agents:

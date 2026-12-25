@@ -18,14 +18,6 @@ from provide.uterm.manager import process_impl
 from provide.uterm.manager.process import AgentProcessManager
 
 
-def test_resolve_stop_pid_process_none_defaults_to_zero() -> None:
-    assert AgentProcessManager._resolve_stop_pid(None, None) == 0
-
-
-def test_resolve_stop_pid_non_int_explicit_pid_defaults_to_zero() -> None:
-    assert AgentProcessManager._resolve_stop_pid(None, "123") == 0  # type: ignore[arg-type]
-
-
 def test_signal_posix_process_group_uses_resolved_pgid_and_signal() -> None:
     with (
         patch.object(process_impl.os, "getpgid", return_value=4321) as getpgid,

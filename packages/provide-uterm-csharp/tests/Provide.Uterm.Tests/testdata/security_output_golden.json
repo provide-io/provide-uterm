@@ -1,0 +1,208 @@
+{
+  "startup_window": [
+    {
+      "broadcast": [
+        {
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "name": "a viewer under a policy",
+      "policy": {
+        "viewer": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "released": [
+        {
+          "screen": "token [hidden]\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "role": "viewer"
+    },
+    {
+      "broadcast": [
+        {
+          "prompt_detected": {
+            "matched": "SECRET-1",
+            "name": "login"
+          },
+          "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "name": "every field of a screen that carries text",
+      "policy": {
+        "viewer": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "released": [
+        {
+          "prompt_detected": {
+            "matched": "[hidden]",
+            "name": "login"
+          },
+          "raw_tail": "\u001b[1m[hidden]\u001b[0m",
+          "screen": "token [hidden]\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "role": "viewer"
+    },
+    {
+      "broadcast": [
+        {
+          "prompt_detected": {
+            "matched": "SECRET-1",
+            "name": "login"
+          },
+          "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "name": "a role the policy leaves alone",
+      "policy": {
+        "viewer": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "released": [
+        {
+          "prompt_detected": {
+            "matched": "SECRET-1",
+            "name": "login"
+          },
+          "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "role": "admin"
+    },
+    {
+      "broadcast": [
+        {
+          "prompt_detected": {
+            "matched": "SECRET-1",
+            "name": "login"
+          },
+          "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "name": "no policy",
+      "policy": null,
+      "released": [
+        {
+          "prompt_detected": {
+            "matched": "SECRET-1",
+            "name": "login"
+          },
+          "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "role": "viewer"
+    },
+    {
+      "broadcast": [
+        {
+          "screen": "SECRET-0",
+          "ts": 1.0,
+          "type": "snapshot"
+        },
+        {
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "name": "only the newest screen",
+      "policy": {
+        "viewer": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "released": [
+        {
+          "screen": "token [hidden]\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        }
+      ],
+      "role": "viewer"
+    },
+    {
+      "broadcast": [
+        {
+          "_channel": "http",
+          "id": "r1",
+          "type": "http_req",
+          "url": "/SECRET-1"
+        },
+        {
+          "screen": "token SECRET-1\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        },
+        {
+          "type": "presence_leave",
+          "user_id": "SECRET-1"
+        }
+      ],
+      "name": "a screen among other frames",
+      "policy": {
+        "viewer": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "released": [
+        {
+          "_channel": "http",
+          "id": "r1",
+          "type": "http_req",
+          "url": "/SECRET-1"
+        },
+        {
+          "screen": "token [hidden]\n$ ",
+          "ts": 1.0,
+          "type": "snapshot"
+        },
+        {
+          "type": "presence_leave",
+          "user_id": "SECRET-1"
+        }
+      ],
+      "role": "viewer"
+    }
+  ]
+}

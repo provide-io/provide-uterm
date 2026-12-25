@@ -163,3 +163,42 @@ def test_resolve_permits_root_if_explicitly_allowed() -> None:
     result = UidMap(allow_root=True).resolve("anything", run_as="0:0")
     assert result.uid == 0
     assert result.gid == 0
+
+
+@pytest.mark.parametrize("value", [2**32 - 1, 2**32, 2**64, -1, True, "1000", 1000.0])
+def test_an_id_outside_the_kernel_range_is_refused(value: object) -> None:
+    """2**32-1 is ``(uid_t)-1``, which the set*id calls read as "leave it alone"."""
+    for mapper in (UidMap(), UidMap(allow_root=True)):
+        with pytest.raises(UidMapError, match="uid must be an integer from 0 to 4294967294"):
+            mapper.resolve("", run_as_uid=value)  # type: ignore[arg-type]
+        with pytest.raises(UidMapError, match="gid must be an integer from 0 to 4294967294"):
+            mapper.resolve("", run_as_uid=1000, run_as_gid=value)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("spec", ["4294967295", "4294967295:1000", "1000:4294967295", "-1"])
+def test_a_spec_outside_the_kernel_range_is_refused(spec: str) -> None:
+    with pytest.raises(UidMapError, match="must be an integer from 0 to 4294967294"):
+        UidMap().resolve("", run_as=spec)
+
+
+def test_the_largest_id_is_accepted() -> None:
+    result = UidMap().resolve("", run_as_uid=2**32 - 2)
+    assert (result.uid, result.gid) == (2**32 - 2, 2**32 - 2)
+
+
+@pytest.mark.parametrize("request_", [{"run_as_uid": 11}, {"run_as": "11"}, {"run_as": 11}])
+def test_an_explicit_uid_whose_primary_group_is_root_is_refused(
+    monkeypatch: pytest.MonkeyPatch, request_: dict[str, object]
+) -> None:
+    entry = pwd.struct_passwd(("operator", "x", 11, 0, "", "/root", "/sbin/nologin"))
+    monkeypatch.setattr(pwd, "getpwuid", lambda _uid: entry)
+    with pytest.raises(UidMapError, match="privileged 11:0"):
+        UidMap().resolve("", **request_)  # type: ignore[arg-type]
+    # Naming an ordinary group is what makes it acceptable.
+    assert UidMap().resolve("", run_as_gid=100, **request_).gid == 100  # type: ignore[arg-type]
+
+
+def test_an_integer_run_as_is_a_uid() -> None:
+    assert UidMap().resolve("", run_as=os.getuid() or 1).uid == (os.getuid() or 1)
+    with pytest.raises(UidMapError, match="privileged"):
+        UidMap().resolve("", run_as=0)

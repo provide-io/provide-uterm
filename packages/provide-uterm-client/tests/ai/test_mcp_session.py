@@ -255,7 +255,7 @@ class TestSessionTools:
         }
         with patch(
             "provide.uterm.client.hijack.HijackClient.session_snapshot",
-            return_value=(True, {"snapshot": fake_snapshot}),
+            return_value=(True, fake_snapshot),
         ):
             data = await _call(
                 mcp,
@@ -266,9 +266,7 @@ class TestSessionTools:
                 },
             )
         assert data["success"] is True
-        assert "\x1b" not in data["snapshot"]["screen"]
-        assert "red text" in data["snapshot"]["screen"]
-        assert "cursor" not in data["snapshot"]
+        assert data == {"success": True, "screen": "red text"}
 
     async def test_session_read_rendered_with_snapshot_data(self) -> None:
         app = _make_server_app()
@@ -282,7 +280,7 @@ class TestSessionTools:
         }
         with patch(
             "provide.uterm.client.hijack.HijackClient.session_snapshot",
-            return_value=(True, {"snapshot": fake_snapshot}),
+            return_value=(True, fake_snapshot),
         ):
             data = await _call(
                 mcp,
@@ -293,8 +291,7 @@ class TestSessionTools:
                 },
             )
         assert data["success"] is True
-        assert data["snapshot"]["cols"] == 80
-        assert data["snapshot"]["cursor"] == {"row": 0, "col": 8}
+        assert data == {"success": True, **fake_snapshot, "screen": "red text"}
 
     async def test_session_read_raw_with_snapshot_data(self) -> None:
         app = _make_server_app()
@@ -308,7 +305,7 @@ class TestSessionTools:
         }
         with patch(
             "provide.uterm.client.hijack.HijackClient.session_snapshot",
-            return_value=(True, {"snapshot": fake_snapshot}),
+            return_value=(True, fake_snapshot),
         ):
             data = await _call(
                 mcp,
@@ -319,7 +316,7 @@ class TestSessionTools:
                 },
             )
         assert data["success"] is True
-        assert "\x1b" in data["snapshot"]["screen"]
+        assert data == {"success": True, **fake_snapshot}
 
     async def test_session_read_unknown_session(self) -> None:
         app = _make_server_app()

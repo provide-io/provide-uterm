@@ -128,63 +128,6 @@ class TestLoadWorkerTypeKills:
 
 class TestKillAgentExtra:
     @pytest.mark.asyncio
-    async def test_fallback_pid_from_agent_passed_to_stop_tree(self, pm, manager):
-        """Kills 7,8,9,11,12,13,15,16,18,19,22: with no live process and an
-        agent carrying pid=99, kill_agent must compute fallback_pid=99 and pass
-        pid=99 to _stop_process_tree. Mutants that null the agent lookup
-        (agent=None / agents.get(None) / getattr(None,...)), force the value to
-        0/None ('... and 0', fallback_pid=None), swap the process-None branch
-        ('process is not None'), read a wrong attribute name ('XXpidXX'/'PID'),
-        or crash (getattr with a non-str name -> TypeError) all change the
-        observed pid or abort before the call."""
-        manager.agents["agent_x"] = AgentStatusBase(agent_id="agent_x", pid=99, state="running")
-        # deliberately NOT registered in manager.processes -> process is None branch
-        manager.broadcast_status = AsyncMock()
-        captured = {}
-
-        async def spy(**kw):
-            captured.update(kw)
-
-        with patch.object(pm, "_stop_process_tree", side_effect=spy):
-            await pm.kill_agent("agent_x")
-
-        assert captured["pid"] == 99
-        assert captured["agent_id"] == "agent_x"
-
-    @pytest.mark.asyncio
-    async def test_int_none_does_not_crash_pid_is_99(self, pm, manager):
-        """Kills 10: int(None) raises TypeError; original computes pid=99 and
-        completes cleanly. Also reinforces the TypeError-raising mutants 13/15/16."""
-        manager.agents["agent_y"] = AgentStatusBase(agent_id="agent_y", pid=99, state="running")
-        manager.broadcast_status = AsyncMock()
-        captured = {}
-
-        async def spy(**kw):
-            captured.update(kw)
-
-        with patch.object(pm, "_stop_process_tree", side_effect=spy):
-            await pm.kill_agent("agent_y")  # must not raise
-
-        assert captured.get("pid") == 99
-
-    @pytest.mark.asyncio
-    async def test_zero_pid_falls_back_to_none_not_one(self, pm, manager):
-        """Kills 21: 'or 0' -> 'or 1'. With agent.pid=0 and no process, the
-        original yields fallback_pid=0 -> pid=(0 or None)=None; the mutant yields
-        1 -> pid=1."""
-        manager.agents["agent_z"] = AgentStatusBase(agent_id="agent_z", pid=0, state="running")
-        manager.broadcast_status = AsyncMock()
-        captured = {}
-
-        async def spy(**kw):
-            captured.update(kw)
-
-        with patch.object(pm, "_stop_process_tree", side_effect=spy):
-            await pm.kill_agent("agent_z")
-
-        assert captured["pid"] is None
-
-    @pytest.mark.asyncio
     async def test_agent_id_forwarded_to_stop_tree(self, pm, manager):
         """Kills 24: agent_id=None passed to _stop_process_tree."""
         manager.agents["agent_a"] = AgentStatusBase(agent_id="agent_a", pid=5, state="running")
@@ -199,23 +142,6 @@ class TestKillAgentExtra:
 
         assert captured["agent_id"] == "agent_a"
         assert captured["agent_id"] is not None
-
-    @pytest.mark.asyncio
-    async def test_pid_kwarg_present_and_correct(self, pm, manager):
-        """Kills 26 (pid=None literal) and 30 (pid= kwarg dropped): both change
-        the pid the stop-tree call sees away from the agent's real pid (77)."""
-        manager.agents["agent_b"] = AgentStatusBase(agent_id="agent_b", pid=77, state="running")
-        manager.broadcast_status = AsyncMock()
-        captured = {}
-
-        async def spy(**kw):
-            captured.update(kw)
-
-        with patch.object(pm, "_stop_process_tree", side_effect=spy):
-            await pm.kill_agent("agent_b")
-
-        assert "pid" in captured  # kills mutmut_30 (kwarg dropped -> key absent)
-        assert captured["pid"] == 77  # kills mutmut_26 (pid=None literal)
 
     @pytest.mark.asyncio
     async def test_timeout_kwarg_forwarded(self, pm, manager):

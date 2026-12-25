@@ -187,6 +187,7 @@ pub use registry::{
 };
 pub use registry_memory::MemoryRegistry;
 pub use routes::{BackgroundLoop, RouteGroup};
+pub use routes_admin::{ShareCheck, WebhookOptions, WebhookRecordingStore, WebhookRegistry};
 pub use serve::{
     Server, DRAIN_TIMEOUT, HEADER_TIMEOUT, MAX_CONNECTIONS, MAX_HEAD_BYTES, ON_STARTED_TIMEOUT,
 };

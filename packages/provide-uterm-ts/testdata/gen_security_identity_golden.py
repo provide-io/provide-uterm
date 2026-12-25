@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""Generate the differential golden corpus for who a caller is taken to be.
+
+Every section is one place where evidence of identity arrives from somebody
+who may be lying, and records what the reference believes. A port that answers
+differently admits somebody the reference refuses.
+
+* ``ssh_gateway``: the identity the SSH gateway forwards upstream. A public key
+  is evidence only once the session has been signed with it; the unsigned probe
+  that precedes the signature needs nothing but the ``.pub`` file.
+* ``header_mode``: the principal in ``header`` auth mode. Cookies are the
+  caller's own claim and are consulted only when the proxy sent no identity
+  header at all — one that is present but empty still counts as sent.
+* ``admin_session_scope``: the JWT claim confining an admin to one session. A
+  claim that is present but unreadable refuses the token (``refused``); only an
+  absent claim means unscoped.
+* ``webhook_allow``: a delegated decision, from the raw 200 response body. Only
+  the JSON literal ``true`` under ``allow`` allows. It binds every webhook that
+  answers ``allow``: authorization, input policy, and the manager's spawn gate.
+* ``webhook_timestamps``: whether a correctly signed request with this
+  timestamp header is fresh. One that names no instant never is.
+
+Usage (from the repository root)::
+
+    uv run python packages/provide-uterm-ts/testdata/gen_security_identity_golden.py
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
+
+from provide.uterm.auth import ResolvedIdentity
+from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
+from provide.uterm.server.authorization import WebhookAuthorizationProvider
+from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.server.models import AuthConfig
+from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
+
+OUT = Path(__file__).with_name("security_identity_golden.json")
+
+# (name, resolver configured, requests in order).
+#
+# A request is ``probe:<key>`` (unsigned), ``signed:<key>`` (valid signature),
+# ``badsig:<key>`` (signature does not verify), ``password`` or
+# ``keyboard-interactive``. The resolver knows ``alice`` and ``bob`` and no one
+# else. Authentication ends at the first request that succeeds, so only the
+# last request of a sequence may be a signed key, password or kbdint.
+SSH_SEQUENCES: list[tuple[str, bool, list[str]]] = [
+    ("a signed key", True, ["probe:alice", "signed:alice"]),
+    ("a signed key without a probe", True, ["signed:alice"]),
+    ("a probe, then a password", True, ["probe:alice", "password"]),
+    ("a probe, then keyboard-interactive", True, ["probe:alice", "keyboard-interactive"]),
+    ("a bad signature, then a password", True, ["probe:alice", "badsig:alice", "password"]),
+    ("a probe of one key, signed with another", True, ["probe:alice", "signed:bob"]),
+    ("a probe of a known key, signed with an unknown one", True, ["probe:alice", "signed:mallory"]),
+    ("an unknown key", True, ["probe:mallory", "signed:mallory"]),
+    ("a password alone", True, ["password"]),
+    ("no resolver, a signed key", False, ["probe:alice", "signed:alice"]),
+    ("no resolver, a probe, then a password", False, ["probe:alice", "password"]),
+]
+
+ALL_COOKIES = {"uterm_principal": "mallory", "uterm_role": "admin", "uterm_tenant": "globex"}
+
+# (name, headers, cookies), under the default header and cookie names.
+HEADER_CASES: list[tuple[str, dict[str, str], dict[str, str]]] = [
+    (
+        "every header",
+        {"x-uterm-principal": "alice", "x-uterm-role": "operator", "x-uterm-tenant": "acme"},
+        ALL_COOKIES,
+    ),
+    ("a principal header and a role cookie", {"x-uterm-principal": "alice"}, {"uterm_role": "admin"}),
+    ("a principal header and every cookie", {"x-uterm-principal": "alice"}, ALL_COOKIES),
+    ("a role header and every cookie", {"x-uterm-role": "operator"}, ALL_COOKIES),
+    ("a tenant header and every cookie", {"x-uterm-tenant": "acme"}, ALL_COOKIES),
+    ("an empty principal header and every cookie", {"x-uterm-principal": ""}, ALL_COOKIES),
+    ("an empty role header and every cookie", {"x-uterm-role": ""}, ALL_COOKIES),
+    ("an unrelated header and every cookie", {"x-request-id": "1"}, ALL_COOKIES),
+    ("nothing at all", {}, {}),
+]
+
+
+def _header_case(name: str, headers: dict[str, str], cookies: dict[str, str]) -> dict[str, Any]:
+    provider = LocalIdentityProvider(AuthConfig(mode="header"))
+    principal = provider._principal_from_header_auth(headers, cookies)
+    return {
+        "name": name,
+        "headers": headers,
+        "cookies": cookies,
+        "subject": principal.subject_id,
+        "roles": sorted(principal.roles),
+        "tenant": principal.tenant_id,
+    }
+
+
+# (name, claims).
+SCOPE_CASES: list[tuple[str, dict[str, Any]]] = [
+    ("absent", {}),
+    ("a session id", {"admin_session_scope": "session-a_1"}),
+    ("padded", {"admin_session_scope": "  session-a  "}),
+    ("at the length limit", {"admin_session_scope": "a" * 128}),
+    ("one past the limit", {"admin_session_scope": "a" * 129}),
+    ("empty", {"admin_session_scope": ""}),
+    ("whitespace only", {"admin_session_scope": "   "}),
+    ("with a space inside", {"admin_session_scope": "session a"}),
+    ("with a slash", {"admin_session_scope": "../session"}),
+    ("with a trailing newline inside the padding", {"admin_session_scope": "session-a\n"}),
+    ("null", {"admin_session_scope": None}),
+    ("a number", {"admin_session_scope": 42}),
+    ("a boolean", {"admin_session_scope": True}),
+    ("a list", {"admin_session_scope": ["session-a"]}),
+]
+
+
+def _scope_case(name: str, claims: dict[str, Any]) -> dict[str, Any]:
+    try:
+        scope, refused = _admin_session_scope_from_claims(claims), False
+    except ValueError:
+        scope, refused = None, True
+    return {"name": name, "claims": claims, "refused": refused, "scope": scope}
+
+
+# (name, raw response body).
+ALLOW_BODIES: list[tuple[str, str]] = [
+    ("true", '{"allow": true}'),
+    ("false", '{"allow": false}'),
+    ("absent", "{}"),
+    ("null", '{"allow": null}'),
+    ("the string false", '{"allow": "false"}'),
+    ("the string true", '{"allow": "true"}'),
+    ("one", '{"allow": 1}'),
+    ("zero", '{"allow": 0}'),
+    ("a non-empty list", '{"allow": [false]}'),
+    ("a non-empty object", '{"allow": {"value": false}}'),
+    ("not an object", "true"),
+    ("not json", "allow"),
+]
+
+WEBHOOK_SECRET = "webhook-signing-secret"  # noqa: S105  # pragma: allowlist secret
+WEBHOOK_BODY = '{"allow": true}'
+WEBHOOK_NOW = 1700000000.0
+WEBHOOK_TIMESTAMPS = [
+    "1700000000",
+    "1700000000.5",
+    "1699999700",
+    "1699999699",
+    "1700000301",
+    "nan",
+    "NaN",
+    "-nan",
+    "+nan",
+    "inf",
+    "-inf",
+    "Infinity",
+    "1e999",
+    "soon",
+]
+
+
+def _timestamp_case(timestamp: str) -> dict[str, Any]:
+    body = WEBHOOK_BODY.encode()
+    signature = build_webhook_signature(WEBHOOK_SECRET, body, timestamp)
+    fresh = verify_webhook_signature(WEBHOOK_SECRET, body, signature, timestamp, now=WEBHOOK_NOW)
+    return {"timestamp": timestamp, "signature": signature, "verifies": fresh}
+
+
+class _Response:
+    status_code = 200
+
+    def __init__(self, body: str) -> None:
+        self._body = body
+
+    def json(self) -> Any:
+        return json.loads(self._body)
+
+
+async def _allow_case(name: str, body: str) -> dict[str, Any]:
+    provider = WebhookAuthorizationProvider("https://policy.invalid/")
+    principal = Principal(subject_id="alice", roles=frozenset({"viewer"}))
+    with (
+        mock.patch("provide.uterm.server.authorization.assert_webhook_target_allowed", mock.AsyncMock()),
+        mock.patch.object(provider._client, "post", mock.AsyncMock(return_value=_Response(body))),
+    ):
+        allowed = await provider.is_admin(principal)
+    await provider.aclose()
+    return {"name": name, "body": body, "allowed": allowed}
+
+
+class _Key:
+    """A key as far as the gateway looks: a fingerprint and a public blob."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def get_fingerprint(self, _hash_name: str) -> str:
+        return f"SHA256:{self.name}"
+
+    def export_public_key(self) -> bytes:
+        return f"ssh-ed25519 {self.name}".encode()
+
+
+class _Resolver:
+    async def resolve(self, fingerprint: str, *, pubkey_blob: bytes, username: str) -> ResolvedIdentity | None:
+        name = fingerprint.removeprefix("SHA256:")
+        if name not in ("alice", "bob"):
+            return None
+        return ResolvedIdentity(subject=f"user:{name}", claims={}, fingerprint=fingerprint)
+
+
+async def _ssh_case(name: str, with_resolver: bool, requests: list[str]) -> dict[str, Any]:
+    """Drive the server callbacks exactly as asyncssh does for each request."""
+    server = _make_no_auth_server_class(_Resolver() if with_resolver else None)()
+    for request in requests:
+        kind, _, key = request.partition(":")
+        if kind == "password":
+            succeeded = server.validate_password("user", "anything")
+        elif kind == "keyboard-interactive":
+            succeeded = server.validate_kbdint_response("user", [])
+        else:
+            succeeded = await server.validate_public_key("user", _Key(key)) and kind == "signed"
+        if succeeded:
+            server.auth_completed()
+    identity = server._resolved_identity
+    accepted = server._accepted_client_key
+    return {
+        "name": name,
+        "resolver": with_resolver,
+        "requests": requests,
+        "identity": None if identity is None else {"subject": identity.subject, "fingerprint": identity.fingerprint},
+        # What selects the per-user token file.
+        "accepted_key": None if accepted is None else accepted.name,
+    }
+
+
+def main() -> None:
+    corpus = {
+        "admin_session_scope": [_scope_case(*case) for case in SCOPE_CASES],
+        "header_mode": [_header_case(*case) for case in HEADER_CASES],
+        "ssh_gateway": [asyncio.run(_ssh_case(*case)) for case in SSH_SEQUENCES],
+        "webhook_allow": [asyncio.run(_allow_case(*case)) for case in ALLOW_BODIES],
+        "webhook_timestamps": {
+            "secret": WEBHOOK_SECRET,
+            "body": WEBHOOK_BODY,
+            "now": WEBHOOK_NOW,
+            "cases": [_timestamp_case(timestamp) for timestamp in WEBHOOK_TIMESTAMPS],
+        },
+    }
+    OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"wrote {OUT}")
+
+
+if __name__ == "__main__":
+    main()

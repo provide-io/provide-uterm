@@ -20,8 +20,14 @@ MAX_KEYSTROKE_BYTES: int = 4096
 # quantifiers and quantified backreferences — the classic catastrophic-
 # backtracking shapes a short, under-the-cap pattern can still trigger. True
 # backtracking-time bounds would still require a ``regex``/``re2`` engine, so a
-# residual risk for exotic shapes (e.g. overlapping alternations) remains.
-MAX_USER_PATTERN_LEN: int = 512
+# residual risk for exotic shapes (e.g. overlapping alternations) remains. The
+# server refuses a longer ``pattern`` or ``expect_regex`` with a 422.
+MAX_USER_PATTERN_LEN: int = 200
+
+# The most one ``/events/watch`` request may ask for: the server refuses more
+# with a 422 rather than doing less.
+MAX_WATCH_S: float = 30.0
+MAX_WATCH_EVENTS: int = 200
 
 # Whether MCP-driven session_create may target private/internal hosts. Defaults
 # to deny: an LLM should not be able to pivot to 169.254.169.254, RFC1918, or

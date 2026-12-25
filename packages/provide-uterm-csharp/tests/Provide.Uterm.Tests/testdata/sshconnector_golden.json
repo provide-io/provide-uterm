@@ -79,26 +79,21 @@
       "config": {
         "insecure_no_host_check": "yes"
       },
-      "error": null,
-      "snapshot": {
-        "type": "snapshot",
-        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnected to ssh://guest@127.0.0.1:22\u001b[0m\n",
-        "cursor": {
-          "x": 46,
-          "y": 5
-        },
-        "cols": 80,
-        "rows": 25,
-        "screen_hash": "9e39a5c6a1a9bd72",
-        "cursor_at_end": true,
-        "has_trailing_space": false,
-        "prompt_detected": {
-          "prompt_id": "ssh_stream"
-        },
-        "ts": 1700000000.0
+      "error": "ssh_connector requires known_hosts for session 'sess-1' connecting to 127.0.0.1; set connector_config.known_hosts to a known_hosts file path, or set insecure_no_host_check=true to disable host key verification"
+    },
+    {
+      "name": "the host check turned off with the string false",
+      "config": {
+        "insecure_no_host_check": "false"
       },
-      "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False",
-      "client_keys": []
+      "error": "ssh_connector requires known_hosts for session 'sess-1' connecting to 127.0.0.1; set connector_config.known_hosts to a known_hosts file path, or set insecure_no_host_check=true to disable host key verification"
+    },
+    {
+      "name": "the host check turned off with the string true",
+      "config": {
+        "insecure_no_host_check": "true"
+      },
+      "error": "ssh_connector requires known_hosts for session 'sess-1' connecting to 127.0.0.1; set connector_config.known_hosts to a known_hosts file path, or set insecure_no_host_check=true to disable host key verification"
     },
     {
       "name": "the host check turned off with an empty string",
@@ -135,52 +130,14 @@
           "why": "testing"
         }
       },
-      "error": null,
-      "snapshot": {
-        "type": "snapshot",
-        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnected to ssh://guest@127.0.0.1:22\u001b[0m\n",
-        "cursor": {
-          "x": 46,
-          "y": 5
-        },
-        "cols": 80,
-        "rows": 25,
-        "screen_hash": "9e39a5c6a1a9bd72",
-        "cursor_at_end": true,
-        "has_trailing_space": false,
-        "prompt_detected": {
-          "prompt_id": "ssh_stream"
-        },
-        "ts": 1700000000.0
-      },
-      "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False",
-      "client_keys": []
+      "error": "ssh_connector requires known_hosts for session 'sess-1' connecting to 127.0.0.1; set connector_config.known_hosts to a known_hosts file path, or set insecure_no_host_check=true to disable host key verification"
     },
     {
       "name": "the host check turned off with a one",
       "config": {
         "insecure_no_host_check": 1
       },
-      "error": null,
-      "snapshot": {
-        "type": "snapshot",
-        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnected to ssh://guest@127.0.0.1:22\u001b[0m\n",
-        "cursor": {
-          "x": 46,
-          "y": 5
-        },
-        "cols": 80,
-        "rows": 25,
-        "screen_hash": "9e39a5c6a1a9bd72",
-        "cursor_at_end": true,
-        "has_trailing_space": false,
-        "prompt_detected": {
-          "prompt_id": "ssh_stream"
-        },
-        "ts": 1700000000.0
-      },
-      "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False",
-      "client_keys": []
+      "error": "ssh_connector requires known_hosts for session 'sess-1' connecting to 127.0.0.1; set connector_config.known_hosts to a known_hosts file path, or set insecure_no_host_check=true to disable host key verification"
     },
     {
       "name": "a key file path and no host key file",
@@ -341,10 +298,10 @@
       "error": "ssh connector_config.client_key_path is not supported"
     },
     {
-      "name": "a key named",
+      "name": "a key",
       "config": {
         "known_hosts": "/k",
-        "client_key": "/home/ada/.ssh/id_ed25519"
+        "client_key": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB\n-----END PRIVATE KEY-----\n"
       },
       "error": null,
       "snapshot": {
@@ -366,16 +323,45 @@
       },
       "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False",
       "client_keys": [
-        "/home/ada/.ssh/id_ed25519"
+        "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8"
       ]
     },
     {
-      "name": "several keys named",
+      "name": "key data",
+      "config": {
+        "known_hosts": "/k",
+        "client_key_data": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB\n-----END PRIVATE KEY-----\n"
+      },
+      "error": null,
+      "snapshot": {
+        "type": "snapshot",
+        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnected to ssh://guest@127.0.0.1:22\u001b[0m\n",
+        "cursor": {
+          "x": 46,
+          "y": 5
+        },
+        "cols": 80,
+        "rows": 25,
+        "screen_hash": "9e39a5c6a1a9bd72",
+        "cursor_at_end": true,
+        "has_trailing_space": false,
+        "prompt_detected": {
+          "prompt_id": "ssh_stream"
+        },
+        "ts": 1700000000.0
+      },
+      "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False",
+      "client_keys": [
+        "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8"
+      ]
+    },
+    {
+      "name": "several keys",
       "config": {
         "known_hosts": "/k",
         "client_keys": [
-          "/a",
-          "/b"
+          "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB\n-----END PRIVATE KEY-----\n",
+          "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC\n-----END PRIVATE KEY-----\n"
         ]
       },
       "error": null,
@@ -398,15 +384,15 @@
       },
       "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False",
       "client_keys": [
-        "/a",
-        "/b"
+        "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+        "SHA256:4A9jyZBOhnKZvcGQ6TRFbf5Gymb41AfYvYaVmWHD+G4"
       ]
     },
     {
-      "name": "one key named as a list",
+      "name": "one key where a list belongs",
       "config": {
         "known_hosts": "/k",
-        "client_keys": "/only"
+        "client_keys": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB\n-----END PRIVATE KEY-----\n"
       },
       "error": null,
       "snapshot": {
@@ -428,7 +414,7 @@
       },
       "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False",
       "client_keys": [
-        "/only"
+        "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8"
       ]
     },
     {
@@ -436,9 +422,9 @@
       "config": {
         "known_hosts": "/k",
         "client_keys": [
-          "/a",
+          "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB\n-----END PRIVATE KEY-----\n",
           null,
-          "/b"
+          "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC\n-----END PRIVATE KEY-----\n"
         ]
       },
       "error": null,
@@ -461,9 +447,94 @@
       },
       "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False",
       "client_keys": [
-        "/a",
-        "/b"
+        "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+        "SHA256:4A9jyZBOhnKZvcGQ6TRFbf5Gymb41AfYvYaVmWHD+G4"
       ]
+    },
+    {
+      "name": "a key under every name",
+      "config": {
+        "known_hosts": "/k",
+        "client_key_data": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\n-----END PRIVATE KEY-----\n",
+        "client_key": "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD\n-----END PRIVATE KEY-----\n",
+        "client_keys": [
+          "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB\n-----END PRIVATE KEY-----\n",
+          "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIC\n-----END PRIVATE KEY-----\n"
+        ]
+      },
+      "error": null,
+      "snapshot": {
+        "type": "snapshot",
+        "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnected to ssh://guest@127.0.0.1:22\u001b[0m\n",
+        "cursor": {
+          "x": 46,
+          "y": 5
+        },
+        "cols": 80,
+        "rows": 25,
+        "screen_hash": "9e39a5c6a1a9bd72",
+        "cursor_at_end": true,
+        "has_trailing_space": false,
+        "prompt_detected": {
+          "prompt_id": "ssh_stream"
+        },
+        "ts": 1700000000.0
+      },
+      "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False",
+      "client_keys": [
+        "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8",
+        "SHA256:4A9jyZBOhnKZvcGQ6TRFbf5Gymb41AfYvYaVmWHD+G4",
+        "SHA256:zbv/nU7iZdO0fB0DalMI70dP6/yFD8sctXvvW4+OokY",
+        "SHA256:vxu9sT7+WkqIPG3kOwohja2DmYBjKw903FLEcS+Xb6o"
+      ]
+    },
+    {
+      "name": "a path as the key",
+      "config": {
+        "known_hosts": "/k",
+        "client_key": "/home/ada/.ssh/id_ed25519"
+      },
+      "error": "ssh connector_config.client_key must be private key material"
+    },
+    {
+      "name": "a path as the key data",
+      "config": {
+        "known_hosts": "/k",
+        "client_key_data": "/home/ada/.ssh/id_ed25519"
+      },
+      "error": "ssh connector_config.client_key_data must be private key material"
+    },
+    {
+      "name": "a path where a list of keys belongs",
+      "config": {
+        "known_hosts": "/k",
+        "client_keys": "/only"
+      },
+      "error": "ssh connector_config.client_keys must be private key material"
+    },
+    {
+      "name": "a path among the keys",
+      "config": {
+        "known_hosts": "/k",
+        "client_keys": [
+          "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB\n-----END PRIVATE KEY-----\n",
+          "/b"
+        ]
+      },
+      "error": "ssh connector_config.client_keys must be private key material"
+    },
+    {
+      "name": "a key and certificate path pair",
+      "config": {
+        "known_hosts": "/k",
+        "client_keys": [
+          [
+            "/a",
+            "/a-cert.pub"
+          ]
+        ]
+      },
+      "error": "ssh connector_config.client_keys must be private key material"
     },
     {
       "name": "no keys at all",

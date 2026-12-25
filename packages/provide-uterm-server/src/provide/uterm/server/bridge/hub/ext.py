@@ -104,7 +104,7 @@ class WebhookPolicyGate:
                 body = resp.json()
                 if "action" in body:
                     return PolicyDecision(**body)
-                allow = bool(body.get("allow", False))
+                allow = body.get("allow") is True
                 return PolicyDecision(action="allow" if allow else "deny")
             return PolicyDecision(action="deny")
         except Exception:

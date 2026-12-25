@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import time
 from typing import cast
 
@@ -44,6 +45,10 @@ def verify_webhook_signature(
     try:
         ts_val = float(timestamp_header)
     except (TypeError, ValueError):
+        return False
+    # NaN compares false with everything, so it would pass the window below at
+    # any age and make a captured request replayable forever.
+    if not math.isfinite(ts_val):
         return False
     current = time.time() if now is None else now
     if abs(current - ts_val) > max_age_s:
