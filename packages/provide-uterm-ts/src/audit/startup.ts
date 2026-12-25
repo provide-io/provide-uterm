@@ -44,14 +44,27 @@ const LINE_END = 0x0a;
 /** A text of JSON, or one of the words `json.loads` takes for a number. */
 const TEXT_OR_NUMBER_WORD = /"(?:[^"\\]|\\.)*"|-?Infinity|NaN/g;
 
-/** Whether `bytes` are whole JSON, if not a right record; a part of an object never is. */
-function isJson(bytes: Uint8Array): boolean {
+/**
+ * Whether `bytes` may be a part of an object that was written to here: no whole
+ * JSON, and only the last character may be cut.
+ */
+function mayGoOn(bytes: Uint8Array): boolean {
+  let text: string;
   try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    pyJsonLoads(text.replace(TEXT_OR_NUMBER_WORD, (found) => (found.startsWith('"') ? found : "0")));
-    return true;
+    // Streaming, so that half a character at the end is held back and any
+    // other byte that is no text is refused.
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: true });
   } catch {
     return false;
+  }
+  if (Buffer.byteLength(text) !== bytes.length) {
+    return true;
+  }
+  try {
+    pyJsonLoads(text.replace(TEXT_OR_NUMBER_WORD, (found) => (found.startsWith('"') ? found : "0")));
+    return false;
+  } catch {
+    return true;
   }
 }
 
@@ -68,7 +81,7 @@ function tornRecord(contents: Uint8Array, options: { checkpoint?: AuditHead }): 
   const before = verifyAuditLog(contents.subarray(0, end), options);
   const begin = Buffer.from(`{"seq":${(before.head_seq ?? 0) + 1},"ts":`);
   const isBeginning = last.length > 0 && last.subarray(0, begin.length).every((byte, at) => byte === begin[at]);
-  return before.ok && isBeginning && !isJson(last) ? last : undefined;
+  return before.ok && isBeginning && mayGoOn(last) ? last : undefined;
 }
 
 /**

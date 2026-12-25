@@ -101,8 +101,8 @@ export function canonicalPayload(record: AuditRecord): string {
     },
     // Sorted and compact, and non-ASCII left as itself — the reference's
     // `json.dumps(..., sort_keys=True, separators=(",", ":"),
-    // ensure_ascii=False)`.
-    { sortKeys: true, ensureAscii: false, separators: [",", ":"] },
+    // ensure_ascii=False, allow_nan=False)`.
+    { sortKeys: true, ensureAscii: false, separators: [",", ":"], allowNan: false },
   );
 }
 
@@ -297,9 +297,16 @@ function linesOf(contents: string | Uint8Array): (string | undefined)[] {
     });
 }
 
-/** Whether text that parsed says something that has no UTF-8 form, which an escape can. */
-function hidesHalfACharacter(parsed: unknown): boolean {
-  return LONE_SURROGATE.test(pyJsonDumps(parsed, { ensureAscii: false }));
+/**
+ * Whether text that parsed says something that another verifier could not read:
+ * half a character, which an escape can spell, or a number as large as `1e999`.
+ */
+function saysTheUnreadable(parsed: unknown): boolean {
+  try {
+    return LONE_SURROGATE.test(pyJsonDumps(parsed, { ensureAscii: false, allowNan: false }));
+  } catch {
+    return true;
+  }
 }
 
 /** What verifying a written log found, including one that will not parse. */
@@ -311,7 +318,7 @@ export interface VerifyLogResult extends Omit<VerifyResult, "reason"> {
  * Verify a log as it was written: one JSON record per line.
  *
  * A blank line is skipped. One that is not UTF-8, not JSON, holds half a
- * character or nests deeper than {@link MAX_RECORD_DEPTH} is named by its
+ * character or a number that is not finite, or nests deeper than {@link MAX_RECORD_DEPTH} is named by its
  * number, because "somewhere in this file" is not something an operator can act
  * on. A missing file is reported rather than raised.
  *
@@ -359,7 +366,7 @@ export function verifyAuditLog(contents: string | Uint8Array | undefined, option
     if (depth === undefined) {
       return refuseLine("duplicate field on");
     }
-    if (depth > MAX_RECORD_DEPTH || hidesHalfACharacter(parsed)) {
+    if (depth > MAX_RECORD_DEPTH || saysTheUnreadable(parsed)) {
       return refuseLine("unparseable");
     }
     records.push(parsed as AuditRecord);

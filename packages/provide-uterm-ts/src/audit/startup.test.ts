@@ -23,6 +23,15 @@ const golden = loadGolden<{
   chain: AuditRecord[];
   startup: StartupRow[];
   torn: (StartupRow & { lines: string; cut: string | null; log: string })[];
+  torn_bytes: {
+    name: string;
+    lines_hex: string;
+    log_hex: string;
+    head: AuditHead;
+    alarm: string | null;
+    resumed_seq: number;
+    cut: string | null;
+  }[];
   written: { name: string; line: string }[];
 }>("auditchain_golden.json");
 
@@ -64,6 +73,18 @@ describe("the last line of a log a crash cut off", () => {
     // The file, mended as it says.
     const kept = contents.subarray(0, contents.length - (resumed.torn?.length ?? 0));
     expect(`${kept.toString("utf8")}${resumed.needsLineEnd ? "\n" : ""}`).toBe(log);
+  });
+
+  it("replays every row of bytes", () => expect(golden.torn_bytes).toHaveLength(7));
+
+  it.each(golden.torn_bytes)("$name", ({ lines_hex, log_hex, head, alarm, resumed_seq, cut }) => {
+    const contents = Buffer.from(lines_hex, "hex");
+    const resumed = resumeAuditLog(contents, head);
+    expect([resumed.alarm?.reason ?? null, resumed.head[0]]).toEqual([alarm, resumed_seq]);
+    expect(resumed.torn === undefined ? null : Buffer.from(resumed.torn).toString("utf8")).toBe(cut);
+    const kept = contents.subarray(0, contents.length - (resumed.torn?.length ?? 0));
+    const mended = Buffer.concat([kept, bytes(resumed.needsLineEnd ? "\n" : "")]);
+    expect(mended.toString("hex")).toBe(log_hex);
   });
 
   /** The log's first record, and the beginning of a second one. */
