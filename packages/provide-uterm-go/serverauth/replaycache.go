@@ -5,18 +5,21 @@
 
 package serverauth
 
+import "sync"
+
 // replayCacheMaxEntries ports auth_webhook._REPLAY_CACHE_MAX_ENTRIES.
 const replayCacheMaxEntries = 4096
 
 // boundedReplayCache ports auth_webhook._BoundedReplayCache — a bounded,
 // TTL-evicted cache of recently-seen response signatures (L9 replay
-// protection, layer 1). Not safe for concurrent use on its own; the webhook
-// provider serialises access.
+// protection, layer 1).
 type boundedReplayCache struct {
 	maxAgeS    float64
 	maxEntries int
-	order      []string           // FIFO insertion order (oldest at front)
-	seen       map[string]float64 // signature -> first-seen wall-clock timestamp
+
+	mu    sync.Mutex
+	order []string           // FIFO insertion order (oldest at front)
+	seen  map[string]float64 // signature -> first-seen wall-clock timestamp
 }
 
 func newBoundedReplayCache(maxAgeS float64, maxEntries int) *boundedReplayCache {
@@ -47,6 +50,8 @@ func (c *boundedReplayCache) purgeStale(now float64) {
 // seenOrRecord ports seen_or_record: return true if sig is a replay; otherwise
 // record it.
 func (c *boundedReplayCache) seenOrRecord(sig string, now float64) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.purgeStale(now)
 	if ts, ok := c.seen[sig]; ok && now-ts <= c.maxAgeS {
 		return true
