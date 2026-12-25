@@ -203,7 +203,7 @@ async fn run(
 ### Verify an audit chain
 
 ```rust
-use provide_uterm::cli::{canonical_payload, compute_record_hash, verify_records, GENESIS_HASH};
+use provide_uterm::audit::{canonical_payload, compute_record_hash, verify_records, GENESIS_HASH};
 use serde_json::{json, Value};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -224,7 +224,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`cli::verify_audit_log` does the same for a JSON-lines file, as
+`audit::verify_audit_log` does the same for a JSON-lines file, as
 `uterm audit` does.
 
 ## Binaries
