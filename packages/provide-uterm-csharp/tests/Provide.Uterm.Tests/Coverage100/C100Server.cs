@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Collections.Concurrent;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Sockets;
@@ -37,6 +38,10 @@ internal sealed class C100Server : IAsyncDisposable
         BaseUrl = baseUrl;
         Deps = deps;
     }
+
+    // A socket nobody refers to any more is collected, and that closes it: to the
+    // server the browser has gone, whenever the garbage collector happened to run.
+    private readonly ConcurrentBag<ClientWebSocket> _browsers = [];
 
     public UtermServer Server { get; }
     public TermHub Hub { get; }
@@ -176,6 +181,7 @@ internal sealed class C100Server : IAsyncDisposable
     public async Task<ClientWebSocket> BrowserAsync(string token, string worker = Session)
     {
         var ws = new ClientWebSocket();
+        _browsers.Add(ws);
         ws.Options.SetRequestHeader("Authorization", "Bearer " + token);
         await ws.ConnectAsync(new Uri($"ws{BaseUrl[4..]}/ws/browser/{worker}/term"), CancellationToken.None);
         return ws;
@@ -212,5 +218,9 @@ internal sealed class C100Server : IAsyncDisposable
         return port;
     }
 
-    public ValueTask DisposeAsync() => Server.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await Server.DisposeAsync();
+        foreach (var browser in _browsers) browser.Dispose();
+    }
 }
