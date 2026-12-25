@@ -15,6 +15,7 @@ import httpx2
 import pytest
 
 from provide.uterm.server import _http
+from provide.uterm.server._net import EgressRoute
 from provide.uterm.server.egress import EgressBlockedError, assert_webhook_target_allowed
 from provide.uterm.server.webhooks import WebhookConfig, WebhookManager
 
@@ -81,7 +82,7 @@ class _Dials:
 
 async def _post(url: str, addresses: tuple[str, ...], dials: _Dials) -> httpx2.Response:
     with patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", lambda *args: dials(*args)):
-        async with _http.async_client(timeout=1.0, addresses=addresses) as client:
+        async with _http.async_client(timeout=1.0, route=EgressRoute(addresses)) as client:
             return await client.post(url, content=b"{}")
 
 

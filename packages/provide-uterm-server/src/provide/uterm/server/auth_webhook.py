@@ -197,8 +197,8 @@ class WebhookIdentityProvider(IdentityProvider):
         try:
             from provide.uterm.server.egress import assert_webhook_target_allowed
 
-            await assert_webhook_target_allowed(self.url)
-            async with _http.async_client(timeout=self.timeout_s) as client:
+            route = await assert_webhook_target_allowed(self.url)
+            async with _http.async_client(timeout=self.timeout_s, route=route) as client:
                 resp = await client.post(self.url, content=body, headers=req_headers)
                 resp.raise_for_status()
 

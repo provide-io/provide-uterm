@@ -12,7 +12,7 @@ import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-from provide.uterm.server._net import _CGNAT_V4, _METADATA_IPS, _resolve_host
+from provide.uterm.server._net import _CGNAT_V4, _METADATA_IPS, EgressRoute, _resolve_host
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -47,10 +47,9 @@ _NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
 #   That closes the rebinding window (we validate the IP we actually reached).
 #   The telnet connector cannot reach the peer IP without a public accessor on
 #   its (cross-package) transport, so it remains create-time-only for now.
-#   Webhook delivery to a registered URL dials the very addresses it checked
-#   (``_http.async_client(addresses=...)``), so it has no window.  The
-#   operator-configured webhooks guarded below are bounded by the 60s
-#   ``_resolve_cache`` TTL (a rebind is caught on the next cache miss).
+#   Webhooks -- delivery to a registered URL and the operator-configured ones
+#   guarded below -- dial the very addresses that were checked
+#   (``_http.async_client(route=...)``), so they have no window.
 
 
 def _decode_embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
@@ -111,8 +110,10 @@ async def _resolve_cached(host: str) -> tuple[str, ...]:
     return addrs
 
 
-async def assert_webhook_target_allowed(url: str) -> None:
-    """Raise EgressBlockedError unless the webhook URL names a host that is safe to reach.
+async def assert_webhook_target_allowed(url: str) -> EgressRoute:
+    """The route to a webhook URL, or EgressBlockedError if its host is not safe to reach.
+
+    The caller must dial the route returned, not the name again.
 
     Metadata IPs are never a legitimate webhook target.  Private/internal hosts
     ARE allowed — a policy engine may be internal; HTTPS + TLS cert validation
@@ -142,6 +143,7 @@ async def assert_webhook_target_allowed(url: str) -> None:
         # reachable.
         if _policy_address(ipaddress.ip_address(addr)) in _METADATA_IPS:
             raise EgressBlockedError(f"webhook target {url!r} resolves to a blocked metadata address")
+    return EgressRoute(addresses)
 
 
 class EgressBlockedError(ValueError):

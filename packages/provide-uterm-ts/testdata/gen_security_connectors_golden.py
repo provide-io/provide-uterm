@@ -24,7 +24,14 @@ position and files.
   host is resolved once, to ``resolved``; every address must pass the guard, and
   only those are dialled, the next one when a connection is refused
   (``unreachable``). ``host_header`` and ``server_name`` (TLS name indication and
-  certificate check, null for http) stay those of the registered URL.
+  certificate check, null for http) stay those of the registered URL. A
+  ``resolved`` of null is a resolver that never answers.
+* ``operator_webhooks``: the same for the webhooks an operator configures. Every
+  one of ``kinds`` opens exactly these sockets. Internal addresses are allowed
+  here; a metadata address never is.
+* ``webhook_dns_timeouts``: how many seconds a webhook waits for its resolver
+  before it gives up: at registration, at each delivery, and in the guard of the
+  operator-configured webhooks.
 
 Usage (from the repository root)::
 
@@ -34,6 +41,7 @@ Usage (from the repository root)::
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import socket
@@ -45,9 +53,16 @@ from unittest import mock
 import asyncssh
 import httpx2
 
-from provide.uterm.server import egress
+from provide.uterm.server import egress, webhooks
+from provide.uterm.server.auth_webhook import WebhookIdentityProvider
+from provide.uterm.server.authorization import WebhookAuthorizationProvider
+from provide.uterm.server.bridge.hub import ext
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.connectors.ssh import SshSessionConnector
+from provide.uterm.server.discovery import NodeStatus, WebhookDiscoveryProvider
 from provide.uterm.server.graphical_targets import GraphicalTargetDefinition, InMemoryGraphicalTargetRegistry
+from provide.uterm.server.pam_owner_hook import HookError, call_capture_owner_hook
+from provide.uterm.server.recording import WebhookRecordingStore
 from provide.uterm.server.vnc_upstream import make_vnc_upstream_factory
 from provide.uterm.server.webhooks import WebhookConfig, WebhookManager
 
@@ -190,7 +205,7 @@ async def _ssh_case(name: str, password: str | None, key_names: list[str]) -> di
 
 
 # (name, url, resolved, unreachable).
-WEBHOOK_DELIVERIES: list[tuple[str, str, list[str], list[str]]] = [
+WEBHOOK_DELIVERIES: list[tuple[str, str, list[str] | None, list[str]]] = [
     ("a name", "https://hook.example/in", ["93.184.216.34"], []),
     ("a port, path and query", "https://hook.example:8443/in?a=b", ["93.184.216.34"], []),
     ("plain http", "http://hook.example/in", ["93.184.216.34"], []),
@@ -200,30 +215,110 @@ WEBHOOK_DELIVERIES: list[tuple[str, str, list[str], list[str]]] = [
     ("one address is internal", "https://hook.example/in", ["93.184.216.34", "10.0.0.1"], []),
     ("a metadata address", "https://hook.example/in", ["169.254.169.254"], []),
     ("no address", "https://hook.example/in", [], []),
+    ("the resolver never answers", "https://hook.example/in", None, []),
 ]
 
 
-async def _delivery_case(name: str, url: str, resolved: list[str], unreachable: list[str]) -> dict[str, Any]:
-    dials: list[dict[str, Any]] = []
+class _Dialler:
+    """Stands in for the network: records each connection, refusing some."""
 
-    async def dial(_transport: Any, request: httpx2.Request) -> httpx2.Response:
-        secure = request.url.scheme == "https"
-        dials.append(
-            {
-                "address": request.url.host,
-                "port": request.url.port or (443 if secure else 80),
-                "host_header": request.headers["host"],
-                "server_name": request.extensions["sni_hostname"] if secure else None,
-            }
-        )
-        if request.url.host in unreachable:
-            raise httpx2.ConnectError("refused")
-        return httpx2.Response(200)
+    def __init__(self, unreachable: list[str]) -> None:
+        self.unreachable = unreachable
+        self.dials: list[dict[str, Any]] = []
 
-    manager = WebhookManager(resolver=lambda _host: tuple(resolved))
-    with mock.patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", dial):
+    def patched(self) -> Any:
+        async def dial(_transport: Any, request: httpx2.Request) -> httpx2.Response:
+            secure = request.url.scheme == "https"
+            self.dials.append(
+                {
+                    "address": request.url.host,
+                    "port": request.url.port or (443 if secure else 80),
+                    "host_header": request.headers["host"],
+                    "server_name": request.extensions["sni_hostname"] if secure else None,
+                }
+            )
+            if request.url.host in self.unreachable:
+                raise httpx2.ConnectError("refused")
+            return httpx2.Response(200, json={})
+
+        return mock.patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", dial)
+
+
+async def _delivery_case(name: str, url: str, resolved: list[str] | None, unreachable: list[str]) -> dict[str, Any]:
+    async def resolver(_host: str) -> tuple[str, ...]:
+        if resolved is None:
+            await asyncio.sleep(3600)
+        return tuple(resolved or ())
+
+    dialler = _Dialler(unreachable)
+    manager = WebhookManager(resolver=resolver)
+    with dialler.patched(), mock.patch.object(webhooks, "_DELIVERY_DNS_TIMEOUT_S", 0.05):
         await manager._deliver(WebhookConfig("wh1", "s1", url, None, None, None), {"type": "snapshot"})
-    return {"name": name, "url": url, "resolved": resolved, "unreachable": unreachable, "dials": dials}
+    return {"name": name, "url": url, "resolved": resolved, "unreachable": unreachable, "dials": dialler.dials}
+
+
+OPERATOR_WEBHOOKS: list[tuple[str, str, list[str], list[str]]] = [
+    ("a public address", "https://ops.example:8443/in", ["93.184.216.34"], []),
+    ("an internal address", "https://ops.example/in", ["10.0.0.1"], []),
+    ("the first is unreachable", "https://ops.example/in", ["10.0.0.1", "10.0.0.2"], ["10.0.0.1"]),
+    ("one address is metadata", "https://ops.example/in", ["93.184.216.34", "169.254.169.254"], []),
+    ("no address", "https://ops.example/in", [], []),
+]
+
+
+async def _pam_owner(url: str) -> None:
+    config: Any = mock.Mock(
+        capture_owner_hook_url=url, capture_owner_hook_secret="s" * 32, capture_owner_hook_timeout_s=2.0
+    )
+    with contextlib.suppress(HookError):
+        await call_capture_owner_hook(
+            config, session_id="s1", username="u", tty=None, pid=1, start_ticks=None, ssh_keys=[]
+        )
+
+
+_CONTEXT = ext.PolicyContext(worker_id="w1")
+_PRINCIPAL = Principal(subject_id="alice", roles=frozenset({"viewer"}))
+_HEURISTICS = ext.ConnectionHeuristics(cps=1.0, jitter=0.0, timestamp=0.0)
+OPERATOR_CALLS: dict[str, Any] = {
+    "authorization": lambda url: WebhookAuthorizationProvider(url).is_admin(_PRINCIPAL),
+    "behavioral_audit": lambda url: ext.WebhookBehavioralAuditGate(url).audit_connection(
+        _HEURISTICS, _CONTEXT, ext.BehavioralThresholds()
+    ),
+    "discovery": lambda url: WebhookDiscoveryProvider(url).announce(
+        NodeStatus(node_id="n", active_sessions=0, worker_count=0, timestamp=0.0)
+    ),
+    "fanout_policy": lambda url: ext.WebhookFanOutPolicyGate(url).intercept_fanout("ls", _CONTEXT),
+    "identity_provider": lambda url: WebhookIdentityProvider(url).resolve_principal(mock.Mock(headers={}, cookies={})),
+    "input_policy": lambda url: ext.WebhookPolicyGate(url).intercept_input("ls", _CONTEXT),
+    "output_policy": lambda url: ext.WebhookOutputPolicyGate(url).get_redaction_rules(_CONTEXT),
+    "pam_owner": _pam_owner,
+    "recording": lambda url: WebhookRecordingStore(url).end_session("s1"),
+    "telemetry": lambda url: ext.WebhookTelemetrySink(url).emit(
+        ext.TelemetryEvent(event_type="t", worker_id="w1", timestamp=0.0)
+    ),
+}
+
+
+async def _operator_case(name: str, url: str, resolved: list[str], unreachable: list[str]) -> dict[str, Any]:
+    recorded: list[list[dict[str, Any]]] = []
+    for call in OPERATOR_CALLS.values():
+        dialler = _Dialler(unreachable)
+        with (
+            dialler.patched(),
+            mock.patch.object(egress, "_resolve_cached", mock.AsyncMock(return_value=tuple(resolved))),
+        ):
+            await call(url)
+        recorded.append(dialler.dials)
+    if any(dials != recorded[0] for dials in recorded):
+        raise AssertionError(f"{name}: the operator webhooks disagree: {recorded}")
+    return {
+        "name": name,
+        "kinds": sorted(OPERATOR_CALLS),
+        "url": url,
+        "resolved": resolved,
+        "unreachable": unreachable,
+        "dials": recorded[0],
+    }
 
 
 def main() -> None:
@@ -234,6 +329,12 @@ def main() -> None:
             "resolver": RESOLVER,
             "targets": VNC_TARGETS,
             "cases": [asyncio.run(_vnc_case(*call)) for call in VNC_CALLS],
+        },
+        "operator_webhooks": [asyncio.run(_operator_case(*case)) for case in OPERATOR_WEBHOOKS],
+        "webhook_dns_timeouts": {
+            "registration_s": webhooks._REGISTER_DNS_TIMEOUT_S,
+            "delivery_s": webhooks._DELIVERY_DNS_TIMEOUT_S,
+            "operator_guard_s": egress._EGRESS_RESOLVE_TIMEOUT_S,
         },
         "webhook_delivery": [asyncio.run(_delivery_case(*case)) for case in WEBHOOK_DELIVERIES],
     }

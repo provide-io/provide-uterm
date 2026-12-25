@@ -44,8 +44,8 @@ class WebhookDiscoveryProvider(DiscoveryProvider):
         try:
             # SSRF guard: an EgressBlockedError (a ValueError) is caught by the
             # except below, so a blocked target is a logged best-effort no-op.
-            await assert_webhook_target_allowed(self.url)
-            async with _http.async_client(timeout=self.timeout) as client:
+            route = await assert_webhook_target_allowed(self.url)
+            async with _http.async_client(timeout=self.timeout, route=route) as client:
                 headers = {"Authorization": f"Bearer {self.secret}"} if self.secret else {}
                 await client.post(self.url, json=status.model_dump(), headers=headers)
         except Exception:

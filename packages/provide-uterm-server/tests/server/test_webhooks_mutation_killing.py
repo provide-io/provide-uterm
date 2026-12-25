@@ -27,16 +27,17 @@ import asyncio
 import contextlib
 import json
 import socket
+import threading
 import time
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from provide.uterm.server._net import EgressRoute
 from provide.uterm.server.webhooks import (
     _DELIVER_TIMEOUT_S,
     _MAX_BLOCKED_DELIVERIES,
-    _REGISTER_DNS_TIMEOUT_S,
     WebhookConfig,
     WebhookManager,
     _address_allowed,
@@ -125,28 +126,31 @@ class TestResolveHostnameSync:
         assert set(result) == {"1.2.3.4", "5.6.7.8"}
         assert len(result) == 2  # deduped
 
-    def test_sets_short_timeout_then_restores_previous(self, mock_getaddrinfo: MagicMock) -> None:
-        seen: list[float | None] = []
-        mock_getaddrinfo.side_effect = lambda *a, **k: (seen.append(socket.getdefaulttimeout()), _addrinfo(_PUBLIC_IP))[
-            1
-        ]
-        socket.setdefaulttimeout(37.0)
-        try:
-            _resolve_hostname_sync("example.com")
-            assert seen == [_REGISTER_DNS_TIMEOUT_S], "short timeout must be active during getaddrinfo"
-            assert socket.getdefaulttimeout() == 37.0, "previous timeout must be restored"
-        finally:
-            socket.setdefaulttimeout(None)
-
-    def test_restores_timeout_even_when_getaddrinfo_raises(self, mock_getaddrinfo: MagicMock) -> None:
+    def test_a_lookup_failure_reaches_the_caller(self, mock_getaddrinfo: MagicMock) -> None:
         mock_getaddrinfo.side_effect = socket.gaierror("boom")
-        socket.setdefaulttimeout(11.0)
+        with pytest.raises(socket.gaierror, match="boom"):
+            _resolve_hostname_sync("example.com")
+
+    def test_a_lookup_that_never_ends_is_abandoned(self, mock_getaddrinfo: MagicMock) -> None:
+        threads: list[threading.Thread] = []
+        release = threading.Event()
+
+        def hangs(*_args: Any, **_kwargs: Any) -> Any:
+            threads.append(threading.current_thread())
+            release.wait(5)
+            return _addrinfo(_PUBLIC_IP)
+
+        mock_getaddrinfo.side_effect = hangs
         try:
-            with pytest.raises(socket.gaierror):
+            with (
+                patch("provide.uterm.server.webhooks._REGISTER_DNS_TIMEOUT_S", 0.05),
+                pytest.raises(TimeoutError),
+            ):
                 _resolve_hostname_sync("example.com")
-            assert socket.getdefaulttimeout() == 11.0
         finally:
-            socket.setdefaulttimeout(None)
+            release.set()
+        # Daemon, so an abandoned lookup cannot keep the process from exiting.
+        assert [(thread.name, thread.daemon) for thread in threads] == [("webhook-dns", True)]
 
 
 class TestResolveHostAsync:
@@ -430,6 +434,14 @@ class TestDeliveryAddresses:
         assert await _delivery_addresses("https://h.example", _aresolve, allow_loopback_destinations=False) == (
             _PUBLIC_IP,
         )
+
+    async def test_an_async_resolver_that_never_answers_is_denied(self) -> None:
+        async def _hangs(_h: str) -> tuple[str, ...]:
+            await asyncio.sleep(5)
+            return (_PUBLIC_IP,)
+
+        with patch("provide.uterm.server.webhooks._DELIVERY_DNS_TIMEOUT_S", 0.01):
+            assert await _delivery_addresses("https://h.example", _hangs, allow_loopback_destinations=False) == ()
 
     async def test_sync_resolver_unsafe_denied(self) -> None:
         assert (
@@ -888,7 +900,9 @@ class TestDeliver:
         mgr = _make_manager()
         with patch("provide.uterm.server.webhooks._http.async_client", denv.client_cls):
             await mgr._deliver(_cfg(), _make_event())
-        denv.client_cls.assert_called_once_with(timeout=_DELIVER_TIMEOUT_S, addresses=(_PUBLIC_IP, "93.184.216.35"))
+        denv.client_cls.assert_called_once_with(
+            timeout=_DELIVER_TIMEOUT_S, route=EgressRoute((_PUBLIC_IP, "93.184.216.35"))
+        )
 
     async def test_the_share_guard_rules_on_the_addresses_to_be_dialled(self, denv: _DeliverEnv) -> None:
         denv.guard.return_value = ("127.0.0.1",)

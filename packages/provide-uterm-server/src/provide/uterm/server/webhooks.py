@@ -47,16 +47,18 @@ import ipaddress
 import json
 import re
 import socket
+import threading
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from provide.telemetry import get_logger
 from provide.uterm.server import _http
-from provide.uterm.server._net import _CGNAT_V4, _METADATA_IPS, _resolve_host
+from provide.uterm.server._net import _CGNAT_V4, _METADATA_IPS, EgressRoute, _resolve_host
 from provide.uterm.server.tracing import inject_trace_context
 
 if TYPE_CHECKING:
@@ -89,22 +91,29 @@ Resolver = Callable[[str], Sequence[str] | Awaitable[Sequence[str]]]
 _OnMetric = Callable[[str, int], None] | None
 
 _REGISTER_DNS_TIMEOUT_S = 2.0
+# getaddrinfo has no timeout of its own, and a delivery may not wait for one.
+_DELIVERY_DNS_TIMEOUT_S = 5.0
 
 
 def _resolve_hostname_sync(hostname: str) -> tuple[str, ...]:
     """Resolve *hostname* to IP strings using the blocking stdlib resolver.
 
-    A short global default timeout is applied so a hostile / slow DNS server
-    can't stall webhook registration. Any error is re-raised as ``ValueError``
-    by callers — DNS failures must be treated as "not allowed" rather than
-    "allowed by default".
+    ``getaddrinfo`` ignores ``socket.setdefaulttimeout``, so it runs in a thread
+    of its own that is abandoned after ``_REGISTER_DNS_TIMEOUT_S``: a hostile /
+    slow DNS server can't stall webhook registration. Any error is re-raised as
+    ``ValueError`` by callers — DNS failures must be treated as "not allowed"
+    rather than "allowed by default".
     """
-    previous_timeout = socket.getdefaulttimeout()
-    socket.setdefaulttimeout(_REGISTER_DNS_TIMEOUT_S)
-    try:
-        infos = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
-    finally:
-        socket.setdefaulttimeout(previous_timeout)
+    answer: Future[Any] = Future()
+
+    def resolve() -> None:
+        try:
+            answer.set_result(socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM))
+        except Exception as exc:
+            answer.set_exception(exc)
+
+    threading.Thread(target=resolve, name="webhook-dns", daemon=True).start()
+    infos = answer.result(timeout=_REGISTER_DNS_TIMEOUT_S)
     return tuple({str(info[4][0]) for info in infos})
 
 
@@ -264,7 +273,8 @@ class WebhookManager:
             event_bus: EventBus instance to subscribe to.  When ``None``
                 the delivery task exits immediately (graceful no-op).
         """
-        url = self.validate_url(url)
+        # In a thread: the resolver it may wait for must not stop the server.
+        url = await asyncio.to_thread(self.validate_url, url)
         pattern = self.validate_pattern(pattern)
         cfg = WebhookConfig(
             webhook_id=uuid.uuid4().hex,
@@ -471,7 +481,7 @@ class WebhookManager:
 
         for attempt, delay in enumerate((*_RETRY_DELAYS, None)):
             try:
-                async with _http.async_client(timeout=_DELIVER_TIMEOUT_S, addresses=addresses) as http:
+                async with _http.async_client(timeout=_DELIVER_TIMEOUT_S, route=EgressRoute(addresses)) as http:
                     resp = await http.post(cfg.url, content=body, headers=headers)
                 if resp.is_success:
                     return
@@ -567,7 +577,7 @@ async def _delivery_addresses(
     try:
         addresses_result = _literal_or_resolved_addresses(host, resolver)
         if isinstance(addresses_result, Awaitable):
-            resolved_addresses = await addresses_result
+            resolved_addresses = await asyncio.wait_for(addresses_result, _DELIVERY_DNS_TIMEOUT_S)
         else:
             resolved_addresses = addresses_result
     except Exception:

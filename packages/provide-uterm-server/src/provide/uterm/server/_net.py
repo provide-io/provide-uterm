@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
+from dataclasses import dataclass
 
 # Cloud-metadata service IPs that outbound connections should never reach.
 # Used by assert_ip_allowed (egress.py) and webhook URL validation (webhooks.py).
@@ -46,6 +47,17 @@ _METADATA_IPS = frozenset(
 #
 # Required across all four ports by ``conformance/EGRESS_GUARD.md`` §1.
 _CGNAT_V4 = ipaddress.ip_network("100.64.0.0/10")
+
+
+@dataclass(frozen=True)
+class EgressRoute:
+    """How one outbound webhook request may leave: the addresses that passed the guard.
+
+    They are tried in order. The host name is never resolved again to connect,
+    because a second DNS answer is one nobody checked.
+    """
+
+    addresses: tuple[str, ...] = ()
 
 
 async def _resolve_host(hostname: str) -> tuple[str, ...]:

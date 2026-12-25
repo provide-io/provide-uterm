@@ -46,6 +46,142 @@
       "strict_blocked": false
     }
   ],
+  "operator_webhooks": [
+    {
+      "dials": [
+        {
+          "address": "93.184.216.34",
+          "host_header": "ops.example:8443",
+          "port": 8443,
+          "server_name": "ops.example"
+        }
+      ],
+      "kinds": [
+        "authorization",
+        "behavioral_audit",
+        "discovery",
+        "fanout_policy",
+        "identity_provider",
+        "input_policy",
+        "output_policy",
+        "pam_owner",
+        "recording",
+        "telemetry"
+      ],
+      "name": "a public address",
+      "resolved": [
+        "93.184.216.34"
+      ],
+      "unreachable": [],
+      "url": "https://ops.example:8443/in"
+    },
+    {
+      "dials": [
+        {
+          "address": "10.0.0.1",
+          "host_header": "ops.example",
+          "port": 443,
+          "server_name": "ops.example"
+        }
+      ],
+      "kinds": [
+        "authorization",
+        "behavioral_audit",
+        "discovery",
+        "fanout_policy",
+        "identity_provider",
+        "input_policy",
+        "output_policy",
+        "pam_owner",
+        "recording",
+        "telemetry"
+      ],
+      "name": "an internal address",
+      "resolved": [
+        "10.0.0.1"
+      ],
+      "unreachable": [],
+      "url": "https://ops.example/in"
+    },
+    {
+      "dials": [
+        {
+          "address": "10.0.0.1",
+          "host_header": "ops.example",
+          "port": 443,
+          "server_name": "ops.example"
+        },
+        {
+          "address": "10.0.0.2",
+          "host_header": "ops.example",
+          "port": 443,
+          "server_name": "ops.example"
+        }
+      ],
+      "kinds": [
+        "authorization",
+        "behavioral_audit",
+        "discovery",
+        "fanout_policy",
+        "identity_provider",
+        "input_policy",
+        "output_policy",
+        "pam_owner",
+        "recording",
+        "telemetry"
+      ],
+      "name": "the first is unreachable",
+      "resolved": [
+        "10.0.0.1",
+        "10.0.0.2"
+      ],
+      "unreachable": [
+        "10.0.0.1"
+      ],
+      "url": "https://ops.example/in"
+    },
+    {
+      "dials": [],
+      "kinds": [
+        "authorization",
+        "behavioral_audit",
+        "discovery",
+        "fanout_policy",
+        "identity_provider",
+        "input_policy",
+        "output_policy",
+        "pam_owner",
+        "recording",
+        "telemetry"
+      ],
+      "name": "one address is metadata",
+      "resolved": [
+        "93.184.216.34",
+        "169.254.169.254"
+      ],
+      "unreachable": [],
+      "url": "https://ops.example/in"
+    },
+    {
+      "dials": [],
+      "kinds": [
+        "authorization",
+        "behavioral_audit",
+        "discovery",
+        "fanout_policy",
+        "identity_provider",
+        "input_policy",
+        "output_policy",
+        "pam_owner",
+        "recording",
+        "telemetry"
+      ],
+      "name": "no address",
+      "resolved": [],
+      "unreachable": [],
+      "url": "https://ops.example/in"
+    }
+  ],
   "ssh_credentials": [
     {
       "client_keys": [],
@@ -381,6 +517,18 @@
       "resolved": [],
       "unreachable": [],
       "url": "https://hook.example/in"
+    },
+    {
+      "dials": [],
+      "name": "the resolver never answers",
+      "resolved": null,
+      "unreachable": [],
+      "url": "https://hook.example/in"
     }
-  ]
+  ],
+  "webhook_dns_timeouts": {
+    "delivery_s": 5.0,
+    "operator_guard_s": 5.0,
+    "registration_s": 2.0
+  }
 }

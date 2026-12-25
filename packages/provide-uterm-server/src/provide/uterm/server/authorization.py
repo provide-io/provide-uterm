@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 from provide.uterm.server import _http
+from provide.uterm.server._net import EgressRoute
 from provide.uterm.server.egress import assert_webhook_target_allowed
 from provide.uterm.server.webhook_signing import build_webhook_signature, response_signature_ok
 
@@ -289,7 +290,7 @@ class WebhookAuthorizationProvider:
         # Reuse one client across calls so HTTP keep-alive / connection pooling
         # survives between authorization checks. Constructing it here opens no
         # sockets — the async client connects lazily on the first request.
-        self._client = _http.async_client(timeout=timeout_s)
+        self._client = _http.async_client(timeout=timeout_s, route=EgressRoute())
 
     async def aclose(self) -> None:
         """Release the shared client's connection pool (lifecycle cleanup)."""
@@ -302,6 +303,12 @@ class WebhookAuthorizationProvider:
             headers["X-Uterm-Timestamp"] = ts
             headers["X-Uterm-Signature"] = build_webhook_signature(self.secret, body, ts)
         return headers
+
+    async def _post(self, body: bytes) -> _http.Response:
+        """POST *body*, signed, to the addresses the egress guard passed."""
+        route = await assert_webhook_target_allowed(self.url)
+        headers = self._signed_headers(body)
+        return await self._client.post(self.url, content=body, headers=headers, extensions=_http.via(route))
 
     def _response_signature_ok(self, resp: _http.Response) -> bool:
         return not self.require_signed_response or response_signature_ok(self.secret, resp)
@@ -319,8 +326,7 @@ class WebhookAuthorizationProvider:
         }
         body = json.dumps(payload, separators=(",", ":")).encode()
         try:
-            await assert_webhook_target_allowed(self.url)
-            resp = await self._client.post(self.url, content=body, headers=self._signed_headers(body))
+            resp = await self._post(body)
             if resp.status_code == 200:
                 if not self._response_signature_ok(resp):
                     return False
@@ -335,8 +341,7 @@ class WebhookAuthorizationProvider:
         payload = {"subject_id": principal.subject_id, "action": "capabilities"}
         body = json.dumps(payload, separators=(",", ":")).encode()
         try:
-            await assert_webhook_target_allowed(self.url)
-            resp = await self._client.post(self.url, content=body, headers=self._signed_headers(body))
+            resp = await self._post(body)
             if resp.status_code == 200 and self._response_signature_ok(resp):
                 return frozenset(resp.json().get("capabilities", []))
         except Exception:
@@ -394,8 +399,7 @@ class WebhookAuthorizationProvider:
         }
         body = json.dumps(payload, separators=(",", ":")).encode()
         try:
-            await assert_webhook_target_allowed(self.url)
-            resp = await self._client.post(self.url, content=body, headers=self._signed_headers(body))
+            resp = await self._post(body)
             if resp.status_code == 200 and self._response_signature_ok(resp):
                 # Filter the webhook-returned role to the canonical allow-list
                 # at the boundary (case-folded), mirroring the IDP role path —

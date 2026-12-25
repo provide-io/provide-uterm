@@ -13,13 +13,14 @@ from pydantic import BaseModel, Field
 
 from provide.telemetry import event, get_logger
 from provide.uterm.server import _http
+from provide.uterm.server._net import EgressRoute
 from provide.uterm.server.tracing import inject_trace_context
 from provide.uterm.server.webhook_signing import build_webhook_signature, response_signature_ok
 
 _sink_logger = get_logger(__name__)
 
 
-async def _assert_webhook_target_allowed(url: str) -> None:
+async def _assert_webhook_target_allowed(url: str) -> EgressRoute:
     """Lazy wrapper around the egress SSRF guard.
 
     Imported lazily to break the ``egress -> webhooks -> bridge.hub -> egress``
@@ -29,7 +30,7 @@ async def _assert_webhook_target_allowed(url: str) -> None:
     """
     from provide.uterm.server.egress import assert_webhook_target_allowed
 
-    await assert_webhook_target_allowed(url)
+    return await assert_webhook_target_allowed(url)
 
 
 @dataclass(frozen=True)
@@ -77,7 +78,7 @@ class _GovernanceWebhook:
         self.timeout = timeout_s
         # Reuse one client across calls so HTTP keep-alive / connection pooling
         # avoids a fresh TLS handshake per keystroke (intercept_input is hot).
-        self._client = _http.async_client(timeout=timeout_s)
+        self._client = _http.async_client(timeout=timeout_s, route=EgressRoute())
 
     async def aclose(self) -> None:
         """Release the pooled client's connection pool (lifecycle cleanup)."""
@@ -87,8 +88,8 @@ class _GovernanceWebhook:
         """POST *payload*, signed. Raises when the target is refused or unreachable."""
         body = _encode_webhook_payload(payload)
         headers = _build_webhook_headers(self.secret, body)
-        await _assert_webhook_target_allowed(self.url)
-        return await self._client.post(self.url, content=body, headers=headers)
+        route = await _assert_webhook_target_allowed(self.url)
+        return await self._client.post(self.url, content=body, headers=headers, extensions=_http.via(route))
 
     def _answered(self, resp: _http.Response) -> bool:
         """Whether *resp* is an answer to act on: a 200 the webhook signed."""

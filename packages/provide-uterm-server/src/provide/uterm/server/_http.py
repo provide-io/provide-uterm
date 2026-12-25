@@ -31,9 +31,9 @@ from typing import TYPE_CHECKING, Any
 import httpx2
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from provide.uterm.server._net import EgressRoute
 
-__all__ = ["AsyncClient", "HTTPError", "Response", "async_client"]
+__all__ = ["AsyncClient", "HTTPError", "Response", "async_client", "via"]
 
 # Re-exported so call sites can annotate and catch without importing the HTTP
 # library themselves. Keeping the import in one module is what makes swapping
@@ -43,21 +43,33 @@ Response = httpx2.Response
 HTTPError = httpx2.HTTPError
 
 
+# Request extension naming the route of that one request.
+_ROUTE = "uterm_egress_route"
+
+
+def via(route: EgressRoute) -> dict[str, Any]:
+    """The request ``extensions`` that send one request of a pooled client along *route*."""
+    return {_ROUTE: route}
+
+
 class _PinnedTransport(httpx2.AsyncHTTPTransport):
     """Dials fixed addresses, whatever the request's host name resolves to now.
 
     Only the socket goes to the address. The ``Host`` header keeps the name, and
     so do TLS server name indication and certificate verification.
+
+    The addresses are the request's own (see :func:`via`), else the client's.
     """
 
-    def __init__(self, addresses: Sequence[str]) -> None:
+    def __init__(self, route: EgressRoute) -> None:
         super().__init__()
-        self._addresses = tuple(addresses)
+        self._route = route
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         """Send *request* to the first of the addresses that accepts a connection."""
         refused: httpx2.ConnectError | httpx2.ConnectTimeout = httpx2.ConnectError("no address to dial")
-        for address in self._addresses:
+        route: EgressRoute = request.extensions.get(_ROUTE, self._route)
+        for address in route.addresses:
             pinned = httpx2.Request(
                 request.method,
                 request.url.copy_with(host=address),
@@ -73,18 +85,20 @@ class _PinnedTransport(httpx2.AsyncHTTPTransport):
 
 
 def async_client(
-    *, timeout: float | None = None, addresses: Sequence[str] | None = None, **kwargs: Any
+    *, timeout: float | None = None, route: EgressRoute | None = None, **kwargs: Any
 ) -> httpx2.AsyncClient:
     """Build the package's outbound async HTTP client.
 
     Args:
         timeout: Total request timeout in seconds. ``None`` uses the library
             default rather than blocking forever.
-        addresses: The only addresses the client may connect to, tried in
-            order. For a URL whose host was resolved and checked beforehand:
-            resolving it again to connect could answer differently. Such a
-            client connects directly, never through an environment proxy, which
-            would resolve the name itself.
+        route: The only addresses the client may connect to, from the egress
+            guard that checked the URL's host: resolving it again to connect
+            could answer differently. A pooled client, whose URL is checked
+            before every request, takes an empty route -- it then dials nothing
+            on its own -- and each request names its route with :func:`via`.
+            Such a client connects directly, never through an environment
+            proxy, which would resolve the name itself.
         **kwargs: Passed through to the underlying client unchanged. Callers
             needing per-request headers pass them to the request method; this
             factory deliberately exposes no header defaults, because nothing
@@ -98,6 +112,8 @@ def async_client(
     """
     if timeout is not None:
         kwargs["timeout"] = timeout
-    if addresses is not None:
-        kwargs["transport"] = _PinnedTransport(addresses)
+    if route is not None:
+        kwargs["transport"] = _PinnedTransport(route)
+        # No proxy, and no credentials for the host from ``~/.netrc`` either.
+        kwargs["trust_env"] = False
     return httpx2.AsyncClient(**kwargs)

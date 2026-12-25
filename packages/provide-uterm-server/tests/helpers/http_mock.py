@@ -279,7 +279,7 @@ def _current() -> Router:
 def _build_client(router: Router, **kwargs: Any) -> Any:
     """An async client whose transport is the router, bypassing the network."""
     kwargs.pop("transport", None)
-    kwargs.pop("addresses", None)
+    kwargs.pop("route", None)
     return httpx2.AsyncClient(transport=httpx2.MockTransport(router.handler), **kwargs)
 
 

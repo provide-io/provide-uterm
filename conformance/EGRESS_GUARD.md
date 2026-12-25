@@ -180,14 +180,22 @@ that case as a share refusal keeps a permanently-dead webhook alive forever.
 A destination naming a DNS host is resolved, and **every** returned address is
 checked. Resolution failure or an empty answer is a refusal, not a pass. This is
 what stops DNS-rebinding SSRF, where a name resolves to metadata or private
-space. Resolution runs under a hard timeout so a hostile resolver cannot hang
-delivery.
+space. Resolution runs under a hard timeout, at registration (2 s) and at every
+delivery (5 s), so a hostile resolver cannot hang either. The timeout has to
+bound the lookup itself: `getaddrinfo` honours no socket timeout.
 
 The delivery then **dials the addresses it checked**, in order, and never
 resolves the name again: a second answer is one nobody checked. Only the socket
 goes to the address. The `Host` header, the TLS server name and the certificate
 check stay those of the registered URL. A proxy would resolve the name itself, so
 delivery does not use one from the environment.
+
+The webhooks an **operator** configures (authorization, identity provider, input
+and fan-out policy, behavioral audit, output policy, telemetry, recording,
+discovery, PAM capture owner, PAM relay) follow the same rule: check the name,
+then dial what was checked. Their guard refuses less (only cloud metadata
+addresses, because a policy engine may well be internal), but it is worth nothing
+if the request then goes somewhere else.
 
 ## 6. Required test cases
 
