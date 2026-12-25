@@ -20,7 +20,7 @@ import { isCrossSite, isStateChanging, isUpgrade, jsonResponse, notFound } from 
 import { requirePrincipal } from "./principal.ts";
 import { KV_REFRESH_S } from "./registry.ts";
 import { Session, tryClose } from "./session.ts";
-import { callerOf, mayRead } from "./session-access.ts";
+import { type Caller, callerOf, mayRead } from "./session-access.ts";
 import { hasWorkerToken, type SessionAuthContext, sessionAuthContext, shareRoleForRequest } from "./session-auth.ts";
 import { lazyWorkerId } from "./session-fetch.ts";
 import { handleMessage } from "./session-messages.ts";
@@ -51,6 +51,9 @@ const SOCKET_PATHS: ReadonlyArray<readonly [string, SocketKind]> = [
   ["/ws/raw/", "raw"],
 ];
 
+/** Whoever is at the other end of a worker's socket. */
+const AGENT: Caller = { role: "admin", subject: undefined, guest: false, admin: false };
+
 /** Which kind of socket a path is for, if it is for one. */
 function socketFor(path: string): SocketKind | undefined {
   return SOCKET_PATHS.find(([prefix]) => path.startsWith(prefix))?.[1];
@@ -75,11 +78,14 @@ export class SessionRuntime {
     const kind = isUpgrade(request.headers) ? socketFor(path) : undefined;
 
     // Whoever is not let in changes nothing here, and learns nothing.
-    await entry.refresh(state.workerId);
+    await entry.refresh(state.workerId, state.credentialsAt);
     const refusal = await this.#admit(request, kind);
     if (refusal !== undefined) {
       return refusal;
     }
+    state.describe(entry);
+    const caller = kind === "worker" || kind === "raw" ? AGENT : await callerOf(request, this.#auth());
+    // Last, for until here somebody may still have deleted it.
     if (state.deleted) {
       return notFound(path);
     }
@@ -87,12 +93,6 @@ export class SessionRuntime {
     if ((kind === "browser" || isStateChanging(request.method)) && isCrossSite(request)) {
       return jsonResponse({ error: "cross_site_blocked" }, 403);
     }
-    state.describe(entry);
-    if (kind === "worker" || kind === "raw") {
-      state.activate();
-      return await this.#upgrade(kind, "admin");
-    }
-    const caller = await callerOf(request, this.#auth());
     if (kind === undefined) {
       const response = await handleSessionRequest({ session: this.#session, request, url, caller });
       if (response.status < BAD_REQUEST) {
@@ -149,13 +149,16 @@ export class SessionRuntime {
   }
 
   /**
-   * End a lease that has run out, and keep the registry's entry fresh.
+   * End a lease that has run out, and say in the registry how things stand.
    *
-   * A deleted session has neither a lease nor a worker, so nothing is done.
+   * That is said without a worker too: its leaving may not have been written.
    */
   async alarm(): Promise<void> {
     const session = this.#session;
     const { state } = session;
+    if (state.deleted) {
+      return;
+    }
     const expired = await session.exclusive(async () => {
       const lease = state.hijack.takeExpired();
       if (lease !== undefined) {
@@ -167,14 +170,14 @@ export class SessionRuntime {
       await session.broadcastHijackState();
     }
     const active = state.hijack.session;
-    const wakeups = active === undefined ? [] : [wallAt(active.leaseExpiresAt)];
-    if (session.worker !== undefined) {
-      await session.updateRegistry(true);
-      wakeups.push(wallNow() + KV_REFRESH_S);
+    if (active !== undefined) {
+      state.wakeAt(wallAt(active.leaseExpiresAt));
     }
-    if (wakeups.length > 0) {
-      state.wakeAt(Math.min(...wakeups));
+    const connected = session.worker !== undefined;
+    if (connected) {
+      state.wakeAt(wallNow() + KV_REFRESH_S);
     }
+    await session.updateRegistry(connected);
   }
 
   /** Get ready for a message. @returns Whether there is a session left. */

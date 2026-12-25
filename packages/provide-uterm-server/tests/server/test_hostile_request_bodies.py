@@ -36,10 +36,10 @@ def client(tmp_path: Path) -> Any:
 
 
 @pytest.mark.parametrize("route", ["watch", "stream"])
-@pytest.mark.parametrize("pattern", ["(", "[", "(a+)+$"])
+@pytest.mark.parametrize("pattern", ["(", "["])
 def test_a_pattern_that_cannot_be_used(client: Any, route: str, pattern: str) -> None:
     response = client.get(f"/api/sessions/s1/events/{route}", params={"pattern": pattern, "timeout_ms": 100})
-    assert (response.status_code, response.json()) == (422, {"detail": "pattern is not a valid regex"})
+    assert (response.status_code, response.json()) == (422, {"detail": "invalid pattern: not a valid regex"})
 
 
 def test_a_pattern_that_can_be_used(client: Any) -> None:

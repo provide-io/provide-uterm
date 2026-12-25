@@ -218,3 +218,20 @@ export class Deployment {
     await this.ctx.settle();
   }
 }
+
+/** A session with a worker, and nothing said yet. */
+export async function hosted(settings: Record<string, unknown> = {}) {
+  const app = new Deployment("s1", settings);
+  const worker = await app.worker();
+  return { app, worker };
+}
+
+/** One of them that an admin has hijacked. */
+export async function hijacked(settings: Record<string, unknown> = {}) {
+  const { app, worker } = await hosted(settings);
+  const admin = await app.browser();
+  await app.say(admin, { type: "hijack_request" });
+  worker.take();
+  const frames = admin.take();
+  return { app, worker, admin, frames, token: String(frames[0]?.resume_token) };
+}

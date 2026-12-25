@@ -1,0 +1,388 @@
+{
+  "max_length": 256,
+  "patterns": [
+    {
+      "length": 0.0,
+      "pattern": "",
+      "ways": 1.0
+    },
+    {
+      "length": 5.0,
+      "pattern": "error",
+      "ways": 1.0
+    },
+    {
+      "length": 6.0,
+      "pattern": "error|failed",
+      "ways": 2.0
+    },
+    {
+      "length": 4.0,
+      "pattern": "err|fail|",
+      "ways": 3.0
+    },
+    {
+      "length": 8.0,
+      "pattern": "(?:^|\\s)\\berror\\b",
+      "ways": 2.0
+    },
+    {
+      "length": 7.0,
+      "pattern": "(error|fail(ed|s)?)\\s*:",
+      "ways": 4000.0
+    },
+    {
+      "length": 10.0,
+      "pattern": "password:\\s*$",
+      "ways": 1000.0
+    },
+    {
+      "length": 16.0,
+      "pattern": "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}",
+      "ways": 1.0
+    },
+    {
+      "length": 40.0,
+      "pattern": "[0-9a-f]{40}",
+      "ways": 1.0
+    },
+    {
+      "length": 10.0,
+      "pattern": "user.*denied",
+      "ways": 1000.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "^\\$ |^# ",
+      "ways": 2.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "(\\w)\\1",
+      "ways": 1.0
+    },
+    {
+      "length": 9.0,
+      "pattern": "(?<!no )error",
+      "ways": 1.0
+    },
+    {
+      "length": 5.0,
+      "pattern": "\\(\\[\\]\\)\\|",
+      "ways": 1.0
+    },
+    {
+      "length": 2.0,
+      "pattern": "[)\\]|(]+x",
+      "ways": 1000.0
+    },
+    {
+      "length": 2.0,
+      "pattern": "(a|b)+",
+      "ways": 1000.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "(ab|ac)+",
+      "ways": 1000.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "(ab|a)+",
+      "problem": "may take too long",
+      "ways": 2.6881171418161356e+43
+    },
+    {
+      "length": 3.0,
+      "pattern": "(ab|ab)",
+      "ways": 2.0
+    },
+    {
+      "length": 4.0,
+      "pattern": "(a|ab|abc)",
+      "ways": 3.0
+    },
+    {
+      "length": 2.0,
+      "pattern": "(a|\\d|[xy])+",
+      "ways": 1000.0
+    },
+    {
+      "length": 2.0,
+      "pattern": "(a|.)+",
+      "problem": "may take too long",
+      "ways": 2.6881171418161356e+43
+    },
+    {
+      "length": 2.0,
+      "pattern": "(a|[^x])+",
+      "problem": "may take too long",
+      "ways": 2.6881171418161356e+43
+    },
+    {
+      "length": 3.0,
+      "pattern": "(a|^)b",
+      "ways": 2.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "(a|$)b",
+      "ways": 2.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "(a|\\b)b",
+      "ways": 2.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "(a|\\B)b",
+      "ways": 2.0
+    },
+    {
+      "length": 4.0,
+      "pattern": "(c)(a|\\1)+",
+      "problem": "may take too long",
+      "ways": 2.6881171418161356e+43
+    },
+    {
+      "length": 3.0,
+      "pattern": "((a)|(a))",
+      "ways": 2.0
+    },
+    {
+      "length": 1.0,
+      "pattern": "(a?|a?)",
+      "ways": 4.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "(aa|bb)",
+      "ways": 2.0
+    },
+    {
+      "length": 4.0,
+      "pattern": "(abc|abd|ab)",
+      "ways": 3.0
+    },
+    {
+      "length": 2.0,
+      "pattern": "(?:a|b)c|(?:a|b)d",
+      "ways": 1.0
+    },
+    {
+      "length": 0.0,
+      "pattern": "a?",
+      "ways": 2.0
+    },
+    {
+      "length": 0.0,
+      "pattern": "a??",
+      "ways": 2.0
+    },
+    {
+      "length": 0.0,
+      "pattern": "a*",
+      "ways": 1000.0
+    },
+    {
+      "length": 1.0,
+      "pattern": "a+?",
+      "ways": 1000.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "a{3}",
+      "ways": 1.0
+    },
+    {
+      "length": 2.0,
+      "pattern": "a{2,}",
+      "ways": 1000.0
+    },
+    {
+      "length": 2.0,
+      "pattern": "a{2,5}",
+      "ways": 4.0
+    },
+    {
+      "length": 0.0,
+      "pattern": "a{0}",
+      "ways": 1.0
+    },
+    {
+      "length": 0.0,
+      "pattern": "a{0,2000}",
+      "ways": 1000.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "(a?){3}",
+      "ways": 27.0
+    },
+    {
+      "length": 0.0,
+      "pattern": "(a?){0}",
+      "ways": 1.0
+    },
+    {
+      "length": 10.0,
+      "pattern": "(ab){3}c",
+      "ways": 1.0
+    },
+    {
+      "length": 7.0,
+      "pattern": "(?:ab){3}c",
+      "ways": 1.0
+    },
+    {
+      "length": 7.0,
+      "pattern": "(?:){7}",
+      "ways": 1.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "(?=a*b)c",
+      "ways": 1000.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "(?!a*b)c",
+      "ways": 1000.0
+    },
+    {
+      "length": 4.0,
+      "pattern": "a{x}",
+      "ways": 1.0
+    },
+    {
+      "length": 7.0,
+      "pattern": "\\x41{3}\\u0041{4}",
+      "ways": 1.0
+    },
+    {
+      "length": 0.0,
+      "pattern": ".*[ab]{0,9}",
+      "ways": 10000.0
+    },
+    {
+      "length": 0.0,
+      "pattern": ".*[ab]{0,10}",
+      "problem": "may take too long",
+      "ways": 11000.0
+    },
+    {
+      "length": 10000.0,
+      "pattern": "a{10000}",
+      "ways": 1.0
+    },
+    {
+      "length": 10001.0,
+      "pattern": "a{10001}",
+      "problem": "may take too long",
+      "ways": 1.0
+    },
+    {
+      "length": 10000.0,
+      "pattern": "(?:a{100}){100}",
+      "ways": 1.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "(a+)+$",
+      "problem": "may take too long",
+      "ways": 2.6881171418161356e+43
+    },
+    {
+      "length": 3.0,
+      "pattern": "(a|a)+$",
+      "problem": "may take too long",
+      "ways": 2.6881171418161356e+43
+    },
+    {
+      "length": 1.0,
+      "pattern": "(a|aa)*b",
+      "problem": "may take too long",
+      "ways": 2.6881171418161356e+43
+    },
+    {
+      "length": 61.0,
+      "pattern": "(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)b",
+      "problem": "may take too long",
+      "ways": 1073741824.0
+    },
+    {
+      "length": 30.0,
+      "pattern": "a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "problem": "may take too long",
+      "ways": 1073741824.0
+    },
+    {
+      "length": 1.0,
+      "pattern": "[^x]*[^x]*[^x]*x",
+      "problem": "may take too long",
+      "ways": 1000000000.0
+    },
+    {
+      "length": 1.0,
+      "pattern": ".*.*.*b",
+      "problem": "may take too long",
+      "ways": 1000000000.0
+    },
+    {
+      "length": 4.0,
+      "pattern": "(?=(a+))+b",
+      "problem": "may take too long",
+      "ways": 2.6881171418161356e+43
+    },
+    {
+      "length": 91.0,
+      "pattern": "((a?){9}){9}b",
+      "problem": "may take too long",
+      "ways": 4.43629285048029e+38
+    },
+    {
+      "length": 3600000000.0,
+      "pattern": "(?:(?:){60000}){60000}",
+      "problem": "may take too long",
+      "ways": 1.0
+    },
+    {
+      "length": 2.0,
+      "pattern": "(?:a{1,900}){1,9}b",
+      "problem": "may take too long",
+      "ways": 3.91311957293927e+26
+    },
+    {
+      "length": 1.0,
+      "pattern": "(a+)*?b",
+      "problem": "may take too long",
+      "ways": 2.6881171418161356e+43
+    },
+    {
+      "pattern": "(",
+      "problem": "not a valid regex"
+    },
+    {
+      "pattern": "[a",
+      "problem": "not a valid regex"
+    },
+    {
+      "pattern": "a{2,1}",
+      "problem": "not a valid regex"
+    },
+    {
+      "pattern": "*",
+      "problem": "not a valid regex"
+    },
+    {
+      "length": 256.0,
+      "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ways": 1.0
+    },
+    {
+      "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "problem": "longer than 256 characters"
+    }
+  ]
+}

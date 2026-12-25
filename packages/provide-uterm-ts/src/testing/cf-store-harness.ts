@@ -111,6 +111,8 @@ export interface StoreGolden {
     after_clear: Record<string, unknown>;
     after_delete_has_timestamp: boolean;
     after_delete_keeps_row: boolean;
+    after_delete_row: SessionStateRecord;
+    after_delete_others: null[];
     fresh_worker: SessionStateRecord;
     mode_only: SessionStateRecord;
     snapshot_only: SessionStateRecord;

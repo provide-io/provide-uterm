@@ -283,12 +283,12 @@ class TestValidateWebhookPattern:
     def test_non_string_rejected_exact_message(self) -> None:
         with pytest.raises(ValueError) as exc:
             validate_webhook_pattern(123)  # type: ignore[arg-type]
-        assert str(exc.value) == "webhook pattern must be a string"
+        assert str(exc.value) == "invalid pattern: not a string"
 
     def test_invalid_regex_rejected_exact_message(self) -> None:
         with pytest.raises(ValueError) as exc:
             validate_webhook_pattern("(unclosed")
-        assert str(exc.value) == "webhook pattern is not a valid regex"
+        assert str(exc.value) == "invalid pattern: not a valid regex"
 
 
 # ===========================================================================

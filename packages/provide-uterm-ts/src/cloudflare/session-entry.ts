@@ -14,7 +14,7 @@
  * {@link ENTRY_TTL_S}, which is how long a revoked token goes on working here.
  */
 
-import { isDescribed, type SessionMeta, type SessionRegistryKV } from "./registry.ts";
+import { isDescribed, isOutdated, readKvSession, type SessionMeta, type SessionRegistryKV } from "./registry.ts";
 import { monotonicNow } from "./workerd.ts";
 
 /** How long what the registry said is believed. */
@@ -57,28 +57,36 @@ export class SessionEntry {
   /**
    * Read the entry again, if it is time to.
    *
-   * An entry that is not there is not a revocation, which is written as one:
-   * what was known last stands, and so it does when the registry fails.
+   * An entry that is not there is a session that was deleted, and its tokens
+   * end with it. One that cannot be read says nothing, and what was known last
+   * stands. Neither does one that is from before the tokens were changed.
+   *
+   * @param credentialsAt When that was, in seconds since the epoch.
    */
-  async refresh(workerId: string): Promise<void> {
+  async refresh(workerId: string, credentialsAt = 0): Promise<void> {
     if (this.#kv === undefined || monotonicNow() < this.#freshUntil) {
       return;
     }
-    let entry: unknown;
-    this.unreadable = false;
+    let entry: Record<string, unknown> | undefined;
     try {
-      const raw = await this.#kv.get(`session:${workerId}`);
-      entry = raw ? JSON.parse(raw) : undefined;
+      entry = (await readKvSession(this.#kv, workerId)) ?? {};
     } catch {
-      this.unreadable = true;
+      entry = undefined;
     }
-    if (typeof entry !== "object" || entry === null) {
+    this.unreadable = entry === undefined || isOutdated(entry, credentialsAt);
+    if (entry === undefined || this.unreadable) {
       this.#freshUntil = monotonicNow() + MISSING_ENTRY_TTL_S;
       return;
     }
-    this.#read(entry as Record<string, unknown>);
+    this.#read(entry);
     // What a worker's connection left there says nothing of the session.
     this.#freshUntil = monotonicNow() + (this.meta === undefined ? MISSING_ENTRY_TTL_S : ENTRY_TTL_S);
+  }
+
+  /** Forget the tokens, which are about to be others or none, and ask again when next somebody comes. */
+  forgetTokens(): void {
+    this.#read({});
+    this.#freshUntil = Number.NEGATIVE_INFINITY;
   }
 
   #read(entry: Record<string, unknown>): void {

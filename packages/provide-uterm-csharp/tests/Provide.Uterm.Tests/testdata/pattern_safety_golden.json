@@ -134,100 +134,100 @@
    "error": null
   },
   {
-   "name": "realistic prompt guard",
+   "name": "a prompt with three repeats in it",
    "pattern": "(?m)^[\\w.-]+@[\\w.-]+:.*[$#] $",
-   "safe": true,
-   "error": null
+   "safe": false,
+   "error": "may take too long"
   },
   {
    "name": "nested quantifier",
    "pattern": "(a+)+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "nested star",
    "pattern": "(a*)*",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "nested counted",
    "pattern": "(a+){2}",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "quantified alternation",
    "pattern": "(a|b)+",
-   "safe": false,
-   "error": "unsafe watch pattern: quantified groups containing alternation are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "quantified alternation, counted",
    "pattern": "(a|b){3}",
-   "safe": false,
-   "error": "unsafe watch pattern: quantified groups containing alternation are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "nested through a non-capturing group",
    "pattern": "(?:a+)+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "nested through a lookahead",
    "pattern": "(?=(a+))+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "nested through a double group",
    "pattern": "((a+))+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "alternation through a double group",
    "pattern": "((a|b))+",
-   "safe": false,
-   "error": "unsafe watch pattern: quantified groups containing alternation are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "alternation through a named group",
    "pattern": "(?P<x>a|b)+",
-   "safe": false,
-   "error": "unsafe watch pattern: quantified groups containing alternation are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "nested through a lookbehind",
    "pattern": "(?<=(a+))+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "not a valid regex"
   },
   {
    "name": "negative lookahead",
    "pattern": "(?!(a+))+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "nested through a negative lookbehind",
    "pattern": "(?<!(a+))+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "not a valid regex"
   },
   {
    "name": "unterminated named group",
    "pattern": "(?P<x",
-   "safe": true,
-   "error": null
+   "safe": false,
+   "error": "not a valid regex"
   },
   {
    "name": "unterminated named group with a quantifier",
    "pattern": "(?P<x a+)+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "not a valid regex"
   },
   {
    "name": "brace that is not a quantifier",
@@ -269,37 +269,37 @@
    "name": "brace after a group, counted",
    "pattern": "(a+){1,2}",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "arabic-indic digit count",
    "pattern": "(a+){٣}",
-   "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "superscript digit count",
    "pattern": "(a+){²}",
-   "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "fullwidth digit count",
    "pattern": "(a+){３}",
-   "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "unbalanced close paren",
    "pattern": "a)+",
-   "safe": true,
-   "error": null
+   "safe": false,
+   "error": "not a valid regex"
   },
   {
    "name": "unbalanced open paren",
    "pattern": "(a+",
-   "safe": true,
-   "error": null
+   "safe": false,
+   "error": "not a valid regex"
   },
   {
    "name": "inline flags",
@@ -310,8 +310,8 @@
   {
    "name": "quantifier with no preceding token",
    "pattern": "+",
-   "safe": true,
-   "error": null
+   "safe": false,
+   "error": "not a valid regex"
   },
   {
    "name": "escaped quantifier after a group",
@@ -322,14 +322,176 @@
   {
    "name": "literal resets the group memory",
    "pattern": "(a+)x+",
-   "safe": true,
-   "error": null
+   "safe": false,
+   "error": "may take too long"
   },
   {
    "name": "alternation outside the group",
    "pattern": "(a)|b+",
    "safe": true,
    "error": null
+  },
+  {
+   "name": "the same twice over, 26 times",
+   "pattern": "(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "the same twice over, 13 times",
+   "pattern": "(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "the same twice over, 14 times",
+   "pattern": "(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "optional, 13 times",
+   "pattern": "a?a?a?a?a?a?a?a?a?a?a?a?a?",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "optional, 14 times",
+   "pattern": "a?a?a?a?a?a?a?a?a?a?a?a?a?a?",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "a hundred times a hundred",
+   "pattern": "a{0,99}a{0,99}",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "one more than that",
+   "pattern": "a{0,99}a{0,100}",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "one repeat without a limit",
+   "pattern": "foo.*bar",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "two of them",
+   "pattern": ".*foo.*",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "one and a count of ten",
+   "pattern": "a*b{0,9}",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "one and a count of eleven",
+   "pattern": "a*b{0,10}",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "as long as may be",
+   "pattern": "a{10000}",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "longer than that",
+   "pattern": "a{10001}",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "nothing, very often",
+   "pattern": "(?:(?:){60000}){60000}",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "alternatives add up",
+   "pattern": "(?:a*|b*|c*)d{0,2}",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "alternatives of several letters, repeated",
+   "pattern": "(?:foo|bar){3}",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "alternatives of several letters, without a limit",
+   "pattern": "(?:foo|bar)+",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "a repeat that gives nothing back",
+   "pattern": "a++b*",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "a group that gives nothing back",
+   "pattern": "(?>a+)b",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a lazy repeat of a repeat",
+   "pattern": "(a+)*?b",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "a condition",
+   "pattern": "(a)?(?(1)b|c)",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a condition with much in it",
+   "pattern": "(a+)(?(1)b*|c)",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "a reference",
+   "pattern": "(\\w)\\1",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a count upside down",
+   "pattern": "a{2,1}",
+   "safe": false,
+   "error": "not a valid regex"
+  },
+  {
+   "name": "a count that no computer has",
+   "pattern": "a{99999999999999999999}",
+   "safe": false,
+   "error": "not a valid regex"
+  },
+  {
+   "name": "the longest",
+   "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "one longer",
+   "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "safe": false,
+   "error": "longer than 256 characters"
   }
  ]
 }

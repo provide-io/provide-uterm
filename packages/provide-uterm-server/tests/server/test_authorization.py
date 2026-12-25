@@ -6,7 +6,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -177,12 +178,11 @@ class TestCanMutateSession:
         assert await authz.can_mutate_session(p, s, "session.control.delete") is False
 
 
-class TestSessionScopedShareOperator:
-    """SRV-share: a share-operator principal's admin grant is scoped to one session.
+class TestSessionScopedAdmin:
+    """An admin of one session, by the claim ``admin_session_scope`` or by a tunnel's control link.
 
-    The tunnel share-operator carries admin capabilities so it can drive its own
-    session, but that admin grant must NOT leak to other sessions. A principal
-    scoped to session A must be denied admin operations on session B.
+    The grant must NOT leak to other sessions: a principal scoped to session A
+    is denied admin operations on session B.
     """
 
     def _scoped(self, session_id: str) -> Principal:
@@ -216,6 +216,63 @@ class TestSessionScopedShareOperator:
         p = self._scoped("A")
         s = _session(session_id="B", owner=None, visibility="private")
         assert await authz.can_read_session(p, s) is False
+
+
+class _Engine:
+    """A policy engine that allows everything and remembers whom it was asked about."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    def __getattr__(self, name: str) -> Any:
+        async def judge(principal: Principal, *_what: Any) -> Any:
+            self.asked.append(f"{name} {principal.subject_id} {','.join(sorted(principal.roles))}")
+            assert principal.link is None
+            return "admin" if name == "resolve_browser_role" else True
+
+        return judge
+
+
+class TestATunnelLink:
+    """What the holder of a link is, to the rules here and to a policy engine."""
+
+    LINK = Principal(subject_id="share:A:operator", roles=frozenset({"admin"}), admin_session_scope="A")
+
+    async def test_an_engine_judges_the_link_at_the_terminal_only(self) -> None:
+        engine = _Engine()
+        authz = AuthorizationService(engine)  # type: ignore[arg-type]
+        guest, session = Principal(subject_id="share:A:operator", link=self.LINK), _session(session_id="A")
+        assert await authz.can_read_session(guest, session)
+        assert await authz.can_read_recording(guest, session)
+        assert await authz.can_drive_session(guest, session, "session.control.hijack")
+        assert await authz.resolve_browser_role(guest, session) == "admin"
+        assert {who.split(" ", 1)[1] for who in engine.asked} == {"share:A:operator admin"}
+
+        engine.asked.clear()
+        assert not await authz.can_mutate_session(guest, session, "session.control.update")
+        assert not await authz.can_read_session(guest, session, by_link=False)
+        assert not await authz.is_admin(guest)
+        assert not await authz.is_owner(guest, session)
+        assert not await authz.has_capability(guest, "session.read")
+        assert not await authz.can_create_session(guest)
+        assert engine.asked == []
+
+    async def test_an_engine_judges_who_signed_in_without_the_link(self) -> None:
+        engine = _Engine()
+        authz = AuthorizationService(engine)  # type: ignore[arg-type]
+        bob, session = Principal(subject_id="bob", roles=frozenset({"viewer"}), link=self.LINK), _session()
+        assert await authz.can_read_session(bob, session, by_link=False)
+        assert engine.asked == ["can_read_session bob viewer"]
+
+    async def test_a_revoked_share_viewer_who_holds_a_link_has_the_link(self, authz: AuthorizationService) -> None:
+        session = _session(session_id="A", visibility="private")
+        viewer = Principal(subject_id="share:A:x", roles=frozenset({"viewer"}))
+        authz.revoke_share_viewers("A")
+        assert not await authz.can_read_session(viewer, session)
+        both = replace(viewer, link=self.LINK)
+        assert await authz.can_read_session(both, session)
+        assert not authz.share_viewer_revoked(both, "A")
+        assert not await authz.can_read_session(both, session, by_link=False)
 
 
 class TestResolveBrowserRole:

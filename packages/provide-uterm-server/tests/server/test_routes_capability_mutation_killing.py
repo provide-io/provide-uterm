@@ -199,7 +199,7 @@ _ROUTES: tuple[_Route, ...] = (
     _route("sessions.update", "can_mutate_session", "session.control.update", "update_session", payload={}),
     _route(
         "sessions.set_mode",
-        "can_mutate_session",
+        "can_drive_session",
         "session.control.mode",
         "set_mode",
         payload={"input_mode": "open"},
