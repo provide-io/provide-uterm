@@ -7,6 +7,7 @@ from typing import Any
 
 from provide.uterm.api_routes import API_ROUTE_REGISTRY, API_ROUTES, RouteDef, RouteScope
 from provide.uterm.cloudflare.entry import auth as _auth_mod
+from provide.uterm.cloudflare.entry.admission import turn_away
 from provide.uterm.cloudflare.entry.auth import _require_jwt
 from provide.uterm.cloudflare.entry.fallback_stubs import CloudflareConfig, Response, json_response
 
@@ -99,6 +100,11 @@ def _validate_global_capabilities() -> None:
 _validate_global_capabilities()
 
 
+# What the guest of a session may ask of these without signing in: how it is.
+# His link is for the terminal as it is now. The events reach further back.
+_GUEST_CAPABILITY = "sessions.get"
+
+
 def _matches_route_shape(path: str, route: RouteDef) -> bool:
     """Return whether *path* has a RouteDef's segments, ignoring parameter syntax."""
     path_segments = path.split("/")[1:]
@@ -142,7 +148,10 @@ async def dispatch_api_route(request: object, env: object, config: CloudflareCon
             return json_response({"error": "invalid route parameter"}, status=422)
         return json_response({"error": "not_found", "path": path}, status=404)
 
-    auth_error = await _require_jwt(request, config)
+    if match.route.capability == _GUEST_CAPABILITY:
+        auth_error = await turn_away(request, env, config, path, match.params["session_id"])
+    else:
+        auth_error = await _require_jwt(request, config)
     if auth_error is not None:
         return auth_error
     role_error = await _authorize_roles(match.route, request, config)
