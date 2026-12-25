@@ -1,4 +1,85 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! `transports` — port of the Go package of the same name (stub; not yet ported).
+//! Client transports: telnet, WebSocket and SSH behind one interface.
+//!
+//! Port of the Go package `transports` (itself a port of
+//! `provide.uterm.transports`), plus the WebSocket stream adapters of the
+//! Python `transports/websocket.py`.
+//!
+//! Every transport implements [`ConnectionTransport`], reports the end of its
+//! connection as a [`TransportClosedError`] saying which side ended it, and
+//! treats its peer as untrusted: buffers, message sizes and every wait on the
+//! network are bounded.
+//!
+//! Operations take `&self`, so one task can send while another receives.
+//! Cancellation is by dropping the future; a dropped `receive` never loses
+//! bytes already taken off the connection.
+
+mod close;
+mod error;
+mod net;
+mod options;
+mod utf8;
+
+use std::future::Future;
+use std::pin::Pin;
+use std::time::Duration;
+
+pub use close::{
+    close_from_io_error, close_from_ws_frames, CloseInitiator, TransportClose,
+    TransportClosedError, WsCloseFrame,
+};
+pub use error::{BoxError, RetryPhase, TransportError};
+pub use options::{
+    ConnectOptions, SshKeyAuth, SshOptions, TextEncoding, WsOptions, DEFAULT_COLS,
+    DEFAULT_CONNECT_TIMEOUT, DEFAULT_MAX_MESSAGE_BYTES, DEFAULT_ROWS, DEFAULT_TERM,
+    DEFAULT_WRITE_TIMEOUT, MAX_MESSAGE_BYTES_LIMIT, MAX_TIMEOUT,
+};
+pub use utf8::Utf8Decoder;
+
+/// The boxed future every [`ConnectionTransport`] operation returns, so the
+/// trait stays usable as `dyn ConnectionTransport`.
+pub type TransportFuture<'a, T> =
+    Pin<Box<dyn Future<Output = Result<T, TransportError>> + Send + 'a>>;
+
+/// The interface every concrete transport and wrapper implements, so callers
+/// can interchange them.
+pub trait ConnectionTransport: Send + Sync {
+    /// Establishes a connection to `host:port`, replacing any existing one.
+    ///
+    /// # Errors
+    /// An invalid option, or a connection that fails or times out.
+    fn connect<'a>(
+        &'a self,
+        host: &'a str,
+        port: u16,
+        options: &'a ConnectOptions,
+    ) -> TransportFuture<'a, ()>;
+
+    /// Closes the connection. Idempotent.
+    ///
+    /// # Errors
+    /// The concrete transports never fail; a wrapper passes on its inner
+    /// transport's error.
+    fn disconnect(&self) -> TransportFuture<'_, ()>;
+
+    /// Sends raw bytes with protocol-appropriate encoding and escaping.
+    ///
+    /// # Errors
+    /// [`TransportError::NotConnected`], or [`TransportError::Closed`] once
+    /// the connection has ended.
+    fn send<'a>(&'a self, data: &'a [u8]) -> TransportFuture<'a, ()>;
+
+    /// Reads up to `max_bytes`, waiting at most `timeout`. A timeout yields an
+    /// empty vector and leaves the connection open.
+    ///
+    /// # Errors
+    /// [`TransportError::InvalidParameter`] for a zero `max_bytes`,
+    /// [`TransportError::NotConnected`], or [`TransportError::Closed`] once
+    /// the connection has ended.
+    fn receive(&self, max_bytes: usize, timeout: Duration) -> TransportFuture<'_, Vec<u8>>;
+
+    /// Whether the connection is currently active.
+    fn is_connected(&self) -> bool;
+}
