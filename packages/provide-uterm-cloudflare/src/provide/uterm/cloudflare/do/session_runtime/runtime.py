@@ -116,6 +116,7 @@ class SessionRuntime(
             "tags": [],
             "owner": None,
         }
+        self._meta_stored = False
         # BLAKE2b digests of the tunnel-issued bearer tokens. The plain
         # values exist only in the JSON response of the create/rotate API;
         # the DO never sees them in cleartext. See provide.uterm.tunnel.
@@ -199,7 +200,16 @@ class SessionRuntime(
             "visibility": entry["visibility"],
             "owner": entry.get("owner"),
         }
-        self.store.save_session_meta(self.worker_id, self.meta)
+
+    def _admit(self) -> None:
+        """Put away what only counts for whoever was let in.
+
+        Not earlier: whoever is turned away leaves nothing behind.
+        """
+        self._record_runtime_activation()
+        if is_described(self.meta) and not self._meta_stored:
+            self.store.save_session_meta(self.worker_id, self.meta)
+            self._meta_stored = True
 
     async def _read_entry(self) -> dict[str, Any] | None:
         """This session's entry in the registry, or ``None`` if there is none to be had."""

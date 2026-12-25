@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 from provide.uterm.cloudflare.api._body import body_problem, read_json_or_default
 from provide.uterm.cloudflare.entry import auth as _auth_mod
+from provide.uterm.cloudflare.entry.admission import turn_away
 from provide.uterm.cloudflare.entry.auth import _require_jwt, _resolve_principal_id
 from provide.uterm.cloudflare.entry.fallback_stubs import CloudflareConfig, Response, json_response
 from provide.uterm.cloudflare.entry.share_tokens import _attach_share_token_cookie, _share_token_cookie_header
@@ -252,6 +253,9 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
         namespace = getattr(env, "SESSION_RUNTIME", None)
         if namespace is None:
             return json_response({"error": "SESSION_RUNTIME binding missing"}, status=500)
+        refusal = await turn_away(request, env, config, path, worker_id)
+        if refusal is not None:
+            return refusal
         return await namespace.get(namespace.idFromName(worker_id)).fetch(request)  # pragma: no cover
 
     return json_response({"error": "not_found", "path": path}, status=404)

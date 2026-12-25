@@ -281,7 +281,9 @@ async def test_ensure_meta_loads_from_kv() -> None:
     await rt._ensure_entry()
     assert rt.meta["display_name"] == "KV Session"
     assert rt.meta["connector_type"] == "telnet"
-    # Should be persisted to SQLite
+    # Persisted to SQLite with whoever is let in first
+    assert rt.store.load_session_meta("w1") is None
+    rt._admit()
     saved = rt.store.load_session_meta("w1")
     assert saved is not None
     assert saved["display_name"] == "KV Session"

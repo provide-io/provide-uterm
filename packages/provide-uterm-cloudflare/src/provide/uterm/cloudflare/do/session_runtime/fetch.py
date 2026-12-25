@@ -83,6 +83,7 @@ class _FetchMixin:
 
         # Methods from other mixins
         async def _ensure_entry(self) -> None: ...
+        def _admit(self) -> None: ...
         async def resolve_principal(self, request: Any) -> tuple[Any, Response | None]: ...
         async def browser_role_for_request(self, request: Any) -> str: ...
         async def browser_subject_for_request(self, request: Any) -> str | None: ...
@@ -320,6 +321,7 @@ class _FetchMixin:
                             headers={"content-type": "application/json"},
                         )
 
+            self._admit()
             client, server = WebSocketPair.new().object_values()
             self.ctx.acceptWebSocket(server)
             socket_id = secrets.token_urlsafe(18)
@@ -409,5 +411,7 @@ class _FetchMixin:
                     logger.warning("failed to send presence_sync from fetch(): %s", exc)
 
             return Response(None, status=101, web_socket=client)
-        result = await route_http(cast("RuntimeProtocol", self), request)
-        return cast("Response", result)
+        result = cast("Response", await route_http(cast("RuntimeProtocol", self), request))
+        if result.status < 400:
+            self._admit()
+        return result

@@ -118,6 +118,7 @@ class _SessionRuntimeIoMixin:
         store: Any
         ctx: Any
         meta: Any
+        _meta_stored: bool
         _deleted_at: float | None
         lifecycle_state: str
         hijack: Any
@@ -268,7 +269,7 @@ class _SessionRuntimeIoMixin:
         saved_meta = self.store.load_session_meta(self.worker_id)
         if saved_meta is not None:
             self.meta = saved_meta
-        self._record_runtime_activation()
+            self._meta_stored = True
         row = self.store.load_session(self.worker_id)
         if row is None:
             return

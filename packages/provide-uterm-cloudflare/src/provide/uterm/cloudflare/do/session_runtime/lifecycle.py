@@ -76,6 +76,7 @@ class _LifecycleMixin:
         lifecycle_state: str
         _socket_worker_id: Any
         _restore_worker_id_from_socket: Any
+        _record_runtime_activation: Any
         _remove_ws: Any
         broadcast_to_browsers: Any
         browser_hijack_owner: dict[str, str]
@@ -170,6 +171,7 @@ class _LifecycleMixin:
             with contextlib.suppress(Exception):
                 ws.close(1001, "session deleted")
             return
+        self._record_runtime_activation()
         role = self._socket_role(ws)
         if role == "worker":
             if not await self.activate_worker_socket(ws):

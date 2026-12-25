@@ -19,13 +19,17 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from provide.uterm.cloudflare.cf_types import Response, json_response
+    from provide.uterm.cloudflare.state.registry import entry_has_digest_of
 else:
     try:
         from provide.uterm.cloudflare.cf_types import Response, json_response
+        from provide.uterm.cloudflare.state.registry import entry_has_digest_of
     except ImportError:  # pragma: no cover
         from cf_types import Response, json_response  # type: ignore[import-not-found,no-redef]
+        from state.registry import entry_has_digest_of  # type: ignore[import-not-found,no-redef]
 
 _TUNNEL_INVITE_TTL_S = 300
+_INVITE_DIGESTS = ("share_invite_hash", "control_invite_hash")
 
 
 def _issue_tunnel_invites(
@@ -306,6 +310,9 @@ async def resolve_share_context(
     except (json.JSONDecodeError, TypeError):
         return None
 
+    if not isinstance(session, dict):
+        return None
+
     # Explicit revocation: handle_tunnel_revoke_tokens sets this flag.  Without
     # the check the implicit-viewer branch below would grant access when both
     # tokens are None (the post-revocation state).
@@ -374,7 +381,8 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
         invite = (query.get("invite", [None]) or [None])[0]
     except Exception:
         invite = None
-    if not invite:
+    # A made-up invitation wakes no object, let alone one that nobody created.
+    if not invite or not await entry_has_digest_of(env, tunnel_id, invite, _INVITE_DIGESTS):
         return None
 
     try:

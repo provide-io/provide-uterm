@@ -280,13 +280,13 @@ async def test_default_fetch_share_page_keeps_token_out_of_bootstrap() -> None:
 
 
 async def test_default_fetch_share_route() -> None:
-    """The share Worker proxies redemption to its session DO, never KV."""
+    """The Worker has the session's object redeem an invitation, and leaves the registry as it is."""
     stub = SimpleNamespace(
         fetch=AsyncMock(return_value=Response.json({"page": "session", "role": "viewer", "token": "abc"}))
     )
     namespace = SimpleNamespace(idFromName=lambda session_id: f"do:{session_id}", get=lambda _id: stub)
     kv = SimpleNamespace(
-        get=AsyncMock(),
+        get=AsyncMock(return_value=json.dumps({"share_invite_hash": hash_token("invite-abc")})),
         put=AsyncMock(),
     )
     d = _make_default({"SESSION_REGISTRY": kv, "SESSION_RUNTIME": namespace})
@@ -298,7 +298,6 @@ async def test_default_fetch_share_route() -> None:
     assert "/app/session/test-123" in str(resp.headers.get("location", ""))
     assert "token=" not in str(resp.headers.get("location", ""))
     assert "uterm_tunnel_test-123=abc" in str(resp.headers.get("Set-Cookie", ""))
-    assert kv.get.await_count == 0
     assert kv.put.await_count == 0
     internal_request = stub.fetch.await_args.args[0]
     assert internal_request.headers["X-Provide-Uterm-Internal"] == "worker-invite-redemption-v1"

@@ -139,6 +139,25 @@ async def get_kv_session(env: Any, worker_id: str) -> dict[str, Any] | None:
         return None
 
 
+async def entry_has_digest_of(env: object, session_id: str, secret: str, digests: tuple[str, ...]) -> bool:
+    """Whether a session's entry has the digest of *secret*, or cannot be read.
+
+    An entry that is there and does not have it says no. A registry that fails
+    says nothing, and the session's object goes by what it knew last.
+    """
+    from provide.uterm.tunnel.token_hash import verify_token
+
+    kv = getattr(env, "SESSION_REGISTRY", None)
+    if kv is None:
+        return False
+    try:
+        raw = await kv.get(f"session:{session_id}")
+        entry: Any = json.loads(str(raw)) if raw is not None else {}
+    except Exception:
+        return True
+    return isinstance(entry, dict) and any(verify_token(secret, str(entry.get(name) or "")) for name in digests)
+
+
 async def delete_kv_session(env: Any, worker_id: str) -> None:
     """Delete a session entry from the KV registry.
 
