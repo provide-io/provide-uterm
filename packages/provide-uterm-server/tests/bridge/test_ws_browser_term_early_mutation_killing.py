@@ -38,9 +38,11 @@ used to run the coroutine under test.
 from __future__ import annotations
 
 import asyncio
+import time
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi import WebSocketDisconnect
 
 from provide.uterm.bridge.contracts import (
@@ -50,6 +52,7 @@ from provide.uterm.bridge.contracts import (
     PREFERRED_PROTOCOL_VERSION,
 )
 from provide.uterm.server.bridge.hub import BrowserRoleResolutionError
+from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus, InMemoryApprovalStore
 from provide.uterm.server.bridge.routes import websockets_impl
 from provide.uterm.server.bridge.routes.websockets_impl import _ws_browser_term
 
@@ -112,6 +115,7 @@ class _FakeHub:
         self.browser_rate_limit_per_sec = 100
         self.browser_control_rate_limit_per_sec = 100
         self.resume_store: Any = None
+        self.approval_store = InMemoryApprovalStore()
         self.metric_calls: list[str] = []
         self.cleanup_browser_disconnect_calls: list[tuple[Any, Any, Any]] = []
         self.cleanup_browser_disconnect_result: dict[str, Any] = {
@@ -611,3 +615,19 @@ async def test_deckmux_principal_forced_none_in_test_mode_even_with_real_state(m
     assert len(dm_connect_calls) == 1
     _args, kwargs = dm_connect_calls[0]
     assert kwargs == {"principal": None}
+
+
+@pytest.mark.parametrize(("role", "shown"), [("admin", 1), ("operator", 0), ("viewer", 0)])
+async def test_only_an_admin_is_shown_the_command_that_waits(monkeypatch: Any, role: str, shown: int) -> None:
+    monkeypatch.delenv("UTERM_TEST_MODE", raising=False)
+    _patch_hello_and_frame(monkeypatch)
+    hub = _FakeHub()
+    hub.resolve_role_result = role
+    now = time.time()
+    assert hub.approval_store.add(
+        ApprovalRequest("r1", WORKER_ID, "bob", "waits-here\n", ApprovalStatus.PENDING, now, now + 60)
+    )
+    ws = _FakeWebSocket()
+    await _run(hub, ws)
+    assert hub.activate_broadcasts_calls == [(WORKER_ID, ws)]
+    assert ["waits-here" in str(text) for text in ws.sent_texts].count(True) == shown

@@ -35,6 +35,8 @@ class ApprovalRequest:
     expires_at: float
     group_id: str | None = None
     is_fanout: bool = False
+    # The sessions a held fan-out would type in, where it is announced.
+    worker_ids: tuple[str, ...] = ()
     # Exact browser ownership epoch that submitted this held command. Fan-out
     # approvals intentionally leave these unset because they have no terminal
     # input owner.

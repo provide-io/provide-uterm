@@ -293,6 +293,7 @@ class FanOutController:
         group = dispatch_group
 
         # 1. Check Policy for Fan-Out
+        from provide.uterm.server.bridge.hub.approval_announcements import announce_fanout_hold
         from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus
 
         decision = await self._ask_policy(group_id, data, principal)
@@ -311,6 +312,7 @@ class FanOutController:
                 expires_at=time.time() + 300,  # 5 min default
                 group_id=group_id,
                 is_fanout=True,
+                worker_ids=tuple(group.worker_ids),
             )
             # A group has no events of its own; those of the sessions it would
             # type in are what somebody who decides about them reads.
@@ -344,6 +346,7 @@ class FanOutController:
                 "max_response_ms": max_response_ms,
                 "principal": principal,
             }
+            await announce_fanout_hold(self._hub, stored_approval)
 
             return FanOutResult(
                 group_id=group_id,

@@ -76,6 +76,7 @@ import pytest
 from fastapi import WebSocketDisconnect
 
 from provide.uterm.control_channel import ControlFrameProtocolError
+from provide.uterm.server.bridge.hub.approvals import InMemoryApprovalStore
 from provide.uterm.server.bridge.routes import websockets_impl
 from provide.uterm.server.bridge.routes.websockets_impl import _ws_browser_term
 
@@ -267,6 +268,7 @@ class FakeHub:
         self.browser_rate_limit_per_sec = 100.0
         self.browser_control_rate_limit_per_sec = 100.0
         self.resume_store = None
+        self.approval_store = InMemoryApprovalStore()
         self._role = role
         self._cleanup_result = cleanup_result or _default_cleanup_result()
         self._check_still_hijacked_result = check_still_hijacked_result

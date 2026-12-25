@@ -175,6 +175,80 @@
       "scope": null
     }
   ],
+  "approvals_shown": {
+    "cases": [
+      {
+        "role": "admin",
+        "shown": [
+          {
+            "command": "echo own\n",
+            "request_id": "own",
+            "type": "approval_pending"
+          },
+          {
+            "command": "echo group\n",
+            "request_id": "group",
+            "type": "approval_pending"
+          }
+        ]
+      },
+      {
+        "role": "operator",
+        "shown": []
+      },
+      {
+        "role": "viewer",
+        "shown": []
+      }
+    ],
+    "held": [
+      {
+        "id": "own",
+        "status": "pending",
+        "worker_id": "w1",
+        "worker_ids": []
+      },
+      {
+        "id": "elsewhere",
+        "status": "pending",
+        "worker_id": "w2",
+        "worker_ids": []
+      },
+      {
+        "id": "group",
+        "status": "pending",
+        "worker_id": "group:g1",
+        "worker_ids": [
+          "w1",
+          "w2"
+        ]
+      },
+      {
+        "id": "group-elsewhere",
+        "status": "pending",
+        "worker_id": "group:g2",
+        "worker_ids": [
+          "w2",
+          "w3"
+        ]
+      },
+      {
+        "id": "rejected",
+        "status": "rejected",
+        "worker_id": "w1",
+        "worker_ids": []
+      },
+      {
+        "id": "expired",
+        "status": "timeout",
+        "worker_id": "group:g1",
+        "worker_ids": [
+          "w1",
+          "w2"
+        ]
+      }
+    ]
+  },
   "auth_startup": [
     {
       "auth": {
@@ -4622,6 +4696,288 @@
       "secret"
     ]
   },
+  "fanout_outcomes": [
+    {
+      "approvals": {
+        "secret": {
+          "admin": [],
+          "events": [],
+          "viewer": []
+        },
+        "w1": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "fanout_partial_failure",
+              "outcome": "approved",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": "fanout_partial_failure",
+                "outcome": "approved",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "viewer": []
+        },
+        "w2": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "fanout_partial_failure",
+              "outcome": "approved",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": "fanout_partial_failure",
+                "outcome": "approved",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "viewer": []
+        }
+      },
+      "command": "ls\n",
+      "decision": "approve",
+      "now": {
+        "action": "allow",
+        "reason": null
+      },
+      "unreadable": [
+        "secret"
+      ]
+    },
+    {
+      "approvals": {
+        "secret": {
+          "admin": [],
+          "events": [],
+          "viewer": []
+        },
+        "w1": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "fanout_error:frozen",
+              "outcome": "refused",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": "fanout_error:frozen",
+                "outcome": "refused",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "viewer": []
+        },
+        "w2": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "fanout_error:frozen",
+              "outcome": "refused",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": "fanout_error:frozen",
+                "outcome": "refused",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "viewer": []
+        }
+      },
+      "command": "ls\n",
+      "decision": "approve",
+      "now": {
+        "action": "deny",
+        "reason": "frozen"
+      },
+      "unreadable": [
+        "secret"
+      ]
+    },
+    {
+      "approvals": {
+        "secret": {
+          "admin": [],
+          "events": [],
+          "viewer": []
+        },
+        "w1": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": null,
+              "outcome": "rejected",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": null,
+                "outcome": "rejected",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "viewer": []
+        },
+        "w2": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": null,
+              "outcome": "rejected",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": null,
+                "outcome": "rejected",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "viewer": []
+        }
+      },
+      "command": "ls\n",
+      "decision": "reject",
+      "now": {
+        "action": "hold",
+        "reason": null
+      },
+      "unreadable": [
+        "secret"
+      ]
+    },
+    {
+      "approvals": {
+        "secret": {
+          "admin": [],
+          "events": [],
+          "viewer": []
+        },
+        "w1": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "expired",
+              "outcome": "timeout",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": "expired",
+                "outcome": "timeout",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "viewer": []
+        },
+        "w2": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "expired",
+              "outcome": "timeout",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": "expired",
+                "outcome": "timeout",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "viewer": []
+        }
+      },
+      "command": "ls\n",
+      "decision": "expire",
+      "now": {
+        "action": "hold",
+        "reason": null
+      },
+      "unreadable": [
+        "secret"
+      ]
+    }
+  ],
   "fanout_release": [
     {
       "command": "ls\n",

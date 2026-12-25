@@ -71,6 +71,13 @@ differently admits somebody the reference refuses.
   ``command`` and the policy held it. The group itself has none. A session in
   ``unreadable`` is one the sender may not read, which the command would not
   reach either. ``data`` has the answer's approval id also, as ``request_id``.
+* ``fanout_outcomes``: the same group, with an admin and a viewer connected to each
+  session, after the held command was decided: ``decision`` is ``approve`` (with
+  ``now`` from the policy, as below), ``reject`` or ``expire``. ``approvals`` has
+  what each of them was sent about it, and the ``approval_resolved`` events. The
+  ``request_id`` is ``<id>``, and ``expires_at`` left out.
+* ``approvals_shown``: which of the approvals in ``held`` a browser that connects to
+  ``w1`` later, with ``role``, is sent as ``approval_pending`` at once.
 * ``fanout_release``: a fan-out the policy held, approved once the policy says
   ``now``. It is asked again; only a deny keeps the command from the members,
   since holding is what the approval answers. ``typed`` is what they received.
@@ -112,6 +119,7 @@ from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
 import httpx2
+from _security_identity_approvals import outcome_cases, shown_cases
 from _security_identity_auth import jwks_cache_cases, jwks_cases, jwks_fetch_cases, jwt_cases, startup_cases
 from _security_identity_keys import key_kind_cases
 from fastapi import FastAPI, Request, WebSocketException
@@ -703,6 +711,8 @@ def main() -> None:
         "worker_admission": _admission_cases(),
         "worker_token_refusals": _isolated(_worker_token_refusals),
         "fanout_hold": asyncio.run(_hold_case()),
+        "fanout_outcomes": outcome_cases(),
+        "approvals_shown": shown_cases(),
         "fanout_release": [asyncio.run(_release_case(*case)) for case in RELEASES],
         "graphical_static_targets": [
             _graphical_case(call, target_id)

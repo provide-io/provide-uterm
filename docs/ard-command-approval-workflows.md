@@ -109,7 +109,8 @@ On a policy match, `intercept()`:
 1. Creates an `ApprovalRequest` with a unique `request_id`.
 2. Pauses the worker (sends `control:pause` via `hub.send_worker`).
 3. Dispatches an approval webhook (HTTP POST) with the request payload.
-4. Broadcasts a `{"type": "approval_pending", "request_id": ..., "command": ..., "expires_at": ...}` message to all connected browsers.
+4. Broadcasts a `{"type": "approval_pending", "request_id": ..., "command": ..., "expires_at": ...}` message to all connected browsers. An admin who connects while it waits is sent it too.
+   A fan-out is held for a group: the admins in each of its sessions are sent it, and those sessions' events have the hold (`terminal.fanout.hold`) and the outcome (`approval_resolved`).
 5. Awaits resolution via a per-request `asyncio.Event`, up to `timeout_s`.
 6. On approval: forwards the command and resumes the worker.
 7. On rejection or timeout: discards the command and resumes the worker.
