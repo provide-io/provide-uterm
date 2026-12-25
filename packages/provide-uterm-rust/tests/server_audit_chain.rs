@@ -253,3 +253,29 @@ async fn a_command_is_audited_without_its_credentials() {
     }
     server.stop().await;
 }
+
+/// Who gives a session to whom is written down, whatever else the request says.
+#[tokio::test]
+async fn a_new_owner_is_audited_as_in_the_reference() {
+    let rows = golden("reports")["owner_changes"].clone();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 7);
+    let audited = Audited::new();
+    let server = audited.start().await;
+    let root = token("root", "admin", json!({}));
+    for row in rows {
+        server.add_session("s1", Some("ada"), "public");
+        let before = audited.records().len();
+        let reply = server.send("PATCH", "/api/sessions/s1", &root, Some(&row["body"]));
+        let reply = reply.await;
+        assert_eq!(reply.status, row["status"], "{row}: {}", reply.body);
+        let records = audited.records().split_off(before).into_iter();
+        let names = ["action", "detail", "principal", "session_id"];
+        let records = records.map(|record| {
+            let fields = names.map(|name| (name.to_owned(), record[name].clone()));
+            Value::Object(fields.into_iter().collect())
+        });
+        assert_eq!(records.collect::<Value>(), row["records"], "{row}");
+    }
+    server.stop().await;
+}
