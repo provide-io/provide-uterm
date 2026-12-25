@@ -25,12 +25,9 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { ResolvedIdentity } from "../auth/index.ts";
-import { pyJsonDumps } from "../pycompat/index.ts";
+import { PyFloat, pyJsonDumps } from "../pycompat/index.ts";
 import { generateColor, generateInitials, generateName } from "./names.ts";
 import type { UserPresence } from "./presence.ts";
-
-/** The frame versions this understands. */
-const SUPPORTED_VERSIONS: ReadonlySet<number> = new Set([1]);
 
 /** A principal built from an identity frame. */
 export interface IdentityPrincipal {
@@ -84,9 +81,26 @@ function claimedName(claims: Record<string, unknown>, subject: string): string |
   return stringOrNothing(claims.display_name) ?? stringOrNothing(claims.display) ?? nameFromSubject(subject);
 }
 
+/**
+ * A frame's version as Python's f-string prints it in the signed text, or
+ * nothing when it is not the one understood version, 1.
+ *
+ * The reference tests membership in `{1}`, and `1 == 1.0 == True` there, so
+ * all three are accepted and print differently.
+ */
+function versionText(version: unknown): string | undefined {
+  if (version === 1) {
+    return "1";
+  }
+  if (version === true) {
+    return "True";
+  }
+  return version instanceof PyFloat && version.value === 1 ? "1.0" : undefined;
+}
+
 /** The string a signature covers. */
 function canonical(
-  version: number,
+  version: string,
   subject: string,
   fingerprint: string,
   transport: string,
@@ -125,6 +139,11 @@ function digestsMatch(left: string, right: string): boolean {
  * {@link canonical}. An **empty** secret counts as no secret at all and skips
  * the check — a deployment that reads a missing environment variable into an
  * empty string is not verifying anything, which is worth knowing.
+ *
+ * The signature covers the claims and version as Python prints them, where 3
+ * and 3.0 differ. Take the frame from `ControlFrameDecoder`, or parse it
+ * with `pyJsonLoads`: `JSON.parse` turns both into 3, which is read as an int.
+ * Such a claim reaches the caller as the `PyFloat` or `PyInt` it was signed as.
  */
 export function parseIdentityFrame(
   frame: Record<string, unknown>,
@@ -133,15 +152,8 @@ export function parseIdentityFrame(
   if (frame.type !== "identity") {
     return undefined;
   }
-  // Membership does all the deciding here: nothing but the number 1 is in
-  // that set, so a string, a float, a boolean and an absent field are all
-  // refused by it alone. The `typeof` is what lets the version be used as a
-  // number afterwards — and it is also where this port parts company with
-  // the reference, which reads `true` as 1 because Python's `True == 1`. Go's
-  // identityVersion refuses a bool, so the ports already disagree and this
-  // follows Go.
-  const version = frame.version;
-  if (typeof version !== "number" || !SUPPORTED_VERSIONS.has(version)) {
+  const version = versionText(frame.version);
+  if (version === undefined) {
     return undefined;
   }
   const subject = frame.subject;

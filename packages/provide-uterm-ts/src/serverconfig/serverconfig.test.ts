@@ -18,6 +18,7 @@ import {
   validateAuditConfig,
   validateAuthConfig,
   validateControlPlaneConfig,
+  validatePamConfig,
   validateRecordingConfig,
   validateSection,
   validateSessionPersistenceConfig,
@@ -28,6 +29,7 @@ interface ServerConfigGolden {
   urls: Array<{ name: string; url: string | null; error: string | null }>;
   paths: Array<{ name: string; value: string; fallback: string; cleaned: string }>;
   auth: Array<{ name: string; kwargs: Record<string, unknown>; error: string | null }>;
+  pam_owner: Array<{ name: string; kwargs: Record<string, unknown>; error: string | null }>;
   models: Array<{ name: string; model: string; kwargs: Record<string, unknown>; error: string | null }>;
   ui_defaults: Record<string, string>;
   bind: { derived_public_base_url: string; explicit_public_base_url: string };
@@ -291,6 +293,18 @@ describe("the other configurations", () => {
   it.each(golden.models.filter((record) => !UNREPLAYABLE.has(record.name)))("$name", (record) => {
     const validate = VALIDATORS[record.model] as (input: Record<string, unknown>) => void;
     expect(refused(() => validate(record.kwargs))).toBe(record.error);
+  });
+
+  it.each(golden.pam_owner)("capture owner: $name", (record) => {
+    expect(refused(() => validatePamConfig(record.kwargs))).toBe(record.error);
+  });
+
+  it("refuses an owner hook timeout that is not a number of seconds", () => {
+    // PamConfig(capture_owner_hook_timeout_s=float("nan")) in the reference;
+    // JSON has no NaN for the corpus to carry.
+    expect(() => validatePamConfig({ capture_owner_hook_timeout_s: Number.NaN })).toThrow(
+      "pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: nan",
+    );
   });
 
   it("refuses an audit chain with nowhere to write", () => {

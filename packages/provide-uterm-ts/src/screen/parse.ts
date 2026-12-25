@@ -12,6 +12,7 @@
  */
 
 import { compilePyPattern } from "../pycompat/index.ts";
+import { scanMenuOptions } from "./menu-scan.ts";
 
 /*
  * The escape grammar `stripAnsi` removes, in named parts, so that
@@ -60,8 +61,6 @@ const BARE_SGR_LINE_PREFIX_PATTERN = /^(?:\d{1,3}(?:;\d{1,3})*)m(?=[A-Z<])/gm;
 /** An angle-bracket action tag, bounded so it cannot swallow a screen. */
 const ACTION_TAG_PATTERN = /<([^<>\r\n]{1,80})>/g;
 
-/** Default menu-option pattern: `<A> Option`, `[A] Option`, `(A) Option`. */
-const DEFAULT_MENU_PATTERN = "[<\\[\\(]([A-Z0-9])[>\\]\\)]\\s+([^<\\[\\(\\n]+?)(?=\\s*[<\\[\\(]|$)";
 /** Default numbered-list pattern: `1. Item` or `1) Item`. */
 const DEFAULT_NUMBERED_PATTERN = "^\\s*(\\d+)[\\.\\)]\\s+(.+)$";
 
@@ -178,10 +177,13 @@ export function cleanScreenForDisplay(screen: string, maxLines = 30): string[] {
  * reference's `except re.error` guard.
  */
 export function extractMenuOptions(screen: string, pattern?: string): Array<[string, string]> {
+  if (pattern === undefined) {
+    return scanMenuOptions(screen);
+  }
   const options: Array<[string, string]> = [];
   let compiled: RegExp;
   try {
-    compiled = compilePyPattern(pattern ?? DEFAULT_MENU_PATTERN);
+    compiled = compilePyPattern(pattern);
   } catch {
     return options;
   }

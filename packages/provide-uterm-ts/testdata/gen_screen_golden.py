@@ -15,6 +15,7 @@ Usage (from the repository root)::
 
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 from typing import Any
@@ -144,6 +145,19 @@ def _menu_inputs() -> list[tuple[str, str | None]]:
     ]
 
 
+def _menu_scan_inputs() -> list[str]:
+    """Every short tail of an option, for a port that scans rather than backtracks.
+
+    The third alphabet is the whitespace Python and ECMAScript disagree on.
+    """
+    inputs = []
+    for symbols, depth in ((" x\n<", 3), (" \n[", 4), ("\x1c\x85\ufeffx", 2)):
+        for length in range(1, depth + 1):
+            inputs.extend("<A>" + "".join(tail) for tail in itertools.product(symbols, repeat=length))
+    inputs.extend(["<A> one [B] two (3) three\n<D> four\n", "<A> \U0001f600 <B> b", "<A> <B> b", "<A>  x\ny [C] c"])
+    return list(dict.fromkeys(inputs))
+
+
 def _numbered_inputs() -> list[tuple[str, str | None]]:
     """(screen, pattern) for the numbered-list extractor."""
     return [
@@ -199,6 +213,7 @@ def main() -> int:
             {"screen": s, "pattern": p, "out": [list(o) for o in extract_menu_options(s, p)]}
             for (s, p) in _menu_inputs()
         ],
+        "menu_scan": [[s, extract_menu_options(s)] for s in _menu_scan_inputs()],
         "numbered_list": [
             {"screen": s, "pattern": p, "out": [list(o) for o in extract_numbered_list(s, p)]}
             for (s, p) in _numbered_inputs()
