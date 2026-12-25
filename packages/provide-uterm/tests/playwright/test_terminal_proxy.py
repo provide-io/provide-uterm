@@ -2,10 +2,13 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Playwright end-to-end coverage for the browser terminal + WS/telnet proxy.
+"""Playwright end-to-end coverage for the page and the socket ``uterm proxy`` serves.
 
-* python → ``mount_terminal_ui`` + ``WsTerminalProxy`` in a FastAPI app
-* rust → the page ``uterm proxy --frontend-dir`` serves
+Every backend runs its own command. An app put together here would show that its
+parts work and say nothing about the page the command writes, which was broken
+for months while the suite was green. (``mount_terminal_ui`` has its browser
+coverage in ``test_frontend_coverage.py`` and ``test_color_palette.py``.)
+
 * go / csharp → skipped: their ``uterm proxy`` has the socket but no page
 """
 
@@ -19,13 +22,10 @@ import time
 from typing import TYPE_CHECKING
 
 import pytest
-import uvicorn
-from fastapi import FastAPI
 from playwright.sync_api import Page, expect
-from provide.uterm.fastapi_utils import WsTerminalProxy, mount_terminal_ui
 from provide.uterm.transports.telnet_server import _build_telnet_handshake
 
-from .backend_server import backend_name, spawn_rust_proxy, stop_uvicorn_thread
+from .backend_server import backend_name, spawn_proxy
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -38,7 +38,7 @@ class _ThreadedEchoServer(socketserver.ThreadingTCPServer):
     # timeout whenever ``block_on_close`` is true (the class default; note that
     # ``daemon_threads`` alone does not disable it).  Each handler parks in a
     # blocking ``recv()`` until its peer closes, so a single proxy connection
-    # that outlives the uvicorn thread wedges teardown *forever* — that is the
+    # that outlives the proxy wedges teardown *forever* — that is the
     # >60 s pytest-timeout at session teardown seen on CI's
     # ``multi-backend-playwright (python)`` job.  Teardown closes the peers
     # explicitly in ``shutdown_connections()`` instead of blocking on a join.
@@ -123,44 +123,16 @@ def terminal_proxy_server() -> Generator[tuple[str, list[bytes]], None, None]:
     telnet_thread.start()
 
     telnet_port = telnet_server.server_address[1]
-    if backend_name() == "rust":
-        try:
-            with spawn_rust_proxy(telnet_port) as url:
-                yield url, received_chunks
-        finally:
-            telnet_server.shutdown()
-            telnet_server.shutdown_connections()
-            telnet_server.server_close()
-            telnet_thread.join(timeout=5)
-        return
-
-    app = FastAPI()
-    mount_terminal_ui(app)
-    # terminal-page.js resolves to /ws/raw/{workerId}/term (default workerId="demo")
-    app.include_router(WsTerminalProxy("127.0.0.1", telnet_port).create_router("/ws/raw/demo/term"))
-
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="critical"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-
-    deadline = time.monotonic() + 10.0
-    while not server.started:
-        if time.monotonic() > deadline:
-            telnet_server.shutdown()
-            telnet_server.server_close()
-            raise RuntimeError("terminal_proxy_server: uvicorn failed to start within 10 s")
-        time.sleep(0.05)
-
-    port = server.servers[0].sockets[0].getsockname()[1]
-    yield f"http://127.0.0.1:{port}/terminal/terminal.html", received_chunks
-
-    # Order matters: drop the proxy first (it owns the telnet client sockets),
+    # Order matters: the proxy goes first (it owns the telnet client sockets),
     # then stop accepting, then force any still-parked handler out of recv().
-    stop_uvicorn_thread(server, thread)
-    telnet_server.shutdown()
-    telnet_server.shutdown_connections()
-    telnet_server.server_close()
-    telnet_thread.join(timeout=5)
+    try:
+        with spawn_proxy(telnet_port) as url:
+            yield url, received_chunks
+    finally:
+        telnet_server.shutdown()
+        telnet_server.shutdown_connections()
+        telnet_server.server_close()
+        telnet_thread.join(timeout=5)
 
 
 class TestTerminalProxyPage:

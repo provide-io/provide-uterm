@@ -50,7 +50,7 @@ if TYPE_CHECKING:
     from provide.uterm.transports.base import ConnectionTransport
 
 from provide.uterm.defaults import TerminalDefaults
-from provide.uterm.server.models import FITADDON_CDN_DEFAULT, FONTS_CDN_DEFAULT, XTERM_CDN_DEFAULT
+from provide.uterm.server.models import UiConfig
 
 _FRONTEND_DIR = Path(__file__).resolve().parent.parent / "server" / "frontend"
 
@@ -103,41 +103,24 @@ def _cmd_proxy(args: argparse.Namespace) -> None:
     from fastapi.responses import HTMLResponse
     from starlette.staticfiles import StaticFiles
 
+    from provide.uterm.server.ui import terminal_page_html
+
     app = FastAPI(title="uterm proxy", docs_url=None, redoc_url=None)
     app.include_router(proxy.create_router(args.path))
 
-    title = f"uterm — {args.host}:{args.bbs_port}"
-
-    @app.get("/", response_class=HTMLResponse)
-    async def _terminal_page() -> str:
-        from html import escape
-
-        safe_title = escape(title)
-        ws_path = escape(args.path)
-        return (
-            '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">'
-            '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">'
-            f"<title>{safe_title}</title>"
-            '<link rel="stylesheet" href="/static/terminal-page.css">'
-            f'<link rel="stylesheet" href="{XTERM_CDN_DEFAULT}/css/xterm.css">'
-            f'<link href="{FONTS_CDN_DEFAULT}" rel="stylesheet">'
-            '<link rel="stylesheet" href="/static/terminal.css">'
-            '</head><body><div id="app"></div>'
-            f'<script src="{XTERM_CDN_DEFAULT}/lib/xterm.js"></script>'
-            f'<script src="{FITADDON_CDN_DEFAULT}/lib/addon-fit.js"></script>'
-            '<script type="module" src="/static/terminal.js"></script>'
-            '<script type="module">'
-            "import '/static/terminal.js';"
-            "new window.ProvideTerminal(document.getElementById('app'),"
-            f"{{wsUrl:'{ws_path}',title:'{safe_title}'}});"
-            "</script></body></html>"
-        )
-
-    if _FRONTEND_DIR.is_dir():
-        app.mount("/static", StaticFiles(directory=str(_FRONTEND_DIR)), name="frontend")
-
+    page = terminal_page_html(f"uterm — {args.host}:{args.bbs_port}", "/static", args.path, UiConfig())
     print(f"uterm proxy  {args.transport}://{args.host}:{args.bbs_port}  ->  ws://{args.bind}:{args.port}{args.path}")
-    print(f"  terminal   http://{args.bind}:{args.port}/")
+    if page is None:
+        # A source checkout nobody ran the frontend build in. The socket works.
+        print(f"warning: no terminal page: no frontend build in {_FRONTEND_DIR}", file=sys.stderr)
+    else:
+
+        @app.get("/", response_class=HTMLResponse)
+        async def _terminal_page() -> str:
+            return page
+
+        app.mount("/static", StaticFiles(directory=str(_FRONTEND_DIR)), name="frontend")
+        print(f"  terminal   http://{args.bind}:{args.port}/")
 
     uvicorn.run(app, host=args.bind, port=args.port, log_level="warning")
 

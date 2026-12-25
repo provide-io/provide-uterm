@@ -23,6 +23,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 FRONTEND_DIR = REPO_ROOT / "packages" / "provide-uterm-server" / "src" / "provide" / "uterm" / "server" / "frontend"
@@ -151,6 +152,19 @@ def build_server_cmd(config_path: Path) -> list[str]:
     return command
 
 
+def build_proxy_cmd(telnet_port: int, port: int) -> list[str]:
+    """``uterm proxy`` of the backend, for a telnet host on loopback."""
+    backend = backend_name()
+    if backend == "python":
+        # What the installed `uterm` script runs.
+        command = [sys.executable, "-c", "from provide.uterm.cli import main; main()"]
+    else:
+        command = port_command(backend)
+    command += ["proxy", "127.0.0.1", str(telnet_port), "--bind", "127.0.0.1", "--port", str(port)]
+    # Python's finds the frontend in its own package.
+    return command if backend == "python" else [*command, "--frontend-dir", str(FRONTEND_DIR)]
+
+
 def _wait_for_token(path: Path, deadline: float) -> str:
     while time.monotonic() < deadline:
         if path.is_file() and path.stat().st_size > 0:
@@ -189,6 +203,10 @@ def stop_process(proc: subprocess.Popen[bytes]) -> None:
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait(timeout=3)
+
+
+def _port_of(url: str) -> int:
+    return urlsplit(url).port or 0
 
 
 def _accepts(port: int) -> bool:
@@ -234,7 +252,7 @@ def spawn_backend_server() -> Generator[BackendServer, None, None]:
                 raise RuntimeError(f"backend {backend!r} exited {proc.returncode}: {err_path.read_bytes()[:2000]!r}")
             if base_url is None:
                 base_url = announced_url(err_path, "uterm server listening on ")
-            if base_url is not None and _accepts(int(base_url.rsplit(":", 1)[1])):
+            if base_url is not None and _accepts(_port_of(base_url)):
                 break
             time.sleep(0.1)
         jwt = _wait_for_token(token_path, deadline)
@@ -247,25 +265,28 @@ def spawn_backend_server() -> Generator[BackendServer, None, None]:
 
 
 @contextmanager
-def spawn_rust_proxy(telnet_port: int) -> Generator[str, None, None]:
+def spawn_proxy(telnet_port: int) -> Generator[str, None, None]:
     """Yield the address of the page ``uterm proxy`` serves for a telnet host on loopback."""
     run_dir = Path(tempfile.mkdtemp(prefix="uterm-proxy-"))
     out_path = run_dir / "stdout"
     err_path = run_dir / "stderr"
     proc: subprocess.Popen[bytes] | None = None
     try:
-        command = [*port_command("rust"), "proxy", "127.0.0.1", str(telnet_port), "--bind", "127.0.0.1", "--port", "0"]
+        # Python's says the port it was given; the ports say the one they got.
+        port = _free_port() if backend_name() == "python" else 0
+        env = isolated_env(run_dir)
+        env["PYTHONUNBUFFERED"] = "1"
         with out_path.open("wb") as out_fh, err_path.open("wb") as err_fh:
             proc = subprocess.Popen(
-                [*command, "--frontend-dir", str(FRONTEND_DIR)],
+                build_proxy_cmd(telnet_port, port),
                 cwd=str(REPO_ROOT),
-                env=isolated_env(run_dir),
+                env=env,
                 stdout=out_fh,
                 stderr=err_fh,
             )
         deadline = time.monotonic() + 15.0
-        # It listens before it says so.
-        while (url := announced_url(out_path, "  terminal   ")) is None:
+        # The ports listen before they say so, Python after.
+        while (url := announced_url(out_path, "  terminal   ")) is None or not _accepts(_port_of(url)):
             if proc.poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError(f"uterm proxy did not start: {err_path.read_bytes()[:2000]!r}")
             time.sleep(0.05)
