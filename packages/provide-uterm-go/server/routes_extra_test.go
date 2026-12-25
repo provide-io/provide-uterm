@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -110,6 +111,9 @@ type fakeWebhooks struct {
 	items  []map[string]any
 	get    map[string]any
 	getOK  bool
+	// registering runs while a webhook is being registered.
+	registering func()
+	removed     []string
 }
 
 func (f *fakeWebhooks) ValidateURL(string) error     { return f.urlErr }
@@ -118,13 +122,40 @@ func (f *fakeWebhooks) Register(sessionID, url string, et []string, pattern, _ s
 	if f.regErr != nil {
 		return nil, f.regErr
 	}
+	if f.registering != nil {
+		f.registering()
+	}
 	return map[string]any{"webhook_id": "wh1", "session_id": sessionID, "url": url, "event_types": et, "pattern": pattern}, nil
 }
 func (f *fakeWebhooks) ListWebhooks(string) []map[string]any { return f.items }
 func (f *fakeWebhooks) GetWebhook(string) (map[string]any, bool) {
 	return f.get, f.getOK
 }
-func (f *fakeWebhooks) Unregister(string) bool { return true }
+func (f *fakeWebhooks) Unregister(id string) bool {
+	f.removed = append(f.removed, id)
+	return true
+}
+
+// A session that is deleted while a webhook is being registered for it leaves
+// none behind, be the name free afterwards or another session's.
+func TestAWebhookDoesNotOutliveASessionDeletedMeanwhile(t *testing.T) {
+	for name, again := range map[string]bool{"deleted": false, "deleted and created again": true} {
+		wh := &fakeWebhooks{}
+		ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) { deps.Webhooks = wh })
+		ts.reg.add("s1", "admin1", "public")
+		wh.registering = func() {
+			_ = ts.reg.DeleteSession(t.Context(), "s1")
+			if again {
+				ts.reg.add("s1", "somebody", "public")
+				ts.reg.defs["s1"].CreatedAt = time.Now()
+			}
+		}
+		rec := ts.do("POST", "/api/sessions/s1/webhooks", `{"url":"http://x"}`, adminHeaders())
+		if rec.Code != http.StatusNotFound || !slices.Equal(wh.removed, []string{"wh1"}) {
+			t.Errorf("%s: %d %s, removed %q", name, rec.Code, rec.Body.String(), wh.removed)
+		}
+	}
+}
 
 func TestWebhooks(t *testing.T) {
 	wh := &fakeWebhooks{items: []map[string]any{{"webhook_id": "wh1"}}, get: map[string]any{"session_id": "s1"}, getOK: true}
