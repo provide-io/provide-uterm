@@ -1,4 +1,131 @@
 {
+  "hijack_snapshot": [
+    {
+      "name": "an operator under a policy",
+      "policy": {
+        "operator": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "prompt_id": "login",
+      "role": "operator",
+      "snapshot": {
+        "event_seq": 1,
+        "prompt_detected": {
+          "matched": "[hidden]",
+          "prompt_id": "login"
+        },
+        "raw_tail": "\u001b[1m[hidden]\u001b[0m",
+        "screen": "token [hidden]\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      },
+      "stored": {
+        "prompt_detected": {
+          "matched": "SECRET-1",
+          "prompt_id": "login"
+        },
+        "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+        "screen": "token SECRET-1\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      }
+    },
+    {
+      "name": "a role the policy leaves alone",
+      "policy": {
+        "operator": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "prompt_id": "login",
+      "role": "admin",
+      "snapshot": {
+        "event_seq": 1,
+        "prompt_detected": {
+          "matched": "SECRET-1",
+          "prompt_id": "login"
+        },
+        "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+        "screen": "token SECRET-1\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      },
+      "stored": {
+        "prompt_detected": {
+          "matched": "SECRET-1",
+          "prompt_id": "login"
+        },
+        "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+        "screen": "token SECRET-1\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      }
+    },
+    {
+      "name": "no policy",
+      "policy": null,
+      "prompt_id": "login",
+      "role": "operator",
+      "snapshot": {
+        "event_seq": 1,
+        "prompt_detected": {
+          "matched": "SECRET-1",
+          "prompt_id": "login"
+        },
+        "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+        "screen": "token SECRET-1\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      },
+      "stored": {
+        "prompt_detected": {
+          "matched": "SECRET-1",
+          "prompt_id": "login"
+        },
+        "raw_tail": "\u001b[1mSECRET-1\u001b[0m",
+        "screen": "token SECRET-1\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      }
+    },
+    {
+      "name": "a prompt id that is itself hidden",
+      "policy": {
+        "operator": [
+          {
+            "pattern": "SECRET-[0-9]+",
+            "replacement": "[hidden]"
+          }
+        ]
+      },
+      "prompt_id": "[hidden]",
+      "role": "operator",
+      "snapshot": {
+        "event_seq": 1,
+        "prompt_detected": {
+          "prompt_id": "[hidden]"
+        },
+        "screen": "token [hidden]\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      },
+      "stored": {
+        "prompt_detected": {
+          "prompt_id": "SECRET-1"
+        },
+        "screen": "token SECRET-1\n$ ",
+        "ts": 1.0,
+        "type": "snapshot"
+      }
+    }
+  ],
   "startup_window": [
     {
       "broadcast": [

@@ -253,6 +253,48 @@
       "tenant": null
     }
   ],
+  "hijack_lease": [
+    {
+      "acquired_by": "alice",
+      "admin": false,
+      "name": "the acquirer",
+      "requester": "alice",
+      "session_owner": "carol",
+      "status": 200
+    },
+    {
+      "acquired_by": "alice",
+      "admin": false,
+      "name": "a stranger who knows the id",
+      "requester": "mallory",
+      "session_owner": "carol",
+      "status": 403
+    },
+    {
+      "acquired_by": "alice",
+      "admin": false,
+      "name": "the session's owner",
+      "requester": "carol",
+      "session_owner": "carol",
+      "status": 200
+    },
+    {
+      "acquired_by": "alice",
+      "admin": true,
+      "name": "an admin",
+      "requester": "root",
+      "session_owner": "carol",
+      "status": 200
+    },
+    {
+      "acquired_by": null,
+      "admin": false,
+      "name": "a lease nobody signed in for",
+      "requester": "mallory",
+      "session_owner": "carol",
+      "status": 200
+    }
+  ],
   "ssh_gateway": [
     {
       "accepted_key": "alice",

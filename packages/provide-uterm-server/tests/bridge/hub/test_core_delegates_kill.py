@@ -176,12 +176,14 @@ class TestTryAcquireRestHijack:
         hub.lease.try_acquire_rest = AsyncMock(return_value=(True, None))
 
         result = await _await(
-            cdl.try_acquire_rest_hijack(hub, "w1", owner="alice", lease_s=30, hijack_id="hid1", now=123.0)
+            cdl.try_acquire_rest_hijack(
+                hub, "w1", owner="alice", lease_s=30, hijack_id="hid1", now=123.0, acquired_by="alice-1"
+            )
         )
 
         assert result == (True, None)
         hub.lease.try_acquire_rest.assert_awaited_once_with(
-            "w1", owner="alice", lease_s=30, hijack_id="hid1", now=123.0
+            "w1", owner="alice", lease_s=30, hijack_id="hid1", now=123.0, acquired_by="alice-1"
         )
         assert hub.emit_telemetry.await_args_list == [
             call(

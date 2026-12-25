@@ -217,6 +217,13 @@ async def test_a_gate_with_no_rules_returns_the_snapshot_untouched() -> None:
     assert await hub.router.redact_snapshot_for_recipient(_WORKER, snapshot, AsyncMock()) is snapshot
 
 
+async def test_without_a_gate_the_snapshot_is_returned_untouched() -> None:
+    hub = await _hub()
+    snapshot = {"type": "snapshot", "screen": f"$ {_PLANTED}"}
+
+    assert await hub.router.redact_snapshot_for_recipient(_WORKER, snapshot, AsyncMock()) is snapshot
+
+
 async def test_a_stored_snapshot_missing_its_type_is_still_redacted() -> None:
     """The frame redactor only fires on ``type == "snapshot"``.
 

@@ -257,6 +257,7 @@ class HijackLeaseManager:
         lease_s: int,
         hijack_id: str,
         now: float,
+        acquired_by: str | None = None,
     ) -> tuple[bool, str | None]:
         """Reserve a REST hijack, pause the worker, then finalise the lease.
 
@@ -265,6 +266,9 @@ class HijackLeaseManager:
         hub operation. The slot is reserved under the lock (``hijack_pending``) so
         concurrent acquires still see it as taken, the pause is sent lock-free, and the
         lease is finalised under the lock (the ``finally`` rolls a stuck reservation back).
+
+        ``acquired_by`` is the authenticated subject the lease belongs to. It is part of
+        the lease from the moment the lease exists, so nobody else can release it in between.
         """
         with tracer.start_as_current_span(
             "uterm.hijack.acquire.rest", attributes={"worker_id": worker_id, "owner": owner}
@@ -336,6 +340,7 @@ class HijackLeaseManager:
                             acquired_at=now,
                             lease_expires_at=now + lease_s,
                             last_heartbeat=now,
+                            acquired_by=acquired_by,
                         )
                         st.hijack_pending = None
                         st.ownership_generation += 1

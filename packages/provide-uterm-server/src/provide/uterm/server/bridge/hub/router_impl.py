@@ -554,12 +554,11 @@ class MessageRouter:
         no rules; otherwise returns a redacted copy built by
         :func:`_redact_frame_fields`. The input *snapshot* is never mutated, so
         the stored ``last_snapshot`` is safe to redact-on-read repeatedly with
-        different recipient roles. Callers must only invoke this when the gate
-        is active (it re-checks defensively).
+        different recipient roles.
         """
         hub = self._hub
         gate = hub._output_policy_gate
-        if gate is None:  # pragma: no cover — callers guard on gate; defensive
+        if gate is None:
             return snapshot
         context = await hub.prepare_policy_context(recipient, worker_id, action="output")
         rules = await gate.get_redaction_rules(context)
