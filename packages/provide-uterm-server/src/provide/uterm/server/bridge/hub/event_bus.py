@@ -43,13 +43,12 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable
 
 from provide.telemetry import get_logger
-from provide.uterm.server._patterns import compile_bounded
+from provide.uterm.server._patterns import MAX_SEARCHED_CHARS, compile_bounded
 from provide.uterm.server.bridge.hub.refusals import TooManyWatchersError
 
 logger = get_logger(__name__)
 
 DEFAULT_MAX_PATTERN_LENGTH = 256
-_DEFAULT_MAX_MATCH_INPUT_CHARS = 8192
 DEFAULT_MAX_QUEUE_BYTES = 1024 * 1024
 
 
@@ -137,7 +136,7 @@ class EventBus:
         *,
         default_max_queue_bytes: int = DEFAULT_MAX_QUEUE_BYTES,
         max_pattern_length: int = DEFAULT_MAX_PATTERN_LENGTH,
-        max_match_input_chars: int = _DEFAULT_MAX_MATCH_INPUT_CHARS,
+        max_match_input_chars: int = MAX_SEARCHED_CHARS,
         on_metric: Callable[[str, int], None] | None = None,
     ) -> None:
         self._max_queue_depth = max(1, int(max_queue_depth))
@@ -384,8 +383,6 @@ def _fit_item_to_bytes(item: dict[str, Any], max_bytes: int) -> tuple[dict[str, 
     return best
 
 
-def screen_matches(
-    event: dict[str, Any], pattern: re.Pattern[str], max_chars: int = _DEFAULT_MAX_MATCH_INPUT_CHARS
-) -> bool:
+def screen_matches(event: dict[str, Any], pattern: re.Pattern[str], max_chars: int = MAX_SEARCHED_CHARS) -> bool:
     """Whether *pattern* occurs in the screen *event* carries; one without has an empty screen."""
     return pattern.search(str(event.get("data", {}).get("screen", ""))[:max_chars]) is not None

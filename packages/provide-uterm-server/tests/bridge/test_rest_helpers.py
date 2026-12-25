@@ -48,9 +48,9 @@ def test_compile_expect_regex_rejects_nested_quantified_groups() -> None:
 
 
 def test_compile_expect_regex_rejects_quantified_alternation_group() -> None:
-    """A quantified alternation group like ``(a|aa)*`` must be rejected (ReDoS)."""
+    """A quantified alternation group like ``(a|aa)*b`` must be rejected (ReDoS)."""
     with pytest.raises(PromptRegexError, match="unsafe expect_regex") as exc_info:
-        compile_expect_regex("(a|aa)*")
+        compile_expect_regex("(a|aa)*b")
     assert exc_info.value.kind == "unsafe"
 
 

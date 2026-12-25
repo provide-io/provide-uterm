@@ -13,6 +13,7 @@ import uuid
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
+from provide.uterm.server._patterns import is_in_output
 from provide.uterm.server.bridge.fanout._collector import OutputCollector
 from provide.uterm.server.bridge.fanout._divergence import compute_divergence
 from provide.uterm.server.bridge.fanout._models import FanOutResult, SessionFanOutResult
@@ -658,7 +659,7 @@ class FanOutController:
                 if (
                     group.stop_on_first_error
                     and group.error_pattern is not None
-                    and re.search(group.error_pattern, delta)
+                    and await is_in_output(re.compile(group.error_pattern), delta)
                 ):
                     stopped = True
             except Exception:

@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from provide.uterm.server._patterns import CostlyPatternError, compile_bounded
+from provide.uterm.server._patterns import CostlyPatternError, compile_bounded, is_at_the_end_of
 
 if TYPE_CHECKING:
     import re
@@ -74,7 +74,7 @@ def snapshot_matches(
         return False
     if expect_prompt_id and extract_prompt_id(snapshot) != expect_prompt_id:
         return False
-    return expect_regex is None or bool(expect_regex.search(str(snapshot.get("screen", ""))))
+    return expect_regex is None or is_at_the_end_of(expect_regex, str(snapshot.get("screen", "")))
 
 
 def build_hijack_snapshot_response(
