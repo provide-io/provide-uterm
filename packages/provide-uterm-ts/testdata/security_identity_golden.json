@@ -113,6 +113,128 @@
       "scope": null
     }
   ],
+  "governance_answers": {
+    "cases": [
+      {
+        "body": "{\"action\": \"allow\", \"rules\": [{\"pattern\": \"x\"}]}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=99a2b0765fa4d1025e3545473053bd7ebcc8ffc62402f6cef498566bcb76a867",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "signed",
+        "outcome": {
+          "behavioral": "allow",
+          "behavioral_fail_open": "allow",
+          "fanout": "allow",
+          "input": "allow",
+          "output": [
+            "x"
+          ]
+        },
+        "secret": "webhook-signing-secret",
+        "status": 200
+      },
+      {
+        "body": "{\"action\": \"allow\", \"rules\": [{\"pattern\": \"x\"}]}",
+        "headers": {},
+        "name": "unsigned",
+        "outcome": {
+          "behavioral": "deny",
+          "behavioral_fail_open": "deny",
+          "fanout": "deny",
+          "input": "deny",
+          "output": "built-in"
+        },
+        "secret": "webhook-signing-secret",
+        "status": 200
+      },
+      {
+        "body": "{\"action\": \"allow\", \"rules\": [{\"pattern\": \"x\"}]}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=586dfb5e86953cfe0146796cedbe035d605722763822ffc7ace00abcc5993f59",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "signed under another secret",
+        "outcome": {
+          "behavioral": "deny",
+          "behavioral_fail_open": "deny",
+          "fanout": "deny",
+          "input": "deny",
+          "output": "built-in"
+        },
+        "secret": "webhook-signing-secret",
+        "status": 200
+      },
+      {
+        "body": "{\"action\": \"allow\", \"rules\": [{\"pattern\": \"x\"}]}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=145742304439d9441c28e4f4c7bbad7964338c940bb4f3c78cdc0bca3fda37da",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "a signature over another body",
+        "outcome": {
+          "behavioral": "deny",
+          "behavioral_fail_open": "deny",
+          "fanout": "deny",
+          "input": "deny",
+          "output": "built-in"
+        },
+        "secret": "webhook-signing-secret",
+        "status": 200
+      },
+      {
+        "body": "{\"action\": \"allow\", \"rules\": [{\"pattern\": \"x\"}]}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=3e5c8122d680b1fcd29cfe1da58c3e53280e6ec527bf56d467e48fb0960c1fed",
+          "X-Uterm-Timestamp": "1699999699.0"
+        },
+        "name": "signed too long ago",
+        "outcome": {
+          "behavioral": "deny",
+          "behavioral_fail_open": "deny",
+          "fanout": "deny",
+          "input": "deny",
+          "output": "built-in"
+        },
+        "secret": "webhook-signing-secret",
+        "status": 200
+      },
+      {
+        "body": "{\"action\": \"allow\", \"rules\": [{\"pattern\": \"x\"}]}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=99a2b0765fa4d1025e3545473053bd7ebcc8ffc62402f6cef498566bcb76a867",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "signed, but not a 200",
+        "outcome": {
+          "behavioral": "deny",
+          "behavioral_fail_open": "allow",
+          "fanout": "deny",
+          "input": "deny",
+          "output": "built-in"
+        },
+        "secret": "webhook-signing-secret",
+        "status": 503
+      },
+      {
+        "body": "{\"action\": \"allow\", \"rules\": [{\"pattern\": \"x\"}]}",
+        "headers": {},
+        "name": "no secret configured, unsigned",
+        "outcome": {
+          "behavioral": "allow",
+          "behavioral_fail_open": "allow",
+          "fanout": "allow",
+          "input": "allow",
+          "output": [
+            "x"
+          ]
+        },
+        "secret": null,
+        "status": 200
+      }
+    ],
+    "now": 1700000000.0
+  },
   "header_mode": [
     {
       "cookies": {

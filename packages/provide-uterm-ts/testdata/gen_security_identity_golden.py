@@ -27,6 +27,12 @@ differently admits somebody the reference refuses.
 * ``webhook_browser_role``: the role a policy webhook's answer gives a browser.
   With a secret configured the response must be signed, over ``ts.body`` under
   that secret and fresh at ``now``; an unproven answer is a ``viewer``.
+* ``governance_answers``: what each governance gate makes of its webhook's
+  answer, under the same rule. ``input``, ``fanout`` and ``behavioral`` answer
+  an action, and an unproven answer is a ``deny`` -- for ``behavioral`` even
+  when it fails open, which excuses an outage and not a forgery. ``output``
+  answers redaction patterns, and falls back to the built-in rules
+  (``"built-in"``).
 * ``webhook_timestamps``: whether a correctly signed request with this
   timestamp header is fresh. One that names no instant never is.
 
@@ -51,6 +57,16 @@ from provide.uterm.auth import ResolvedIdentity
 from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.hub import TermHub
+from provide.uterm.server.bridge.hub.ext import (
+    BehavioralThresholds,
+    ConnectionHeuristics,
+    PolicyContext,
+    WebhookBehavioralAuditGate,
+    WebhookFanOutPolicyGate,
+    WebhookOutputPolicyGate,
+    WebhookPolicyGate,
+)
+from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes.rest import _hijack_acquire, _hijack_release
 from provide.uterm.server.models import AuthConfig
@@ -199,14 +215,16 @@ BROWSER_ROLE_CASES: list[tuple[str, bool, int, str, str | None, str | None, floa
 ]
 
 
+def _signature_headers(signer: str, body: str, age: float) -> dict[str, str]:
+    timestamp = str(WEBHOOK_NOW - age)
+    signature = build_webhook_signature(signer, body.encode(), timestamp)
+    return {"X-Uterm-Timestamp": timestamp, "X-Uterm-Signature": signature}
+
+
 async def _browser_role_case(
     name: str, with_secret: bool, status: int, body: str, signer: str | None, signed_body: str | None, age: float
 ) -> dict[str, Any]:
-    headers: dict[str, str] = {}
-    if signer is not None:
-        timestamp = str(WEBHOOK_NOW - age)
-        signature = build_webhook_signature(signer, (signed_body or body).encode(), timestamp)
-        headers = {"X-Uterm-Timestamp": timestamp, "X-Uterm-Signature": signature}
+    headers = {} if signer is None else _signature_headers(signer, signed_body or body, age)
     provider = WebhookAuthorizationProvider("https://policy.invalid/", WEBHOOK_SECRET if with_secret else None)
     principal = Principal(subject_id="alice", roles=frozenset({"viewer"}))
     response = _Response(body, status, headers)
@@ -224,6 +242,65 @@ async def _browser_role_case(
         "body": body,
         "headers": headers,
         "role": role,
+    }
+
+
+GATE_ALLOWS = '{"action": "allow", "rules": [{"pattern": "x"}]}'
+
+# (name, secret configured, response status, secret that signed it, body it
+# signed or None for the one sent, seconds before now it was signed).
+GATE_ANSWERS: list[tuple[str, bool, int, str | None, str | None, float]] = [
+    ("signed", True, 200, WEBHOOK_SECRET, None, 0),
+    ("unsigned", True, 200, None, None, 0),
+    ("signed under another secret", True, 200, "not-the-secret", None, 0),
+    ("a signature over another body", True, 200, WEBHOOK_SECRET, '{"action": "deny"}', 0),
+    ("signed too long ago", True, 200, WEBHOOK_SECRET, None, 301),
+    ("signed, but not a 200", True, 503, WEBHOOK_SECRET, None, 0),
+    ("no secret configured, unsigned", False, 200, None, None, 0),
+]
+
+
+async def _gate_outcome(gate_name: str, secret: str | None, response: _Response) -> str | list[str]:
+    context = PolicyContext(worker_id="w1")
+    url = "https://policy.invalid/"
+    if gate_name == "input":
+        gate: Any = WebhookPolicyGate(url, secret)
+        ask = gate.intercept_input("ls", context)
+    elif gate_name == "fanout":
+        gate = WebhookFanOutPolicyGate(url, secret)
+        ask = gate.intercept_fanout("ls", context)
+    elif gate_name == "output":
+        gate = WebhookOutputPolicyGate(url, secret)
+        ask = gate.get_redaction_rules(context)
+    else:
+        gate = WebhookBehavioralAuditGate(url, secret, fail_open=gate_name == "behavioral_fail_open")
+        heuristics = ConnectionHeuristics(cps=1.0, jitter=0.0, timestamp=0.0)
+        ask = gate.audit_connection(heuristics, context, BehavioralThresholds())
+    with (
+        mock.patch("provide.uterm.server.bridge.hub.ext._assert_webhook_target_allowed", mock.AsyncMock()),
+        mock.patch("provide.uterm.server.webhook_signing.time.time", return_value=WEBHOOK_NOW),
+        mock.patch.object(gate._client, "post", mock.AsyncMock(return_value=response)),
+    ):
+        answer = await ask
+    await gate.aclose()
+    if gate_name != "output":
+        return str(answer.action)
+    return "built-in" if answer == default_rules() else [rule.pattern for rule in answer]
+
+
+async def _gate_answer_case(
+    name: str, with_secret: bool, status: int, signer: str | None, signed_body: str | None, age: float
+) -> dict[str, Any]:
+    headers = {} if signer is None else _signature_headers(signer, signed_body or GATE_ALLOWS, age)
+    secret = WEBHOOK_SECRET if with_secret else None
+    gates = ("input", "fanout", "behavioral", "behavioral_fail_open", "output")
+    return {
+        "name": name,
+        "secret": secret,
+        "status": status,
+        "body": GATE_ALLOWS,
+        "headers": headers,
+        "outcome": {gate: await _gate_outcome(gate, secret, _Response(GATE_ALLOWS, status, headers)) for gate in gates},
     }
 
 
@@ -343,6 +420,10 @@ async def _lease_case(name: str, acquirer: str | None, releaser: str, admin: boo
 def main() -> None:
     corpus = {
         "admin_session_scope": [_scope_case(*case) for case in SCOPE_CASES],
+        "governance_answers": {
+            "now": WEBHOOK_NOW,
+            "cases": [asyncio.run(_gate_answer_case(*case)) for case in GATE_ANSWERS],
+        },
         "header_mode": [_header_case(*case) for case in HEADER_CASES],
         "hijack_lease": [asyncio.run(_lease_case(*case)) for case in LEASE_CASES],
         "ssh_gateway": [asyncio.run(_ssh_case(*case)) for case in SSH_SEQUENCES],

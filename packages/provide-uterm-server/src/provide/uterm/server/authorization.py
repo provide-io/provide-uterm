@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 from provide.uterm.server import _http
 from provide.uterm.server.egress import assert_webhook_target_allowed
-from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
+from provide.uterm.server.webhook_signing import build_webhook_signature, response_signature_ok
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -304,14 +304,7 @@ class WebhookAuthorizationProvider:
         return headers
 
     def _response_signature_ok(self, resp: _http.Response) -> bool:
-        if not self.require_signed_response:
-            return True
-        return verify_webhook_signature(
-            self.secret,
-            resp.content,
-            resp.headers.get("X-Uterm-Signature") or resp.headers.get("x-uterm-signature"),
-            resp.headers.get("X-Uterm-Timestamp") or resp.headers.get("x-uterm-timestamp"),
-        )
+        return not self.require_signed_response or response_signature_ok(self.secret, resp)
 
     async def _check(self, principal: Principal, action: str, **context: Any) -> bool:
         payload = {

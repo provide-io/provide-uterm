@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from provide.telemetry import event, get_logger
 from provide.uterm.server import _http
 from provide.uterm.server.tracing import inject_trace_context
-from provide.uterm.server.webhook_signing import build_webhook_signature
+from provide.uterm.server.webhook_signing import build_webhook_signature, response_signature_ok
 
 _sink_logger = get_logger(__name__)
 
@@ -68,10 +68,10 @@ class NoOpPolicyGate:
         return PolicyDecision(action="allow")
 
 
-class WebhookPolicyGate:
-    """Policy gate that delegates decisions to an external webhook."""
+class _GovernanceWebhook:
+    """One operator-configured governance endpoint: guarded, signed, and pooled."""
 
-    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0):
+    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0) -> None:
         self.url = url
         self.secret = secret
         self.timeout = timeout_s
@@ -82,6 +82,21 @@ class WebhookPolicyGate:
     async def aclose(self) -> None:
         """Release the pooled client's connection pool (lifecycle cleanup)."""
         await self._client.aclose()
+
+    async def _post(self, payload: dict[str, Any]) -> _http.Response:
+        """POST *payload*, signed. Raises when the target is refused or unreachable."""
+        body = _encode_webhook_payload(payload)
+        headers = _build_webhook_headers(self.secret, body)
+        await _assert_webhook_target_allowed(self.url)
+        return await self._client.post(self.url, content=body, headers=headers)
+
+    def _answered(self, resp: _http.Response) -> bool:
+        """Whether *resp* is an answer to act on: a 200 the webhook signed."""
+        return resp.status_code == 200 and response_signature_ok(self.secret, resp)
+
+
+class WebhookPolicyGate(_GovernanceWebhook):
+    """Policy gate that delegates decisions to an external webhook."""
 
     async def intercept_input(self, data: str, context: PolicyContext) -> PolicyDecision:
         # Redact secrets out of the keystroke stream before it leaves the
@@ -95,12 +110,9 @@ class WebhookPolicyGate:
             "data": _governance_redactor().redact(data),
             "metadata": context.metadata,
         }
-        body = _encode_webhook_payload(payload)
-        headers = _build_webhook_headers(self.secret, body)
         try:
-            await _assert_webhook_target_allowed(self.url)
-            resp = await self._client.post(self.url, content=body, headers=headers)
-            if resp.status_code == 200:
+            resp = await self._post(payload)
+            if self._answered(resp):
                 body = resp.json()
                 if "action" in body:
                     return PolicyDecision(**body)
@@ -125,18 +137,8 @@ class FanOutPolicyGate(Protocol):
         ...
 
 
-class WebhookFanOutPolicyGate:
+class WebhookFanOutPolicyGate(_GovernanceWebhook):
     """Fan-out policy gate that delegates to an external webhook."""
-
-    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0):
-        self.url = url
-        self.secret = secret
-        self.timeout = timeout_s
-        self._client = _http.async_client(timeout=timeout_s)
-
-    async def aclose(self) -> None:
-        """Release the pooled client's connection pool (lifecycle cleanup)."""
-        await self._client.aclose()
 
     async def intercept_fanout(
         self,
@@ -154,12 +156,9 @@ class WebhookFanOutPolicyGate:
             "group_id": group_id,
             "metadata": context.metadata,
         }
-        body = _encode_webhook_payload(payload)
-        headers = _build_webhook_headers(self.secret, body)
         try:
-            await _assert_webhook_target_allowed(self.url)
-            resp = await self._client.post(self.url, content=body, headers=headers)
-            if resp.status_code == 200:
+            resp = await self._post(payload)
+            if self._answered(resp):
                 return PolicyDecision(**resp.json())
             return PolicyDecision(action="deny")
         except Exception:
@@ -223,22 +222,15 @@ class NoOpBehavioralAuditGate:
         return PolicyDecision(action="allow")
 
 
-class WebhookBehavioralAuditGate:
+class WebhookBehavioralAuditGate(_GovernanceWebhook):
     """Behavioral gate that delegates to an external webhook."""
 
     def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0, *, fail_open: bool = False):
         # fail_open: when the webhook errors, allow (True) instead of the
         # secure default deny (False). Programmatic opt-out; surfacing it as a
         # GovernanceConfig field is a planned follow-up.
-        self.url = url
-        self.secret = secret
-        self.timeout = timeout_s
+        super().__init__(url, secret, timeout_s)
         self.fail_open = fail_open
-        self._client = _http.async_client(timeout=timeout_s)
-
-    async def aclose(self) -> None:
-        """Release the pooled client's connection pool (lifecycle cleanup)."""
-        await self._client.aclose()
 
     async def audit_connection(
         self,
@@ -253,14 +245,13 @@ class WebhookBehavioralAuditGate:
             "thresholds": thresholds.model_dump(),
             "metadata": context.metadata,
         }
-        body = _encode_webhook_payload(payload)
-        headers = _build_webhook_headers(self.secret, body)
         try:
-            await _assert_webhook_target_allowed(self.url)
-            resp = await self._client.post(self.url, content=body, headers=headers)
-            if resp.status_code == 200:
+            resp = await self._post(payload)
+            if self._answered(resp):
                 return PolicyDecision(**resp.json())
-            return PolicyDecision(action="allow" if self.fail_open else "deny")
+            # Failing open is for a gate that could not answer. A 200 nobody
+            # signed is an answer somebody else gave.
+            return PolicyDecision(action="allow" if self.fail_open and resp.status_code != 200 else "deny")
         except Exception:
             return PolicyDecision(action="allow" if self.fail_open else "deny")
 
@@ -296,7 +287,7 @@ class NoOpTelemetrySink:
         return
 
 
-class WebhookTelemetrySink:
+class WebhookTelemetrySink(_GovernanceWebhook):
     """Telemetry sink that POSTs signed events to an external webhook.
 
     Telemetry is always **fail-open**: any transport or egress error is
@@ -304,23 +295,9 @@ class WebhookTelemetrySink:
     Fleet Manager endpoint can never block terminal I/O or alter control flow.
     """
 
-    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0) -> None:
-        self.url = url
-        self.secret = secret
-        self.timeout = timeout_s
-        self._client = _http.async_client(timeout=timeout_s)
-
-    async def aclose(self) -> None:
-        """Release the pooled client's connection pool (lifecycle cleanup)."""
-        await self._client.aclose()
-
     async def emit(self, event: TelemetryEvent) -> None:
-        payload = event.model_dump()
-        body = _encode_webhook_payload(payload)
-        headers = _build_webhook_headers(self.secret, body)
         try:
-            await _assert_webhook_target_allowed(self.url)
-            await self._client.post(self.url, content=body, headers=headers)
+            await self._post(event.model_dump())
         except Exception as exc:
             # Fail-open: telemetry must never raise into the hub or block I/O.
             _sink_logger.debug("telemetry_sink_error url=%s: %s", self.url, exc)
@@ -343,18 +320,8 @@ class NoOpOutputPolicyGate:
         return []
 
 
-class WebhookOutputPolicyGate:
+class WebhookOutputPolicyGate(_GovernanceWebhook):
     """Output policy gate that fetches redaction patterns from an external webhook."""
-
-    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0):
-        self.url = url
-        self.secret = secret
-        self.timeout = timeout_s
-        self._client = _http.async_client(timeout=timeout_s)
-
-    async def aclose(self) -> None:
-        """Release the pooled client's connection pool (lifecycle cleanup)."""
-        await self._client.aclose()
 
     async def get_redaction_rules(self, context: PolicyContext) -> list[RedactionRule]:
         # Imported lazily: redaction_defaults imports RedactionRule from this
@@ -368,16 +335,13 @@ class WebhookOutputPolicyGate:
             "action": "get_redaction_rules",
             "metadata": context.metadata,
         }
-        body = _encode_webhook_payload(payload)
-        headers = _build_webhook_headers(self.secret, body)
         try:
-            await _assert_webhook_target_allowed(self.url)
-            resp = await self._client.post(self.url, content=body, headers=headers)
-            if resp.status_code == 200:
+            resp = await self._post(payload)
+            if self._answered(resp):
                 rules_data = resp.json().get("rules", [])
                 return [RedactionRule(**r) for r in rules_data]
-            # Fail CLOSED: a non-200 webhook response must not silently
-            # disable redaction. Fall back to the built-in default ruleset
+            # Fail CLOSED: a non-200 or unsigned webhook response must not
+            # silently disable redaction. Fall back to the built-in default ruleset
             # so secrets keep getting redacted from terminal output.
             return default_rules()
         except Exception:
@@ -416,6 +380,6 @@ def _build_webhook_headers(secret: str | None, body: bytes) -> dict[str, str]:
     # Propagate the active W3C trace context (traceparent) onto the outbound
     # governance webhook so distributed traces survive the hop. Via
     # provide.telemetry (OpenTelemetry-optional) — no-op when no span is active.
-    # Covers all four gate classes, which share this builder.
+    # Covers every governance webhook, which share this builder.
     inject_trace_context(headers)
     return headers

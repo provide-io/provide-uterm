@@ -10,7 +10,10 @@ import hashlib
 import hmac
 import math
 import time
-from typing import cast
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from provide.uterm.server import _http
 
 _DEFAULT_MAX_AGE_S = 300.0
 
@@ -61,3 +64,20 @@ def verify_webhook_signature(
     # The fail-closed guard above guarantees secret is a non-empty str here.
     expected = build_webhook_signature(cast("str", secret), body, timestamp_header).split("=", 1)[1]
     return hmac.compare_digest(supplied, expected)
+
+
+def response_signature_ok(secret: str | None, resp: _http.Response) -> bool:
+    """Whether a policy webhook's *resp* may be believed.
+
+    With a secret configured the answer must carry a fresh signature over its
+    own bytes, so that whoever sits between the server and its policy engine
+    cannot answer for it. Without one there is nothing to verify against.
+    """
+    if not (secret or "").strip():
+        return True
+    return verify_webhook_signature(
+        secret,
+        resp.content,
+        resp.headers.get("X-Uterm-Signature") or resp.headers.get("x-uterm-signature"),
+        resp.headers.get("X-Uterm-Timestamp") or resp.headers.get("x-uterm-timestamp"),
+    )

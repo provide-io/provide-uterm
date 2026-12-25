@@ -31,7 +31,7 @@ async def test_webhook_policy_gate_allow() -> None:
     url = "https://fleet.example.com/policy"
     gate = WebhookPolicyGate(url=url, secret="shhh")
 
-    route = http_mock.post(url).mock(return_value=Response(200, json={"allow": True}))
+    route = http_mock.post(url).mock(return_value=http_mock.signed_response("shhh", {"allow": True}))
 
     ctx = PolicyContext(worker_id="w1", client_id="alice", role="admin", action="input")
     result = await gate.intercept_input("ls -la", ctx)

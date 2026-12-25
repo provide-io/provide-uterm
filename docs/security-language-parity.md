@@ -182,7 +182,7 @@ authz_webhook_secret = "…"   # enables require_signed_response
 authz_webhook_timeout_s = 2.0
 ```
 
-Responses must include `X-Uterm-Timestamp` + `X-Uterm-Signature` over the body when a secret is set (same scheme as IdP webhooks).
+Responses must include `X-Uterm-Timestamp` + `X-Uterm-Signature` over the body when a secret is set (same scheme as IdP webhooks). The same holds for the policy, fan-out, behavioral and output governance webhooks: an answer that is not signed is a denial.
 
 ### C# SPA CDN SRI (fallback shell)
 
