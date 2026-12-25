@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.Screen;
 using Tomlyn.Model;
+using static Provide.Uterm.ServerConfig.ConfigLoader;
 
 namespace Provide.Uterm.ServerConfig;
 
@@ -23,59 +25,40 @@ namespace Provide.Uterm.ServerConfig;
 /// </summary>
 internal static class SessionLoader
 {
-    /// <summary>
-    /// Every key the reference's model defines (its <c>model_fields</c>). A key
-    /// outside this set is connector config, not a mistake.
-    /// </summary>
-    private static readonly HashSet<string> KnownFields = new(StringComparer.Ordinal)
-    {
-        "session_id", "display_name", "connector_type", "connector_config",
-        "input_mode", "auto_start", "tags", "recording_enabled",
-        "created_at", "owner", "visibility", "ephemeral", "presence",
-        "auto_transfer_idle_s", "keystroke_queue",
-    };
-
-    /// <summary>Build a definition from one decoded <c>[[sessions]]</c> table.</summary>
+    /// <summary>Build a definition from one checked <c>[[sessions]]</c> table.</summary>
     public static SessionDefinition FromTable(TomlTable table)
     {
-        var def = new SessionDefinition
+        var def = new SessionDefinition { ConnectorConfig = CollectConnectorConfig(table) };
+        Take<string>(table, "session_id", v => def.SessionId = v.Trim());
+        if (def.SessionId.Length == 0)
         {
-            ConnectorConfig = CollectConnectorConfig(table),
-        };
+            throw new ArgumentException("session_id is required for each [[sessions]] entry");
+        }
 
-        if (Str(table, "session_id") is { } sessionId) def.SessionId = sessionId.Trim();
-        if (def.SessionId.Length > 0 && Server.UtermServer.SessionIdError(def.SessionId) is { } idError)
+        if (Server.UtermServer.SessionIdError(def.SessionId) is { } idError)
         {
-            // The reference's session_id validator: a configured id obeys the
-            // same rule as a created one, so its recording can always be retired.
+            // A configured id obeys the same rule as a created one, so its recording can always be retired.
             throw new ArgumentException($"{idError}, got: '{def.SessionId}'");
         }
 
-        // display_name defaults to session_id, as the before-validator does.
-        def.DisplayName = Str(table, "display_name") is { Length: > 0 } name ? name : def.SessionId;
-        if (Str(table, "connector_type") is { } connectorType && connectorType.Trim().Length > 0)
+        Take<string>(table, "display_name", v => def.DisplayName = v);
+        if (def.DisplayName.Length == 0) def.DisplayName = def.SessionId;
+        Take<string>(table, "connector_type", v => def.ConnectorType = v.Trim());
+        if (def.ConnectorType.Length == 0) def.ConnectorType = "shell";
+        if (!SessionDefinition.ConnectorTypes.Contains(def.ConnectorType))
         {
-            def.ConnectorType = connectorType.Trim();
+            throw new ArgumentException(
+                $"invalid connector_type for {PyText.PyRepr(def.SessionId)}: {PyText.PyRepr(def.ConnectorType)} — must be one of "
+                + $"[{string.Join(", ", SessionDefinition.ConnectorTypes.Select(PyText.PyRepr))}]");
         }
 
-        if (Str(table, "visibility") is { } visibility) def.Visibility = visibility;
-        if (Str(table, "owner") is { } owner) def.Owner = owner;
-        if (Str(table, "input_mode") is { } inputMode) def.InputMode = inputMode;
-        if (Str(table, "keystroke_queue") is { } keystrokeQueue) def.KeystrokeQueue = keystrokeQueue;
-        if (Bool(table, "auto_start") is { } autoStart) def.AutoStart = autoStart;
-        if (Bool(table, "recording_enabled") is { } recording) def.RecordingEnabled = recording;
-        if (Bool(table, "ephemeral") is { } ephemeral) def.Ephemeral = ephemeral;
-        if (Bool(table, "presence") is { } presence) def.Presence = presence;
-        if (table.TryGetValue("auto_transfer_idle_s", out var idle) && Int(idle) is { } idleSeconds)
-        {
-            def.AutoTransferIdleS = idleSeconds;
-        }
-
-        if (table.TryGetValue("tags", out var tags) && tags is TomlArray array)
-        {
-            def.Tags = array.OfType<string>().ToList();
-        }
-
+        Take<string>(table, "visibility", v => def.Visibility = v);
+        Take<string>(table, "owner", v => def.Owner = v);
+        Take<string>(table, "input_mode", v => def.InputMode = v);
+        Take<bool>(table, "auto_start", v => def.AutoStart = v);
+        Take<bool>(table, "recording_enabled", v => def.RecordingEnabled = v);
+        Take<bool>(table, "ephemeral", v => def.Ephemeral = v);
+        Take<List<object>>(table, "tags", v => def.Tags = Texts(v));
         return def;
     }
 
@@ -87,34 +70,15 @@ internal static class SessionLoader
     private static Dictionary<string, object?> CollectConnectorConfig(TomlTable table)
     {
         var collected = new Dictionary<string, object?>(StringComparer.Ordinal);
-        if (table.TryGetValue("connector_config", out var explicitConfig) && explicitConfig is TomlTable nested)
+        Take<TomlTable>(table, "connector_config", config =>
         {
-            foreach (var pair in nested)
-            {
-                collected[pair.Key] = pair.Value;
-            }
-        }
-
-        foreach (var pair in table)
+            foreach (var pair in config) collected[pair.Key] = pair.Value;
+        });
+        foreach (var pair in table.Where(pair => !SettingTable.Sections[SettingTable.Sessions].Settings.ContainsKey(pair.Key)))
         {
-            if (KnownFields.Contains(pair.Key)) continue;
             collected[pair.Key] = pair.Value;
         }
 
         return collected;
     }
-
-    private static string? Str(TomlTable table, string key) =>
-        table.TryGetValue(key, out var value) && value is string text ? text : null;
-
-    private static bool? Bool(TomlTable table, string key) =>
-        table.TryGetValue(key, out var value) && value is bool flag ? flag : null;
-
-    // TOML numbers arrive as long or double (never int).
-    private static int? Int(object? value) => value switch
-    {
-        long l => (int)l,
-        double d => (int)d,
-        _ => null,
-    };
 }

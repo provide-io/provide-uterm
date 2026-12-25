@@ -293,7 +293,6 @@ public sealed class ServerConfigRestRateLimitTests
     /// </summary>
     [Theory]
     [InlineData("\"fast\"")]
-    [InlineData("true")]
     public void A_Non_Numeric_Rate_Is_Refused_At_Load(string literal)
     {
         var ex = Assert.Throws<ArgumentException>(() => LoadToml($"{AcquireKey} = {literal}\n"));

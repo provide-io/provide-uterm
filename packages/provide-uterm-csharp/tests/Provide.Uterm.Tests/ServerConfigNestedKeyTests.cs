@@ -23,10 +23,7 @@ namespace Provide.Uterm.Tests;
 /// any port, so a section C# does not model is recognised and ignored rather
 /// than refused.
 ///
-/// **The drift test at the bottom is what makes this safe to have.** Hand-copied
-/// field names rot, and a stale set would refuse a key the reference accepts —
-/// which breaks a working deployment on upgrade, a worse failure than the one
-/// being fixed. It ties every set to the recorded schema corpus instead.
+/// <see cref="ServerConfigSettingTableTests"/> ties every set to the recorded schema corpus.
 /// </summary>
 public sealed class ServerConfigNestedKeyTests
 {
@@ -174,85 +171,9 @@ public sealed class ServerConfigNestedKeyTests
     }
 
     [Theory]
-    [InlineData("environment")]
-    [InlineData("max_workers")]
-    [InlineData("worker_frame_on_invalid")]
-    public void AScalarTopLevelSettingWrittenAsATableIsSkipped(string key)
-    {
-        // These are top-level *scalars*: recognised by KnownTopLevelKeys, and
-        // deliberately absent from KnownNestedKeys because they hold a value,
-        // not a table of keys. TOML lets an operator write one as a table
-        // anyway (`[environment]`), and the reference refuses that as a type
-        // error rather than crashing — so the least this port must do is not
-        // fall over.
-        //
-        // RefuseUnknownNestedKeys is where that is decided: its
-        // `if (!KnownNestedKeys.TryGetValue(section, out var known)) continue;`
-        // is the only thing standing between a section with no key set and the
-        // `known.Contains(key)` beneath it. `TryGetValue` leaves `known` null
-        // on a miss, so dropping that `continue` does not merely validate the
-        // section too eagerly — it dereferences null on the first key inside,
-        // turning a harmless mis-typed file into a NullReferenceException out
-        // of ConfigLoader.Load. The table needs a key in it for that to bite,
-        // which is why each case carries one.
-        var cfg = LoadToml($"[{key}]\nsomething = \"value\"");
-
-        Assert.Equal("production", cfg.Environment);
-    }
-
-    // -- The drift guard ---------------------------------------------------
-
-    /// <summary>
-    /// Every nested key set must match the reference's recorded field names.
-    ///
-    /// `configschema_golden.json` is generated from the reference's Pydantic
-    /// models and drift-checked against them by `.ci/check_goldens.sh`, so it
-    /// is the live surface rather than a second hand-maintained copy. If the
-    /// reference gains a field and this port does not, this fails by name — the
-    /// alternative is a stale set refusing a key the reference accepts, which
-    /// breaks a working deployment on upgrade.
-    /// </summary>
-    [Fact]
-    public void TheKeySetsMatchTheReferencesRecordedSchema()
-    {
-        var path = LocateGolden();
-        using var document = JsonDocument.Parse(File.ReadAllText(path));
-        var specs = document.RootElement.GetProperty("specs");
-
-        // An empty map would make the loop below iterate zero times and pass
-        // vacuously — asserting a nonzero, known count is what keeps "nothing
-        // was compared" from reading as "everything matched".
-        Assert.Equal(ConfigLoader.KnownNestedKeysForTests.Count, ConfigLoader.SectionModelsForTests.Count);
-
-        foreach (var (section, model) in ConfigLoader.SectionModelsForTests)
-        {
-            var recorded = specs.GetProperty(model)
-                .EnumerateObject()
-                .Select(property => property.Name)
-                .OrderBy(name => name, StringComparer.Ordinal)
-                .ToList();
-            var ours = ConfigLoader.KnownNestedKeysForTests[section]
-                .OrderBy(name => name, StringComparer.Ordinal)
-                .ToList();
-
-            Assert.Equal(recorded, ours);
-        }
-    }
-
-    [Fact]
-    public void EveryNestedSectionOfTheReferenceHasASet()
-    {
-        // A section with no set would silently accept anything inside it, which
-        // is the behaviour this whole file replaces.
-        var expected = new[]
-        {
-            "server", "auth", "control_plane", "ui", "recording", "profiles", "security",
-            "tunnel", "webhooks", "session_persistence", "pam", "governance", "audit", "graphical_targets",
-            "sessions",
-        };
-
-        Assert.Equal(
-            expected.OrderBy(name => name, StringComparer.Ordinal),
-            ConfigLoader.KnownNestedKeysForTests.Keys.OrderBy(name => name, StringComparer.Ordinal));
-    }
+    [InlineData("environment", "Input should be 'dev' or 'production'")]
+    [InlineData("max_workers", "Input should be a valid integer")]
+    [InlineData("worker_frame_on_invalid", "Input should be 'drop' or 'reject'")]
+    public void AScalarTopLevelSettingWrittenAsATableIsRefused(string key, string reason) =>
+        Assert.Equal($"{key}: {reason}", Refused($"[{key}]\nsomething = \"value\"").Message);
 }

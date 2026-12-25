@@ -55,7 +55,6 @@ public sealed class AuthConfig
     public bool RequireJwtInProduction { get; set; }
     public List<string> TrustedProxyIps { get; set; } = new();
     public string IdentityProvider { get; set; } = "local";
-    public bool DelegateRoles { get; set; } = true;
     public string? WebhookIdpUrl { get; set; }
     public string? WebhookIdpSecret { get; set; }
     public double WebhookIdpTimeoutS { get; set; } = 2.0;
@@ -79,7 +78,6 @@ public sealed class ServerBindConfig
     public int Port { get; set; } = TerminalDefaults.ServerPort;
     public string PublicBaseUrl { get; set; } = "";
     public string Title { get; set; } = "provide-uterm-server";
-    public string NodeId { get; set; } = "default";
     public List<string> AllowedOrigins { get; set; } = new();
     public int? MaxSessions { get; set; }
 
@@ -152,19 +150,12 @@ public sealed class RecordingConfig
     public string ControlChannelMode { get; set; } = "exclude";
     public bool RedactSensitive { get; set; } = true;
     public string StoreType { get; set; } = "local";
-
-    /// <summary>Seconds between recorded screens of a changing session; 0 records
-    /// only the screens sent to a viewer. This port has no capture connector, so
-    /// the value is carried for config parity and nothing reads it yet.</summary>
-    public double ScreenIntervalS { get; set; }
 }
 
 public sealed class ControlPlaneConfig
 {
     public string Backend { get; set; } = "memory";
     public string? DatabaseUrl { get; set; }
-    public int ReapIntervalS { get; set; } = 3600;
-    public int ReapRetentionS { get; set; } = 604800;
 }
 
 public sealed class SecurityConfig
@@ -186,7 +177,6 @@ public sealed class SecurityConfig
 public sealed class TunnelConfig
 {
     public int TokenTtlS { get; set; } = 3600;
-    public string TokenTransport { get; set; } = "cookie";
     public bool CookieSecure { get; set; } = true;
     public string CookieSamesite { get; set; } = "lax";
     public bool IpBinding { get; set; }
@@ -212,28 +202,6 @@ public sealed class WebhooksConfig
     public bool AllowLoopbackDestinations { get; set; }
 }
 
-/// <summary>
-/// <c>[session_persistence]</c>: PAM capture sessions kept across a restart, and
-/// after they end. This port has no capture connector, so it keeps none; the
-/// values are carried for config parity and nothing reads them.
-/// </summary>
-public sealed class SessionPersistenceConfig
-{
-    /// <summary>The most days a previous session may be kept.</summary>
-    public const int MaxPreviousKeepDays = 3650;
-
-    /// <summary>The most rows of scrollback a previous session may keep.</summary>
-    public const int MaxPreviousScrollbackLines = 10000;
-
-    public bool PersistCapture { get; set; }
-    public int PreviousKeepDays { get; set; }
-    public int PreviousScrollbackLines { get; set; } = 1000;
-
-    /// <summary>Where the files would go: an absolute path, as the reference
-    /// normalises it; null until one is named.</summary>
-    public string? StateDir { get; set; }
-}
-
 /// <summary>Governance section — external policy/authz webhooks (Go GovernanceConfig subset).</summary>
 public sealed class GovernanceConfig
 {
@@ -251,13 +219,15 @@ public sealed class GovernanceConfig
 /// <c>serverconfig.SessionDefinition</c>), field for field.
 ///
 /// Every field here is one an operator can write in a <c>[[sessions]]</c>
-/// entry. A field this class does not carry is a setting that can be written
-/// down and silently not applied, which is worse than one that is refused.
+/// entry and that has an effect here; <see cref="SettingTable"/> has the others.
 /// </summary>
 public sealed class SessionDefinition
 {
     /// <summary>What <see cref="Visibility"/> may be.</summary>
     public static readonly IReadOnlyList<string> Visibilities = ["public", "operator", "private"];
+
+    /// <summary>What <see cref="ConnectorType"/> may be.</summary>
+    public static readonly IReadOnlyList<string> ConnectorTypes = ["pty", "shell", "ssh", "telnet", "ushell", "websocket"];
 
     public string SessionId { get; set; } = "";
     public string DisplayName { get; set; } = "";
@@ -286,15 +256,6 @@ public sealed class SessionDefinition
 
     /// <summary>Whether the session is discarded once nobody holds it.</summary>
     public bool Ephemeral { get; set; }
-
-    /// <summary>Whether collaborative presence is published for this session.</summary>
-    public bool Presence { get; set; }
-
-    /// <summary>Idle seconds before an operator lease may transfer. Reference default is 30.</summary>
-    public int AutoTransferIdleS { get; set; } = 30;
-
-    /// <summary>How queued keystrokes are surfaced: <c>display</c> or <c>replay</c>.</summary>
-    public string KeystrokeQueue { get; set; } = "display";
 }
 
 public sealed class GraphicalTargetDefinition
@@ -303,13 +264,10 @@ public sealed class GraphicalTargetDefinition
     public string TenantId { get; set; } = "";
     public string Protocol { get; set; } = "rfb";
     public string TargetAddress { get; set; } = "";
-    public string? VmName { get; set; }
     public string Name { get; set; } = "";
-    public string? Description { get; set; }
     public bool Enabled { get; set; } = true;
     public int Width { get; set; } = 640;
     public int Height { get; set; } = 480;
-    public bool IsStatic { get; set; }
 
     // Generic protocol-specific parameters (TOML [graphical_targets.config]).
     public Dictionary<string, object?> Config { get; set; } = new();
@@ -318,6 +276,9 @@ public sealed class GraphicalTargetDefinition
 /// <summary>Top-level server configuration model matching server.toml shape.</summary>
 public sealed class UtermServerConfig
 {
+    /// <summary>What the file asks for and this server does not do.</summary>
+    internal IReadOnlyList<UnservedSetting> Unserved { get; set; } = [];
+
     public string Environment { get; set; } = "production";
     public ServerBindConfig Server { get; set; } = new();
     public AuthConfig Auth { get; set; } = new();
@@ -329,13 +290,10 @@ public sealed class UtermServerConfig
     public TunnelConfig Tunnel { get; set; } = new();
     public GovernanceConfig Governance { get; set; } = new();
     public WebhooksConfig Webhooks { get; set; } = new();
-    public SessionPersistenceConfig SessionPersistence { get; set; } = new();
     public List<SessionDefinition> Sessions { get; set; } = new();
     public List<GraphicalTargetDefinition> GraphicalTargets { get; set; } = new();
     /// <summary>Permit dormant fan-out members at creation; send-time authz still applies.</summary>
     public bool FanoutAllowUnknownMembers { get; set; }
-    public int SessionIdleTimeoutS { get; set; }
-    public int SessionRetentionS { get; set; }
 
     private double _browserRateLimitPerSec = 300;
     private double _restAcquireRateLimitPerSec = 5;
@@ -447,7 +405,6 @@ public sealed class UtermServerConfig
         return value;
     }
 
-    public string WorkerFrameOnInvalid { get; set; } = "drop";
     public int MaxConnectionsPerPrincipal { get; set; } = 25;
     public int MaxWorkers { get; set; } = 10000;
 

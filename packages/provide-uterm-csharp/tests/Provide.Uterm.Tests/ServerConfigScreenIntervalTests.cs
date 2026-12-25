@@ -80,15 +80,15 @@ public sealed class ServerConfigScreenIntervalTests
     public void AnIntervalThatIsNotANumberIsRefusedByName()
     {
         var error = Assert.Throws<ArgumentException>(() => Load("\"fast\""));
-        Assert.Equal("recording.screen_interval_s must be a number, got: fast", error.Message);
+        Assert.Equal("recording.screen_interval_s: Input should be a valid number, unable to parse string as a number", error.Message);
     }
 
     [Theory]
-    [InlineData("0", 0.0)]
-    [InlineData("0.25", 0.25)]
-    [InlineData("1", 1.0)]
-    public void AnOffOrSettledIntervalLoads(string written, double expected)
+    [InlineData("0", 0)]
+    [InlineData("0.25", 1)]
+    [InlineData("1", 1)]
+    public void AnOffOrSettledIntervalLoads(string written, int unserved)
     {
-        Assert.Equal(expected, Load(written).Recording.ScreenIntervalS);
+        Assert.Equal(unserved, Load(written).Unserved.Count);
     }
 }

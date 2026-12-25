@@ -45,6 +45,8 @@ public static class ServerFactory
         TextWriter? logWriter = null,
         IHostResolver? hostResolver = null)
     {
+        var log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server");
+        SettingSupport.Require(cfg.Unserved, (message, fields) => log.Warn(message, fields));
         var devToken = StartupAuth.Prepare(cfg);
         StartupProfile.Require(cfg);
         var apiKeys = new ApiKeyStore();
@@ -57,7 +59,6 @@ public static class ServerFactory
         // Built before the hub, not after, because the hub needs it. This
         var metrics = new ServerMetrics();
 
-        var log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server");
         IAuthenticator auth = cfg.Auth.IdentityProvider == "webhook"
             ? new WebhookIdentityProvider(cfg.Auth, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(message) }
             : new LocalIdentityProvider(cfg.Auth, apiKeys);

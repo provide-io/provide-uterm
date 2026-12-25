@@ -18,12 +18,9 @@ namespace Provide.Uterm.Server;
 /// </summary>
 public sealed partial class UtermServer
 {
-    /// <summary>The connectors a session may name, in order.</summary>
-    private static readonly string[] ConnectorTypes = ["pty", "shell", "ssh", "telnet", "ushell", "websocket"];
-
-    private static IResult? ConnectorTypeRefusal(string type) => ConnectorTypes.Contains(type, StringComparer.Ordinal)
+    private static IResult? ConnectorTypeRefusal(string type) => SessionDefinition.ConnectorTypes.Contains(type)
         ? null
-        : DetailError(422, $"connector_type must be one of [{string.Join(", ", ConnectorTypes.Select(PyText.PyRepr))}], got: {PyText.PyRepr(type)}");
+        : DetailError(422, $"connector_type must be one of [{string.Join(", ", SessionDefinition.ConnectorTypes.Select(PyText.PyRepr))}], got: {PyText.PyRepr(type)}");
 
     /// <summary>A field as Python's <c>str()</c> has it.</summary>
     private static string PyStr(Dictionary<string, JsonElement> body, string key, string absent) =>

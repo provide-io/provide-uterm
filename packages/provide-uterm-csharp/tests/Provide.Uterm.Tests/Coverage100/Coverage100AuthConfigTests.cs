@@ -166,32 +166,6 @@ public sealed class Coverage100AuthConfigTests
         Assert.False(WebhookSigning.VerifyWebhookSignature("secret", body, "sha256=abc", ts, now: 1000));
     }
 
-    [Fact]
-    public void Config_numbers_accept_integers_strings_and_fall_back_on_other_types()
-    {
-        var cfg = LoadToml("""
-            [auth]
-            webhook_idp_timeout_s = 3
-
-            [governance]
-            authz_webhook_timeout_s = "2.5"
-            policy_webhook_timeout_s = true
-
-            [[sessions]]
-            session_id = "a"
-            auto_transfer_idle_s = 7.9
-
-            [[sessions]]
-            session_id = "b"
-            auto_transfer_idle_s = "x"
-            """);
-        Assert.Equal(3.0, cfg.Auth.WebhookIdpTimeoutS);
-        Assert.Equal(2.5, cfg.Governance.AuthzWebhookTimeoutS);
-        Assert.Equal(UtermServerConfig.Default().Governance.PolicyWebhookTimeoutS, cfg.Governance.PolicyWebhookTimeoutS);
-        Assert.Equal(7, cfg.Sessions.Single(s => s.SessionId == "a").AutoTransferIdleS);
-        Assert.Equal(30, cfg.Sessions.Single(s => s.SessionId == "b").AutoTransferIdleS);
-    }
-
     // Only names the files: nothing here may write to the default one.
     [Fact]
     public void The_dev_token_goes_to_the_given_path_then_the_environments_then_home()

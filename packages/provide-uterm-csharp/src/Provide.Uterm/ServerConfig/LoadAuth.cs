@@ -4,6 +4,7 @@
 //
 
 using Tomlyn.Model;
+using static Provide.Uterm.ServerConfig.ConfigLoader;
 
 namespace Provide.Uterm.ServerConfig;
 
@@ -12,55 +13,48 @@ internal static class AuthLoader
 {
     internal static void Apply(AuthConfig a, TomlTable t)
     {
-        if (t.TryGetValue("mode", out var m) && m is string ms) a.Mode = ms;
-        if (t.TryGetValue("principal_header", out var ph) && ph is string phs) a.PrincipalHeader = phs;
-        if (t.TryGetValue("tenant_header", out var tnh) && tnh is string tnhs) a.TenantHeader = tnhs;
-        if (t.TryGetValue("role_header", out var rh) && rh is string rhs) a.RoleHeader = rhs;
-        if (t.TryGetValue("tenant_cookie", out var tc) && tc is string tcs) a.TenantCookie = tcs;
-        if (t.TryGetValue("jwt_issuer", out var ji) && ji is string jis) a.JwtIssuer = jis;
-        if (t.TryGetValue("jwt_audience", out var ja) && ja is string jas) a.JwtAudience = jas;
-        if (t.TryGetValue("jwt_public_key_pem", out var pem) && pem is string pems) a.JwtPublicKeyPem = pems;
-        if (t.TryGetValue("jwt_jwks_url", out var jwks) && jwks is string jwkss) a.JwtJwksUrl = jwkss;
-        if (t.TryGetValue("worker_bearer_token", out var wt) && wt is string wts) a.WorkerBearerToken = wts;
-        if (t.TryGetValue("api_keys_enabled", out var apiKeysEn) && apiKeysEn is bool apiKeysEnB) a.ApiKeysEnabled = apiKeysEnB;
-        if (t.TryGetValue("require_jwt_in_production", out var rjp) && rjp is bool rjpb) a.RequireJwtInProduction = rjpb;
-        if (t.TryGetValue("header_mode_acknowledged", out var hma) && hma is bool hmab) a.HeaderModeAcknowledged = hmab;
-        if (t.TryGetValue("allow_adhoc_browser_observers", out var aabo) && aabo is bool aabob) a.AllowAdhocBrowserObservers = aabob;
-        if (t.TryGetValue("jwt_tenant_claim", out var tcl) && tcl is string tcls) a.JWTTenantClaim = tcls;
-        if (t.TryGetValue("clock_skew_seconds", out var cs)) a.ClockSkewSeconds = ConfigLoader.ToInt(cs, a.ClockSkewSeconds);
-        if (t.TryGetValue("trusted_proxy_ips", out var tpi) && tpi is TomlArray arr)
-        {
-            a.TrustedProxyIps = arr.OfType<string>().ToList();
-        }
+        Take<string>(t, "mode", v => a.Mode = v);
+        Take<string>(t, "principal_header", v => a.PrincipalHeader = v);
+        Take<string>(t, "tenant_header", v => a.TenantHeader = v);
+        Take<string>(t, "role_header", v => a.RoleHeader = v);
+        Take<string>(t, "tenant_cookie", v => a.TenantCookie = v);
+        Take<string>(t, "jwt_issuer", v => a.JwtIssuer = v);
+        Take<string>(t, "jwt_audience", v => a.JwtAudience = v);
+        Take<string>(t, "jwt_public_key_pem", v => a.JwtPublicKeyPem = v);
+        Take<string>(t, "jwt_jwks_url", v => a.JwtJwksUrl = v);
+        Take<string>(t, "worker_bearer_token", v => a.WorkerBearerToken = v);
+        Take<bool>(t, "api_keys_enabled", v => a.ApiKeysEnabled = v);
+        Take<bool>(t, "require_jwt_in_production", v => a.RequireJwtInProduction = v);
+        Take<bool>(t, "header_mode_acknowledged", v => a.HeaderModeAcknowledged = v);
+        Take<bool>(t, "allow_adhoc_browser_observers", v => a.AllowAdhocBrowserObservers = v);
+        Take<string>(t, "jwt_tenant_claim", v => a.JWTTenantClaim = v);
+        Take<long>(t, "clock_skew_seconds", v => a.ClockSkewSeconds = Clamped(v));
+        Take<List<object>>(t, "trusted_proxy_ips", v => a.TrustedProxyIps = Texts(v));
 
-        if (t.TryGetValue("jwt_algorithms", out var algs) && algs is TomlArray aarr)
-        {
-            a.JwtAlgorithms = aarr.OfType<string>().ToList();
-        }
+        Take<List<object>>(t, "jwt_algorithms", v => a.JwtAlgorithms = Texts(v));
 
         // The cookie names header/cookie auth actually reads (LocalIdentity), and
         // the JWT claim names that decide roles and scopes. All had properties and
         // readers; none had a way in from a file, so a deployment whose IdP uses
         // "groups" instead of "roles" resolved no roles at all and every operator
         // was silently demoted to viewer.
-        if (t.TryGetValue("principal_cookie", out var pc) && pc is string pcs) a.PrincipalCookie = pcs;
-        if (t.TryGetValue("role_cookie", out var rc) && rc is string rcs) a.RoleCookie = rcs;
-        if (t.TryGetValue("surface_cookie", out var sc) && sc is string scs) a.SurfaceCookie = scs;
-        if (t.TryGetValue("token_cookie", out var tokc) && tokc is string tokcs) a.TokenCookie = tokcs;
-        if (t.TryGetValue("jwt_roles_claim", out var jrc) && jrc is string jrcs) a.JwtRolesClaim = jrcs;
-        if (t.TryGetValue("jwt_scopes_claim", out var jsc) && jsc is string jscs) a.JwtScopesClaim = jscs;
-        if (t.TryGetValue("identity_provider", out var ip) && ip is string ips) a.IdentityProvider = ips;
-        if (t.TryGetValue("delegate_roles", out var dr) && dr is bool drb) a.DelegateRoles = drb;
-        if (t.TryGetValue("webhook_idp_url", out var wiu) && wiu is string wius) a.WebhookIdpUrl = wius;
-        if (t.TryGetValue("webhook_idp_secret", out var wis) && wis is string wiss) a.WebhookIdpSecret = wiss;
-        if (t.TryGetValue("webhook_idp_timeout_s", out var wit)) a.WebhookIdpTimeoutS = ConfigLoader.ToDouble(wit, a.WebhookIdpTimeoutS);
-        if (t.TryGetValue("webhook_idp_on_failure", out var wif) && wif is string wifs) a.WebhookIdpOnFailure = wifs;
-        if (t.TryGetValue("webhook_idp_require_signed_response", out var signed) && signed is bool signedB) a.WebhookIdpRequireSignedResponse = signedB;
-        if (t.TryGetValue("webhook_idp_require_response_nonce", out var nonce) && nonce is bool nonceB) a.WebhookIdpRequireResponseNonce = nonceB;
-        if (t.TryGetValue("webhook_idp_forward_headers", out var wfh) && wfh is TomlArray wfhs) a.WebhookIdpForwardHeaders = wfhs.OfType<string>().ToList();
-        if (t.TryGetValue("webhook_idp_forward_cookies", out var wfc) && wfc is TomlArray wfcs) a.WebhookIdpForwardCookies = wfcs.OfType<string>().ToList();
-        if (t.TryGetValue("jwt_default_role", out var jdr) && jdr is string jdrs) a.JwtDefaultRole = jdrs;
-        if (t.TryGetValue("cf_access_team_domain", out var team) && team is string teams) a.CfAccessTeamDomain = teams;
+        Take<string>(t, "principal_cookie", v => a.PrincipalCookie = v);
+        Take<string>(t, "role_cookie", v => a.RoleCookie = v);
+        Take<string>(t, "surface_cookie", v => a.SurfaceCookie = v);
+        Take<string>(t, "token_cookie", v => a.TokenCookie = v);
+        Take<string>(t, "jwt_roles_claim", v => a.JwtRolesClaim = v);
+        Take<string>(t, "jwt_scopes_claim", v => a.JwtScopesClaim = v);
+        Take<string>(t, "identity_provider", v => a.IdentityProvider = v);
+        Take<string>(t, "webhook_idp_url", v => a.WebhookIdpUrl = v);
+        Take<string>(t, "webhook_idp_secret", v => a.WebhookIdpSecret = v);
+        Take<double>(t, "webhook_idp_timeout_s", v => a.WebhookIdpTimeoutS = v);
+        Take<string>(t, "webhook_idp_on_failure", v => a.WebhookIdpOnFailure = v);
+        Take<bool>(t, "webhook_idp_require_signed_response", v => a.WebhookIdpRequireSignedResponse = v);
+        Take<bool>(t, "webhook_idp_require_response_nonce", v => a.WebhookIdpRequireResponseNonce = v);
+        Take<List<object>>(t, "webhook_idp_forward_headers", v => a.WebhookIdpForwardHeaders = Texts(v));
+        Take<List<object>>(t, "webhook_idp_forward_cookies", v => a.WebhookIdpForwardCookies = Texts(v));
+        Take<string>(t, "jwt_default_role", v => a.JwtDefaultRole = v);
+        Take<string>(t, "cf_access_team_domain", v => a.CfAccessTeamDomain = v);
         ApplyCfAccessTeamDomain(a);
     }
 
