@@ -553,8 +553,9 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version-file: ".nvmrc"
-      # uv and Python drive the shared contract and the end-to-end tests.
+      # uv installs the workspace that the Python tests come from.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
+      # The Python that runs the shared contract and the end-to-end tests.
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.13"
@@ -729,10 +730,17 @@ jobs:
   # for weeks, because a file nobody touches is never re-checked.
   ts-mutation-gate:
     runs-on: ubuntu-latest
-    # Stryker mutates ~4500 mutants through the real vitest suite (the
-    # typescript-checker pre-filter is unavailable under tsgo, see the config).
-    timeout-minutes: 60
+    # Stryker runs its mutants through the real vitest suite (the
+    # typescript-checker pre-filter is unavailable under tsgo, see the config),
+    # so the perimeter is split by files to stay within the limit.
+    timeout-minutes: 30
+    strategy:
+      # One part's survivors say nothing about another's.
+      fail-fast: false
+      matrix:
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     steps:
+      # The sources, and the shared corpora that tests read.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       # Node pinned by .nvmrc, matching every other npm job.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
@@ -742,10 +750,12 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.11"
+      # Install the locked packages, Stryker and vitest among them.
       - run: npm ci
-      # Runs Stryker, then scores its JSON report against the equivalent-mutant
-      # allowlist: any survivor without a written reason fails the job.
-      - run: python3 packages/provide-uterm-ts/ci/mutation_gate.py
+      # Runs Stryker on this part of the perimeter, then scores its JSON report
+      # against the equivalent-mutant allowlist: any survivor without a written
+      # reason fails the job.
+      - run: python3 packages/provide-uterm-ts/ci/mutation_gate.py --shard ${{ matrix.shard }}
 
   # C# mutation gate: Policy + DeckMux + Colors/Sgr perimeter (local make target).
   csharp-mutation-gate:
