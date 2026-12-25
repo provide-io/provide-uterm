@@ -16,8 +16,8 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 
 use super::{
-    announce, canonical_payload, compute_record_hash, parse_record, verify_audit_log, ExpectedHead,
-    GENESIS_HASH, MAX_AUDIT_LINE_BYTES,
+    announce, canonical_payload, compute_record_hash, parse_record, verify_audit_log_through,
+    ExpectedHead, GENESIS_HASH, MAX_AUDIT_LINE_BYTES,
 };
 use crate::controlplane::{ControlPlaneError, Engine};
 use crate::hub::SharedClock;
@@ -57,6 +57,17 @@ pub struct AuditEvent {
 struct Head {
     seq: i64,
     hash: String,
+}
+
+/// What a start finds.
+struct Found {
+    /// Where the log ends.
+    head: Head,
+    /// The alarm to raise about it.
+    alarm: Option<AuditEvent>,
+    /// Records past the head the control plane remembers, which it does not
+    /// vouch for.
+    ahead: i64,
 }
 
 /// The writer of `audit.chain_file`: JSON lines, readable by the owner only,
@@ -123,16 +134,25 @@ impl AuditChain {
 
     /// Where the log ends. Raises the alarm if it is not as it was left.
     fn read(&self) -> Result<Head, AuditChainError> {
-        let (head, alarm) = self.verified()?;
+        let Found { head, alarm, ahead } = self.verified()?;
         if let Some(alarm) = alarm {
             super::log().error(&format!("audit_chain_integrity_alarm {}", alarm.detail));
             announce(&alarm, self.clock.wall());
         }
+        if ahead > 0 {
+            // No proof of a crash: whoever can write the file can append to it.
+            super::log().warn(&format!(
+                "audit_chain_ahead_of_checkpoint checkpoint_seq={} head_seq={}: the last run did \
+                 not shut down cleanly",
+                head.seq.saturating_sub(ahead),
+                head.seq
+            ));
+        }
         Ok(head)
     }
 
-    /// Where the log ends, and the alarm to raise about it.
-    fn verified(&self) -> Result<(Head, Option<AuditEvent>), AuditChainError> {
+    /// Where the log ends, and what to say about it.
+    fn verified(&self) -> Result<Found, AuditChainError> {
         let known = match self.engine.as_ref().map(|engine| engine.audit_head()) {
             Some(Ok(head)) => head,
             Some(Err(error)) => {
@@ -147,9 +167,12 @@ impl AuditChain {
             seq: head.seq.into(),
             hash: head.record_hash,
         });
-        let result = verify_audit_log(&self.path, known.as_ref())?;
+        let known_seq = known.as_ref().map(|head| head.seq);
+        // A record is on disk before its head is remembered. The log may go on
+        // past that one, but has to have it: or records were cut off.
+        let result = verify_audit_log_through(&self.path, known)?;
         // No log and nothing known of one is a first start.
-        let is_alarming = !result.ok && (known.is_some() || self.path.exists());
+        let is_alarming = !result.ok && (known_seq.is_some() || self.path.exists());
         let alarm = is_alarming.then(|| {
             let reason = result.reason.as_deref().unwrap_or_default();
             let bad = result.first_bad_seq.and_then(|seq| i64::try_from(seq).ok());
@@ -171,7 +194,10 @@ impl AuditChain {
                 hash: GENESIS_HASH.to_owned(),
             },
         };
-        Ok((head, alarm))
+        let ahead = known_seq.filter(|_| alarm.is_none());
+        let ahead = ahead.and_then(|seq| i64::try_from(seq).ok());
+        let ahead = ahead.map_or(0, |seq| head.seq.saturating_sub(seq));
+        Ok(Found { head, alarm, ahead })
     }
 
     /// Appends a record and waits until it is on disk.

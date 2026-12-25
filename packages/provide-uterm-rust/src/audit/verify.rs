@@ -7,7 +7,7 @@
 //! Each record carries the hash of the one before it and a hash over its own
 //! fields, so inserting, removing, reordering or altering a record breaks the
 //! chain. Removing records from the end does not, which is what
-//! [`ExpectedHead`] is for.
+//! [`ExpectedHead`] is for: the log has to end in it, or to have come to it.
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -54,13 +54,20 @@ const ALTERED: &str = "record hash mismatch — content altered";
 const HEAD_MISMATCH: &str = "head mismatch — log truncated or rolled back";
 const NOT_FOUND: &str = "audit log not found";
 
-/// The last record a log must end with, known from elsewhere.
+/// A record a log must have, known from elsewhere: its last, or one that was.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpectedHead {
     /// Its sequence number.
     pub seq: i128,
     /// Its hash.
     pub hash: String,
+}
+
+impl ExpectedHead {
+    /// Whether the record with this number and hash is the one.
+    fn is(&self, seq: i128, hash: &str) -> bool {
+        self.seq == seq && hash.as_bytes().ct_eq(self.hash.as_bytes()).into()
+    }
 }
 
 /// What verifying a chain found.
@@ -115,6 +122,8 @@ pub struct ChainVerifier {
     next_seq: Option<i128>,
     count: usize,
     head: Option<(i128, String)>,
+    /// A record the chain has yet to come to.
+    checkpoint: Option<ExpectedHead>,
     failure: Option<VerifyResult>,
 }
 
@@ -133,8 +142,18 @@ impl ChainVerifier {
             next_seq: None,
             count: 0,
             head: None,
+            checkpoint: None,
             failure: None,
         }
+    }
+
+    /// Has the chain go through `checkpoint`, a head it had once. Records may
+    /// follow it, as they do after a crash that came before the next
+    /// checkpoint.
+    #[must_use]
+    pub fn through(mut self, checkpoint: Option<ExpectedHead>) -> Self {
+        self.checkpoint = checkpoint;
+        self
     }
 
     /// Checks the next record. After the first bad one, records are only
@@ -171,6 +190,7 @@ impl ChainVerifier {
         // Past the largest number no record can follow.
         self.next_seq = Some(number.checked_add(1).unwrap_or(i128::MIN));
         self.prev.clone_from(&hash);
+        self.checkpoint.take_if(|known| known.is(number, &hash));
         self.head = Some((number, hash));
         Ok(())
     }
@@ -181,19 +201,19 @@ impl ChainVerifier {
         self.count
     }
 
-    /// The verdict, once every record was pushed. The chain must end in
-    /// `expected`, if one is given.
+    /// The verdict, once every record was pushed. The chain must have come to
+    /// the checkpoint, and end in `expected`, where there is one.
     #[must_use]
     pub fn finish(self, expected: Option<&ExpectedHead>) -> VerifyResult {
         if let Some(failure) = self.failure {
             return failure;
         }
         let (head_seq, head_hash) = self.head.unzip();
-        let as_expected = expected.is_none_or(|expected| {
-            let hash = head_hash.as_deref().unwrap_or_default();
-            head_seq == Some(expected.seq)
-                && bool::from(hash.as_bytes().ct_eq(expected.hash.as_bytes()))
-        });
+        let as_expected = self.checkpoint.is_none()
+            && expected.is_none_or(|expected| {
+                let last = head_seq.zip(head_hash.as_deref());
+                last.is_some_and(|(seq, hash)| expected.is(seq, hash))
+            });
         VerifyResult {
             ok: as_expected,
             count: self.count,
@@ -398,6 +418,27 @@ impl<R: BufRead> Lines<R> {
 /// When the log exists but cannot be read. One that does not exist is a
 /// result.
 pub fn verify_audit_log(path: &Path, expected: Option<&ExpectedHead>) -> io::Result<VerifyResult> {
+    verify_file(path, ChainVerifier::default(), expected)
+}
+
+/// The same for a log that has to go through `checkpoint`, if there is one,
+/// and may go on after it ([`ChainVerifier::through`]).
+///
+/// # Errors
+///
+/// When the file exists and cannot be read.
+pub fn verify_audit_log_through(
+    path: &Path,
+    checkpoint: Option<ExpectedHead>,
+) -> io::Result<VerifyResult> {
+    verify_file(path, ChainVerifier::default().through(checkpoint), None)
+}
+
+fn verify_file(
+    path: &Path,
+    verifier: ChainVerifier,
+    expected: Option<&ExpectedHead>,
+) -> io::Result<VerifyResult> {
     let file = match File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -412,12 +453,15 @@ pub fn verify_audit_log(path: &Path, expected: Option<&ExpectedHead>) -> io::Res
     } else {
         u64::MAX
     };
-    verify_lines(BufReader::new(file.take(length)), expected)
+    verify_lines(BufReader::new(file.take(length)), verifier, expected)
 }
 
-fn verify_lines(reader: impl BufRead, expected: Option<&ExpectedHead>) -> io::Result<VerifyResult> {
+fn verify_lines(
+    reader: impl BufRead,
+    mut verifier: ChainVerifier,
+    expected: Option<&ExpectedHead>,
+) -> io::Result<VerifyResult> {
     let mut lines = Lines { reader };
-    let mut verifier = ChainVerifier::default();
     let mut number: i128 = 0;
     while let Some(line) = lines.next()? {
         number = number.saturating_add(1);

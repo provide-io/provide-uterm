@@ -12,6 +12,6 @@ mod verify;
 
 pub use canonical::{canonical_payload, compute_record_hash};
 pub use verify::{
-    parse_record, verify_audit_log, verify_records, ChainVerifier, ExpectedHead, VerifyResult,
-    GENESIS_HASH, MAX_AUDIT_LINE_BYTES, RECORD_KEYS,
+    parse_record, verify_audit_log, verify_audit_log_through, verify_records, ChainVerifier,
+    ExpectedHead, VerifyResult, GENESIS_HASH, MAX_AUDIT_LINE_BYTES, RECORD_KEYS,
 };

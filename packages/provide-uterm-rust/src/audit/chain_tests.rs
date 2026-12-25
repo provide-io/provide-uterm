@@ -8,7 +8,7 @@ use proptest::prelude::*;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-use super::{AuditChain, AuditEvent};
+use super::{AuditChain, AuditEvent, Found};
 use crate::audit::{verify_audit_log, ExpectedHead, VerifyResult};
 use crate::controlplane::memory::MemoryEngine;
 use crate::controlplane::{Config, Engine};
@@ -112,7 +112,7 @@ fn a_start_is_alarmed_by_what_is_missing_only() {
     ));
     let golden: Value = serde_json::from_str(golden).unwrap();
     let cases = golden["startup"].as_array().unwrap();
-    assert_eq!(cases.len(), 8);
+    assert_eq!(cases.len(), 15);
     for case in cases {
         let log = Log::new();
         if let Some(lines) = case["lines"].as_str() {
@@ -124,10 +124,34 @@ fn a_start_is_alarmed_by_what_is_missing_only() {
             log.engine.set_audit_head(seq, hash).unwrap();
             assert_eq!(log.engine.audit_head().unwrap().unwrap().seq, seq);
         }
-        let (head, alarm) = log.chain().verified().unwrap();
+        let Found { head, alarm, ahead } = log.chain().verified().unwrap();
         let alarm = alarm.map(|alarm| alarm.detail["reason"].clone());
         assert_eq!(json!(alarm), case["alarm"], "{}", case["name"]);
         assert_eq!(head.seq, case["resumed_seq"], "{}", case["name"]);
+        assert_eq!(ahead, case["ahead"], "{}", case["name"]);
+    }
+}
+
+/// The records a crash left behind the checkpoint are named once: the start
+/// that finds them remembers the head they end in.
+#[test]
+fn a_crash_between_a_record_and_its_checkpoint_is_no_alarm() {
+    let warned = |said: &str| crate::testlog::logged(said).len();
+    let said = "audit_chain_ahead_of_checkpoint checkpoint_seq=2 head_seq=7:";
+    assert_eq!(warned(said), 0);
+    let log = Log::new();
+    let chain = log.chain();
+    for count in 0..7 {
+        chain.append(&event(json!({}))).unwrap();
+        if count == 1 {
+            chain.checkpoint().unwrap();
+        }
+    }
+    drop(chain);
+    for _ in 0..2 {
+        log.chain().resume().unwrap();
+        assert_eq!(warned(said), 1);
+        assert_eq!(log.engine.audit_head().unwrap().unwrap().seq, 7);
     }
 }
 
