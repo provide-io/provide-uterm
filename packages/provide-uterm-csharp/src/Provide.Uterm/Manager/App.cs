@@ -362,5 +362,5 @@ public static class ManagerProgram
     }
 
     /// <summary>Test hook for the interactive manager wait loop (production: block until Ctrl-C).</summary>
-    internal static Action WaitForCancel { get; set; } = Provide.Uterm.Platform.ConsoleCancel.WaitForCtrlC;
+    internal static Action WaitForCancel { get; set; } = Provide.Uterm.Platform.ConsoleCancel.WaitForStop;
 }

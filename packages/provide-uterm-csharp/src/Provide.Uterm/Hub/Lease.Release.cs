@@ -177,6 +177,15 @@ public sealed partial class HijackLeaseManager
         return expiration;
     }
 
+    /// <summary>Whether anyone, over REST or a socket, holds the worker. Port of <c>still_hijacked</c>.</summary>
+    public bool StillHijacked(string workerId)
+    {
+        lock (_lock)
+        {
+            return _registry.Get(workerId) is { } st && _hub.IsHijacked(st);
+        }
+    }
+
     /// <summary>
     /// Atomically verifies that <paramref name="ws"/> is the current active
     /// dashboard owner and renews that exact lease. Browser control handlers

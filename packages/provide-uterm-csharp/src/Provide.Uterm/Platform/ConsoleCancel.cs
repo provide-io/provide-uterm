@@ -3,13 +3,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Runtime.InteropServices;
+
 namespace Provide.Uterm.Platform;
 
 /// <summary>
-/// The interactive "run until Ctrl-C" wait shared by <c>uterm</c> and
-/// <c>uterm-manager</c>. Subscription goes through two seams (defaulting to
-/// <see cref="Console.CancelKeyPress"/>) so a test can deliver the keypress
-/// itself instead of signalling the test host.
+/// The "run until told to stop" wait shared by <c>uterm</c> and
+/// <c>uterm-manager</c>. Subscription goes through seams (defaulting to
+/// <see cref="Console.CancelKeyPress"/> and SIGTERM) so a test can deliver the
+/// keypress or the signal itself instead of signalling the test host.
 /// </summary>
 internal static class ConsoleCancel
 {
@@ -19,11 +21,17 @@ internal static class ConsoleCancel
     internal static Action<ConsoleCancelEventHandler> Unsubscribe { get; set; } =
         static handler => Console.CancelKeyPress -= handler;
 
+    internal static Func<Action<PosixSignalContext>, IDisposable> OnTerminate { get; set; } =
+        static handler => PosixSignalRegistration.Create(PosixSignal.SIGTERM, handler);
+
     /// <summary>
-    /// Block until Ctrl-C. The keypress is consumed (<c>Cancel = true</c>) so the
-    /// caller, not the runtime, decides how the process ends.
+    /// Block until Ctrl-C, or SIGTERM: what a container or service manager sends.
+    /// The web host consumes SIGTERM too, so without a wait for it here nothing
+    /// ends the process and it is killed instead of stopped. Either is consumed
+    /// (<c>Cancel = true</c>) so the caller, not the runtime, decides how the
+    /// process ends.
     /// </summary>
-    internal static void WaitForCtrlC()
+    internal static void WaitForStop()
     {
         var pressed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ConsoleCancelEventHandler handler = (_, e) =>
@@ -31,6 +39,11 @@ internal static class ConsoleCancel
             e.Cancel = true;
             pressed.TrySetResult();
         };
+        using var terminate = OnTerminate(signal =>
+        {
+            signal.Cancel = true;
+            pressed.TrySetResult();
+        });
         Subscribe(handler);
         try
         {

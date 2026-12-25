@@ -8,6 +8,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -88,7 +89,7 @@ func TestProxyBidirectional(t *testing.T) {
 
 	opts := proxyOptions{Host: host, BBSPort: port, Path: "/ws/terminal", Transport: "telnet"}
 	serveErr := make(chan error, 1)
-	go func() { serveErr <- serveProxy(ctx, ln, opts) }()
+	go func() { serveErr <- serveProxy(ctx, ln, proxyHandler(opts)) }()
 
 	dialCtx, dialCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer dialCancel()
@@ -133,7 +134,7 @@ func TestProxyConnectFailure(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	opts := proxyOptions{Host: "127.0.0.1", BBSPort: deadPort, Path: "/ws/terminal", Transport: "telnet"}
-	go func() { _ = serveProxy(ctx, ln, opts) }()
+	go func() { _ = serveProxy(ctx, ln, proxyHandler(opts)) }()
 
 	dialCtx, dialCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer dialCancel()
@@ -182,14 +183,14 @@ func TestServeProxyListenerError(t *testing.T) {
 	}
 	_ = ln.Close() // serving on a closed listener surfaces a non-graceful error
 	opts := proxyOptions{Host: "127.0.0.1", BBSPort: 1, Path: "/ws", Transport: "telnet"}
-	if err := serveProxy(context.Background(), ln, opts); err == nil {
+	if err := serveProxy(context.Background(), ln, proxyHandler(opts)); err == nil {
 		t.Fatal("expected serveProxy error on closed listener")
 	}
 }
 
 func TestRunProxyBindError(t *testing.T) {
 	// A nil context also exercises the background-context fallback branch.
-	err := runProxy(nil, proxyOptions{Bind: "300.300.300.300", Port: 0, Path: "/ws", Transport: "telnet"}) //nolint:staticcheck // nil ctx intentional
+	err := runProxy(nil, io.Discard, proxyOptions{Bind: "300.300.300.300", Port: 0, Path: "/ws", Transport: "telnet"}) //nolint:staticcheck // nil ctx intentional
 	if err == nil {
 		t.Fatal("expected bind error for invalid address")
 	}

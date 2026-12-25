@@ -505,6 +505,7 @@ export class UtermSessionElement extends LitElement {
     this.disconnect();
     stopReconnectAnim(this._hijackState);
     this._pendingApproval = null;
+    document.fonts?.removeEventListener("loadingdone", this._refitForFonts);
     if (this._activityFlashTimer) {
       clearTimeout(this._activityFlashTimer);
       this._activityFlashTimer = null;
@@ -520,6 +521,30 @@ export class UtermSessionElement extends LitElement {
   sendControlMessage(msg: Record<string, unknown>): void {
     wsSend(this._hijackState, msg);
   }
+
+  private readonly _fit = (): void => {
+    try {
+      this._fitAddon?.fit();
+      const term = this._hijackState.term;
+      if (term && term.cols > 0 && term.rows > 0) this._resolvedConfig.onResize?.(term.cols, term.rows);
+    } catch (err) {
+      console.debug("ProvideHijack: fit() failed (best-effort resize)", err);
+    }
+  };
+
+  /**
+   * A webfont arrived. xterm measured its cells with the fallback font and does
+   * so again only when a font option changes, so change one and put it back;
+   * otherwise the taller cells push the last rows out of the box.
+   */
+  private readonly _refitForFonts = (): void => {
+    const options = this._hijackState.term?.options;
+    if (!options) return;
+    const family = options.fontFamily;
+    options.fontFamily = "monospace";
+    options.fontFamily = family;
+    this._fit();
+  };
 
   private _ensureTerm(): XTerminal {
     if (this._hijackState.term) return this._hijackState.term;
@@ -563,27 +588,10 @@ export class UtermSessionElement extends LitElement {
     if (fitAddonGlobal) {
       this._fitAddon = new fitAddonGlobal.FitAddon();
       term.loadAddon(this._fitAddon);
-      requestAnimationFrame(() => {
-        try {
-          this._fitAddon?.fit();
-          if (this._hijackState.term && this._hijackState.term.cols > 0 && this._hijackState.term.rows > 0) {
-            this._resolvedConfig.onResize?.(this._hijackState.term.cols, this._hijackState.term.rows);
-          }
-        } catch (err) {
-          console.debug("ProvideHijack: fit() failed in requestAnimationFrame (best-effort resize)", err);
-        }
-      });
-      this._ro = new ResizeObserver(() => {
-        try {
-          this._fitAddon?.fit();
-          if (this._hijackState.term && this._hijackState.term.cols > 0 && this._hijackState.term.rows > 0) {
-            this._resolvedConfig.onResize?.(this._hijackState.term.cols, this._hijackState.term.rows);
-          }
-        } catch (err) {
-          console.debug("ProvideHijack: fit() failed in ResizeObserver callback (best-effort resize)", err);
-        }
-      });
+      requestAnimationFrame(this._fit);
+      this._ro = new ResizeObserver(this._fit);
       this._ro.observe(termDiv);
+      document.fonts?.addEventListener("loadingdone", this._refitForFonts);
     }
 
     // biome-ignore lint/suspicious/noExplicitAny: window global access

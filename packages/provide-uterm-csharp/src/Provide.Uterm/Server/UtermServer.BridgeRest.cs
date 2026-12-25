@@ -324,7 +324,7 @@ public sealed partial class UtermServer
         if (authError is not null) return authError;
         var body = await ReadJson(ctx).ConfigureAwait(false);
         var mode = Str(body, "input_mode", InputModes.Hijack);
-        var (ok, reason) = _deps.Hub.Router.SetInputMode(workerId, mode);
+        var (ok, reason) = await _deps.Hub.Router.SetInputModeAsync(workerId, mode, ctx.RequestAborted).ConfigureAwait(false);
         if (!ok) return InputModeError(reason);
         return Results.Json(new { ok = true, worker_id = workerId, input_mode = mode }, JsonOpts);
     }

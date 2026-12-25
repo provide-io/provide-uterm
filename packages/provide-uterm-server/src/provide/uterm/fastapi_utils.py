@@ -26,7 +26,7 @@ Usage — mount built-in browser UI::
 
     from provide.uterm.fastapi_utils import mount_terminal_ui
 
-    mount_terminal_ui(app)  # serves terminal.html + terminal.js at /terminal
+    mount_terminal_ui(app)  # serves terminal.html and what it loads at /terminal
 
 Usage — in-process session handler (WS server)::
 
@@ -267,7 +267,7 @@ def mount_terminal_ui(
 ) -> None:
     """Mount the built-in browser terminal UI at *path*.
 
-    Serves ``terminal.html`` and ``terminal.js`` as static files.
+    Serves the built ``terminal.html`` and the scripts and styles it loads.
     The page auto-connects to the WebSocket endpoint based on ``location.host``.
 
     Args:

@@ -7,7 +7,9 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"reflect"
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
@@ -255,5 +257,30 @@ func TestQuickConnect(t *testing.T) {
 	body := decode(t, rec.Body.Bytes())
 	if body["session_id"] == nil || body["url"] == nil {
 		t.Fatalf("connect body: %v", body)
+	}
+	assertConnectAnswer(t, ts, body)
+}
+
+// assertConnectAnswer checks what quick connect and a profile's connect have in
+// common: the session is asked to start, and the answer is its whole status
+// with the page's address added.
+func assertConnectAnswer(t *testing.T, ts *testServer, body map[string]any) {
+	t.Helper()
+	created := ts.reg.created[len(ts.reg.created)-1]
+	if created["auto_start"] != true {
+		t.Errorf("auto_start asked for = %v, want true", created["auto_start"])
+	}
+	st, err := ts.reg.GetSession(context.Background(), body["session_id"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := decode(t, raw)
+	want["url"] = "/app/session/" + st.SessionID
+	if !reflect.DeepEqual(body, want) {
+		t.Errorf("answer = %v\nwant %v", body, want)
 	}
 }

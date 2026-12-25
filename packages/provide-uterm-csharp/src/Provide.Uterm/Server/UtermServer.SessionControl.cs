@@ -156,7 +156,7 @@ public sealed partial class UtermServer
         }
 
         var st = _deps.Registry.SetMode(sessionId, mode);
-        _deps.Hub.Router.SetInputMode(sessionId, mode);
+        await _deps.Hub.Router.SetInputModeAsync(sessionId, mode, ctx.RequestAborted).ConfigureAwait(false);
         return StatusOrNotFound(sessionId, st);
     }
 

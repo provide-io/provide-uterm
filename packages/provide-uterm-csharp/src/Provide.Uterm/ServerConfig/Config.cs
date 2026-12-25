@@ -85,12 +85,13 @@ public sealed class UiConfig
 {
     public string AppPath { get; set; } = "/app";
     public string AssetsPath { get; set; } = "/_terminal";
-    /// <summary>Optional jsDelivr (or other) base for xterm CSS/JS when no frontend dir is baked.</summary>
-    public string? XtermCdn { get; set; }
-    /// <summary>SRI hash for xterm.css (sha384-…); empty disables integrity.</summary>
-    public string? XtermCdnIntegrity { get; set; }
-    public string? FitAddonCdn { get; set; }
-    public string? FitAddonCdnIntegrity { get; set; }
+    /// <summary>Base of the xterm CSS and JS every page loads (jsDelivr or another); empty loads none.</summary>
+    public string XtermCdn { get; set; } = "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0";
+    public string FitAddonCdn { get; set; } = "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0";
+    public string FontsCdn { get; set; } = "https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&display=swap";
+    /// <summary>SRI hash of xterm.js (sha384-…); empty disables integrity.</summary>
+    public string XtermCdnIntegrity { get; set; } = "";
+    public string FitAddonCdnIntegrity { get; set; } = "";
 }
 
 /// <summary>

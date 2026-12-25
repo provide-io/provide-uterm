@@ -40,7 +40,7 @@ COVER_THRESHOLD ?= 100.0
 # Driver for the mutation gate (stdlib-only Python >= 3.11; tomllib + json).
 PYTHON ?= python3
 
-.PHONY: fmt fmt-check vet lint test race cover vuln quality-gate build-binaries interop-test mutation-gate
+.PHONY: fmt fmt-check vet lint test race cover vuln quality-gate build-binaries build-server interop-test mutation-gate
 
 fmt:
 	gofmt -w .
@@ -97,6 +97,12 @@ build-binaries:
 	$(GO) build -o bin/uterm-mcp ./cmd/uterm-mcp
 	$(GO) build -o bin/uterm-manager ./cmd/uterm-manager
 	@echo "all 3 binaries built"
+
+# Just the `uterm` command, where the browser suites look for the server
+# (packages/provide-uterm/tests/playwright/backend_server.py).
+build-server:
+	@mkdir -p bin
+	$(GO) build -o bin/uterm ./cmd/uterm
 
 quality-gate: fmt-check vet lint race cover
 	@echo "go quality gate passed"

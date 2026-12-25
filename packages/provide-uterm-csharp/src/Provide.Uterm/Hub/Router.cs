@@ -223,6 +223,32 @@ public sealed class MessageRouter
         }
     }
 
+    /// <summary>
+    /// <see cref="SetInputMode"/>, and tell the browsers: which controls a page
+    /// offers, and what it calls the session, follow from the mode. Port of the
+    /// broadcasts of <c>set_input_mode</c>.
+    /// </summary>
+    public async Task<(bool Ok, string Reason)> SetInputModeAsync(
+        string workerId, string mode, CancellationToken ct = default)
+    {
+        var result = SetInputMode(workerId, mode);
+        if (result.Ok)
+        {
+            await _hub.Conn.BroadcastToBrowsersAsync(
+                workerId,
+                new Dictionary<string, object?>
+                {
+                    ["type"] = "input_mode_changed",
+                    ["input_mode"] = mode,
+                    ["ts"] = _hub.Clock.Wall(),
+                },
+                ct).ConfigureAwait(false);
+            await _hub.BroadcastHijackStateAsync(workerId, ct).ConfigureAwait(false);
+        }
+
+        return result;
+    }
+
     public Dictionary<string, object?>? GetLastSnapshot(string workerId)
     {
         lock (_hub.SharedLock)

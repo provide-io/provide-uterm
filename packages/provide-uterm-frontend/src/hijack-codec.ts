@@ -59,6 +59,7 @@ export type StreamFrame = StreamDataFrame | StreamControlFrame;
 export interface XTerminal {
   readonly cols: number;
   readonly rows: number;
+  readonly options: { fontFamily: string };
   write(data: string): void;
   reset(): void;
   dispose(): void;

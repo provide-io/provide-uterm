@@ -48,8 +48,9 @@ export class DeckMux {
     const barContainer = document.createElement("div");
     barContainer.className = "dm-bar-host";
     this._barContainer = barContainer;
-    const parent = this._terminalContainer.parentElement ?? this._terminalContainer;
-    parent.insertBefore(barContainer, this._terminalContainer);
+    // before(), not parentElement: <uterm-session> keeps its terminal at the top
+    // of a shadow root, which is a parent node but not an element.
+    this._terminalContainer.before(barContainer);
 
     this._presenceBar = new DeckMuxPresenceBar(barContainer, config);
     this._edgeIndicators = new DeckMuxEdgeIndicators(this._terminalContainer);

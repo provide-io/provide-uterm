@@ -54,7 +54,8 @@ CLI subcommands (real, not stubs): `proxy`, `listen`, `share`, `tunnel`,
 
 - `uterm listen WS_URL` — local telnet → remote terminal WebSocket (uwarp-compatible)
 - `uterm proxy HOST PORT` — local browser WS → remote telnet/SSH (wire parity with
-  Python `WsTerminalProxy`; **not** the FastAPI `mount_terminal_ui` embed helper)
+  Python `WsTerminalProxy`; **not** the FastAPI `mount_terminal_ui` embed helper);
+  `--frontend-dir` names a built frontend to serve the terminal page from
 - `uterm proxy --transport websocket --url wss://…` — local browser WS → remote WSS
 - `proxy --once` starts Kestrel, hits `/health`, then stops
 

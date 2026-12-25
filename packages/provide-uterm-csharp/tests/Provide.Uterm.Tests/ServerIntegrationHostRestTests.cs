@@ -133,8 +133,9 @@ public sealed class ServerIntegrationHostRestTests
             var conn = await http.PostAsync($"/api/profiles/{pid}/connect", null);
             conn.EnsureSuccessStatusCode();
             var connBody = await conn.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.True(connBody.GetProperty("ok").GetBoolean());
-            Assert.StartsWith("from-profile-", connBody.GetProperty("session_id").GetString());
+            var connSid = connBody.GetProperty("session_id").GetString()!;
+            Assert.StartsWith("connect-", connSid);
+            Assert.Equal("/app/session/" + connSid, connBody.GetProperty("url").GetString());
 
             Assert.True((await http.DeleteAsync($"/api/profiles/{pid}")).IsSuccessStatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync($"/api/profiles/{pid}")).StatusCode);
@@ -310,6 +311,7 @@ public sealed class ServerIntegrationHostRestTests
             var cbody = await connect.Content.ReadFromJsonAsync<JsonElement>();
             var connectSid = cbody.GetProperty("session_id").GetString()!;
             Assert.StartsWith("connect-", connectSid);
+            Assert.Equal("/app/session/" + connectSid, cbody.GetProperty("url").GetString());
             Assert.Equal("shell", cbody.GetProperty("connector_type").GetString());
             Assert.Equal("/bin/sh", cbody.GetProperty("connector_config").GetProperty("shell").GetString());
             // Listable after connect with connector_type + connected.
@@ -381,8 +383,6 @@ public sealed class ServerIntegrationHostRestTests
 
             Assert.Contains("worker_disconnected", acc);
 
-            var spa = await http.GetAsync("/app/inspect/demo");
-            // Inspect page is mapped by tunnel routes; app shell also available
             var appShell = await http.GetAsync("/app/session/demo");
             appShell.EnsureSuccessStatusCode();
             var html = await appShell.Content.ReadAsStringAsync();
@@ -474,7 +474,7 @@ public sealed class ServerIntegrationHostRestTests
             Assert.Equal("shell", cbody.GetProperty("connector_type").GetString());
             Assert.Equal("local", cbody.GetProperty("connector_config").GetProperty("host").GetString());
             var sid = cbody.GetProperty("session_id").GetString()!;
-            Assert.StartsWith("from-profile-", sid);
+            Assert.StartsWith("connect-", sid);
 
             var got = await http.GetAsync("/api/sessions/" + sid);
             got.EnsureSuccessStatusCode();
@@ -671,15 +671,8 @@ public sealed class ServerIntegrationHostRestTests
     }
 
     [Fact]
-    public async Task StaticUi_PhysicalFrontendDir_And_MetricsAuth()
+    public async Task Metrics_are_for_an_admin_when_they_require_auth()
     {
-        var fe = Path.Combine(Path.GetTempPath(), "uterm-fe-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(fe);
-        await File.WriteAllTextAsync(Path.Combine(fe, "index.html"),
-            "<!DOCTYPE html><html><body><div id=\"app-root\">SPA</div></body></html>");
-        await File.WriteAllTextAsync(Path.Combine(fe, "terminal.html"),
-            "<!DOCTYPE html><html><body>term</body></html>");
-
         var port = FreePort();
         var cfg = UtermServerConfig.Default();
         cfg.Server.Host = "127.0.0.1";
@@ -706,7 +699,6 @@ public sealed class ServerIntegrationHostRestTests
             Authz = new AuthorizationService(),
             Config = cfg,
             Registry = new InMemorySessionRegistry(cfg.Sessions),
-            FrontendDir = fe,
             Profiles = new InMemoryProfileStore(),
             ApiKeys = new ApiKeyStore(),
             Version = "spa",
@@ -720,10 +712,5 @@ public sealed class ServerIntegrationHostRestTests
         using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
         http.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + token);
         Assert.True((await http.GetAsync("/api/metrics")).IsSuccessStatusCode);
-        var spa = await http.GetAsync("/app/session/x");
-        spa.EnsureSuccessStatusCode();
-        Assert.Contains("app-root", await spa.Content.ReadAsStringAsync());
-
-        try { Directory.Delete(fe, true); } catch { /* ignore */ }
     }
 }

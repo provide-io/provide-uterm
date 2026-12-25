@@ -23,42 +23,31 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 FRONTEND_DIR = REPO_ROOT / "packages" / "provide-uterm-server" / "src" / "provide" / "uterm" / "server" / "frontend"
 
-#: Where ``make -C packages/provide-uterm-rust build-server`` leaves the server.
-RUST_SERVER = REPO_ROOT / "packages" / "provide-uterm-rust" / "target" / "release" / "uterm"
+#: Where ``make -C packages/provide-uterm-<port> build-server`` leaves the ``uterm``
+#: command of a port. Only ever that one is started: ``go run``, ``dotnet run``
+#: and ``cargo run`` would build inside the start-up wait, and the first two do
+#: not pass on the signal that ends them, so their server outlived the tests.
+PORT_COMMANDS = {
+    "go": REPO_ROOT / "packages" / "provide-uterm-go" / "bin" / "uterm",
+    "csharp": REPO_ROOT / "packages/provide-uterm-csharp/cmd/Uterm/bin/Release/net10.0/uterm.dll",
+    "rust": REPO_ROOT / "packages" / "provide-uterm-rust" / "target" / "release" / "uterm",
+}
 
 WORKER_BEARER = "parity-test-worker-token"
 
 #: The language ports: always a subprocess, never the in-process TermHub.
-PORT_BACKENDS = ("go", "csharp", "rust")
+PORT_BACKENDS = tuple(PORT_COMMANDS)
 BACKENDS = ("python", *PORT_BACKENDS)
 
 
-@dataclass(frozen=True)
-class BackendServer:
-    base_url: str
-    jwt: str
-    token_path: Path
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
-def _write_config(run_dir: Path, port: int) -> Path:
-    """The configuration every backend is started with; port 0 lets it pick one."""
-    base = f"http://127.0.0.1:{port}"
-    content = f"""
-[server]
-host = "127.0.0.1"
-port = {port}
-public_base_url = "{base}"
-
+#: What the server is for: the hijack suites sign in with the dev token and use
+#: a session of their own.
+SUITE_CONFIG = f"""
 [auth]
 mode = "dev_token"
 worker_bearer_token = "{WORKER_BEARER}"
@@ -74,8 +63,43 @@ connector_type = "shell"
 visibility = "public"
 owner = "dev-user"
 """
+
+#: The dashboard suite takes the server as it comes, its default session
+#: included, and says who it is in the headers its fixtures add.
+REFERENCE_CONFIG = f"""
+[auth]
+mode = "header"
+header_mode_acknowledged = true
+worker_bearer_token = "{WORKER_BEARER}"
+
+[recording]
+enabled_by_default = true
+"""
+
+
+@dataclass(frozen=True)
+class BackendServer:
+    base_url: str
+    jwt: str
+    token_path: Path
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _write_config(run_dir: Path, port: int, config: str) -> Path:
+    """The configuration every backend is started with; port 0 lets it pick one."""
+    server = f"""
+[server]
+host = "127.0.0.1"
+port = {port}
+public_base_url = "http://127.0.0.1:{port}"
+"""
     path = run_dir / "server.toml"
-    path.write_text(content, encoding="utf-8")
+    path.write_text(server + config, encoding="utf-8")
     return path
 
 
@@ -126,46 +150,34 @@ def subprocess_backend() -> bool:
     return backend_name() in PORT_BACKENDS or multi
 
 
+def port_command(backend: str) -> list[str]:
+    """How to run the built ``uterm`` command of a language port."""
+    command = PORT_COMMANDS[backend]
+    if not command.is_file():
+        raise RuntimeError(f"{command} is not built: run `make -C packages/provide-uterm-{backend} build-server`")
+    return ["dotnet", str(command)] if backend == "csharp" else [str(command)]
+
+
 def build_server_cmd(config_path: Path) -> list[str]:
     backend = backend_name()
-    frontend = str(FRONTEND_DIR)
-    if backend == "go":
-        # Must run inside the Go module (go.mod lives under packages/provide-uterm-go).
-        # `go run path/to/main.go` from repo root cannot resolve module imports.
-        return [
-            "go",
-            "run",
-            "-C",
-            str(REPO_ROOT / "packages/provide-uterm-go"),
-            "./cmd/uterm",
-            "server",
-            "--config",
-            str(config_path),
-            "--frontend-dir",
-            frontend,
-        ]
-    if backend == "csharp":
-        return [
-            "dotnet",
-            "run",
-            "--project",
-            str(REPO_ROOT / "packages/provide-uterm-csharp/cmd/Uterm/Uterm.csproj"),
-            "--",
-            "server",
-            "--config",
-            str(config_path),
-        ]
-    if backend == "rust":
-        # Only ever the built binary: a cold `cargo run` takes minutes, which
-        # no start-up wait has, and a stale debug build would go unnoticed.
-        return [str(RUST_SERVER), "server", "--config", str(config_path), "--frontend-dir", frontend]
-    return [
-        sys.executable,
-        "-m",
-        "provide.uterm.server.cli",
-        "--config",
-        str(config_path),
-    ]
+    if backend == "python":
+        return [sys.executable, "-m", "provide.uterm.server.cli", "--config", str(config_path)]
+    command = [*port_command(backend), "server", "--config", str(config_path)]
+    # C#'s takes it from the environment, as its image has it.
+    return command if backend == "csharp" else [*command, "--frontend-dir", str(FRONTEND_DIR)]
+
+
+def build_proxy_cmd(telnet_port: int, port: int) -> list[str]:
+    """``uterm proxy`` of the backend, for a telnet host on loopback."""
+    backend = backend_name()
+    if backend == "python":
+        # What the installed `uterm` script runs.
+        command = [sys.executable, "-c", "from provide.uterm.cli import main; main()"]
+    else:
+        command = port_command(backend)
+    command += ["proxy", "127.0.0.1", str(telnet_port), "--bind", "127.0.0.1", "--port", str(port)]
+    # Python's finds the frontend in its own package.
+    return command if backend == "python" else [*command, "--frontend-dir", str(FRONTEND_DIR)]
 
 
 def _wait_for_token(path: Path, deadline: float) -> str:
@@ -178,20 +190,15 @@ def _wait_for_token(path: Path, deadline: float) -> str:
     raise RuntimeError(f"dev token not written to {path} within deadline")
 
 
-def rust_binary_env(home: Path) -> dict[str, str]:
-    """The environment of a Rust child: nothing it reads or writes is the developer's.
-
-    The ports that build on demand (``go run``, ``dotnet run``) need the real
-    home for their caches; a prebuilt binary does not.
-    """
-    if not RUST_SERVER.is_file():
-        raise RuntimeError(f"{RUST_SERVER} is not built: run `make -C packages/provide-uterm-rust build-server`")
+def isolated_env(home: Path) -> dict[str, str]:
+    """The environment of a child: nothing it reads or writes is the developer's."""
     env = os.environ.copy()
     env["HOME"] = str(home)
     env["XDG_CONFIG_HOME"] = str(home / "config")
     env["XDG_CACHE_HOME"] = str(home / "cache")
     env["XDG_DATA_HOME"] = str(home / "data")
     env["XDG_STATE_HOME"] = str(home / "state")
+    env["UTERM_DEV_TOKEN_PATH"] = str(home / "dev-token.jwt")
     return env
 
 
@@ -213,6 +220,10 @@ def stop_process(proc: subprocess.Popen[bytes]) -> None:
         proc.wait(timeout=3)
 
 
+def _port_of(url: str) -> int:
+    return urlsplit(url).port or 0
+
+
 def _accepts(port: int) -> bool:
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=0.15):
@@ -222,11 +233,13 @@ def _accepts(port: int) -> bool:
 
 
 @contextmanager
-def spawn_backend_server() -> Generator[BackendServer, None, None]:
-    """Yield a live server with base URL + minted JWT for browser WS auth."""
+def spawn_backend_server(config: str = SUITE_CONFIG) -> Generator[BackendServer, None, None]:
+    """Yield a live server with base URL + minted JWT for browser WS auth.
+
+    Only the dev-token mode mints one; for another the JWT is empty.
+    """
     backend = backend_name()
     run_dir = Path(tempfile.mkdtemp(prefix="uterm-backend-"))
-    token_path = run_dir / "dev-token.jwt"
     # Never use PIPE without a reader: a chatty server fills the OS pipe buffer
     # and the child blocks on write → WebSocket handshakes hang mid-suite (CI).
     err_path = run_dir / "stderr"
@@ -235,10 +248,11 @@ def spawn_backend_server() -> Generator[BackendServer, None, None]:
         # The Rust server says where it listens, so the system can pick its port
         # and nothing can take it in between.
         port = 0 if backend == "rust" else _free_port()
-        config_path = _write_config(run_dir, port)
-        env = rust_binary_env(run_dir) if backend == "rust" else os.environ.copy()
+        config_path = _write_config(run_dir, port, config)
+        env = isolated_env(run_dir)
+        token_path = Path(env["UTERM_DEV_TOKEN_PATH"])
         env["UTERM_TEST_MODE"] = "1"
-        env["UTERM_DEV_TOKEN_PATH"] = str(token_path)
+        env["UTERM_FRONTEND_DIR"] = str(FRONTEND_DIR)
         env.setdefault("UTERM_HEADER_MODE_ACK", "1")
         with err_path.open("wb") as err_fh:
             proc = subprocess.Popen(
@@ -257,10 +271,10 @@ def spawn_backend_server() -> Generator[BackendServer, None, None]:
                 raise RuntimeError(f"backend {backend!r} exited {proc.returncode}: {err_path.read_bytes()[:2000]!r}")
             if base_url is None:
                 base_url = announced_url(err_path, "uterm server listening on ")
-            if base_url is not None and _accepts(int(base_url.rsplit(":", 1)[1])):
+            if base_url is not None and _accepts(_port_of(base_url)):
                 break
             time.sleep(0.1)
-        jwt = _wait_for_token(token_path, deadline)
+        jwt = _wait_for_token(token_path, deadline) if config is SUITE_CONFIG else ""
         yield BackendServer(base_url=base_url, jwt=jwt, token_path=token_path)
     finally:
         if proc is not None:
@@ -270,25 +284,28 @@ def spawn_backend_server() -> Generator[BackendServer, None, None]:
 
 
 @contextmanager
-def spawn_rust_proxy(telnet_port: int) -> Generator[str, None, None]:
+def spawn_proxy(telnet_port: int) -> Generator[str, None, None]:
     """Yield the address of the page ``uterm proxy`` serves for a telnet host on loopback."""
     run_dir = Path(tempfile.mkdtemp(prefix="uterm-proxy-"))
     out_path = run_dir / "stdout"
     err_path = run_dir / "stderr"
     proc: subprocess.Popen[bytes] | None = None
     try:
-        command = [str(RUST_SERVER), "proxy", "127.0.0.1", str(telnet_port), "--bind", "127.0.0.1", "--port", "0"]
+        # Python's says the port it was given; the ports say the one they got.
+        port = _free_port() if backend_name() == "python" else 0
+        env = isolated_env(run_dir)
+        env["PYTHONUNBUFFERED"] = "1"
         with out_path.open("wb") as out_fh, err_path.open("wb") as err_fh:
             proc = subprocess.Popen(
-                [*command, "--frontend-dir", str(FRONTEND_DIR)],
+                build_proxy_cmd(telnet_port, port),
                 cwd=str(REPO_ROOT),
-                env=rust_binary_env(run_dir),
+                env=env,
                 stdout=out_fh,
                 stderr=err_fh,
             )
         deadline = time.monotonic() + 15.0
-        # It listens before it says so.
-        while (url := announced_url(out_path, "  terminal   ")) is None:
+        # The ports listen before they say so, Python after.
+        while (url := announced_url(out_path, "  terminal   ")) is None or not _accepts(_port_of(url)):
             if proc.poll() is not None or time.monotonic() > deadline:
                 raise RuntimeError(f"uterm proxy did not start: {err_path.read_bytes()[:2000]!r}")
             time.sleep(0.05)

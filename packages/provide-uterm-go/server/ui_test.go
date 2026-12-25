@@ -469,3 +469,44 @@ func TestUINoCDN(t *testing.T) {
 		t.Fatalf("CDN tags rendered despite empty config:\n%s", body)
 	}
 }
+
+// A packaged frontend has its React manifest under a name without a leading dot
+// (packaging drops .vite/), and that one goes first where both are there.
+func TestPackagedReactManifest(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, script string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(`{"src/main.tsx": {"file": "`+script+`"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, manifest := range []struct{ name, script string }{
+		{".vite/manifest.json", "dotted.js"},
+		{"vite-manifest.json", "packaged.js"},
+	} {
+		write(manifest.name, manifest.script)
+		if tags := newUIManifests(dir).viteEntryTags("/ui"); !strings.Contains(tags, "/ui/"+manifest.script) {
+			t.Errorf("with %s: tags = %q", manifest.name, tags)
+		}
+	}
+}
+
+// The frontend's files can be fetched, and its directories say nothing.
+func TestAssetsAreNotListed(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "app.js"), []byte("app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) { deps.FrontendDir = dir })
+	assets := ts.srv.cfg.UI.AssetsPath
+	if rec := ts.do("GET", assets+"/app.js", "", nil); rec.Code != http.StatusOK || rec.Body.String() != "app" {
+		t.Errorf("file: %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := ts.do("GET", assets+"/", "", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("directory: %d %q", rec.Code, rec.Body.String())
+	}
+}

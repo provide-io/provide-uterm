@@ -52,7 +52,18 @@ if TYPE_CHECKING:
 
 @pytest.fixture(scope="session")
 def reference_server() -> Generator[str, None, None]:
-    """Session-scoped sync fixture: run the hosted reference server app."""
+    """Session-scoped sync fixture: run the hosted reference server app.
+
+    In this process by default; the server command of ``UTERM_TEST_BACKEND``
+    whenever ``hijack_server`` uses one too.
+    """
+    from .playwright.backend_server import REFERENCE_CONFIG, spawn_backend_server, subprocess_backend
+
+    if subprocess_backend():
+        with spawn_backend_server(REFERENCE_CONFIG) as server_process:
+            yield server_process.base_url
+        return
+
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]

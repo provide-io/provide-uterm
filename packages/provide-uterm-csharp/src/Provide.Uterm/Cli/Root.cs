@@ -187,6 +187,7 @@ public static class Root
             o.WriteLine("  --port / -p   local listen port (default 8765)");
             o.WriteLine("  --bind        bind address (default 0.0.0.0)");
             o.WriteLine("  --path        WebSocket path (default /ws/terminal)");
+            o.WriteLine("  --frontend-dir  serve a page with a terminal from this built frontend directory");
             o.WriteLine("  --transport   telnet|ssh|websocket (default telnet)");
             o.WriteLine("  --url         upstream ws(s):// URL (required for --transport websocket)");
             o.WriteLine("  --ssh-user    SSH username (required for --transport ssh)");
@@ -289,12 +290,21 @@ public static class Root
             SshPassword = f.GetValueOrDefault("ssh-password", ""),
             KnownHostsFiles = knownHosts,
             InsecureSkipHostKeyVerify = f.ContainsKey("insecure-ssh"),
+            FrontendDir = f.GetValueOrDefault("frontend-dir"),
         };
 
         var target = transport == "websocket"
             ? ConnectorSecrets.DisplayUrl(opts.UpstreamWsUrl)
             : $"{opts.Transport}://{opts.Host}:{opts.BbsPort}";
-        o.WriteLine($"proxy listening on http://{opts.Bind}:{opts.Port}{opts.Path} → {target}");
+        void Listening(int port)
+        {
+            o.WriteLine($"proxy listening on http://{opts.Bind}:{port}{opts.Path} → {target}");
+            if (opts.FrontendDir is not null)
+            {
+                o.WriteLine($"  terminal   http://{opts.Bind}:{port}/");
+            }
+        }
+
         if (f.ContainsKey("once"))
         {
             // Start the real Kestrel bind, hit /health, then stop (same pattern as server --once).
@@ -303,8 +313,10 @@ public static class Root
             app.StartAsync().GetAwaiter().GetResult();
             try
             {
+                var port = ProxyCommand.BoundPort(app);
+                Listening(port);
                 using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-                var body = http.GetStringAsync($"http://127.0.0.1:{opts.Port}/health").GetAwaiter().GetResult();
+                var body = http.GetStringAsync($"http://127.0.0.1:{port}/health").GetAwaiter().GetResult();
                 o.WriteLine("proxy ready");
                 o.WriteLine("proxy health: " + body.Trim());
             }
@@ -324,7 +336,7 @@ public static class Root
             cts.Cancel();
         });
         // RunAsync treats cancellation as its normal end and does not rethrow it.
-        ProxyCommand.RunAsync(opts, cts.Token).GetAwaiter().GetResult();
+        ProxyCommand.RunAsync(opts, cts.Token, Listening).GetAwaiter().GetResult();
 
         waiter.GetAwaiter().GetResult();
         return 0;
@@ -743,7 +755,7 @@ public static class Root
     /// Test hook for the interactive Ctrl-C wait. Production default blocks until
     /// SIGINT; tests assign a no-op to exercise non-<c>--once</c> command paths.
     /// </summary>
-    internal static Action WaitForCancel { get; set; } = Provide.Uterm.Platform.ConsoleCancel.WaitForCtrlC;
+    internal static Action WaitForCancel { get; set; } = Provide.Uterm.Platform.ConsoleCancel.WaitForStop;
 
     private static void WaitCancel() => WaitForCancel();
 }

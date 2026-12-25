@@ -232,7 +232,10 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
           handlers.handleMessage(msg);
         }
       }
-    } catch (_) {
+    } catch (cause) {
+      // Either the stream is corrupt or this page failed to handle a good frame;
+      // the status line cannot tell which, and the reconnect hides it.
+      console.error("ProvideHijack: closing the socket, a frame could not be handled", cause);
       handlers.setStatus("bad", "Protocol error");
       try {
         ws.close();

@@ -24,7 +24,7 @@ DOTNET ?= dotnet
 COVER_THRESHOLD ?= 100.0
 CONFIGURATION ?= Release
 
-.PHONY: audit build test cover build-binaries quality-gate interop-test conformance-test mutation-gate
+.PHONY: audit build test cover build-binaries build-server quality-gate interop-test conformance-test mutation-gate
 
 # A package with a known advisory, direct or not, fails the gate, as govulncheck
 # and cargo-deny do for the Go and Rust ports. NuGet only warns, and warning_gate
@@ -53,7 +53,7 @@ build:
 # ~300–400 tests in one process (native PTY/SSH residual). Fresh process per batch.
 # Filters use class-name prefixes from --list-tests (no catch-all ~Term/~Coverage).
 TEST_BATCH_1 := FullyQualifiedName~AnnotationDetector|FullyQualifiedName~AnsiColors|FullyQualifiedName~AuthMutationKill|FullyQualifiedName~ChannelsLineEditor|FullyQualifiedName~ChannelsMutationKill|FullyQualifiedName~Conformance|FullyQualifiedName~CtrlMsg|FullyQualifiedName~Defaults|FullyQualifiedName~FileIo|FullyQualifiedName~Filters|FullyQualifiedName~Frames|FullyQualifiedName~Policy|FullyQualifiedName~StrictPolicy|FullyQualifiedName~Redaction|FullyQualifiedName~Sanitizer|FullyQualifiedName~Screen|FullyQualifiedName~Vt|FullyQualifiedName~DeckMux|FullyQualifiedName~ServerRecordingHttp|FullyQualifiedName~ServerRecordingRetire|FullyQualifiedName~ServerRecordingTimeout|FullyQualifiedName~RecordingInstance|FullyQualifiedName~ControlChannel|FullyQualifiedName~Egress|FullyQualifiedName~Sqlite|FullyQualifiedName~ControlPlaneGraphical|FullyQualifiedName~SharedCorpusParity|FullyQualifiedName~OutputCollector
-TEST_BATCH_2 := FullyQualifiedName~Hub|FullyQualifiedName~BrowserWsRateLimit|FullyQualifiedName~Fanout|FullyQualifiedName~McpAuth|FullyQualifiedName~McpTool|FullyQualifiedName~ResumeLifecycle|FullyQualifiedName~ResumeTokenStore|FullyQualifiedName~WebSocketCloseHandler|FullyQualifiedName~WebSocketFragmentation|FullyQualifiedName~WebSocketMessageReader|FullyQualifiedName~WorkerAdmission|FullyQualifiedName~WorkerBearerAuthentication|FullyQualifiedName~ServerIntegration|FullyQualifiedName~ServerConfig|FullyQualifiedName~ServerAuth|FullyQualifiedName~ServerObservabilityWiring|FullyQualifiedName~WebhookAuthorization|FullyQualifiedName~WebhookDelivery|FullyQualifiedName~WebhookOperator|FullyQualifiedName~JwksJwt|FullyQualifiedName~CfAccessJwt|FullyQualifiedName~Vnc|FullyQualifiedName~HumanRelay|FullyQualifiedName~HumanVnc|FullyQualifiedName~RfbInputFilter|FullyQualifiedName~ClientDefaults|FullyQualifiedName~Session|FullyQualifiedName~TermSession|FullyQualifiedName~ModuleSurface|FullyQualifiedName~SmokeSurface|FullyQualifiedName~MoreSurface|FullyQualifiedName~ServerFactoryControlPlane|FullyQualifiedName~BrowserWsAnonymousRefusal|FullyQualifiedName~WebhookShutdownRace|FullyQualifiedName~WebhookLateRegistration|FullyQualifiedName~ManagerStopRoute|FullyQualifiedName~ManagerAgentId|FullyQualifiedName~SecurityHeadersSecurityPosture
+TEST_BATCH_2 := FullyQualifiedName~Hub|FullyQualifiedName~BrowserWsRateLimit|FullyQualifiedName~Fanout|FullyQualifiedName~McpAuth|FullyQualifiedName~McpTool|FullyQualifiedName~ResumeLifecycle|FullyQualifiedName~ResumeTokenStore|FullyQualifiedName~WebSocketCloseHandler|FullyQualifiedName~WebSocketFragmentation|FullyQualifiedName~WebSocketMessageReader|FullyQualifiedName~WorkerAdmission|FullyQualifiedName~WorkerBearerAuthentication|FullyQualifiedName~ServerIntegration|FullyQualifiedName~ServerConfig|FullyQualifiedName~ServerAuth|FullyQualifiedName~ServerObservabilityWiring|FullyQualifiedName~WebhookAuthorization|FullyQualifiedName~WebhookDelivery|FullyQualifiedName~WebhookOperator|FullyQualifiedName~JwksJwt|FullyQualifiedName~CfAccessJwt|FullyQualifiedName~Vnc|FullyQualifiedName~HumanRelay|FullyQualifiedName~HumanVnc|FullyQualifiedName~RfbInputFilter|FullyQualifiedName~ClientDefaults|FullyQualifiedName~Session|FullyQualifiedName~TermSession|FullyQualifiedName~ModuleSurface|FullyQualifiedName~SmokeSurface|FullyQualifiedName~MoreSurface|FullyQualifiedName~ServerFactoryControlPlane|FullyQualifiedName~BrowserWsAnonymousRefusal|FullyQualifiedName~WebhookShutdownRace|FullyQualifiedName~WebhookLateRegistration|FullyQualifiedName~ManagerStopRoute|FullyQualifiedName~ManagerAgentId|FullyQualifiedName~SecurityHeadersSecurityPosture|FullyQualifiedName~PagesTests|FullyQualifiedName~QuickConnectAnswer
 # Native-heavy classes get their own process (batch 3 crashed Ubuntu after ~18
 # tests when Cli+Pty+Gateway shared one host).
 TEST_BATCH_3A := FullyQualifiedName~Cli
@@ -191,6 +191,12 @@ build-binaries:
 	@ls -1 bin | grep -E '^(Uterm|Uterm\.Manager|Uterm\.Mcp)(\.exe)?$$' && \
 	  { echo "error: unexpected PascalCase/MCP binary in bin/"; exit 1; } || true
 	@echo "uterm + uterm-manager binaries under bin/ (lowercase; MCP not shipped)"
+
+# Just the `uterm` command, where the browser suites look for the server
+# (packages/provide-uterm/tests/playwright/backend_server.py). Always Release:
+# the suites start that one and no other.
+build-server:
+	$(DOTNET) build cmd/Uterm/Uterm.csproj -c Release
 
 # Every test must be selected by some TEST_BATCH_* filter, or `test` and
 # `cover` build it and never run it (ci/check_test_batches.py says why). Via a

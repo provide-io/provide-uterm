@@ -8,6 +8,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -157,7 +158,7 @@ func TestRunProxyLifecycle(t *testing.T) {
 		cancel()
 	}()
 	opts := proxyOptions{Bind: "127.0.0.1", Port: 0, Path: "/ws/terminal", Transport: "telnet"}
-	if err := runProxy(ctx, opts); err != nil {
+	if err := runProxy(ctx, io.Discard, opts); err != nil {
 		t.Fatalf("runProxy: %v", err)
 	}
 }
