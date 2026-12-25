@@ -14,14 +14,8 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import { OutboundWire } from "../testing/outbound-wire.ts";
-import {
-  assertWebhookTargetAllowed,
-  clearEgressCache,
-  type EgressRoute,
-  type OutboundPost,
-  postAlongRoute,
-  webhookDeliveryRoute,
-} from "./index.ts";
+import { assertWebhookTargetAllowed, clearEgressCache, type EgressRoute, webhookDeliveryRoute } from "./index.ts";
+import { type OutboundPost, postAlongRoute } from "./send.ts";
 
 interface Dial {
   address: string;
@@ -357,7 +351,7 @@ describe("a proxy the environment names", () => {
           "--eval",
           SCRIPT,
           `${endpoint}/in`,
-          fileURLToPath(new URL("./index.ts", import.meta.url)),
+          fileURLToPath(new URL("./send.ts", import.meta.url)),
         ],
         {
           env: {

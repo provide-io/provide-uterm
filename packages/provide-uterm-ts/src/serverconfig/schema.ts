@@ -147,7 +147,7 @@ const TRUE_WORDS = new Set(["1", "on", "t", "true", "y", "yes"]);
 const FALSE_WORDS = new Set(["0", "off", "f", "false", "n", "no"]);
 
 /** A coerced value, or the class of refusal. */
-type Coerced = { value: unknown } | { error: string };
+export type Coerced = { value: unknown } | { error: string };
 
 /** Whether this is a table rather than a list or a null. */
 function isTable(value: unknown): value is Record<string, unknown> {
@@ -171,7 +171,8 @@ function coerceBool(value: unknown): Coerced {
   return { error: "bool_type" };
 }
 
-function coerceInt(value: unknown): Coerced {
+/** Read an `int` field as the reference's model does. */
+export function coerceInt(value: unknown): Coerced {
   if (typeof value === "boolean") {
     return { value: value ? 1 : 0 };
   }

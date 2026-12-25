@@ -33,7 +33,7 @@ export interface OutboundPost {
   /** For each connection attempt, and for the whole of what follows one. */
   timeoutS: number;
   /** How a socket is opened. Straight to the address unless a test says otherwise. */
-  dial?: (address: string, port: number, timeoutS: number) => Promise<Duplex>;
+  dial?: ((address: string, port: number, timeoutS: number) => Promise<Duplex>) | undefined;
   /** Certificates to trust instead of the platform's. */
   ca?: string | undefined;
 }
