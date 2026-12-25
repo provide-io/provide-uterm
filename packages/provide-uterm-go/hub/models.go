@@ -52,6 +52,9 @@ type HijackSession struct {
 	// AwaitingApproval is the id of the approval request that holds the lease's
 	// input, "" when nothing is held.
 	AwaitingApproval string
+	// LastServedEventSeq is the event_seq of the last screen that its holder was
+	// given.
+	LastServedEventSeq int
 }
 
 // HijackLease is a view object over the three hijack fields on a

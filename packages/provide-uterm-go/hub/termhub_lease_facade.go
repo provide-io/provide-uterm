@@ -358,9 +358,11 @@ func (h *TermHub) PrepareBrowserInput(workerID string, ws BrowserConn) bool {
 
 // -- Polling facade ----------------------------------------------------------
 
-// WaitForSnapshot requests a fresh snapshot and polls until one arrives.
-func (h *TermHub) WaitForSnapshot(ctx context.Context, workerID string, timeoutMs int) (map[string]any, error) {
-	return h.Polling.WaitForSnapshot(ctx, workerID, timeoutMs)
+// WaitForSnapshot waits for a screen that lease has not been given yet.
+func (h *TermHub) WaitForSnapshot(
+	ctx context.Context, workerID string, lease *HijackSession, timeoutMs int,
+) (map[string]any, error) {
+	return h.Polling.WaitForSnapshot(ctx, workerID, lease, timeoutMs)
 }
 
 // WaitForGuard polls until the snapshot satisfies the prompt-id/regex guards.

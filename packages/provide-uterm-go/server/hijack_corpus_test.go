@@ -8,7 +8,6 @@ package server
 import (
 	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"reflect"
 	"testing"
@@ -71,13 +70,9 @@ func TestHijackSnapshotCorpus(t *testing.T) {
 		worker := ts.setupWorker(t, "w1")
 		headers := as("admin1", row.Role)
 		hijackID := acquireLease(t, ts, "w1", adminHeaders())
-		// Newer than the request, which is all this port accepts.
-		stored := maps.Clone(row.Stored)
-		stored["ts"] = 4e9
-		committed := ts.hub.CommitSnapshot("w1", worker, stored)
+		committed := ts.hub.CommitSnapshot("w1", worker, row.Stored)
 		rec := ts.do("GET", "/worker/w1/hijack/"+hijackID+"/snapshot?wait_ms=50", "", headers)
 		answer := decode(t, rec.Body.Bytes())
-		row.Snapshot["ts"] = 4e9
 		row.Snapshot["event_seq"] = float64(committed["event_seq"].(int)) // the lease is an event too
 		if rec.Code != http.StatusOK || !reflect.DeepEqual(answer["snapshot"], any(row.Snapshot)) ||
 			answer["prompt_id"] != row.PromptID {
@@ -112,7 +107,7 @@ func TestHijackSnapshotFailsClosed(t *testing.T) {
 	ts := policyServer(t, roleGate{err: errors.New("webhook down")})
 	worker := ts.setupWorker(t, "w1")
 	hijackID := acquireLease(t, ts, "w1", adminHeaders())
-	ts.hub.CommitSnapshot("w1", worker, map[string]any{"type": "snapshot", "screen": "SECRET", "ts": 4e9})
+	ts.hub.CommitSnapshot("w1", worker, map[string]any{"type": "snapshot", "screen": "SECRET"})
 	rec := ts.do("GET", "/worker/w1/hijack/"+hijackID+"/snapshot?wait_ms=50", "", adminHeaders())
 	if rec.Code != http.StatusServiceUnavailable || decode(t, rec.Body.Bytes())["detail"] != outputPolicyUnavailable {
 		t.Errorf("%d %s", rec.Code, rec.Body.String())
@@ -176,5 +171,33 @@ func TestHijackLeaseCorpus(t *testing.T) {
 		if status != row.Status {
 			t.Errorf("%s: %d, want %d", row.Name, status, row.Status)
 		}
+	}
+}
+
+// A lease is given each screen once, and at once: also one that the worker sent
+// before the holder asked, whatever its clock says.
+func TestHijackSnapshotIsTheNextOne(t *testing.T) {
+	ts := newTestServer(t, nil)
+	worker := ts.setupWorker(t, "w1")
+	commit := func(screen string) {
+		ts.hub.CommitSnapshot("w1", worker, map[string]any{"type": "snapshot", "screen": screen, "ts": 1.0})
+	}
+	next := func(hijackID string) any {
+		t.Helper()
+		rec := ts.do("GET", "/worker/w1/hijack/"+hijackID+"/snapshot?wait_ms=50", "", adminHeaders())
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+		snapshot, _ := decode(t, rec.Body.Bytes())["snapshot"].(map[string]any)
+		return snapshot["screen"]
+	}
+	commit("first")
+	hijackID := acquireLease(t, ts, "w1", adminHeaders())
+	got := []any{next(hijackID), next(hijackID)}
+	commit("second")
+	commit("third")
+	got = append(got, next(hijackID), next(hijackID))
+	if want := []any{"first", nil, "third", nil}; !reflect.DeepEqual(got, want) {
+		t.Errorf("was given %v, want %v", got, want)
 	}
 }

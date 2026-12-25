@@ -195,7 +195,7 @@ func TestWaitForSnapshotViaPolling(t *testing.T) {
 	st := registerWorkerState(h, "w1", worker)
 	// A snapshot with ts newer than the request wall time is already present.
 	st.LastSnapshot = map[string]any{"ts": clk.Wall() + 10, "screen": "ready"}
-	snap, err := h.WaitForSnapshot(bg(), "w1", 1000)
+	snap, err := h.WaitForSnapshot(bg(), "w1", nil, 1000)
 	mustEqual(t, err, nil, "no err")
 	if snap == nil || snap["screen"] != "ready" {
 		t.Fatalf("expected snapshot, got %v", snap)

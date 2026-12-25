@@ -226,7 +226,7 @@ func (s *Server) handleHijackSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	waitMS := queryInt(r, "wait_ms", 1500, 50, 10000)
-	snapshot, _ := s.deps.Hub.WaitForSnapshot(ctx, workerID, waitMS)
+	snapshot, _ := s.deps.Hub.WaitForSnapshot(ctx, workerID, hs, waitMS)
 	// Holding the lease grants input, not a way around the output policy.
 	snapshot, ok = s.redactedSnapshot(w, r, workerID, snapshot)
 	if !ok {
