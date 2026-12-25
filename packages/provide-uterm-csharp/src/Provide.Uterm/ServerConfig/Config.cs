@@ -60,6 +60,17 @@ public sealed class AuthConfig
     public string? WebhookIdpSecret { get; set; }
     public double WebhookIdpTimeoutS { get; set; } = 2.0;
     public string WebhookIdpOnFailure { get; set; } = "deny";
+    /// <summary>Believe only an answer signed with <see cref="WebhookIdpSecret"/>.</summary>
+    public bool WebhookIdpRequireSignedResponse { get; set; } = true;
+    /// <summary>
+    /// Believe only an answer that names the nonce of its request. One replayed to
+    /// this process is refused either way; one replayed to another is not.
+    /// </summary>
+    public bool WebhookIdpRequireResponseNonce { get; set; }
+    /// <summary>Headers sent to the identity provider besides those that carry credentials.</summary>
+    public List<string> WebhookIdpForwardHeaders { get; set; } = new();
+    /// <summary>Cookies sent to it besides those that carry credentials.</summary>
+    public List<string> WebhookIdpForwardCookies { get; set; } = new();
 }
 
 public sealed class ServerBindConfig

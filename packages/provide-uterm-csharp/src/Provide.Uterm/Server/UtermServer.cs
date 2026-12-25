@@ -156,6 +156,7 @@ public sealed partial class UtermServer : IAsyncDisposable
     /// Exposed so a test can assert what the factory wired onto it — a callback
     /// the factory forgets is invisible from outside.</summary>
     internal TermHub HubForTests => _deps.Hub;
+    internal ApiKeyStore ApiKeysForTests => EnsureApiKeys();
 
     /// <summary>The metric sink this server was built with, for the same reason.</summary>
 

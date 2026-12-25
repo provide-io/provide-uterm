@@ -36,9 +36,15 @@ internal static class PublicKeyText
     {
         var match = Base64.Match(Space.Replace(text, ""));
         var digits = match.Groups[1].Value.Replace('-', '+').Replace('_', '/');
-        return digits.Length % 4 == 1
-            ? []
-            : Convert.FromBase64String(digits.PadRight((digits.Length + 3) / 4 * 4, '='));
+        if (digits.Length % 4 == 1)
+        {
+            return [];
+        }
+
+        // Filled up with digits, not with padding: the last one may have bits to
+        // spare, and .NET refuses padding after bits that are not zero.
+        var data = Convert.FromBase64String(digits.PadRight((digits.Length + 3) / 4 * 4, 'A'));
+        return data[..(digits.Length * 6 / 8)];
     }
 
     /// <summary>The DER elements the data consists of, as tag and content; none unless they fill it.</summary>

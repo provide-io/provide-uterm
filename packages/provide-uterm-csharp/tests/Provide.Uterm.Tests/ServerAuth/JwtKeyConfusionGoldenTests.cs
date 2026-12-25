@@ -159,6 +159,7 @@ public sealed class JwtKeyConfusionGoldenTests : IDisposable
     [InlineData("30 ff 02 01 11 02 01 03", false)] // a length nothing could have
     [InlineData("31 06 02 01 11 02 01 03", false)] // no sequence
     [InlineData("30", false)]
+    [InlineData("30 06 02 01 11 02 01 3f", true)]
     [InlineData("30 03 02 01 11", false)]
     [InlineData("", false)]
     public void A_key_without_its_PEM_header_is_a_public_key(string der, bool isKey)

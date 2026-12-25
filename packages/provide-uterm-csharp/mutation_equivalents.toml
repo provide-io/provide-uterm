@@ -337,22 +337,3 @@ caller, this entry must be revisited — a test could then distinguish the two \
 by writing an unparseable `max_sessions` and asserting the prior value \
 survives."""
 
-[[stryker_equivalent]]
-file = "ServerConfig/Load.cs"
-mutator = "Statement mutation"
-code = "if (team.Length == 0) return;"
-original = "return;"
-replacement = ";"
-reason = """\
-ApplyCfAccessTeamDomain: `if (team.Length == 0) return;` on line 578, the \
-*first* of two identical empty-string guards (the second is line 591, after \
-the scheme/slash/suffix strip, and is itself a real mutant that the suite \
-kills). Every statement between them is a pure string query with no side \
-effect on `a`, and none can turn an empty `team` into a non-empty one: on \
-`""`, both `StartsWith` tests are false, `IndexOf('/')` is -1 so the slice \
-never runs, `EndsWith` is false, and `Trim()` is `""`. So if `team` is \
-already `""` at line 578 it is still `""` at line 591, which returns in its \
-place with an identical outcome; and if `team` is non-empty at 578 the \
-original does not return there either. Either way, removing line 578's \
-`return` changes nothing any test can observe — confirmed by hand-applying \
-the mutant and running the full 336-test perimeter green."""
