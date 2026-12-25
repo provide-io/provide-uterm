@@ -12,8 +12,6 @@
 //! - A message over the size limit ends the connection with 1009 instead of
 //!   being skipped, which left the stream without its framing.
 //! - A control frame without a type counts against the control limit too.
-//! - A `fanout_send` whose group or command is no text is answered with an
-//!   error; the reference's connection died of it.
 //! - A resume whose token store fails costs the resume, not the connection.
 
 mod dispatch;

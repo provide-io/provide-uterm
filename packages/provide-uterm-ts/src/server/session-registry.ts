@@ -112,6 +112,7 @@ export function filterSessions(
 export class SessionRegistry {
   readonly #definitions = new Map<string, SessionDefinition>();
   readonly #states = new Map<string, SessionRuntimeState>();
+  readonly #lives = new Map<string, symbol>();
   readonly #recordingEnabledByDefault: boolean;
 
   constructor(definitions: readonly SessionDefinition[], recordingEnabledByDefault: boolean) {
@@ -129,6 +130,14 @@ export class SessionRegistry {
   /** One session's definition, or nothing when no session has that id. */
   definition(sessionId: string): SessionDefinition | undefined {
     return this.#definitions.get(sessionId);
+  }
+
+  /**
+   * What tells a session from any other that ever had its id, or nothing when
+   * there is none. It stays the same however the session is changed.
+   */
+  life(sessionId: string): symbol | undefined {
+    return this.#lives.get(sessionId);
   }
 
   /** One session's status, or nothing when no session has that id. */
@@ -157,6 +166,7 @@ export class SessionRegistry {
   add(definition: SessionDefinition): void {
     this.#definitions.set(definition.session_id, definition);
     this.#states.set(definition.session_id, { ...INITIAL_RUNTIME_STATE });
+    this.#lives.set(definition.session_id, Symbol(definition.session_id));
   }
 
   /** Have a session be what `definition` says from now on. How it is doing stays. */
@@ -168,6 +178,7 @@ export class SessionRegistry {
   remove(sessionId: string): void {
     this.#definitions.delete(sessionId);
     this.#states.delete(sessionId);
+    this.#lives.delete(sessionId);
   }
 
   /** Move a session to a new runtime state. One that is gone has none. */

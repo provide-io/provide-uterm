@@ -184,12 +184,12 @@ fn oversized_animations_are_refused() {
     ));
     let render_with = |pixels, bytes| {
         let mut renderer = Renderer::new(1, 1, ColorMode::Ansi16);
-        (renderer.pixels, renderer.bytes) = (pixels, bytes);
+        (renderer.pixels, renderer.chars) = (pixels, bytes);
         renderer.push(&solid(1, 1, RED))
     };
     render_with(MAX_IMAGE_PIXELS - 1, 0).unwrap();
     render_with(MAX_IMAGE_PIXELS, 0).unwrap_err();
-    render_with(0, MAX_IMAGE_OUTPUT_BYTES).unwrap_err();
+    render_with(0, MAX_IMAGE_OUTPUT_CHARS).unwrap_err();
 }
 
 #[test]

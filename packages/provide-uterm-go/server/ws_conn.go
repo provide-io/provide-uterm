@@ -67,6 +67,7 @@ type browserConn struct {
 	wsBase
 	deckmux.AnonConn
 	principal *serverauth.Principal
+	sourceIP  string // where it was opened from, for the audit log
 	// closeGrace overrides browserCloseGrace for this connection when it is
 	// non-zero. It is a field rather than a package variable a test assigns,
 	// because a handler left running by an earlier test reads the grace too, and

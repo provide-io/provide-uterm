@@ -21,6 +21,8 @@ from cf_fencing_helpers import (
 from provide.uterm.cloudflare.contracts import frame_json
 from provide.uterm.cloudflare.do.ushell import _recording_available
 
+from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
+
 
 async def test_worker_replacement_reapplies_active_pause_and_displaces_old_generation() -> None:
     runtime = _runtime()
@@ -39,7 +41,7 @@ async def test_worker_replacement_reapplies_active_pause_and_displaces_old_gener
     assert runtime.worker_ws is new_worker
     assert runtime._worker_generation != old_generation
     assert _control(new_worker.sent[0])["action"] == "pause"
-    assert old_worker.closed == (1012, "worker replaced")
+    assert old_worker.closed == (WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON)
     row = runtime.store.load_session(runtime.worker_id)
     assert row is not None and row["worker_generation"] == runtime._worker_generation
 
@@ -58,8 +60,21 @@ async def test_displaced_worker_frames_are_rejected() -> None:
     await runtime.webSocketMessage(old_worker, frame_json("term", data="stale-output"))
 
     assert browser.sent == []
-    assert old_worker.closed == (1008, "stale worker generation")
+    # The code tells it not to come back: the two would displace each other for ever.
+    assert old_worker.closed == (4409, "another connection of this worker took over")
     assert runtime.worker_ws is new_worker
+
+
+async def test_a_worker_that_nobody_replaced_may_come_back() -> None:
+    runtime = _runtime()
+    worker = _BlockingWorkerWs()
+    worker.release.set()
+    assert await runtime.register_worker_socket(worker)
+    assert await runtime.unregister_worker_socket(worker)
+
+    await runtime.webSocketMessage(worker, frame_json("term", data="late"))
+
+    assert worker.closed == (1008, "stale worker generation")
 
 
 async def test_current_worker_generation_accepts_a_rebound_edge_proxy() -> None:

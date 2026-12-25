@@ -44,6 +44,7 @@ import {
 import { registerHostedConnectors } from "./connect/index.ts";
 import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
 import type { OutputPolicy } from "./output-policy.ts";
+import { policyWebhookOf } from "./policy-webhook.ts";
 import { SessionHub } from "./session-hub.ts";
 import { SessionLifecycle } from "./session-lifecycle.ts";
 import { buildRecordingStore, recordingSettingsFrom } from "./session-recording.ts";
@@ -70,6 +71,8 @@ export interface BootstrapOptions {
   document?: Readonly<Record<string, unknown>> | undefined;
   /** Overrides the document's `auth.mode`, as a command line would. */
   authMode?: string | undefined;
+  /** Where the built frontend is. Without it the pages are there and its files are not. */
+  frontendDir?: string | undefined;
   /** The clock, in seconds. The runtime's own unless a test says otherwise. */
   now?: (() => number) | undefined;
   /** Where the stub IdP's secrets come from. The runtime's own by default. */
@@ -165,11 +168,8 @@ export interface BootstrappedServer {
    * `conformance/EGRESS_GUARD.md`. Computed here, once, because this is where
    * the server is built from configuration: a permission recomputed at each
    * call site is a permission that ends up answered two different ways, and
-   * the bind term in particular is easy to forget in one of them.
-   *
-   * Exposed rather than held privately because the thing that consumes it —
-   * webhook registration and delivery — is not in this port yet. Whoever adds
-   * it takes this value; it must not derive its own.
+   * the bind term in particular is easy to forget in one of them. The
+   * session webhooks are handed this value.
    */
   allowLoopbackDestinations: boolean;
 }
@@ -224,25 +224,6 @@ function auditChainSettings(
   const { chain_enabled: isKept, chain_file: path } = section(config, "audit");
   const checkpointEveryS = section(config, "control_plane").reap_interval_s as number;
   return isKept ? { path: path as string, heads, checkpointEveryS } : undefined;
-}
-
-/** The gate for the operator's policy engine, if one is configured. */
-function webhookInputPolicy(
-  config: Readonly<Record<string, unknown>>,
-  now: BootstrapOptions["now"],
-): InputPolicyGate | undefined {
-  const governance = section(config, "governance");
-  const url = governance.policy_webhook_url as string | null;
-  if (!url) {
-    return undefined;
-  }
-  return new WebhookInputPolicyGate({
-    url,
-    secret: (governance.policy_webhook_secret as string | null) ?? undefined,
-    timeoutS: governance.policy_webhook_timeout_s as number,
-    egressProxyUrl: section<SecuritySettings>(config, "security").egress_proxy_url ?? undefined,
-    now,
-  });
 }
 
 /**
@@ -300,9 +281,10 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // metrics surface into nothing while every call site still read correctly.
   const metrics = new Map<string, number>();
   registerHostedConnectors(options.logger ?? getLogger("provide.uterm.server.connectors"));
+  const policyWebhook = policyWebhookOf(config, options.now);
   const hub = new SessionHub({
     wallNow: options.now,
-    inputPolicy: options.inputPolicy ?? webhookInputPolicy(config, options.now),
+    inputPolicy: options.inputPolicy ?? (policyWebhook && new WebhookInputPolicyGate(policyWebhook)),
     outputPolicy: options.outputPolicy,
     restAcquireRate: config.rest_acquire_rate_limit_per_sec as number,
     restSendRate: config.rest_send_rate_limit_per_sec as number,
@@ -340,6 +322,9 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     defaultVisibility: section(config, "security").default_session_visibility as string,
     blockPrivateConnectorTargets: security.block_private_connector_targets,
   });
+  // Read off the merged document, so a deployment that never mentioned
+  // `[webhooks]` still gets the reference's own default and the bind term.
+  const allowLoopbackDestinations = effectiveAllowLoopbackDestinations(config as unknown as WebhookEgressConfig);
   const app = createServerApp({
     registry,
     auth,
@@ -353,13 +338,13 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     logger: options.logger,
     auditChain: auditChainSettings(config, new MemoryControlPlane()),
     securityHeaders: resolveSecurityHeaders(security),
+    frontendDir: options.frontendDir,
     allowedOrigins: section(config, "server").allowed_origins as string[],
     allowAdhocBrowserObservers: section(config, "auth").allow_adhoc_browser_observers as boolean,
     testMode: options.testMode,
+    config,
+    allowLoopbackDestinations,
   });
-  // Read off the merged document, so a deployment that never mentioned
-  // `[webhooks]` still gets the reference's own default and the bind term.
-  const allowLoopbackDestinations = effectiveAllowLoopbackDestinations(config as unknown as WebhookEgressConfig);
   // The address that was judged above, and no other spelling of it.
   const listen = { host, port: section(config, "server").port as number };
   return { app, registry, hub, runtimes, auth, token, listen, config, metrics, allowLoopbackDestinations };

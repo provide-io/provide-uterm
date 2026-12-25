@@ -291,3 +291,74 @@ async def test_a_socket_that_cannot_take_its_backlog_drops_it() -> None:
 
     assert browser not in hub._startup_pending_frames
     assert browser in hub._startup_pending_browsers
+
+
+@pytest.mark.asyncio
+async def test_a_hijack_from_the_window_is_delivered_on_activation() -> None:
+    """The state sent at the start was read before; the next one comes when the hijack changes again."""
+    hub = await _hub_with_worker("w-hijack")
+    owner, other, late = AsyncMock(), AsyncMock(), AsyncMock()
+    await hub.register_browser("w-hijack", owner, "admin")
+    for browser in (other, late):
+        await hub.register_browser("w-hijack", browser, "viewer", defer_broadcast=True)
+
+    assert (await hub.try_acquire_ws_hijack("w-hijack", owner))[0]
+    await hub.broadcast_hijack_state("w-hijack")
+    assert _decoded(late) == [], "a browser mid-startup must not be written to yet"
+    await hub.activate_browser_broadcasts("w-hijack", late)
+
+    (state,) = _decoded(late)
+    assert (state["type"], state["hijacked"], state["owner"]) == ("hijack_state", True, "other")
+    assert _decoded(owner)[-1]["owner"] == "me"
+
+
+@pytest.mark.asyncio
+async def test_only_the_last_hijack_state_of_the_window_is_delivered() -> None:
+    hub = await _hub_with_worker("w-last")
+    owner, late = AsyncMock(), AsyncMock()
+    await hub.register_browser("w-last", owner, "admin")
+    await hub.register_browser("w-last", late, "viewer", defer_broadcast=True)
+
+    await hub.try_acquire_ws_hijack("w-last", owner)
+    await hub.broadcast_hijack_state("w-last")
+    await hub.broadcast("w-last", dict(_HTTP_REQ))
+    await hub.try_release_ws_hijack("w-last", owner)
+    await hub.broadcast_hijack_state("w-last")
+    await hub.activate_browser_broadcasts("w-last", late)
+
+    row, state = _decoded(late)
+    assert row["type"] == "http_req"
+    assert (state["type"], state["hijacked"], state["owner"]) == ("hijack_state", False, None)
+
+
+@pytest.mark.asyncio
+async def test_a_hijack_that_a_dead_browser_ends_is_told_to_the_one_starting_up() -> None:
+    hub = await _hub_with_worker("w-ends")
+    owner, late = AsyncMock(), AsyncMock()
+    await hub.register_browser("w-ends", owner, "admin")
+    await hub.try_acquire_ws_hijack("w-ends", owner)
+    owner.send_text.side_effect = RuntimeError("socket gone")
+
+    async def join(_payload: str) -> None:
+        await hub.register_browser("w-ends", late, "viewer", defer_broadcast=True)
+        raise RuntimeError("socket gone")
+
+    owner.send_text.side_effect = join
+    await hub.broadcast_hijack_state("w-ends")
+    await hub.activate_browser_broadcasts("w-ends", late)
+
+    assert [(frame["type"], frame["hijacked"]) for frame in _decoded(late)] == [("hijack_state", False)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("told", ["worker_connected", "worker_disconnected", "input_mode_changed"])
+async def test_a_state_of_the_session_from_the_window_is_delivered_on_activation(told: str) -> None:
+    """The hello said how it was when the browser was registered, and nothing says it again."""
+    hub = await _hub_with_worker("w-state")
+    browser = AsyncMock()
+    await hub.register_browser("w-state", browser, "viewer", defer_broadcast=True)
+
+    await hub.broadcast("w-state", {"type": told})
+    await hub.activate_browser_broadcasts("w-state", browser)
+
+    assert [frame["type"] for frame in _decoded(browser)] == [told]

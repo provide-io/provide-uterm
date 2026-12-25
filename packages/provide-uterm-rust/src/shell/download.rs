@@ -1,68 +1,79 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Bounded downloads, and the `fetch` command.
+//! What the shell asks of the web, and the `fetch` command.
+//!
+//! Every request of `fetch`, `render` and `cast` is made by [`Downloader`], and
+//! [`allowed`] sees every address before it is asked, that of a redirect too:
+//! the one place for a rule on where the shell may go.
 
 use std::error::Error;
-use std::io;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use reqwest::{Client, Method, Response};
-use tokio::fs::OpenOptions;
-use tokio::io::AsyncReadExt;
+use percent_encoding::{percent_encode, AsciiSet, CONTROLS};
+use reqwest::header::LOCATION;
+use reqwest::{redirect, Client, Method, Response, StatusCode};
+use tokio::time::timeout;
+use url::Url;
 
 use super::context::CommandOutput;
 use super::dispatcher::error;
 use super::output::{GREEN, RED, RESET, YELLOW};
-use crate::pycompat::split_word;
+use crate::pycompat::{split_scheme, split_word};
 
-/// The longest a `fetch` may take, body included.
+/// The longest a `fetch` may take, redirects and body included.
 pub const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
-/// The longest a `cast` or `render` download may take.
+/// The longest `cast` and `render` may take to get their file.
 pub const MEDIA_TIMEOUT: Duration = Duration::from_secs(30);
-/// The largest file or body `cast` and `render` read.
+/// The largest file `cast` and `render` read.
 pub const MAX_DOWNLOAD_BYTES: usize = 32 * 1024 * 1024;
 /// The user agent requests carry.
 pub const USER_AGENT: &str = "provide-uterm/1.0";
 
+/// The most redirects that are followed.
+pub(super) const MAX_REDIRECTS: usize = 10;
 /// The most of a body `fetch` reads.
 const FETCH_READ_BYTES: usize = 4096;
 /// The most of a body `fetch` shows, in characters.
 const FETCH_PREVIEW_CHARS: usize = 800;
-/// What an unreadable file is opened with, so that opening a FIFO returns.
-#[cfg(unix)]
-const NONBLOCK: i32 = libc::O_NONBLOCK;
+/// What a `Location` may hold and a URL may not, besides what is not ASCII.
+const NO_URL: &AsciiSet = &CONTROLS.add(b' ');
 
-/// Why a `cast` or `render` source could not be read.
+/// Why there is no answer, or none of use.
 #[derive(Debug, thiserror::Error)]
-pub(super) enum DownloadError {
-    #[error("file not found: {0}")]
-    FileNotFound(String),
-    #[error("unsupported URL scheme (use http://, https://, or file://)")]
+pub(super) enum RequestError {
+    #[error("invalid method: {0}")]
+    Method(String),
+    #[error("unsupported URL scheme (use http:// or https://)")]
     Scheme,
-    #[error("cannot fetch: HTTP Error {}: {}", .0.as_u16(), .0.canonical_reason().unwrap_or_default())]
-    Status(reqwest::StatusCode),
-    #[error("cannot fetch: larger than {} MiB", MAX_DOWNLOAD_BYTES >> 20)]
-    TooLarge,
-    #[error("cannot fetch: {0}")]
-    File(#[from] io::Error),
-    #[error("cannot fetch: {}", describe(.0))]
+    #[error("invalid URL: {0}")]
+    Url(#[from] url::ParseError),
+    #[error("invalid URL: it names no host")]
+    NoHost,
+    #[error("HTTP Error {}{}", .0.as_u16(), phrase(*.0))]
+    Status(StatusCode),
+    #[error("longer than {} MiB", MAX_DOWNLOAD_BYTES >> 20)]
+    TooLong,
+    #[error("too many redirects")]
+    TooManyRedirects,
+    #[error("timed out")]
+    TimedOut,
+    #[error("request failed{}", causes(.0))]
     Http(#[from] reqwest::Error),
-    #[error("cannot fetch: TLS is unavailable: {0}")]
+    #[error("TLS is unavailable: {0}")]
     Tls(String),
 }
 
-/// An HTTP error with its causes: its own text says only which stage failed.
+fn phrase(status: StatusCode) -> String {
+    let phrase = status.canonical_reason();
+    phrase.map_or_else(String::new, |phrase| format!(": {phrase}"))
+}
+
+/// The causes of an HTTP error, whose own text says only which stage failed.
 /// The URL stays out, for it may hold a credential.
-fn describe(error: &reqwest::Error) -> String {
-    let mut text = if error.is_timeout() {
-        "timed out".to_owned()
-    } else if error.is_builder() {
-        "invalid request".to_owned()
-    } else {
-        "request failed".to_owned()
-    };
+fn causes(error: &reqwest::Error) -> String {
+    let mut text = String::new();
     let mut cause = error.source();
     while let Some(error) = cause {
         text.push_str(": ");
@@ -85,30 +96,29 @@ async fn read_up_to(mut response: Response, limit: usize) -> reqwest::Result<Vec
     Ok(body)
 }
 
-/// Reads a regular file of at most [`MAX_DOWNLOAD_BYTES`].
-///
-/// The check is made on the open file, so that a path that changes meanwhile
-/// cannot make this read a device or wait on a FIFO.
-async fn read_file(path: &str) -> Result<Vec<u8>, DownloadError> {
-    let not_found = || DownloadError::FileNotFound(path.to_owned());
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    options.custom_flags(NONBLOCK);
-    let file = options
-        .open(path)
-        .await
-        .map_err(|error| match error.kind() {
-            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => not_found(),
-            _ => error.into(),
-        })?;
-    if !file.metadata().await?.is_file() {
-        return Err(not_found());
+/// `url`, if the shell may ask it.
+fn allowed(url: &str) -> Result<Url, RequestError> {
+    let (scheme, rest) = split_scheme(url);
+    if !matches!(scheme.as_str(), "http" | "https") {
+        return Err(RequestError::Scheme);
     }
-    let mut data = Vec::new();
-    let limit = MAX_DOWNLOAD_BYTES as u64 + 1;
-    file.take(limit).read_to_end(&mut data).await?;
-    Ok(data)
+    // The parser would take the path's first part for a host that is missing.
+    let rest = rest.strip_prefix("//").ok_or(RequestError::NoHost)?;
+    if rest.starts_with(['/', '\\']) {
+        return Err(RequestError::NoHost);
+    }
+    Ok(Url::parse(url)?)
+}
+
+/// Where a response redirects to.
+fn redirected(from: &Url, response: &Response) -> Result<Option<Url>, RequestError> {
+    let is_redirect = matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308);
+    let location = response.headers().get(LOCATION);
+    let Some(location) = location.filter(|to| is_redirect && !to.is_empty()) else {
+        return Ok(None);
+    };
+    let location = percent_encode(location.as_bytes(), NO_URL).to_string();
+    allowed(from.join(&location)?.as_str()).map(Some)
 }
 
 /// The commands' HTTP client, built when first needed.
@@ -122,61 +132,83 @@ impl Downloader {
         clippy::disallowed_methods,
         reason = "what a shell user fetches is their own doing, as in the reference"
     )]
-    fn client(&self) -> Result<&Client, DownloadError> {
+    fn client(&self) -> Result<&Client, RequestError> {
         if let Some(client) = self.client.get() {
             return Ok(client);
         }
         // The crate's one TLS configuration: the platform verifier over the
         // aws-lc-rs provider.
         let tls = crate::client::wsconn::tls_config()
-            .map_err(|failure| DownloadError::Tls(failure.to_string()))?;
+            .map_err(|failure| RequestError::Tls(failure.to_string()))?;
         let client = Client::builder()
             .tls_backend_preconfigured((*tls).clone())
             .user_agent(USER_AGENT)
-            .connect_timeout(FETCH_TIMEOUT)
+            .redirect(redirect::Policy::none())
             .build()?;
         Ok(self.client.get_or_init(|| client))
     }
 
-    /// The contents of an `http://`, `https://` or `file://` URL. A file URL's
-    /// path is `path_of` what follows the scheme.
-    pub(super) async fn read(
+    /// Asks `url`, and whatever it redirects to, for the first `max_bytes`.
+    async fn ask(
         &self,
+        mut method: Method,
         url: &str,
-        path_of: impl FnOnce(&str) -> String,
-    ) -> Result<Vec<u8>, DownloadError> {
-        let data = if let Some(path) = url.strip_prefix("file://") {
-            read_file(&path_of(path)).await?
-        } else if url.starts_with("http://") || url.starts_with("https://") {
-            let request = self.client()?.get(url).timeout(MEDIA_TIMEOUT);
+        mut body: Option<&str>,
+        max_bytes: usize,
+    ) -> Result<(StatusCode, Vec<u8>), RequestError> {
+        let mut url = allowed(url)?;
+        for _ in 0..=MAX_REDIRECTS {
+            let mut request = self.client()?.request(method.clone(), url.clone());
+            if let Some(body) = body {
+                request = request.body(body.to_owned());
+            }
             let response = request.send().await?;
             let status = response.status();
-            if !status.is_success() {
-                return Err(DownloadError::Status(status));
+            let Some(next) = redirected(&url, &response)? else {
+                return Ok((status, read_up_to(response, max_bytes).await?));
+            };
+            url = next;
+            // After these two the same request is made again, body and all.
+            if !matches!(status.as_u16(), 307 | 308) {
+                body = None;
+                if method != Method::HEAD {
+                    method = Method::GET;
+                }
             }
-            read_up_to(response, MAX_DOWNLOAD_BYTES + 1).await?
-        } else {
-            return Err(DownloadError::Scheme);
-        };
-        if data.len() > MAX_DOWNLOAD_BYTES {
-            return Err(DownloadError::TooLarge);
         }
-        Ok(data)
+        Err(RequestError::TooManyRedirects)
     }
 
-    async fn request(
+    /// As [`Self::ask`], for no longer than `limit`, however slowly the answer
+    /// comes.
+    pub(super) async fn request(
         &self,
-        method: Method,
+        method: &str,
         url: &str,
-        body: &str,
-    ) -> Result<(u16, Vec<u8>), DownloadError> {
-        let mut request = self.client()?.request(method, url).timeout(FETCH_TIMEOUT);
-        if !body.is_empty() {
-            request = request.body(body.to_owned());
+        body: Option<&str>,
+        max_bytes: usize,
+        limit: Duration,
+    ) -> Result<(StatusCode, Vec<u8>), RequestError> {
+        let method = Method::from_bytes(method.as_bytes())
+            .map_err(|_| RequestError::Method(method.to_owned()))?;
+        let asking = self.ask(method, url, body, max_bytes);
+        timeout(limit, asking)
+            .await
+            .unwrap_or(Err(RequestError::TimedOut))
+    }
+
+    /// The whole of a picture or a recording.
+    pub(super) async fn read(&self, url: &str) -> Result<Vec<u8>, RequestError> {
+        // One more than is allowed, to notice it.
+        let most = MAX_DOWNLOAD_BYTES + 1;
+        let (status, data) = self.request("GET", url, None, most, MEDIA_TIMEOUT).await?;
+        if !status.is_success() {
+            return Err(RequestError::Status(status));
         }
-        let response = request.send().await?;
-        let status = response.status().as_u16();
-        Ok((status, read_up_to(response, FETCH_READ_BYTES).await?))
+        if data.len() > MAX_DOWNLOAD_BYTES {
+            return Err(RequestError::TooLong);
+        }
+        Ok(data)
     }
 
     /// `fetch [-X METHOD] <url> [body]`.
@@ -192,12 +224,10 @@ impl Downloader {
         if url.is_empty() {
             return error("usage: fetch [-X METHOD] <url> [body]");
         }
-        let Ok(method) = Method::from_bytes(method.as_bytes()) else {
-            return error("invalid HTTP method");
-        };
-        match self.request(method, url, body).await {
-            Ok((status, body)) => CommandOutput::text(&preview(status, &body)),
-            Err(DownloadError::Http(failure)) => error(&describe(&failure)),
+        let body = Some(body).filter(|body| !body.is_empty());
+        let answer = self.request(&method, url, body, FETCH_READ_BYTES, FETCH_TIMEOUT);
+        match answer.await {
+            Ok((status, body)) => CommandOutput::text(&preview(status.as_u16(), &body)),
             Err(failure) => error(&failure.to_string()),
         }
     }

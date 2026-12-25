@@ -186,6 +186,13 @@ public sealed class ShellConnector : BaseConnector
 {
     private readonly string _shell;
 
+    /// <summary>
+    /// The shell of a session: whoever types there can read its environment, so it gets
+    /// none of the secrets that are in this process's.
+    /// </summary>
+    internal static Pty.PtyTransport TransportFor(string shell) =>
+        new(shell) { ProgramEnvironment = Pty.ChildEnvironment.OfThisProcess() };
+
     public ShellConnector(string? shell = null)
     {
         _shell = shell ?? Environment.GetEnvironmentVariable("SHELL") ?? "/bin/sh";
@@ -193,7 +200,7 @@ public sealed class ShellConnector : BaseConnector
 
     public override async Task StartAsync(CancellationToken cancellationToken = default)
     {
-        var transport = new Pty.PtyTransport(_shell);
+        var transport = TransportFor(_shell);
         // UTF-8, as the reference's PTY connector decodes a local program's
         // output: it is not a BBS drawing in CP437.
         var session = new TransportSession(

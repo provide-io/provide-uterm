@@ -139,6 +139,7 @@ public sealed partial class UtermServer
                 ctx.RequestAborted).ConfigureAwait(false);
             await _deps.Hub.Conn.ActivateBrowserBroadcastsAsync(workerId, conn, ctx.RequestAborted)
                 .ConfigureAwait(false);
+            await _deps.Hub.ShowPendingApprovalsAsync(workerId, conn, role, ctx.RequestAborted).ConfigureAwait(false);
 
             // One budget per connection, built here rather than on the hub: the
             // reference builds both buckets inside its WebSocket handler, and sharing
@@ -392,6 +393,7 @@ public sealed partial class UtermServer
             return;
         }
 
+        var arrival = Hub.ConnectionManager.NextArrival();
         using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
         var conn = new BrowserWsConn(ws);
         // Seed the hub's state for a session it has not seen with that
@@ -405,14 +407,7 @@ public sealed partial class UtermServer
         // to turn a session the operator configured as `open` into one only a
         // lease holder may type at — an arbitration nobody asked for.
         var hadWorkerState = _deps.Hub.Registry.Contains(workerId);
-        if (!await _deps.Hub.Conn.RegisterWorkerAsync(workerId, conn, ctx.RequestAborted)
-                .ConfigureAwait(false))
-        {
-            await WebSocketCloseHandler.CloseAndTerminateAsync(
-                    ws, WebSocketCloseStatus.PolicyViolation, "worker registration rejected")
-                .ConfigureAwait(false);
-            return;
-        }
+        if (!await TakesWorkerAsync(workerId, conn, ws, arrival, ctx.RequestAborted).ConfigureAwait(false)) return;
 
         if (!hadWorkerState && _deps.Registry.TryGetDefinition(workerId, out var wdef))
         {

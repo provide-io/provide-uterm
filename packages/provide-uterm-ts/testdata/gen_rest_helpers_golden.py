@@ -80,6 +80,11 @@ MATCH_CASES: list[tuple[str, Any, str | None, str | None]] = [
     ("both guards hold", {"prompt_detected": {"prompt_id": "bash"}, "screen": "ready"}, "bash", "ready"),
     ("only the prompt id holds", {"prompt_detected": {"prompt_id": "bash"}, "screen": "busy"}, "bash", "ready"),
     ("only the regex holds", {"prompt_detected": {"prompt_id": "zsh"}, "screen": "ready"}, "bash", "ready"),
+    # The prompt is at the end; no more than that is searched, because the
+    # search of a megabyte would not end.
+    ("in the last 8192 characters", {"screen": "ready" + "." * 8187}, None, "ready"),
+    ("before them", {"screen": "ready" + "." * 8188}, None, "ready"),
+    ("where they begin is no line", {"screen": "." * 8193}, None, r"^\.{8192}"),
 ]
 
 # (name, pattern)
@@ -92,7 +97,8 @@ COMPILE_CASES: list[tuple[str, str | None]] = [
     ("one over the length limit", "a" * (MAX_EXPECT_REGEX_LEN + 1)),
     ("far over the length limit", "a" * 10_000),
     ("unsafe", "(a+)+"),
-    ("unsafe alternation", "(a|b)+"),
+    ("unsafe alternation", "(a|aa)+b"),
+    ("an ordinary prompt", r"^\w+@\w+:.*\$ $"),
     ("unsafe but over-long", "(a+)+" + "b" * MAX_EXPECT_REGEX_LEN),
     ("uncompilable", "("),
     ("uncompilable class", "[z-a]"),

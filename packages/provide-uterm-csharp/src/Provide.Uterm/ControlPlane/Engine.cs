@@ -184,7 +184,11 @@ public interface IEngine
     Task CloseAsync(CancellationToken ct = default);
     Task MigrateAsync(CancellationToken ct = default);
     Task<ITx> BeginAsync(CancellationToken ct = default);
-    Task<int> ReapAsync(double now, int retentionS, CancellationToken ct = default);
+    /// <summary>
+    /// Delete the rows that expired, or were deleted, revoked or settled, more than
+    /// <paramref name="retentionS"/> seconds before <paramref name="now"/>; how many those were.
+    /// </summary>
+    Task<int> ReapAsync(double now, long retentionS, CancellationToken ct = default);
     Task<AuditHead?> GetAuditHeadAsync(CancellationToken ct = default);
     Task SetAuditHeadAsync(long seq, string recordHash, CancellationToken ct = default);
     ISessionStore Sessions();
@@ -240,24 +244,26 @@ public sealed class MemoryEngine : IEngine
 
     public Task<ITx> BeginAsync(CancellationToken ct = default) => Task.FromResult<ITx>(new MemoryTx());
 
-    public Task<int> ReapAsync(double now, int retentionS, CancellationToken ct = default)
+    public Task<int> ReapAsync(double now, long retentionS, CancellationToken ct = default)
     {
         var cutoff = now - retentionS;
-        var removed = 0;
         lock (_lock)
         {
-            foreach (var id in _sessions.Keys.ToList())
-            {
-                var s = _sessions[id];
-                if (s.DeletedAt is double d && d < cutoff)
-                {
-                    _sessions.Remove(id);
-                    removed++;
-                }
-            }
+            // A null is before nothing.
+            return Task.FromResult(
+                Drop(_resumeTokens, row => row.RevokedAt < cutoff || row.ExpiresAt < cutoff)
+                + Drop(_sessionTokens, row => row.RevokedAt < cutoff || row.ExpiresAt < cutoff)
+                + Drop(_sessions, row => row.DeletedAt < cutoff)
+                + Drop(_leases, row => row.DeletedAt < cutoff || row.LeaseExpiresAt < cutoff)
+                + Drop(_approvals, row => row.ResolvedAt < cutoff));
         }
+    }
 
-        return Task.FromResult(removed);
+    private static int Drop<T>(Dictionary<string, T> rows, Func<T, bool> old)
+    {
+        var gone = rows.Where(row => old(row.Value)).Select(row => row.Key).ToList();
+        gone.ForEach(key => rows.Remove(key));
+        return gone.Count;
     }
 
     public Task<AuditHead?> GetAuditHeadAsync(CancellationToken ct = default)

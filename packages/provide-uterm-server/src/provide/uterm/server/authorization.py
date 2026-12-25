@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 from provide.uterm.server import _http
@@ -24,6 +24,9 @@ if TYPE_CHECKING:
 
 Role = str
 Capability = str
+
+# Least privileged first.
+_BROWSER_ROLES = ("viewer", "operator", "admin")
 
 ROLE_CAPABILITIES: dict[Role, frozenset[Capability]] = {
     "viewer": frozenset({"session.read", "session.recording.read", "graphical.target.read"}),
@@ -111,17 +114,17 @@ def is_share_viewer(principal: Principal, session_id: str) -> bool:
 
     That is a ``share:{session_id}:...`` subject holding nothing beyond the
     ``viewer`` role and no session-scoped admin grant -- the token an embedder
-    mints so someone can watch one session. A tunnel share *operator* uses the
-    same subject prefix but holds a session-scoped ``admin`` grant, so it is
-    not one, and neither is an owner, an operator or a global admin.
+    mints so someone can watch one session. An owner, an operator or an admin
+    is not one.
 
-    Nor is a tunnel share viewer (``share:{id}:viewer`` from a tunnel share
-    cookie): tunnel shares have their own revocation, token rotation, and a
-    viewer cutoff would also refuse the links a rotation hands out.
+    Nor is whoever holds a tunnel link: those have their own revocation, token
+    rotation, and a viewer cutoff would also refuse the links a rotation hands
+    out.
     """
     return (
         principal.subject_id.startswith(f"share:{session_id}:")
         and not principal.tunnel_share
+        and principal.link is None
         and principal.roles <= frozenset({"viewer"})
         and principal.admin_session_scope is None
     )
@@ -199,11 +202,10 @@ class LocalAuthorizationProvider:
         return capability in await self.capabilities_for(principal)
 
     async def is_admin(self, principal: Principal) -> bool:
-        # A session-scoped admin grant (tunnel share-operator) is NOT a global
-        # administrator: it confers admin rights on a single session only. Such
-        # principals must fail the global admin check so the grant cannot leak
-        # to other sessions; per-session admin is resolved via
-        # ``_is_admin_for_session``.
+        # A session-scoped admin grant is NOT a global administrator: it
+        # confers admin rights on a single session only. Such principals must
+        # fail the global admin check so the grant cannot leak to other
+        # sessions; per-session admin is resolved via ``_is_admin_for_session``.
         return "admin" in principal.roles and principal.admin_session_scope is None
 
     @staticmethod
@@ -584,8 +586,24 @@ class AuthorizationService:
         issued = _issued_at(principal)
         return issued is None or issued <= cutoff
 
+    def _judge_of(self, principal: Principal) -> AuthorizationProvider:
+        """Who judges *principal* by who they are.
+
+        Nobody signed in when all there is is a tunnel link. That is no case
+        for a policy engine: the local rules know nobody without a role.
+        """
+        return LocalAuthorizationProvider() if principal.is_only_a_link else self._provider
+
+    @staticmethod
+    def _identities(principal: Principal, *, by_link: bool = True) -> tuple[Principal, ...]:
+        """Who the caller is: whoever signed in and, where a tunnel link counts, its holder."""
+        if principal.link is None:
+            return (principal,)
+        signed_in = () if principal.is_only_a_link else (replace(principal, link=None),)
+        return (principal.link, *signed_in) if by_link else signed_in
+
     async def capabilities_for(self, principal: Principal) -> frozenset[Capability]:
-        provider: Any = self._provider
+        provider: Any = self._judge_of(principal)
         method = getattr(provider, "capabilities_for", None)
         if callable(method):
             return cast("frozenset[Capability]", await method(principal))
@@ -595,69 +613,87 @@ class AuthorizationService:
         return role in principal.roles
 
     async def has_capability(self, principal: Principal, capability: Capability) -> bool:
-        provider: Any = self._provider
+        provider: Any = self._judge_of(principal)
         method = getattr(provider, "has_capability", None)
         if callable(method):
             return bool(await method(principal, capability))
         return capability in await self.capabilities_for(principal)
 
     async def is_admin(self, principal: Principal) -> bool:
-        provider: Any = self._provider
+        provider: Any = self._judge_of(principal)
         method = getattr(provider, "is_admin", None)
         if callable(method):
             return bool(await method(principal))
         return await LocalAuthorizationProvider().is_admin(principal)
 
     async def is_owner(self, principal: Principal, session: SessionDefinition) -> bool:
-        provider: Any = self._provider
+        provider: Any = self._judge_of(principal)
         method = getattr(provider, "is_owner", None)
         if callable(method):
             return bool(await method(principal, session))
         return await LocalAuthorizationProvider().is_owner(principal, session)
 
-    async def can_read_session(self, principal: Principal, session: SessionDefinition) -> bool:
+    async def can_read_session(self, principal: Principal, session: SessionDefinition, *, by_link: bool = True) -> bool:
+        """Whether *principal* may see the session, by who they are or, unless *by_link* is off, by a tunnel link."""
+        for one in self._identities(principal, by_link=by_link):
+            if await self._may_read("can_read_session", one, session):
+                return True
+        return False
+
+    async def can_read_recording(self, principal: Principal, session: SessionDefinition) -> bool:
+        for one in self._identities(principal):
+            if await self._may_read("can_read_recording", one, session):
+                return True
+        return False
+
+    async def _may_read(self, what: str, principal: Principal, session: SessionDefinition) -> bool:
         # Checked here, ahead of the provider, so no provider -- local RBAC, a
         # webhook, a visibility of "public" -- can readmit a revoked viewer.
         if self.share_viewer_revoked(principal, session.session_id):
             return False
-        provider: Any = self._provider
-        method = getattr(provider, "can_read_session", None)
-        if callable(method):
-            return bool(await method(principal, session))
-        return await LocalAuthorizationProvider().can_read_session(principal, session)
-
-    async def can_read_recording(self, principal: Principal, session: SessionDefinition) -> bool:
-        if self.share_viewer_revoked(principal, session.session_id):
-            return False
-        provider: Any = self._provider
-        method = getattr(provider, "can_read_recording", None)
-        if callable(method):
-            return bool(await method(principal, session))
-        return await LocalAuthorizationProvider().can_read_recording(principal, session)
+        method = getattr(self._provider, what, None)
+        if not callable(method):
+            method = getattr(LocalAuthorizationProvider(), what)
+        return bool(await method(principal, session))
 
     async def can_create_session(self, principal: Principal) -> bool:
-        provider: Any = self._provider
+        provider: Any = self._judge_of(principal)
         method = getattr(provider, "can_create_session", None)
         if callable(method):
             return bool(await method(principal))
         return await LocalAuthorizationProvider().can_create_session(principal)
 
     async def can_mutate_session(self, principal: Principal, session: SessionDefinition, action: Capability) -> bool:
-        provider: Any = self._provider
+        """Whether *principal* may do *action* to the session, by who they are.
+
+        A tunnel link counts for nothing here; see :meth:`can_drive_session`.
+        """
+        provider: Any = self._judge_of(principal)
         method = getattr(provider, "can_mutate_session", None)
         if callable(method):
             return bool(await method(principal, session, action))
         return await LocalAuthorizationProvider().can_mutate_session(principal, session, action)
 
+    async def can_drive_session(self, principal: Principal, session: SessionDefinition, action: Capability) -> bool:
+        """Whether *principal* may do *action* at the session's terminal, by who they are or by a control link.
+
+        For hijacking, typing and the input mode. Whatever outlives the link or
+        is about the session itself is for :meth:`can_mutate_session`.
+        """
+        for one in self._identities(principal):
+            if await self.can_mutate_session(one, session, action):
+                return True
+        return False
+
     async def can_read_profile(self, principal: Principal, profile: ConnectionProfile) -> bool:
-        provider: Any = self._provider
+        provider: Any = self._judge_of(principal)
         method = getattr(provider, "can_read_profile", None)
         if callable(method):
             return bool(await method(principal, profile))
         return await LocalAuthorizationProvider().can_read_profile(principal, profile)
 
     async def can_mutate_profile(self, principal: Principal, profile: ConnectionProfile) -> bool:
-        provider: Any = self._provider
+        provider: Any = self._judge_of(principal)
         method = getattr(provider, "can_mutate_profile", None)
         if callable(method):
             return bool(await method(principal, profile))
@@ -665,9 +701,10 @@ class AuthorizationService:
 
     async def resolve_browser_role(self, principal: Principal, session: SessionDefinition) -> str:
         provider = self._provider
-        if hasattr(provider, "resolve_browser_role"):
-            return await provider.resolve_browser_role(principal, session)
-        return await LocalAuthorizationProvider().resolve_browser_role(principal, session)
+        if not hasattr(provider, "resolve_browser_role"):
+            provider = LocalAuthorizationProvider()
+        roles = [await provider.resolve_browser_role(one, session) for one in self._identities(principal)]
+        return max(roles, key=_BROWSER_ROLES.index)
 
     async def aclose(self) -> None:
         """Release any provider-held resources (e.g. a pooled webhook client).

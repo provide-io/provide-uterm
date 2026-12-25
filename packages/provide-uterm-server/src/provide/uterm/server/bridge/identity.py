@@ -30,18 +30,26 @@ class Principal:
     display_name: str | None = None
     # When set, the principal's ``admin`` role is confined to this single
     # session id: it grants admin capabilities on the named session only and
-    # is NOT a global administrator. Used by tunnel share-operator principals
-    # so a per-session grant cannot escalate into cross-session admin if the
-    # principal is ever resolved independently of the request path.
+    # is NOT a global administrator.
     admin_session_scope: str | None = None
     # True for the principal a tunnel share cookie resolves to. Tunnel shares
     # are revoked by rotating their tokens, so the share-viewer cutoff (which
     # is for embedder-minted share JWTs) never applies to them.
     tunnel_share: bool = False
+    # The principal of the tunnel link the caller holds besides, for the
+    # session that the request is about. It is good for the terminal: reading
+    # it and, for a control link, driving it. Everything else is judged by who
+    # the caller is, so whatever does not ask about a link does not honour one.
+    link: Principal | None = None
 
     @property
     def name(self) -> str:
         return self.display_name or self.subject_id
+
+    @property
+    def is_only_a_link(self) -> bool:
+        """Whether the caller holds a tunnel link and did not sign in."""
+        return self.link is not None and self.link.subject_id == self.subject_id
 
 
 @runtime_checkable

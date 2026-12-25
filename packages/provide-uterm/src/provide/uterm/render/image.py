@@ -124,6 +124,10 @@ def image_to_ansi_frames(
     n_frames = getattr(img, "n_frames", 1)
     if n_frames > MAX_FRAMES or img.width * img.height * n_frames > MAX_PIXELS:
         raise ValueError("image is too large")
+    # A GIF says how large its screen is. Pillow enlarges it for a picture that lies outside.
+    screen = (
+        (int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")) if img.format == "GIF" else None
+    )
     duration_ms = img.info.get("duration", 0) or 0
     fps = 1000.0 / duration_ms if duration_ms > 0 else 0.0
 
@@ -131,10 +135,14 @@ def image_to_ansi_frames(
     px_h = rows * 2
 
     frames: list[str] = []
-    written = 0
+    written = seen = 0
 
     for frame_idx in range(n_frames):
         img.seek(frame_idx)
+        # Not before now is it known how large this one is, and it is not decoded yet.
+        seen += img.width * img.height
+        if seen > MAX_PIXELS or screen not in (None, img.size):
+            raise ValueError("image is too large")
         frame = img.convert("RGBA").resize((px_w, px_h), Image.LANCZOS)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
         pixels = frame.load()
         frames.append(render_frame(pixels, px_w, px_h, sgr_fn))

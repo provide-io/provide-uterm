@@ -5,19 +5,33 @@
 
 /** Which command of `uterm-ts` was asked for. One line for each. */
 
-import { runServer, SERVER_USAGE, type ServerSurroundings } from "./server.ts";
+import { AUDIT } from "./audit.ts";
+import { type Command, type Surroundings, UsageError } from "./command.ts";
+import { SERVER } from "./server.ts";
 
-type Command = (argv: readonly string[], surroundings: ServerSurroundings) => Promise<number>;
+const COMMANDS: ReadonlyMap<string | undefined, Command> = new Map([
+  ["server", SERVER],
+  ["audit", AUDIT],
+]);
 
-const COMMANDS: ReadonlyMap<string | undefined, Command> = new Map([["server", runServer]]);
-
-/** Run one, and return the exit code: two for one there is not. */
-export async function runUterm(argv: readonly string[], surroundings: ServerSurroundings): Promise<number> {
-  const [name, ...rest] = argv;
+/** Run one, and return the exit code: two for one there is not, or that was not called as it can be. */
+export async function runUterm([name, ...rest]: readonly string[], surroundings: Surroundings): Promise<number> {
   const command = COMMANDS.get(name);
   if (command === undefined) {
-    surroundings.say(SERVER_USAGE);
+    for (const { usage } of COMMANDS.values()) {
+      surroundings.say(usage);
+    }
     return 2;
   }
-  return command(rest, surroundings);
+  try {
+    return await command.run(rest, surroundings);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      surroundings.say(error.message);
+      surroundings.say(command.usage);
+      return 2;
+    }
+    surroundings.say(`uterm-ts ${name}: ${(error as Error).message}`);
+    return 1;
+  }
 }

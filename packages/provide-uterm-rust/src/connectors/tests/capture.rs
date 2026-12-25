@@ -501,3 +501,32 @@ fn no_row_is_rendered_only_to_be_dropped() {
     session.with_emulator(|emulator| emulator.process(b"\r\nc"));
     assert_eq!(lock(&kept).scrollback.to_vec(), ["b"]);
 }
+
+#[tokio::test]
+async fn a_changed_configuration_is_taken_while_it_runs() {
+    let captured = captured(&json!({"cols": 80, "rows": 24}));
+    captured.start().await;
+    let wide = "x".repeat(90);
+    captured.say(&wide).await;
+    captured.shows("xxxxxxxxxx\n").await;
+    let change = |more: Value| {
+        let mut changed = config(&json!({"socket_path": captured.socket}));
+        changed.extend(config(&more));
+        captured.connector.reconfigure(&changed)
+    };
+    assert!(change(json!({"cols": 100, "rows": 40})).expect("fine"));
+    captured.shows(&wide).await;
+    let snapshot = captured.connector.snapshot();
+    assert_eq!((snapshot.cols, snapshot.rows), (100, 40));
+    for refused in [json!({"cols": 5000}), json!({"cols": 90, "bogus": 1})] {
+        change(refused).expect_err("no such terminal");
+    }
+    assert!(!change(json!({"socket_path": "/run/other.sock"})).expect("fine"));
+    assert_eq!(captured.connector.snapshot().cols, 100);
+    captured.connector.stop().await.expect("stop");
+
+    let telnet = json!({"host": "127.0.0.1", "port": 1});
+    let telnet = super::super::build("s", "s", "telnet", &config(&telnet)).expect("built");
+    let same = config(&json!({"host": "127.0.0.1", "port": 1}));
+    assert!(!telnet.reconfigure(&same).expect("fine"));
+}

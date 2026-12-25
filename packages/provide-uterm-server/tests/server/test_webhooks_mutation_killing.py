@@ -29,6 +29,7 @@ import json
 import socket
 import threading
 import time
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -283,12 +284,12 @@ class TestValidateWebhookPattern:
     def test_non_string_rejected_exact_message(self) -> None:
         with pytest.raises(ValueError) as exc:
             validate_webhook_pattern(123)  # type: ignore[arg-type]
-        assert str(exc.value) == "webhook pattern must be a string"
+        assert str(exc.value) == "invalid pattern: not a string"
 
     def test_invalid_regex_rejected_exact_message(self) -> None:
         with pytest.raises(ValueError) as exc:
             validate_webhook_pattern("(unclosed")
-        assert str(exc.value) == "webhook pattern is not a valid regex"
+        assert str(exc.value) == "invalid pattern: not a valid regex"
 
 
 # ===========================================================================
@@ -813,7 +814,8 @@ def denv() -> Any:
     env = _DeliverEnv()
     with (
         patch("provide.uterm.server.webhooks._delivery_addresses", env.guard),
-        patch("provide.uterm.server.webhooks.asyncio.sleep", env.sleep),
+        # Not asyncio's own: whatever other tests left running would sleep with it.
+        patch("provide.uterm.server.webhooks.asyncio", SimpleNamespace(**{**vars(asyncio), "sleep": env.sleep})),
         patch("provide.uterm.server.webhooks.logger", env.log),
         patch("provide.uterm.server.webhooks.inject_trace_context", env.inject),
         patch("provide.uterm.server.webhooks._http.send_checked", env.post),

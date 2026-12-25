@@ -11,9 +11,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"unicode/utf8"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
@@ -87,39 +87,13 @@ func requestedSubject(r *http.Request, sessionID string) (string, error) {
 	var value any
 	_ = json.Unmarshal(token, &value)
 	subject, isString := value.(string)
-	if !isString || spellsLoneSurrogate(token) {
+	if !isString || controlchannel.HasLoneSurrogate(string(token)) {
 		return "", errInvalidRevokeBody
 	}
 	if !serverauth.IsShareSubjectOf(subject, sessionID) {
 		return "", errNotThisSessionsSubject
 	}
 	return subject, nil
-}
-
-// spellsLoneSurrogate reports whether a JSON string token (quotes included)
-// holds a \u escape of a surrogate that is not half of a pair. encoding/json
-// decodes one to U+FFFD, a subject other than the one sent; the other ports
-// refuse it as not text, and so does this one. The token has already decoded,
-// so every escape in it is complete.
-func spellsLoneSurrogate(token []byte) bool {
-	high := false
-	for i := 0; i < len(token); i++ {
-		code := -1
-		if token[i] == '\\' {
-			i++
-			if token[i] == 'u' {
-				parsed, _ := strconv.ParseUint(string(token[i+1:i+5]), 16, 16)
-				code = int(parsed)
-				i += 4
-			}
-		}
-		low := code >= 0xDC00 && code <= 0xDFFF
-		if high != low {
-			return true
-		}
-		high = code >= 0xD800 && code <= 0xDBFF
-	}
-	return false
 }
 
 // handleRevokeViewers records a share-viewer cutoff for the session, or for one

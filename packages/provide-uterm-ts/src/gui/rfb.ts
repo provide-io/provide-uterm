@@ -22,8 +22,8 @@
 
 import { connect as netConnect, type Socket } from "node:net";
 
-import { MAX_CUT_TEXT } from "../vnc/rfb-filter.js";
-import { type GraphicalSession, MAX_DIMENSION, RgbaImage } from "./session.js";
+import { MAX_CUT_TEXT } from "../vnc/rfb-filter.ts";
+import { type GraphicalSession, MAX_DIMENSION, RgbaImage } from "./session.ts";
 
 /** Encodings this client asks for, in preference order. */
 export const ENCODING_RAW = 0;

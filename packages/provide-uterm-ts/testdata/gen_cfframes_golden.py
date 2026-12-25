@@ -50,6 +50,15 @@ CONTROL_CASES: list[tuple[str, dict[str, Any]]] = [
     ("input that is null", {"type": "input", "data": None, "ts": TS}),
     ("input with nothing in it", {"type": "input", "ts": TS}),
     ("snapshot", {"type": "snapshot", "screen": "$ ", "ts": TS, "cursor": {"x": 1}}),
+    (
+        "snapshot with its cursor, size and prompt",
+        {"type": "snapshot", "screen": "$ ", "ts": TS, "cursor": {"x": 2, "y": 0}, "cols": 80, "rows": 25}
+        | {"prompt_detected": {"prompt_id": "shell"}, "screen_hash": "h"},
+    ),
+    (
+        "snapshot with a size and prompt that are none",
+        {"type": "snapshot", "screen": "$ ", "ts": TS, "cursor": [2, 0], "cols": "80", "rows": 0, "prompt_detected": 1},
+    ),
     ("snapshot without a screen", {"type": "snapshot", "ts": TS}),
     ("snapshot whose screen is null", {"type": "snapshot", "screen": None, "ts": TS}),
     ("term", {"type": "term", "data": "out", "ts": TS}),

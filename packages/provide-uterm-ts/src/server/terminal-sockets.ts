@@ -58,7 +58,7 @@ function openWorker(app: AppServices, { params, request }: RouteCall): SocketHan
   );
 }
 
-function openBrowser(app: AppServices, { params, principal }: RouteCall): SocketHandler | Response {
+function openBrowser(app: AppServices, { params, principal, clientAddress }: RouteCall): SocketHandler | Response {
   const workerId = params.worker_id as string;
   return (
     malformedId(workerId) ??
@@ -70,11 +70,11 @@ function openBrowser(app: AppServices, { params, principal }: RouteCall): Socket
         connection.close(1008, NOT_ALLOWED);
         return;
       }
-      await serveBrowser(app.hub, workerId, connection, principal, role, () =>
+      const dismissed = () =>
         app.revocations.revoked(principal, workerId)
           ? { code: VIEWER_REVOKED_CLOSE_CODE, reason: VIEWER_REVOKED_REASON }
-          : undefined,
-      );
+          : undefined;
+      await serveBrowser(app.hub, workerId, connection, principal, role, dismissed, clientAddress);
     })
   );
 }

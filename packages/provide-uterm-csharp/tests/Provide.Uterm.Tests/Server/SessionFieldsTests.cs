@@ -38,9 +38,9 @@ public sealed class SessionFieldsTests
     [InlineData("""{"session_id": "new", "tags": "a"}""", "tags must be a list of strings")]
     [InlineData("""{"session_id": "new", "input_mode": "closed"}""", "input_mode must be 'open' or 'hijack', got: 'closed'")]
     [InlineData("""{"session_id": "new", "visibility": "Private"}""", "visibility must be 'public', 'operator', or 'private', got: 'Private'")]
-    [InlineData("""{"session_id": "new", "visibility": null}""", "visibility must be 'public', 'operator', or 'private', got: 'None'")]
-    [InlineData("""{"session_id": "new", "visibility": true}""", "visibility must be 'public', 'operator', or 'private', got: 'True'")]
-    [InlineData("""{"session_id": "new", "visibility": 5}""", "visibility must be 'public', 'operator', or 'private', got: '5'")]
+    [InlineData("""{"session_id": "new", "visibility": null}""", "visibility must be 'public', 'operator', or 'private'")]
+    [InlineData("""{"session_id": "new", "visibility": true}""", "visibility must be 'public', 'operator', or 'private'")]
+    [InlineData("""{"session_id": "new", "visibility": 5}""", "visibility must be 'public', 'operator', or 'private'")]
     public async Task A_session_no_registry_can_hold_is_not_created(string body, string detail)
     {
         await using var server = await StartAsync();
@@ -101,9 +101,9 @@ public sealed class SessionFieldsTests
 
     [Theory]
     [InlineData("""{"visibility": "secret"}""", "Value error, invalid visibility for demo: 'secret'")]
-    [InlineData("""{"visibility": null}""", "Value error, invalid visibility for demo: None")]
+    [InlineData("""{"visibility": null}""", "visibility must be 'public', 'operator', or 'private'")]
     [InlineData("""{"input_mode": "closed"}""", "Value error, invalid input_mode for demo: closed")]
-    [InlineData("""{"input_mode": 3, "visibility": "secret"}""", "Value error, invalid input_mode for demo: 3")]
+    [InlineData("""{"input_mode": 3, "visibility": "secret"}""", "input_mode must be 'open' or 'hijack'")]
     [InlineData("""{"display_name": 5}""", "Input should be a valid string")]
     [InlineData("""{"auto_start": "perhaps"}""", "Input should be a valid boolean, unable to interpret input")]
     [InlineData("""{"auto_start": null}""", "Input should be a valid boolean")]
@@ -147,6 +147,12 @@ public sealed class SessionFieldsTests
 
         var restarted = await C100Server.ReadJsonAsync(await http.PostAsync("/api/sessions/demo/restart", null));
         Assert.False(restarted.GetProperty("config_pending_restart").GetBoolean());
+
+        // Nor does one that is stopped owe anything: the next is built from what is stored.
+        (_, session) = await SendAsync(http, HttpMethod.Patch, "/api/sessions/demo", """{"connector_config": {"k": "w"}}""");
+        Assert.True(session.GetProperty("config_pending_restart").GetBoolean());
+        var stopped = await C100Server.ReadJsonAsync(await http.PostAsync("/api/sessions/demo/disconnect", null));
+        Assert.False(stopped.GetProperty("config_pending_restart").GetBoolean());
 
         (_, session) = await SendAsync(http, HttpMethod.Patch, "/api/sessions/demo", """{"owner": null, "display_name": null, "recording_enabled": null}""");
         Assert.Equal((null, "demo", false), (Text(session, "owner"), Text(session, "display_name"), session.GetProperty("recording_enabled").GetBoolean()));

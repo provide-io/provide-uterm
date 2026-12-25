@@ -485,7 +485,6 @@ public class CoverageTo97Wave5Tests
             WebhookIdpUrl = "https://idp",
             WebhookIdpSecret = "s",
             WebhookIdpTimeoutS = 1.5,
-            WebhookIdpOnFailure = "allow",
         };
         Assert.Equal("jwt", a.Mode);
 

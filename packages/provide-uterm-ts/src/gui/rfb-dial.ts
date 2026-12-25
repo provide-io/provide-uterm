@@ -21,6 +21,9 @@ import { pyFloat } from "../pycompat/index.ts";
 /** How long a console may take to accept a connection, and then to secure it. */
 export const RFB_CONNECT_TIMEOUT_S = 5.0;
 
+/** The longest a target may have it take: whoever stops the server waits for it. */
+export const MAX_RFB_CONNECT_TIMEOUT_S = 60.0;
+
 /** The endpoint form that asks for TLS. */
 const TLS_SCHEME = "rfbs://";
 
@@ -48,7 +51,7 @@ function yes(value: unknown): boolean {
 /** A setting as a wait in seconds; anything that is none is the default. */
 function wait(value: unknown): number {
   const seconds = typeof value === "string" ? pyFloat(value) : typeof value === "object" ? undefined : Number(value);
-  return seconds !== undefined && Number.isFinite(seconds) && seconds > 0 ? seconds : RFB_CONNECT_TIMEOUT_S;
+  return seconds !== undefined && seconds > 0 ? Math.min(seconds, MAX_RFB_CONNECT_TIMEOUT_S) : RFB_CONNECT_TIMEOUT_S;
 }
 
 /**

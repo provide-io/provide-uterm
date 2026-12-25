@@ -46,6 +46,18 @@ It serves:
   `/worker/{id}/input_mode` and `/worker/{id}/disconnect_worker`;
 - `POST /api/sessions/{id}/viewers/revoke` and the held commands under
   `/api/approvals`;
+- fan-out: the groups under `/api/fanout/groups` and what is sent to them, over
+  HTTP and with `fanout_send` on a browser's socket;
+- DeckMux presence: who is in a session, what they look at and who drives;
+- webhooks under `/api/sessions/{id}/webhooks`: the events of a session, signed
+  and sent to an endpoint, for as long as the session exists;
+- connection profiles under `/api/profiles`, and a session from one of them;
+- graphical targets under `/api/graphical-targets`, and through the lease of a
+  session an RFB console of theirs: its screen and input under `gui/`, and the
+  console itself for a browser on `gui/vnc`;
+- the web interface below `ui.app_path`, for whoever the server knows, and the
+  built frontend's files below `ui.assets_path`, for anybody, from the directory
+  `--frontend-dir` names;
 - `/api/health`, `/healthz` and `/readyz`.
 
 With `audit.chain_enabled` it writes down who did what in `audit.chain_file`, each
@@ -60,9 +72,8 @@ sign-in and the capture library are refused.
 
 It does **not** serve:
 
-- tunnels and share links, fan-out, graphical consoles, connection profiles,
-  session webhooks, DeckMux presence, `/api/metrics`, `/api/security-posture` or
-  the web interface;
+- tunnels and share links, litevirt consoles,
+  `/api/metrics` or `/api/security-posture`;
 - PAM capture, previous sessions, or any state that outlives the process
   except the recordings;
 - `header`, `api_key` and webhook authentication, key sets, and any token
@@ -70,6 +81,9 @@ It does **not** serve:
 - authorization, behavioral, telemetry and registry webhooks.
 
 Some of these exist here as tested libraries.
+
+`uterm-ts audit verify PATH` checks an audit log against its hash chain, and with
+`--expected-seq` and `--expected-hash` that it ends where it should.
 
 ### Adding to it
 
@@ -238,8 +252,7 @@ stub identity provider and verified by the ordinary `jwt` path, so a forged
 one is refused by exactly the code a production deployment runs.
 
 The server announces `hijack.rest`, `hijack.ws`, `sessions.rest`, `http.raw`,
-`auth.dev_token` and `status.observed`, and not `fanout.rest.strict`: the fan-out
-scenario is `unsupported` against it.
+`auth.dev_token`, `status.observed` and `fanout.rest.strict`.
 
 Run the matrix from the repository root:
 

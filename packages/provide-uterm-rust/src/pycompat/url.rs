@@ -111,7 +111,7 @@ fn shown(url: &str, marked: bool) -> Option<String> {
 }
 
 /// The scheme in lower case, empty if there is none, and what follows it.
-fn split_scheme(url: &str) -> (String, &str) {
+pub(crate) fn split_scheme(url: &str) -> (String, &str) {
     let is_scheme = |text: &str| {
         text.starts_with(|c: char| c.is_ascii_alphabetic())
             && text

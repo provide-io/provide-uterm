@@ -45,7 +45,6 @@ import asyncio
 import contextlib
 import ipaddress
 import json
-import re
 import socket
 import threading
 import time
@@ -67,7 +66,8 @@ if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub import EventBus
     from provide.uterm.server.bridge.hub.event_view import EventView
 
-from provide.uterm.server.bridge.hub.event_bus import _compile_pattern
+from provide.uterm.server._patterns import compile_bounded
+from provide.uterm.server.bridge.hub.event_bus import DEFAULT_MAX_PATTERN_LENGTH
 
 # ``verify_webhook_signature`` is re-exported (self-alias) for import compatibility:
 # existing callers/tests import it from this module, though it now lives in
@@ -192,12 +192,12 @@ def validate_webhook_pattern(pattern: str | None) -> str | None:
     """Validate a webhook regex pattern."""
     if pattern is None:
         return None
-    if not isinstance(pattern, str):
-        raise ValueError("webhook pattern must be a string")
     try:
-        _compile_pattern(pattern)
-    except (re.error, ValueError) as exc:
-        raise ValueError("webhook pattern is not a valid regex") from exc
+        if not isinstance(pattern, str):
+            raise ValueError("not a string")
+        compile_bounded(pattern, DEFAULT_MAX_PATTERN_LENGTH)
+    except ValueError as exc:
+        raise ValueError(f"invalid pattern: {exc}") from exc
     return pattern
 
 

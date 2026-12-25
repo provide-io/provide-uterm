@@ -19,6 +19,8 @@ type Frame = Record<string, unknown>;
 export class FakeSocket implements SocketConnection {
   /** Every frame the server sent, and its raw output as `{type: "data"}`. */
   readonly received: Frame[] = [];
+  /** Every byte the server sent outside the control channel. */
+  readonly bytes: number[] = [];
   /** How the server ended it, if it did. */
   closed: { code: number; reason: string } | undefined;
   /** Whether what is sent to the peer still arrives. */
@@ -51,6 +53,13 @@ export class FakeSocket implements SocketConnection {
       throw new Error("connection closed");
     }
     this.received.push(...this.#decoder.feed(payload).map(asFrame));
+  }
+
+  async sendBytes(payload: Uint8Array): Promise<void> {
+    if (this.broken || this.#over) {
+      throw new Error("connection closed");
+    }
+    this.bytes.push(...payload);
   }
 
   close(code: number, reason = ""): void {
@@ -131,14 +140,16 @@ export interface Joining {
   broken?: boolean;
 }
 
+/** Where the browsers here connect from. */
+export const BROWSER_ADDRESS = "198.51.100.7";
+
 /** Connect a browser to `hub`. */
 export async function joinBrowser(hub: SessionHub, joining: Joining = {}): Promise<FakeSocket> {
   const { workerId = "w1", role = "admin", principal = known("alice", [role]) } = joining;
   const socket = new FakeSocket();
   socket.broken = joining.broken ?? false;
-  socket.serve((connection) =>
-    serveBrowser(hub, workerId, connection, principal, role, joining.dismissed ?? (() => undefined)),
-  );
+  const { dismissed = () => undefined } = joining;
+  socket.serve((connection) => serveBrowser(hub, workerId, connection, principal, role, dismissed, BROWSER_ADDRESS));
   await settled();
   return socket;
 }

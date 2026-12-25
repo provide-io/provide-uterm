@@ -262,8 +262,7 @@ async def test_route_recording_download() -> None:
     headers = getattr(resp, "headers", {}) or {}
     assert "ndjson" in headers.get("content-type", "")
     assert "w1.jsonl" in headers.get("content-disposition", "")
-    body = getattr(resp, "body", "")
-    lines = [line for line in body.strip().split("\n") if line]
+    lines = [line for line in resp.body.text().strip().split("\n") if line]
     assert len(lines) == 3
 
     for line in lines:

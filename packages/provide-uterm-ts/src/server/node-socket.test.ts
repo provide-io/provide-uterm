@@ -27,6 +27,7 @@ afterEach(async () => {
 async function serve(handler: SocketHandler, upgrade?: ServerApp["upgrade"]): Promise<RunningServer> {
   const app: ServerApp = {
     ready: true,
+    routes: [],
     handle: async () => new Response("plain"),
     upgrade: upgrade ?? (async () => handler),
     start: async () => async () => undefined,
@@ -83,6 +84,25 @@ describe("a conversation", () => {
     peer.send("bye");
     expect(await over).toEqual([1000, ""]);
     expect(heard).toEqual(["heard héllo", "heard é\x1b"]);
+  });
+
+  it("carries bytes as they are, until it is over", async () => {
+    const { connection, peer } = await pair();
+    const heard = once(peer, "message");
+    await connection.sendBytes(Uint8Array.of(0, 128, 255));
+    expect(await heard).toEqual([Buffer.of(0, 128, 255), true]);
+    peer.close();
+    expect(await connection.receive(5)).toBeUndefined();
+    await expect(connection.sendBytes(Uint8Array.of(1))).rejects.toThrow("connection closed");
+  });
+
+  it("says when bytes did not get out", async () => {
+    const { connection } = await pair();
+    const send = vi
+      .spyOn(WebSocket.prototype, "send")
+      .mockImplementation(((_data: unknown, done: (e: Error) => void) => done(new Error("write EPIPE"))) as never);
+    await expect(connection.sendBytes(Uint8Array.of(1))).rejects.toThrow("write EPIPE");
+    send.mockRestore();
   });
 
   it("ends for its handler when the peer leaves, after what it still said", async () => {

@@ -20,16 +20,27 @@ import { ask, serve } from "../testing/served.ts";
 import { handleApprovalRequest } from "./approval-routes.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { handleHijackRequest } from "./hijack-routes.ts";
-import { SERVER_ROUTES } from "./server-routes.ts";
 
 /** Open to anyone. */
 const PUBLIC = ["GET /api/health", "GET /healthz", "GET /readyz"];
 
+/** Open to anyone, for a server that was told where the frontend is. */
+const FILES = ["GET /_terminal/{*path}", "HEAD /_terminal/{*path}"];
+
 /** For somebody the server knows. */
 const GUARDED = [
+  "DELETE /api/fanout/groups/{group_id}",
+  "DELETE /api/graphical-targets/{target_id}",
+  "DELETE /api/profiles/{profile_id}",
   "DELETE /api/sessions",
   "DELETE /api/sessions/{session_id}",
+  "DELETE /api/sessions/{session_id}/webhooks/{webhook_id}",
   "GET /api/approvals",
+  "GET /api/fanout/groups",
+  "GET /api/graphical-targets",
+  "GET /api/graphical-targets/{target_id}",
+  "GET /api/profiles",
+  "GET /api/profiles/{profile_id}",
   "GET /api/sessions",
   "GET /api/sessions/{session_id}",
   "GET /api/sessions/{session_id}/events",
@@ -39,11 +50,25 @@ const GUARDED = [
   "GET /api/sessions/{session_id}/recording/download",
   "GET /api/sessions/{session_id}/recording/entries",
   "GET /api/sessions/{session_id}/snapshot",
+  "GET /api/sessions/{session_id}/webhooks",
+  "GET /app/",
+  "GET /app/connect",
+  "GET /app/inspect/{session_id}",
+  "GET /app/operator/{session_id}",
+  "GET /app/replay/{session_id}",
+  "GET /app/session/{session_id}",
   "GET /worker/{worker_id}/hijack/{hijack_id}/events",
+  "GET /worker/{worker_id}/hijack/{hijack_id}/gui/screenshot",
   "GET /worker/{worker_id}/hijack/{hijack_id}/snapshot",
   "PATCH /api/sessions/{session_id}",
   "POST /api/approvals/{request_id}/approve",
   "POST /api/approvals/{request_id}/reject",
+  "POST /api/fanout/groups",
+  "POST /api/fanout/groups/{group_id}/grants",
+  "POST /api/fanout/groups/{group_id}/send",
+  "POST /api/graphical-targets",
+  "POST /api/profiles",
+  "POST /api/profiles/{profile_id}/connect",
   "POST /api/sessions",
   "POST /api/sessions/{session_id}/analyze",
   "POST /api/sessions/{session_id}/annotate",
@@ -53,38 +78,55 @@ const GUARDED = [
   "POST /api/sessions/{session_id}/mode",
   "POST /api/sessions/{session_id}/restart",
   "POST /api/sessions/{session_id}/viewers/revoke",
+  "POST /api/sessions/{session_id}/webhooks",
   "POST /worker/{worker_id}/disconnect_worker",
+  "POST /worker/{worker_id}/gui/attach",
   "POST /worker/{worker_id}/hijack/acquire",
+  "POST /worker/{worker_id}/hijack/{hijack_id}/gui/click",
+  "POST /worker/{worker_id}/hijack/{hijack_id}/gui/drag",
+  "POST /worker/{worker_id}/hijack/{hijack_id}/gui/key",
+  "POST /worker/{worker_id}/hijack/{hijack_id}/gui/type",
   "POST /worker/{worker_id}/hijack/{hijack_id}/heartbeat",
   "POST /worker/{worker_id}/hijack/{hijack_id}/release",
   "POST /worker/{worker_id}/hijack/{hijack_id}/send",
   "POST /worker/{worker_id}/hijack/{hijack_id}/step",
   "POST /worker/{worker_id}/input_mode",
+  "PUT /api/graphical-targets/{target_id}",
+  "PUT /api/profiles/{profile_id}",
 ];
 
 /** The paths that are upgraded, for somebody the server knows. */
-const SOCKETS = ["WS /ws/browser/{worker_id}/term", "WS /ws/worker/{worker_id}/term"];
+const SOCKETS = [
+  "WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc",
+  "WS /ws/browser/{worker_id}/term",
+  "WS /ws/worker/{worker_id}/term",
+];
 
 const { server: REFERENCE } = loadGolden<{ server: { method: string; path: string; status: number }[] }>(
   "routeaccess_golden.json",
 );
 
+function build() {
+  return bootstrapServer({
+    document: { auth: JWT_AUTH, sessions: [{ session_id: "s", visibility: "public", input_mode: "hijack" }] },
+    frontendDir: import.meta.dirname,
+  });
+}
+
 /** What each route answers when `headers` are all that says who is asking, by status. */
 async function walk(headers: Record<string, string>, id = "s"): Promise<Map<number, string[]>> {
-  const { app } = bootstrapServer({
-    document: { auth: JWT_AUTH, sessions: [{ session_id: "s", visibility: "public", input_mode: "hijack" }] },
-  });
+  const { app } = build();
   const seen = new Map<number, string[]>();
   const see = (status: number, route: string) => seen.set(status, [...(seen.get(status) ?? []), route].sort());
-  for (const { method, template } of SERVER_ROUTES.filter((route) => route.method === "WS")) {
-    const path = template.replace(/\{\w+\}/g, id);
+  for (const { method, template } of app.routes.filter((route) => route.method === "WS")) {
+    const path = template.replace(/\{\*?\w+\}/g, id);
     const opened = await app.upgrade(new Request(`http://127.0.0.1${path}`, { headers }));
     see(opened instanceof Response ? opened.status : 101, `${method} ${template}`);
   }
-  const plain = SERVER_ROUTES.filter((route) => route.method !== "WS");
+  const plain = app.routes.filter((route) => route.method !== "WS");
   for (const template of new Set(plain.map((route) => route.template))) {
     for (const method of HTTP_METHODS) {
-      const path = template.replace(/\{\w+\}/g, id);
+      const path = template.replace(/\{\*?\w+\}/g, id);
       const { status } = await app.handle(new Request(`http://127.0.0.1${path}`, { method, headers }));
       see(status, `${method} ${template}`);
     }
@@ -102,17 +144,20 @@ describe("a caller nobody knows", () => {
     expect(seen.get(200)).toEqual(PUBLIC);
     expect(seen.get(401)).toEqual([...GUARDED, ...SOCKETS]);
     // The other methods of the same paths.
-    expect([...seen.keys()].sort()).toEqual([200, 401, 405]);
+    expect([...seen.keys()].sort()).toEqual([200, 401, 404, 405]);
+    // Files, of which there is none by that name.
+    expect(seen.get(404)).toEqual(FILES);
   });
 
   it("gets from every route here what the reference gives it there", async () => {
     const reference = new Map(REFERENCE.map(({ method, path, status }) => [`${method} ${path}`, status]));
     const seen = await walk({});
     const answered = [...seen].flatMap(([status, routes]) => routes.map((route) => [route, status] as const));
-    for (const { method, template } of SERVER_ROUTES) {
+    for (const { method, template } of build().app.routes) {
       const route = `${method} ${template}`;
+      const there = route.replace("HEAD", "GET").replace("{*", "{");
       // One the reference does not have is nobody's until somebody decides otherwise.
-      expect(new Map(answered).get(route), route).toBe(reference.get(route) ?? 401);
+      expect(new Map(answered).get(route), route).toBe(reference.get(there) ?? 401);
     }
   });
 
@@ -141,7 +186,7 @@ describe("the hub's own routes, mounted without the server's gate", () => {
     return answer?.status;
   }
 
-  it.each(GUARDED.filter((route) => /\/hijack\/|\/input_mode|\/approvals/.test(route)))(
+  it.each(GUARDED.filter((route) => /\/hijack\/(?!.*\/gui\/)|\/input_mode|\/approvals/.test(route)))(
     "ask who is calling: %s",
     async (route) => {
       const [method, template] = route.split(" ") as [string, string];

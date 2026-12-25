@@ -225,6 +225,12 @@ impl Connector for CaptureSession {
         self.inner.set_mode(mode)
     }
 
+    fn reconfigure(&self, config: &Map<String, Value>) -> Result<bool, ConnectorError> {
+        let tried = CaptureConnector::new("", "", config.clone())?;
+        check_size(tried.size().cols(), tried.size().rows())?;
+        Ok(self.capture.reconfigure(config.clone())?)
+    }
+
     /// Empties the scrollback above the screen as well.
     fn clear(&self) {
         lock(&self.kept).scrollback.rows.clear();

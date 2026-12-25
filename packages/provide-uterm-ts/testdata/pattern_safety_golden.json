@@ -134,7 +134,7 @@
    "error": null
   },
   {
-   "name": "realistic prompt guard",
+   "name": "a prompt with three repeats in it",
    "pattern": "(?m)^[\\w.-]+@[\\w.-]+:.*[$#] $",
    "safe": true,
    "error": null
@@ -143,91 +143,91 @@
    "name": "nested quantifier",
    "pattern": "(a+)+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "nested star",
    "pattern": "(a*)*",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "nested counted",
    "pattern": "(a+){2}",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "quantified alternation",
    "pattern": "(a|b)+",
-   "safe": false,
-   "error": "unsafe watch pattern: quantified groups containing alternation are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "quantified alternation, counted",
    "pattern": "(a|b){3}",
-   "safe": false,
-   "error": "unsafe watch pattern: quantified groups containing alternation are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "nested through a non-capturing group",
    "pattern": "(?:a+)+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "nested through a lookahead",
    "pattern": "(?=(a+))+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "nested through a double group",
    "pattern": "((a+))+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "alternation through a double group",
    "pattern": "((a|b))+",
-   "safe": false,
-   "error": "unsafe watch pattern: quantified groups containing alternation are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "alternation through a named group",
    "pattern": "(?P<x>a|b)+",
-   "safe": false,
-   "error": "unsafe watch pattern: quantified groups containing alternation are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "nested through a lookbehind",
    "pattern": "(?<=(a+))+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "not a valid regex"
   },
   {
    "name": "negative lookahead",
    "pattern": "(?!(a+))+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "may take too long"
   },
   {
    "name": "nested through a negative lookbehind",
    "pattern": "(?<!(a+))+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "not a valid regex"
   },
   {
    "name": "unterminated named group",
    "pattern": "(?P<x",
-   "safe": true,
-   "error": null
+   "safe": false,
+   "error": "not a valid regex"
   },
   {
    "name": "unterminated named group with a quantifier",
    "pattern": "(?P<x a+)+",
    "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "error": "not a valid regex"
   },
   {
    "name": "brace that is not a quantifier",
@@ -268,38 +268,38 @@
   {
    "name": "brace after a group, counted",
    "pattern": "(a+){1,2}",
-   "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "arabic-indic digit count",
    "pattern": "(a+){٣}",
-   "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "superscript digit count",
    "pattern": "(a+){²}",
-   "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "fullwidth digit count",
    "pattern": "(a+){３}",
-   "safe": false,
-   "error": "unsafe watch pattern: nested quantified groups are not allowed"
+   "safe": true,
+   "error": null
   },
   {
    "name": "unbalanced close paren",
    "pattern": "a)+",
-   "safe": true,
-   "error": null
+   "safe": false,
+   "error": "not a valid regex"
   },
   {
    "name": "unbalanced open paren",
    "pattern": "(a+",
-   "safe": true,
-   "error": null
+   "safe": false,
+   "error": "not a valid regex"
   },
   {
    "name": "inline flags",
@@ -310,8 +310,8 @@
   {
    "name": "quantifier with no preceding token",
    "pattern": "+",
-   "safe": true,
-   "error": null
+   "safe": false,
+   "error": "not a valid regex"
   },
   {
    "name": "escaped quantifier after a group",
@@ -330,6 +330,3184 @@
    "pattern": "(a)|b+",
    "safe": true,
    "error": null
+  },
+  {
+   "name": "the same twice over, 26 times",
+   "pattern": "(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "the same twice over, 13 times",
+   "pattern": "(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "the same twice over, 14 times",
+   "pattern": "(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "optional, 13 times",
+   "pattern": "a?a?a?a?a?a?a?a?a?a?a?a?a?",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "optional, 14 times",
+   "pattern": "a?a?a?a?a?a?a?a?a?a?a?a?a?a?",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "optional, 14 times, and one that is not",
+   "pattern": "a?a?a?a?a?a?a?a?a?a?a?a?a?a?b",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "a hundred times a hundred",
+   "pattern": "a{0,99}a{0,99}b",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "more than that",
+   "pattern": "a{0,99}a{0,120}b",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "one repeat without a limit",
+   "pattern": "foo.*bar",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "one before it and one after",
+   "pattern": ".*foo.*",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "one between two",
+   "pattern": ".*foo.*bar",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "one that has to be there at the end",
+   "pattern": ".*foo.+",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "one and a count of nine",
+   "pattern": "a*a{0,8}b",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "one and a count of eleven",
+   "pattern": "a*a{0,11}b",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "as long as may be",
+   "pattern": "a{12000}",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "longer than that",
+   "pattern": "a{12001}",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "ends where it must",
+   "pattern": "[^:]*:[^:]*:[^:]*:",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "need not end there",
+   "pattern": "[^:]*:?[^:]*:?x",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "the next may be missing",
+   "pattern": "a*(ba*)?c",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "behind what it does not match",
+   "pattern": ".*>\\s*$",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "behind what it does match",
+   "pattern": ".*\\s\\s*$",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "alternatives that begin with different letters",
+   "pattern": "(?:foo|bar)a*b",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "alternatives that do not",
+   "pattern": "(?:foo|fa)*a*b",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "one alternative may be empty",
+   "pattern": "(?:foo|)*x",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "in each line",
+   "pattern": "^a*a*b",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "in each line, and too much in it",
+   "pattern": "^a*a*a*b",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "in each line, ways that lines do not matter for",
+   "pattern": "^(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)(a|a)b",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "a k that is not ASCII",
+   "pattern": "(?i)K*k*k*x",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "a k that is none",
+   "pattern": "K*k",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a letter that is not ASCII",
+   "pattern": "[^é]*é",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a sign that is not ASCII",
+   "pattern": "\\w*❯",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a digit that is not ASCII",
+   "pattern": "\\D*٣",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a space that is not ASCII",
+   "pattern": "\\S* ",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "only ASCII",
+   "pattern": "(?a)\\w*é",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a dot and a new line",
+   "pattern": "(?:.*\\n){5}x",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a dot that matches a new line",
+   "pattern": "(?s)(?:.*\\n){5}x",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "flags for a part of it",
+   "pattern": "(?s:.*)\\n(?-s:.*)\\nx",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a reference to a long one",
+   "pattern": "(a*)\\1b",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "looks far ahead each time",
+   "pattern": "(?:a(?=\\w*!))+",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "nothing, very often",
+   "pattern": "(?:(?:){60000}){60000}",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "alternatives add up",
+   "pattern": "(?:a*|b*|c*)d{0,2}",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "alternatives of several letters, repeated",
+   "pattern": "(?:foo|bar){3}",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "alternatives of several letters, without a limit",
+   "pattern": "(?:foo|bar)+",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a repeat that gives nothing back",
+   "pattern": "a++b*",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a group that gives nothing back",
+   "pattern": "(?>a+)b",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a lazy repeat of a repeat",
+   "pattern": "(a+)*?b",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "a condition",
+   "pattern": "(a)?(?(1)b|c)",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a condition with much in it",
+   "pattern": "(a+)(?(1)a*|c)d",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "name": "a reference",
+   "pattern": "(\\w)\\1",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "a count upside down",
+   "pattern": "a{2,1}",
+   "safe": false,
+   "error": "not a valid regex"
+  },
+  {
+   "name": "a count that no computer has",
+   "pattern": "a{99999999999999999999}",
+   "safe": false,
+   "error": "not a valid regex"
+  },
+  {
+   "name": "the longest",
+   "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "safe": true,
+   "error": null
+  },
+  {
+   "name": "one longer",
+   "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "safe": false,
+   "error": "longer than 256 characters"
+  }
+ ],
+ "prompts": [
+  {
+   "pattern": ".*prompt.*",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*prompt.*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[$#>] ?$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[$#>] ?$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[$#>%]\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[$#>%]\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[$#>]\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[$#>]\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\w+@\\w+:.*\\$ $",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\w+@\\w+:.*\\$ $",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[\\w.-]+@[\\w.-]+:.*[$#] $",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[\\w.-]+@[\\w.-]+:.*[$#] $",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(\\([\\w.-]+\\)\\s)?[\\w.-]+@[\\w.-]+:.*[$#]\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(\\([\\w.-]+\\)\\s)?[\\w.-]+@[\\w.-]+:.*[$#]\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\[\\w+@\\w+ [^\\]]*\\][$#]\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\[\\w+@\\w+ [^\\]]*\\][$#]\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\[.*\\]\\s*[$#]\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\[.*\\]\\s*[$#]\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^.*@.*[$#>]\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^.*@.*[$#>]\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^.*% $",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^.*% $",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\w+@\\w+ .* % $",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\w+@\\w+ .* % $",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^➜\\s+\\S+",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^➜\\s+\\S+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "PS [A-Z]:\\\\.*>\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "PS [A-Z]:\\\\.*>\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^PS .*> ?$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^PS .*> ?$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(>>>|\\.\\.\\.) $",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(>>>|\\.\\.\\.) $",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "In \\[\\d+\\]:\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "In \\[\\d+\\]:\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\w+[=\\-*!]?[#>] $",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\w+[=\\-*!]?[#>] $",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\w+=[#>]\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\w+=[#>]\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "mysql>\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "mysql>\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\S+[>#]\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\S+[>#]\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\S+@\\S+[>#]\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\S+@\\S+[>#]\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\w+(-\\w+)*[#>]",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\w+(-\\w+)*[#>]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[\\w.-]+(\\(config[^)]*\\))?[#>]\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[\\w.-]+(\\(config[^)]*\\))?[#>]\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[\\w.-]+\\((config|config-if)\\)#\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[\\w.-]+\\((config|config-if)\\)#\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "--More--",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "--More--",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\[(yes|no)\\]:\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\[(yes|no)\\]:\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?i)(login|username|password)\\s*:\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?i)(login|username|password)\\s*:\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "password.*:\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "password.*:\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*\\(y/n\\)\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*\\(y/n\\)\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?i)enter your (choice|selection).*:\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?i)enter your (choice|selection).*:\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "Command \\[.*\\]\\s*:",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "Command \\[.*\\]\\s*:",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(your|main)\\s+(choice|menu)\\s*[:>]\\s*$",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(your|main)\\s+(choice|menu)\\s*[:>]\\s*$",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "Selection\\s*\\(.*\\)\\s*[?:]",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "Selection\\s*\\(.*\\)\\s*[?:]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "Time\\s+left:?\\s*\\[?\\d+:\\d+",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "Time\\s+left:?\\s*\\[?\\d+:\\d+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "<\\d+hp\\s+\\d+m\\s+\\d+mv>",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "<\\d+hp\\s+\\d+m\\s+\\d+mv>",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "press\\s+any\\s+key",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "press\\s+any\\s+key",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\s*\\d+\\)\\s+\\w+",
+   "flags": "",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\s*\\d+\\)\\s+\\w+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  }
+ ],
+ "random": [
+  {
+   "pattern": "(?:\\s*\\sa{1,2}\\n*?|(?>\\na{1,2}[^a][^\\n]+)?)",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^:",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\w",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[^\\n](?>[a ]{2,}\\s{0,9}(?:[^\\n]\\w*){2,}[a ]+|(?:[^\\n][^\\n]{0,9})[a ]){2,}a[^\\n]{0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "a{0,9}\\n{1,2}\\w{0,9}[a ]{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ":*[^\\n]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(a*? *?(?>..*?|[^a]*?\\s{1,2}\\n*?[^\\n])*(?>:{0,9}){1,2})",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\n{2,}[a ](?:\\n{1,2} |\\s{0,9}a{0,9}){1,2}[a ]*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[a ]+(?>[^\\n]{1,2}\\s+\\w+|(?>[^\\n]{1,2}[^\\n]{0,9}\\n* +){1,2}\\w\\w+)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*:(?>:{0,9}[a ]{0,9}(\\w[a ]*[^a])(\\s{1,2}){1,2})*(?> [^\\n]*?)*\\n*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[^a]*\\w(?:(?>\\n*.{1,2}[^a]{0,9})+\\s+\\w*?|(\\n+\\s{0,9})a{1,2}){1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "[^\\n]{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*:\\w",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*:{2,}a[a ]",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(?:(\\s{0,9}[^a][^a]{1,2}\\w?))(?>(\\s+[a ]?a*?|\\n?[^a]\\s{0,9}.)*[^\\n]{0,9}|(:[^a]{1,2} |:?\\na?\\w{1,2})*[^\\n]){2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "[a ] ",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(:+ *(?>\\n{0,9}|a)*?(?:.{1,2}.)|[^\\n]*\\n*?)(?:(\\s*?[^\\n]*[^a]|.*?[a ]{2,}\\s{0,9})[a ](?>.[^a][^\\n]{0,9}a|\\s{0,9}[a ] {2,}\\n)*):.",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\w",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^:+[^a]*[a ]{2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^:",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*\\s*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\n*[^\\n]{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*([a ]?:{0,9}\\w{0,9}|a\\s{1,2})",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ":{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[a ]+:",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^.{2,}\\n*\\n*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "a{1,2}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[^a]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*\\w{0,9}(?:[^a](?:[^\\n]+[^a]\\w*\\n|a)?|\\n:?:{0,9})*[^a]*a+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": " ?:\\n{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(\\s{0,9}a{0,9}\\n{2,})[a ](?:a(?:[^\\n]*?a*[^a]\\s){0,9}){1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^(?:.{1,2}| ?\\n*?[^\\n][a ]{1,2}){0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*.?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".* *a[^\\n]*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[^\\n]+\\w*?(?>[^a]\\s[a ]{0,9}[^a]|[a ]{1,2}\\w*?)*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "\\n:(?:( ):{0,9}\\w{1,2})+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\n[^\\n]? .{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^ [a ]{1,2}(?:([^\\n][^\\n]?[^\\n]|[a ].+[^\\n]+[^\\n])*|(.a \\s*?|[^a]\\s*[^a]?)+.{1,2}.{0,9}.)?\\n?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(?>\\n+[^a]{2,})* a*?a",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": " :a ?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?>:|:{0,9}.)[a ]*\\w((?>\\n+.{0,9}[a ]|[^\\n])?(?:[^a]*?[a ]*?:|[a ][^\\n]{0,9})+\\n*?|:){0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*((?:\\w*.\\n+.|.[^\\n]*\\w*):*)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?>(?>\\n*?.*? {1,2}|[a ].{2,})[^\\n]?.){0,9}(?>([^\\n]{0,9}.? )[^\\n]{1,2}){0,9}a+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?:\\w+\\s{0,9}(:{0,9}){1,2}\\s*?)?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[^a]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*a{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(?:\\n + \\w|a*?.{1,2}\\n*)(?> +\\s\\s*?|\\n?\\w\\n*)*?( :{0,9}.{0,9} ?|[^\\n][^\\n])",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^ (?:(?:[^\\n][^\\n]?){2,}a{2,}){0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "a*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*:\\w[^\\n]{2,}\\s",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^\\w*?:\\w*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(:|(\\n{0,9}[^a]+  {2,})?\\s{0,9})((?::{2,}:{0,9}.{1,2}|\\na{1,2}[a ]{0,9}).{1,2}(?> ){2,}\\n{2,})\\s{1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*a[a ]{0,9}(\\s\\s{2,})*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^(?:(?>[^a]+[a ]{1,2}[^\\n]*?\\n{2,}) *|:( [^\\n].*?[^a]){1,2})*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*:*? \\w",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "a*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^([^a]{0,9}|\\wa(?:\\s{0,9})\\w)\\n?(?::)*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(a{1,2}\\n*?\\w(?>a|:a[^\\n]+\\n+){2,}|([^a]{0,9}\\w{2,}a?){0,9}(a\\n*?)*?\\w)+((?:[a ])[a ]?\\n[a ]{0,9}|[a ]{1,2}[^a]*?[^\\n]\\s*?)a*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "\\n:{2,} (?>(?:[a ]a*\\w{1,2}|:)[a ]{2,}:)*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^\\s? +(?:\\n{0,9}:{2,}){2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^a]a*?[^\\n]",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "[^\\n]{1,2}. ",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*\\s*[a ]+.",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "a{2,}(?>[^\\n])+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?>([^\\n]a?)+[^\\n]|(\\w)?(?>a?\\n:+| {1,2})*?)?\\n",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "\\w[a ] {1,2}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^:*\\s*?\\w*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?::{0,9}(?::{0,9}.{2,}){1,2}[^a]{0,9})  *a*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^\\n]{1,2}[^\\n]\\w?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[a ]([a ]*\\n(?:\\w*?:*){0,9}|[^a]{0,9}(\\n+:a*?)*? (?::{1,2}a?[^\\n]*)*?){0,9}\\w",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[a ] *(:*?|.*(?> {0,9}|.{2,}[a ]*?)+(\\w{0,9}\\n?:\\n{2,})*)?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\w[a ]?[^\\n](\\w{2,}| (\\w{1,2}|[a ]*[a ]{0,9})+(?> +:+[a ]+[^\\n]|[^a]*?:{0,9}.{1,2}\\n+)*?){2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[a ]{0,9}[^a]*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".* ?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[^a]{0,9}\\n?((?> ){1,2}\\w|(?>\\s{0,9} {0,9}\\s|[^\\n]+\\w[a ]{1,2}\\n))(?:[^\\n]*\\s{2,}.{1,2})?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ":{0,9}\\w[^\\n]{0,9}\\w",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\s(?:aa){0,9}[a ]\\n",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\w((?>\\n.*\\w?:{1,2}|\\w?\\w{2,})*?(?::{0,9}[^\\n]+)|(\\n?[a ]{2,}|:{0,9}){2,}(?>\\s{0,9}|\\n\\na.{1,2}){1,2} )",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[^a]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(?:\\s{0,9}(?:\\n{2,}\\s{0,9})*:|a)+\\w[a ]+[^\\n]*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "\\s",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^((?>[^a]{0,9}|:{2,})|\\n?\\w{0,9}[a ]*(?:[a ]{0,9}))?(?:\\s(?>\\n{1,2}\\w[^a]*.{2,}|[^a]{0,9}:{2,}\\s\\s)?\\n+| {1,2}.*?(?:a{2,}[a ][^\\n]{2,}a{1,2}) {2,})",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[a ]*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".* {0,9}(?:(?::+\\n*?|..+ .*))\\s(?:\\s+:*(?:\\n+[^\\n]?[a ]*?|.\\n\\s){1,2}(?>.|\\n*\\n{0,9} *?[a ]){0,9})",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ":?[a ]{0,9}.{0,9} ",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*a {1,2}((?:[^a]\\n?a*\\n){0,9}a*a*[^\\n]*?)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^\\w\\n",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*..:",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(\\w)+\\s.",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^( [^\\n]){0,9}(?:\\n*?.*a)*\\w+(?>[a ]a)?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?:\\w{0,9}(?:\\w{0,9}\\s[^\\n]?){1,2})+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*((?>\\s|[^\\n] a?[^\\n]*?)+.(?:[^\\n]{0,9}:+|:{1,2}\\sa*a)+){1,2} ",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ":{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*\\s{1,2}(\\s?[a ]{1,2}[a ]*|[a ][^a]\\n*?(?:[a ]{2,}.|[^a]a)*?)*?[^\\n]{2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "[^a][^a]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[a ]{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?>:(\\n{1,2}a{0,9}|\\s+\\n*)?[^\\n]*|\\n{0,9}(\\s?.{0,9}a{1,2}\\s?)[^\\n](.[^a][^\\n]+\\w{1,2}|.{2,} ?){1,2})*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "((?>[^\\n][^a]a{0,9}[^a]){0,9}(?:\\s+[^a]?\\s\\s+|a*?\\s{0,9})+: {2,}){0,9}:{1,2}:*?a+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "\\s?[a ]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[a ]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*((?:[^\\n]{2,}.{1,2} [^a]{2,}|:a\\s){2,})[^a]{0,9}\\w\\s",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": " [a ]{1,2}[^\\n](?>.:*?)",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*a{0,9}\\s?\\s",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^\\n]{0,9}[a ]{2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ":( |[^a]{1,2})* *",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*((?>:?:{0,9}|[^\\n][a ]\\w*a)?([^\\n]{0,9}.*\\n{2,}){2,}a)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(?>\\w+(:*?\\s[^a]*|[^\\n]+\\n\\n*?)|\\s{1,2}(?:\\s{2,}[^a]\\n*?\\w)*?)((?:.\\n{2,})|(?>\\w{2,}\\s{0,9}.[a ]*?){1,2}(. *:|[^\\n]*?\\s*){2,}(?:[^a]{1,2}:[^a]*?[^\\n]|..[^\\n]+)*?)*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(?:.+.[^a]){0,9}\\n{0,9}(?>:{0,9}\\w\\n*)+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[a ](?>a) *",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\s+[a ]{1,2}\\s+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".* ?(([a ]?\\s*?){1,2}.{2,}\\s*?)(?:(?>\\n|a{1,2})(?:\\n*[a ]{0,9}\\w.{0,9}|\\s*?[a ]{2,}:){2,})+\\n+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^(?:(?:\\s*:\\s{1,2}){1,2}\\w*?)+[a ]*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^(?:.{2,}|\\s\\s[^a](?::){2,}){1,2}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\s+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(([^\\n]{1,2}:?[a ]|[^\\n]+){0,9}(a:{2,}|[a ]{1,2}:+))[^\\n]*(?>\\n:) {2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\s(?>\\s?)?\\wa*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*:*?((?:[a ]* ){2,}.+a+(?:\\s*:{2,}\\s|[^\\n]?)?)[a ]+[^\\n]*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(:{0,9}\\s*\\s*[^\\n])+[^\\n]{2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[a ]{1,2}(?>[a ]){0,9} {0,9}a",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\w\\s\\s{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?:(?:\\w*a:)(?:\\n|:){1,2}(\\s\\n?[a ]*)|:(?>:{0,9}\\w+)(?:.+a?\\s)\\s?)?:+a",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "a:[a ]{1,2}(?: (?>\\w[^\\n]{1,2}){0,9})",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?>(?:\\n{2,}.{1,2}\\w?[^\\n]|\\n)?\\w*\\n{2,}([a ]{2,} {0,9}))[^a]?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^:",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*\\s+([a ]|a*?(:a{0,9}[^\\n]:|a*?){2,})?\\w*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*a*?\\s*? a+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "\\n+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^([^\\n]{2,}[^a] [a ]|:\\s(?>.?| {2,} ?\\s*)\\s{1,2})(?:.{2,}[^a][a ]\\n{2,})?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^( {2,}|[^\\n]\\n(?>\\s\\s+| {0,9}){1,2})?(?:(?:[^\\n]{2,}:{1,2}:{1,2}\\s*|\\w*?[^a]*?[^\\n]))*?[^\\n](\\w([^\\n]|\\s?)[^\\n]*[a ])+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^\\s+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[^a]{0,9} *?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?: {0,9}\\w+|:*\\n{0,9} {0,9}){0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*:(?:(?>[^a] )?[a ]{2,}|(?:\\s*?[a ])?[^a]\\w.): ",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*( *?){1,2}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^.{1,2}:?[^a]*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ":",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*((:*.*[a ]{1,2}|.*?[a ]+)*([a ] {1,2}){2,}(?:.{1,2})*?(?:[^\\n]{1,2}\\n{2,} {1,2}){2,})[^a]?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^\\n]+:",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?>(?>\\s?[^a]?){0,9})(?:[^\\n]{1,2}\\s{1,2}|(?>..|\\n\\n*?:)*):",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^ *(?>:*?(.\\w\\w| *?)[^\\n]*?\\s{0,9}){0,9}a+ {0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^([^a]*?(?:[^a]{2,}|[^\\n]a{2,}.*[^\\n]{1,2})*?|(?:[^\\n]*? {2,})+)[^a]?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[^a]*?[^a]+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\n",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?:\\s{2,}.)\\s*?[a ]+(?:[a ]{0,9}[^a]+[^a]+\\w|:(\\w*?[^a][^a]\\s{0,9})+(?:[^a][^a]|[^a]a?))*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^(?>([^a].*?a|[a ]{1,2}.*?)?.?(?:a[^a]:+|:\\w{1,2}\\na)[^a]?|\\n*){2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(?:.*?)?(?:( {2,}[^\\n]+a{0,9} )*? *?) [^a]",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[a ]{0,9}[^a]*?(?::*?)?[^a]{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".* *(([^\\n]+[a ]{1,2})\\n\\w*\\s|[a ]{0,9}(?:.{0,9}[^a]{1,2}[^\\n]* )?[^\\n]*)\\w*? ",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ":(?:([^a]?[a ]+a+)*?(?:[a ].:? )([a ]*?\\s\\w{1,2}a){2,}(?:.{1,2} [a ]+:)?|a{2,}.[a ]?)*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?>(?:[^\\n]*?:*.{2,}){2,}[a ]{0,9}(?>\\w+|\\s{0,9}[a ]\\n+ )*|\\n.+(?: ?:*?))?(?>[^a]+[a ]*?\\w{0,9}a*?|(\\w*[^a]?[^\\n].+| \\n+ )+) +",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[a ]+ \\n?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^.[^\\n](?:(?>\\s?|a{0,9} *?\\s\\w)(?>\\n\\s|\\n+)*\\n\\w|\\w+\\w+(?:[^a]?|.?:{2,}a[^\\n]+)){1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "\\n*?(?:\\w:{2,}[^\\n]{0,9}.{0,9})",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[^\\n](?>[^\\n]{0,9}[^a] (?:a+| *[^a]{2,}[^a]*:{2,})*?|(?>[^\\n]{1,2})+):(?:[^\\n]{1,2}[^a]?( {1,2}|[a ]*\\s{0,9}) |[^\\n]*::{0,9}a)*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^.[a ]\\s[a ]{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[a ][^\\n]*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\n+(?>.{2,})*?\\s{0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*((\\n\\n{2,}[a ]{0,9}\\s{0,9})([^\\n]*?:|::{2,}))(?:[a ]\\n|\\n\\s.{1,2})\\n(?>(?>\\s{0,9}[^a]+a{0,9}\\n{1,2}){0,9}[^\\n])",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[^\\n]{1,2}:{1,2}(?>(?>[^a]a|\\s\\s*?\\n*?)){2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^\\s*?(?:a{1,2} *?:|.{1,2}:?\\n*[^a]{1,2})\\s\\n*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "\\w",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[^a]\\n?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[^\\n][^\\n]+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\s*(?:(?>.[^a]|a?\\w)*(?>\\w:?|\\w{0,9}[^\\n][^\\n]{0,9}:{1,2})+.?)[^a]?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "\\s{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[a ](\\w{1,2}a(?:\\n[a ]aa|[^a]\\s+ *?\\n+)|[^a](?>.*?[a ]*?|.?)(?:[^a]?\\w+[^\\n]{1,2})+)*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(  :{2,}:{2,}|[a ]*[^\\n]{2,}[a ]{0,9}\\w{0,9})+[^a]",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*([^\\n]?:[^\\n]*|(?::\\s)\\n:)?\\w{1,2}(?:(?:\\w{1,2}|\\s*\\w*)?|\\s*)+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^\\s\\s+:?\\w*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^ {2,}a*?.+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\n?(?:a(?:.+a[a ][^\\n]{2,})[^a]{0,9}[a ]*)*(?>\\s\\n{1,2}[a ]{2,} *)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(?>[^\\n]{1,2}(:{2,}a+[^\\n]|:a){1,2}|([^a]{2,}a? +:)+[a ](?>[a ]+|  [a ]*?){2,})*?[^\\n][^\\n]{0,9}.{2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[a ]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^.?(?:(?:\\w*?\\s+|\\w{1,2} ?a?[a ]{1,2})(?:a|[^a]{0,9}){1,2}:[^a]+){2,}(?:  {0,9}[^\\n]*)+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "[^\\n]+(?: ?.|\\w)+[^\\n]*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^ ",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?>\\s?|(\\s{2,}\\n*[^a]*[^a]{2,}|\\s*?a[^a]:)[^\\n]*){2,}:*.{0,9}(?>:|(\\s{1,2}|\\w+)*(?>\\w{0,9}[a ]?[a ]+){0,9} {0,9}a)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[^\\n]((\\w{1,2}[^\\n]{0,9}|\\n{2,}[^\\n]{2,}[a ]*?))*?:.?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*:{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*\\w{2,}[^\\n]*\\s(?> (\\s|a?)*|([^a]\\w )(?: {0,9}\\n{2,}\\n{2,}))+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[a ][a ]?[^a]{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\n+[a ]\\n{0,9}(a+[^a]*([^\\n]*?[a ]*?[a ]{0,9}a{0,9})\\s{1,2})",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*a? ",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[^\\n](?:.(?:\\n*?|[^a]?a?)*){2,}\\n*(\\s{2,}:*?[^\\n]*|\\s?(?:a?\\s\\n[^a]{2,}|[a ]{0,9} +[^a]{0,9})? *?){1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^\\n",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?>(?:\\n{2,}a[a ]*?[^\\n]{2,}| {0,9}.{1,2}[^\\n]{0,9}\\s*?)*?[a ]\\n?)+..*?:",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?>[a ]a*?)",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[a ]*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?>\\s)[^\\n]*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?:(?>\\s?\\w:{2,}|.*\\s+\\s)(?>\\s{0,9}a{0,9}){2,}[^\\n]|\\s?(?>\\w\\w)*?){0,9}:[^\\n]a{1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "([^\\n]:+.)?a{0,9}(?:[a ]{1,2}|(?:[a ]{2,}|\\s*){0,9}:{2,}[a ])(a[^a]){0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^ *(?:\\s{2,}:?)",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ":+[a ]*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*:",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*\\s*?\\s[a ][^\\n]{2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^.",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^ {0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^((?:. ?[^a]{0,9}\\s+|[^\\n][^\\n]+\\n:+)\\w(?>.{2,}.*?\\w){2,}|.)[a ]{0,9}\\s{2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\n\\n{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\s{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[^a]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[a ]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\n{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?>.+ *?.{0,9}|a?\\w+.{0,9})+(?>..).{0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[a ]{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(([^a]\\w*?)*: +|(?>[a ]\\n+|:{2,}:{2,}a{2,}[^a]*)){2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^a+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(?>a{1,2}.{1,2}|(?>\\w{1,2}\\w{2,})*){0,9}([^\\n][^a][a ]|[^\\n]\\w* *?){1,2}[a ]",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\n[a ]*a",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[a ]*?:{2,}:",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "[^\\n]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": " [a ]?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\s",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(?>([^a]{2,}\\n?\\w{0,9}[^a]{0,9}|\\n*?)+\\s)[^a]",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^\\n]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": " ([a ]\\w {0,9})+\\n{0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[^\\n]\\s?.(?>[^a]|(?>::*\\s{0,9}\\s)+\\s{1,2}){1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(?:\\n{1,2}(?: ?)|a*?(::{2,}))",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^:*?a{1,2}([^a]){0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(?>(\\s*?[a ]{0,9}.+){1,2}|[a ]){1,2}a(([a ] *?)\\n+)(?> .+)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^\\w*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*.{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\n{2,}\\w{2,}[a ]([^a]{0,9}(?:.)\\w+|[^\\n]{1,2}.*?(?: \\w*?\\s:{0,9})[^\\n]{0,9})*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(:?|.\\n{1,2} *)\\w",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?>\\n{0,9}[a ]+)\\w*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ":+(?>\\w+|\\n\\w.{0,9}.)",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[^a]{1,2}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "a*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\n*\\n{1,2}(?:(?>\\w{1,2}){1,2}(a{0,9}|\\w+ {2,}\\w)([a ]{1,2}|.?a{1,2}a?){2,})",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[a ]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[^\\n](\\n|[^a]+[^\\n])*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^(?:(?>:|[^\\n]?\\w{2,}.[^a]*?)+ *?(?:\\w*\\w*)*|[^a]?)*\\s(?:(aa*[^a]|[^a]? {0,9})?\\sa(?:.{2,}:{2,}|:{2,})*?|(\\s\\w*?|[^\\n]+[a ]))*:",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^\\n]{1,2}(?:a\\w*?|[a ]\\s){2,}\\n{2,}[^\\n]{1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\n:\\n* {1,2}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[a ]*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?> {2,}\\s\\n{2,}(?:.*?\\w{2,} +){2,}|a)*?[a ]?[^a]{2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(?:(?>:\\s[^\\n]{0,9}| *?\\n)+){2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^(?>:*?\\n*[^a][^a]{2,})",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^a]{0,9}((?>\\sa{0,9}[^a]{2,})([a ]{2,}|\\n)*?|[a ].?(?> \\s{2,}\\n\\n*|\\n+\\w{1,2}[^\\n]+\\s)+(?>a+)+)[a ]{1,2}\\w",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": " *(.+(?:\\n*a+\\n|[^a]{1,2}[a ]*)*?[^a]?(?:\\s*))",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^(aa?a{2,}(?: {2,}\\w{0,9}|[^\\n]\\w:){1,2})a?[^\\n]*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*:? {2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^:+\\s[^\\n] {0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(?:[^a]*\\s{1,2})+(?:[a ]*?(?:\\w{2,})*?[^\\n]?(?:\\s?.?:?))[a ]*\\w+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*:{1,2}.*?\\w{1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "[^a]{0,9}(?>\\n?( a{0,9}\\n{0,9}[^a])*a*?(\\wa*[^a]{0,9}[a ]{0,9}|[a ][^a]*? *?){2,})?.+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[^\\n]+\\n{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?::| ?)?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[a ]?[^a]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "((?>\\w))\\w",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ":{2,}(\\n(?>.*){1,2}[a ])+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".\\w+:{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\s*?[^a].a*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*:{0,9} *(?:.{2,}\\n:*?\\n?)?a{1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "a[a ]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\s\\w{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?:\\w{2,}(?:a[a ]\\n)*?\\w|\\w*?([a ]\\n?a.?){0,9}:)(\\n{0,9}[a ]?|(?>a| {2,}\\s\\w?\\s+)\\n?(?:[a ]{0,9}:\\n+| ?))*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^(?>\\w+(?:a{0,9}| .?\\n)|[^a]+(\\s*?\\w?[^a]\\n) {1,2})",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?>\\n|.{0,9}.{1,2})+[^\\n]*?\\n:{2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^a{1,2}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[^\\n]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[^\\n](:)?\\w+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(.[a ]?[^a]{2,}(?>:[a ][^\\n]{0,9}a|\\w)|\\w*?)((?:a{2,}|[^a]{2,}\\s{1,2}a){0,9}([a ]\\w{1,2}|.{2,}\\w?\\w?\\w{2,}){1,2}|\\w+(:?[^a]?:{2,}[a ])*?){2,}\\w",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": " a{1,2}\\w+a{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*.{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[^\\n]+(:([a ]*|\\n{0,9}))?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[^a]{1,2}\\w",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(?>[^a]+ {1,2}(?>\\s+[a ][^\\n]*?[^a])(?:\\n+\\w.{0,9}\\s{0,9}|[^a]{1,2})|[^\\n]?[^a]*)+:{0,9}((?>\\n\\s{1,2}a+:?){0,9}(?>[a ]*){2,})([^a]{1,2}(?: {2,}\\s*? *?|:{0,9})\\n\\w*|(\\s{0,9}\\w*)([^\\n]*?[^a]*| )*?\\w\\s)*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^\\n].",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^a(:*(:{2,}:\\n+)\\n)((?>\\s+ +)+(a?:{1,2}[^\\n]?)|:)?(?> +(.){1,2}\\n{2,}:*?|[a ]\\s(?:\\n*?|[a ][a ]{2,})*:+){0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(?:.{2,}(?>\\n|:*a::+)*|\\s[a ](?:\\s*\\w[a ]*|:)*)((?> [a ]\\w\\n*?|[a ]+)\\n{2,}|([^a]{2,}a){0,9})?\\n{0,9}[^\\n]",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^\\n+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(?>([a ]{0,9} +.\\w{1,2}|\\n{1,2} a*)[^a]:+|(?>.*:{0,9}\\n+){2,}:*(?:\\w{0,9})){1,2} [^\\n]*?[^\\n]{1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(:{1,2}\\n*?|[^\\n]){0,9}(?>\\s\\s|\\n(.[^\\n]{0,9})?\\n*?)[^a]*?(?:\\s\\w[a ]{0,9}(?:\\n*\\n){0,9}){1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^\\n]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[a ]{0,9} ?.?(?:(?::*|a\\w{1,2})*?\\n|(?>\\n\\w {1,2}.)?)*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?:[^\\n]| ?.*?)[^a]{0,9}[^\\n]",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "\\n.\\s*[a ]?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(\\w{1,2}\\s{1,2}|(a*?\\w+a:*?){1,2}[a ]*?(a?\\w+:*.|\\w{2,}[^\\n] {2,} +){0,9}[^\\n]{1,2}){1,2}((?:[a ].{2,}\\w).\\n?)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\w",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?:\\w(?:[^a][a ]{1,2}a{0,9}|a{2,}\\n*\\s).([^\\n]*\\s*?)+|(\\s{0,9}[^\\n]\\w*?)*(?>[^a]{1,2}a|:{0,9}[^a][^a]\\s){0,9}[^\\n]?(\\w{2,})){0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*([a ]\\w*?)(?>aa*?)[^\\n]?[^a]*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^.\\w{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(:{0,9}\\n*\\s{0,9}(?>.{1,2}.*?)){1,2}[a ]+.?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^\\n:*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".* {0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^:[^a]+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[^a]*a{1,2}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*\\n+[a ]{1,2}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?:(\\w?.*?|[^\\n]*.\\s){0,9}(?:a| \\n* ?){1,2}[a ]+\\w{2,}){0,9}[^\\n]a",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\w",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "([a ]\\s{1,2}(?> *?:)[^a]*|[^a]{0,9}.?\\n ){1,2} {2,}\\n",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^([^a](?>[^\\n]|a*)*?a*?\\s{1,2}|[a ]*? *)*?\\n{2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?:.{1,2}( )\\w{2,}[^a]*|.:{2,})+\\n",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[a ]{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?: |a{2,}(?>\\s{1,2}:*?[^\\n]|\\n?[^a]*a*?[a ]+)?)\\s(?>(a{0,9})(?>[a ]{1,2}:*?){0,9}){2,}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?> +(?:[a ]\\w*?|[^\\n]?\\w)a?){2,}\\w",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*a*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\w",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*((?>[^a]{1,2})(?> +[^\\n]*?){0,9}\\n{0,9}:+|[^a]*[a ]a[^a]{2,})",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(?:\\w\\n+.*)\\w.\\s?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*a ",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*.*\\w{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*\\w",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?>(\\s{1,2}\\w{1,2}[^\\n][a ]*){2,}[^\\n]{1,2}(?>\\na[^\\n]*[a ]){1,2}){0,9}[a ]",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^(\\s?(\\w*?:){2,}\\n+[a ]*?)*\\w*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^\\n]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[^\\n].{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?>.[^a]*(?:\\s?[^\\n]{1,2}\\n[^a]*)?\\s|a*?\\s{0,9}(?>.? {1,2}[^\\n]))*?(( |:{0,9})([a ]*?[a ]{2,}|\\s+[^a]+[a ]*[^\\n])[^a]{1,2})",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": " *?(?>a{1,2}|(?:\\n* *:{1,2}|\\n): *?)*?(?:a*:\\n[a ]{1,2}|(?:[^a]\\w \\s|\\n.+\\sa)?\\n{0,9}){1,2}(?>(?:a{0,9}[^\\n]{1,2})*?(?>[a ]{0,9}[a ])+(?>.|:){2,}|([^a]?:*?a*?)?a:*?(?: \\n|\\n\\n+[^\\n]?){1,2})",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[^a]+(?:( [^a]\\s)?: |\\w(?>.[^\\n]{0,9}|\\s\\n{1,2}:+.*)*.+\\w)*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^(?>[a ]*?(\\w*|[a ]?.)a{1,2}|([^a][^\\n][^a]*){1,2}(\\w*[^\\n]{1,2}\\w)+[^a][^\\n]){0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^a]+::{1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\s+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".* {1,2}(?:[a ]{1,2}){1,2}:*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(?:(?:\\w{2,})+)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "\\n+\\s*?(?>[a ]{1,2}[^\\n]{1,2}(.*?[^a]+[a ].{0,9}|\\w\\w{0,9})|:+(?:a)?)*\\n*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[^\\n]?\\w{1,2}\\s*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".{2,}(?:\\n{0,9}(:{1,2}[^\\n]\\s)\\n{1,2}){0,9}(?>(?:a{1,2}|[^a]+\\na.)*?\\w[a ]{0,9}|\\n(:\\n+\\n*?[^\\n]|\\w:)*?)?(?>\\s*? *\\w|\\s+:[a ]+)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^a]+.",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ". (?>\\w+|[^\\n])+\\w+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*a*(?:(?>[^a] {1,2}\\s)*?[^\\n]+(?:\\s*\\n?[^\\n]{1,2})*\\n|[^a]*?:a *)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*a+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\s\\na",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".* *",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ":{1,2}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": " ",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?::{0,9}(?: {1,2}\\s{2,}){2,})*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?>(?:a)*)*? {1,2}(?::{0,9}.?(?:a+)|.{0,9}.)\\s*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^:",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[^\\n]{0,9}a*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[a ]*([^a]{1,2}(?::{0,9}: ?))(?>(?:a[^a]:|[a ]..+[a ])?[a ]+|(?>\\n\\s.?|\\n)*? *(\\s+\\w+\\w|.)\\w*?)+[a ]*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\s*?.*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\s([^a](a[^a]*){0,9}([^a]\\s*\\na)+(?:\\n[a ]?[^\\n]|\\s{1,2}[^\\n])|(?: \\w\\s*|\\na+)[a ]){0,9}(?>(?:[^\\n]|\\s{0,9})\\w{2,}.) ",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "\\s{0,9}.*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[a ]{0,9}:{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[a ]{1,2}\\s{2,}(?>\\w(\\s{2,}:{0,9})([^\\n]{1,2}\\w{2,}))",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^:a{0,9}((?>\\n\\w| + ? [a ])?\\s{0,9})",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?>.:{2,}|(?:[^\\n]a){1,2}[^\\n])?[^a]*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(?:\\w(?:[^a]){0,9})(?:\\s|:*?a{0,9})*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[^a]{1,2}(?:\\s [^a])?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^a{1,2}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?>\\w:*\\s{2,}(\\n\\w*:a{2,})|\\n[^\\n]).\\n*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(?::?\\w{1,2}|[a ]?a\\s*?)\\s[a ]{1,2}( ?[a ]{0,9}|\\s*?[^a][^a]+( *?\\s[^a]*|[^a]?)?)*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^ a[^a]*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?:(.)*.[^\\n]*?[a ]){2,}[a ]{1,2}\\s",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".* *?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?>(:+a{2,}a:+|[^\\n]\\n{0,9}).{0,9}){1,2}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[^\\n](?>[a ]*\\n{2,}|\\w?){0,9}[a ]",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[a ]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "a [a ]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^.{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*\\n(?>(\\s{2,})|(?>[a ]*?\\wa|[^\\n]+){1,2}(?> {0,9}\\n|:*\\w*:*? )*[^a]*?)*?[^\\n]\\w",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^\\n]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[a ] {2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "(\\s?)*([a ]{2,}| +)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^\\n{1,2}:*?( ?:|a(?> .[^\\n]*?[^\\n]*)*){0,9}.{0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^\\n\\n",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*.+.+(?:[a ]?.{0,9}[a ](?>\\w?)| ?)\\s{1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[a ]:\\s?:{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^([^\\n][^\\n]|:{2,}(:{0,9}a?|[^\\n]{1,2})[^\\n]?)",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(a*(?:[a ][^a]?\\s|[^\\n]*?a{0,9}[^a]+[a ]+)*?[a ]{1,2}|[a ].+\\w)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "[^\\n]{1,2}((?:[a ]?[^a]*?| \\n)+[a ]{1,2}|[a ]*?(.[^a].+[^a])?\\n*[^a])\\n+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "a[^a][^a]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".{2,}a :",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "[^\\n]*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "([^\\n]*?|:+(?:.*?.[^a]{1,2}|[^a]{2,}\\w{1,2}\\w{1,2} {1,2}){2,})(?:[^\\n]{1,2}(?>[a ]|[a ]:*?\\s+)|\\n*)(?>a\\w{0,9}\\w{0,9}|[a ][^a]?\\s{1,2})a*?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": " ",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(?:([^\\n]{0,9})(  :{2,}[^a]*)+ +)?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\na{2,}(?:..{0,9}.*?|(?:a?[^a]) {0,9}a{2,})*?(?>(?:\\s:{1,2}.{0,9}|\\w+[a ]*?.)([^a]\\w{0,9}:{2,})*)",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[a ]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*\\n*?[^\\n]?((:?a{2,})\\n? )*[a ]",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "a a.",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^(\\n*(\\w{1,2}[^\\n]?a[^\\n]){0,9}\\sa{0,9}|:{1,2}[^a]+ )",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?:[^\\n]{2,}.\\n|\\w*(?:\\s).)?([^\\n]{1,2})*\\s{1,2}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^[a ]*?(?:(?>.\\s{0,9}\\w?|[^\\n] [^\\n]{2,}\\n){1,2}(?::*?a:)( |\\n{2,}[^a] )a{0,9}) ",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^ ?[^a]?(?>[^\\n]*?[a ](?>\\n*\\s+\\w*?){0,9}|\\s(?>\\wa{0,9}[^\\n]{0,9}[^\\n]*?)(\\s[a ]{1,2} | [^\\n]{1,2}[^\\n])[a ])*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*(?:a(:?)*?|\\s+(?>.{0,9}\\s\\n+:{1,2}){0,9}([^\\n]{2,}[^a]{2,}[a ]|\\s{2,}[^\\n]{1,2})\\w){1,2}:*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "((?>\\w\\s{2,}\\s:{2,}|\\n){0,9}\\s)+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?::.*|([a ]{2,}){1,2}..*?)*(?:(?>[^a] {1,2} ?.)[^\\n]|.{1,2})*?(?>\\n {0,9}:|(?:[^a]{0,9}[^a].{1,2}[^\\n]):)*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "^\\s\\n{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*(?: \\n|([a ][^\\n]?\\w?[^a]{0,9}|\\w{1,2}a? \\w){1,2}\\n*?\\w{1,2}:{1,2}) ",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": "(?>\\s:|: {0,9}(?:[^a]?[a ]?.{2,}|.{2,}\\w?.?[a ])(?>:{2,}[a ]|[^a].)*?){1,2}.(?:(?:[a ]{2,} {1,2}[a ]|[^a]{2,})*?:(?>[a ]:|.{0,9}[a ])+|[^\\n]\\s{2,}){2,}(?>(?>\\s*){1,2} | *?(?> +\\s*:{1,2}[^\\n]*)*[^\\n]{2,})",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*[^a]{0,9}[a ]?:*?(?>\\sa{2,}(?:aa*?))*",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*:\\s*?:*?\\n*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^[^a]+\\w?[^\\n]*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ":{2,}\\s*\\n",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\s{2,}(?>.{1,2}|(?>\\s{0,9}\\w)a{1,2})[a ]?",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*\\w{2,}[^a]{0,9}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^:?\\s:* {2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^a{1,2}[^a]*?",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*:",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".* ",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[^a]{2,}",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^a{1,2}(?> \\w\\n?:)",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[a ]",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "^\\w(\\n {1,2}a{0,9}(?:[^a]+[^a]*?|a?.{2,}[^a]{1,2}){2,}|(?>:){0,9})?[a ]{0,9}",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
+  },
+  {
+   "pattern": ".*:+",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": ".*[a ]a{1,2}:*",
+   "flags": "im",
+   "safe": true,
+   "error": null
+  },
+  {
+   "pattern": "\\n*?(([^a]{2,}).{0,9})+",
+   "flags": "im",
+   "safe": false,
+   "error": "may take too long"
   }
  ]
 }

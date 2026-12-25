@@ -128,7 +128,7 @@ public sealed class ServerIntegrationSecurityGoldenTests
     [Fact]
     public async Task A_request_no_handler_can_use_is_refused_and_changes_nothing()
     {
-        foreach (var row in Rows("security_requests_golden.json", "unusable", 137))
+        foreach (var row in Rows("security_requests_golden.json", "unusable", 157))
         {
             var name = Text(row, "name");
             var clock = new ManualClock();
@@ -150,6 +150,46 @@ public sealed class ServerIntegrationSecurityGoldenTests
                 (name, string.Join(',', row.GetProperty("sessions").EnumerateArray())),
                 (name, string.Join(',', s.Deps.Registry.ListWithDefinitions().Select(item => item.Definition!.SessionId))));
         }
+    }
+
+    /// <summary>Whoever opens a session ends the hijack on it, whichever route opens it.</summary>
+    [Fact]
+    public async Task A_mode_reaches_the_hub_and_opening_ends_a_hijack()
+    {
+        foreach (var row in Rows("security_requests_golden.json", "mode_changes", 12))
+        {
+            await using var s = await C100Server.StartAsync(new C100Server.Options
+            {
+                Configure = cfg => cfg.Sessions = [new SessionDefinition { SessionId = "s1", Visibility = "public", InputMode = Text(row, "before")! }],
+            });
+            using var http = s.Http(s.AdminToken);
+            Assert.True(s.Hub.Conn.RegisterWorker("s1", new DeafWorker()));
+            s.Hub.Registry.Get("s1")!.InputMode = Text(row, "before")!;
+            if (row.GetProperty("hijacked").GetBoolean())
+            {
+                // A session that is open is not hijacked by anybody, so it was before it was opened.
+                var state = s.Hub.Registry.Get("s1")!;
+                (state.InputMode, var mode) = ("hijack", state.InputMode);
+                var (taken, _) = await SendAsync(http, "POST", "/worker/s1/hijack/acquire", "{}");
+                Assert.Equal((row.ToString(), 200), (row.ToString(), taken));
+                state.InputMode = mode;
+            }
+
+            var (status, body) = await SendAsync(http, Text(row, "method")!, Text(row, "path")!, row.GetProperty("body").GetRawText());
+            Assert.Equal(200, status);
+            Assert.Equal(
+                (row.ToString(), Text(row, "session"), Text(row, "hub"), row.GetProperty("still_hijacked").GetBoolean()),
+                (row.ToString(), Text(body, "input_mode"), s.Hub.Registry.Get("s1")!.InputMode, s.Hub.Lease.StillHijacked("s1")));
+
+            // A later change of something else leaves the mode as it is.
+            (_, body) = await SendAsync(http, "PATCH", "/api/sessions/s1", """{"display_name": "D"}""");
+            Assert.Equal((row.ToString(), Text(row, "session")), (row.ToString(), Text(body, "input_mode")));
+        }
+    }
+
+    private sealed class DeafWorker : IWorkerWs
+    {
+        public Task SendTextAsync(string payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     /// <summary>A name in a path ends where it ends: a newline after it is no part of a good one.</summary>

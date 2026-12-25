@@ -12,7 +12,6 @@ import { loadGolden } from "../testing/golden.ts";
 import {
   type GuiDeps,
   type GuiRequest,
-  type GuiWorkerState,
   guiAttach,
   guiClick,
   guiDrag,
@@ -35,7 +34,6 @@ const WORKER = "w1";
 const HIJACK = "h1";
 
 function deps(overrides: Partial<GuiDeps> = {}): GuiDeps {
-  const workers = new Map<string, GuiWorkerState>();
   const targets = new InMemoryGraphicalTargetRegistry();
   for (const { target_id, tenant_id, protocol, endpoint } of golden.vnc_upstream.targets) {
     targets.addStatic(
@@ -44,9 +42,9 @@ function deps(overrides: Partial<GuiDeps> = {}): GuiDeps {
   }
   return {
     hub: {
-      registry: { get: (id) => workers.get(id), put: (id, state) => void workers.set(id, state) },
       getRestSession: async () => ({ leaseExpiresAt: 0, acquiredBy: null }),
     },
+    consoles: new Map(),
     authz: { hasCapability: async () => true },
     targets,
     resolve: async (host) => golden.vnc_upstream.resolver[host] ?? [],
@@ -110,9 +108,9 @@ describe("whose lease a console is reached through", () => {
   it.each(golden.gui_lease)("taken by $acquired_by, used by $caller", async (row) => {
     const served = deps({
       hub: {
-        registry: { get: () => ({ graphicalSession: new MemoryGraphicalSession(2, 2) }), put: () => {} },
         getRestSession: async () => ({ leaseExpiresAt: 0, acquiredBy: row.acquired_by }),
       },
+      consoles: new Map([[WORKER, new MemoryGraphicalSession(2, 2)]]),
     });
     const request: GuiRequest = { principal: row.caller === null ? null : { subjectId: row.caller }, body: {} };
     const status: Record<string, number> = {};

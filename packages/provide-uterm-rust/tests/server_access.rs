@@ -33,14 +33,17 @@ const PUBLIC: &[&str] = &[
     "HEAD /_terminal/{*path}",
 ];
 
-/// For somebody the server knows.
+/// For somebody the server knows. Some have no such method, and say so to them
+/// alone.
 const GUARDED: &[&str] = &[
     "DELETE /api/fanout/groups/{group_id}",
     "DELETE /api/graphical-targets/{target_id}",
     "DELETE /api/keys/{key_id}",
+    "DELETE /api/profiles",
     "DELETE /api/profiles/{profile_id}",
     "DELETE /api/sessions",
     "DELETE /api/sessions/{session_id}",
+    "DELETE /api/sessions/{session_id}/webhooks",
     "DELETE /api/sessions/{session_id}/webhooks/{webhook_id}",
     "DELETE /api/tunnels/{tunnel_id}/tokens",
     "GET /api/approvals",
@@ -75,8 +78,22 @@ const GUARDED: &[&str] = &[
     "GET /worker/{worker_id}/hijack/{hijack_id}/events",
     "GET /worker/{worker_id}/hijack/{hijack_id}/gui/screenshot",
     "GET /worker/{worker_id}/hijack/{hijack_id}/snapshot",
+    "HEAD /api/profiles",
+    "HEAD /api/profiles/{profile_id}",
+    "HEAD /api/sessions",
+    "HEAD /api/sessions/{session_id}",
+    "HEAD /api/sessions/{session_id}/webhooks",
+    "OPTIONS /api/profiles",
+    "OPTIONS /api/profiles/{profile_id}",
+    "OPTIONS /api/sessions",
+    "OPTIONS /api/sessions/{session_id}",
+    "OPTIONS /api/sessions/{session_id}/webhooks",
     "PATCH /api/previous-sessions/{session_id}",
+    "PATCH /api/profiles",
+    "PATCH /api/profiles/{profile_id}",
+    "PATCH /api/sessions",
     "PATCH /api/sessions/{session_id}",
+    "PATCH /api/sessions/{session_id}/webhooks",
     "POST /api/approvals/{request_id}/approve",
     "POST /api/approvals/{request_id}/reject",
     "POST /api/connect",
@@ -87,8 +104,10 @@ const GUARDED: &[&str] = &[
     "POST /api/keys",
     "POST /api/pam-events",
     "POST /api/profiles",
+    "POST /api/profiles/{profile_id}",
     "POST /api/profiles/{profile_id}/connect",
     "POST /api/sessions",
+    "POST /api/sessions/{session_id}",
     "POST /api/sessions/{session_id}/analyze",
     "POST /api/sessions/{session_id}/annotate",
     "POST /api/sessions/{session_id}/clear",
@@ -113,7 +132,11 @@ const GUARDED: &[&str] = &[
     "POST /worker/{worker_id}/hijack/{hijack_id}/step",
     "POST /worker/{worker_id}/input_mode",
     "PUT /api/graphical-targets/{target_id}",
+    "PUT /api/profiles",
     "PUT /api/profiles/{profile_id}",
+    "PUT /api/sessions",
+    "PUT /api/sessions/{session_id}",
+    "PUT /api/sessions/{session_id}/webhooks",
     "WS /tunnel/{worker_id}",
     "WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc",
     "WS /ws/browser/{worker_id}/term",
@@ -189,6 +212,43 @@ async fn every_route_asks_who_is_calling_unless_it_is_listed() {
         assert_eq!(public, PUBLIC, "open to anyone in mode {mode}");
         assert_eq!(guarded, GUARDED, "for somebody known in mode {mode}");
     }
+}
+
+/// Every route of the reference, called with nothing to say who calls.
+#[tokio::test]
+async fn a_stranger_is_answered_as_by_the_reference() {
+    let rows = golden("routeaccess")["server"].clone();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 118);
+    let frontend = tempfile::tempdir().unwrap();
+    let root = frontend.path().to_path_buf();
+    let server = TestServer::start_with(config(), |builder| builder.frontend_dir(root)).await;
+    let mut differ = Vec::new();
+    for row in rows {
+        let (method, route) = (&row["method"], row["path"].as_str().unwrap());
+        // The pages about its own API that the reference's framework adds.
+        if ["/docs", "/openapi.json", "/redoc"]
+            .iter()
+            .any(|page| route.starts_with(page))
+        {
+            continue;
+        }
+        let path = concrete(route);
+        let status = if method == "WS" {
+            server.websocket(&path, "").await.unwrap_err().0
+        } else {
+            let method = method.as_str().unwrap();
+            server
+                .send(method, &path, "", Some(&json!({})))
+                .await
+                .status
+        };
+        if row["status"] != status {
+            differ.push(format!("{status} for {row}"));
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+    server.stop().await;
 }
 
 /// A mode for API keys only refuses everything else as every mode does.

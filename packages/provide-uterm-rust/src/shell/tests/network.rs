@@ -6,12 +6,14 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use super::media::png;
 use super::*;
+use crate::shell::download::Downloader;
 
 /// Serves one response to one request, which the thread returns.
-fn serve(status: &str, body: &[u8]) -> (String, JoinHandle<String>) {
+pub(super) fn serve(status: &str, body: &[u8]) -> (String, JoinHandle<String>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     let head = format!(
@@ -103,7 +105,7 @@ async fn fetch_errors() {
     }
     assert_eq!(
         run(&d, "fetch -X b@d http://x/").await,
-        error_msg("invalid HTTP method")
+        error_msg("invalid method: B@D")
     );
     // The URL, which may hold a password, is not repeated.
     let refused = refused().replace("http://", "http://user:hunter2@");
@@ -113,8 +115,9 @@ async fn fetch_errors() {
         "{got}"
     );
     assert!(!got.contains("hunter2"), "{got}");
+    // No flag, and so a URL.
     let got = run(&d, "fetch -Xfoo http://x/").await;
-    assert!(got.contains("invalid request: "), "{got}");
+    assert!(got.contains("unsupported URL scheme"), "{got}");
 }
 
 #[tokio::test]
@@ -146,6 +149,74 @@ async fn oversized_download() {
     let (url, _server) = serve("200 OK", &vec![0; MAX_DOWNLOAD_BYTES + 1]);
     assert_eq!(
         run(&CommandDispatcher::default(), &format!("cast {url}")).await,
-        error_msg("cannot fetch: larger than 32 MiB")
+        error_msg("cannot fetch: longer than 32 MiB")
     );
+}
+
+/// A URL parser is lenient, and would take part of the path for the host.
+#[tokio::test]
+async fn urls_without_a_host() {
+    let d = CommandDispatcher::default();
+    for (url, want) in [
+        ("http:/x", "it names no host"),
+        ("http:x", "it names no host"),
+        ("https:", "it names no host"),
+        ("http:///x", "it names no host"),
+        ("http://\\x", "it names no host"),
+        ("http://", "empty host"),
+        ("http://:80/", "empty host"),
+        ("http://user@/", "empty host"),
+        ("http://x:port/", "invalid port number"),
+    ] {
+        let got = run(&d, &format!("fetch {url}")).await;
+        assert_eq!(got, error_msg(&format!("invalid URL: {want}")), "{url}");
+    }
+}
+
+/// The limit is on the whole of a request, and not on each part of the answer.
+// With a thread of its own, on which the connection ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn an_answer_that_never_ends_is_given_up_on() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let head = b"HTTP/1.1 200 OK\r\nContent-Length: 4000\r\n\r\n";
+        stream.write_all(head).unwrap();
+        // Until the client hangs up.
+        while stream.write_all(b"x").is_ok() {
+            thread::sleep(Duration::from_millis(5));
+        }
+    });
+    let downloader = Downloader::default();
+    let limit = Duration::from_millis(150);
+    let asked = downloader.request("GET", &url, None, 4000, limit).await;
+    assert_eq!(asked.unwrap_err().to_string(), "timed out");
+    server.join().unwrap();
+}
+
+/// HTTP names no encoding for a header, and a `Location` may have any byte.
+#[tokio::test]
+async fn a_location_that_is_not_ascii() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        let mut asked = Vec::new();
+        for response in [
+            &b"HTTP/1.1 302 Found\r\nLocation: /\xe9 a%20b\r\n"[..],
+            b"HTTP/1.1 200 OK\r\n",
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buffer = [0; 4096];
+            let read = stream.read(&mut buffer).unwrap();
+            let request = String::from_utf8_lossy(&buffer[..read]).into_owned();
+            asked.push(request.lines().next().unwrap().to_owned());
+            let rest = b"Content-Length: 0\r\nConnection: close\r\n\r\n";
+            stream.write_all(&[response, rest].concat()).unwrap();
+        }
+        asked
+    });
+    run(&CommandDispatcher::default(), &format!("fetch {url}")).await;
+    let asked = server.join().unwrap();
+    assert_eq!(asked, ["GET / HTTP/1.1", "GET /%E9%20a%20b HTTP/1.1"]);
 }

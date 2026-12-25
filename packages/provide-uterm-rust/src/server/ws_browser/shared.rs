@@ -65,13 +65,17 @@ impl Browser {
         if principal.subject_id == ANONYMOUS || !state.authz.is_admin(principal).await {
             return self.tell("global admin role required").await;
         }
-        let text = |key| match frame.get(key) {
-            None => Some(""),
-            Some(value) => value.as_str(),
-        };
-        let (Some(group_id), Some(command)) = (text("group_id"), text("data")) else {
-            return self.tell("invalid fanout_send").await;
-        };
+        let mut texts = [("group_id", ""), ("data", "")];
+        for (key, text) in &mut texts {
+            let Some(value) = frame.get(*key) else {
+                continue;
+            };
+            let Some(value) = value.as_str() else {
+                return self.tell(&format!("{key} must be a string")).await;
+            };
+            *text = value;
+        }
+        let [(_, group_id), (_, command)] = texts;
         // Nothing is said about a group that is not the caller's.
         if state
             .fanout
