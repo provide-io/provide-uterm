@@ -16,7 +16,7 @@ use futures_util::{SinkExt as _, StreamExt as _};
 use provide_uterm::server::{AppState, AuthPrincipal, RouteGroup, WsUpgrade};
 use provide_uterm::serverconfig::UtermServerConfig;
 use serde_json::json;
-use server_support::{config, object, token, within, TestServer, WORKER_TOKEN};
+use server_support::{config, golden, object, token, within, TestServer, WORKER_TOKEN};
 use tokio_tungstenite::tungstenite::protocol::{frame::coding::CloseCode, CloseFrame};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -386,6 +386,37 @@ async fn browser_roles_come_from_the_session() {
         assert_eq!(role_of(&mut socket).await, role);
     }
     server.stop().await;
+}
+
+/// A worker without a registered session, by the reference's corpus.
+#[tokio::test]
+async fn an_ad_hoc_worker_is_the_global_admins() {
+    let corpus = golden("security_identity");
+    let cases = corpus["adhoc_worker"].as_array().unwrap();
+    assert_eq!(cases.len(), 10);
+    for observers in [false, true] {
+        let mut config = config();
+        config.auth.allow_adhoc_browser_observers = observers;
+        let server = start(config).await;
+        for case in cases.iter().filter(|case| case["observers"] == observers) {
+            let scope = &case["admin_session_scope"];
+            let claims = if scope.is_null() {
+                json!({})
+            } else {
+                json!({"admin_session_scope": scope})
+            };
+            let caller = token("alice", case["role"].as_str().unwrap(), claims);
+            let path = "/ws/browser/w1/term";
+            let mut socket = server.websocket(path, &caller).await.unwrap();
+            if let Some(role) = case["browser_role"].as_str() {
+                assert_eq!(role_of(&mut socket).await, role, "{case}");
+            } else {
+                let refusal = (1008, "insufficient privileges".to_owned());
+                assert_eq!(closed(&mut socket).await, Some(refusal), "{case}");
+            }
+        }
+        server.stop().await;
+    }
 }
 
 #[tokio::test]
