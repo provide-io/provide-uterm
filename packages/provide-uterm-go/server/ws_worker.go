@@ -16,6 +16,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/frames"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 )
 
@@ -148,13 +149,7 @@ func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, work
 	case "worker_hello":
 		return s.handleWorkerHello(ctx, wc, workerID, msg)
 	case "snapshot":
-		s.deps.Hub.UpdateLastSnapshot(ctx, workerID, msg)
-		_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "snapshot", map[string]any{
-			"prompt_id":   extractPromptID(msg),
-			"screen_hash": msg["screen_hash"],
-			"screen":      msg["screen"],
-		})
-		_ = s.deps.Hub.Broadcast(ctx, workerID, msg)
+		s.showSnapshot(ctx, workerID, wc, msg)
 	case "analysis":
 		_ = s.deps.Hub.Broadcast(ctx, workerID, msg)
 	case "status":
@@ -164,6 +159,13 @@ func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, work
 		// Other control types are ignored (Python logs + drops them).
 	}
 	return false
+}
+
+// showSnapshot keeps a screen that worker sent and shows it to the viewers.
+func (s *Server) showSnapshot(ctx context.Context, workerID string, worker hub.WorkerWS, snapshot map[string]any) {
+	if committed := s.deps.Hub.CommitSnapshot(workerID, worker, snapshot); committed != nil {
+		_ = s.deps.Hub.Broadcast(ctx, workerID, committed)
+	}
 }
 
 // handleWorkerHello negotiates protocol + applies input mode. Returns true when

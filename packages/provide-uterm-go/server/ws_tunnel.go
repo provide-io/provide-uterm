@@ -115,7 +115,7 @@ func (s *Server) tunnelRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 			continue
 		}
 		if frame.IsControl() {
-			s.handleTunnelControl(bg, workerID, frame.Payload)
+			s.handleTunnelControl(bg, workerID, wc, frame.Payload)
 			continue
 		}
 		if frame.Channel == tunnelclient.ChannelHTTP {
@@ -144,7 +144,7 @@ func (s *Server) tunnelRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 	}
 }
 
-func (s *Server) handleTunnelControl(ctx context.Context, workerID string, payload []byte) {
+func (s *Server) handleTunnelControl(ctx context.Context, workerID string, wc *tunnelWorkerConn, payload []byte) {
 	msg, err := tunnelclient.DecodeControl(payload)
 	if err != nil {
 		return
@@ -157,10 +157,11 @@ func (s *Server) handleTunnelControl(ctx context.Context, workerID string, paylo
 			_, _ = s.deps.Hub.SetWorkerHello(ctx, workerID, mode, nil)
 		}
 	case "snapshot":
-		screen, _ := msg["screen"].(string)
-		snap := map[string]any{"type": "snapshot", "screen": screen, "ts": s.clock.Wall()}
-		s.deps.Hub.UpdateLastSnapshot(ctx, workerID, snap)
-		_ = s.deps.Hub.Broadcast(ctx, workerID, snap)
+		msg["screen"], _ = msg["screen"].(string)
+		if _, dated := msg["ts"].(float64); !dated {
+			msg["ts"] = s.clock.Wall()
+		}
+		s.showSnapshot(ctx, workerID, wc, msg)
 	}
 }
 

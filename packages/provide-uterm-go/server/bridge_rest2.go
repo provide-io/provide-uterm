@@ -55,7 +55,7 @@ func (s *Server) handleHijackSend(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":             reason,
-			"current_prompt_id": extractPromptID(snapshot),
+			"current_prompt_id": hub.SnapshotPromptID(snapshot),
 		})
 		return
 	}
@@ -84,7 +84,7 @@ func (s *Server) handleHijackSend(w http.ResponseWriter, r *http.Request) {
 		"worker_id":         workerID,
 		"hijack_id":         hijackID,
 		"sent":              keys,
-		"matched_prompt_id": extractPromptID(snapshot),
+		"matched_prompt_id": hub.SnapshotPromptID(snapshot),
 		"lease_expires_at":  s.monoToWall(freshExpires),
 	})
 }

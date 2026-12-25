@@ -68,16 +68,17 @@ func snapshotRows(t *testing.T) []snapshotRow {
 func TestHijackSnapshotCorpus(t *testing.T) {
 	for _, row := range snapshotRows(t) {
 		ts := policyServer(t, row.gate())
-		ts.setupWorker(t, "w1")
+		worker := ts.setupWorker(t, "w1")
 		headers := as("admin1", row.Role)
 		hijackID := acquireLease(t, ts, "w1", adminHeaders())
 		// Newer than the request, which is all this port accepts.
 		stored := maps.Clone(row.Stored)
 		stored["ts"] = 4e9
-		ts.hub.UpdateLastSnapshot(context.Background(), "w1", stored)
+		committed := ts.hub.CommitSnapshot("w1", worker, stored)
 		rec := ts.do("GET", "/worker/w1/hijack/"+hijackID+"/snapshot?wait_ms=50", "", headers)
 		answer := decode(t, rec.Body.Bytes())
 		row.Snapshot["ts"] = 4e9
+		row.Snapshot["event_seq"] = float64(committed["event_seq"].(int)) // the lease is an event too
 		if rec.Code != http.StatusOK || !reflect.DeepEqual(answer["snapshot"], any(row.Snapshot)) ||
 			answer["prompt_id"] != row.PromptID {
 			t.Errorf("%s: %d %s", row.Name, rec.Code, rec.Body.String())
@@ -109,9 +110,9 @@ func TestSessionSnapshotCorpus(t *testing.T) {
 // A policy that cannot be asked withholds the screen.
 func TestHijackSnapshotFailsClosed(t *testing.T) {
 	ts := policyServer(t, roleGate{err: errors.New("webhook down")})
-	ts.setupWorker(t, "w1")
+	worker := ts.setupWorker(t, "w1")
 	hijackID := acquireLease(t, ts, "w1", adminHeaders())
-	ts.hub.UpdateLastSnapshot(context.Background(), "w1", map[string]any{"type": "snapshot", "screen": "SECRET", "ts": 4e9})
+	ts.hub.CommitSnapshot("w1", worker, map[string]any{"type": "snapshot", "screen": "SECRET", "ts": 4e9})
 	rec := ts.do("GET", "/worker/w1/hijack/"+hijackID+"/snapshot?wait_ms=50", "", adminHeaders())
 	if rec.Code != http.StatusServiceUnavailable || decode(t, rec.Body.Bytes())["detail"] != outputPolicyUnavailable {
 		t.Errorf("%d %s", rec.Code, rec.Body.String())

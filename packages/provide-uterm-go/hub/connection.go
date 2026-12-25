@@ -210,17 +210,6 @@ func (c *ConnectionManager) SetWorkerHello(ctx context.Context, workerID, mode s
 	}
 }
 
-// UpdateLastSnapshot stores snapshot as the most recent snapshot for workerID.
-// Port of update_last_snapshot.
-func (c *ConnectionManager) UpdateLastSnapshot(_ context.Context, workerID string, snapshot map[string]any) {
-	hub := c.hub
-	hub.lock.Lock()
-	defer hub.lock.Unlock()
-	if st := hub.registry.Get(workerID); st != nil {
-		st.LastSnapshot = snapshot
-	}
-}
-
 // DeregisterWorker clears ws as the active worker if it is still current. Port
 // of deregister_worker. Returns (shouldBroadcastDisconnect, wasHijacked).
 func (c *ConnectionManager) DeregisterWorker(ctx context.Context, workerID string, ws WorkerWS) (bool, bool) {

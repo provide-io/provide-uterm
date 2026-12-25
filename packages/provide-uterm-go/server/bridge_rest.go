@@ -239,7 +239,7 @@ func (s *Server) handleHijackSnapshot(w http.ResponseWriter, r *http.Request) {
 		"worker_id":        workerID,
 		"hijack_id":        hijackID,
 		"snapshot":         snapshot,
-		"prompt_id":        extractPromptID(snapshot),
+		"prompt_id":        hub.SnapshotPromptID(snapshot),
 		"lease_expires_at": leaseExpiresAt,
 	})
 }

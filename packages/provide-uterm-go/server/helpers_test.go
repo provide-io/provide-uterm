@@ -79,15 +79,6 @@ func TestBridgeHelpers(t *testing.T) {
 			t.Fatalf("wsHijackErrorMessage(%q)=%q", c.in, got)
 		}
 	}
-	if extractPromptID(nil) != nil {
-		t.Fatal("extractPromptID nil")
-	}
-	if extractPromptID(map[string]any{"prompt_detected": map[string]any{"prompt_id": "p1"}}) != "p1" {
-		t.Fatal("extractPromptID value")
-	}
-	if extractPromptID(map[string]any{"prompt_detected": "nope"}) != nil {
-		t.Fatal("extractPromptID non-map")
-	}
 	if intField(map[string]any{"x": 3}, "x", 0) != 3 || intField(nil, "x", 9) != 9 {
 		t.Fatal("intField")
 	}

@@ -209,9 +209,10 @@ func (h *TermHub) HasWorkerHello(workerID string) bool {
 	return st != nil && st.HelloApplied
 }
 
-// UpdateLastSnapshot stores the most recent snapshot for workerID.
-func (h *TermHub) UpdateLastSnapshot(ctx context.Context, workerID string, snapshot map[string]any) {
-	h.Conn.UpdateLastSnapshot(ctx, workerID, snapshot)
+// CommitSnapshot makes snapshot the current screen of workerID and an event of
+// the session; nil when worker no longer serves workerID.
+func (h *TermHub) CommitSnapshot(workerID string, worker WorkerWS, snapshot map[string]any) map[string]any {
+	return h.Router.CommitSnapshot(workerID, worker, snapshot)
 }
 
 // DeregisterWorker clears ws and closes the EventBus stream on true disconnect.
