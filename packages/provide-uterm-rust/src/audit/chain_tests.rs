@@ -380,6 +380,17 @@ fn a_crash_between_a_record_and_its_checkpoint_is_no_alarm() {
         assert_eq!(warned(said), 1);
         assert_eq!(log.engine.audit_head().unwrap().unwrap().seq, 7);
     }
+    assert_eq!(warned("checkpoint_seq=7 head_seq=7:"), 0);
+}
+
+#[test]
+fn a_chain_shows_which_file_it_writes() {
+    let log = Log::new();
+    let shown = format!("{:?}", log.chain());
+    assert_eq!(
+        shown,
+        format!("AuditChain {{ path: {:?}, .. }}", log.path())
+    );
 }
 
 /// Reference `resume_audit_chain`: the next record follows the last there is,
