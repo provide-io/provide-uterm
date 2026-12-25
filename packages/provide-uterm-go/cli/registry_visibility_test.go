@@ -39,22 +39,23 @@ func TestUnknownVisibilityIsRefused(t *testing.T) {
 	if _, err := r.CreateSession(ctx, map[string]any{"session_id": "s", "visibility": "private"}); err != nil {
 		t.Fatal(err)
 	}
+	const values = "visibility must be 'public', 'operator', or 'private'"
 	for _, row := range []struct {
 		value           any
 		created, edited string
 	}{
-		{"secret", "'secret'", "'secret'"},
-		{"", "''", "''"},
-		{nil, "'None'", "None"},
-		{true, "'True'", "True"},
-		{float64(7), "'7'", "7"},
+		{"secret", values + ", got: 'secret'", "Value error, invalid visibility for s: 'secret'"},
+		{"", values + ", got: ''", "Value error, invalid visibility for s: ''"},
+		{nil, values, values},
+		{true, values, values},
+		{float64(7), values, values},
 	} {
 		_, err := r.CreateSession(ctx, map[string]any{"session_id": "new", "visibility": row.value})
-		if want := "visibility must be 'public', 'operator', or 'private', got: " + row.created; err == nil || err.Error() != want {
+		if want := row.created; err == nil || err.Error() != want {
 			t.Errorf("create with %v: %v, want %s", row.value, err, want)
 		}
 		_, err = r.UpdateSession(ctx, "s", map[string]any{"visibility": row.value, "display_name": "renamed"})
-		if want := "Value error, invalid visibility for s: " + row.edited; err == nil || err.Error() != want {
+		if want := row.edited; err == nil || err.Error() != want {
 			t.Errorf("update with %v: %v, want %s", row.value, err, want)
 		}
 	}
