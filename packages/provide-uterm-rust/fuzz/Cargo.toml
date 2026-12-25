@@ -105,6 +105,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "connectors_capture"
+path = "fuzz_targets/connectors_capture.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "connectors_config"
+path = "fuzz_targets/connectors_config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "controlchannel_decode"
 path = "fuzz_targets/controlchannel_decode.rs"
 test = false
@@ -399,6 +413,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "sessionlogger_entry"
+path = "fuzz_targets/sessionlogger_entry.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "shell_cast"
 path = "fuzz_targets/shell_cast.rs"
 test = false
@@ -415,6 +436,13 @@ bench = false
 [[bin]]
 name = "shell_linebuffer"
 path = "fuzz_targets/shell_linebuffer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "termsession_reader"
+path = "fuzz_targets/termsession_reader.rs"
 test = false
 doc = false
 bench = false

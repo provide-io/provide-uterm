@@ -84,7 +84,7 @@ pub use pamlistener::{PamEventHandler, PamNotifyListener, MAX_NOTIFY_CONNECTIONS
 /// needs, and while a child is forked: one forked in between would inherit
 /// another session's terminal.
 #[cfg(unix)]
-static FORK: Mutex<()> = Mutex::new(());
+pub(crate) static FORK: Mutex<()> = Mutex::new(());
 
 fn warn(message: &str) {
     provide_telemetry::get_logger(Some("uterm.pty")).warn(message);
