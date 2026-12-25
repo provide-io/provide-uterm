@@ -121,10 +121,13 @@ func TestGraphicalTargetConfigMustBeAnObject(t *testing.T) {
 	}
 }
 
-func TestToGraphicalDefinitionRejectsLitevirtWithoutPort(t *testing.T) {
-	def, err := toGraphicalDefinition(serverconfig.GraphicalTargetConfig{TargetID: "t", Protocol: "litevirt", TargetAddress: "vm.local"})
-	if err == nil || def != nil {
-		t.Fatalf("toGraphicalDefinition = %+v, %v; want endpoint error", def, err)
+func TestSeedGraphicalTargetsRejectsLitevirtWithoutPort(t *testing.T) {
+	cfg := serverconfig.DefaultServerConfig()
+	cfg.GraphicalTargets = []serverconfig.GraphicalTargetConfig{
+		{TargetID: "t", Protocol: "litevirt", TargetAddress: "vm.local", Enabled: true},
+	}
+	if registry, err := SeedGraphicalTargets(cfg); err == nil || registry != nil {
+		t.Fatalf("seeded %v, %v; want endpoint error", registry, err)
 	}
 }
 
