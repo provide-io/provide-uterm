@@ -286,11 +286,8 @@ func (p *PamIntegration) createRelayTunnel(ctx context.Context, sessionID, displ
 		"display_name": displayName,
 		"tunnel_type":  "terminal",
 	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		p.logger.Warn("create_relay_tunnel_failed", "url", url, "error", err)
-		return "", "", err
-	}
+	// The egress guard has parsed this URL already, so building cannot fail.
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+*p.cfg.RelayToken)
 	resp, err := p.client.Do(req)

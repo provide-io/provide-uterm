@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/url"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
 // metadataGoogleInternal is the GCE metadata *hostname*. It is refused by name
@@ -88,7 +90,7 @@ func (g *EgressGuard) CheckWebhookDestination(
 		return false, err
 	}
 	for _, addr := range addresses {
-		ip := net.ParseIP(addr)
+		ip := serverauth.ParseIP(addr)
 		if ip == nil {
 			// A resolver that answered with something unparseable has not
 			// cleared this destination either.

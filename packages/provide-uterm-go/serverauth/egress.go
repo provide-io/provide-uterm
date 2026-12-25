@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"strings"
 )
@@ -34,6 +35,17 @@ type HostResolver func(ctx context.Context, host string) ([]string, error)
 
 func defaultResolver(ctx context.Context, host string) ([]string, error) {
 	return net.DefaultResolver.LookupHost(ctx, host)
+}
+
+// ParseIP reads an address literal without its IPv6 zone id, or returns nil. A
+// zone id names the interface to leave by, not a different destination, so no
+// deny list may see it as part of the address.
+func ParseIP(text string) net.IP {
+	addr, err := netip.ParseAddr(text)
+	if err != nil {
+		return nil
+	}
+	return net.IP(addr.WithZone("").AsSlice()).To16()
 }
 
 func isMetadataIP(ip net.IP) bool {
@@ -103,7 +115,8 @@ func AssertWebhookTargetAllowed(ctx context.Context, rawURL string, resolver Hos
 	}
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
-		return nil
+		// Not cleared: whatever sends the request might still find a host in it.
+		return &EgressBlockedError{fmt.Sprintf("webhook target %q is not a valid URL", rawURL)}
 	}
 	host := parsed.Hostname()
 	if host == "" {
@@ -112,7 +125,7 @@ func AssertWebhookTargetAllowed(ctx context.Context, rawURL string, resolver Hos
 	h := strings.Trim(strings.TrimSpace(host), "[]")
 
 	var addresses []string
-	if literal := net.ParseIP(h); literal != nil {
+	if literal := ParseIP(h); literal != nil {
 		addresses = []string{literal.String()}
 	} else {
 		resolved, rerr := resolver(ctx, h)
@@ -125,9 +138,10 @@ func AssertWebhookTargetAllowed(ctx context.Context, rawURL string, resolver Hos
 		addresses = resolved
 	}
 	for _, addr := range addresses {
-		ip := net.ParseIP(addr)
+		ip := ParseIP(addr)
 		if ip == nil {
-			continue
+			return &EgressBlockedError{
+				fmt.Sprintf("webhook target %q resolves to an unreadable address", rawURL)}
 		}
 		if isMetadataIP(ip) {
 			return &EgressBlockedError{

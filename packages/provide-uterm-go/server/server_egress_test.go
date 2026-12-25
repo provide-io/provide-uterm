@@ -233,15 +233,14 @@ type anyHost string
 
 func (a anyHost) String() string { return string(a) }
 
-// TestWebhookUnparseableURL covers hostFromURL's url.Parse error branch (an
-// unmatched IPv6 bracket) → empty host → allowed.
+// TestWebhookUnparseableURL: a URL that does not parse has not been cleared.
 func TestWebhookUnparseableURL(t *testing.T) {
 	guard := NewEgressGuard(func(context.Context, string) ([]string, error) {
 		t.Fatal("resolver must not fire for an unparseable URL")
 		return nil, nil
 	}, nil)
-	if err := guard.AssertWebhookTargetAllowed(context.Background(), "http://[::1"); err != nil {
-		t.Fatalf("unparseable URL should be allowed (host empty), got %v", err)
+	if err := guard.AssertWebhookTargetAllowed(context.Background(), "http://[::1"); !isEgressBlocked(err) {
+		t.Fatalf("unparseable URL should be refused, got %v", err)
 	}
 }
 
@@ -253,20 +252,20 @@ func TestAssertIPAllowedInvalid(t *testing.T) {
 	}
 }
 
-// TestConnectorTargetNonIPResolved covers the "resolved address is not a
-// parseable IP" continue branch (defensive against a bad resolver).
+// TestConnectorTargetNonIPResolved: a resolver answer that is not an address
+// has not been cleared, whatever came with it.
 func TestConnectorTargetNonIPResolved(t *testing.T) {
 	guard := NewEgressGuard(func(context.Context, string) ([]string, error) {
 		return []string{"not-an-ip", "8.8.8.8"}, nil
 	}, nil)
-	if err := guard.AssertConnectorTargetAllowed(context.Background(), "weird.example", true); err != nil {
-		t.Fatalf("non-IP entries should be skipped, got %v", err)
+	if err := guard.AssertConnectorTargetAllowed(context.Background(), "weird.example", true); !isEgressBlocked(err) {
+		t.Fatalf("a non-IP entry should be refused, got %v", err)
 	}
 	wh := NewEgressGuard(func(context.Context, string) ([]string, error) {
 		return []string{"garbage"}, nil
 	}, nil)
-	if err := wh.AssertWebhookTargetAllowed(context.Background(), "https://weird.example/x"); err != nil {
-		t.Fatalf("non-IP webhook entry should be skipped, got %v", err)
+	if err := wh.AssertWebhookTargetAllowed(context.Background(), "https://weird.example/x"); !isEgressBlocked(err) {
+		t.Fatalf("a non-IP webhook entry should be refused, got %v", err)
 	}
 }
 
