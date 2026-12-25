@@ -94,13 +94,15 @@ Usage (from the repository root)::
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
+import httpx2
 from _security_identity_auth import jwks_cache_cases, jwks_cases, jwks_fetch_cases, jwt_cases, startup_cases
 from fastapi import FastAPI, Request, WebSocketException
 from fastapi.responses import JSONResponse
@@ -109,6 +111,7 @@ from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
 
 from provide.uterm.auth import ResolvedIdentity
 from provide.uterm.control_channel import ControlFrameDecoder
+from provide.uterm.server import egress
 from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.fanout._controller import FanOutController
@@ -137,6 +140,9 @@ from provide.uterm.server.models import AuthConfig
 from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
 from provide.uterm.tunnel.fastapi_routes import register_tunnel_routes
 from provide.uterm.tunnel.token_hash import hash_token
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 OUT = Path(__file__).with_name("security_identity_golden.json")
 
@@ -287,18 +293,25 @@ def _signature_headers(signer: str, body: str, age: float) -> dict[str, str]:
     return {"X-Uterm-Timestamp": timestamp, "X-Uterm-Signature": signature}
 
 
+@contextlib.contextmanager
+def _answered(body: str, status: int = 200, headers: dict[str, str] | None = None) -> Iterator[None]:
+    """Every webhook asked in here answers this."""
+    response = httpx2.Response(status, headers=headers, content=body.encode())
+    with (
+        mock.patch.object(egress, "_resolve_cached", mock.AsyncMock(return_value=("192.0.2.1",))),
+        mock.patch("provide.uterm.server.webhook_signing.time.time", return_value=WEBHOOK_NOW),
+        mock.patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", mock.AsyncMock(return_value=response)),
+    ):
+        yield
+
+
 async def _browser_role_case(
     name: str, with_secret: bool, status: int, body: str, signer: str | None, signed_body: str | None, age: float
 ) -> dict[str, Any]:
     headers = {} if signer is None else _signature_headers(signer, signed_body or body, age)
     provider = WebhookAuthorizationProvider("https://policy.invalid/", WEBHOOK_SECRET if with_secret else None)
     principal = Principal(subject_id="alice", roles=frozenset({"viewer"}))
-    response = _Response(body, status, headers)
-    with (
-        mock.patch("provide.uterm.server.authorization.assert_webhook_target_allowed", mock.AsyncMock()),
-        mock.patch("provide.uterm.server.webhook_signing.time.time", return_value=WEBHOOK_NOW),
-        mock.patch.object(provider._client, "post", mock.AsyncMock(return_value=response)),
-    ):
+    with _answered(body, status, headers):
         role = await provider.resolve_browser_role(principal, mock.Mock(session_id="session-a"))
     await provider.aclose()
     return {
@@ -326,7 +339,7 @@ GATE_ANSWERS: list[tuple[str, bool, int, str | None, str | None, float]] = [
 ]
 
 
-async def _gate_outcome(gate_name: str, secret: str | None, response: _Response) -> str | list[str]:
+async def _gate_outcome(gate_name: str, secret: str | None, status: int, headers: dict[str, str]) -> str | list[str]:
     context = PolicyContext(worker_id="w1")
     url = "https://policy.invalid/"
     if gate_name == "input":
@@ -342,11 +355,7 @@ async def _gate_outcome(gate_name: str, secret: str | None, response: _Response)
         gate = WebhookBehavioralAuditGate(url, secret, fail_open=gate_name == "behavioral_fail_open")
         heuristics = ConnectionHeuristics(cps=1.0, jitter=0.0, timestamp=0.0)
         ask = gate.audit_connection(heuristics, context, BehavioralThresholds())
-    with (
-        mock.patch("provide.uterm.server.bridge.hub.ext._assert_webhook_target_allowed", mock.AsyncMock()),
-        mock.patch("provide.uterm.server.webhook_signing.time.time", return_value=WEBHOOK_NOW),
-        mock.patch.object(gate._client, "post", mock.AsyncMock(return_value=response)),
-    ):
+    with _answered(GATE_ALLOWS, status, headers):
         answer = await ask
     await gate.aclose()
     if gate_name != "output":
@@ -366,28 +375,14 @@ async def _gate_answer_case(
         "status": status,
         "body": GATE_ALLOWS,
         "headers": headers,
-        "outcome": {gate: await _gate_outcome(gate, secret, _Response(GATE_ALLOWS, status, headers)) for gate in gates},
+        "outcome": {gate: await _gate_outcome(gate, secret, status, headers) for gate in gates},
     }
-
-
-class _Response:
-    def __init__(self, body: str, status_code: int = 200, headers: dict[str, str] | None = None) -> None:
-        self._body = body
-        self.status_code = status_code
-        self.headers = headers or {}
-        self.content = body.encode()
-
-    def json(self) -> Any:
-        return json.loads(self._body)
 
 
 async def _allow_case(name: str, body: str) -> dict[str, Any]:
     provider = WebhookAuthorizationProvider("https://policy.invalid/")
     principal = Principal(subject_id="alice", roles=frozenset({"viewer"}))
-    with (
-        mock.patch("provide.uterm.server.authorization.assert_webhook_target_allowed", mock.AsyncMock()),
-        mock.patch.object(provider._client, "post", mock.AsyncMock(return_value=_Response(body))),
-    ):
+    with _answered(body):
         allowed = await provider.is_admin(principal)
     await provider.aclose()
     return {"name": name, "body": body, "allowed": allowed}

@@ -1,4 +1,186 @@
 {
+  "answer_limit": [
+    {
+      "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+      "padded_to": 0,
+      "taken": true,
+      "webhook": "identity_provider"
+    },
+    {
+      "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+      "padded_to": 1048576,
+      "taken": true,
+      "webhook": "identity_provider"
+    },
+    {
+      "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+      "padded_to": 1048577,
+      "taken": false,
+      "webhook": "identity_provider"
+    },
+    {
+      "body": "{\"allow\":true}",
+      "padded_to": 0,
+      "taken": true,
+      "webhook": "authorization"
+    },
+    {
+      "body": "{\"allow\":true}",
+      "padded_to": 1048576,
+      "taken": true,
+      "webhook": "authorization"
+    },
+    {
+      "body": "{\"allow\":true}",
+      "padded_to": 1048577,
+      "taken": false,
+      "webhook": "authorization"
+    },
+    {
+      "body": "{\"action\":\"allow\"}",
+      "padded_to": 0,
+      "taken": true,
+      "webhook": "input_policy"
+    },
+    {
+      "body": "{\"action\":\"allow\"}",
+      "padded_to": 1048576,
+      "taken": true,
+      "webhook": "input_policy"
+    },
+    {
+      "body": "{\"action\":\"allow\"}",
+      "padded_to": 1048577,
+      "taken": false,
+      "webhook": "input_policy"
+    },
+    {
+      "body": "{\"action\":\"allow\"}",
+      "padded_to": 0,
+      "taken": true,
+      "webhook": "fanout_policy"
+    },
+    {
+      "body": "{\"action\":\"allow\"}",
+      "padded_to": 1048576,
+      "taken": true,
+      "webhook": "fanout_policy"
+    },
+    {
+      "body": "{\"action\":\"allow\"}",
+      "padded_to": 1048577,
+      "taken": false,
+      "webhook": "fanout_policy"
+    },
+    {
+      "body": "{\"action\":\"allow\"}",
+      "padded_to": 0,
+      "taken": true,
+      "webhook": "behavioral_audit"
+    },
+    {
+      "body": "{\"action\":\"allow\"}",
+      "padded_to": 1048576,
+      "taken": true,
+      "webhook": "behavioral_audit"
+    },
+    {
+      "body": "{\"action\":\"allow\"}",
+      "padded_to": 1048577,
+      "taken": false,
+      "webhook": "behavioral_audit"
+    },
+    {
+      "body": "{\"rules\":[{\"pattern\":\"x\"}]}",
+      "padded_to": 0,
+      "taken": true,
+      "webhook": "output_policy"
+    },
+    {
+      "body": "{\"rules\":[{\"pattern\":\"x\"}]}",
+      "padded_to": 1048576,
+      "taken": true,
+      "webhook": "output_policy"
+    },
+    {
+      "body": "{\"rules\":[{\"pattern\":\"x\"}]}",
+      "padded_to": 1048577,
+      "taken": false,
+      "webhook": "output_policy"
+    },
+    {
+      "body": "{\"exists\":true}",
+      "padded_to": 0,
+      "taken": true,
+      "webhook": "recording"
+    },
+    {
+      "body": "{\"exists\":true}",
+      "padded_to": 1048576,
+      "taken": true,
+      "webhook": "recording"
+    },
+    {
+      "body": "{\"exists\":true}",
+      "padded_to": 1048577,
+      "taken": false,
+      "webhook": "recording"
+    },
+    {
+      "body": "{\"nonce\":\"n\",\"owner\":\"alice\"}",
+      "padded_to": 0,
+      "taken": true,
+      "webhook": "pam_owner_hook"
+    },
+    {
+      "body": "{\"nonce\":\"n\",\"owner\":\"alice\"}",
+      "padded_to": 1048576,
+      "taken": true,
+      "webhook": "pam_owner_hook"
+    },
+    {
+      "body": "{\"nonce\":\"n\",\"owner\":\"alice\"}",
+      "padded_to": 1048577,
+      "taken": false,
+      "webhook": "pam_owner_hook"
+    },
+    {
+      "body": "{\"worker_token\":\"t\",\"ws_endpoint\":\"wss://relay.example/t\"}",
+      "padded_to": 0,
+      "taken": true,
+      "webhook": "pam_relay_tunnel"
+    },
+    {
+      "body": "{\"worker_token\":\"t\",\"ws_endpoint\":\"wss://relay.example/t\"}",
+      "padded_to": 1048576,
+      "taken": true,
+      "webhook": "pam_relay_tunnel"
+    },
+    {
+      "body": "{\"worker_token\":\"t\",\"ws_endpoint\":\"wss://relay.example/t\"}",
+      "padded_to": 1048577,
+      "taken": false,
+      "webhook": "pam_relay_tunnel"
+    },
+    {
+      "body": "ok",
+      "padded_to": 0,
+      "taken": true,
+      "webhook": "session_webhook"
+    },
+    {
+      "body": "ok",
+      "padded_to": 1048576,
+      "taken": true,
+      "webhook": "session_webhook"
+    },
+    {
+      "body": "ok",
+      "padded_to": 1048577,
+      "taken": true,
+      "webhook": "session_webhook"
+    }
+  ],
   "idp_replay": [
     {
       "name": "answered again: as it was",

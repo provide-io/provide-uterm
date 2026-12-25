@@ -285,6 +285,8 @@ async def call_capture_owner_hook(
         raise HookError("timeout") from exc
     except OSError as exc:
         raise HookError("connection_refused") from exc
+    except ValueError as exc:
+        raise HookError("body_unparseable") from exc
 
     if status_code != 200:
         raise HookError(f"status_{status_code}")
@@ -318,10 +320,9 @@ async def _http_post(
     import httpx2
 
     try:
-        async with _http.async_client(timeout=timeout_s, route=route) as http:
-            resp = await http.post(url, content=body, headers=dict(headers))
+        resp = await _http.send_checked("POST", url, timeout=timeout_s, route=route, content=body, headers=headers)
     except httpx2.TimeoutException as exc:
         raise TimeoutError(str(exc)) from exc
     except _http.HTTPError as exc:
         raise OSError(str(exc)) from exc
-    return resp.status_code, dict(resp.headers), resp.content
+    return resp.status_code, resp.headers, resp.content

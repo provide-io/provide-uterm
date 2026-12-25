@@ -85,7 +85,7 @@ def verify_webhook_signature(
     return digest is not None
 
 
-def response_signature_ok(secret: str | None, resp: _http.Response) -> bool:
+def response_signature_ok(secret: str | None, resp: _http.Answer) -> bool:
     """Whether a policy webhook's *resp* may be believed.
 
     With a secret configured the answer must carry a fresh signature over its
@@ -97,6 +97,6 @@ def response_signature_ok(secret: str | None, resp: _http.Response) -> bool:
     return verify_webhook_signature(
         secret,
         resp.content,
-        resp.headers.get("X-Uterm-Signature") or resp.headers.get("x-uterm-signature"),
-        resp.headers.get("X-Uterm-Timestamp") or resp.headers.get("x-uterm-timestamp"),
+        resp.headers.get("X-Uterm-Signature"),
+        resp.headers.get("X-Uterm-Timestamp"),
     )

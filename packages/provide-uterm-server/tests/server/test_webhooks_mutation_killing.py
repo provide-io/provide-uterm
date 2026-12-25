@@ -34,6 +34,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from provide.uterm.server import _http
 from provide.uterm.server._net import EgressRoute
 from provide.uterm.server.webhooks import (
     _DELIVER_TIMEOUT_S,
@@ -60,11 +61,8 @@ def _addrinfo(*ips: str) -> list[tuple[int, int, int, str, tuple[str, int]]]:
     return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, 0)) for ip in ips]
 
 
-def _resp(*, success: bool = True, status: int = 200) -> MagicMock:
-    r = MagicMock(name="response")
-    r.is_success = success
-    r.status_code = status
-    return r
+def _resp(*, status: int = 200) -> _http.Answer:
+    return _http.Answer(status)
 
 
 @pytest.fixture(autouse=True)
@@ -86,7 +84,7 @@ def mock_httpx_default() -> Any:
     client = MagicMock(name="AsyncClient-default")
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=False)
-    client.post = AsyncMock(return_value=_resp(success=True))
+    client.post = AsyncMock(return_value=_resp())
     with patch("httpx2.AsyncClient", MagicMock(return_value=client)):
         yield
 
@@ -804,16 +802,10 @@ class _DeliverEnv:
 
     def __init__(self) -> None:
         self.guard = AsyncMock(name="_delivery_addresses", return_value=(_PUBLIC_IP,))
-        self.post = AsyncMock(name="post", return_value=_resp(success=True))
+        self.post = AsyncMock(name="post", return_value=_resp())
         self.sleep = AsyncMock(name="sleep")
         self.log = MagicMock(name="logger")
         self.inject = MagicMock(name="inject_trace_context")
-        self.client_cls = MagicMock(name="AsyncClient")
-        client = MagicMock(name="client")
-        client.__aenter__ = AsyncMock(return_value=client)
-        client.__aexit__ = AsyncMock(return_value=False)
-        client.post = self.post
-        self.client_cls.return_value = client
 
 
 @pytest.fixture
@@ -824,7 +816,7 @@ def denv() -> Any:
         patch("provide.uterm.server.webhooks.asyncio.sleep", env.sleep),
         patch("provide.uterm.server.webhooks.logger", env.log),
         patch("provide.uterm.server.webhooks.inject_trace_context", env.inject),
-        patch("httpx2.AsyncClient", env.client_cls),
+        patch("provide.uterm.server.webhooks._http.send_checked", env.post),
     ):
         yield env
 
@@ -910,7 +902,7 @@ class TestDeliver:
         mgr = _make_manager()
         await mgr._deliver(_cfg(), _make_event())
         assert denv.post.await_count == 1
-        assert denv.post.await_args.args[0] == _URL
+        assert denv.post.await_args.args == ("POST", _URL)
         kwargs = denv.post.await_args.kwargs
         body = json.loads(kwargs["content"])
         assert body["webhook_id"] == "wh1"
@@ -922,11 +914,13 @@ class TestDeliver:
     async def test_client_gets_the_deliver_timeout_and_only_the_checked_addresses(self, denv: _DeliverEnv) -> None:
         denv.guard.return_value = (_PUBLIC_IP, "93.184.216.35")
         mgr = _make_manager()
-        with patch("provide.uterm.server.webhooks._http.async_client", denv.client_cls):
-            await mgr._deliver(_cfg(), _make_event())
-        denv.client_cls.assert_called_once_with(
-            timeout=_DELIVER_TIMEOUT_S, route=EgressRoute((_PUBLIC_IP, "93.184.216.35"))
-        )
+        await mgr._deliver(_cfg(), _make_event())
+        sent = denv.post.await_args.kwargs
+        assert set(sent) == {"timeout", "route", "read", "content", "headers"}
+        assert sent["timeout"] == _DELIVER_TIMEOUT_S
+        assert sent["route"] == EgressRoute((_PUBLIC_IP, "93.184.216.35"))
+        # Whatever comes after the status is not waited for.
+        assert sent["read"] is False
 
     async def test_the_share_guard_rules_on_the_addresses_to_be_dialled(self, denv: _DeliverEnv) -> None:
         denv.guard.return_value = ("127.0.0.1",)
@@ -1019,7 +1013,7 @@ class TestDeliver:
         assert denv.sleep.await_count == 0
 
     async def test_retries_then_gives_up_on_failure_status(self, denv: _DeliverEnv) -> None:
-        denv.post.return_value = _resp(success=False, status=500)
+        denv.post.return_value = _resp(status=500)
         metric = MagicMock()
         mgr = _make_manager(on_metric=metric)
         await mgr._deliver(_cfg(), _make_event())
@@ -1091,13 +1085,10 @@ class TestEgressProxy:
 
     async def test_a_proxied_delivery_is_not_the_share_guards_business(self, denv: _DeliverEnv) -> None:
         mgr = _make_manager(egress_proxy_url=_PROXY)
-        with (
-            patch.object(mgr, "_refuse_loopback_while_tunnel_shared", return_value=True) as refuse,
-            patch("provide.uterm.server.webhooks._http.async_client", denv.client_cls),
-        ):
+        with patch.object(mgr, "_refuse_loopback_while_tunnel_shared", return_value=True) as refuse:
             await mgr._deliver(_cfg(), _make_event())
         refuse.assert_not_called()
-        denv.client_cls.assert_called_once_with(timeout=_DELIVER_TIMEOUT_S, route=_VIA_PROXY)
+        assert denv.post.await_args.kwargs["route"] == _VIA_PROXY
 
     def test_registration_checks_what_is_written_and_resolves_nothing(self, mock_getaddrinfo: MagicMock) -> None:
         mgr = _make_manager(egress_proxy_url=_PROXY)

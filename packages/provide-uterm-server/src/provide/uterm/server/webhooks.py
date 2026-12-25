@@ -537,9 +537,10 @@ class WebhookManager:
 
         for attempt, delay in enumerate((*_RETRY_DELAYS, None)):
             try:
-                async with _http.async_client(timeout=_DELIVER_TIMEOUT_S, route=route) as http:
-                    resp = await http.post(cfg.url, content=body, headers=headers)
-                if resp.is_success:
+                resp = await _http.send_checked(
+                    "POST", cfg.url, timeout=_DELIVER_TIMEOUT_S, route=route, read=False, content=body, headers=headers
+                )
+                if resp.ok:
                     return
                 self._on_metric and self._on_metric("webhook_delivery_failed_total", 1)
                 logger.warning(

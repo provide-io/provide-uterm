@@ -185,62 +185,66 @@ class WebhookIdentityProvider(IdentityProvider):
         inject_trace_context(req_headers)
 
         try:
-            from provide.uterm.server.egress import assert_webhook_target_allowed
+            resp = await _http.send_checked(
+                "POST",
+                self.url,
+                timeout=self.timeout_s,
+                egress_proxy_url=self._egress_proxy_url,
+                content=body,
+                headers=req_headers,
+            )
+            if not resp.ok:
+                raise ValueError(f"HTTP {resp.status_code}")
 
-            route = await assert_webhook_target_allowed(self.url, egress_proxy_url=self._egress_proxy_url)
-            async with _http.async_client(timeout=self.timeout_s, route=route) as client:
-                resp = await client.post(self.url, content=body, headers=req_headers)
-                resp.raise_for_status()
-
-                # 1f: authenticate the RESPONSE itself. Verify the HMAC signature
-                # over the RAW response bytes (resp.content) BEFORE trusting any
-                # of its fields — a MITM/compromised transport could otherwise
-                # forge a principal. A failed check raises into the except below
-                # so the on_failure (deny/viewer) + audit path fires. The
-                # principal is then built from json.loads(resp.content) so the
-                # parsed data and the verified bytes can never diverge.
-                if self.require_signed_response:
-                    now = time.time()
-                    digest = verified_digest(
-                        self.secret,
-                        resp.content,
-                        resp.headers.get("X-Uterm-Signature"),
-                        resp.headers.get("X-Uterm-Timestamp"),
-                        now=now,
-                    )
-                    if digest is None:
-                        raise ValueError("webhook IdP response signature verification failed")
-                    # L9 layer 1. By the digest, not the header, which whoever
-                    # replays an answer may spell in another way that verifies.
-                    if self._replay_cache.seen_or_record(digest, now=now):
-                        raise ValueError("webhook IdP response replay detected")
-
-                data = json.loads(resp.content)
-
-                # L9 layer 2/3: bind the response to this request via the nonce.
-                # ``echoed`` is what the IdP returned in its signed body.
-                #   * require_response_nonce=True → the echo MUST be present and
-                #     match (else reject) — strict request↔response binding.
-                #   * require_response_nonce=False → a present echo must still
-                #     match (a present-but-wrong nonce is an attack → reject); an
-                #     absent echo falls through to the replay-cache protection.
-                echoed = data.get("nonce")
-                if self.require_response_nonce:
-                    if echoed is None or not hmac.compare_digest(str(echoed), nonce):
-                        raise ValueError("webhook IdP response nonce missing or mismatched")
-                elif echoed is not None and not hmac.compare_digest(str(echoed), nonce):
-                    raise ValueError("webhook IdP response nonce mismatched")
-
-                # Filter roles to the known allow-list: a compromised or
-                # MITM'd IDP webhook must not be able to mint a privileged role
-                # (e.g. admin) outside the recognised set.
-                return Principal(
-                    subject_id=data["subject_id"],
-                    roles=_filter_known_roles(data.get("roles", [_DEFAULT_ROLE])),
-                    scopes=frozenset(data.get("scopes", [])),
-                    claims=data.get("claims", {}),
-                    display_name=data.get("display_name"),
+            # 1f: authenticate the RESPONSE itself. Verify the HMAC signature
+            # over the RAW response bytes (resp.content) BEFORE trusting any
+            # of its fields — a MITM/compromised transport could otherwise
+            # forge a principal. A failed check raises into the except below
+            # so the on_failure (deny/viewer) + audit path fires. The
+            # principal is then built from json.loads(resp.content) so the
+            # parsed data and the verified bytes can never diverge.
+            if self.require_signed_response:
+                now = time.time()
+                digest = verified_digest(
+                    self.secret,
+                    resp.content,
+                    resp.headers.get("X-Uterm-Signature"),
+                    resp.headers.get("X-Uterm-Timestamp"),
+                    now=now,
                 )
+                if digest is None:
+                    raise ValueError("webhook IdP response signature verification failed")
+                # L9 layer 1. By the digest, not the header, which whoever
+                # replays an answer may spell in another way that verifies.
+                if self._replay_cache.seen_or_record(digest, now=now):
+                    raise ValueError("webhook IdP response replay detected")
+
+            data = json.loads(resp.content)
+
+            # L9 layer 2/3: bind the response to this request via the nonce.
+            # ``echoed`` is what the IdP returned in its signed body.
+            #   * require_response_nonce=True → the echo MUST be present and
+            #     match (else reject) — strict request↔response binding.
+            #   * require_response_nonce=False → a present echo must still
+            #     match (a present-but-wrong nonce is an attack → reject); an
+            #     absent echo falls through to the replay-cache protection.
+            echoed = data.get("nonce")
+            if self.require_response_nonce:
+                if echoed is None or not hmac.compare_digest(str(echoed), nonce):
+                    raise ValueError("webhook IdP response nonce missing or mismatched")
+            elif echoed is not None and not hmac.compare_digest(str(echoed), nonce):
+                raise ValueError("webhook IdP response nonce mismatched")
+
+            # Filter roles to the known allow-list: a compromised or
+            # MITM'd IDP webhook must not be able to mint a privileged role
+            # (e.g. admin) outside the recognised set.
+            return Principal(
+                subject_id=data["subject_id"],
+                roles=_filter_known_roles(data.get("roles", [_DEFAULT_ROLE])),
+                scopes=frozenset(data.get("scopes", [])),
+                claims=data.get("claims", {}),
+                display_name=data.get("display_name"),
+            )
         except Exception as exc:
             shown, error = display_url(self.url), _http.error_text(exc)
             logger.warning(

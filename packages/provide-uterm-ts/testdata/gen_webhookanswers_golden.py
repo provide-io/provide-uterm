@@ -12,6 +12,10 @@
   who that makes the caller, null for nobody. An answer lets one caller in: its
   digest is remembered for as long as its timestamp could still be good, and
   the header may be spelt in several ways that hold the same digest.
+* ``answer_limit``: whether each webhook's ``body``, followed by blanks up to
+  ``padded_to`` bytes, is an answer (``taken``). One that is too long is none,
+  and no more of it is read. For ``session_webhook`` and the others whose answer
+  says nothing, the status alone counts, so the event is not sent again.
 * ``owner_hook``: what the PAM owner hook's ``answer`` says about a login, once
   its signature and nonce were right. ``refused`` leaves the session ownerless,
   as does an ``owner`` of null.
@@ -30,15 +34,30 @@ import base64
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import httpx2
 
-from provide.uterm.server import egress
+from provide.uterm.server import _http, egress
 from provide.uterm.server.auth_webhook import WebhookIdentityProvider
-from provide.uterm.server.pam_owner_hook import HookError, fingerprint_ssh_keys, validate_hook_answer
+from provide.uterm.server.authorization import WebhookAuthorizationProvider
+from provide.uterm.server.bridge.hub import ext
+from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
+from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.server.pam_integration import _create_relay_tunnel
+from provide.uterm.server.pam_owner_hook import (
+    HookError,
+    call_capture_owner_hook,
+    fingerprint_ssh_keys,
+    validate_hook_answer,
+)
+from provide.uterm.server.recording import WebhookRecordingStore
 from provide.uterm.server.webhook_signing import build_webhook_signature
+from provide.uterm.server.webhooks import WebhookConfig, WebhookManager
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 OUT = Path(__file__).with_name("webhookanswers_golden.json")
 SECRET = "webhook-signing-secret-of-the-corpus"  # noqa: S105  # pragma: allowlist secret
@@ -177,10 +196,105 @@ async def _replay_case(name: str, steps: list[Step]) -> dict[str, Any]:
     return {"name": name, "steps": rows}
 
 
+async def _ask_identity() -> bool:
+    asker: Any = SimpleNamespace(headers={}, cookies={})
+    provider = WebhookIdentityProvider(URL, SECRET, require_signed_response=False)
+    return await provider.resolve_principal(asker) is not None
+
+
+async def _ask_owner() -> bool:
+    config: Any = SimpleNamespace(
+        capture_owner_hook_url=URL, capture_owner_hook_secret=SECRET, capture_owner_hook_timeout_s=2.0
+    )
+    try:
+        with mock.patch("provide.uterm.server.pam_owner_hook.secrets.token_urlsafe", return_value="n"):
+            await call_capture_owner_hook(
+                config, session_id="s1", username="u", tty=None, pid=1, start_ticks=None, ssh_keys=[], clock=lambda: NOW
+            )
+    except HookError:
+        return False
+    return True
+
+
+async def _ask_output_policy() -> bool:
+    return await ext.WebhookOutputPolicyGate(URL).get_redaction_rules(CONTEXT) != default_rules()
+
+
+async def _ask_fanout() -> bool:
+    return (await ext.WebhookFanOutPolicyGate(URL).intercept_fanout("ls", CONTEXT)).action == "allow"
+
+
+async def _ask_audit() -> bool:
+    gate = ext.WebhookBehavioralAuditGate(URL)
+    heuristics = ext.ConnectionHeuristics(cps=1.0, jitter=0.0, timestamp=0.0)
+    return (await gate.audit_connection(heuristics, CONTEXT, ext.BehavioralThresholds())).action == "allow"
+
+
+async def _ask_input() -> bool:
+    return (await ext.WebhookPolicyGate(URL).intercept_input("ls", CONTEXT)).action == "allow"
+
+
+async def _ask_authorization() -> bool:
+    return await WebhookAuthorizationProvider(URL).is_admin(Principal(subject_id="alice", roles=frozenset({"viewer"})))
+
+
+async def _ask_recording() -> bool:
+    return bool((await WebhookRecordingStore(URL).recording_meta("s1"))["exists"])
+
+
+async def _ask_tunnel() -> bool:
+    return await _create_relay_tunnel(URL, "t", "s1", "d") is not None
+
+
+async def _deliver() -> bool:
+    manager = WebhookManager(resolver=lambda _host: ("93.184.216.34",))
+    await manager._deliver(WebhookConfig("wh1", "s1", URL, None, None, None), {"type": "snapshot"})
+    return True
+
+
+CONTEXT = ext.PolicyContext(worker_id="w1")
+# (webhook, how it is asked, an answer it takes).
+ASKERS: list[tuple[str, Callable[[], Awaitable[bool]], str]] = [
+    ("identity_provider", _ask_identity, ALICE),
+    ("authorization", _ask_authorization, '{"allow":true}'),
+    ("input_policy", _ask_input, '{"action":"allow"}'),
+    ("fanout_policy", _ask_fanout, '{"action":"allow"}'),
+    ("behavioral_audit", _ask_audit, '{"action":"allow"}'),
+    ("output_policy", _ask_output_policy, '{"rules":[{"pattern":"x"}]}'),
+    ("recording", _ask_recording, '{"exists":true}'),
+    ("pam_owner_hook", _ask_owner, '{"nonce":"n","owner":"alice"}'),
+    ("pam_relay_tunnel", _ask_tunnel, '{"worker_token":"t","ws_endpoint":"wss://relay.example/t"}'),
+    ("session_webhook", _deliver, "ok"),
+]
+
+
+async def _limit_case(webhook: str, ask: Callable[[], Awaitable[bool]], body: str, padded_to: int) -> dict[str, Any]:
+    content = body.encode().ljust(padded_to)
+    timestamp = str(NOW)
+    headers = {
+        "X-Uterm-Timestamp": timestamp,
+        "X-Uterm-Signature": build_webhook_signature(SECRET, content, timestamp),
+    }
+    requests = mock.AsyncMock(side_effect=lambda _request: httpx2.Response(200, headers=headers, content=content))
+    with (
+        mock.patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", requests),
+        mock.patch.object(egress, "_resolve_cached", mock.AsyncMock(return_value=("192.0.2.1",))),
+        mock.patch("provide.uterm.server.webhook_signing.time.time", return_value=NOW),
+    ):
+        taken = await ask()
+    assert requests.await_count == 1
+    return {"webhook": webhook, "body": body, "padded_to": padded_to, "taken": taken}
+
+
 def main() -> None:
     corpus = {
         "secret": SECRET,
         "idp_replay": [asyncio.run(_replay_case(*case)) for case in REPLAYS],
+        "answer_limit": [
+            asyncio.run(_limit_case(*asker, padded_to))
+            for asker in ASKERS
+            for padded_to in (0, _http.MAX_ANSWER_BYTES, _http.MAX_ANSWER_BYTES + 1)
+        ],
         "owner_hook": [_owner_case(answer) for answer in OWNER_ANSWERS],
         "ssh_keys": [_key_case(line) for line in KEY_LINES],
     }
