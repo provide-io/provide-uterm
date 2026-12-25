@@ -96,6 +96,9 @@ tonic = { version = "0.14", default-features = false, features = ["channel", "co
 tonic-prost = "0.14"
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std", "preserve_order"] }
+indexmap = "2"
+url = "2"
 
 # libc: O_NOFOLLOW for the recording sink (fileio). The rest serve pty: nix for
 # the user database, pty-process for the controlling-terminal hook (its

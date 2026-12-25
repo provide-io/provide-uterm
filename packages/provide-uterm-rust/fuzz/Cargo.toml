@@ -378,6 +378,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "serverconfig_toml"
+path = "fuzz_targets/serverconfig_toml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "session_snapshot"
 path = "fuzz_targets/session_snapshot.rs"
 test = false
