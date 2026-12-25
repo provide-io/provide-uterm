@@ -13,10 +13,7 @@ use axum::extract::State;
 use axum::response::Response;
 use axum::routing::get;
 use futures_util::{SinkExt as _, StreamExt as _};
-use provide_uterm::hub::{HubError, Role};
-use provide_uterm::server::{
-    worker_conn, AppState, AuthPrincipal, RouteGroup, WorkerId, WsUpgrade,
-};
+use provide_uterm::server::{AppState, AuthPrincipal, RouteGroup, WsUpgrade};
 use provide_uterm::serverconfig::UtermServerConfig;
 use serde_json::json;
 use server_support::{config, object, token, within, TestServer, WORKER_TOKEN};
@@ -28,8 +25,6 @@ fn probes(state: &AppState) -> RouteGroup {
         .websocket("/t/echo", get(echo))
         .websocket("/t/stuck", get(stuck))
         .websocket("/t/panic", get(panics))
-        .websocket("/ws/worker/{worker_id}/term", get(worker))
-        .websocket("/ws/browser/{worker_id}/term", get(browser))
 }
 
 /// Says who is there, then repeats what it hears until told `close`.
@@ -55,51 +50,6 @@ async fn panics(upgrade: WsUpgrade) -> Response {
     upgrade.accept(|_, _| async { panic!("handler") })
 }
 
-async fn worker(
-    State(state): State<AppState>,
-    WorkerId(id): WorkerId,
-    upgrade: WsUpgrade,
-) -> Response {
-    upgrade.accept(move |sender, mut reader| async move {
-        let conn = worker_conn(sender);
-        assert!(state.hub.register_worker(&id, &conn, false).await.is_ok());
-        while reader.next().await.is_some() {}
-        let _ = state.hub.deregister_worker(&id, &conn).await;
-    })
-}
-
-/// Registers with the hub and says as what.
-async fn browser(
-    State(state): State<AppState>,
-    principal: AuthPrincipal,
-    WorkerId(id): WorkerId,
-    upgrade: WsUpgrade,
-) -> Response {
-    upgrade.accept(move |sender, mut reader| async move {
-        let browser = state.admit_browser(sender.clone(), &principal);
-        let role = match state
-            .hub
-            .resolve_role_for_browser(browser.conn(), &id)
-            .await
-        {
-            Ok(role) => role,
-            Err(HubError::Rejected(refusal)) => {
-                return reader.close(refusal.code, &refusal.reason).await;
-            }
-            Err(_) => return reader.close(1011, "").await,
-        };
-        let registered = state
-            .hub
-            .register_browser(&id, browser.conn(), role, false)
-            .await;
-        assert!(registered.is_ok());
-        let _ = sender.send_text(role.as_str()).await;
-        while reader.next().await.is_some() {}
-        let conn = browser.conn();
-        let _ = state.hub.cleanup_browser_disconnect(&id, conn, false).await;
-    })
-}
-
 async fn start(config: UtermServerConfig) -> TestServer {
     TestServer::start_with(config, |builder| builder.routes(probes)).await
 }
@@ -111,6 +61,15 @@ async fn text(socket: &mut Socket) -> String {
         Some(Ok(Message::Text(text))) => text.to_string(),
         other => panic!("expected text, got {other:?}"),
     }
+}
+
+/// The role in the `hello` a browser gets.
+async fn role_of(socket: &mut Socket) -> String {
+    let hello = text(socket).await;
+    let hello = hello.split_once(':').unwrap().1;
+    let hello: serde_json::Value = serde_json::from_str(hello).unwrap();
+    assert_eq!(hello["type"], "hello");
+    hello["role"].as_str().unwrap().to_owned()
 }
 
 async fn closed(socket: &mut Socket) -> Option<(u16, String)> {
@@ -373,6 +332,9 @@ async fn hub_messages_reach_a_worker() {
         }
     })
     .await;
+    // It is asked for its screen first.
+    let first = text(&mut socket).await;
+    assert!(first.contains(r#""type":"snapshot_req""#), "{first}");
     assert_eq!(text(&mut socket).await, "ls\r");
     let close = CloseFrame {
         code: CloseCode::Normal,
@@ -398,12 +360,12 @@ async fn browser_roles_come_from_the_session() {
     let admin = &server.tokens.admin;
     let viewer = &server.tokens.viewer;
     for (id, token, role) in [
-        ("s", admin, Role::Admin),
-        ("s", viewer, Role::Viewer),
-        ("unregistered", admin, Role::Admin),
+        ("s", admin, "admin"),
+        ("s", viewer, "viewer"),
+        ("unregistered", admin, "admin"),
     ] {
         let mut socket = server.websocket(&path(id), token).await.unwrap();
-        assert_eq!(text(&mut socket).await, role.as_str(), "{id}");
+        assert_eq!(role_of(&mut socket).await, role, "{id}");
     }
     assert!(server.websocket(&path("p"), &alice).await.is_ok());
     for id in ["p", "unregistered"] {
@@ -421,7 +383,7 @@ async fn browser_roles_come_from_the_session() {
         (&server.tokens.viewer, "viewer"),
     ] {
         let mut socket = server.websocket(&path("x"), token).await.unwrap();
-        assert_eq!(text(&mut socket).await, role);
+        assert_eq!(role_of(&mut socket).await, role);
     }
     server.stop().await;
 }

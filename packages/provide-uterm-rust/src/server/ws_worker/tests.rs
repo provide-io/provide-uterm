@@ -1,0 +1,354 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The parts that need no connection. The routes are tested over sockets, in
+//! `tests/server_ws*.rs` and `tests/server_hijack*.rs`.
+
+use std::fs;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, SystemTime};
+
+use proptest::prelude::*;
+use serde_json::{json, Map, Value};
+
+use super::frames::{build, WorkerFrame};
+use super::gui::{button_mask, key_sym, Lenient};
+use super::{sweeps, Ending};
+use crate::controlplane::memory::MemoryEngine;
+use crate::controlplane::{self, Engine as _, ResumeTokenRecord};
+use crate::hub::{
+    ApprovalStatus, BrowserConn, BrowserSocket, HubError, InputOutcome, ManualClock, PolicyAction,
+    PolicyContext, PolicyDecision, PolicyGate, PolicyGateError, Role, SocketError, TermHubConfig,
+    WebSocketRejection, WorkerConn, WorkerSocket,
+};
+use crate::server::{
+    encode_message, AppState, MemoryRegistry, ServerBuilder, ServerCore, SessionLifecycle,
+    SessionRegistry as _,
+};
+use crate::serverconfig::{ConfigValue, ConnectorTypes, SessionDefinition, UtermServerConfig};
+
+fn golden(name: &str) -> Value {
+    let path = format!(
+        "{}/../provide-uterm-ts/testdata/{name}_golden.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn object(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(map) => map,
+        other => panic!("not an object: {other}"),
+    }
+}
+
+struct Fixture {
+    state: AppState,
+    clock: Arc<ManualClock>,
+    registry: Arc<MemoryRegistry>,
+}
+
+fn fixture(
+    change: impl FnOnce(&mut UtermServerConfig),
+    hub: impl FnOnce(&mut TermHubConfig),
+    build: impl FnOnce(ServerBuilder) -> ServerBuilder,
+) -> Fixture {
+    let mut config = UtermServerConfig::default();
+    config.sessions.clear();
+    change(&mut config);
+    let clock = Arc::new(ManualClock::new(1_000_000.0));
+    clock.set_step(0.0);
+    let shared = Arc::<ManualClock>::clone(&clock);
+    let core = ServerCore::new(&config, shared, hub).unwrap();
+    let registry = Arc::new(MemoryRegistry::new());
+    let sessions = Arc::<MemoryRegistry>::clone(&registry);
+    let server = build(ServerBuilder::new(config, core, sessions)).build();
+    Fixture {
+        state: server.state().clone(),
+        clock,
+        registry,
+    }
+}
+
+#[test]
+fn goldens_go_over_the_wire_as_recorded() {
+    let golden = golden("wssend");
+    let frames = golden["frames"].as_array().unwrap();
+    assert_eq!(frames.len(), 20);
+    for case in frames {
+        let payload = object(case["payload"].clone());
+        assert_eq!(encode_message(&payload), case["wire"], "{}", case["name"]);
+    }
+}
+
+#[test]
+fn snapshots_match_the_reference() {
+    let golden = golden("frames");
+    for case in golden["snapshot"].as_array().unwrap() {
+        let mut message = object(case["kwargs"].clone());
+        message.insert("type".to_owned(), "snapshot".into());
+        let Ok(Some(WorkerFrame::Snapshot(frame))) = build(message, 1.0) else {
+            panic!("{}", case["name"]);
+        };
+        let frame = Value::Object(frame);
+        assert_eq!(frame, case["frame"], "{}", case["name"]);
+    }
+    let status = object(json!({"type": "status", "state": "idle"}));
+    let stamped = object(json!({"type": "status", "state": "idle", "ts": 5.0}));
+    assert_eq!(build(status, 5.0), Ok(Some(WorkerFrame::Status(stamped))));
+}
+
+#[test]
+fn lenient_fields_match_the_reference() {
+    let golden = golden("guiroutes");
+    let body = |raw: &Value| Lenient::from_bytes(json!({"f": raw}).to_string().as_bytes());
+    for case in golden["int_fields"].as_array().unwrap() {
+        assert_eq!(json!(body(&case["raw"]).int("f")), case["value"], "{case}");
+    }
+    for case in golden["str_fields"].as_array().unwrap() {
+        let read = body(&case["raw"]);
+        assert_eq!(json!(read.text("f").unwrap_or("")), case["value"], "{case}");
+    }
+    for (name, sym) in golden["key_syms"].as_object().unwrap() {
+        assert_eq!(json!(key_sym(name)), *sym, "{name}");
+    }
+    for (name, mask) in golden["button_masks"].as_object().unwrap() {
+        assert_eq!(json!(button_mask(name)), *mask, "{name}");
+    }
+}
+
+#[test]
+fn refusals_have_a_code() {
+    let refused = Ending::refused(&HubError::Rejected(WebSocketRejection::policy("full")));
+    assert_eq!((refused.code, refused.reason.as_str()), (1008, "full"));
+    let failed = Ending::refused(&HubError::ApprovalCapacity);
+    assert_eq!(
+        (failed.code, failed.reason.as_str()),
+        (1011, "registration failed")
+    );
+}
+
+/// Holds everything, as a request named after the command.
+struct Hold;
+
+#[async_trait::async_trait]
+impl PolicyGate for Hold {
+    async fn intercept_input(
+        &self,
+        command: &str,
+        _: &PolicyContext,
+    ) -> Result<PolicyDecision, PolicyGateError> {
+        let mut decision = PolicyDecision::new(PolicyAction::Hold);
+        decision.request_id = Some(command.trim().to_owned());
+        decision.timeout_s = 60;
+        Ok(decision)
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap()
+}
+
+#[derive(Default)]
+struct Wire(Mutex<Vec<String>>);
+
+/// A socket that keeps what it is sent.
+struct Socket(Arc<Wire>);
+
+impl Wire {
+    fn has(&self, text: &str) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|sent| sent.contains(text))
+    }
+}
+
+#[async_trait::async_trait]
+impl WorkerSocket for Socket {
+    async fn send_text(&self, text: &str) -> Result<(), SocketError> {
+        lock(&self.0 .0).push(text.to_owned());
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl BrowserSocket for Socket {
+    async fn send_text(&self, text: &str) -> Result<(), SocketError> {
+        lock(&self.0 .0).push(text.to_owned());
+        Ok(())
+    }
+}
+
+/// A browser that waits for an approval nobody gives may type again.
+#[tokio::test]
+async fn the_sweep_releases_waiting_browsers() {
+    let fixture = fixture(
+        |_| {},
+        |hub| hub.policy_gate = Some(Arc::new(Hold)),
+        |builder| builder,
+    );
+    let hub = &fixture.state.hub;
+    let wire = Arc::new(Wire::default());
+    let worker = WorkerConn::new(Socket(Arc::default()));
+    hub.register_worker("w", &worker, false).await.unwrap();
+    let browser = BrowserConn::new(Socket(Arc::clone(&wire)));
+    let registered = hub.register_browser("w", &browser, Role::Admin, false);
+    registered.await.unwrap();
+    let taken = hub.acquire_ws_hijack_and_pause("w", &browser).await;
+    assert!(taken.is_ok());
+    let typed = hub.submit_browser_input("w", &browser, "ls\r").await;
+    assert_eq!(typed.unwrap(), InputOutcome::Held);
+    let pending = |id: &str| {
+        let request = fixture.state.hub.approvals().get(id);
+        request.is_some_and(|request| request.status == ApprovalStatus::Pending)
+    };
+    sweeps::approvals(fixture.state.clone()).await;
+    assert!(pending("ls"));
+    assert!(!wire.has("approval_resolved"));
+
+    fixture.clock.set_monotonic(61.0);
+    fixture.clock.set_wall(1_000_061.0);
+    sweeps::approvals(fixture.state.clone()).await;
+    assert!(wire.has("approval_resolved"));
+    assert!(!pending("ls"));
+    // What it types is judged again, not kept behind the dead request.
+    let taken = hub.acquire_ws_hijack_and_pause("w", &browser).await;
+    assert!(taken.is_ok() || hub.is_current_dashboard_owner("w", &browser));
+    let typed = hub.submit_browser_input("w", &browser, "pwd\r").await;
+    assert_eq!(typed.unwrap(), InputOutcome::Held);
+    assert!(pending("pwd"));
+}
+
+#[tokio::test]
+async fn idle_workers_are_disconnected() {
+    let fixture = fixture(|config| config.session_idle_timeout_s = 60, |_| {}, |b| b);
+    let hub = &fixture.state.hub;
+    let worker = WorkerConn::new(Socket(Arc::default()));
+    hub.register_worker("w", &worker, false).await.unwrap();
+    hub.touch_activity("w");
+    fixture.clock.set_monotonic(59.0);
+    sweeps::idle_sessions(fixture.state.clone()).await;
+    assert!(hub.has_worker_socket("w"));
+    fixture.clock.set_monotonic(61.0);
+    sweeps::idle_sessions(fixture.state.clone()).await;
+    assert!(!hub.has_worker_socket("w"));
+}
+
+#[tokio::test]
+async fn stopped_sessions_are_kept_for_a_while() {
+    let fixture = fixture(|config| config.session_retention_s = 60, |_| {}, |b| b);
+    let document = json!({"session_id": "s", "connector_type": "shell"});
+    let known = ConnectorTypes::default();
+    let session = SessionDefinition::from_value(&ConfigValue::from(&document), &known);
+    fixture.registry.insert(session.unwrap());
+    let mut status = fixture.registry.status("s").await.unwrap();
+    status.lifecycle_state = SessionLifecycle::Stopped;
+    for (stopped_at, expired) in [(None, false), (Some(41.0), false), (Some(40.0), true)] {
+        status.stopped_at = stopped_at;
+        assert_eq!(sweeps::is_expired(&status, 100.0, 60.0), expired);
+    }
+    status.lifecycle_state = SessionLifecycle::Running;
+    assert!(!sweeps::is_expired(&status, 100.0, 60.0));
+    // One that never ran has no time to go by.
+    sweeps::expired_sessions(fixture.state.clone()).await;
+    assert!(fixture.registry.definition("s").await.is_some());
+}
+
+#[tokio::test]
+async fn old_rows_are_reaped() {
+    let engine = Arc::new(MemoryEngine::new(controlplane::Config::default()));
+    let shared = Arc::<MemoryEngine>::clone(&engine);
+    let keep_a_minute = |config: &mut UtermServerConfig| config.control_plane.reap_retention_s = 60;
+    let fixture = fixture(keep_a_minute, |_| {}, |b| b.control_plane(shared));
+    let mut change = engine.begin().unwrap();
+    let mut row = ResumeTokenRecord {
+        token_value: "old".to_owned(),
+        session_id: "s".to_owned(),
+        role: "viewer".to_owned(),
+        created_at: 1.0,
+        expires_at: 1_000_000.0 - 61.0,
+        was_hijack_owner: false,
+        revoked_at: None,
+    };
+    change.token_store().create_resume_token(&row).unwrap();
+    row.token_value = "recent".to_owned();
+    row.expires_at += 2.0;
+    change.token_store().create_resume_token(&row).unwrap();
+    change.commit().unwrap();
+    sweeps::reap(fixture.state.clone()).await;
+    let mut read = engine.begin().unwrap();
+    let left = ["old", "recent"].map(|token| {
+        let found = read.token_store().get_resume_token(token).unwrap();
+        found.is_some()
+    });
+    assert_eq!(left, [false, true]);
+}
+
+#[test]
+fn old_recordings_are_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = ["old.jsonl", "new.jsonl", "old.txt"].map(|name| dir.path().join(name));
+    let now = SystemTime::now();
+    for path in &files {
+        let file = fs::File::create(path).unwrap();
+        let is_old = path.file_stem().unwrap() == "old";
+        let age = Duration::from_secs(if is_old { 100 } else { 10 });
+        file.set_modified(now - age).unwrap();
+    }
+    let folder = dir.path().join("folder.jsonl");
+    fs::create_dir(&folder).unwrap();
+    sweeps::delete_recordings(dir.path(), 60.0, now);
+    let left = files.map(|path| path.exists());
+    assert_eq!((left, folder.exists()), ([false, true, true], true));
+    sweeps::delete_recordings(&dir.path().join("absent"), 0.0, now);
+}
+
+fn anything() -> impl Strategy<Value = Value> {
+    let leaf = prop_oneof![
+        Just(Value::Null),
+        any::<bool>().prop_map(Value::from),
+        any::<i64>().prop_map(Value::from),
+        any::<f64>().prop_map(Value::from),
+        ".{0,8}".prop_map(Value::from),
+    ];
+    leaf.prop_recursive(3, 24, 4, |inner| {
+        prop_oneof![
+            prop::collection::vec(inner.clone(), 0..4).prop_map(Value::from),
+            prop::collection::vec(("[xy]|.{0,3}", inner), 0..4)
+                .prop_map(|fields| Value::Object(fields.into_iter().collect())),
+        ]
+    })
+}
+
+proptest! {
+    /// What is passed on has the declared types whatever came in.
+    #[test]
+    fn snapshots_are_well_formed(fields in prop::collection::vec(
+        ("screen|cursor|cols|rows|raw_tail|prompt_detected|ts|chunks_read|x", anything()), 0..8)
+    ) {
+        let mut message: Map<_, _> = fields.into_iter().collect();
+        message.insert("type".to_owned(), "snapshot".into());
+        if let Ok(built) = build(message, 1.0) {
+            let Some(WorkerFrame::Snapshot(frame)) = built else {
+                return Err(TestCaseError::fail("not a snapshot"));
+            };
+            prop_assert!(frame["screen"].is_string());
+            prop_assert!(frame["cols"].as_i64() >= Some(1) && frame["rows"].as_i64() >= Some(1));
+            prop_assert!(frame["cursor"].as_object().is_some_and(|c| c.values().all(Value::is_i64)));
+            prop_assert!(frame["ts"].as_f64().is_some_and(f64::is_finite));
+            prop_assert!(frame["raw_tail"].is_null() || frame["raw_tail"].is_string());
+            prop_assert!(!frame.contains_key("x"));
+            // It can be read back.
+            let text = Value::Object(frame.clone()).to_string();
+            prop_assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), Value::Object(frame));
+        }
+    }
+
+    #[test]
+    fn lenient_bodies_never_fail(bytes in prop::collection::vec(any::<u8>(), 0..64)) {
+        let body = Lenient::from_bytes(&bytes);
+        let _ = (body.int("x"), body.text("x").is_some());
+    }
+}

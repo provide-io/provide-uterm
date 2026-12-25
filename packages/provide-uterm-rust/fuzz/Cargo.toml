@@ -21,11 +21,13 @@ cargo-fuzz = true
 async-trait = "0.1"
 axum = { version = "0.8", default-features = false }
 flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
 russh = { version = "0.67", default-features = false, features = ["aws-lc-rs"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 tokio = { version = "1", features = ["io-util", "net", "rt", "time"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 tower = { version = "0.5", features = ["util"] }
 
 [[bin]]
@@ -477,6 +479,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "server_browser_frame"
+path = "fuzz_targets/server_browser_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "server_path"
 path = "fuzz_targets/server_path.rs"
 test = false
@@ -500,6 +509,13 @@ bench = false
 [[bin]]
 name = "server_tunnel_frame"
 path = "fuzz_targets/server_tunnel_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_worker_frame"
+path = "fuzz_targets/server_worker_frame.rs"
 test = false
 doc = false
 bench = false
