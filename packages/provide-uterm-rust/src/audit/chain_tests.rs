@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::cell::{Cell, RefCell};
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -8,11 +10,20 @@ use proptest::prelude::*;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-use super::{AuditChain, AuditEvent, Found};
-use crate::audit::{verify_audit_log, ExpectedHead, VerifyResult};
+use super::{write_line, AuditChain, AuditEvent, LogFile};
+use crate::audit::{verify_audit_log, ExpectedHead, VerifyResult, MAX_AUDIT_LINE_BYTES};
 use crate::controlplane::memory::MemoryEngine;
 use crate::controlplane::{Config, Engine};
 use crate::hub::ManualClock;
+use crate::pycompat::loads;
+
+fn golden() -> Value {
+    let golden = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/auditchain_golden.json"
+    ));
+    serde_json::from_str(golden).unwrap()
+}
 
 struct Log {
     root: TempDir,
@@ -25,6 +36,21 @@ impl Log {
             root: tempfile::tempdir().unwrap(),
             engine: Arc::new(MemoryEngine::new(Config::default())),
         }
+    }
+
+    /// What the last run left, by a row of the corpus.
+    fn left(case: &Value) -> Self {
+        let log = Self::new();
+        if let Some(lines) = case["lines"].as_str() {
+            std::fs::write(log.path(), lines).unwrap();
+        }
+        if let Some(head) = case["head"].as_array() {
+            let hash = head[1].as_str().unwrap();
+            let seq = head[0].as_i64().unwrap();
+            log.engine.set_audit_head(seq, hash).unwrap();
+            assert_eq!(log.engine.audit_head().unwrap().unwrap().seq, seq);
+        }
+        log
     }
 
     fn path(&self) -> PathBuf {
@@ -106,30 +132,185 @@ fn a_first_start_leaves_nothing_behind() {
 /// What a server finds when it starts, by the reference's corpus.
 #[test]
 fn a_start_is_alarmed_by_what_is_missing_only() {
-    let golden = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../provide-uterm-ts/testdata/auditchain_golden.json"
-    ));
-    let golden: Value = serde_json::from_str(golden).unwrap();
-    let cases = golden["startup"].as_array().unwrap();
-    assert_eq!(cases.len(), 15);
+    let golden = golden();
+    let (startup, torn) = (&golden["startup"], &golden["torn"]);
+    let (startup, torn) = (startup.as_array().unwrap(), torn.as_array().unwrap());
+    assert_eq!((startup.len(), torn.len()), (15, 18));
+    for case in startup.iter().chain(torn) {
+        let log = Log::left(case);
+        let found = log.chain().verified().unwrap();
+        let alarm = found.alarm.map(|alarm| alarm.detail["reason"].clone());
+        assert_eq!(json!(alarm), case["alarm"], "{}", case["name"]);
+        assert_eq!(found.head.seq, case["resumed_seq"], "{}", case["name"]);
+        assert_eq!(found.ahead, case["ahead"], "{}", case["name"]);
+        let cut = case.get("cut").unwrap_or(&Value::Null);
+        assert_eq!(json!(found.cut), *cut, "{}", case["name"]);
+        if let Some(left) = case.get("log") {
+            let log = std::fs::read_to_string(log.path()).unwrap();
+            assert_eq!(log, *left, "{}", case["name"]);
+        }
+    }
+}
+
+/// The record that was cut off is named in the log, once.
+#[test]
+fn a_record_that_was_cut_off_is_on_record() {
+    let golden = golden();
+    let case = &golden["torn"][0];
+    for resumes in [true, false] {
+        let log = Log::left(case);
+        for _ in 0..2 {
+            let chain = log.chain();
+            if resumes {
+                chain.resume().unwrap();
+            }
+            chain.append(&event(json!({}))).unwrap();
+        }
+        let actions = log.lines().into_iter().skip(2);
+        let actions: Vec<Value> = actions.map(|line| line["action"].clone()).collect();
+        let want = ["audit.torn_record_cut", "test.event", "test.event"];
+        assert_eq!(actions, want);
+        assert_eq!(log.lines()[2]["detail"], json!({"text": case["cut"]}));
+        let verdict = verify_audit_log(&log.path(), None).unwrap();
+        assert_eq!((verdict.ok, verdict.count), (true, 5), "{verdict:?}");
+    }
+}
+
+/// What is there and is no log is left alone.
+#[test]
+fn a_line_longer_than_any_record_is_not_cut_off() {
+    let log = Log::new();
+    let begin = b"{\"seq\":1,\"ts\":".iter().copied();
+    let endless = begin.chain(std::iter::repeat_n(b' ', MAX_AUDIT_LINE_BYTES));
+    std::fs::write(log.path(), endless.collect::<Vec<u8>>()).unwrap();
+    let found = log.chain().verified().unwrap();
+    assert!(found.alarm.is_some() && found.cut.is_none());
+}
+
+/// A value as the parser would have it if it went any deeper.
+fn as_deep_as_it_is(text: &str) -> Value {
+    loads(text).unwrap_or_else(|_| {
+        let levels = text.matches('[').count();
+        let leaf = text.trim_start_matches("{\"a\":").trim_end_matches('}');
+        let leaf = loads(leaf.trim_matches(['[', ']'])).unwrap();
+        json!({"a": (0..levels).fold(leaf, |value, _| json!([value]))})
+    })
+}
+
+#[test]
+fn a_record_is_written_as_in_the_reference() {
+    let golden = golden();
+    let cases = golden["written"].as_array().unwrap();
+    assert_eq!(cases.len(), 7);
     for case in cases {
         let log = Log::new();
-        if let Some(lines) = case["lines"].as_str() {
-            std::fs::write(log.path(), lines).unwrap();
+        let clock = Arc::new(ManualClock::new(case["ts"].as_f64().unwrap()));
+        let text = |name: &str| case[name].as_str().unwrap();
+        let recorded = AuditEvent {
+            action: text("action").to_owned(),
+            principal: loads(text("principal_json"))
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_owned(),
+            session_id: String::new(),
+            source_ip: String::new(),
+            detail: as_deep_as_it_is(text("detail_json")),
+        };
+        let chain = AuditChain::new(log.path(), clock, None);
+        chain.append(&recorded).unwrap();
+        assert!(verify_audit_log(&log.path(), None).unwrap().ok, "{case}");
+        // The two clocks do not start at one time, which the hash covers.
+        let mut wrote = log.lines().remove(0);
+        let mut want: Value = serde_json::from_str(text("line")).unwrap();
+        for record in [&mut wrote, &mut want] {
+            let record = record.as_object_mut().unwrap();
+            assert!(record.remove("mono_ns").is_some() && record.remove("record_hash").is_some());
         }
-        if let Some(head) = case["head"].as_array() {
-            let hash = head[1].as_str().unwrap();
-            let seq = head[0].as_i64().unwrap();
-            log.engine.set_audit_head(seq, hash).unwrap();
-            assert_eq!(log.engine.audit_head().unwrap().unwrap().seq, seq);
-        }
-        let Found { head, alarm, ahead } = log.chain().verified().unwrap();
-        let alarm = alarm.map(|alarm| alarm.detail["reason"].clone());
-        assert_eq!(json!(alarm), case["alarm"], "{}", case["name"]);
-        assert_eq!(head.seq, case["resumed_seq"], "{}", case["name"]);
-        assert_eq!(ahead, case["ahead"], "{}", case["name"]);
+        assert_eq!(wrote, want, "{}", case["name"]);
     }
+}
+
+/// A file whose disk fails as it is told to.
+#[derive(Default)]
+struct Failing {
+    data: RefCell<Vec<u8>>,
+    writes: Cell<usize>,
+    sync_fails: Cell<bool>,
+    length_is_fixed: Cell<bool>,
+}
+
+impl LogFile for Failing {
+    fn length(&self) -> io::Result<u64> {
+        Ok(self.data.borrow().len() as u64)
+    }
+
+    fn write(&self, data: &[u8]) -> io::Result<()> {
+        let taken = data.len().min(self.writes.get());
+        self.data.borrow_mut().extend(&data[..taken]);
+        if taken < data.len() {
+            return Err(io::Error::other("the disk is full"));
+        }
+        Ok(())
+    }
+
+    fn sync(&self) -> io::Result<()> {
+        if self.sync_fails.get() {
+            return Err(io::Error::other("the disk is gone"));
+        }
+        Ok(())
+    }
+
+    fn cut(&self, length: u64) -> io::Result<()> {
+        if self.length_is_fixed.get() {
+            return Err(io::Error::other("the length is fixed"));
+        }
+        let length = usize::try_from(length).map_err(io::Error::other)?;
+        self.data.borrow_mut().truncate(length);
+        Ok(())
+    }
+}
+
+/// Half of a record would make the rest unreadable, and one that may not be on
+/// disk is not in the chain.
+#[test]
+fn a_record_that_fails_is_taken_back() {
+    let file = Failing::default();
+    file.writes.set(usize::MAX);
+    let mut torn_at = None;
+    let mut write = |line: &str| {
+        let written = write_line(&file, &mut torn_at, line);
+        let written = written.map_err(|error| error.to_string());
+        let text = String::from_utf8(file.data.borrow().clone()).unwrap();
+        (written.err().unwrap_or_default(), text)
+    };
+    let said = |error: &str, text: &str| (error.to_owned(), text.to_owned());
+    assert_eq!(write("one\n"), said("", "one\n"));
+    file.writes.set(2);
+    assert_eq!(write("two\n"), said("the disk is full", "one\n"));
+    file.writes.set(usize::MAX);
+    file.sync_fails.set(true);
+    assert_eq!(write("two\n"), said("the disk is gone", "one\n"));
+    // Nothing is written behind a part that cannot be taken back.
+    file.length_is_fixed.set(true);
+    assert_eq!(write("two\n"), said("the disk is gone", "one\ntwo\n"));
+    file.sync_fails.set(false);
+    for _ in 0..2 {
+        assert_eq!(write("two\n"), said("the length is fixed", "one\ntwo\n"));
+    }
+    file.length_is_fixed.set(false);
+    assert_eq!(write("2\n"), said("", "one\n2\n"));
+    assert_eq!(write("3\n"), said("", "one\n2\n3\n"));
+}
+
+/// Whoever put another file there meanwhile finds it as it was.
+#[test]
+fn a_shorter_file_is_not_made_longer() {
+    let file = Failing::default();
+    file.writes.set(usize::MAX);
+    let mut torn_at = Some(5);
+    write_line(&file, &mut torn_at, "one\n").unwrap();
+    assert_eq!((file.data.take(), torn_at), (b"one\n".to_vec(), None));
 }
 
 /// The records a crash left behind the checkpoint are named once: the start

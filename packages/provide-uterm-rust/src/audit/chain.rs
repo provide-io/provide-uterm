@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 
 use super::{
-    announce, canonical_payload, compute_record_hash, parse_record, verify_audit_log_through,
+    announce, canonical_payload, compute_record_hash, parse_record, torn, verify_audit_log_through,
     ExpectedHead, GENESIS_HASH, MAX_AUDIT_LINE_BYTES,
 };
 use crate::controlplane::{ControlPlaneError, Engine};
@@ -59,6 +59,16 @@ struct Head {
     hash: String,
 }
 
+/// Where a log without records ends.
+impl Default for Head {
+    fn default() -> Self {
+        Self {
+            seq: 0,
+            hash: GENESIS_HASH.to_owned(),
+        }
+    }
+}
+
 /// What a start finds.
 struct Found {
     /// Where the log ends.
@@ -68,6 +78,17 @@ struct Found {
     /// Records past the head the control plane remembers, which it does not
     /// vouch for.
     ahead: i64,
+    /// The record a crash left half written, which was cut off.
+    cut: Option<String>,
+}
+
+/// What a writer knows of its file.
+#[derive(Debug, Default)]
+struct Written {
+    /// `None` until the file has been read.
+    head: Option<Head>,
+    /// Where the whole records end, if a part of one is behind them.
+    torn_at: Option<u64>,
 }
 
 /// The writer of `audit.chain_file`: JSON lines, readable by the owner only,
@@ -79,8 +100,7 @@ pub struct AuditChain {
     path: PathBuf,
     clock: SharedClock,
     engine: Option<Arc<dyn Engine>>,
-    /// `None` until the file has been read.
-    head: Mutex<Option<Head>>,
+    written: Mutex<Written>,
 }
 
 impl std::fmt::Debug for AuditChain {
@@ -105,13 +125,13 @@ impl AuditChain {
             path: path.into(),
             clock,
             engine,
-            head: Mutex::new(None),
+            written: Mutex::default(),
         }
     }
 
-    fn head(&self) -> MutexGuard<'_, Option<Head>> {
-        // It changes in one assignment, so a panic leaves it whole.
-        self.head.lock().unwrap_or_else(PoisonError::into_inner)
+    fn written(&self) -> MutexGuard<'_, Written> {
+        // Each part changes in one assignment, so a panic leaves it whole.
+        self.written.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Verifies the log and picks up where it ends. [`AuditChain::append`] does
@@ -124,17 +144,22 @@ impl AuditChain {
     ///
     /// When the file cannot be read, or the head not be remembered.
     pub fn resume(&self) -> Result<(), AuditChainError> {
-        let mut head = self.head();
-        if head.is_none() {
-            *head = Some(self.read()?);
-        }
-        drop(head);
+        self.read(&mut self.written())?;
         self.checkpoint()
     }
 
-    /// Where the log ends. Raises the alarm if it is not as it was left.
-    fn read(&self) -> Result<Head, AuditChainError> {
-        let Found { head, alarm, ahead } = self.verified()?;
+    /// Finds out where the log ends, unless that is known. Raises the alarm if
+    /// it is not as it was left.
+    fn read(&self, written: &mut Written) -> Result<(), AuditChainError> {
+        if written.head.is_some() {
+            return Ok(());
+        }
+        let Found {
+            head,
+            alarm,
+            ahead,
+            cut,
+        } = self.verified()?;
         if let Some(alarm) = alarm {
             super::log().error(&format!("audit_chain_integrity_alarm {}", alarm.detail));
             announce(&alarm, self.clock.wall());
@@ -148,7 +173,18 @@ impl AuditChain {
                 head.seq
             ));
         }
-        Ok(head)
+        written.head = Some(head);
+        if let Some(text) = cut {
+            let cut = event("audit.torn_record_cut", json!({"text": text}));
+            super::log()
+                .warn("audit_chain_torn_record_cut: the last run did not shut down cleanly");
+            announce(&cut, self.clock.wall());
+            // The records to come matter more than this one.
+            if let Err(error) = self.add(written, &cut) {
+                super::log().warn(&format!("audit_torn_record_not_recorded error={error}"));
+            }
+        }
+        Ok(())
     }
 
     /// Where the log ends, and what to say about it.
@@ -170,34 +206,42 @@ impl AuditChain {
         let known_seq = known.as_ref().map(|head| head.seq);
         // A record is on disk before its head is remembered. The log may go on
         // past that one, but has to have it: or records were cut off.
-        let result = verify_audit_log_through(&self.path, known)?;
+        let mut result = verify_audit_log_through(&self.path, known.clone())?;
+        let cut = if self.path.is_file() {
+            torn::mend(&self.path, known.clone()).unwrap_or_else(|error| {
+                super::log().warn(&format!("audit_chain_not_mended error={error}"));
+                None
+            })
+        } else {
+            None
+        };
+        if cut.is_some() {
+            result = verify_audit_log_through(&self.path, known)?;
+        }
         // No log and nothing known of one is a first start.
         let is_alarming = !result.ok && (known_seq.is_some() || self.path.exists());
         let alarm = is_alarming.then(|| {
             let reason = result.reason.as_deref().unwrap_or_default();
             let bad = result.first_bad_seq.and_then(|seq| i64::try_from(seq).ok());
-            AuditEvent {
-                action: "audit.chain_integrity_alarm".to_owned(),
-                principal: String::new(),
-                session_id: String::new(),
-                source_ip: String::new(),
-                detail: json!({"reason": reason, "first_bad_seq": bad}),
-            }
+            let detail = json!({"reason": reason, "first_bad_seq": bad});
+            event("audit.chain_integrity_alarm", detail)
         });
         // Where the file ends, whatever was known: the records to come must
         // follow the last one there is.
         let seq = result.head_seq.and_then(|seq| i64::try_from(seq).ok());
         let head = match seq.zip(result.head_hash) {
             Some((seq, hash)) => Head { seq, hash },
-            None => Head {
-                seq: 0,
-                hash: GENESIS_HASH.to_owned(),
-            },
+            None => Head::default(),
         };
         let ahead = known_seq.filter(|_| alarm.is_none());
         let ahead = ahead.and_then(|seq| i64::try_from(seq).ok());
         let ahead = ahead.map_or(0, |seq| head.seq.saturating_sub(seq));
-        Ok(Found { head, alarm, ahead })
+        Ok(Found {
+            head,
+            alarm,
+            ahead,
+            cut: cut.map(|cut| String::from_utf8_lossy(&cut).into_owned()),
+        })
     }
 
     /// Appends a record and waits until it is on disk.
@@ -206,18 +250,18 @@ impl AuditChain {
     ///
     /// When it is not. The chain stays whole, without the record.
     pub fn append(&self, event: &AuditEvent) -> Result<(), AuditChainError> {
-        let mut guard = self.head();
-        let head = match guard.take() {
-            Some(head) => head,
-            None => self.read()?,
-        };
-        let head = guard.insert(head);
+        let mut written = self.written();
+        self.read(&mut written)?;
+        self.add(&mut written, event)
+    }
+
+    fn add(&self, written: &mut Written, event: &AuditEvent) -> Result<(), AuditChainError> {
+        let head = written.head.get_or_insert_default();
         let seq = head.seq.checked_add(1).ok_or(AuditChainError::Exhausted)?;
         let (line, hash) = self.line(seq, &head.hash, event);
-        let file = self.open()?;
-        write_line(&file, &line)?;
+        write_line(&self.open()?, &mut written.torn_at, &line)?;
         *head = Head { seq, hash };
-        Ok(file.sync_data()?)
+        Ok(())
     }
 
     fn open(&self) -> io::Result<File> {
@@ -274,7 +318,7 @@ impl AuditChain {
         let Some(engine) = &self.engine else {
             return Ok(());
         };
-        let head = self.head().clone();
+        let head = self.written().head.clone();
         if let Some(head) = head.filter(|head| head.seq > 0) {
             engine.set_audit_head(head.seq, &head.hash)?;
         }
@@ -299,14 +343,64 @@ fn sealed(record: Map<String, Value>) -> Option<(String, String)> {
     (found == hash && line.len() <= MAX_AUDIT_LINE_BYTES).then_some((line, hash))
 }
 
-/// Writes a line whole or, as far as the file lets us, not at all: half of one
-/// would make the rest unreadable.
-fn write_line(mut file: &File, line: &str) -> io::Result<()> {
-    let before = file.metadata()?.len();
-    file.write_all(line.as_bytes()).inspect_err(|_| {
-        // The first failure is the one to report.
-        let _ = file.set_len(before);
-    })
+/// An event of the log's own.
+fn event(action: &str, detail: Value) -> AuditEvent {
+    AuditEvent {
+        action: action.to_owned(),
+        principal: String::new(),
+        session_id: String::new(),
+        source_ip: String::new(),
+        detail,
+    }
+}
+
+/// What a record needs of its file.
+trait LogFile {
+    fn length(&self) -> io::Result<u64>;
+    /// Writes all of `data` at the end.
+    fn write(&self, data: &[u8]) -> io::Result<()>;
+    /// Waits until it is on disk.
+    fn sync(&self) -> io::Result<()>;
+    fn cut(&self, length: u64) -> io::Result<()>;
+}
+
+impl LogFile for File {
+    fn length(&self) -> io::Result<u64> {
+        Ok(self.metadata()?.len())
+    }
+
+    fn write(&self, data: &[u8]) -> io::Result<()> {
+        let mut file = self;
+        file.write_all(data)
+    }
+
+    fn sync(&self) -> io::Result<()> {
+        self.sync_data()
+    }
+
+    fn cut(&self, length: u64) -> io::Result<()> {
+        self.set_len(length)
+    }
+}
+
+/// Writes a line whole and waits until it is on disk, or takes back what there
+/// is of it: behind half a line no record could be read. Until that succeeds
+/// nothing is written.
+fn write_line(file: &impl LogFile, torn_at: &mut Option<u64>, line: &str) -> io::Result<()> {
+    if let Some(whole) = *torn_at {
+        // Another file may be there by now, which must not become longer.
+        if file.length()? > whole {
+            file.cut(whole)?;
+        }
+        *torn_at = None;
+    }
+    let whole = file.length()?;
+    let written = file.write(line.as_bytes()).and_then(|()| file.sync());
+    // The first failure is the one to report.
+    if written.is_err() && file.cut(whole).is_err() {
+        *torn_at = Some(whole);
+    }
+    written
 }
 
 #[cfg(test)]

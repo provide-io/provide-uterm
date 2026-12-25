@@ -456,7 +456,7 @@ fn verify_file(
     verify_lines(BufReader::new(file.take(length)), verifier, expected)
 }
 
-fn verify_lines(
+pub(super) fn verify_lines(
     reader: impl BufRead,
     mut verifier: ChainVerifier,
     expected: Option<&ExpectedHead>,

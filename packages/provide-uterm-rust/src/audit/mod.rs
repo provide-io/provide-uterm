@@ -10,6 +10,7 @@
 
 mod canonical;
 mod chain;
+mod torn;
 mod verify;
 
 use std::collections::BTreeMap;
