@@ -159,10 +159,48 @@ async fn a_session_tracks_updates() {
     assert_eq!(incremental, [0, 1, 1]);
 }
 
+/// A bell or a copied selection is ordinary traffic, not the end of tracking.
+#[tokio::test]
+async fn messages_without_pixels_do_not_freeze_the_screen() {
+    for message in [
+        vec![2],
+        vec![3, 0, 0, 0, 0, 0, 0, 3, b'a', b'b', b'c'],
+        vec![3, 0, 0, 0, 0, 0, 0, 0],
+        vec![1, 0, 0, 0, 0, 1, 1, 2, 3, 4, 5, 6],
+    ] {
+        let writer = Recorder::new();
+        let update = raw_update([0, 0, 1, 1], &[9, 8, 7, 0]);
+        let script = [handshake(4, 2), message, update].concat();
+        let client = play(script, writer.clone()).await.unwrap();
+        assert_eq!(pixel(&client.screenshot().unwrap(), 0, 0), [7, 8, 9, 255]);
+        // Only the update is answered; the request before it still stands.
+        assert_eq!(writer.messages().len(), 7);
+    }
+}
+
+/// `CopyRect` carries source coordinates even when it covers nothing.
+#[tokio::test]
+async fn an_empty_copyrect_is_consumed_exactly() {
+    for size in [[0, 0, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]] {
+        let script = [
+            handshake(4, 2),
+            update_header(2),
+            rect(size, 1),
+            vec![0, 2, 0, 2],
+            rect([0, 0, 1, 1], 0),
+            vec![9, 8, 7, 0],
+        ]
+        .concat();
+        let client = play(script, Recorder::new()).await.unwrap();
+        assert_eq!(pixel(&client.screenshot().unwrap(), 0, 0), [7, 8, 9, 255]);
+    }
+}
+
 #[tokio::test]
 async fn malformed_updates_end_the_session() {
     for suffix in [
-        vec![2], // a bell
+        vec![99],
+        vec![3, 0, 0, 0, 0, 16, 0, 1], // clipboard over the cap
         update_header(9999),
         [update_header(1), rect([3, 0, 4, 1], 0)].concat(),
         [update_header(1), rect([0, 2, 1, 1], 0)].concat(),

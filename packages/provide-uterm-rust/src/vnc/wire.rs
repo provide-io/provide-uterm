@@ -10,6 +10,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::timeout;
 
 use super::error::{Step, VncError};
+use super::rfb::{SERVER_BELL, SERVER_COLOUR_MAP, SERVER_CUT_TEXT};
+use super::MAX_CUT_TEXT;
 
 /// How long a peer may go quiet in the middle of a message. Between messages
 /// it may be quiet forever: an idle screen sends nothing.
@@ -74,6 +76,32 @@ impl<R: AsyncRead + Unpin> Wire<R> {
             left -= n;
         }
         Ok(())
+    }
+}
+
+/// Consume a server message that draws nothing, whose type byte `kind` has
+/// already been read.
+pub(super) async fn skip_server_message<R: AsyncRead + Unpin>(
+    wire: &mut Wire<R>,
+    kind: u8,
+) -> Result<(), VncError> {
+    const STEP: &str = "rfb server message";
+    match kind {
+        SERVER_BELL => Ok(()),
+        SERVER_COLOUR_MAP => {
+            let [.., n0, n1]: [u8; 5] = wire.array().await.step(STEP)?;
+            let entries = u32::from(u16::from_be_bytes([n0, n1]));
+            wire.skip(entries * 6).await.step(STEP)
+        }
+        SERVER_CUT_TEXT => {
+            let [_, _, _, len @ ..]: [u8; 7] = wire.array().await.step(STEP)?;
+            let len = u32::from_be_bytes(len);
+            if len > MAX_CUT_TEXT {
+                return Err(VncError::CutTextTooLarge(len));
+            }
+            wire.skip(len).await.step(STEP)
+        }
+        other => Err(VncError::ServerMessage(other)),
     }
 }
 

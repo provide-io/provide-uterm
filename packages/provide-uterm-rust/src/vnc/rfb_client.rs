@@ -323,8 +323,10 @@ where
         match kind {
             None => return Err(VncError::Closed),
             Some(SERVER_FRAMEBUFFER_UPDATE) => {}
-            // As every port does: anything but an update ends the tracking.
-            Some(other) => return Err(VncError::ServerMessage(other)),
+            Some(other) => {
+                wire::skip_server_message(wire, other).await?;
+                continue;
+            }
         }
         let [_, c0, c1] = wire.array().await.step(STEP)?;
         let count = u16::from_be_bytes([c0, c1]);
@@ -347,11 +349,15 @@ async fn apply_rect<R: AsyncRead + Unpin>(
 ) -> Result<(), VncError> {
     const STEP: &str = "rfb rectangle";
     let rect = Rect::parse(wire.array().await.step(STEP)?);
-    if rect.is_empty() {
-        return Ok(());
+    if !rect.is_empty() {
+        rect.check_inside(size)?;
     }
-    rect.check_inside(size)?;
     match rect.encoding {
+        // Consume the source coordinates, which an empty rectangle has too; a
+        // missed copy costs staleness in a region, not a desynchronised
+        // stream.
+        ENCODING_COPY_RECT => wire.skip(4).await.step(STEP),
+        _ if rect.is_empty() => Ok(()),
         ENCODING_RAW => {
             let mut pixels = wire.bytes(rect.byte_len()).await.step(STEP)?;
             bgra_to_rgba(&mut pixels);
@@ -363,9 +369,6 @@ async fn apply_rect<R: AsyncRead + Unpin>(
                 &pixels,
             )
         }
-        // Consume the source coordinates; a missed copy costs staleness in a
-        // region, not a desynchronised stream.
-        ENCODING_COPY_RECT => wire.skip(4).await.step(STEP),
         other => Err(VncError::Encoding(other)),
     }
 }

@@ -18,12 +18,12 @@ use super::error::{Step, VncError};
 use super::proxy::open_proxy_vnc;
 use super::rfb::{
     encode_key_event, encode_pointer_event, encode_set_encodings, encode_set_pixel_format,
-    encode_update_request, parse_server_init, Rect, ENCODING_RAW, SECURITY_NONE, SERVER_BELL,
-    SERVER_COLOUR_MAP, SERVER_CUT_TEXT, SERVER_FRAMEBUFFER_UPDATE, VERSION_38,
+    encode_update_request, parse_server_init, Rect, ENCODING_RAW, SECURITY_NONE,
+    SERVER_FRAMEBUFFER_UPDATE, VERSION_38,
 };
 use super::tracker::FramebufferTracker;
 use super::wire::{self, Wire};
-use super::{MAX_CUT_TEXT, MAX_NAME_LEN};
+use super::MAX_NAME_LEN;
 use crate::gui::{GraphicalSession, GuiError, RgbaImage};
 
 /// Screen reported until the server announces its own.
@@ -266,21 +266,7 @@ async fn updates(
                 let request = encode_update_request(size, true);
                 wire::send(&mut *writer.lock().await, &request, "rfb update request").await?;
             }
-            Some(SERVER_COLOUR_MAP) => {
-                let [.., n0, n1]: [u8; 5] = wire.array().await.step(STEP)?;
-                let entries = u32::from(u16::from_be_bytes([n0, n1]));
-                wire.skip(entries * 6).await.step(STEP)?;
-            }
-            Some(SERVER_BELL) => {}
-            Some(SERVER_CUT_TEXT) => {
-                let [_, _, _, len @ ..]: [u8; 7] = wire.array().await.step(STEP)?;
-                let len = u32::from_be_bytes(len);
-                if len > MAX_CUT_TEXT {
-                    return Err(VncError::CutTextTooLarge(len));
-                }
-                wire.skip(len).await.step(STEP)?;
-            }
-            Some(other) => return Err(VncError::ServerMessage(other)),
+            Some(other) => wire::skip_server_message(wire, other).await?,
         }
     }
 }
