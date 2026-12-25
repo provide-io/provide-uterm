@@ -14,6 +14,8 @@
 // deep-merge over DefaultServerConfig(), then per-model validators run.
 package serverconfig
 
+import "github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+
 // CDN URLs for xterm.js and fonts loaded into the operator dashboard HTML.
 // These mirror config_schema.py's module constants byte-for-byte.
 const (
@@ -200,6 +202,16 @@ type SecurityConfig struct {
 	BlockPrivateConnectorTargets bool    `json:"block_private_connector_targets" toml:"block_private_connector_targets"`
 	MetricsRequireAuth           bool    `json:"metrics_require_auth" toml:"metrics_require_auth"`
 	DefaultSessionVisibility     string  `json:"default_session_visibility" toml:"default_session_visibility"`
+	// EgressProxyURL is a proxy every webhook request leaves through, session
+	// webhooks and the operator's alike. Unset, those requests connect directly,
+	// and only to the addresses that were checked. The proxies the environment
+	// names are never used. Connectors do not use this one.
+	//
+	// With it, an address in a webhook's URL is still checked here, and a
+	// loopback target, where permitted, is still dialled directly. Other names
+	// go to the proxy, which becomes responsible for refusing internal
+	// addresses. conformance/EGRESS_GUARD.md §7.
+	EgressProxyURL *egress.ProxyURL `json:"egress_proxy_url" toml:"egress_proxy_url"`
 }
 
 func defaultSecurityConfig() SecurityConfig {

@@ -10,6 +10,8 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -18,18 +20,22 @@ type DialFunc func(ctx context.Context, network, address string) (net.Conn, erro
 
 type routeKey struct{}
 
-// Via returns a context whose requests take route. A client of [Guard.Client]
-// goes nowhere without one.
-func Via(ctx context.Context, route Route) context.Context {
-	return context.WithValue(ctx, routeKey{}, route)
+// Via returns req addressed to its URL's host, in lower case, over route. A
+// client of [Guard.Client] sends a request without a route nowhere.
+func Via(req *http.Request, route Route) *http.Request {
+	req = req.Clone(context.WithValue(req.Context(), routeKey{}, route))
+	req.URL.Host = strings.ToLower(req.URL.Host)
+	req.Host = req.URL.Host
+	return req
 }
 
-// Client returns a client for requests whose context names their route ([Via]).
-// Only the socket goes to the route's addresses: the Host header, the TLS server
-// name and the certificate check stay those of the URL. No proxy from the
-// environment is used, for it would resolve the name itself, no redirect is
-// followed, for nobody has checked where it leads, and no connection is kept for
-// a request whose route may differ. Port of _http.async_client.
+// Client returns a client for requests that name their route ([Via]). Only the
+// socket goes to the route's addresses, or to the guard's proxy: the Host
+// header, the TLS server name and the certificate check stay those of the URL.
+// No proxy from the environment is used, for it would resolve the name itself,
+// no redirect is followed, for nobody has checked where it leads, and no
+// connection is kept for a request whose route may differ. Port of
+// _http.async_client.
 func (g *Guard) Client(timeout time.Duration) *http.Client {
 	dial := g.Dial
 	if dial == nil {
@@ -40,8 +46,17 @@ func (g *Guard) Client(timeout time.Duration) *http.Client {
 		Transport: &http.Transport{
 			DisableKeepAlives: true,
 			TLSClientConfig:   g.TLS,
+			Proxy: func(req *http.Request) (*url.URL, error) {
+				if route, _ := req.Context().Value(routeKey{}).(Route); route.viaProxy {
+					return g.Proxy, nil
+				}
+				return nil, nil
+			},
 			DialContext: func(ctx context.Context, network, hostPort string) (net.Conn, error) {
 				route, _ := ctx.Value(routeKey{}).(Route)
+				if route.viaProxy {
+					route.Addresses = g.proxyAddresses(ctx)
+				}
 				// A share of the time each, so an address that never answers
 				// leaves some for the next.
 				share := timeout / time.Duration(max(len(route.Addresses), 1))
@@ -73,7 +88,7 @@ func (c *WebhookClient) Do(req *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.client.Do(req.WithContext(Via(req.Context(), route)))
+	return c.client.Do(Via(req, route))
 }
 
 // DialFirst connects to the first of the checked addresses that answers, on the

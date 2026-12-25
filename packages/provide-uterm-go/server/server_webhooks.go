@@ -377,15 +377,14 @@ func (m *WebhookRegistry) post(e *webhookEntry, route egress.Route, event map[st
 // it succeeded (2xx). A redirect is an answer like any other and not a success:
 // nothing has checked where it points.
 func (m *WebhookRegistry) attempt(e *webhookEntry, route egress.Route, body []byte, header http.Header, attempt int) bool {
-	req, err := http.NewRequestWithContext(
-		egress.Via(context.Background(), route), http.MethodPost, e.url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, e.url, bytes.NewReader(body))
 	if err != nil {
 		m.logger.Warn("webhook_delivery_error",
 			"webhook_id", e.id, "url", e.url, "error", err, "attempt", attempt+1)
 		return false
 	}
 	req.Header = header.Clone()
-	resp, err := m.client.Do(req)
+	resp, err := m.client.Do(egress.Via(req, route))
 	if err != nil {
 		m.logger.Warn("webhook_delivery_error",
 			"webhook_id", e.id, "url", e.url, "error", err, "attempt", attempt+1)

@@ -73,7 +73,8 @@ type Deps struct {
 	// Webhooks backs the session-webhook routes. nil → 503.
 	Webhooks WebhookManager
 	// Egress is the SSRF guard of the outbound connections the routes and the
-	// discovery heartbeat make. nil → one with the defaults.
+	// discovery heartbeat make, and holds the egress proxy. nil → one with the
+	// defaults, which has no proxy.
 	Egress *EgressGuard
 	// Recording backs the /api/sessions/{id}/recording routes (meta, entries,
 	// download). nil → a NullStore (recording reported unavailable/empty).

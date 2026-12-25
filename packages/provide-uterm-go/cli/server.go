@@ -22,6 +22,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane/bootstrap"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
@@ -163,6 +164,13 @@ func buildServerFromConfig(
 	apiKeys := serverauth.NewApiKeyStore()
 	clock := hub.NewRealClock()
 	guard := server.NewEgressGuard(seams.webhookResolver, clock.Wall)
+	if proxy := cfg.Security.EgressProxyURL; proxy != nil {
+		parsed, err := egress.ParseProxyURL(*proxy)
+		if err != nil {
+			return nil, err
+		}
+		guard.Proxy = parsed
+	}
 	auth, devToken, err := buildAuthenticator(cfg, apiKeys, guard)
 	if err != nil {
 		return nil, err

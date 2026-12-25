@@ -24,6 +24,9 @@ type Resolver func(ctx context.Context, host string) ([]string, error)
 // second DNS answer is one nobody checked. Port of _net.EgressRoute.
 type Route struct {
 	Addresses []string
+	// viaProxy sends the request to the guard's proxy, which has addresses of
+	// its own, instead.
+	viaProxy bool
 }
 
 // Guard is the SSRF guard of the webhooks an operator configures, and the
@@ -37,6 +40,9 @@ type Guard struct {
 	// ResolveTimeout bounds one DNS resolution, so a slow or hostile resolver
 	// cannot hang whoever waits for it.
 	ResolveTimeout time.Duration
+	// Proxy, when set, is what every request leaves through but one to this
+	// machine. See [ParseProxyURL].
+	Proxy *url.URL
 
 	resolver Resolver
 	now      func() float64 // wall-clock seconds
@@ -139,9 +145,12 @@ func (g *Guard) WebhookRoute(ctx context.Context, rawURL string) (Route, error) 
 		// Not cleared: whatever sends the request might still find a host in it.
 		return Route{}, blocked("webhook target %q is not a valid URL", rawURL)
 	}
-	host := strings.Trim(strings.TrimSpace(parsed.Hostname()), "[]")
+	host := strings.ToLower(strings.Trim(strings.TrimSpace(parsed.Hostname()), "[]"))
 	if host == "" {
 		return Route{}, blocked("webhook target %q has no host", rawURL)
+	}
+	if g.Proxy != nil {
+		return g.RouteViaProxy(host, func(ip net.IP) bool { return !IsMetadata(ip) })
 	}
 	addresses, err := g.Addresses(ctx, host, true, fmt.Sprintf("webhook target %q could not be resolved", rawURL))
 	if err != nil {

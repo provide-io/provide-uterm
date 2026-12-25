@@ -36,6 +36,9 @@ import (
 // The returned route holds the addresses that were checked: a delivery dials
 // those and never resolves the name again, so a second DNS answer changes nothing.
 //
+// With a proxy (§7) a name is not resolved here at all: the proxy resolves it,
+// and is responsible for refusing internal addresses.
+//
 // The reported loopback flag says "at least one address this destination
 // resolves to is loopback". Delivery needs it for the §4 tunnel-share check,
 // which cannot be answered at config-load time. It is reported even alongside
@@ -72,6 +75,17 @@ func (g *EgressGuard) CheckWebhookDestination(
 	// zone can point it anywhere, so the address check might not catch it.
 	if hostname == egress.MetadataHost {
 		return egress.Route{}, false, &EgressBlockedError{Msg: "webhook url host is not allowed"}
+	}
+	if g.Proxy != nil {
+		route, err = g.RouteViaProxy(hostname, func(ip net.IP) bool {
+			isLoopback, allowed := webhookAddressAllowed(ip, allowLoopback)
+			loopback = loopback || isLoopback
+			return allowed
+		})
+		if err != nil {
+			return egress.Route{}, loopback, &EgressBlockedError{Msg: "webhook url host is not allowed"}
+		}
+		return route, loopback, nil
 	}
 	// "localhost" and any "*.localhost" are loopback by definition (RFC 6761),
 	// so they are answered from the name without consulting a resolver — which

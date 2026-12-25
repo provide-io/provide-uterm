@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 )
 
@@ -420,6 +421,11 @@ func validateSecurity(s *SecurityConfig) error {
 	}
 	if !inSet(s.DefaultSessionVisibility, "public", "operator", "private") {
 		return literalError("security.default_session_visibility", "public", "operator", "private")
+	}
+	if s.EgressProxyURL != nil {
+		if _, err := egress.ParseProxyURL(*s.EgressProxyURL); err != nil {
+			return err
+		}
 	}
 	return nil
 }

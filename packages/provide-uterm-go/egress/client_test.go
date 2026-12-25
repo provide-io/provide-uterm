@@ -86,8 +86,8 @@ func TestClientSharesTheTimeOut(t *testing.T) {
 		shares = append(shares, time.Until(deadline))
 		return nil, errors.New("refused by " + address)
 	}
-	ctx := Via(context.Background(), Route{Addresses: []string{"10.0.0.1", "::1"}})
-	_, err := guard.Client(timeout).Do(get(ctx, t, "http://hook.example:81/in"))
+	req := Via(get(context.Background(), t, "http://hook.example:81/in"), Route{Addresses: []string{"10.0.0.1", "::1"}})
+	_, err := guard.Client(timeout).Do(req)
 	if err == nil || !strings.Contains(err.Error(), "refused by [::1]:81") {
 		t.Errorf("got %v", err)
 	}
