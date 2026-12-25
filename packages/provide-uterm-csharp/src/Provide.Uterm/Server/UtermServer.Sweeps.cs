@@ -54,6 +54,8 @@ public sealed partial class UtermServer
     private void DeleteOldRecordings(LocalFileStore files) => files.DeleteOlderThan(
         _deps.Config.Recording.RetentionS,
         _clock.Wall(),
+        _deps.Registry.ListWithDefinitions().Select(item => item.Status!).Where(status => status.LifecycleState != SessionLifecycleState.Stopped)
+            .Select(status => status.SessionId).ToHashSet(),
         (path, age) => _deps.Hub.Log("info", $"recording_retention_sweep path={path} age_s={(long)age}"),
         (path, error) => _deps.Hub.Log("error", $"recording_retention_sweep_error path={path} error={error.Message}"));
 
