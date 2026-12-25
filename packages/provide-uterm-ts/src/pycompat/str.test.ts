@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { DIGIT_NOT_DECIMAL_RANGES, pyIsDigit } from "./index.ts";
+import { DIGIT_NOT_DECIMAL_RANGES, pyIsDigit, pyTake } from "./index.ts";
 
 interface PyStrGolden {
   unicode_version: string;
@@ -69,5 +69,21 @@ describe("pyIsDigit", () => {
     expect(astral.length).toBe(2);
     expect(pyIsDigit(astral)).toBe(true);
     expect(pyIsDigit(astral[0] ?? "")).toBe(false);
+  });
+});
+
+describe("pyTake", () => {
+  // What CPython makes of `text[:2]`.
+  it.each([
+    ["", ""],
+    ["a", "a"],
+    ["ab", "ab"],
+    ["abc", "ab"],
+    ["\u{1F600}\u{1F601}\u{1F602}", "\u{1F600}\u{1F601}"],
+    ["a\u{1F600}b", "a\u{1F600}"],
+    ["ab\u{1F600}", "ab"],
+    ["\u{1F600}a\u{1F601}", "\u{1F600}a"],
+  ])("takes two characters of %j", (text, taken) => {
+    expect(pyTake(text, 2)).toBe(taken);
   });
 });

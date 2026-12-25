@@ -15,6 +15,7 @@
  */
 
 import { compileExpectRegex } from "../hub/index.ts";
+import { pyTake } from "../pycompat/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
 import type { CollectedOutput, OutputCapture } from "./collector.ts";
 import { computeDivergence } from "./divergence.ts";
@@ -310,7 +311,7 @@ export class FanOutController {
       return this.#errorResult(groupId, data, decision.reason ?? BLOCKED_BY_POLICY);
     }
     if (decision.action === "hold") {
-      return this.#hold(group, data, actor, options);
+      return this.#hold(dispatchGroup, data, actor, options);
     }
     return this.#dispatch(group, dispatchGroup, refusedWorkerIds, data, actor, options);
   }
@@ -439,12 +440,16 @@ export class FanOutController {
     // A held command is a security event, logged whether or not anyone ever
     // approves it. The command is truncated because the audit log is not a
     // transcript store and a caller should not choose how much it writes.
-    await this.#hub.appendEvent(`group:${group.groupId}`, "terminal.fanout.hold", {
-      group_id: group.groupId,
-      command: data.slice(0, AUDIT_COMMAND_CHARS),
-      request_id: requestId,
-      principal: principal.subject_id,
-    });
+    // A group has no events of its own; those of the sessions it would type in
+    // are what somebody who decides about them reads.
+    for (const workerId of group.workerIds) {
+      await this.#hub.appendEvent(workerId, "terminal.fanout.hold", {
+        group_id: group.groupId,
+        command: pyTake(data, AUDIT_COMMAND_CHARS),
+        request_id: requestId,
+        principal: principal.subject_id,
+      });
+    }
     const approval = this.#hub.addApproval({
       id: requestId,
       worker_id: `group:${group.groupId}`,
