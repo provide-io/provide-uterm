@@ -86,6 +86,7 @@ export class Session {
   readonly #gone = new WeakSet<RuntimeSocket>();
   readonly #limits = new WeakMap<RuntimeSocket, BrowserLimits>();
   #turn: Promise<unknown> = Promise.resolve();
+  #registryWrites: Promise<void> = Promise.resolve();
 
   constructor(ctx: DurableObjectContext, env: WorkerEnv, config: CloudflareConfig) {
     this.#ctx = ctx;
@@ -568,13 +569,28 @@ export class Session {
    * @param connected Null leaves it as it is there.
    */
   async updateRegistry(connected: boolean | null): Promise<void> {
+    // One after the other, so that what was said last is what stays.
+    this.#registryWrites = this.#registryWrites.then(() => this.#writeRegistry(connected));
+    await this.registryWritten();
+  }
+
+  /** Wait for whatever is on its way to the registry. */
+  async registryWritten(): Promise<void> {
+    await this.#registryWrites;
+  }
+
+  async #writeRegistry(connected: boolean | null): Promise<void> {
+    const { state } = this;
     const done = await updateKvSession(this.env, this.state.workerId, {
       connected,
       hijacked: this.state.hijack.session !== undefined,
       input_mode: this.state.inputMode,
       recording_available: this.state.store.currentEventSeq(this.state.workerId) > 0,
       meta: this.state.meta,
-      credentials_at: this.state.credentialsAt,
+      // Asked for once the entry was read. The tokens may have been changed meanwhile.
+      get credentials_at() {
+        return state.credentialsAt;
+      },
       // A deleted session's is not to come back.
       still: () => !this.state.deleted,
     });

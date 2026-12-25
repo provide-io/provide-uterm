@@ -9,8 +9,8 @@ import {
   INVITE_REDEEM_HEADER,
   INVITE_REDEEM_PREFIX,
   INVITE_REDEEM_PROVENANCE,
+  internalRequest,
   inviteRedemptionAllowed,
-  inviteSessionId,
   lazyWorkerId,
   UNKNOWN_WORKER_ID,
   WORKER_ID_PREFIXES,
@@ -162,9 +162,12 @@ describe("who may redeem a tunnel invite", () => {
     expect(INVITE_REDEEM_PROVENANCE).toBe(golden.invite_provenance);
   });
 
-  it("reads a session id out of an invite path", () => {
-    expect(inviteSessionId(`${INVITE_REDEEM_PREFIX}sess-1/redeem`)).toBe("sess-1");
-    expect(inviteSessionId(`${INVITE_REDEEM_PREFIX}sess%2D1/redeem`)).toBe("sess-1");
+  it("reads a session id out of an internal path, and what is asked of it", () => {
+    expect(internalRequest(`${INVITE_REDEEM_PREFIX}sess-1/redeem`)).toEqual({ sessionId: "sess-1", action: "redeem" });
+    expect(internalRequest(`${INVITE_REDEEM_PREFIX}sess%2D1/credentials`)).toEqual({
+      sessionId: "sess-1",
+      action: "credentials",
+    });
   });
 
   it("reads nothing out of anything else", () => {
@@ -172,17 +175,18 @@ describe("who may redeem a tunnel invite", () => {
       "/api/sessions/sess-1/redeem",
       `${INVITE_REDEEM_PREFIX}sess-1`,
       `${INVITE_REDEEM_PREFIX}a/b/redeem`,
+      `${INVITE_REDEEM_PREFIX}sess-1/redeem/`,
       `${INVITE_REDEEM_PREFIX}sess-1/redeems`,
       "/",
     ]) {
-      expect(inviteSessionId(path)).toBe("");
+      expect(internalRequest(path)).toBeUndefined();
     }
   });
 
   it("leaves a malformed escape as it found it", () => {
     // Which is what `unquote` does, and refusing here would answer a
     // different question than the one being asked.
-    expect(inviteSessionId(`${INVITE_REDEEM_PREFIX}a%ZZ/redeem`)).toBe("a%ZZ");
+    expect(internalRequest(`${INVITE_REDEEM_PREFIX}a%ZZ/redeem`)?.sessionId).toBe("a%ZZ");
     expect(lazyWorkerId(UNKNOWN_WORKER_ID, `https://x.example${INVITE_REDEEM_PREFIX}a%ZZ/redeem`)).toBe("a%ZZ");
   });
 });

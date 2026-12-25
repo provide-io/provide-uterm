@@ -7,7 +7,12 @@
 
 import { jsonResponse } from "./http.ts";
 import { deleteKvSession } from "./registry.ts";
-import { INVITE_REDEEM_HEADER } from "./session-fetch.ts";
+import {
+  INVITE_REDEEM_HEADER,
+  INVITE_REDEEM_PREFIX,
+  INVITE_REDEEM_PROVENANCE,
+  type InternalAction,
+} from "./session-fetch.ts";
 import type { WorkerEnv } from "./workerd.ts";
 
 /** What is answered for a session that is not there any more. */
@@ -23,6 +28,26 @@ export async function askSession(request: Request, env: WorkerEnv, sessionId: st
   const headers = new Headers(request.headers);
   headers.delete(INVITE_REDEEM_HEADER);
   return await namespace.get(namespace.idFromName(sessionId)).fetch(new Request(request, { headers }));
+}
+
+/**
+ * Ask a session's object for something that nobody but the Worker may.
+ *
+ * @param url Any URL of the deployment. The object does not look at its host.
+ */
+export async function tellSession(
+  { SESSION_RUNTIME: namespace }: WorkerEnv,
+  url: string,
+  sessionId: string,
+  action: InternalAction,
+  body: Record<string, unknown>,
+): Promise<Response | undefined> {
+  const asked = new Request(new URL(`${INVITE_REDEEM_PREFIX}${encodeURIComponent(sessionId)}/${action}`, url), {
+    method: "POST",
+    headers: { [INVITE_REDEEM_HEADER]: INVITE_REDEEM_PROVENANCE },
+    body: JSON.stringify(body),
+  });
+  return await namespace?.get(namespace.idFromName(sessionId)).fetch(asked);
 }
 
 /**

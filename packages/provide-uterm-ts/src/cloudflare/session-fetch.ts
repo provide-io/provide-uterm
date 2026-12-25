@@ -32,6 +32,11 @@ export const INVITE_REDEEM_HEADER = "X-Provide-Uterm-Internal";
 /** What that header has to say. */
 export const INVITE_REDEEM_PROVENANCE = "worker-invite-redemption-v1";
 
+/** What the Worker asks of a session's object, and nobody else. */
+export type InternalAction = "redeem" | "credentials";
+
+const isAction = (name: unknown): name is InternalAction => name === "redeem" || name === "credentials";
+
 /** The identity a Durable Object reports when it does not know its own. */
 export const UNKNOWN_WORKER_ID = "default";
 
@@ -71,15 +76,11 @@ export function lazyWorkerId(currentWorkerId: string, url: string | undefined): 
   }
 
   if (path.startsWith(INVITE_REDEEM_PREFIX)) {
-    const parts = path.split("/");
-    // `["", "_internal", "tunnel-invite", "<id>", "redeem"]` and nothing else.
-    if (parts.length === 5 && parts[4] === "redeem") {
-      // Decoded here and nowhere else, which is why the slash check below
-      // belongs here too: `%2F` becomes a separator only on this route.
-      const sessionId = decodeSegment(parts[3] as string);
-      if (sessionId !== "" && !sessionId.includes("/")) {
-        return sessionId;
-      }
+    // Decoded here and nowhere else, which is why the slash check below
+    // belongs here too: `%2F` becomes a separator only on this route.
+    const sessionId = internalRequest(path)?.sessionId;
+    if (sessionId && !sessionId.includes("/")) {
+      return sessionId;
     }
     // Returned rather than falling through, which is unobservable today —
     // no route prefix begins with the invite prefix, and a test pins that —
@@ -115,21 +116,14 @@ export function inviteRedemptionAllowed(provenance: string | undefined, sessionI
   );
 }
 
-/**
- * The session id an invite-redemption path names, or an empty string.
- *
- * Empty means the path was not one, which the caller turns into a 404 for the
- * same reason a bad provenance does.
- */
-export function inviteSessionId(path: string): string {
-  if (!path.startsWith(INVITE_REDEEM_PREFIX)) {
-    return "";
+/** What the path of a request from the Worker asks, and of which session, if it is one. */
+export function internalRequest(path: string): { sessionId: string; action: InternalAction } | undefined {
+  // `["", "_internal", "tunnel-invite", "<id>", "<action>"]` and nothing else.
+  const [, , , segment, action, ...more] = path.split("/");
+  if (!path.startsWith(INVITE_REDEEM_PREFIX) || !isAction(action) || more.length > 0) {
+    return undefined;
   }
-  const parts = path.split("/");
-  if (parts.length !== 5 || parts[4] !== "redeem") {
-    return "";
-  }
-  return decodeSegment(parts[3] as string);
+  return { sessionId: decodeSegment(segment as string), action };
 }
 
 /** The path of a URL, or nothing when it cannot be read. */

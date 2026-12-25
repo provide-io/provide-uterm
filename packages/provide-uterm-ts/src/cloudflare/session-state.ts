@@ -39,6 +39,9 @@ export type LifecycleState = "stopped" | "running" | "error" | "deleted";
 /** What the last screen was. */
 export type Snapshot = Record<string, unknown>;
 
+/** Where the store keeps when the tokens of the tunnel were changed. */
+export const CREDENTIALS_AT = "_credentials_at";
+
 /** How many random bytes name an incarnation, a socket and a worker's generation. */
 const ID_ENTROPY_BYTES = 18;
 
@@ -109,7 +112,7 @@ export class SessionState {
       this.meta = meta as SessionMeta;
       this.#metaStored = true;
     }
-    this.credentialsAt = Number(this.store.loadTunnelInviteState(workerId)?._credentials_at ?? 0);
+    this.credentialsAt = Number(this.store.loadTunnelInviteState(workerId)?.[CREDENTIALS_AT] ?? 0);
     const row = this.store.loadSession(workerId);
     if (row === undefined) {
       return;

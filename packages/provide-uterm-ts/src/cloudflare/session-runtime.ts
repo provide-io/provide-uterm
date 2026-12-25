@@ -22,7 +22,8 @@ import { KV_REFRESH_S } from "./registry.ts";
 import { Session, tryClose } from "./session.ts";
 import { type Caller, callerOf, mayRead } from "./session-access.ts";
 import { hasWorkerToken, type SessionAuthContext, sessionAuthContext, shareRoleForRequest } from "./session-auth.ts";
-import { lazyWorkerId } from "./session-fetch.ts";
+import { INVITE_REDEEM_PREFIX, lazyWorkerId } from "./session-fetch.ts";
+import { handleInternalRequest } from "./session-internal.ts";
 import { handleMessage } from "./session-messages.ts";
 import { handleSessionRequest } from "./session-routes.ts";
 import { type DurableObjectContext, type RuntimeSocket, type WorkerEnv, wallAt, wallNow } from "./workerd.ts";
@@ -77,6 +78,9 @@ export class SessionRuntime {
     const path = url.pathname;
     const kind = isUpgrade(request.headers) ? socketFor(path) : undefined;
 
+    if (path.startsWith(INVITE_REDEEM_PREFIX)) {
+      return await handleInternalRequest(this.#session, request, path);
+    }
     // Whoever is not let in changes nothing here, and learns nothing.
     await entry.refresh(state.workerId, state.credentialsAt);
     const refusal = await this.#admit(request, kind);
