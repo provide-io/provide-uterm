@@ -3,7 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Text;
 using System.Text.Json;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
 
@@ -48,6 +51,63 @@ public sealed class SecurityIdentityGoldenTests
             Assert.Equal(
                 (name, string.Join(',', row.GetProperty("roles").EnumerateArray().Select(r => r.GetString()))),
                 (name, string.Join(',', principal.Roles.Sorted())));
+        }
+    }
+
+    private static string Token(AuthConfig cfg, JsonElement claims)
+    {
+        // Written by hand so that each claim is on the wire exactly as recorded.
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var payload = new Dictionary<string, object?>
+        {
+            ["sub"] = "alice",
+            ["iss"] = cfg.JwtIssuer,
+            ["aud"] = cfg.JwtAudience,
+            ["iat"] = now,
+            ["exp"] = now + 600,
+            [cfg.JwtRolesClaim] = new[] { "admin" },
+        };
+        foreach (var claim in claims.EnumerateObject())
+        {
+            payload[claim.Name] = claim.Value;
+        }
+
+        var signed = Base64UrlEncoder.Encode("""{"alg":"HS256","typ":"JWT"}""")
+            + "." + Base64UrlEncoder.Encode(JsonSerializer.Serialize(payload));
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(cfg.JwtPublicKeyPem!));
+        return signed + "." + JwtTokenUtilities.CreateEncodedSignature(
+            signed, new SigningCredentials(key, SecurityAlgorithms.HmacSha256));
+    }
+
+    [Fact]
+    public async Task A_session_scoped_admin_is_admin_of_that_session_only()
+    {
+        var cfg = new AuthConfig
+        {
+            Mode = "jwt",
+            JwtAlgorithms = ["HS256"],
+            JwtPublicKeyPem = "0123456789abcdef0123456789abcdef", // pragma: allowlist secret
+        };
+        var provider = new LocalIdentityProvider(cfg);
+        var authz = new AuthorizationService();
+        foreach (var row in Rows("admin_session_scope", 14))
+        {
+            var name = Name(row);
+            var token = Token(cfg, row.GetProperty("claims"));
+            var principal = await provider.AuthenticateAsync(
+                new AuthRequest { Headers = { ["authorization"] = "Bearer " + token } });
+            var refused = row.GetProperty("refused").GetBoolean();
+            var scope = row.GetProperty("scope").GetString();
+            Assert.Equal((name, refused ? "anonymous" : "alice"), (name, principal.SubjectId));
+            Assert.Equal((name, scope), (name, principal.AdminSessionScope));
+            Assert.Equal((name, !refused && scope is null), (name, authz.IsAdmin(principal)));
+            if (scope is not null)
+            {
+                var own = new SessionDefinition { SessionId = scope, Visibility = "private" };
+                var other = new SessionDefinition { SessionId = "other", Visibility = "private" };
+                Assert.Equal((name, "admin"), (name, authz.ResolveBrowserRole(principal, own)));
+                Assert.Equal((name, false), (name, authz.CanReadSession(principal, other)));
+            }
         }
     }
 }

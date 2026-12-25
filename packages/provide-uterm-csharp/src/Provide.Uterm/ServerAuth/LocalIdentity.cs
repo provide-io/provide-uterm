@@ -8,7 +8,9 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Text;
+using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
+using Provide.Uterm.Screen;
 using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.ServerAuth;
@@ -19,6 +21,8 @@ namespace Provide.Uterm.ServerAuth;
 public sealed class LocalIdentityProvider : IAuthenticator
 {
     private static readonly Regex TenantPattern = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", RegexOptions.Compiled);
+    private const string AdminSessionScopeClaim = "admin_session_scope";
+    private static readonly Regex AdminSessionScopePattern = new(@"^[A-Za-z0-9_-]{1,128}\z", RegexOptions.Compiled);
     private readonly AuthConfig _auth;
     private readonly ApiKeyStore? _apiKeys;
 
@@ -244,7 +248,8 @@ public sealed class LocalIdentityProvider : IAuthenticator
         // iat travels with the principal so a share viewer's token can be judged
         // against a revocation cutoff (AuthorizationService.ShareViewerRevoked).
         var claims = new Dictionary<string, object?>();
-        if (validatedToken is JwtSecurityToken issued && issued.IssuedAt != DateTime.MinValue)
+        var issued = (JwtSecurityToken)validatedToken;
+        if (issued.IssuedAt != DateTime.MinValue)
         {
             // An iat in the future (beyond the skew) would make a share token
             // immune to every viewer-revocation cutoff; PyJWT refuses it, so does this.
@@ -263,7 +268,30 @@ public sealed class LocalIdentityProvider : IAuthenticator
             Scopes = scopes,
             TenantId = tenant,
             Claims = claims,
+            AdminSessionScope = AdminSessionScope(issued),
         };
+    }
+
+    /// <summary>
+    /// The one session the token's admin role is confined to, or null for a token
+    /// without the claim. A claim that is present but unreadable refuses the
+    /// token: the issuer meant to confine it, so "unscoped" would be the widest
+    /// reading of a token that asked for the narrowest.
+    /// </summary>
+    private static string? AdminSessionScope(JwtSecurityToken token)
+    {
+        // Read from the payload as sent: the handler's claims have lost the JSON
+        // type, and with it the difference between null, 42 and "42".
+        using var payload = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(token.RawPayload));
+        if (!payload.RootElement.TryGetProperty(AdminSessionScopeClaim, out var claim))
+        {
+            return null;
+        }
+
+        var scope = claim.ValueKind == JsonValueKind.String ? PyText.PyStrip(claim.GetString()!) : "";
+        return AdminSessionScopePattern.IsMatch(scope)
+            ? scope
+            : throw new SecurityTokenException($"invalid {AdminSessionScopeClaim} claim");
     }
 
     /// <summary>
