@@ -55,6 +55,9 @@ It serves:
 - graphical targets under `/api/graphical-targets`, and through the lease of a
   session an RFB console of theirs: its screen and input under `gui/`, and the
   console itself for a browser on `gui/vnc`;
+- the web interface below `ui.app_path`, for whoever the server knows, and the
+  built frontend's files below `ui.assets_path`, for anybody, from the directory
+  `--frontend-dir` names;
 - `/api/health`, `/healthz` and `/readyz`.
 
 A session runs on the `shell`, `telnet`, `ssh`, `websocket` or `pty` connector,
@@ -65,7 +68,7 @@ sign-in and the capture library are refused.
 It does **not** serve:
 
 - tunnels and share links, litevirt consoles,
-  `/api/metrics`, `/api/security-posture` or the web interface;
+  `/api/metrics` or `/api/security-posture`;
 - PAM capture, previous sessions, or any state that outlives the process
   except the recordings;
 - `header`, `api_key` and webhook authentication, key sets, and any token

@@ -13,6 +13,7 @@ import type { ServerFeature } from "./feature.ts";
 import { GRAPHICAL_TARGETS } from "./graphical-target-routes.ts";
 import { CONSOLES } from "./gui-routes.ts";
 import { LEASES } from "./lease-routes.ts";
+import { PAGES_AND_FILES } from "./page-routes.ts";
 import { PRESENCE } from "./presence.ts";
 import { PROFILES } from "./profile-routes.ts";
 import { RECORDINGS } from "./recording-routes.ts";
@@ -42,4 +43,5 @@ export const FEATURES: readonly ServerFeature[] = [
   GRAPHICAL_TARGETS,
   CONSOLES,
   CONSOLE_RELAY,
+  PAGES_AND_FILES,
 ];

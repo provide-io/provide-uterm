@@ -20,10 +20,12 @@ import { ask, serve } from "../testing/served.ts";
 import { handleApprovalRequest } from "./approval-routes.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { handleHijackRequest } from "./hijack-routes.ts";
-import { SERVER_ROUTES } from "./server-routes.ts";
 
 /** Open to anyone. */
 const PUBLIC = ["GET /api/health", "GET /healthz", "GET /readyz"];
+
+/** Open to anyone, for a server that was told where the frontend is. */
+const FILES = ["GET /_terminal/{*path}", "HEAD /_terminal/{*path}"];
 
 /** For somebody the server knows. */
 const GUARDED = [
@@ -49,6 +51,12 @@ const GUARDED = [
   "GET /api/sessions/{session_id}/recording/entries",
   "GET /api/sessions/{session_id}/snapshot",
   "GET /api/sessions/{session_id}/webhooks",
+  "GET /app/",
+  "GET /app/connect",
+  "GET /app/inspect/{session_id}",
+  "GET /app/operator/{session_id}",
+  "GET /app/replay/{session_id}",
+  "GET /app/session/{session_id}",
   "GET /worker/{worker_id}/hijack/{hijack_id}/events",
   "GET /worker/{worker_id}/hijack/{hijack_id}/gui/screenshot",
   "GET /worker/{worker_id}/hijack/{hijack_id}/snapshot",
@@ -98,22 +106,27 @@ const { server: REFERENCE } = loadGolden<{ server: { method: string; path: strin
   "routeaccess_golden.json",
 );
 
+function build() {
+  return bootstrapServer({
+    document: { auth: JWT_AUTH, sessions: [{ session_id: "s", visibility: "public", input_mode: "hijack" }] },
+    frontendDir: import.meta.dirname,
+  });
+}
+
 /** What each route answers when `headers` are all that says who is asking, by status. */
 async function walk(headers: Record<string, string>, id = "s"): Promise<Map<number, string[]>> {
-  const { app } = bootstrapServer({
-    document: { auth: JWT_AUTH, sessions: [{ session_id: "s", visibility: "public", input_mode: "hijack" }] },
-  });
+  const { app } = build();
   const seen = new Map<number, string[]>();
   const see = (status: number, route: string) => seen.set(status, [...(seen.get(status) ?? []), route].sort());
-  for (const { method, template } of SERVER_ROUTES.filter((route) => route.method === "WS")) {
-    const path = template.replace(/\{\w+\}/g, id);
+  for (const { method, template } of app.routes.filter((route) => route.method === "WS")) {
+    const path = template.replace(/\{\*?\w+\}/g, id);
     const opened = await app.upgrade(new Request(`http://127.0.0.1${path}`, { headers }));
     see(opened instanceof Response ? opened.status : 101, `${method} ${template}`);
   }
-  const plain = SERVER_ROUTES.filter((route) => route.method !== "WS");
+  const plain = app.routes.filter((route) => route.method !== "WS");
   for (const template of new Set(plain.map((route) => route.template))) {
     for (const method of HTTP_METHODS) {
-      const path = template.replace(/\{\w+\}/g, id);
+      const path = template.replace(/\{\*?\w+\}/g, id);
       const { status } = await app.handle(new Request(`http://127.0.0.1${path}`, { method, headers }));
       see(status, `${method} ${template}`);
     }
@@ -131,17 +144,20 @@ describe("a caller nobody knows", () => {
     expect(seen.get(200)).toEqual(PUBLIC);
     expect(seen.get(401)).toEqual([...GUARDED, ...SOCKETS]);
     // The other methods of the same paths.
-    expect([...seen.keys()].sort()).toEqual([200, 401, 405]);
+    expect([...seen.keys()].sort()).toEqual([200, 401, 404, 405]);
+    // Files, of which there is none by that name.
+    expect(seen.get(404)).toEqual(FILES);
   });
 
   it("gets from every route here what the reference gives it there", async () => {
     const reference = new Map(REFERENCE.map(({ method, path, status }) => [`${method} ${path}`, status]));
     const seen = await walk({});
     const answered = [...seen].flatMap(([status, routes]) => routes.map((route) => [route, status] as const));
-    for (const { method, template } of SERVER_ROUTES) {
+    for (const { method, template } of build().app.routes) {
       const route = `${method} ${template}`;
+      const there = route.replace("HEAD", "GET").replace("{*", "{");
       // One the reference does not have is nobody's until somebody decides otherwise.
-      expect(new Map(answered).get(route), route).toBe(reference.get(route) ?? 401);
+      expect(new Map(answered).get(route), route).toBe(reference.get(there) ?? 401);
     }
   });
 

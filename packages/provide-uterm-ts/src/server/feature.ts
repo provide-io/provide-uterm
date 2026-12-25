@@ -63,12 +63,17 @@ export interface RouteCall {
   principal: ServerPrincipal;
   /** The connection's own remote address, when the runtime can tell. */
   clientAddress: string | undefined;
+  /** The share link the caller came by, when that is what lets them in. */
+  share?: { role: string; token: string } | undefined;
 }
 
 /** A route, and what answers it. */
 export interface FeatureRoute {
   method: HttpMethod;
+  /** A last part of `{*name}` stands for all that follows, as it was sent. */
   template: string;
+  /** Whether it is answered without asking who is calling. */
+  public?: true;
   handle(app: AppServices, call: RouteCall): Promise<Response>;
 }
 
@@ -103,6 +108,8 @@ export type BackgroundService = (app: AppServices) => () => Promise<void>;
 /** One part of the server. */
 export interface ServerFeature {
   routes?: readonly FeatureRoute[];
+  /** The routes whose paths the configuration decides. */
+  mounted?(app: AppServices): readonly FeatureRoute[];
   sockets?: readonly FeatureSocket[];
   services?: readonly BackgroundService[];
   /** Ties it to the hub and the sessions of an application that has just been built. */

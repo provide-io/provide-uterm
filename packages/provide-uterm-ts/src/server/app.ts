@@ -28,7 +28,7 @@
  *   message for either is an oracle for whether a guess was well-formed.
  */
 
-import { ANONYMOUS_SUBJECT } from "../serverauth/index.ts";
+import { ANONYMOUS_SUBJECT, anonymousPrincipal } from "../serverauth/index.ts";
 import { coerceServerConfig, SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { EventStreams } from "./event-streams.ts";
@@ -38,7 +38,7 @@ import { healthReport, livenessReport, readinessReport } from "./health.ts";
 import type { RecordingAccess } from "./recording-routes.ts";
 import { type RequestAuthSettings, requestPrincipal, upgradePrincipal } from "./request-auth.ts";
 import { matchesShape } from "./route-binding.ts";
-import { pathParams, routesAt } from "./server-routes.ts";
+import { featureRoutes, isAt, pathParams, type ServerRoute, SOCKET_ROUTES } from "./server-routes.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionLifecycle } from "./session-lifecycle.ts";
 import type { SessionRegistry } from "./session-registry.ts";
@@ -79,6 +79,8 @@ export interface ServerAppOptions {
   config?: Readonly<Record<string, unknown>> | undefined;
   /** Let session webhooks go to this machine: the effective permission, which only bootstrap works out. */
   allowLoopbackDestinations?: boolean | undefined;
+  /** Where the built frontend is. Without it the pages are there and its files are not. */
+  frontendDir?: string | undefined;
   /** What every response carries besides its own headers. */
   securityHeaders?: ReadonlyArray<readonly [string, string]> | undefined;
 }
@@ -115,6 +117,8 @@ export interface ServerApp {
    * could not yet serve.
    */
   ready: boolean;
+  /** Every route there is, and which of them anybody may ask. */
+  readonly routes: readonly ServerRoute[];
 }
 
 /** The parts of the app an operational handler reads. */
@@ -145,7 +149,6 @@ const PROBES = new Map<string, Probe>([
   ["/readyz", (app) => readinessReport(app.ready)],
 ]);
 
-const FEATURE_ROUTES = FEATURES.flatMap(({ routes = [] }) => routes);
 const FEATURE_SOCKETS = FEATURES.flatMap(({ sockets = [] }) => sockets);
 
 /** Build the application. */
@@ -163,6 +166,18 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   for (const feature of FEATURES) {
     feature.install?.(services);
   }
+  const probes = [...PROBES].map(
+    ([template, probe]): FeatureRoute => ({
+      method: "GET",
+      template,
+      public: true,
+      handle: async () => {
+        const { status, body } = probe(app);
+        return Response.json(body, { status });
+      },
+    }),
+  );
+  const routes = [...probes, ...featureRoutes(services)];
   const origins = new OriginGate(options.allowedOrigins ?? []);
   const logger = options.logger ?? getLogger("provide.uterm.server.viewers");
 
@@ -187,7 +202,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     // below would make of it, and nothing in it that is not public before
     // the caller is known: neither whether a session exists nor the grammar
     // of an id is for an anonymous caller to probe.
-    const here = routesAt(path).filter((one) => one.method !== "WS");
+    const here = routes.filter((one) => isAt(path, one.template));
     if (here.length === 0) {
       return refusal(404, "Not Found");
     }
@@ -196,10 +211,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       const allowed = here.map((one) => one.method).sort();
       return refusal(405, "Method Not Allowed", { Allow: allowed.join(", ") });
     }
+    const params = pathParams(path, route.template);
     if (route.public === true) {
-      // Present, because nothing else is public.
-      const { status, body } = (PROBES.get(path) as Probe)(app);
-      return Response.json(body, { status });
+      return route.handle(services, { request, url, params, principal: anonymousPrincipal(), clientAddress });
     }
     // The app's own clock, not the runtime's: a server built with a pinned one
     // must verify tokens against the same instant it mints them with.
@@ -208,12 +222,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       options.hub.store.metric("auth_failures_http_total");
       return refusal(401, UNAUTHENTICATED_DETAIL);
     }
-    // Present, because what is not public is a feature's.
-    const feature = FEATURE_ROUTES.find(
-      (one) => one.method === method && one.template === route.template,
-    ) as FeatureRoute;
-    const params = pathParams(path, route.template);
-    return feature.handle(services, { request, url, params, principal, clientAddress });
+    return route.handle(services, { request, url, params, principal, clientAddress });
   }
 
   /**
@@ -255,6 +264,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   }
 
   return {
+    routes: [...routes, ...SOCKET_ROUTES],
     handle,
     upgrade,
     start,

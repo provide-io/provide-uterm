@@ -47,7 +47,6 @@ const NO_HEADER_AUTH = "it does not serve auth.mode='header'";
 const NO_COOKIES = "of all cookies it reads auth.token_cookie only";
 const NO_WEBHOOK_IDP = "it does not serve auth.identity_provider='webhook'";
 const NO_TUNNELS = "it serves no tunnel sharing";
-const NO_UI = "it serves no web interface";
 const NO_PAM = "it serves no PAM integration";
 const NO_CAPTURE = "it keeps no captured sessions";
 const RESPONSE_HEADER = "the header of that name on every response";
@@ -59,7 +58,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "server.host": applied("where it listens, and what auth.mode='dev_token' and security.mode='dev' are judged by"),
   "server.port": applied("where it listens"),
   "server.public_base_url": warned("it hands out no links"),
-  "server.title": warned(NO_UI),
+  "server.title": applied("the title of the dashboard and the connect page"),
   "server.node_id": warned("it announces itself to no registry"),
   "server.allowed_origins": applied("the pages that may open a WebSocket, besides its own"),
   "server.max_sessions": applied("how many sessions there may be when another is asked for"),
@@ -68,10 +67,10 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "auth.principal_header": warned(NO_HEADER_AUTH),
   "auth.role_header": warned(NO_HEADER_AUTH),
   "auth.tenant_header": warned(NO_HEADER_AUTH),
-  "auth.principal_cookie": warned(NO_COOKIES),
+  "auth.principal_cookie": applied("the cookie that names who a page is for"),
   "auth.role_cookie": warned(NO_COOKIES),
   "auth.tenant_cookie": warned(NO_COOKIES),
-  "auth.surface_cookie": warned(NO_COOKIES),
+  "auth.surface_cookie": applied("the cookie that says which side of the interface a page is"),
   "auth.token_cookie": applied("the cookie a browser may bring its token in"),
   "auth.jwt_issuer": applied("the issuer a token has to name"),
   "auth.jwt_audience": applied("the audience a token has to name"),
@@ -111,13 +110,13 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "control_plane.reap_interval_s": warned("it keeps nothing that has to be reaped"),
   "control_plane.reap_retention_s": warned("it keeps nothing that has to be reaped"),
 
-  "ui.app_path": warned(NO_UI),
-  "ui.assets_path": warned(NO_UI),
-  "ui.xterm_cdn": warned(NO_UI),
-  "ui.fitaddon_cdn": warned(NO_UI),
-  "ui.fonts_cdn": warned(NO_UI),
-  "ui.xterm_cdn_integrity": warned(NO_UI),
-  "ui.fitaddon_cdn_integrity": warned(NO_UI),
+  "ui.app_path": applied("where the pages are"),
+  "ui.assets_path": applied("where the frontend's files are"),
+  "ui.xterm_cdn": applied("where a page loads xterm.js from"),
+  "ui.fitaddon_cdn": applied("where a page loads the fit add-on from"),
+  "ui.fonts_cdn": applied("where a page loads its font from"),
+  "ui.xterm_cdn_integrity": applied("the hash xterm.js must have"),
+  "ui.fitaddon_cdn_integrity": applied("the hash the fit add-on must have"),
 
   "recording.enabled_by_default": applied("whether a session that does not say records"),
   "recording.directory": applied("where the local store writes"),

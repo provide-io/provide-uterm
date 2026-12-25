@@ -31,6 +31,7 @@ async function withServer(app: ServerApp, body: (server: RunningServer) => Promi
 /** What an application has besides answering requests. */
 const IDLE: Omit<ServerApp, "handle"> = {
   ready: true,
+  routes: [],
   upgrade: async () => Response.json({ detail: "Not Found" }, { status: 404 }),
   start: () => async () => undefined,
 };

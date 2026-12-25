@@ -27,6 +27,7 @@ afterEach(async () => {
 async function serve(handler: SocketHandler, upgrade?: ServerApp["upgrade"]): Promise<RunningServer> {
   const app: ServerApp = {
     ready: true,
+    routes: [],
     handle: async () => new Response("plain"),
     upgrade: upgrade ?? (async () => handler),
     start: () => async () => undefined,

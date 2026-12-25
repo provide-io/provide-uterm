@@ -30,19 +30,20 @@ this matrix from Node, over HTTP and WebSockets:
 | Connection profiles | the six routes under `/api/profiles`, kept in `profiles.directory` |
 | Graphical targets | the five routes under `/api/graphical-targets`, with those of `[[graphical_targets]]` |
 | Consoles | `POST /worker/{id}/gui/attach`; `gui/screenshot`, `click`, `type`, `key`, `drag` and the `gui/vnc` relay under a hijack lease; RFB only |
+| Web interface | the six pages below `ui.app_path`; with `--frontend-dir`, the frontend's files below `ui.assets_path` |
 | Probes | `/api/health`, `/healthz`, `/readyz` |
 
 Sessions run on the `shell`, `telnet`, `ssh`, `websocket` and `pty` connectors.
 It does not serve tunnels and share links, litevirt consoles,
 metrics, the security posture, sessions kept across
-a restart, PAM capture, or the web interface, and it authenticates with `dev_token` and `jwt` (HS256) only. It refuses to start
+a restart, or PAM capture, and it authenticates with `dev_token` and `jwt` (HS256) only. It refuses to start
 with a setting whose protection it does not implement; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 
 It is a server of the live matrix (`conformance/live`), and
 `UTERM_TEST_BACKEND=typescript` runs the browser suites against it. Those of
 hijack, resume, recovery, reconnection and DeckMux pass; the ones that need a
-tunnel, `uterm proxy` or the web interface wait for those surfaces,
+tunnel or `uterm proxy` wait for those surfaces,
 and so does its place in the CI job `multi-backend-playwright`.
 
 ## Multi-session fan-out

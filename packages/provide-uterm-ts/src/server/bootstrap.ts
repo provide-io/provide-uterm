@@ -69,6 +69,8 @@ export interface BootstrapOptions {
   document?: Readonly<Record<string, unknown>> | undefined;
   /** Overrides the document's `auth.mode`, as a command line would. */
   authMode?: string | undefined;
+  /** Where the built frontend is. Without it the pages are there and its files are not. */
+  frontendDir?: string | undefined;
   /** The clock, in seconds. The runtime's own unless a test says otherwise. */
   now?: (() => number) | undefined;
   /** Where the stub IdP's secrets come from. The runtime's own by default. */
@@ -323,6 +325,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     now: options.now,
     logger: options.logger,
     securityHeaders: resolveSecurityHeaders(security),
+    frontendDir: options.frontendDir,
     allowedOrigins: section(config, "server").allowed_origins as string[],
     allowAdhocBrowserObservers: section(config, "auth").allow_adhoc_browser_observers as boolean,
     testMode: options.testMode,

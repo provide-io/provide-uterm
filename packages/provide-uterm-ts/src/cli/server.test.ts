@@ -126,6 +126,25 @@ describe("uterm-ts server", () => {
     await server.end();
   });
 
+  it("serves the web interface of the frontend it is given, and starts without none it was promised", async () => {
+    const frontend = join(directory, "frontend");
+    mkdirSync(join(frontend, ".vite"), { recursive: true });
+    writeFileSync(join(frontend, "hijack.html"), "");
+    const without = start(["--frontend-dir", frontend], { config: CONFIG });
+    expect(await without.code).toBe(1);
+    const missing = `terminal.html, vnc.html, vite-manifest.json or ${join(".vite", "manifest.json")}`;
+    expect(without.said).toEqual([`uterm-ts server: missing required frontend assets in ${frontend}: ${missing}`]);
+
+    for (const name of ["terminal.html", "vnc.html", join(".vite", "manifest.json")]) {
+      writeFileSync(join(frontend, name), "{}");
+    }
+    const server = start(["--frontend-dir", frontend], { config: CONFIG });
+    await server.up;
+    expect((await fetch(`${server.url()}/_terminal/vnc.html`)).status).toBe(200);
+    expect((await fetch(`${server.url()}/app/`)).status).toBe(401);
+    expect(await server.end()).toBe(0);
+  });
+
   it("writes no token where it made none", async () => {
     const auth = `[auth]\nmode = "jwt"\njwt_algorithms = ["HS256"]\n`;
     const secrets = ["jwt_public_key_pem", "worker_bearer_token"].map((name) => `${name} = "${"k".repeat(40)}"\n`);

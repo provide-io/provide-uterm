@@ -1,0 +1,1383 @@
+{
+  "pages": [
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {},
+      "vite": null,
+      "vanilla": null,
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {},
+      "vite": {},
+      "vanilla": {},
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": "text"
+      },
+      "vanilla": {
+        "src/hijack.ts": "text"
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "css": "text"
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {}
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": ""
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": ""
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "css": [
+            "only.css"
+          ]
+        }
+      },
+      "vanilla": null,
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/only.css'><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": "m'<&>\".js",
+          "css": [
+            "a'.css",
+            7
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "h'.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/a&#x27;.css'><link rel='stylesheet' href='/_terminal/7'><script type='module' src='/_terminal/m&#x27;&lt;&amp;&gt;&quot;.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "connect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "connect",
+      "title": "Lab",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "connect",
+      "title": "Lab",
+      "ui": {},
+      "vite": null,
+      "vanilla": null,
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "connect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {},
+      "vanilla": {},
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "connect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": "text"
+      },
+      "vanilla": {
+        "src/hijack.ts": "text"
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "connect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "css": "text"
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {}
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "connect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": ""
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": ""
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "connect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "css": [
+            "only.css"
+          ]
+        }
+      },
+      "vanilla": null,
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/only.css'><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "connect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": "m'<&>\".js",
+          "css": [
+            "a'.css",
+            7
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "h'.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/a&#x27;.css'><link rel='stylesheet' href='/_terminal/7'><script type='module' src='/_terminal/m&#x27;&lt;&amp;&gt;&quot;.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/assets/hijack-1.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {},
+      "vite": null,
+      "vanilla": null,
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/hijack.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {},
+      "vite": {},
+      "vanilla": {},
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/hijack.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": "text"
+      },
+      "vanilla": {
+        "src/hijack.ts": "text"
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/hijack.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "css": "text"
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {}
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/hijack.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": ""
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": ""
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "css": [
+            "only.css"
+          ]
+        }
+      },
+      "vanilla": null,
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/only.css'><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": "m'<&>\".js",
+          "css": [
+            "a'.css",
+            7
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "h'.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/a&#x27;.css'><link rel='stylesheet' href='/_terminal/7'><script type='module' src='/_terminal/m&#x27;&lt;&amp;&gt;&quot;.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "operator",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"operator\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "operator",
+      "title": "Lab",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/assets/hijack-1.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"operator\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "operator",
+      "title": "Lab",
+      "ui": {},
+      "vite": null,
+      "vanilla": null,
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/hijack.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"operator\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "operator",
+      "title": "Lab",
+      "ui": {},
+      "vite": {},
+      "vanilla": {},
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/hijack.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"operator\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "operator",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": "text"
+      },
+      "vanilla": {
+        "src/hijack.ts": "text"
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/hijack.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"operator\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "operator",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "css": "text"
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {}
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/hijack.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"operator\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "operator",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": ""
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": ""
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"operator\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "operator",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "css": [
+            "only.css"
+          ]
+        }
+      },
+      "vanilla": null,
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/only.css'><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"operator\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "operator",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": "m'<&>\".js",
+          "css": [
+            "a'.css",
+            7
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "h'.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/a&#x27;.css'><link rel='stylesheet' href='/_terminal/7'><script type='module' src='/_terminal/m&#x27;&lt;&amp;&gt;&quot;.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"operator\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "replay",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "replay",
+      "title": "Lab",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "replay",
+      "title": "Lab",
+      "ui": {},
+      "vite": null,
+      "vanilla": null,
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "replay",
+      "title": "Lab",
+      "ui": {},
+      "vite": {},
+      "vanilla": {},
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "replay",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": "text"
+      },
+      "vanilla": {
+        "src/hijack.ts": "text"
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "replay",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "css": "text"
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {}
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "replay",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": ""
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": ""
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "replay",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "css": [
+            "only.css"
+          ]
+        }
+      },
+      "vanilla": null,
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/only.css'><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "replay",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": "m'<&>\".js",
+          "css": [
+            "a'.css",
+            7
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "h'.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/a&#x27;.css'><link rel='stylesheet' href='/_terminal/7'><script type='module' src='/_terminal/m&#x27;&lt;&amp;&gt;&quot;.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "inspect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"inspect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "inspect",
+      "title": "Lab",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"inspect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "inspect",
+      "title": "Lab",
+      "ui": {},
+      "vite": null,
+      "vanilla": null,
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"inspect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "inspect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {},
+      "vanilla": {},
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"inspect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "inspect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": "text"
+      },
+      "vanilla": {
+        "src/hijack.ts": "text"
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"inspect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "inspect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "css": "text"
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {}
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"inspect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "inspect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": ""
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": ""
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"inspect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "inspect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "css": [
+            "only.css"
+          ]
+        }
+      },
+      "vanilla": null,
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/only.css'><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"inspect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "inspect",
+      "title": "Lab",
+      "ui": {},
+      "vite": {
+        "src/main.tsx": {
+          "file": "m'<&>\".js",
+          "css": [
+            "a'.css",
+            7
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "h'.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/a&#x27;.css'><link rel='stylesheet' href='/_terminal/7'><script type='module' src='/_terminal/m&#x27;&lt;&amp;&gt;&quot;.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"inspect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {
+        "app_path": "/",
+        "assets_path": "/static"
+      },
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/static/assets/a.css'><link rel='stylesheet' href='/static/assets/b.css'><script type='module' src='/static/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"\", \"assets_path\": \"/static\"}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {
+        "app_path": "/ui/"
+      },
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/ui\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {
+        "xterm_cdn_integrity": "sha384-abc",
+        "fitaddon_cdn_integrity": "sha384-d'ef"
+      },
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js' integrity='sha384-abc' crossorigin='anonymous'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js' integrity='sha384-d&#x27;ef' crossorigin='anonymous'></script><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {
+        "xterm_cdn": "",
+        "fitaddon_cdn": "",
+        "fonts_cdn": ""
+      },
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {
+        "xterm_cdn": "/v'endor",
+        "fonts_cdn": "https://fonts.example/css?a=1&b=2"
+      },
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='/v&#x27;endor/css/xterm.css'><link href='https://fonts.example/css?a=1&amp;b=2' rel='stylesheet'><script src='/v&#x27;endor/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {
+        "app_path": "/",
+        "assets_path": "/static"
+      },
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/static/assets/a.css'><link rel='stylesheet' href='/static/assets/b.css'><script type='module' src='/static/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"\", \"assets_path\": \"/static\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {
+        "app_path": "/ui/"
+      },
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/ui\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {
+        "xterm_cdn_integrity": "sha384-abc",
+        "fitaddon_cdn_integrity": "sha384-d'ef"
+      },
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js' integrity='sha384-abc' crossorigin='anonymous'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js' integrity='sha384-d&#x27;ef' crossorigin='anonymous'></script><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {
+        "xterm_cdn": "",
+        "fitaddon_cdn": "",
+        "fonts_cdn": ""
+      },
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "Lab",
+      "ui": {
+        "xterm_cdn": "/v'endor",
+        "fonts_cdn": "https://fonts.example/css?a=1&b=2"
+      },
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='/v&#x27;endor/css/xterm.css'><link href='https://fonts.example/css?a=1&amp;b=2' rel='stylesheet'><script src='/v&#x27;endor/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "connect",
+      "title": "</script><!--<script>",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>&lt;/script&gt;&lt;!--&lt;script&gt;</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"\\u003c/script>\\u003c!--\\u003cscript>\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "connect",
+      "title": "a & 'b' \"c\"",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>a &amp; &#x27;b&#x27; &quot;c&quot;</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"a & 'b' \\\"c\\\"\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "connect",
+      "title": "h\u00e9llo \u2713 \ud83d\ude00",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>h\u00e9llo \u2713 \ud83d\ude00</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"h\\u00e9llo \\u2713 \\ud83d\\ude00\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "connect",
+      "title": "",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title></title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "</script><!--<script>",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>&lt;/script&gt;&lt;!--&lt;script&gt;</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/assets/hijack-1.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"\\u003c/script>\\u003c!--\\u003cscript>\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "a & 'b' \"c\"",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>a &amp; &#x27;b&#x27; &quot;c&quot;</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/assets/hijack-1.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"a & 'b' \\\"c\\\"\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "h\u00e9llo \u2713 \ud83d\ude00",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>h\u00e9llo \u2713 \ud83d\ude00</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/assets/hijack-1.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"h\\u00e9llo \\u2713 \\ud83d\\ude00\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "session",
+      "title": "",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title></title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/assets/hijack-1.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "replay",
+      "title": "</script><!--<script>",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>&lt;/script&gt;&lt;!--&lt;script&gt; Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"\\u003c/script>\\u003c!--\\u003cscript>\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "replay",
+      "title": "a & 'b' \"c\"",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>a &amp; &#x27;b&#x27; &quot;c&quot; Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"a & 'b' \\\"c\\\"\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "replay",
+      "title": "h\u00e9llo \u2713 \ud83d\ude00",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>h\u00e9llo \u2713 \ud83d\ude00 Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"h\\u00e9llo \\u2713 \\ud83d\\ude00\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "replay",
+      "title": "",
+      "ui": {},
+      "vite": null,
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title> Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    }
+  ],
+  "cookies": [
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "dashboard",
+      "name": "alice",
+      "headers": {},
+      "mode": "jwt",
+      "share": null,
+      "set": [
+        "uterm_principal=alice; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "session",
+      "name": "alice",
+      "headers": {},
+      "mode": "jwt",
+      "share": null,
+      "set": [
+        "uterm_principal=alice; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=user; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "dashboard",
+      "name": "alice",
+      "headers": {
+        "authorization": "Bearer a.b-c_d"
+      },
+      "mode": "jwt",
+      "share": null,
+      "set": [
+        "uterm_principal=alice; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax",
+        "uterm_token=a.b-c_d; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "dashboard",
+      "name": "anonymous",
+      "headers": {
+        "authorization": "Bearer a.b-c_d"
+      },
+      "mode": "jwt",
+      "share": null,
+      "set": [
+        "uterm_principal=anonymous; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "dashboard",
+      "name": "alice",
+      "headers": {
+        "authorization": "Bearer a.b-c_d"
+      },
+      "mode": "dev_token",
+      "share": null,
+      "set": [
+        "uterm_principal=alice; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "dashboard",
+      "name": "alice",
+      "headers": {
+        "authorization": "Basic x"
+      },
+      "mode": "jwt",
+      "share": null,
+      "set": [
+        "uterm_principal=alice; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "dashboard",
+      "name": "alice",
+      "headers": {
+        "cookie": "uterm_token=t.o-k"
+      },
+      "mode": "jwt",
+      "share": null,
+      "set": [
+        "uterm_principal=alice; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "dashboard",
+      "name": "alice",
+      "headers": {
+        "authorization": "Bearer a.b-c_d",
+        "x-forwarded-proto": "HTTPS, http"
+      },
+      "mode": "jwt",
+      "share": null,
+      "set": [
+        "uterm_principal=alice; HttpOnly; Path=/; SameSite=lax; Secure",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax; Secure",
+        "uterm_token=a.b-c_d; HttpOnly; Path=/; SameSite=lax; Secure"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "dashboard",
+      "name": "alice",
+      "headers": {
+        "x-forwarded-proto": "http"
+      },
+      "mode": "jwt",
+      "share": null,
+      "set": [
+        "uterm_principal=alice; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "dashboard",
+      "name": "alice@example",
+      "headers": {},
+      "mode": "jwt",
+      "share": null,
+      "set": [
+        "uterm_principal=\"alice@example\"; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "dashboard",
+      "name": "a;b x=\"1\\\", c",
+      "headers": {},
+      "mode": "jwt",
+      "share": null,
+      "set": [
+        "uterm_principal=\"a\\073b x=\\\"1\\\\\\\"\\054 c\"; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "dashboard",
+      "name": "h\u00e9 ~",
+      "headers": {},
+      "mode": "jwt",
+      "share": null,
+      "set": [
+        "uterm_principal=\"h\\351 ~\"; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "dashboard",
+      "name": "",
+      "headers": {},
+      "mode": "jwt",
+      "share": null,
+      "set": [
+        "uterm_principal=\"\"; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "session",
+      "name": "alice",
+      "headers": {},
+      "mode": "jwt",
+      "share": "tok-1",
+      "set": [
+        "uterm_principal=alice; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=user; HttpOnly; Path=/; SameSite=lax",
+        "uterm_tunnel_s-1=tok-1; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "operator",
+      "name": "alice",
+      "headers": {
+        "x-forwarded-proto": "https"
+      },
+      "mode": "jwt",
+      "share": "tok-1",
+      "set": [
+        "uterm_principal=alice; HttpOnly; Path=/; SameSite=lax; Secure",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax; Secure",
+        "uterm_tunnel_s-1=tok-1; HttpOnly; Path=/; SameSite=lax; Secure"
+      ]
+    },
+    {
+      "secure": false,
+      "same_site": "lax",
+      "kind": "session",
+      "name": "alice",
+      "headers": {
+        "x-forwarded-proto": "https"
+      },
+      "mode": "jwt",
+      "share": "tok-1",
+      "set": [
+        "uterm_principal=alice; HttpOnly; Path=/; SameSite=lax; Secure",
+        "uterm_surface=user; HttpOnly; Path=/; SameSite=lax; Secure",
+        "uterm_tunnel_s-1=tok-1; HttpOnly; Path=/; SameSite=lax"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "strict",
+      "kind": "session",
+      "name": "alice",
+      "headers": {},
+      "mode": "jwt",
+      "share": "tok-1",
+      "set": [
+        "uterm_principal=alice; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=user; HttpOnly; Path=/; SameSite=lax",
+        "uterm_tunnel_s-1=tok-1; HttpOnly; Path=/; SameSite=strict"
+      ]
+    },
+    {
+      "secure": true,
+      "same_site": "lax",
+      "kind": "dashboard",
+      "name": "alice",
+      "headers": {},
+      "mode": "jwt",
+      "share": "tok-1",
+      "set": [
+        "uterm_principal=alice; HttpOnly; Path=/; SameSite=lax",
+        "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax"
+      ]
+    }
+  ]
+}

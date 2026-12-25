@@ -14,11 +14,12 @@ import { parseArgs } from "node:util";
 import { replacePrivateFile } from "../file-io/index.ts";
 import { type BootstrappedServer, bootstrapServer } from "../server/bootstrap.ts";
 import { devTokenPath } from "../server/dev-token-file.ts";
+import { requireFrontend } from "../server/frontend-files.ts";
 import { type RunningServer, serveApp } from "../server/node-http.ts";
 import { loadServerDocument } from "../serverconfig/index.ts";
 
 /** How to run it. */
-export const SERVER_USAGE = "usage: uterm-ts server [--config FILE] [--host HOST] [--port PORT]";
+export const SERVER_USAGE = "usage: uterm-ts server [--config FILE] [--host HOST] [--port PORT] [--frontend-dir DIR]";
 
 /** The variable that lets every WebSocket in as an admin's. Only `1` does. */
 export const TEST_MODE_ENV = "UTERM_TEST_MODE";
@@ -43,18 +44,22 @@ export interface ServerSurroundings {
 /** Something wrong with how the command was called. */
 class UsageError extends Error {}
 
-/** The configuration `argv` names, with what it says besides over it. */
-function documentOf(argv: readonly string[]): Record<string, unknown> {
-  let values: { config?: string; host?: string; port?: string };
+/** What `argv` asks for: the configuration it names, with what it says besides over it, and the frontend. */
+function optionsOf(argv: readonly string[]): { document: Record<string, unknown>; frontendDir: string | undefined } {
+  let values: { config?: string; host?: string; port?: string; "frontend-dir"?: string };
   try {
-    const options = { config: { type: "string" }, host: { type: "string" }, port: { type: "string" } } as const;
+    const text = { type: "string" } as const;
+    const options = { config: text, host: text, port: text, "frontend-dir": text } as const;
     ({ values } = parseArgs({ args: [...argv], options }));
   } catch (error) {
     throw new UsageError((error as Error).message);
   }
-  const { config, host, port } = values;
+  const { config, host, port, "frontend-dir": frontendDir } = values;
   if (port !== undefined && !(/^\d+$/.test(port) && Number(port) <= MAX_PORT)) {
     throw new UsageError(`--port must be a number from 0 to ${MAX_PORT}, got ${JSON.stringify(port)}`);
+  }
+  if (frontendDir !== undefined) {
+    requireFrontend(frontendDir);
   }
   const document = config === undefined ? {} : loadServerDocument(config);
   const server = {
@@ -62,7 +67,7 @@ function documentOf(argv: readonly string[]): Record<string, unknown> {
     ...(host && { host }),
     ...(port !== undefined && { port: Number(port) }),
   };
-  return { ...document, server };
+  return { document: { ...document, server }, frontendDir };
 }
 
 /**
@@ -76,7 +81,7 @@ export async function runServer(argv: readonly string[], { env, say, until }: Se
   let running: RunningServer;
   try {
     const testMode = env[TEST_MODE_ENV] === "1";
-    built = bootstrapServer({ document: documentOf(argv), testMode });
+    built = bootstrapServer({ ...optionsOf(argv), testMode });
     if (testMode) {
       say(TEST_MODE_WARNING);
     }
