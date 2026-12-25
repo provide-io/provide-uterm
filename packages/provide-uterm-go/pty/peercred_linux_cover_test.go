@@ -9,6 +9,7 @@ package pty
 
 import (
 	"net"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -38,22 +39,42 @@ func connectedUnixPair(t *testing.T) *net.UnixConn {
 }
 
 // Every way of failing to read the peer's credentials reports "unavailable"
-// rather than a uid: a listener must never authorise on a guessed identity.
-func TestPeerEUIDUnavailable(t *testing.T) {
-	if _, ok := peerEUID(&net.UnixConn{}); ok {
-		t.Fatal("a conn with no socket has no peer credentials")
-	}
-
+// rather than a uid or a pid: a listener must never authorise on a guess.
+func TestPeerCredentialsUnavailable(t *testing.T) {
 	closed := connectedUnixPair(t)
 	_ = closed.Close()
-	if _, ok := peerEUID(closed); ok {
-		t.Fatal("a closed conn has no peer credentials")
+	pipe, other := net.Pipe()
+	t.Cleanup(func() { _, _ = pipe.Close(), other.Close() })
+	refuse := func(int, int, int) (*unix.Ucred, error) { return nil, unix.ENOTSOCK }
+	for name, row := range map[string]struct {
+		conn net.Conn
+		read func(int, int, int) (*unix.Ucred, error)
+	}{
+		"no socket":      {&net.UnixConn{}, getsockoptUcred},
+		"a closed one":   {closed, getsockoptUcred},
+		"not a socket":   {pipe, getsockoptUcred},
+		"a refused read": {connectedUnixPair(t), refuse},
+	} {
+		t.Run(name, func(t *testing.T) {
+			saved := getsockoptUcred
+			t.Cleanup(func() { getsockoptUcred = saved })
+			getsockoptUcred = row.read
+			if uid, ok := peerEUID(row.conn); ok {
+				t.Errorf("uid %d", uid)
+			}
+			if pid, ok := peerPID(row.conn); ok {
+				t.Errorf("pid %d", pid)
+			}
+		})
 	}
+}
 
-	orig := getsockoptUcred
-	getsockoptUcred = func(int, int, int) (*unix.Ucred, error) { return nil, unix.ENOTSOCK }
-	t.Cleanup(func() { getsockoptUcred = orig })
-	if _, ok := peerEUID(connectedUnixPair(t)); ok {
-		t.Fatal("a failed SO_PEERCRED read must not yield a uid")
+func TestPeerCredentialsAreThoseOfTheConnectingProcess(t *testing.T) {
+	conn := connectedUnixPair(t)
+	if uid, ok := peerEUID(conn); !ok || uid != os.Geteuid() {
+		t.Errorf("uid %d, %t", uid, ok)
+	}
+	if pid, ok := peerPID(conn); !ok || pid != os.Getpid() {
+		t.Errorf("pid %d, %t", pid, ok)
 	}
 }

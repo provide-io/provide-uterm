@@ -505,16 +505,13 @@ func TestUpdateCommandHistorySkipsOtherSeqs(t *testing.T) {
 // absolute; it must be refused, never resolved against a guess.
 func TestValidateConfigPathWithoutWorkingDirectory(t *testing.T) {
 	base := t.TempDir()
-	gone := filepath.Join(t.TempDir(), "gone")
-	if err := os.Mkdir(gone, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(gone)
-	if err := os.Remove(gone); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Getwd(); err == nil {
-		t.Skip("this platform still reports a working directory after it is removed")
+	saved := absolutePath
+	t.Cleanup(func() { absolutePath = saved })
+	absolutePath = func(p string) (string, error) {
+		if filepath.IsAbs(p) {
+			return p, nil
+		}
+		return "", os.ErrNotExist
 	}
 	if _, rejected := validateConfigPath("agent.yaml", base, func(string) string { return "" }); rejected == nil {
 		t.Fatal("a path that cannot be resolved must be refused")

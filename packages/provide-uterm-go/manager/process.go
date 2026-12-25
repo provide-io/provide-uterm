@@ -424,9 +424,5 @@ func (pm *AgentProcessManager) KillAgent(agentID string) {
 	}
 	delete(pm.manager.Processes, agentID)
 	pm.manager.mu.Unlock()
-	pm.releaseAgentAccount(agentID)
 	pm.manager.BroadcastStatus()
 }
-
-// releaseAgentAccount is a no-op in the bare manager (no account pool plugin).
-func (pm *AgentProcessManager) releaseAgentAccount(_ string) {}
