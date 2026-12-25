@@ -61,7 +61,7 @@ fn fed(record: &Value, encoding: Encoding, reads: &[Vec<u8>]) -> TerminalEmulato
 
 /// Compares the snapshot with every field `want` has.
 fn assert_snapshot(emulator: &mut TerminalEmulator, want: &Value, name: &str) {
-    let snapshot = serde_json::to_value(emulator.snapshot()).unwrap();
+    let snapshot = serde_json::to_value(emulator.get_snapshot()).unwrap();
     for (field, want) in want.as_object().unwrap() {
         assert_eq!(&snapshot[field], want, "{name}: {field}");
     }
@@ -117,7 +117,7 @@ fn typescript_corpus() {
         e
     };
     let mut read_first = hello();
-    read_first.snapshot();
+    read_first.get_snapshot();
     read_first.resize(10, 3).unwrap();
     assert_snapshot(
         &mut read_first,
@@ -127,8 +127,14 @@ fn typescript_corpus() {
     let mut never_read = hello();
     never_read.resize(10, 3).unwrap();
     let divergence = &golden["resize_order_divergence"];
-    assert_eq!(read_first.snapshot().screen, text(divergence, "read_first"));
-    assert_eq!(never_read.snapshot().screen, text(divergence, "never_read"));
+    assert_eq!(
+        read_first.get_snapshot().screen,
+        text(divergence, "read_first")
+    );
+    assert_eq!(
+        never_read.get_snapshot().screen,
+        text(divergence, "never_read")
+    );
     let mut reset = hello();
     reset.reset();
     assert_snapshot(&mut reset, &golden["after_reset"]["snapshot"], "reset");
@@ -199,8 +205,13 @@ fn splits(data: &[u8]) -> Vec<usize> {
 /// Checks that a viewer painted from a snapshot taken at each of `splits` and
 /// fed the rest ends where one fed the whole stream does.
 fn assert_resumes(data: &[u8], splits: &[usize], cols: u32, rows: u32) {
-    let state =
-        |mut e: TerminalEmulator| (e.snapshot().screen, e.snapshot().cursor, e.ansi_screen());
+    let state = |mut e: TerminalEmulator| {
+        (
+            e.get_snapshot().screen,
+            e.get_snapshot().cursor,
+            e.ansi_screen(),
+        )
+    };
     let new = || sized(cols, rows, Encoding::Cp437);
     let mut whole = new();
     whole.process(data);

@@ -26,6 +26,10 @@
     "csharp": {
       "mcp_supported": false,
       "vnc_supported": true
+    },
+    "rust": {
+      "mcp_supported": true,
+      "vnc_supported": true
     }
   },
   "roles": {

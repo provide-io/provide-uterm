@@ -851,6 +851,12 @@ jobs:
       # drop the Rust client column without failing anything.
       - name: Prebuild the Rust live driver
         run: make -C packages/provide-uterm-rust build-live-driver
+      # The security contracts give an adapter two minutes, and Rust's are
+      # `cargo test` targets: compile them before that clock starts. Every leg
+      # runs every adapter, whichever server the leg is about.
+      - name: Prebuild the Rust security scenario adapters
+        working-directory: packages/provide-uterm-rust
+        run: cargo test --locked --no-run --test fanout_security_scenarios --test session_lifecycle_security_scenarios
       # The harness's own unit tests: what an expectation means, how two cells
       # are compared, and which drivers exist. A broken harness would agree
       # with itself in every cell.
