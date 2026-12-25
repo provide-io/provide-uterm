@@ -352,6 +352,18 @@ pub async fn assert_connector_target_allowed(
     block_private: bool,
     resolver: &dyn Resolver,
 ) -> Result<(), EgressError> {
+    connector_addresses(host, block_private, resolver)
+        .await
+        .map(drop)
+}
+
+/// The same, returning the addresses that were checked. Connect to these: the
+/// name could resolve to others when asked again.
+pub(crate) async fn connector_addresses(
+    host: &str,
+    block_private: bool,
+    resolver: &dyn Resolver,
+) -> Result<Vec<IpAddr>, EgressError> {
     let addresses = addresses_of(strip(host).trim_matches(['[', ']']), resolver).await;
     if addresses.is_empty() {
         return blocked(format!(
@@ -360,9 +372,10 @@ pub async fn assert_connector_target_allowed(
         ));
     }
     let subject = format!("connector target {} resolves to a", str_repr(host));
-    addresses
-        .into_iter()
-        .try_for_each(|address| check_address(address, block_private, &subject))
+    for address in &addresses {
+        check_address(*address, block_private, &subject)?;
+    }
+    Ok(addresses)
 }
 
 /// Checks the target in a session's connector settings. Connectors without a

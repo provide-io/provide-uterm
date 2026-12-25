@@ -22,7 +22,6 @@
 //!   the login's terminal itself, and so takes output away from the session.
 
 mod discovery;
-mod endpoint;
 #[cfg(unix)]
 mod pam;
 mod pam_events;

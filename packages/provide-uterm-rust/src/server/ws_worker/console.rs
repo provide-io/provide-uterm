@@ -13,10 +13,7 @@ use serde_json::Value;
 use crate::graphical::{parse_litevirt_endpoint, parse_rfb_endpoint, Definition, Protocol};
 use crate::gui::{GraphicalSession, MemoryGraphicalSession};
 use crate::server::{log_info, ApiError};
-use crate::serverauth::{
-    assert_connector_target_allowed, assert_ip_allowed, Resolver as _, SystemResolver,
-    EGRESS_RESOLVE_TIMEOUT_S,
-};
+use crate::serverauth::{connector_addresses, SystemResolver};
 use crate::vnc::{
     dial_litevirt, dial_rfb, LitevirtAiClient, LitevirtSecurity, RfbClient, RfbOptions, VncError,
     VncPassword,
@@ -60,28 +57,15 @@ fn refused(target: &Definition, reason: &dyn std::fmt::Display) -> ApiError {
     ApiError::error(StatusCode::FORBIDDEN, EGRESS_REFUSED)
 }
 
-/// The addresses of `host`, every one of them allowed.
+/// The addresses of `host`, every one of them allowed. They are what is dialled.
 async fn approved(
     target: &Definition,
     host: &str,
     block_private: bool,
 ) -> Result<Vec<IpAddr>, ApiError> {
-    let host = host.trim_matches(['[', ']']);
-    assert_connector_target_allowed(host, block_private, &SystemResolver)
+    connector_addresses(host, block_private, &SystemResolver)
         .await
-        .map_err(|error| refused(target, &error))?;
-    // Looked up once more to know what to dial. A name that answers
-    // differently now is judged by the new answer.
-    let limit = Duration::from_secs(EGRESS_RESOLVE_TIMEOUT_S);
-    let addresses = tokio::time::timeout(limit, SystemResolver.resolve(host))
-        .await
-        .map_err(|error| refused(target, &error))?
-        .map_err(|error| refused(target, &error))?;
-    for address in &addresses {
-        assert_ip_allowed(&address.to_string(), block_private)
-            .map_err(|error| refused(target, &error))?;
-    }
-    Ok(addresses)
+        .map_err(|error| refused(target, &error))
 }
 
 async fn dial_any(
@@ -129,7 +113,7 @@ async fn litevirt(
 ) -> Result<Arc<dyn GraphicalSession>, ApiError> {
     let endpoint = parse_litevirt_endpoint(target.endpoint.as_deref());
     let (host, port) = endpoint.map_err(|error| refused(target, &error))?;
-    approved(target, &host, block_private).await?;
+    let addresses = approved(target, &host, block_private).await?;
     let insecure = target.config.get("insecure_no_tls") == Some(&Value::Bool(true));
     let security = if insecure {
         LitevirtSecurity::InsecureLoopback
@@ -138,7 +122,7 @@ async fn litevirt(
     };
     let vm_name = target.config.get("vm_name").and_then(Value::as_str);
     let connect = async {
-        let channel = dial_litevirt(&host, port, &security).await?;
+        let channel = dial_litevirt(&host, &addresses, port, &security).await?;
         LitevirtAiClient::connect(channel, vm_name.unwrap_or_default()).await
     };
     let failed = |status, public: &'static str, error: &VncError| {

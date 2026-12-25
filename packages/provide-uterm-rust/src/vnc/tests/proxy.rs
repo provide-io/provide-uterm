@@ -3,6 +3,7 @@
 
 //! Real gRPC: a litevirt server on a loopback port.
 
+use std::net::{IpAddr, Ipv4Addr};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +23,7 @@ use super::support::{handshake, raw_update};
 use crate::gui::GraphicalSession;
 
 const LOOPBACK: &str = "127.0.0.1";
+const HERE: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 /// A VM the fake refuses to open.
 pub(super) const MISSING_VM: &str = "missing";
 
@@ -123,7 +125,7 @@ async fn terminate_tls(upstream: u16, alpn: &[u8]) -> (u16, String) {
 
 pub(super) async fn plaintext() -> (Channel, mpsc::UnboundedReceiver<Call>) {
     let (port, calls) = serve().await;
-    let channel = dial_litevirt(LOOPBACK, port, &LitevirtSecurity::InsecureLoopback)
+    let channel = dial_litevirt(LOOPBACK, &[HERE], port, &LitevirtSecurity::InsecureLoopback)
         .await
         .unwrap();
     (channel, calls)
@@ -183,14 +185,27 @@ async fn endpoints_are_validated() {
         ("ho st", 1),
     ] {
         for security in [LitevirtSecurity::Tls, LitevirtSecurity::InsecureLoopback] {
-            let err = dial_litevirt(host, port, &security).await.unwrap_err();
+            let err = dial_litevirt(host, &[HERE], port, &security)
+                .await
+                .unwrap_err();
             assert!(matches!(err, VncError::InvalidParameter(_)), "{host}");
         }
     }
+    let err = dial_litevirt(LOOPBACK, &[], 1, &LitevirtSecurity::Tls).await;
+    assert!(matches!(err, Err(VncError::InvalidParameter(_))));
     // Plaintext never leaves the machine (addresses from TEST-NET-1 and the
     // documentation prefix).
-    for host in ["192.0.2.1", "2001:db8::1", "[2001:db8::1]", "0.0.0.0"] {
-        let err = dial_litevirt(host, 1, &LitevirtSecurity::InsecureLoopback).await;
+    // Neither does a name that was resolved to them.
+    for (host, address) in [
+        ("192.0.2.1", "192.0.2.1"),
+        ("2001:db8::1", "2001:db8::1"),
+        ("[2001:db8::1]", "2001:db8::1"),
+        ("0.0.0.0", "0.0.0.0"),
+        ("localhost", "192.0.2.1"),
+    ] {
+        let addresses = [HERE, address.parse().unwrap()];
+        let security = LitevirtSecurity::InsecureLoopback;
+        let err = dial_litevirt(host, &addresses, 1, &security).await;
         assert!(err
             .unwrap_err()
             .to_string()
@@ -203,22 +218,24 @@ async fn tls_is_verified_by_default() {
     let (upstream, mut calls) = serve().await;
     let (port, ca) = terminate_tls(upstream, b"h2").await;
 
-    let untrusted = dial_litevirt(LOOPBACK, port, &LitevirtSecurity::default()).await;
+    let untrusted = dial_litevirt(LOOPBACK, &[HERE], port, &LitevirtSecurity::default()).await;
     let err = untrusted.unwrap_err().to_string();
     assert!(err.contains("certificate"), "{err}");
 
     let security = LitevirtSecurity::TlsWithCa(ca.clone());
-    let channel = dial_litevirt(LOOPBACK, port, &security).await.unwrap();
+    let channel = dial_litevirt(LOOPBACK, &[HERE], port, &security)
+        .await
+        .unwrap();
     let _client = LitevirtAiClient::connect(channel, "vm1").await.unwrap();
     assert_eq!(calls.recv().await.unwrap().vm_name, "vm1");
 
     // Trusting the CA does not excuse a certificate for another name.
-    let elsewhere = dial_litevirt("localhost", port, &security).await;
+    let elsewhere = dial_litevirt("localhost", &[HERE], port, &security).await;
     let err = elsewhere.unwrap_err().to_string();
     assert!(err.contains("certificate"), "{err}");
 
     // Plaintext to a TLS port fails rather than falling back.
-    let plain = dial_litevirt(LOOPBACK, port, &LitevirtSecurity::InsecureLoopback).await;
+    let plain = dial_litevirt(LOOPBACK, &[HERE], port, &LitevirtSecurity::InsecureLoopback).await;
     if let Ok(channel) = plain {
         assert!(LitevirtAiClient::connect(channel, "vm1").await.is_err());
     }
@@ -229,7 +246,9 @@ async fn tls_without_http2_is_refused() {
     let (upstream, _calls) = serve().await;
     let (port, ca) = terminate_tls(upstream, b"http/1.1").await;
     let security = LitevirtSecurity::TlsWithCa(ca);
-    assert!(dial_litevirt(LOOPBACK, port, &security).await.is_err());
+    assert!(dial_litevirt(LOOPBACK, &[HERE], port, &security)
+        .await
+        .is_err());
 }
 
 #[tokio::test]
@@ -237,7 +256,9 @@ async fn ca_bundles_are_validated() {
     let garbled = "-----BEGIN CERTIFICATE-----\n!\n-----END CERTIFICATE-----\n";
     for pem in ["", "not pem", garbled] {
         let security = LitevirtSecurity::TlsWithCa(pem.to_owned());
-        let err = dial_litevirt(LOOPBACK, 1, &security).await.unwrap_err();
+        let err = dial_litevirt(LOOPBACK, &[HERE], 1, &security)
+            .await
+            .unwrap_err();
         assert!(matches!(err, VncError::InvalidParameter(_)), "{pem}: {err}");
     }
 }

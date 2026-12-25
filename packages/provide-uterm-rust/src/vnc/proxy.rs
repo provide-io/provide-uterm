@@ -5,7 +5,7 @@
 
 use std::future::Future;
 use std::io;
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{ready, Context, Poll};
@@ -30,7 +30,7 @@ use tonic::codegen::Service;
 use tonic::metadata::MetadataValue;
 use tonic::transport::{Channel, Endpoint};
 
-use super::error::{Step, VncError};
+use super::error::VncError;
 use super::gen::litevirt_v1::lite_virt_client::LiteVirtClient;
 use super::gen::litevirt_v1::VncData;
 
@@ -58,14 +58,16 @@ pub enum LitevirtSecurity {
 
 /// Connect to a litevirt endpoint.
 ///
-/// The caller decides whether `host` may be dialled at all.
+/// The caller has resolved `host` to `addresses` and decided that they may be
+/// dialled. Nothing else is: the name only identifies the server.
 ///
 /// # Errors
 /// [`VncError::InvalidParameter`] for a malformed host or CA bundle, port 0,
-/// or plaintext to a host that is not loopback; [`VncError::Litevirt`] or
+/// no address, or plaintext to one that is not loopback; [`VncError::Litevirt`] or
 /// [`VncError::Timeout`] when the connection or its verification fails.
 pub async fn dial_litevirt(
     host: &str,
+    addresses: &[IpAddr],
     port: u16,
     security: &LitevirtSecurity,
 ) -> Result<Channel, VncError> {
@@ -77,17 +79,17 @@ pub async fn dial_litevirt(
     // The host becomes part of a URI, so nothing that could end the authority
     // or add user info may pass.
     let safe = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':');
-    if host.is_empty() || port == 0 || !host.bytes().all(safe) {
+    if host.is_empty() || addresses.is_empty() || port == 0 || !host.bytes().all(safe) {
         return Err(VncError::InvalidParameter("litevirt endpoint".to_owned()));
     }
     let tls = match security {
         LitevirtSecurity::Tls => tls_config(None)?,
         LitevirtSecurity::TlsWithCa(pem) => tls_config(Some(pem))?,
-        LitevirtSecurity::InsecureLoopback => return dial_loopback(host, port).await,
+        LitevirtSecurity::InsecureLoopback => return dial_loopback(addresses, port).await,
     };
     let connector = TlsDialer {
         host: host.to_owned(),
-        port,
+        addresses: sockets(addresses, port),
         tls: TlsConnector::from(Arc::new(tls)),
     };
     let endpoint = endpoint(format!("https://{authority}"))?;
@@ -122,7 +124,7 @@ fn tls_config(extra_ca: Option<&str>) -> Result<ClientConfig, VncError> {
 /// configuration to do it with.
 struct TlsDialer {
     host: String,
-    port: u16,
+    addresses: Vec<SocketAddr>,
     tls: TlsConnector,
 }
 
@@ -136,10 +138,11 @@ impl Service<Uri> for TlsDialer {
     }
 
     fn call(&mut self, _uri: Uri) -> Self::Future {
-        let (host, port, tls) = (self.host.clone(), self.port, self.tls.clone());
+        let (host, addresses) = (self.host.clone(), self.addresses.clone());
+        let tls = self.tls.clone();
         Box::pin(async move {
-            let name = ServerName::try_from(host.clone()).map_err(io::Error::other)?;
-            let stream = TcpStream::connect((host.as_str(), port)).await?;
+            let name = ServerName::try_from(host).map_err(io::Error::other)?;
+            let stream = TcpStream::connect(addresses.as_slice()).await?;
             stream.set_nodelay(true)?;
             let stream = tls.connect(name, stream).await?;
             if stream.get_ref().1.alpn_protocol() != Some(ALPN_H2) {
@@ -150,22 +153,19 @@ impl Service<Uri> for TlsDialer {
     }
 }
 
-/// Resolve once, check every address, and dial the checked addresses — so a
-/// name cannot be loopback for the check and something else for the dial.
-async fn dial_loopback(host: &str, port: u16) -> Result<Channel, VncError> {
-    const STEP: &str = "litevirt lookup";
-    let addrs: Vec<_> = timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, port)))
-        .await
-        .map_err(|_| VncError::Timeout(STEP))?
-        .step(STEP)?
-        .collect();
-    if addrs.is_empty() || !addrs.iter().all(|addr| is_loopback(addr.ip())) {
+fn sockets(addresses: &[IpAddr], port: u16) -> Vec<SocketAddr> {
+    let addresses = addresses.iter();
+    addresses.map(|ip| SocketAddr::new(*ip, port)).collect()
+}
+
+async fn dial_loopback(addresses: &[IpAddr], port: u16) -> Result<Channel, VncError> {
+    if !addresses.iter().copied().all(is_loopback) {
         return Err(VncError::InvalidParameter(
             "plaintext litevirt is only allowed for loopback endpoints".to_owned(),
         ));
     }
-    let mut last = VncError::Timeout(STEP);
-    for addr in addrs {
+    let mut last = VncError::Timeout("litevirt connect");
+    for addr in sockets(addresses, port) {
         match connected(endpoint(format!("http://{addr}"))?.connect()).await {
             Ok(channel) => return Ok(channel),
             Err(err) => last = err,

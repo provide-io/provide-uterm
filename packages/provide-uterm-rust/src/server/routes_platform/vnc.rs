@@ -17,17 +17,17 @@ use tokio::time::timeout;
 use tokio_rustls::rustls::pki_types::ServerName;
 use tokio_rustls::TlsConnector;
 
-use super::endpoint;
-use super::targets::{registry, scope_of};
+use super::targets::scope_of;
 use super::vnc_relay::{relay, Console, Viewer};
-use crate::graphical::{Definition, Protocol};
+use crate::graphical::{
+    parse_litevirt_endpoint, parse_rfb_endpoint, Definition, GraphicalError, Protocol, Registry,
+};
 use crate::pycompat::strip;
 use crate::server::{
     log_info, log_warn, AppState, AuthPrincipal, HijackPath, QueryParams, WsUpgrade,
 };
 use crate::serverauth::{
-    assert_connector_target_allowed, Capability, EgressError, Principal, Resolver, Role,
-    SystemResolver,
+    connector_addresses, Capability, EgressError, Principal, Resolver, Role, SystemResolver,
 };
 use crate::vnc::{dial_litevirt, open_proxy_vnc, LitevirtSecurity, VncError};
 
@@ -128,6 +128,8 @@ enum DialError {
     #[error("{0}")]
     Refused(&'static str),
     #[error(transparent)]
+    Target(#[from] GraphicalError),
+    #[error(transparent)]
     Egress(#[from] EgressError),
     #[error(transparent)]
     Io(#[from] std::io::Error),
@@ -159,83 +161,100 @@ fn connect_timeout(config: &Map<String, Value>) -> Duration {
     Duration::from_secs_f64(seconds.min(MAX_CONNECT_TIMEOUT_S))
 }
 
-async fn dial(
-    state: &AppState,
+/// A console the caller may reach, and the addresses to reach it at.
+struct Upstream {
+    target: Definition,
+    protocol: Protocol,
+    host: String,
+    port: u16,
+    /// What the host resolved to, all of it checked. Nothing else is dialled.
+    addresses: Vec<IpAddr>,
+}
+
+/// Finds the target among those of the caller's own tenant.
+async fn locate(
+    registry: Arc<dyn Registry>,
     principal: &Principal,
     target_id: &str,
-) -> Result<Console, DialError> {
+    block_private: bool,
+    resolver: &dyn Resolver,
+) -> Result<Upstream, DialError> {
     if target_id.is_empty() {
         return Err(DialError::Refused("no target was named"));
     }
     let scope = scope_of(principal).ok_or(DialError::Refused("the caller has no tenant"))?;
     let id = target_id.to_owned();
-    let target = registry(state, move |registry| registry.get(&scope, &id)).await;
-    let target = target.map_err(|_| DialError::Refused("the target registry failed"))?;
+    // It may do file I/O.
+    let target = tokio::task::spawn_blocking(move || registry.get(&scope, &id)).await;
+    let target = target.map_err(|_| DialError::Refused("the target registry failed"))??;
     let target = target.ok_or(DialError::Refused("the caller has no such target"))?;
-    let address = endpoint::of(&target);
-    let (host, port) = address.ok_or(DialError::Refused("the target has no usable endpoint"))?;
-    let addresses = allowed_addresses(state, host).await?;
-    match Protocol::parse(&target.protocol) {
-        Some(Protocol::Rfb) => {
-            let limit = connect_timeout(&target.config);
-            let dialled = timeout(limit, dial_rfb(&target, host, port, &addresses));
-            let late = |_| DialError::Refused("the console did not answer in time");
-            dialled.await.map_err(late)?
+    let endpoint = target.endpoint.as_deref();
+    let (protocol, (host, port)) = match Protocol::parse(&target.protocol) {
+        Some(Protocol::Rfb) => (Protocol::Rfb, parse_rfb_endpoint(endpoint)?),
+        Some(Protocol::Litevirt) => (Protocol::Litevirt, parse_litevirt_endpoint(endpoint)?),
+        Some(Protocol::Memory) | None => {
+            return Err(DialError::Refused("the target is not a console"))
         }
-        Some(Protocol::Litevirt) => {
-            let security = if switch(&target.config, "insecure_no_tls") {
-                // Refused unless the host is this one.
-                LitevirtSecurity::InsecureLoopback
-            } else {
-                LitevirtSecurity::Tls
-            };
-            let vm_name = target.config.get("vm_name").and_then(Value::as_str);
-            let channel = dial_litevirt(host, port, &security).await?;
-            let console = open_proxy_vnc(channel, vm_name.unwrap_or_default()).await?;
-            Ok(Console::litevirt(console))
-        }
-        Some(Protocol::Memory) | None => Err(DialError::Refused("the target is not a console")),
-    }
+    };
+    let addresses = connector_addresses(&host, block_private, resolver).await?;
+    Ok(Upstream {
+        target,
+        protocol,
+        host,
+        port,
+        addresses,
+    })
 }
 
-/// Addresses found once, so that the ones checked are the ones dialled.
-struct Found(Vec<IpAddr>);
-
-#[async_trait::async_trait]
-impl Resolver for Found {
-    async fn resolve(&self, _: &str) -> std::io::Result<Vec<IpAddr>> {
-        Ok(self.0.clone())
-    }
-}
-
-async fn allowed_addresses(state: &AppState, host: &str) -> Result<Vec<IpAddr>, DialError> {
-    let found = Found(match host.parse() {
-        Ok(address) => vec![address],
-        Err(_) => SystemResolver.resolve(host).await?,
-    });
-    let block_private = state.config.security.block_private_connector_targets;
-    assert_connector_target_allowed(host, block_private, &found).await?;
-    Ok(found.0)
-}
-
-async fn dial_rfb(
-    target: &Definition,
-    host: &str,
-    port: u16,
-    addresses: &[IpAddr],
+async fn dial(
+    state: &AppState,
+    principal: &Principal,
+    target_id: &str,
 ) -> Result<Console, DialError> {
-    let addresses: Vec<SocketAddr> = addresses
+    let registry = Arc::clone(&state.graphical);
+    let block_private = state.config.security.block_private_connector_targets;
+    let upstream = locate(
+        registry,
+        principal,
+        target_id,
+        block_private,
+        &SystemResolver,
+    )
+    .await?;
+    let config = &upstream.target.config;
+    if upstream.protocol == Protocol::Rfb {
+        let dialled = timeout(connect_timeout(config), dial_rfb(&upstream));
+        let late = |_| DialError::Refused("the console did not answer in time");
+        return dialled.await.map_err(late)?;
+    }
+    let security = if switch(config, "insecure_no_tls") {
+        // Refused unless the host is this one.
+        LitevirtSecurity::InsecureLoopback
+    } else {
+        LitevirtSecurity::Tls
+    };
+    let vm_name = config.get("vm_name").and_then(Value::as_str);
+    let (host, port) = (upstream.host.as_str(), upstream.port);
+    let channel = dial_litevirt(host, &upstream.addresses, port, &security).await?;
+    let console = open_proxy_vnc(channel, vm_name.unwrap_or_default()).await?;
+    Ok(Console::litevirt(console))
+}
+
+async fn dial_rfb(upstream: &Upstream) -> Result<Console, DialError> {
+    let config = &upstream.target.config;
+    let addresses: Vec<SocketAddr> = upstream
+        .addresses
         .iter()
-        .map(|address| SocketAddr::new(*address, port))
+        .map(|address| SocketAddr::new(*address, upstream.port))
         .collect();
     let stream = TcpStream::connect(addresses.as_slice()).await?;
     stream.set_nodelay(true)?;
-    if !switch(&target.config, "tls") && !switch(&target.config, "ssl") {
+    if !switch(config, "tls") && !switch(config, "ssl") {
         return Ok(Console::stream(stream));
     }
     let tls = crate::client::wsconn::tls_config()
         .map_err(|_| DialError::Refused("TLS is unavailable"))?;
-    let name = ServerName::try_from(host.to_owned())
+    let name = ServerName::try_from(upstream.host.clone())
         .map_err(|_| DialError::Refused("the host has no name TLS could verify"))?;
     let connector = TlsConnector::from(Arc::clone(&tls));
     Ok(Console::stream(connector.connect(name, stream).await?))
@@ -243,9 +262,68 @@ async fn dial_rfb(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use std::io;
+    use std::net::{IpAddr, SocketAddr};
+    use std::sync::Arc;
 
-    use super::{connect_timeout, switch, Duration};
+    use async_trait::async_trait;
+    use serde_json::{json, Value};
+
+    use super::{connect_timeout, locate, switch, Duration, Principal, Resolver, Role};
+    use crate::graphical::{Definition, InMemoryRegistry, Registry as _};
+
+    struct Recorded(Value);
+
+    #[async_trait]
+    impl Resolver for Recorded {
+        async fn resolve(&self, host: &str) -> io::Result<Vec<IpAddr>> {
+            let found = self.0[host].as_array();
+            let found = found.ok_or_else(|| io::Error::other("no such name"))?;
+            Ok(found
+                .iter()
+                .map(|ip| ip.as_str().unwrap().parse().unwrap())
+                .collect())
+        }
+    }
+
+    /// The reference's corpus of what is dialled for whom.
+    #[tokio::test]
+    async fn only_ones_own_consoles_are_dialled() {
+        let corpus: Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../provide-uterm-ts/testdata/security_connectors_golden.json"
+        )))
+        .unwrap();
+        let corpus = &corpus["vnc_upstream"];
+        let registry = Arc::new(InMemoryRegistry::new());
+        for target in corpus["targets"].as_array().unwrap() {
+            let text = |key: &str| target[key].as_str().unwrap_or_default();
+            let definition = Definition {
+                target_id: text("target_id").to_owned(),
+                tenant_id: text("tenant_id").to_owned(),
+                protocol: text("protocol").to_owned(),
+                endpoint: target["endpoint"].as_str().map(str::to_owned),
+                ..Definition::default()
+            };
+            registry.add_static(&definition).unwrap();
+        }
+        let resolver = Recorded(corpus["resolver"].clone());
+        let cases = corpus["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 15);
+        for case in cases {
+            let mut caller = Principal::new("alice", [Role::Operator]);
+            caller.tenant_id = case["tenant"].as_str().map(str::to_owned);
+            let id = case["target_id"].as_str().unwrap_or_default();
+            let strict = case["block_private"] == true;
+            let registry = Arc::<InMemoryRegistry>::clone(&registry);
+            let found = locate(registry, &caller, id, strict, &resolver).await;
+            let dialled = found.ok().map(|upstream| {
+                let address = upstream.addresses[0];
+                SocketAddr::new(address, upstream.port).to_string()
+            });
+            assert_eq!(case["dialled"], json!(dialled), "{case}");
+        }
+    }
 
     #[test]
     fn switches_and_timeouts_are_read_leniently() {
