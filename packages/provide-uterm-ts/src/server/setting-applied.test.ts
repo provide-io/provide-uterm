@@ -183,7 +183,7 @@ beforeAll(async () => {
       const { status: code, headers, body } = idpAnswer(path, question);
       response.writeHead(code, headers).end(body);
     } else if (path.startsWith("/governance")) {
-      const { headers, body } = governanceAnswer(path, question);
+      const { headers, body } = governanceAnswer(path, question, "x-uterm-signature" in request.headers);
       response.writeHead(200, headers).end(body);
     } else {
       response.end('{"action": "allow"}');
@@ -492,7 +492,7 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     given: session({ auto_start: false }),
     set: session({ auto_start: false, ephemeral: true }),
     ask: async ({ hub, registry }) => {
-      vi.useFakeTimers({ toFake: ["setTimeout"] });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       hub.browserLeft("one");
       await vi.advanceTimersByTimeAsync(EPHEMERAL_GRACE_MS);
       vi.useRealTimers();

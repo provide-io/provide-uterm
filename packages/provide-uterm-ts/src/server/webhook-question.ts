@@ -50,16 +50,43 @@ export function governanceWebhook(
  * @throws When the service cannot be reached or does not answer in time.
  */
 export function askWebhook(
-  { secret, now, ...way }: WebhookEndpoint,
+  endpoint: WebhookEndpoint,
   payload: unknown,
-  { headers, statusOnly }: { headers?: Record<string, string>; statusOnly?: boolean } = {},
+  options: PostOptions = {},
 ): Promise<OutboundAnswer> {
+  return postSigned(endpoint, signedBody(endpoint, payload), options);
+}
+
+/** What goes with a request beside its body. */
+interface PostOptions {
+  headers?: Record<string, string>;
+  /** Do not read what is answered. */
+  statusOnly?: boolean;
+}
+
+/** A body, and the headers that say it is from somebody who holds the secret. */
+export interface SignedBody {
+  body: string;
+  signed: Readonly<Record<string, string>>;
+}
+
+/** `payload` as JSON, signed as of now. */
+export function signedBody({ secret, now }: WebhookEndpoint, payload: unknown): SignedBody {
   const body = JSON.stringify(payload);
   const signed: Record<string, string> = {};
   if (secret) {
     signed["X-Uterm-Timestamp"] = String(now());
     signed["X-Uterm-Signature"] = buildWebhookSignature(secret, Buffer.from(body), signed["X-Uterm-Timestamp"]);
   }
+  return { body, signed };
+}
+
+/** Post what was signed before, as {@link askWebhook} does. */
+export function postSigned(
+  { secret: _secret, now: _now, ...way }: WebhookEndpoint,
+  { body, signed }: SignedBody,
+  { headers, statusOnly }: PostOptions = {},
+): Promise<OutboundAnswer> {
   return sendChecked({
     ...way,
     method: "POST",

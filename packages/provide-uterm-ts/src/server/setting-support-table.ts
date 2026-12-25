@@ -193,9 +193,9 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "governance.behavioral_max_cps": applied("the threshold it is told"),
   "governance.behavioral_min_jitter": applied("the threshold it is told"),
   "governance.behavioral_fail_open": applied("whether a browser stays when there is no answer"),
-  "governance.telemetry_webhook_url": refused("it sends no telemetry"),
-  "governance.telemetry_webhook_secret": warned("it sends no telemetry"),
-  "governance.telemetry_webhook_timeout_s": warned("it sends no telemetry"),
+  "governance.telemetry_webhook_url": applied("who is told what happens to sessions"),
+  "governance.telemetry_webhook_secret": applied("signs what that service is told"),
+  "governance.telemetry_webhook_timeout_s": applied("how long that service has"),
   "governance.external_connectors": warned("the program that starts the server registers connectors"),
 
   "audit.chain_enabled": applied("whether what is done is written to a chain of records as well"),

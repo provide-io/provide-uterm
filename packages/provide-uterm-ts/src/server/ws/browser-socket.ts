@@ -66,6 +66,7 @@ export async function serveBrowser(
     connection.close(1008, error.message);
     return;
   }
+  hub.report("session.registered", workerId, { role, metadata: { session_type: "browser" } });
   const stopWatching = watchLeases(hub, workerId);
   try {
     const dismissal = dismissed();
@@ -178,6 +179,7 @@ async function browserGone(session: BrowserSession): Promise<void> {
   hub.store.metric("ws_disconnect_browser_total");
   hub.store.touchActivity(workerId);
   const { wasOwner, resumeWithoutOwner } = hub.connections.cleanupBrowserDisconnect(workerId, peer, tookOver);
+  hub.report("session.disconnected", workerId, { metadata: { session_type: "browser" } });
   hub.heldInput.free(peer);
   hub.store.dropBuffer(peer);
   hub.keystrokes.forget(peer);

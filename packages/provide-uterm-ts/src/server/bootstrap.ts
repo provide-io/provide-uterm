@@ -53,6 +53,7 @@ import { SessionRegistry } from "./session-registry.ts";
 import { SessionRuntimes } from "./session-runtime.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
 import { refuseUnservedSettings } from "./setting-support.ts";
+import { TelemetryWebhook } from "./telemetry-webhook.ts";
 import { resumesInto } from "./terminal-sockets.ts";
 import { governanceWebhook } from "./webhook-question.ts";
 
@@ -314,6 +315,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   const metrics = new Map<string, number>();
   const clock = options.now ?? (() => Date.now() / 1000);
   const policyEngine = governanceWebhook({ config, outbound: options.outbound, clock }, "authz_webhook");
+  const fleet = governanceWebhook({ config, outbound: options.outbound, clock }, "telemetry_webhook");
   registerHostedConnectors(options.logger ?? getLogger("provide.uterm.server.connectors"));
   const hub = new SessionHub({
     wallNow: options.now,
@@ -329,6 +331,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     authorization:
       policyEngine &&
       new WebhookAuthorization(policyEngine, options.logger ?? getLogger("provide.uterm.server.authorization")),
+    telemetry: fleet && new TelemetryWebhook(fleet, options.logger ?? getLogger("provide.uterm.server.telemetry")),
     delegateRoles: section(config, "auth").delegate_roles as boolean,
     allowStaleOwnerRoleResume: config.allow_stale_owner_role_resume as boolean,
     mayResume: (kept) => resumesInto(registry, kept),

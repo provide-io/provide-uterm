@@ -20,8 +20,12 @@ const SHARED = "a-secret-of-both-ends"; // pragma: allowlist secret
 const questions: Document[] = [];
 
 /** What a service of the operator answers to `question` at `path`: yes, to whatever it is asked. */
-export function governanceAnswer(path: string, question: string): { headers: Record<string, string>; body: string } {
-  questions.push(JSON.parse(question));
+export function governanceAnswer(
+  path: string,
+  question: string,
+  isSigned = false,
+): { headers: Record<string, string>; body: string } {
+  questions.push({ ...JSON.parse(question), signed: isSigned });
   const body = JSON.stringify({ allow: true, action: "allow" });
   const timestamp = String(Date.now() / 1000);
   const signature = buildWebhookSignature(SHARED, Buffer.from(body), timestamp);
@@ -62,6 +66,17 @@ const running =
 const sentAway = running((browser) => (audits().length > 0 && browser.closed ? "sent away" : undefined));
 const threshold = (name: string) => running(() => (audits()[0]?.thresholds as Document | undefined)?.[name]);
 const audited = running(() => (audits().length > 0 ? "asked" : undefined));
+
+/** What the service was told of a browser that came and went. */
+const told =
+  <T>(read: (event: Document | undefined) => T) =>
+  async (server: BootstrappedServer): Promise<T> => {
+    questions.length = 0;
+    const stop = await server.app.start();
+    await (await joinBrowser(server.hub)).leave();
+    await stop();
+    return read(questions.find(({ event_type }) => event_type === "session.disconnected"));
+  };
 
 /**
  * The probes.
@@ -124,6 +139,28 @@ export function governanceProbes(engine: () => string): Record<string, () => Aut
       set: governance({ behavioral_fail_open: true }),
       ask: running((browser) => (browser.closed ? "sent away" : undefined)),
       answers: ["sent away", "nothing"],
+    }),
+    "governance.telemetry_webhook_url": () => ({
+      set: governance({ telemetry_webhook_url: at("") }),
+      ask: told((event) => (event === undefined ? "nothing" : "told")),
+      answers: ["nothing", "told"],
+    }),
+    "governance.telemetry_webhook_secret": () => ({
+      given: governance({ telemetry_webhook_url: at("") }),
+      set: governance({ telemetry_webhook_secret: SHARED }),
+      ask: told((event) => event?.signed),
+      answers: [false, true],
+    }),
+    "governance.telemetry_webhook_timeout_s": () => ({
+      given: governance({ telemetry_webhook_url: at("/slow") }),
+      set: governance({ telemetry_webhook_timeout_s: 0.05 }),
+      // The first event is given up on, and the second has just been sent when the server has ended.
+      ask: async (server) => {
+        const before = performance.now();
+        await told(() => "ended")(server);
+        return performance.now() - before > 240 ? "waits" : "gives up";
+      },
+      answers: ["waits", "gives up"],
     }),
   };
 }

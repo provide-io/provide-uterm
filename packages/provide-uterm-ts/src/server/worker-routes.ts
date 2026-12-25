@@ -20,6 +20,10 @@ export const WORKERS: ServerFeature = {
           return malformed;
         }
         if (!(await app.hub.authorization.isAdmin(principal))) {
+          app.hub.report("auth.denied", workerId, {
+            principal: principal.subject_id,
+            metadata: { status: 403, reason: "admin_required" },
+          });
           return refusal(403, "admin role required");
         }
         return (await disconnectWorker(app.hub, workerId))

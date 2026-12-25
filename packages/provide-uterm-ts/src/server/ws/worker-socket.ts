@@ -37,7 +37,7 @@ export async function serveWorker(
   }
   let wasHijacked: boolean;
   try {
-    wasHijacked = hub.connections.registerWorker(workerId, connection, arrival);
+    wasHijacked = hub.joinWorker(workerId, connection, arrival);
   } catch (error) {
     if (error instanceof WorkerReplacedError) {
       hub.logger.info({ worker_id: workerId }, "worker_replaced_before_registration");

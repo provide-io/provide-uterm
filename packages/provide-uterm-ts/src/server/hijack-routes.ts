@@ -182,6 +182,18 @@ function detail(status: number, message: string, headers: Record<string, string>
   return Response.json({ detail: message }, { status, headers });
 }
 
+/** The gate's refusal, which whoever watches the sessions is told of. */
+function denied(
+  { hub, principal }: HijackRouteOptions,
+  workerId: string,
+  reason: "unknown_session" | "read_denied" | "mutate_denied",
+): Response {
+  const [status, message] =
+    reason === "unknown_session" ? [404, `unknown session: ${workerId}`] : [403, "insufficient privileges"];
+  hub.report("auth.denied", workerId, { principal: principal.subject_id, metadata: { status, reason } });
+  return detail(status, message);
+}
+
 /** One refusal, in the shape the lease routes emit. */
 function leaseError(status: number, message: string): Response {
   return Response.json({ error: message }, { status });
@@ -298,15 +310,19 @@ function clientIdOf(address: string | undefined): string {
  * @returns The refusal, or nothing when the verb is free or the caller had a
  *   token left.
  */
-function overBudget(verb: string, options: HijackRouteOptions): Response | undefined {
+function overBudget({ workerId, verb }: HijackPath, options: HijackRouteOptions): Response | undefined {
   const policy = RATE_LIMITED.get(verb);
   if (policy === undefined) {
     return undefined;
   }
-  if (policy.charge(options.hub, clientIdOf(options.clientAddress))) {
+  const clientId = clientIdOf(options.clientAddress);
+  if (policy.charge(options.hub, clientId)) {
     return undefined;
   }
   options.hub.store.metric(policy.metric);
+  options.hub.report("rate_limit.triggered", workerId, {
+    metadata: { client_id: clientId, limit_type: `rest_${verb}` },
+  });
   return leaseError(429, RATE_LIMITED_ERROR);
 }
 
@@ -373,7 +389,7 @@ async function answerControl(
   }
   const session = options.registry.definition(workerId);
   if (session === undefined) {
-    return detail(404, `unknown session: ${workerId}`);
+    return denied(options, workerId, "unknown_session");
   }
   // Present, because `parseWorkerControlPath` only returns verbs it is keyed
   // by. Nothing is charged against the rate limiter here: the reference meters
@@ -381,7 +397,7 @@ async function answerControl(
   // them throttle the routes that drive a held terminal.
   const { hub, principal } = options;
   if (!(await hub.authorization.canMutateSession(principal, session, WORKER_CONTROL_VERBS.get(verb) as string))) {
-    return detail(403, "insufficient privileges");
+    return denied(options, workerId, "mutate_denied");
   }
   return await setWorkerInputMode(request, workerId, hub);
 }
@@ -458,21 +474,22 @@ async function answer(request: Request, parsed: HijackPath, options: HijackRoute
   }
   const session = options.registry.definition(parsed.workerId);
   if (session === undefined) {
-    return detail(404, `unknown session: ${parsed.workerId}`);
+    return denied(options, parsed.workerId, "unknown_session");
   }
   const { hub, principal } = options;
-  const allowed = READ_VERBS.has(parsed.verb)
+  const reads = READ_VERBS.has(parsed.verb);
+  const allowed = reads
     ? options.revocations?.revoked(principal, session.session_id) !== true &&
       (await hub.authorization.canReadSession(principal, session))
     : await hub.authorization.canMutateSession(principal, session, "session.control.hijack");
   if (!allowed) {
-    return detail(403, "insufficient privileges");
+    return denied(options, parsed.workerId, reads ? "read_denied" : "mutate_denied");
   }
 
   // After the gate and before anything is looked up: a caller who cannot get
   // past the gate never spends a token, and a caller who is over the budget
   // is told so rather than told whether the lease they named exists.
-  const refused = overBudget(parsed.verb, options);
+  const refused = overBudget(parsed, options);
   if (refused !== undefined) {
     return refused;
   }
@@ -525,6 +542,10 @@ async function acquire(request: Request, workerId: string, options: HijackRouteO
     }
     return leaseError(409, refusalFor(result.reason));
   }
+  hub.report("hijack.acquired", workerId, {
+    principal: owner,
+    metadata: { hijack_type: "rest", lease_s: leaseSeconds },
+  });
   hub.store.metric("hijack_acquires_total");
   hub.store.notifyHijackChanged(workerId, { enabled: true, owner });
   await hub.appendEvent(workerId, "hijack_acquired", { hijack_id: hijackId, owner, lease_s: leaseSeconds });
