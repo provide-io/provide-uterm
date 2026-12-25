@@ -21,9 +21,12 @@ import (
 // session or into a fan-out group. Whatever is no clear yes, no answer among it,
 // is a no. Port of ext.WebhookPolicyGate and ext.WebhookFanOutPolicyGate.
 type PolicyWebhook struct {
-	webhook  *serverauth.SignedWebhook
-	redactor *hub.StreamRedactor
+	webhook *serverauth.SignedWebhook
 }
+
+// governanceRedactor takes out what the built-in rules know for a secret. Nothing
+// changes it once it is built.
+var governanceRedactor = hub.NewStreamRedactor(hub.DefaultRules())
 
 var (
 	_ hub.PolicyGate    = (*PolicyWebhook)(nil)
@@ -38,8 +41,7 @@ func NewPolicyWebhook(cfg *serverconfig.UtermServerConfig, guard *egress.Guard, 
 		return nil
 	}
 	return &PolicyWebhook{
-		webhook:  governanceWebhook(*g.PolicyWebhookURL, g.PolicyWebhookSecret, g.PolicyWebhookTimeoutS, guard, now),
-		redactor: hub.NewStreamRedactor(hub.DefaultRules()),
+		webhook: governanceWebhook(*g.PolicyWebhookURL, g.PolicyWebhookSecret, g.PolicyWebhookTimeoutS, guard, now),
 	}
 }
 
@@ -66,7 +68,7 @@ func configured(url *string) bool { return url != nil && *url != "" }
 func (p *PolicyWebhook) InterceptInput(
 	ctx context.Context, data string, pc hub.PolicyContext,
 ) (hub.PolicyDecision, error) {
-	answer := p.ask(ctx, pc, map[string]any{"action": pc.Action, "data": p.redactor.Redact(data)})
+	answer := p.ask(ctx, pc, map[string]any{"action": pc.Action, "data": governanceRedactor.Redact(data)})
 	if _, decides := answer["action"]; !decides && answer["allow"] == true {
 		return hub.AllowDecision(), nil
 	}
@@ -77,7 +79,7 @@ func (p *PolicyWebhook) InterceptInput(
 func (p *PolicyWebhook) InterceptFanout(
 	ctx context.Context, command string, pc hub.PolicyContext, groupID string,
 ) hub.PolicyDecision {
-	return policyDecision(p.ask(ctx, pc, map[string]any{"command": p.redactor.Redact(command), "group_id": groupID}))
+	return policyDecision(p.ask(ctx, pc, map[string]any{"command": governanceRedactor.Redact(command), "group_id": groupID}))
 }
 
 // ask posts payload with who asks, and returns the answer, nil when there is

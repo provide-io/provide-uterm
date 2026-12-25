@@ -231,8 +231,10 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	// Redacted whole: a cut could leave part of a secret that no rule knows.
+	command := screen.FirstChars(governanceRedactor.Redact(data), auditedCommandMax)
 	s.audit(r, "fanout.send", "", map[string]any{
-		"group_id": groupID, "send_id": result.SendID, "command": screen.FirstChars(data, auditedCommandMax),
+		"group_id": groupID, "send_id": result.SendID, "command": command,
 	})
 	writeJSON(w, http.StatusOK, result.Map())
 }
