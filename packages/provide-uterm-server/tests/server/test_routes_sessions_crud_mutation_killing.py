@@ -26,6 +26,7 @@ What is load-bearing here:
 
 from __future__ import annotations
 
+import contextlib
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -62,7 +63,7 @@ def _authz(
 
 def _registry(**methods: Any) -> MagicMock:
     reg = MagicMock(name="registry")
-    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID))
+    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID, owner=None))
     for name in (
         "create_session",
         "get_session",
@@ -321,6 +322,39 @@ class TestPatchSessionOwnerChange:
         await _call("sessions.update", req, _SID, {"display_name": "x"})
 
         assert reg.update_session.await_args.args == (_SID, {"display_name": "x"})
+
+    @pytest.mark.parametrize("failure", [None, KeyError(_SID)])
+    async def test_a_changed_owner_is_audited_whatever_follows(self, failure: Exception | None) -> None:
+        definition = SimpleNamespace(session_id=_SID, owner="alice")
+
+        async def change(*_: Any, **__: Any) -> Any:
+            definition.owner = "bob"
+            if failure is not None:
+                raise failure
+
+        req = _request(
+            registry=_registry(get_definition=AsyncMock(return_value=definition), update_session=change),
+            authz_obj=_authz(admin=True),
+        )
+        dump, audit = _patched()
+        with dump, audit as audited, contextlib.suppress(HTTPException):
+            await _handler("sessions.update")(req, _SID, {"owner": "bob"})
+
+        audited.assert_called_once_with(
+            "session.owner_change",
+            principal="alice",
+            session_id=_SID,
+            source_ip="1.2.3.4",
+            detail={"from": "alice", "to": "bob"},
+        )
+
+    async def test_an_owner_who_stays_is_not_audited(self) -> None:
+        dump, audit = _patched()
+        with dump, audit as audited:
+            await _handler("sessions.update")(
+                _request(registry=_registry(), authz_obj=_authz(admin=True)), _SID, {"owner": None}
+            )
+        audited.assert_not_called()
 
 
 class TestPatchSessionFailures:
