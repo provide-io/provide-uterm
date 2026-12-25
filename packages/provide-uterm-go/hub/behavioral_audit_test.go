@@ -72,5 +72,7 @@ func TestEndedTasksAreForgotten(t *testing.T) {
 	running := make(chan error, 1)
 	tasks.Add(func() { running <- context.Canceled }, running)
 	mustTrue(t, cancelled, "the ended task's context")
-	mustEqual(t, tasks.shutdown(), 1, "tasks cancelled")
+	another := make(chan error, 1)
+	tasks.Add(func() { another <- context.Canceled }, another)
+	mustEqual(t, tasks.shutdown(), 2, "tasks cancelled")
 }
