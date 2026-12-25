@@ -5,6 +5,7 @@
 
 using System.Net;
 using Provide.Uterm.Manager;
+using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests.Manager;
 
@@ -85,5 +86,37 @@ public sealed class ManagerAuthStartupTests
         Assert.Equal(1, ManagerHost.Run(args, Env(), said));
         Assert.Equal(1, await ManagerProgram.RunAsync(args, Env(), said));
         Assert.All(said.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries), line => Assert.StartsWith("Manager API token is required", line, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The rows of the reference. The address is the one that is listened on however it was
+    /// given: the server takes it from its configuration when it starts, also one that a
+    /// program changed after it made the manager.
+    /// </summary>
+    [Fact]
+    public async Task A_manager_starts_where_the_reference_starts()
+    {
+        foreach (var row in Rows("manager_auth_golden.json", "starts", 20))
+        {
+            (string, string)[] set =
+                [.. new[] { (Token, Text(row, "token")), (OptOut, Text(row, "allow_unauthenticated")) }.Where(one => one.Item2 is not null).Select(one => (one.Item1, one.Item2!))];
+            var config = new ManagerConfig { Port = FreePort() };
+            var manager = new AgentManager(config);
+            config.Host = Text(row, "host")!;
+            string start;
+            try
+            {
+                start = ManagerAuth.TokenFor(config, Env(set)) is null ? "open" : "authenticated";
+            }
+            catch (InvalidOperationException)
+            {
+                start = "refused";
+                await using var server = new ManagerServer(manager) { Getenv = Env(set) };
+                await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync());
+                Assert.Null(server.BaseAddress);
+            }
+
+            Assert.Equal((Text(row, "name"), Text(row, "start")), (Text(row, "name"), start));
+        }
     }
 }
