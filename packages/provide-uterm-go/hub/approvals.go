@@ -39,6 +39,9 @@ type ApprovalRequest struct {
 	// They are intentionally absent from approval route serialization.
 	OriginBrowser    BrowserConn
 	OriginGeneration uint64
+	// RESTHijackID is the lease a command came from that no browser typed; it is
+	// delivered under that lease or not at all.
+	RESTHijackID string
 }
 
 // approvalPruneTTL is how long a terminal-state request lingers past its

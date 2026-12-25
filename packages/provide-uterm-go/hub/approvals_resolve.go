@@ -82,20 +82,6 @@ func (h *TermHub) TryHoldBrowserInput(ws BrowserConn, data string) (held, tooLon
 	return true, false
 }
 
-// InterceptBrowserInput runs the input policy gate for a browser input frame,
-// building the policy context first. Port of the gate.intercept_input call in
-// _handle_input.
-func (h *TermHub) InterceptBrowserInput(
-	ctx context.Context, workerID string, ws BrowserConn, data string,
-) (PolicyDecision, error) {
-	action := "input"
-	pc, err := h.preparePolicyContext(ctx, ws, workerID, &action)
-	if err != nil {
-		return PolicyDecision{}, err
-	}
-	return h.policyGate.InterceptInput(ctx, data, pc)
-}
-
 // ParkBrowserForApproval registers a pending approval for command, parks ws
 // (further input is buffered by HoldBrowserInput until the decision), and
 // broadcasts an approval_pending frame to every browser of workerID. Returns
@@ -105,18 +91,10 @@ func (h *TermHub) ParkBrowserForApproval(
 	ctx context.Context, workerID string, ws BrowserConn, command string, decision PolicyDecision,
 	ownershipGeneration ...uint64,
 ) (string, error) {
-	requestID := ""
-	if decision.RequestID != nil && *decision.RequestID != "" {
-		requestID = *decision.RequestID
-	} else {
-		requestID = h.newID()
-	}
-	now := h.clock.Wall()
-	expiresAt := now + float64(decision.TimeoutS)
-
-	submitter := "anonymous"
+	request := h.newApprovalRequest(workerID, command, decision)
+	request.SubmitterID = "anonymous"
 	if s := browserPrincipalSubjectID(ws); s != nil {
-		submitter = *s
+		request.SubmitterID = *s
 	}
 	h.lock.Lock()
 	st := h.registry.Get(workerID)
@@ -131,30 +109,14 @@ func (h *TermHub) ParkBrowserForApproval(
 		h.lock.Unlock()
 		return "", ErrApprovalOwnershipInvalid
 	}
-	if !h.Approvals.Add(&ApprovalRequest{
-		ID:               requestID,
-		WorkerID:         workerID,
-		SubmitterID:      submitter,
-		Command:          command,
-		Status:           ApprovalPending,
-		CreatedAt:        now,
-		ExpiresAt:        expiresAt,
-		OriginBrowser:    ws,
-		OriginGeneration: generation,
-	}) {
+	request.OriginBrowser, request.OriginGeneration = ws, generation
+	if !h.Approvals.Add(request) {
 		h.lock.Unlock()
 		return "", ErrApprovalDuplicateID
 	}
 	h.pausedBrowsers[ws] = true
 	h.lock.Unlock()
-
-	err := h.Router.Broadcast(ctx, workerID, map[string]any{
-		"type":       "approval_pending",
-		"command":    command,
-		"request_id": requestID,
-		"expires_at": expiresAt,
-	})
-	return requestID, err
+	return request.ID, h.Router.Broadcast(ctx, workerID, approvalPendingFrame(request))
 }
 
 // ResolveApproval resolves a pending approval exactly once. It claims the
@@ -192,11 +154,11 @@ func (h *TermHub) ResolveApproval(
 		h.Approvals.NotifyExpired()
 		return false, nil
 	}
+	if !approve {
+		h.releaseWaiting(req)
+	}
 	if approve {
-		batch, err := h.SendApprovedBrowserInputAtGeneration(
-			ctx, workerID, req.OriginBrowser, req.OriginGeneration,
-			map[string]any{"type": "input", "data": command, "ts": h.clock.Wall()},
-		)
+		batch, err := h.sendApproved(ctx, req)
 		if batch.Delivered == 0 {
 			if !h.Approvals.SetStatusRevision(requestID, req.Revision, ApprovalRefused) {
 				return true, nil
@@ -223,9 +185,6 @@ func (h *TermHub) ResolveApproval(
 		return true, err
 	}
 
-	if !approve {
-		h.releaseParkedBrowser(req.OriginBrowser)
-	}
 	// Re-check the opaque record identity before publishing/auditing a terminal
 	// outcome. A long-running resolver may outlive pruning and ID reuse.
 	if !h.Approvals.SetStatusRevision(requestID, req.Revision, status) {
@@ -251,13 +210,36 @@ func (h *TermHub) ResolveApproval(
 // answered in time, dropping what it typed meanwhile, and tells every browser of
 // the worker. Port of core_orchestration.handle_expired_approval.
 func (h *TermHub) settleExpiredApproval(req *ApprovalRequest) {
-	h.releaseParkedBrowser(req.OriginBrowser)
+	h.releaseWaiting(req)
 	ctx := context.Background() // a sweep's work, on nobody's behalf; every send has its own deadline
 	_ = h.Router.Broadcast(ctx, req.WorkerID, map[string]any{
 		"type": "approval_resolved", "outcome": "timeout", "request_id": req.ID, "detail": "expired",
 	})
 	_, _ = h.AppendEventData(ctx, req.WorkerID, "approval_resolved",
 		map[string]any{"request_id": req.ID, "outcome": "timeout", "detail": "expired"})
+}
+
+// sendApproved delivers an approved command to whom it was held for: under the
+// REST lease it came from, or for the browser that typed it.
+func (h *TermHub) sendApproved(ctx context.Context, req *ApprovalRequest) (OwnedInputBatchResult, error) {
+	command := map[string]any{"type": "input", "data": req.Command, "ts": h.clock.Wall()}
+	if req.RESTHijackID == "" {
+		return h.SendApprovedBrowserInputAtGeneration(ctx, req.WorkerID, req.OriginBrowser, req.OriginGeneration, command)
+	}
+	defer h.releaseRESTInput(req)
+	result, err := h.SendRESTOwnedInput(ctx, req.WorkerID, req.RESTHijackID, command)
+	batch := OwnedInputBatchResult{Total: 1, Reason: result.Reason}
+	if result.Sent {
+		batch.Delivered = 1
+	}
+	return batch, err
+}
+
+// releaseWaiting lets whoever waited for req, a browser or a REST lease, type
+// again.
+func (h *TermHub) releaseWaiting(req *ApprovalRequest) {
+	h.releaseParkedBrowser(req.OriginBrowser)
+	h.releaseRESTInput(req)
 }
 
 // releaseParkedBrowser lets ws type again and drops what it typed while it

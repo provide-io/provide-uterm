@@ -468,21 +468,6 @@ func TestIsNoOpPolicyGate(t *testing.T) {
 	}
 }
 
-func TestInterceptBrowserInputRunsGate(t *testing.T) {
-	h, _ := newTestHub(t, func(c *TermHubConfig) { c.PolicyGate = holdGate{} })
-	worker := &fakeWorkerWS{}
-	registerWorkerState(h, "w", worker)
-	b := newBrowserWS("b1")
-	registerActiveBrowser(t, h, "w", b, "admin")
-	dec, err := h.InterceptBrowserInput(bg(), "w", b, "ls")
-	if err != nil {
-		t.Fatalf("InterceptBrowserInput: %v", err)
-	}
-	if dec.Action != "hold" {
-		t.Fatalf("decision = %q, want hold", dec.Action)
-	}
-}
-
 // TestResolveApprovalRaceClaimsOnce drives many concurrent resolves and asserts
 // exactly one succeeds (the injection happens once). Run under -race.
 func TestResolveApprovalRaceClaimsOnce(t *testing.T) {

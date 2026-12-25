@@ -8,8 +8,6 @@ package hub
 import (
 	"context"
 	"errors"
-
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/frames"
 )
 
 const (
@@ -93,26 +91,30 @@ func (h *TermHub) SendApprovedBrowserInputAtGeneration(
 		h.Router.RecordKeystroke(browser)
 		return h.Router.deliverWorker(opCtx, reservation.Worker, reservation.IsTunnel, msg)
 	}
-	var held *PolicyDecision
-	var typed string
+	var held *InputVerdict
 	sendErr := send(command)
 	if sendErr == nil {
 		batch.Delivered++
 	}
 	for sendErr == nil && held == nil {
-		if typed = h.takeHeldInput(browser); typed == "" {
+		typed := h.takeHeldInput(browser)
+		if typed == "" {
 			break
 		}
-		batch.Total++
-		switch decision := h.judgeReplay(opCtx, workerID, browser, typed); decision.Action {
-		case "allow":
-			if sendErr = send(map[string]any{"type": "input", "data": typed, "ts": h.clock.Wall()}); sendErr == nil {
+		verdict, ok := h.judgeReplay(opCtx, workerID, browser, typed)
+		switch {
+		case verdict.Buffered: // no complete line yet: it waits for the rest
+		case !ok:
+			batch.Total++
+			batch.Reason = "replay_blocked"
+		case verdict.Allowed():
+			batch.Total++
+			if sendErr = send(map[string]any{"type": "input", "data": verdict.Command, "ts": h.clock.Wall()}); sendErr == nil {
 				batch.Delivered++
 			}
-		case "hold":
-			held = &decision
 		default:
-			batch.Reason = "replay_blocked"
+			batch.Total++
+			held = &verdict
 		}
 	}
 	finished, err := h.finishOwnedInput(opCtx, workerID, claim, reservation, sendErr)
@@ -121,7 +123,7 @@ func (h *TermHub) SendApprovedBrowserInputAtGeneration(
 		// Parked again only now: telling the browsers may prune a dead one, which
 		// waits for the reservation.
 		batch.Reason = "replay_pending"
-		if id, perr := h.ParkBrowserForApproval(opCtx, workerID, browser, typed, *held, generation); id == "" {
+		if id, perr := h.ParkBrowserForApproval(opCtx, workerID, browser, held.Command, held.Decision, generation); id == "" {
 			h.logger.Debug("park_for_approval_failed", "worker_id", workerID, "error", perr)
 			h.releaseParkedBrowser(browser)
 		}
@@ -149,25 +151,24 @@ func (h *TermHub) takeHeldInput(browser BrowserConn) string {
 }
 
 // judgeReplay asks the policy about input that was held, telling the browser
-// when it is refused. A policy that fails refuses.
-func (h *TermHub) judgeReplay(ctx context.Context, workerID string, browser BrowserConn, typed string) PolicyDecision {
-	decision := PolicyDecision{Action: "deny"}
-	refusal := "Command blocked by policy: " + typed
+// when it is refused, which is ok=false. A policy that fails refuses.
+func (h *TermHub) judgeReplay(
+	ctx context.Context, workerID string, browser BrowserConn, typed string,
+) (verdict InputVerdict, ok bool) {
 	if len(typed) > h.maxInputChars {
-		refusal = "Input too long."
-	} else {
-		var err error
-		if decision, err = h.InterceptBrowserInput(ctx, workerID, browser, typed); err != nil {
-			h.logger.Debug("intercept_input_failed", "worker_id", workerID, "error", err)
-			return PolicyDecision{Action: "deny"}
-		}
+		tellBrowser(ctx, browser, "Input too long.")
+		return InputVerdict{}, false
 	}
-	if decision.Action != "allow" && decision.Action != "hold" {
-		frame, _ := frameToMap(frames.MakeErrorFrame(refusal)) // two strings always encode
-		payload, _ := encodeBrowserFrame(frame)
-		_ = sendToBrowser(ctx, browser, payload)
+	verdict, err := h.JudgeBrowserInput(ctx, workerID, browser, typed)
+	if err != nil {
+		h.logger.Debug("intercept_input_failed", "worker_id", workerID, "error", err)
+		return InputVerdict{}, false
 	}
-	return decision
+	if verdict.Buffered || verdict.Allowed() || verdict.Decision.Action == "hold" {
+		return verdict, true
+	}
+	tellBrowser(ctx, browser, verdict.Refusal())
+	return verdict, false
 }
 
 // BrowserInputFence captures a browser's current authorization generation.

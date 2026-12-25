@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -236,4 +237,14 @@ func TestMustCIDRPanics(t *testing.T) {
 		}
 	}()
 	_ = mustCIDR("not-a-cidr")
+}
+
+// A list of tags is read the same whether a request or the server wrote it.
+func TestStringListReadsWhatTheServerBuilt(t *testing.T) {
+	want := []string{"a", "b"}
+	for _, value := range []any{want, []any{"a", "b"}} {
+		if got, ok := StringList(value); !ok || !reflect.DeepEqual(got, want) {
+			t.Errorf("StringList(%#v) = %v, %v", value, got, ok)
+		}
+	}
 }

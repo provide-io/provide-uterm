@@ -46,6 +46,12 @@ type HijackSession struct {
 	// AcquiredBy is the authenticated subject_id of the acquiring principal
 	// (nil for unauthenticated/legacy leases).
 	AcquiredBy *string
+	// InputLine is what was typed of a line that is not complete, kept only when
+	// an input policy has to judge it. It goes with the lease.
+	InputLine string
+	// AwaitingApproval is the id of the approval request that holds the lease's
+	// input, "" when nothing is held.
+	AwaitingApproval string
 }
 
 // HijackLease is a view object over the three hijack fields on a

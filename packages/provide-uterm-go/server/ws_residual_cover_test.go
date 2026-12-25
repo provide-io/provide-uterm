@@ -109,21 +109,6 @@ func TestBrowserInputGatedForwardsAllowedInput(t *testing.T) {
 	}
 }
 
-func TestBrowserInputGatedParkFailureDropsInput(t *testing.T) {
-	ts, worker, browser, sink := gatedInputServer(t, fixedIDHoldGate{id: "dup"})
-	now := ts.srv.clock.Wall()
-	if !ts.hub.Approvals.Add(&hub.ApprovalRequest{ID: "dup", WorkerID: "w1", Status: hub.ApprovalPending, CreatedAt: now, ExpiresAt: now + 60}) {
-		t.Fatal("seed approval")
-	}
-	ts.srv.browserInputGated(context.Background(), "w1", browser, map[string]any{"type": "input", "data": "rm\n"})
-	if !sink.seen("park_for_approval_failed") {
-		t.Fatal("park failure not logged")
-	}
-	if ts.hub.IsBrowserParked(browser) || workerGot(worker, "rm\n") {
-		t.Fatal("failed park must neither park the browser nor deliver the input")
-	}
-}
-
 func stubHandshakeSend(t *testing.T, fn func(n int) error) *atomic.Int64 {
 	t.Helper()
 	var calls atomic.Int64

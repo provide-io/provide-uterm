@@ -18,6 +18,7 @@ const (
 	hubOperationFailed  = "hub operation did not complete"
 	sessionCreateFailed = "session could not be created"
 	annotationFailed    = "annotation could not be recorded"
+	inputPolicyFailed   = "input policy could not be asked"
 	eventsFailed        = "session events could not be read"
 )
 

@@ -60,6 +60,10 @@ func (s *Server) handleHijackSend(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	keys, ok = s.admittedKeys(w, r, workerID, hijackID, keys)
+	if !ok {
+		return
+	}
 	result, _ := s.deps.Hub.SendRESTOwnedInput(ctx, workerID, hijackID,
 		map[string]any{"type": "input", "data": keys, "ts": s.clock.Wall()})
 	if !result.Sent {
@@ -84,6 +88,42 @@ func (s *Server) handleHijackSend(w http.ResponseWriter, r *http.Request) {
 		"matched_prompt_id": extractPromptID(snapshot),
 		"lease_expires_at":  s.monoToWall(freshExpires),
 	})
+}
+
+// admittedKeys returns what the input policy lets the caller of r type for keys,
+// which is the whole line they complete, or writes the answer and returns
+// ok=false.
+func (s *Server) admittedKeys(
+	w http.ResponseWriter, r *http.Request, workerID, hijackID, keys string,
+) (command string, ok bool) {
+	input, err := s.deps.Hub.AdmitRESTInput(
+		r.Context(), workerID, hijackID, &browserConn{principal: principalOf(r)}, keys)
+	switch {
+	case err != nil:
+		s.hideError(w, bridgeError, http.StatusInternalServerError,
+			inputPolicyFailed, "intercept_input_failed", err, "worker_id", workerID)
+	case input.Reason == hub.RESTInputInvalidLease:
+		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
+	case input.Reason == hub.RESTInputWaiting:
+		bridgeError(w, http.StatusConflict, "Earlier input is waiting for approval.")
+	case input.Reason == hub.RESTInputTooLong:
+		bridgeError(w, http.StatusBadRequest, "Input too long.")
+	case input.Reason == hub.RESTInputCollision:
+		bridgeError(w, http.StatusConflict, approvalIDCollision)
+	case input.Buffered:
+		writeJSON(w, http.StatusAccepted, map[string]any{"ok": false, "status": "buffered"})
+	case input.Allowed():
+		return input.Command, true
+	case input.Decision.Action == "hold":
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"ok": false, "status": "approval_required",
+			"request_id": input.RequestID, "expires_at": input.ExpiresAt,
+		})
+	default:
+		s.logger.Debug("rest_input_blocked_by_policy", "worker_id", workerID, "action", input.Decision.Action)
+		bridgeError(w, http.StatusForbidden, input.Refusal())
+	}
+	return "", false
 }
 
 // writeOwnedInputRefusal answers a REST send/step whose owned input did not go
