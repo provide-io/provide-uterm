@@ -241,21 +241,39 @@ class RfbGraphicalSession:
     def _apply_rect(self) -> None:
         """Read one rectangle header and its payload."""
         x, y, w, h, encoding = struct.unpack(">HHHHi", _read_exact(self._reader, 12))
-        if w == 0 or h == 0:
+        empty = w == 0 or h == 0
+        if not empty:
+            self._check_inside(x, y, w, h)
+        if encoding == ENCODING_COPY_RECT:
+            # An empty copy names its source too.
+            src_x, src_y = struct.unpack(">HH", _read_exact(self._reader, 4))
+            if not empty:
+                self._check_inside(src_x, src_y, w, h)
+                with self._lock:
+                    self._copy(src_x, src_y, x, y, w, h)
+        elif empty:
             return
-        if x + w > self.width or y + h > self.height:
-            raise ConnectionError(f"RFB rect out of bounds: {x},{y} {w}x{h}")
-        if encoding == ENCODING_RAW:
+        elif encoding == ENCODING_RAW:
             pixels = _read_exact(self._reader, w * h * 4)
             with self._lock:
                 self._blit(x, y, w, h, pixels)
-        elif encoding == ENCODING_COPY_RECT:
-            # Consume the source coordinates. The C# reference tracks these
-            # best-effort too; a missed copyrect costs staleness in a region,
-            # not a desynchronised stream.
-            _read_exact(self._reader, 4)
         else:
             raise ConnectionError(f"RFB encoding not negotiated: {encoding}")
+
+    def _check_inside(self, x: int, y: int, w: int, h: int) -> None:
+        if x + w > self.width or y + h > self.height:
+            raise ConnectionError(f"RFB rect out of bounds: {x},{y} {w}x{h}")
+
+    def _copy(self, src_x: int, src_y: int, x: int, y: int, w: int, h: int) -> None:
+        """Copy a rectangle of the framebuffer onto another. Caller holds the lock."""
+        fb = self._fb.pixels
+        stride = self.width * 4
+        # Downwards from the last row, so that none is overwritten before it is
+        # read. Within a row the slice is a copy.
+        for row in reversed(range(h)) if y > src_y else range(h):
+            src = (src_y + row) * stride + src_x * 4
+            dst = (y + row) * stride + x * 4
+            fb[dst : dst + w * 4] = fb[src : src + w * 4]
 
     def _blit(self, x: int, y: int, w: int, h: int, pixels: bytes) -> None:
         """Copy a BGRA rectangle into the RGBA framebuffer. Caller holds the lock."""
