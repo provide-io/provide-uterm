@@ -154,7 +154,6 @@ async fn arguments_that_make_no_sense_are_usage_errors() {
         &["proxy", "h", "0"],
         &["proxy", "h", "23", "--path", "ws"],
         &["proxy", "h", "23", "--transport", "carrier-pigeon"],
-        &["server", "--port", "0"],
         &["audit"],
         &["audit", "verify"],
         &["audit", "verify", "x", "--expected-seq", "1.5"],
@@ -186,13 +185,6 @@ fn a_whole_process_run_yields_the_exit_code() {
     assert_eq!(execute(["uterm", "--version"], &console), 0);
     assert!(out.text().starts_with("uterm "));
     assert_eq!(execute(["uterm", "nonsense"], &console), 2);
-}
-
-#[tokio::test]
-async fn the_server_command_says_it_is_not_there() {
-    let (code, out, err) = uterm(&["server", "--host", "127.0.0.1"]).await;
-    let want = "error: server is not available in this build\n";
-    assert_eq!((code, out.as_str(), err.as_str()), (1, "", want));
 }
 
 #[tokio::test]

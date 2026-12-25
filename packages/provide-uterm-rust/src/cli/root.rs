@@ -13,10 +13,10 @@ use super::audit::AuditArgs;
 use super::inspect::InspectArgs;
 use super::listen::ListenArgs;
 use super::proxy::ProxyArgs;
-use super::stubs::{self, ServerArgs};
+use super::server::ServerArgs;
 use super::tunnel::TunnelArgs;
 use super::watch::WatchArgs;
-use super::{audit, inspect, listen, proxy, tunnel, watch, CliError, Console};
+use super::{audit, inspect, listen, proxy, server, tunnel, watch, CliError, Console};
 
 /// The command ended as it should.
 pub(super) const EXIT_OK: i32 = 0;
@@ -100,7 +100,7 @@ async fn dispatch(
         Command::Inspect(args) => inspect::run_inspect(args, console, shutdown).await,
         Command::Watch(args) => watch::run_watch(args, console, shutdown).await,
         Command::Audit(args) => audit::run_audit(args, console).await,
-        Command::Server(args) => stubs::run_server(args, console, shutdown).await,
+        Command::Server(args) => server::run_server(args, console, shutdown).await,
     }
 }
 
