@@ -240,8 +240,10 @@ class _PywranglerManager:
         )
 
     def start(self) -> bool:
+        import dev_server
+
         self._stop_proc()
-        self._proc = subprocess.Popen(
+        self._proc = dev_server.start(
             [
                 self._pywrangler,
                 "dev",
@@ -273,13 +275,11 @@ class _PywranglerManager:
         return self.start()
 
     def _stop_proc(self) -> None:
+        import dev_server
+
         if self._proc is None:
             return
-        self._proc.terminate()
-        try:
-            self._proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            self._proc.kill()
+        dev_server.stop(self._proc)
         self._proc = None
 
     def teardown(self) -> None:

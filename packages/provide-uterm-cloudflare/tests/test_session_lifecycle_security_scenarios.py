@@ -11,7 +11,6 @@ or failed runtime is a test failure, never a skip.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import http.server
 import importlib.metadata
 import json
@@ -30,6 +29,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import dev_server
 from cf_jwt_harness import AUDIENCE, ISSUER, build_keypair, mint
 from cf_lifecycle_ws import (
     WORKER_TOKEN,
@@ -258,7 +258,7 @@ def _worker_server(jwks_url: str, *, resume_enabled: bool = True) -> Iterator[st
         # user/global bin directories where an arbitrary pywrangler could win.
         Path(tool_dir, "uv").symlink_to(uv)
         environment = {**os.environ, "PATH": os.pathsep.join((str(node_bin), tool_dir, "/usr/bin", "/bin"))}
-        process = subprocess.Popen(
+        process = dev_server.start(
             command,
             cwd=PACKAGE_ROOT,
             env=environment,
@@ -283,12 +283,7 @@ def _worker_server(jwks_url: str, *, resume_enabled: bool = True) -> Iterator[st
                     f"native Cloudflare lifecycle request failed: {exc!r}\nresponse body: {response_body!r}\n{tail}"
                 ) from exc
         finally:
-            process.terminate()
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=10)
-            if process.poll() is None:
-                process.kill()
-                process.wait(timeout=5)
+            dev_server.stop(process)
 
 
 async def _fragments(
