@@ -8,7 +8,7 @@
 use std::io::Write as _;
 
 use provide_uterm::audit::{parse_record, verify_audit_log, ChainVerifier, MAX_AUDIT_LINE_BYTES};
-use serde_json::{json, Value};
+use serde_json::json;
 
 #[test]
 fn the_longest_line_is_read_and_a_longer_one_is_not() {
@@ -49,7 +49,7 @@ fn a_log_that_cannot_be_opened_is_an_error() {
 #[test]
 fn a_repeated_name_is_found_behind_an_escaped_quote() {
     let twice = r#"{"x\"y":1,"x\"y":2}"#;
-    assert_eq!(parse_record(twice), Some(Value::Null));
+    assert_eq!(parse_record(twice), None);
     let once = r#"{"x\\":1,"y":2}"#;
     assert_eq!(parse_record(once), Some(json!({"x\\": 1, "y": 2})));
 }

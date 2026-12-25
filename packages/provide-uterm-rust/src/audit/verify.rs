@@ -286,14 +286,27 @@ enum Line {
 }
 
 impl<R: BufRead> Lines<R> {
+    /// What can be read now, empty at the end. A read that a signal broke off
+    /// is made again.
+    fn available(&mut self) -> io::Result<&[u8]> {
+        let ended = loop {
+            match self.reader.fill_buf() {
+                Ok(available) => break available.is_empty(),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        };
+        if ended {
+            return Ok(&[]);
+        }
+        // Nothing was consumed, so this is the buffer just filled, not a read.
+        self.reader.fill_buf()
+    }
+
     fn next(&mut self) -> io::Result<Option<Line>> {
         let mut line = Vec::new();
         loop {
-            let available = match self.reader.fill_buf() {
-                Ok(available) => available,
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) => return Err(e),
-            };
+            let available = self.available()?;
             if available.is_empty() {
                 return Ok((!line.is_empty()).then_some(Line::Text(line)));
             }
@@ -311,7 +324,7 @@ impl<R: BufRead> Lines<R> {
             };
             let carriage = available.get(end) == Some(&b'\r');
             self.reader.consume(end + 1);
-            if carriage && self.reader.fill_buf()?.first() == Some(&b'\n') {
+            if carriage && self.available()?.first() == Some(&b'\n') {
                 self.reader.consume(1);
             }
             return Ok(Some(Line::Text(line)));

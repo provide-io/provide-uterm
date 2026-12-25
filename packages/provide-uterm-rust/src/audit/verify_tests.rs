@@ -292,3 +292,40 @@ proptest! {
         prop_assert!(verify_lines(&text[..], None).is_ok());
     }
 }
+
+/// Gives its pieces one read at a time, each after a read that a signal broke
+/// off.
+struct Interrupted<'a> {
+    pieces: std::slice::Iter<'a, &'a [u8]>,
+    ready: bool,
+}
+
+impl std::io::Read for Interrupted<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.ready = !self.ready;
+        if self.ready {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        let piece = self.pieces.next().copied().unwrap_or_default();
+        buf[..piece.len()].copy_from_slice(piece);
+        Ok(piece.len())
+    }
+}
+
+/// A read broken off by a signal is made again, wherever in a log it falls:
+/// between the two halves of a line end, and at the end of the log too.
+#[test]
+fn an_interrupted_read_is_made_again() {
+    let read = |pieces: &[&[u8]]| {
+        let reader = std::io::BufReader::new(Interrupted {
+            pieces: pieces.iter(),
+            ready: false,
+        });
+        verify_lines(reader, None).unwrap()
+    };
+    let result = read(&[b" ", b" \r", b"\n", b"not a record\n"]);
+    assert_eq!(result.reason.as_deref(), Some("unparseable line 2"));
+    assert!(read(&[b" \r", b"\n"]).ok);
+    assert!(read(&[b" "]).ok);
+    assert!(read(&[]).ok);
+}
