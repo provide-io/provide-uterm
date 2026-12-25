@@ -13,6 +13,7 @@ use axum::response::{IntoResponse as _, Response};
 use serde_json::{Map, Value};
 
 use super::ui::{base_data, Shell, Ui};
+use crate::server::routes_tunnels::ShareLink;
 use crate::server::{ApiError, AppState, AuthPrincipal, SessionId};
 use crate::serverauth::{extract_bearer_token, AuthRequest, Principal, ANONYMOUS};
 
@@ -51,14 +52,6 @@ impl Page {
     fn has_session(self) -> bool {
         !matches!(self, Self::Dashboard | Self::Connect)
     }
-}
-
-/// The role a tunnel share gives its holder, whose subject is
-/// `share:{tunnel}:{role}`.
-fn share_role(principal: &Principal) -> Option<&str> {
-    let subject = principal.subject_id.strip_prefix("share:")?;
-    let (_, role) = subject.rsplit_once(':')?;
-    principal.tunnel_share.then_some(role)
 }
 
 /// Whether the browser reached the server over HTTPS. The header is any
@@ -120,7 +113,7 @@ fn cookies(
     state: &AppState,
     principal: &Principal,
     page: Page,
-    session_id: Option<&str>,
+    share: Option<(&str, &ShareLink)>,
     headers: &HeaderMap,
 ) -> HeaderMap {
     let auth = &state.config.auth;
@@ -135,15 +128,14 @@ fn cookies(
             cookies.set(&auth.token_cookie, token, "lax", secure);
         }
     }
-    if let Some(session_id) = session_id.filter(|_| principal.tunnel_share) {
+    if let Some((session_id, link)) = share {
         // The share token stays in a cookie scripts cannot read, never in the
         // page.
+        let tunnel = &state.config.tunnel;
+        let secure = secure && tunnel.cookie_secure;
         let name = format!("uterm_tunnel_{session_id}");
-        if let Some(token) = request.cookie(&name) {
-            let tunnel = &state.config.tunnel;
-            let secure = secure && tunnel.cookie_secure;
-            cookies.set(&name, token, tunnel.cookie_samesite.as_str(), secure);
-        }
+        let same_site = tunnel.cookie_samesite.as_str();
+        cookies.set(&name, &link.token, same_site, secure);
     }
     cookies.0
 }
@@ -164,12 +156,13 @@ pub(super) async fn page(
         title.clone_from(&session.display_name);
         id = Some(session_id);
     }
+    let link = parts.extensions.get::<ShareLink>();
     let mut data = base_data(&state.config, page.kind(), &title);
     if let (Some(id), Some(data)) = (&id, data.as_object_mut()) {
         let fields: [(&str, Value); 3] = [
             ("session_id", id.as_str().into()),
             ("surface", page.surface().into()),
-            ("share_role", share_role(&principal).into()),
+            ("share_role", link.map(|link| link.role).into()),
         ];
         data.extend(Map::from_iter(
             fields.map(|(name, value)| (name.to_owned(), value)),
@@ -189,7 +182,7 @@ pub(super) async fn page(
         &state,
         &principal,
         page,
-        id.as_deref(),
+        id.as_deref().zip(link),
         &parts.headers,
     ));
     let html = HeaderValue::from_static("text/html; charset=utf-8");
@@ -222,15 +215,5 @@ mod tests {
             assert_eq!(read, value);
         }
         assert_eq!(cookie_value("\u{20ac}"), "\"\\342\\202\\254\"");
-    }
-
-    #[test]
-    fn only_a_tunnel_share_has_a_share_role() {
-        let mut principal = Principal::new("share:t:operator", []);
-        assert_eq!(share_role(&principal), None);
-        principal.tunnel_share = true;
-        assert_eq!(share_role(&principal), Some("operator"));
-        "alice".clone_into(&mut principal.subject_id);
-        assert_eq!(share_role(&principal), None);
     }
 }

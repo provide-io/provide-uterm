@@ -181,7 +181,10 @@ pub(super) async fn require_http(
     let credentials = auth_request(&request);
     let share = resolve_share_principal(&state, &decoded_path(&request), &credentials);
     let principal = match share {
-        Some(principal) => Some(principal),
+        Some((principal, link)) => {
+            request.extensions_mut().insert(link);
+            Some(principal)
+        }
         None => configured(&state, &credentials).await,
     };
     let Some(principal) = principal else {
@@ -211,6 +214,7 @@ pub(super) async fn require_websocket(
         Some(testmode::principal())
     } else {
         resolve_share_principal(&state, &path, &credentials)
+            .map(|(principal, _)| principal)
             .or_else(|| resolve_tunnel_worker(&state, &path, &credentials))
             .or_else(|| worker(&state, &path, &credentials))
     };

@@ -100,6 +100,16 @@ fn live_record(state: &AppState, id: &str, request: &AuthRequest) -> Option<Toke
     Some(record)
 }
 
+/// The link a request came by. The pages say so to their scripts and keep its
+/// cookie alive; [`resolve_share_principal`] alone makes one, so that nobody
+/// becomes a link's holder by the name in a token.
+#[derive(Clone)]
+pub(in crate::server) struct ShareLink {
+    pub(in crate::server) role: &'static str,
+    /// What the cookie held.
+    pub(in crate::server) token: String,
+}
+
 /// Who a tunnel share cookie makes the caller, on the paths a share opens.
 /// Asked before the identity provider, for every authenticated route and
 /// WebSocket; `path` is decoded.
@@ -111,25 +121,26 @@ pub(in crate::server) fn resolve_share_principal(
     state: &AppState,
     path: &str,
     request: &AuthRequest,
-) -> Option<Principal> {
+) -> Option<(Principal, ShareLink)> {
     let id = shared_session(state, path)?;
     let presented = request.cookie(&cookie_name(id))?;
     let record = live_record(state, id, request)?;
     let subject = |role: &str| format!("share:{id}:{role}");
-    let (mut principal, scope) = if verify_token(presented, &record.control_token_hash) {
+    let (mut principal, role, scope) = if verify_token(presented, &record.control_token_hash) {
         let mut principal = Principal::new(subject("operator"), [Role::Admin]);
         principal.admin_session_scope = Some(id.to_owned());
-        (principal, "*")
+        (principal, "operator", "*")
     } else if verify_token(presented, &record.share_token_hash) {
         let mut principal = Principal::new(subject("viewer"), [Role::Viewer]);
         principal.tunnel_share = true;
-        (principal, "session.read")
+        (principal, "viewer", "session.read")
     } else {
         log_info(&format!("tunnel_token_validation_failed session_id={id}"));
         return None;
     };
     principal.scopes.insert(scope.to_owned());
-    Some(principal)
+    let token = presented.to_owned();
+    Some((principal, ShareLink { role, token }))
 }
 
 /// Whether the request carries a token that may serve the tunnel `id`: the

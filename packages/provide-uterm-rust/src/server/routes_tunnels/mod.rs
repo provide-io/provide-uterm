@@ -33,7 +33,7 @@ use super::routes::{BackgroundLoop, RouteGroup};
 use super::state::AppState;
 
 pub use frame::TunnelMessage;
-pub(super) use share::{resolve_share_principal, resolve_tunnel_worker};
+pub(super) use share::{resolve_share_principal, resolve_tunnel_worker, ShareLink};
 
 /// How often expired tokens and invites are dropped.
 const SWEEP: Duration = Duration::from_secs(60);
