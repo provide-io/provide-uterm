@@ -27,6 +27,21 @@ pub(super) struct Toolbox {
     pub(super) allow_private_hosts: bool,
 }
 
+/// What to do about keys that were taken but not typed.
+fn held(status: &str) -> Option<&'static str> {
+    match status {
+        "approval_required" => Some(
+            "Not typed: the command waits for approval. Do not send it again; it is typed \
+             when it is approved, and no other keys are taken until that is decided.",
+        ),
+        "buffered" => Some(
+            "Not typed yet: the server keeps the keys until the line is complete. Send the \
+             rest of it, ending with a carriage return.",
+        ),
+        _ => None,
+    }
+}
+
 /// The reference client's `(ok, body)`.
 struct Reply(bool, Value);
 
@@ -252,7 +267,14 @@ impl Toolbox {
         };
         let keys = prepare_keystrokes(args.text("keys"), MAX_KEYSTROKE_BYTES);
         let (worker, hijack) = (args.text("worker_id"), args.text("hijack_id"));
-        Ok(Reply::from(self.client.send(worker, hijack, &keys, &options).await).into())
+        let sent = self.client.send(worker, hijack, &keys, &options).await;
+        let not_typed = sent.is_err();
+        let mut result = Object::from(Reply::from(sent));
+        let status = result.get("status").and_then(Value::as_str);
+        if let Some(message) = status.and_then(held).filter(|_| not_typed) {
+            result.insert("message".to_owned(), message.into());
+        }
+        Ok(result)
     }
 
     async fn session_create(&self, args: &Args) -> Result<Object, Object> {

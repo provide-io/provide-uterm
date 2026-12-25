@@ -12,6 +12,9 @@ use super::sanitize::sanitize;
 use super::TransportError;
 use crate::pycompat::{dumps, str_repr, DumpsOptions};
 
+/// How a server answers input it takes but does not type.
+const ACCEPTED: u16 = 202;
+
 /// A non-2xx answer from the server.
 #[derive(Clone, PartialEq, Error)]
 #[error("hijack request failed (status {status}): {message}")]
@@ -118,6 +121,17 @@ pub enum ClientError {
     /// The server refused the request.
     #[error(transparent)]
     Api(#[from] ApiError),
+    /// The server took the keys but did not type them, as it has an input
+    /// policy. Sent again they could be typed twice.
+    ///
+    /// The `status` of the body is `"approval_required"` for a command held
+    /// until somebody approves it, with its `request_id` and `expires_at`, and
+    /// `"buffered"` for a line kept until a later send ends it.
+    #[error("the keys were not typed: {}", dumps(&sanitize(body), &DumpsOptions::WIRE))]
+    NotTyped {
+        /// What the server said.
+        body: Value,
+    },
     /// No usable HTTP response arrived.
     #[error("hijack transport error: {0}")]
     Transport(#[from] TransportError),
@@ -143,7 +157,10 @@ impl ClientError {
     /// The HTTP status, when a response arrived.
     #[must_use]
     pub fn status(&self) -> Option<u16> {
-        self.api().map(|error| error.status)
+        match self {
+            Self::NotTyped { .. } => Some(ACCEPTED),
+            _ => self.api().map(|error| error.status),
+        }
     }
 
     /// The body half of the reference client's `(ok, body)` pair: what the
@@ -152,6 +169,7 @@ impl ClientError {
     pub fn body(&self) -> Value {
         match self {
             Self::Api(error) => error.body.clone(),
+            Self::NotTyped { body } => body.clone(),
             Self::Transport(error) => json!({ "error": error.to_string() }),
             other => json!({ "error": other.to_string() }),
         }
