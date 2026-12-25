@@ -100,7 +100,7 @@ pub trait WorkerRegistryEntry: Send + Sync {
 /// Why an agent was not started.
 #[derive(Debug, thiserror::Error)]
 pub enum SpawnError {
-    /// The id is not `[A-Za-z0-9_-]{1,128}`.
+    /// The id is not `[A-Za-z0-9_][A-Za-z0-9_-]{0,127}`.
     #[error("Invalid agent id")]
     InvalidAgentId,
     /// The fleet is full.
