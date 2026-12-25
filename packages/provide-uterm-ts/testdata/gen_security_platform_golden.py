@@ -222,18 +222,24 @@ async def _stop_case(name: str, spawned: int | None, reported: int) -> dict[str,
     manager.agents["agent_001"] = AgentStatusBase(agent_id="agent_001", pid=reported, state="running")
     if spawned is not None:
         manager.processes["agent_001"] = mock.Mock(pid=spawned)
+    signalled: list[dict[str, Any]] = []
+
+    def killpg(pid: int, sent: int) -> None:
+        # The group ends at the first signal: there is nobody left to find.
+        if sent == 0:
+            raise ProcessLookupError
+        signalled.append({"pid": pid, "signal": signal.Signals(sent).name})
+
     with (
         mock.patch.object(os, "getpgid", side_effect=lambda pid: pid),
-        mock.patch.object(os, "killpg") as killpg,
+        mock.patch.object(os, "killpg", killpg),
     ):
         await processes.kill_agent("agent_001")
     return {
         "name": name,
         "spawned_pid": spawned,
         "reported_pid": reported,
-        "signalled": [
-            {"pid": pid, "signal": signal.Signals(sent).name} for pid, sent in (c.args for c in killpg.mock_calls)
-        ],
+        "signalled": signalled,
         "state": manager.agents["agent_001"].state,
     }
 
