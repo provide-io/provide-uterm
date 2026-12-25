@@ -121,7 +121,6 @@ pub fn validate_auth_config(
         "jwt".clone_into(&mut mode);
     }
     match mode.as_str() {
-        "jwt" => {}
         "header" => validate_header_mode(config, &host)?,
         "dev" | "none" => {
             return refuse(
@@ -130,13 +129,11 @@ pub fn validate_auth_config(
                  'dev_token' for local development or 'jwt' for production.",
             );
         }
-        // The reference starts, and then fails every request.
-        _ => {
-            return refuse(
-                "auth.mode",
-                format!("unknown auth mode: {}", str_repr(&mode)),
-            )
-        }
+        "jwt" => {}
+        _ => warn(&format!(
+            "auth_mode={}: only a valid API key authenticates a request",
+            str_repr(&mode)
+        )),
     }
     if is_blank(config.auth.worker_bearer_token.as_ref()) {
         return refuse(

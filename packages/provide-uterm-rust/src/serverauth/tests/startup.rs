@@ -59,8 +59,10 @@ fn modes() {
         ("dev_token", "127.0.0.2", "server.host"),
         ("dev", "127.0.0.1", "auth.mode"),
         ("none", "127.0.0.1", "auth.mode"),
-        ("", "127.0.0.1", "auth.mode"),
-        ("oauth", "127.0.0.1", "auth.mode"),
+        ("", "127.0.0.1", "ok"),
+        ("api_key", PUBLIC, "ok"),
+        ("webhook", PUBLIC, "ok"),
+        ("oauth", "127.0.0.1", "ok"),
         ("header", "127.0.0.1", "auth.header_mode_acknowledged"),
     ] {
         assert_eq!(refused(config(mode, host)), field, "{mode} on {host}");
@@ -311,7 +313,6 @@ fn refusals_say_what_is_wrong() {
     for (mut config, message) in [
         (config("dev", "127.0.0.1"), "have been removed"),
         (config("none", "127.0.0.1"), "have been removed"),
-        (config("oauth", "127.0.0.1"), "unknown auth mode: 'oauth'"),
         (public_key("jwt-secret"), "known placeholder"),
         (public_key("hunter2"), "HMAC shared secret shorter than 32"),
     ] {
