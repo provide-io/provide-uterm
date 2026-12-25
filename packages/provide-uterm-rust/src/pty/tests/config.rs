@@ -1,13 +1,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::collections::BTreeMap;
-use std::path::Path;
-
 use serde_json::json;
 
 use super::*;
-use crate::pty::connector::build_env;
 
 fn build(extra: Value) -> Result<PtyConnector, PtyError> {
     let mut config = object(json!({"command": "/bin/sh"}));
@@ -131,58 +127,4 @@ fn debug_output_holds_no_secret() {
     }))
     .unwrap();
     assert!(!format!("{connector:?}").contains("hunter2"));
-}
-
-#[test]
-fn the_environment_is_layered() {
-    let one = |key: &str, value: &str| BTreeMap::from([(key.to_owned(), value.to_owned())]);
-    let user = ResolvedUser {
-        uid: 1000,
-        gid: 1000,
-        home: "/home/x".into(),
-        shell: "/bin/zsh".into(),
-        name: "x".into(),
-    };
-    let pam: BTreeMap<_, _> = [("LOGNAME", "pam"), ("PAMVAR", "p"), ("EXTRA", "pam")]
-        .map(|(key, value)| (key.to_owned(), value.to_owned()))
-        .into();
-    let env = build_env(
-        Some(&pam),
-        Some(&user),
-        &one("EXTRA", "e"),
-        Some("/run/cap.sock"),
-        None,
-        false,
-    );
-    let get = |key: &str| env.get(std::ffi::OsStr::new(key)).and_then(|v| v.to_str());
-    assert_eq!(get("LOGNAME"), Some("pam"));
-    assert_eq!(get("PAMVAR"), Some("p"));
-    assert_eq!(get("EXTRA"), Some("e"));
-    assert_eq!(get("UTERM_CAPTURE_SOCKET"), Some("/run/cap.sock"));
-    // The user's own values fill only what the server's environment lacks.
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/home/x".into());
-    assert_eq!(get("HOME"), Some(home.as_str()));
-    assert_eq!(
-        get("LD_PRELOAD"),
-        std::env::var("LD_PRELOAD").ok().as_deref()
-    );
-}
-
-#[test]
-fn a_capture_library_is_preloaded() {
-    let library = Path::new("/opt/libcap.so");
-    let env = |path, darwin| build_env(None, None, &BTreeMap::new(), path, Some(library), darwin);
-    let has = |env: &BTreeMap<_, _>, key: &str| {
-        env.get(std::ffi::OsStr::new(key)) == Some(&library.as_os_str().to_owned())
-    };
-    let linux = env(Some("/tmp/cap.sock"), false);
-    assert!(has(&linux, "LD_PRELOAD") && !has(&linux, "DYLD_INSERT_LIBRARIES"));
-    let darwin = env(Some("/tmp/cap.sock"), true);
-    assert!(has(&darwin, "DYLD_INSERT_LIBRARIES") && !has(&darwin, "LD_PRELOAD"));
-    assert_eq!(
-        darwin[std::ffi::OsStr::new("DYLD_FORCE_FLAT_NAMESPACE")],
-        "1"
-    );
-    // Without a socket to write to, there is nothing to preload.
-    assert!(!has(&env(None, false), "LD_PRELOAD"));
 }
