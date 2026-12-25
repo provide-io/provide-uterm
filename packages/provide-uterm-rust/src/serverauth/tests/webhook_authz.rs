@@ -185,3 +185,47 @@ async fn the_configuration_chooses_the_engine() {
             .await
     );
 }
+
+/// The configured secret signs what is asked, and the configured time is the
+/// longest an answer is waited for.
+#[tokio::test]
+async fn the_configured_secret_and_timeout_are_used() {
+    let mut config = UtermServerConfig::default();
+    let url =
+        serve(|headers, _| signed(&json!({"allow": headers.contains_key("x-uterm-signature")})))
+            .await;
+    config.governance.authz_webhook_url = Some(url);
+    config.governance.authz_webhook_secret = Some(Secret::from(KEY));
+    let service = authorization_service_from_config(&config, clock());
+    assert!(service.is_admin(&admin()).await);
+
+    // Accepts connections, and never answers.
+    let silent = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let address = silent.local_addr().unwrap();
+    config.governance.authz_webhook_url = Some(format!("http://{address}/"));
+    config.governance.authz_webhook_timeout_s = 0.05;
+    let service = authorization_service_from_config(&config, clock());
+    let (asked, admin) = (std::time::Instant::now(), admin());
+    assert!(!service.is_admin(&admin).await);
+    // The default is two seconds.
+    assert!(asked.elapsed().as_secs_f64() < 1.5);
+}
+
+/// Without an address there is no policy; a blank one is a policy that never
+/// answers, not none.
+#[test]
+fn a_policy_is_configured_by_its_address() {
+    let mut config = UtermServerConfig::default();
+    for (url, is_some) in [
+        (None, false),
+        (Some(""), false),
+        (Some(" "), true),
+        (Some("http://127.0.0.1/"), true),
+    ] {
+        config.governance.policy_webhook_url = url.map(str::to_owned);
+        let gate = policy_gate_from_config(&config, &super::shared(&clock()));
+        assert_eq!(gate.is_some(), is_some, "{url:?}");
+    }
+}

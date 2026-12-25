@@ -100,6 +100,8 @@ pub mod sessionlogger;
 pub mod shell;
 #[cfg(not(mutation_slice))]
 pub mod termsession;
+#[cfg(test)]
+mod testlog;
 #[cfg(not(mutation_slice))]
 pub mod transports;
 #[cfg(not(mutation_slice))]

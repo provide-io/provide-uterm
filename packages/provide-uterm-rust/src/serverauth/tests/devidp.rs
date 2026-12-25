@@ -117,3 +117,22 @@ fn where_the_token_is() {
     assert!(dev_token_path(Some(Path::new("/x"))).is_some());
     let _: Arc<dyn crate::hub::Clock> = DevIdpOptions::default().clock;
 }
+
+/// Workers must present a token: a set one is kept, and a blank one is as good
+/// as none.
+#[test]
+fn a_blank_worker_token_is_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    for (configured, kept) in [(None, false), (Some(""), false), (Some("w"), true)] {
+        let mut auth = AuthConfig {
+            mode: "dev_token".to_owned(),
+            worker_bearer_token: configured.map(Secret::from),
+            ..AuthConfig::default()
+        };
+        setup_dev_idp(&mut auth, &options(dir.path().join("token"))).unwrap();
+        let token = auth.worker_bearer_token.unwrap();
+        assert_eq!(token.expose() == "w", kept);
+        // 32 random bytes in base64.
+        assert!(kept || token.expose().len() == 43);
+    }
+}
