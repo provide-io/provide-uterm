@@ -18,7 +18,13 @@ from typing import Any
 
 
 def _scalar_to_py(value: Any) -> Any:
-    """Normalize Pyodide proxies used for individual SQLite cell values."""
+    """Normalize Pyodide proxies used for individual SQLite cell values.
+
+    ``NULL`` arrives as JavaScript's ``null``, which is falsy, and is neither
+    ``None`` nor anything that fits into JSON.
+    """
+    if not value and not isinstance(value, (str, int, float, bytes)):
+        return None
     to_py = getattr(value, "to_py", None)
     if callable(to_py):
         with contextlib.suppress(Exception):

@@ -12,6 +12,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from cf_js_values import JsNull
 from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 from provide.uterm.cloudflare.state.store import LeaseRecord
@@ -275,7 +276,7 @@ async def test_ensure_meta_loads_from_kv() -> None:
 
     class _FakeKV:
         async def get(self, key):
-            return kv_data if key == "session:w1" else None
+            return kv_data if key == "session:w1" else JsNull()
 
     rt.env.SESSION_REGISTRY = _FakeKV()
     await rt._ensure_entry()
@@ -322,7 +323,7 @@ async def test_ensure_meta_idempotent() -> None:
 
         async def get(self, _key):
             _FakeKV.call_count += 1
-            return
+            return JsNull()
 
     rt.env.SESSION_REGISTRY = _FakeKV()
     await rt._ensure_entry()

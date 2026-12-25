@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from cf_js_values import JsNull
 from cf_reader_double import Reader
 from provide.uterm.api_routes import API_ROUTES, RouteScope
 from provide.uterm.cloudflare.api.http_routes import route_http
@@ -310,8 +311,8 @@ class _Kv:
     def __init__(self) -> None:
         self.values: dict[str, str] = {}
 
-    async def get(self, key: str) -> str | None:
-        return self.values.get(key)
+    async def get(self, key: str) -> str | JsNull:
+        return self.values.get(key, JsNull())
 
     async def put(self, key: str, value: str) -> None:
         self.values[key] = value

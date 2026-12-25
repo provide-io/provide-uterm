@@ -19,22 +19,13 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
+from cf_js_values import JsNull, sql_exec
 from cf_lifecycle_ws import decode
 from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 WORKER_BEARER = "the-bearer-every-worker-of-the-deployment-has"
 ORIGIN = "https://uterm.example.test"
-
-
-class JsNull:
-    """JavaScript's ``null``, which Pyodide does not turn into ``None``."""
-
-    def __bool__(self) -> bool:
-        return False
-
-    def __repr__(self) -> str:
-        return "jsnull"
 
 
 class Registry:
@@ -125,7 +116,7 @@ class Edge:
 
         context = SimpleNamespace(
             storage=SimpleNamespace(
-                sql=SimpleNamespace(exec=self.database.execute), setAlarm=set_alarm, getAlarm=get_alarm
+                sql=SimpleNamespace(exec=sql_exec(self.database)), setAlarm=set_alarm, getAlarm=get_alarm
             ),
             id=SimpleNamespace(name=lambda: self.name),
             getWebSockets=lambda: [socket for socket in self.sockets if socket.closed is None],
@@ -200,26 +191,3 @@ def request(
 
     sent = {"Content-Type": "application/json", **(headers or {})}
     return SimpleNamespace(url=ORIGIN + path, method=method, headers=sent, text=text, json=read_json)
-
-
-class JsRequest:
-    """``Request`` as Pyodide shows it."""
-
-    def __init__(self) -> None:
-        raise TypeError("Class constructor Request cannot be invoked without 'new'")
-
-    @classmethod
-    def new(cls, url: str, **options: Any) -> SimpleNamespace:
-        async def text() -> str:
-            return str(options["body"])
-
-        return SimpleNamespace(url=url, method=options["method"], headers=dict(options["headers"]), text=text)
-
-
-def js_request_modules() -> dict[str, Any]:
-    """The modules of Pyodide that it takes to make a ``Request``."""
-    return {
-        "js": SimpleNamespace(Request=JsRequest),
-        "pyodide": SimpleNamespace(),
-        "pyodide.ffi": SimpleNamespace(to_js=lambda value: value),
-    }

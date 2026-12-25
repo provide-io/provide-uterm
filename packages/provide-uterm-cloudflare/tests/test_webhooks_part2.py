@@ -111,6 +111,15 @@ async def test_deliver_webhook_hands_fetch_headers_that_it_can_read(monkeypatch:
     }
 
 
+async def test_deliver_webhook_without_a_fetch_delivers_nothing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setitem(sys.modules, "js", None)
+    with caplog.at_level("DEBUG"):
+        await _deliver_webhook("https://example.com/hook", {}, None)
+    assert "outbound fetch unavailable" in caplog.text
+
+
 async def test_deliver_webhook_goes_nowhere_but_where_it_was_registered_for() -> None:
     fetch = AsyncMock()
     await _deliver_webhook("https://example.com/hook", {}, "k" * 32, _fetch=fetch)

@@ -6,6 +6,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from cf_js_values import JsNull
 from provide.uterm.cloudflare.state.registry import get_kv_session, list_kv_sessions, update_kv_session
 
 
@@ -16,8 +17,8 @@ def _make_kv() -> SimpleNamespace:
     async def put(key: str, value: str, **_kwargs: object) -> None:
         store[key] = value
 
-    async def get(key: str) -> str | None:
-        return store.get(key)
+    async def get(key: str) -> str | JsNull:
+        return store.get(key, JsNull())
 
     async def delete(key: str) -> None:
         store.pop(key, None)

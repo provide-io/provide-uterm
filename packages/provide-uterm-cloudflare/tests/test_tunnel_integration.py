@@ -18,6 +18,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from cf_js_values import JsNull
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api._tunnel_api import (
     handle_share_route,
@@ -68,9 +69,9 @@ def _mock_env(kv_data: dict[str, str] | None = None) -> MagicMock:
     kv = MagicMock()
     kv.put = AsyncMock()
     if kv_data is not None:
-        kv.get = AsyncMock(side_effect=lambda key: kv_data.get(key))
+        kv.get = AsyncMock(side_effect=lambda key: kv_data.get(key, JsNull()))
     else:
-        kv.get = AsyncMock(return_value=None)
+        kv.get = AsyncMock(return_value=JsNull())
     env.SESSION_REGISTRY = kv
     return env
 

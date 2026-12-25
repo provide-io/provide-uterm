@@ -55,6 +55,11 @@ from provide.uterm.cloudflare.state.registry import (
 OUT = Path(__file__).with_name("cfregistry_golden.json")
 
 
+class _JsNull:
+    def __bool__(self) -> bool:
+        return False
+
+
 class _KV:
     """A key-value store that records what it was asked to do."""
 
@@ -63,11 +68,12 @@ class _KV:
         self.fail = fail
         self.calls: list[str] = []
 
-    async def get(self, key: str) -> str | None:
+    async def get(self, key: str) -> Any:
         self.calls.append(f"get:{key}")
         if self.fail == "get":
             raise RuntimeError("kv unreachable")
-        return self.data.get(key)
+        # The edge has JavaScript's null for a key that is not there: falsy, and not None.
+        return self.data.get(key, _JsNull())
 
     async def put(self, key: str, value: str) -> None:
         self.calls.append(f"put:{key}")

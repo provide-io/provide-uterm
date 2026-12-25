@@ -390,6 +390,9 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
         return None
 
     try:
+        from js import Request  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+        from pyodide.ffi import to_js
+
         namespace = getattr(env, "SESSION_RUNTIME", None)
         if namespace is None:
             return None
@@ -398,18 +401,9 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
         url = f"{target.scheme or 'https'}://{target.netloc or 'worker.invalid'}{path}"
         payload = json.dumps({"invite": str(invite)})
         headers = {"X-Provide-Uterm-Internal": "worker-invite-redemption-v1", "content-type": "application/json"}
-        try:
-            from js import Request  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
-            from pyodide.ffi import to_js
-
-            internal_request = Request.new(url, method="POST", headers=to_js(list(headers.items())), body=payload)
-        except ImportError:
-            from types import SimpleNamespace
-
-            async def _text() -> str:
-                return payload
-
-            internal_request = SimpleNamespace(url=url, method="POST", headers=headers, text=_text)
+        # A class of JavaScript, which takes ``new``, and a list of pairs: neither
+        # a call nor a Python dict means anything to it.
+        internal_request = Request.new(url, method="POST", headers=to_js(list(headers.items())), body=payload)
         response = await namespace.get(namespace.idFromName(tunnel_id)).fetch(internal_request)
         if int(getattr(response, "status", 500)) != 200:
             return None

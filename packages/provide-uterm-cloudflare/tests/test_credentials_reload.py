@@ -23,6 +23,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from cf_js_values import JsNull
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
@@ -78,9 +79,9 @@ def _make_fake_kv(payload: str | None) -> SimpleNamespace:
     """Return a fake KV with a tracked async `get`."""
     call_log: list[str] = []
 
-    async def _get(key: str) -> str | None:
+    async def _get(key: str) -> str | JsNull:
         call_log.append(key)
-        return payload
+        return JsNull() if payload is None else payload
 
     return SimpleNamespace(get=_get, call_log=call_log)
 

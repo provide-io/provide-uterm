@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from cf_js_values import JsNull
 from provide.uterm.cloudflare.api._profiles import route_profiles
 
 # ---------------------------------------------------------------------------
@@ -22,8 +23,8 @@ class _FakeKV:
     def __init__(self) -> None:
         self._data: dict[str, str] = {}
 
-    async def get(self, key: str) -> str | None:
-        return self._data.get(key)
+    async def get(self, key: str) -> str | JsNull:
+        return self._data.get(key, JsNull())
 
     async def put(self, key: str, value: str) -> None:
         self._data[key] = value
@@ -440,9 +441,9 @@ async def test_list_profiles_skips_deleted_kv_entries() -> None:
     # Also simulate a key in list that returns None from get (race condition)
     original_get = kv.get
 
-    async def _get_with_ghost(key: str) -> str | None:
+    async def _get_with_ghost(key: str) -> str | JsNull:
         if key == "profile:ghost":
-            return None
+            return JsNull()
         return await original_get(key)
 
     kv.get = _get_with_ghost
