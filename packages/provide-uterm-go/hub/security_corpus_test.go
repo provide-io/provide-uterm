@@ -50,7 +50,7 @@ func TestStartupWindowCorpus(t *testing.T) {
 	for _, row := range corpus.Rows {
 		h, _ := newTestHub(t, func(cfg *TermHubConfig) {
 			if row.Policy != nil {
-				cfg.OutputPolicyGate, cfg.Redactor = roleRules{rules: row.Policy}, RedactFrameFields
+				cfg.OutputPolicyGate = roleRules{rules: row.Policy}
 			}
 		})
 		ws := newBrowserWS("b")
@@ -80,7 +80,7 @@ func TestStartupWindowCorpus(t *testing.T) {
 func TestStartupScreenIsNotSentWhenThePolicyFails(t *testing.T) {
 	down := errors.New("policy down")
 	h, _ := newTestHub(t, func(cfg *TermHubConfig) {
-		cfg.OutputPolicyGate, cfg.Redactor = roleRules{err: down}, RedactFrameFields
+		cfg.OutputPolicyGate = roleRules{err: down}
 	})
 	ws := newBrowserWS("b")
 	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)

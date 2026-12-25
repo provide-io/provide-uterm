@@ -260,11 +260,11 @@ func TestRedactFrameFieldsFieldDefaults(t *testing.T) {
 	mustEqual(t, out["data"].(string), "", "absent data -> empty")
 }
 
-// --- concrete Redactor + gates -------------------------------------------
+// --- gates ----------------------------------------------------------------
 
 func TestRedactFrameFieldsConcreteRedactor(t *testing.T) {
 	rules := []RedactionRule{{Pattern: `AKIA[0-9A-Z]{16}`, Replacement: "[AWS]"}}
-	out := RedactFrameFields(map[string]any{"type": "term", "data": "id AKIAIOSFODNN7EXAMPLE"}, rules)
+	out := redactFrameFields(map[string]any{"type": "term", "data": "id AKIAIOSFODNN7EXAMPLE"}, NewStreamRedactor(rules))
 	mustEqual(t, out["data"].(string), "id [AWS]", "concrete redactor applies rules")
 }
 
@@ -307,7 +307,6 @@ func TestOutputPolicyGates(t *testing.T) {
 func TestBroadcastRedactsRealSecretViaDefaultRules(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
 		c.OutputPolicyGate = DefaultRulesOutputPolicyGate{}
-		c.Redactor = RedactFrameFields
 	})
 	a := newBrowserWS("a")
 	st := NewWorkerTermState()
@@ -326,7 +325,6 @@ func TestBroadcastRedactsRealSecretViaDefaultRules(t *testing.T) {
 func TestGetLastSnapshotRedactsRealSecret(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
 		c.OutputPolicyGate = DefaultRulesOutputPolicyGate{}
-		c.Redactor = RedactFrameFields
 	})
 	st := NewWorkerTermState()
 	st.LastSnapshot = map[string]any{"type": "snapshot", "screen": "gh ghp_1234567890abcdefghijklmnopqrstuvwxAB x"}

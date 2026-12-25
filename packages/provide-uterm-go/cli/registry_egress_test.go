@@ -105,31 +105,53 @@ func TestASessionCanOnlyBlockMoreTargets(t *testing.T) {
 	}
 }
 
+// firstGuest accepts what comes to listener and tells who came first.
+func firstGuest(listener net.Listener) <-chan string {
+	first := make(chan string, 1)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			select {
+			case first <- conn.RemoteAddr().String():
+			default:
+			}
+			_ = conn.Close()
+		}
+	}()
+	return first
+}
+
 // The address that is dialled is judged too: a session of the configuration
 // file is never created through the API, and a name may answer otherwise later.
+//
+// Connections are accepted in the order they were made, so one made after the
+// session's tells whether the session's came: a listener that is closed at once
+// loses a connection that was made and not yet accepted.
 func TestTheAddressThatIsDialledIsJudged(t *testing.T) {
 	for _, row := range privateBlocks(t) {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
-		reached := make(chan bool, 1)
-		go func() {
-			conn, err := listener.Accept()
-			if err == nil {
-				_ = conn.Close()
-			}
-			reached <- err == nil
-		}()
+		first := firstGuest(listener)
 		r := egressRegistry(row.Server, serverconfig.SessionDefinition{
 			SessionID: "s", ConnectorType: row.Kind, InputMode: "open",
 			ConnectorConfig: row.config("localhost", listener.Addr().(*net.TCPAddr).Port),
 		})
 		status, _ := r.StartSession(context.Background(), "s")
 		r.Shutdown(context.Background())
+		after, err := net.Dial("tcp", listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		reached := <-first != after.LocalAddr().String()
+		_ = after.Close()
 		_ = listener.Close()
-		if got := <-reached; got == row.Effective {
-			t.Errorf("%s: reached the target: %t", row, got)
+		if reached == row.Effective {
+			t.Errorf("%s: reached the target: %t", row, reached)
 		}
 		if row.Effective && (status == nil || status.LastError == nil || !strings.Contains(*status.LastError, "blocked internal address")) {
 			t.Errorf("%s: status %+v", row, status)

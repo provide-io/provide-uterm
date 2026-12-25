@@ -9,6 +9,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,7 +163,7 @@ func TestPTYTransportDisconnectIdempotent(t *testing.T) {
 func TestPTYTransportDisconnectLeavesNobodyInTheGroup(t *testing.T) {
 	ctx := context.Background()
 	for range 6 {
-		tr := NewPTYTransport([]string{"/bin/sh", "-c", processgrouptest.Forking})
+		tr := NewPTYTransport([]string{"/bin/sh", "-c", "echo $$.; " + processgrouptest.Forking})
 		if err := tr.Connect(ctx, "", 0, transports.ConnectOptions{}); err != nil {
 			t.Fatal(err)
 		}
@@ -173,7 +175,11 @@ func TestPTYTransportDisconnectLeavesNobodyInTheGroup(t *testing.T) {
 			}
 			got = append(got, data...)
 		}
-		leader := tr.cmd.Process.Pid
+		number, _, _ := strings.Cut(string(got), ".")
+		leader, err := strconv.Atoi(number)
+		if err != nil {
+			t.Fatal(err)
+		}
 		_ = tr.Disconnect(ctx)
 		if processgroup.Alive(leader, time.Now().Add(time.Minute)) {
 			t.Error("somebody got away")

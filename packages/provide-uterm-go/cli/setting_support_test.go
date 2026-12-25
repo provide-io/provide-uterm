@@ -106,8 +106,6 @@ var otherThanDefault = map[string]map[string]any{
 		"require_upstream_proxy_secret": true, "upstream_proxy_secret": telltale}}, // pragma: allowlist secret
 	"tunnel.token_transport":         {"tunnel": map[string]any{"token_transport": "query"}},
 	"governance.external_connectors": {"governance": map[string]any{"external_connectors": []any{telltale}}},
-	"pam.auto_session":               {"pam": map[string]any{"auto_session": true}},
-	"pam.auto_session_command":       {"pam": map[string]any{"auto_session_command": telltale}},
 	"sessions.presence":              oneSession("presence", true),
 	"sessions.auto_transfer_idle_s":  oneSession("auto_transfer_idle_s", 5),
 	"sessions.keystroke_queue":       oneSession("keystroke_queue", "replay"),

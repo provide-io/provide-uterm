@@ -85,8 +85,8 @@ func (w *sessionWorker) Send(ctx context.Context, data string) error {
 func (w *sessionWorker) SetSize(_ context.Context, _, _ int) error { return nil }
 
 // Snapshot returns the emulator's current screen in the wire shape the bridge
-// sends on. The JSON round-trip is the same one the registry's LastSnapshot
-// uses, so the field names come from one place — the session.Snapshot tags.
+// sends on. It goes through JSON, so that the field names come from one place —
+// the session.Snapshot tags.
 //
 // Neither half of the round-trip is checked because neither can fail:
 // session.Snapshot is a struct of strings, numbers and bools, and what marshals

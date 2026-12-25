@@ -76,6 +76,7 @@ type PTYConnector struct {
 	buffer     string
 	dirty      bool
 	decoder    *screen.UTF8Decoder
+	output     io.WriteCloser
 
 	captureSocket *CaptureSocket
 	captureTmpDir string
@@ -178,6 +179,20 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 	return c, nil
 }
 
+// Command is the program that Start runs.
+func (c *PTYConnector) Command() string { return c.command }
+
+// Size is that of the program's terminal.
+func (c *PTYConnector) Size() (cols, rows int) { return c.cols, c.rows }
+
+// SetOutput has the next Start write what the program writes to sink as well,
+// as it is, and close sink when the program has ended.
+func (c *PTYConnector) SetOutput(sink io.WriteCloser) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.output = sink
+}
+
 // Start authenticates (optionally), resolves the user, sets up capture, and
 // spawns the child in a PTY. Port of PTYConnector.start.
 func (c *PTYConnector) Start(ctx context.Context) error {
@@ -240,13 +255,18 @@ func (c *PTYConnector) Start(ctx context.Context) error {
 	c.readDone = make(chan struct{})
 	master := child.master
 	waitDone := c.waitDone
+	output := c.output
 	c.mu.Unlock()
 
+	go child.reap(waitDone)
+	if output == nil {
+		go c.readLoop(master)
+		return nil
+	}
 	go func() {
-		_ = child.cmd.Wait()
-		close(waitDone)
+		defer func() { _ = output.Close() }()
+		c.readLoop(io.TeeReader(master, output))
 	}()
-	go c.readLoop(master)
 	return nil
 }
 

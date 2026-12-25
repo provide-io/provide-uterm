@@ -197,7 +197,7 @@ func TestCollectorKeepsTheNewestOutput(t *testing.T) {
 			bus.Enqueue("w1", map[string]any{"type": "snapshot", "data": map[string]any{"screen": "old" + text}})
 		},
 	} {
-		bus := hub.NewEventBus(hub.EventBusOptions{})
+		bus := hub.NewEventBus(hub.EventBusOptions{MaxQueueBytes: 4 * maxOutputBytes})
 		capture, err := OpenCapture(bus, "w1")
 		if err != nil {
 			t.Fatal(err)

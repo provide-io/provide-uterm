@@ -310,7 +310,7 @@ func gatedServer(t *testing.T, gate secretGate) *testServer {
 		cfg.SessionPersistence.PreviousKeepDays = 7
 		deps.CaptureState = store
 		deps.Hub = hub.NewTermHub(hub.TermHubConfig{
-			Clock: deps.Clock, OutputPolicyGate: gate, Redactor: hub.RedactFrameFields,
+			Clock: deps.Clock, OutputPolicyGate: gate,
 			OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
 		})
 	})

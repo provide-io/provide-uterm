@@ -66,17 +66,14 @@ describe("refusing to start", () => {
     expect(() => configFromEnv(env)).toThrow(new CloudflareConfigError(message));
   });
 
-  it("has the wording of every secret it refuses", () => {
-    expect(worded.filter(({ message }) => message.startsWith("JWT_PUBLIC_KEY_PEM"))).toHaveLength(3);
+  it("has the wording of every token setting it cannot verify", () => {
+    expect(worded.filter(({ message }) => message.startsWith("JWT_"))).toHaveLength(13);
   });
 
-  it("counts the characters of a secret, and not what they are stored in", () => {
+  it("counts the characters of a token, and not what they are stored in", () => {
     // Each of these takes two of JavaScript's units, and Python's strip() takes a \x1f away.
     for (const text of ["\u{1f511}".repeat(31), `${"\u{1f511}".repeat(31)}\x1f`]) {
       expect(() => configFromEnv({ WORKER_BEARER_TOKEN: text })).toThrow(/at least 32 characters/);
-      expect(() => configFromEnv(envWith({ JWT_ALGORITHMS: "HS256", JWT_PUBLIC_KEY_PEM: text }))).toThrow(
-        /at least 32 characters/,
-      );
     }
     expect(() => configFromEnv({ WORKER_BEARER_TOKEN: "\u{1f511}".repeat(32) })).not.toThrow();
   });
@@ -135,36 +132,10 @@ describe("refusing to start", () => {
     }
   });
 
-  it("refuses HMAC combined with anything asymmetric", () => {
-    // With both an HS* algorithm and an asymmetric key or JWKS URL, a token
-    // can be forged by using the public key bytes as the HMAC secret. The
-    // resulting deployment looks fine and accepts forged tokens.
-    for (const name of [
-      "HMAC combined with an asymmetric algorithm",
-      "HMAC combined with a JWKS URL",
-      "HMAC combined with a public key PEM",
-      "HMAC combined with a certificate",
-    ]) {
-      const record = invalidCase(name);
-      expect(() => configFromEnv(record?.env as Record<string, string>)).toThrow(
-        /algorithm-confusion|must not combine/,
-      );
-    }
-  });
-
-  it("allows HMAC on its own", () => {
-    // The rule is about the combination. A deployment using only shared
-    // secrets is not at risk from it.
-    expect(validCase("an HMAC algorithm on its own")).toBeDefined();
-    expect(validCase("several HMAC algorithms")).toBeDefined();
-    expect(() => configFromEnv(envWith({ JWT_ALGORITHMS: "HS256" }))).not.toThrow();
-  });
-
-  it("does not mistake a raw shared secret for an asymmetric key", () => {
-    // A PEM marker is what makes a key asymmetric. An HMAC secret has none,
-    // so refusing it would block a legitimate configuration.
-    const env = validCase("an HMAC algorithm with a raw secret")?.env as Record<string, string>;
-    expect(configFromEnv(env).jwt.public_key_pem).toBe(env.JWT_PUBLIC_KEY_PEM);
+  it("takes a key pinned beside the URL its keys are read from", () => {
+    expect(validCase("a key beside a JWKS URL")).toBeDefined();
+    const env = envWith({ JWT_PUBLIC_KEY_PEM: "k", JWT_JWKS_URL: "https://idp/jwks" });
+    expect(configFromEnv(env).jwt.public_key_pem).toBe("k");
   });
 
   it("refuses a numeric setting that is not a number", () => {
@@ -277,10 +248,7 @@ describe("falling back", () => {
   });
 
   it("trims the algorithms it is given", () => {
-    expect(configFromEnv(envWith({ JWT_ALGORITHMS: " RS256 , ES384 " })).jwt.algorithms).toStrictEqual([
-      "RS256",
-      "ES384",
-    ]);
+    expect(configFromEnv(envWith({ JWT_ALGORITHMS: " RS256 , " })).jwt.algorithms).toStrictEqual(["RS256"]);
   });
 
   it("turns an empty optional into nothing", () => {

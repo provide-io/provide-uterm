@@ -88,7 +88,7 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 	}
 	id := server.PythonStr(payload["session_id"])
 	quoted := server.PythonRepr(id)
-	if !sessionIDValid(id) {
+	if !serverconfig.IsSessionID(id) {
 		return def, refused(`session_id must match ^[\w\-]+$, got: %s`, quoted)
 	}
 	if len(id) > serverconfig.MaxSessionIDBytes {
@@ -127,26 +127,4 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 		def.RecordingEnabled = &records
 	}
 	return def, nil
-}
-
-// sessionIDValid mirrors the ^[\w\-]+$ constraint without pulling in the
-// unexported serverconfig validator.
-func sessionIDValid(id string) bool {
-	if id == "" {
-		return false
-	}
-	for _, c := range id {
-		// The accepted classes are one boolean statement rather than a switch
-		// with an empty arm: Go's cover tool instruments case BODIES, not case
-		// expressions, so in switch form every comparison here lands outside any
-		// covered block and the mutation gate reports it NOT COVERED —
-		// unkillable by any test. As an assignment the comparisons sit inside a
-		// covered block, so the boundary mutants are reachable and killed by
-		// TestSessionIDValidCharsetBoundaries.
-		allowed := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
-		if !allowed {
-			return false
-		}
-	}
-	return true
 }

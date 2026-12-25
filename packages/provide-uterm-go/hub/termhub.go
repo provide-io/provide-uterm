@@ -45,7 +45,6 @@ type TermHubConfig struct {
 	// nil → true.
 	DelegateRoles              *bool
 	OutputPolicyGate           OutputPolicyGate
-	Redactor                   Redactor
 	BehavioralAuditGate        BehavioralAuditGate
 	BehavioralThresholds       BehavioralThresholds
 	BehavioralAuditIntervalS   float64
@@ -114,7 +113,6 @@ type TermHub struct {
 	resumeStore         ResumeTokenStore
 	policyGate          PolicyGate
 	outputPolicyGate    OutputPolicyGate
-	redactor            Redactor
 	behavioralAuditGate BehavioralAuditGate
 	behavioralThresh    BehavioralThresholds
 	telemetrySink       TelemetrySink
@@ -227,7 +225,6 @@ func NewTermHub(cfg TermHubConfig) *TermHub {
 		resumeStore:         cfg.ResumeStore,
 		policyGate:          policyGate,
 		outputPolicyGate:    cfg.OutputPolicyGate,
-		redactor:            cfg.Redactor,
 		behavioralAuditGate: auditGate,
 		behavioralThresh:    cfg.BehavioralThresholds,
 		telemetrySink:       cfg.TelemetrySink,

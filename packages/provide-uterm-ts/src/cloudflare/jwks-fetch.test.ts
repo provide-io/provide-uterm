@@ -70,6 +70,11 @@ describe("the key set fetch", () => {
     expect(asked).toEqual(row.requests.map((line) => line.replace("https://idp.example", "")));
   });
 
+  it.each(["[]", '["k1"]', "null", "7", '"keys"'])("refuses %s, which is no key set", async (body) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
+    await expect(requestJwks("https://idp/jwks")).rejects.toThrow("JWKS fetch failed: the answer is no key set");
+  });
+
   it("refuses an answer without a body", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null));
     await expect(requestJwks("https://idp/jwks")).rejects.toThrow("JWKS fetch failed: SyntaxError");

@@ -31,18 +31,19 @@ func shareReq(path, cookieName, cookieVal string) *http.Request {
 
 func TestShareSessionIDFor(t *testing.T) {
 	cases := map[string]string{
-		"/api/sessions/s1":          "s1",
-		"/api/sessions/s1/status":   "s1",
-		"/app/session/s2":           "s2",
-		"/app/operator/s2":          "s2",
-		"/app/replay/s2":            "s2",
-		"/app/inspect/s2":           "s2",
-		"/ws/browser/s3/term":       "s3",
-		"/worker/s4/hijack":         "s4",
-		"/worker/s4/hijack/acquire": "s4",
-		"/app/connect":              "",
-		"/app/":                     "",
-		"/healthz":                  "",
+		"/api/sessions/s1":            "s1",
+		"/api/sessions/s1/status":     "s1",
+		"/app/session/s2":             "s2",
+		"/app/operator/s2":            "s2",
+		"/app/replay/s2":              "s2",
+		"/app/inspect/s2":             "s2",
+		"/ws/browser/s3/term":         "s3",
+		"/worker/s4/hijack":           "s4",
+		"/worker/s4/hijack/acquire":   "s4",
+		"/api/sessions/\u00e9t\u00e9": "\u00e9t\u00e9",
+		"/app/connect":                "",
+		"/app/":                       "",
+		"/healthz":                    "",
 	}
 	for path, want := range cases {
 		if got := shareSessionIDFor(path); got != want {

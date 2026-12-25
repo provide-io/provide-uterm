@@ -37,6 +37,8 @@ export interface PyJsonDumpsOptions {
    * byte sizes against.
    */
   separators?: readonly [string, string];
+  /** Write `NaN` and `Infinity` for a float that is not finite, as CPython does by default. Defaults to `true`. */
+  allowNan?: boolean;
 }
 
 /** CPython's short escapes, by code point. */
@@ -170,10 +172,13 @@ function encodeNumber(value: number): string {
   return Number.isSafeInteger(value) ? String(value) : BigInt(value).toString();
 }
 
-/** The words `json.dumps` writes for a float JSON has no literal for. */
-function encodeFloat(value: number): string {
+/** The words `json.dumps` writes for a float JSON has no literal for, where it may. */
+function encodeFloat(value: number, allowNan: boolean): string {
   if (Number.isFinite(value)) {
     return floatRepr(value);
+  }
+  if (!allowNan) {
+    throw new TypeError(`Out of range float values are not JSON compliant: ${value}`);
   }
   if (Number.isNaN(value)) {
     return "NaN";
@@ -229,6 +234,7 @@ export function pyJsonDumps(value: unknown, options: PyJsonDumpsOptions = {}): s
   const sortKeys = options.sortKeys ?? true;
   const ensureAscii = options.ensureAscii ?? true;
   const [itemSeparator, keySeparator] = options.separators ?? [",", ":"];
+  const allowNan = options.allowNan ?? true;
 
   const encode = (node: unknown): string => {
     if (node === null) {
@@ -241,7 +247,7 @@ export function pyJsonDumps(value: unknown, options: PyJsonDumpsOptions = {}): s
       return encodeNumber(node);
     }
     if (node instanceof PyFloat) {
-      return encodeFloat(node.value);
+      return encodeFloat(node.value, allowNan);
     }
     if (node instanceof PyInt) {
       return node.text;
