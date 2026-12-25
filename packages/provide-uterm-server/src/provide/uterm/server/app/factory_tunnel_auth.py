@@ -13,6 +13,7 @@ dependency.
 
 from __future__ import annotations
 
+import re
 import time
 from typing import TYPE_CHECKING
 
@@ -20,15 +21,25 @@ from provide.telemetry import get_logger
 from provide.uterm.same_secret import same_secret
 from provide.uterm.server.auth import extract_bearer_token
 from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.server.config_schema import mount_prefix
 
 if TYPE_CHECKING:
-    import re
-
     from starlette.requests import HTTPConnection
 
-    from provide.uterm.server.models import ServerConfig
+    from provide.uterm.server.models import ServerConfig, UiConfig
 
 logger = get_logger(__name__)
+
+
+def share_session_patterns(ui: UiConfig) -> tuple[re.Pattern[str], ...]:
+    """The paths that the share cookie of a session is good for, its pages among them."""
+    pages = re.escape(mount_prefix(ui.app_path))
+    return (
+        re.compile(r"^/api/sessions/(?P<session_id>[\w\-]+)(?:/.*)?$"),
+        re.compile(rf"^{pages}/(?:session|operator|replay|inspect)/(?P<session_id>[\w\-]+)$"),
+        re.compile(r"^/ws/browser/(?P<session_id>[\w\-]+)/term$"),
+        re.compile(r"^/worker/(?P<session_id>[\w\-]+)/hijack(?:/.*)?$"),
+    )
 
 
 def share_session_id_for(path: str, patterns: tuple[re.Pattern[str], ...]) -> str | None:

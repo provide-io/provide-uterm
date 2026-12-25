@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import re
 import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, cast
@@ -51,6 +50,7 @@ from provide.uterm.server.app.factory_sweeps import (
 from provide.uterm.server.app.factory_tunnel_auth import (
     resolve_tunnel_share_principal,
     resolve_tunnel_ws_worker_principal,
+    share_session_patterns,
 )
 from provide.uterm.server.app.hub_authz import build_require_hub_route_authz
 from provide.uterm.server.app.middleware import (
@@ -111,16 +111,6 @@ logger = get_logger(__name__)
 # Delay between FastAPI startup completing and the auto-start session loop
 # beginning.  Gives the event loop time to finish route/middleware init.
 _AUTO_START_DELAY_S = 0.15
-
-_SHARE_SESSION_PATTERNS = (
-    re.compile(r"^/api/sessions/(?P<session_id>[\w\-]+)(?:/.*)?$"),
-    # ``inspect`` is included so HTTP-tunnel share cookies reach the inspector
-    # page that the CLI documents.  Without it, /app/inspect/{id} falls through
-    # to normal JWT auth and returns 401 even after a valid invite bootstrap.
-    re.compile(r"^/app/(?:session|operator|replay|inspect)/(?P<session_id>[\w\-]+)$"),
-    re.compile(r"^/ws/browser/(?P<session_id>[\w\-]+)/term$"),
-    re.compile(r"^/worker/(?P<session_id>[\w\-]+)/hijack(?:/.*)?$"),
-)
 
 
 async def _aclose_webhook_gates(*gates: _GateClient | None) -> None:
@@ -237,6 +227,8 @@ def create_server_app(
     def _inc_metric(name: str, value: int = 1) -> None:
         metrics[name] = metrics.get(name, 0) + value
 
+    share_patterns = share_session_patterns(config.ui)
+
     async def _require_authenticated(connection: HTTPConnection) -> None:
         async def _resolve_configured_principal(connection: HTTPConnection) -> Principal:
             # Keep the existing local-auth resolver path (including API-key
@@ -263,7 +255,7 @@ def create_server_app(
             )
             return
 
-        share_principal = resolve_tunnel_share_principal(connection, config=config, patterns=_SHARE_SESSION_PATTERNS)
+        share_principal = resolve_tunnel_share_principal(connection, config=config, patterns=share_patterns)
         if share_principal is not None:
             connection.state.uterm_principal = share_principal
             return

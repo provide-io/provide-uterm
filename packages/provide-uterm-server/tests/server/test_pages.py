@@ -193,11 +193,22 @@ def test_tunnel_control_cookie_allows_operator_page_without_jwt() -> None:
     assert '"share_token"' not in r.text
 
 
+@pytest.mark.parametrize("app_path", ["/", "/console", "/tools/a.b"])
+@pytest.mark.parametrize("kind", ["session", "replay", "inspect"])
+def test_a_share_cookie_is_good_for_the_pages_wherever_they_are(app_path: str, kind: str) -> None:
+    app = _jwt_app_public_session("shared", app_path=app_path)
+    _seed_tunnel_tokens(app, "shared", share_token="share-token-123", control_token="control-token-123")
+    with TestClient(app) as c:
+        assert c.get(f"{app_path.rstrip('/')}/{kind}/shared").status_code == 401
+        c.cookies.set("uterm_tunnel_shared", "share-token-123")
+        assert c.get(f"{app_path.rstrip('/')}/{kind}/shared").status_code == 200
+
+
 def test_tunnel_share_cookie_allows_inspect_page_without_jwt() -> None:
     """HTTP-tunnel inspect page must accept share cookies.
 
     Regression guard: /app/inspect/{id} was missing from the
-    _SHARE_SESSION_PATTERNS regex, so inspect pages would 401 on a valid
+    share paths, so inspect pages would 401 on a valid
     tunnel cookie.
     """
 
@@ -365,8 +376,9 @@ def test_connect_view_200_includes_fitaddon(client: TestClient) -> None:
 # ── token_cookie on page requests ────────────────────────────────────────────
 
 
-def _jwt_app_public_session(session_id: str):  # type: ignore[return]
+def _jwt_app_public_session(session_id: str, app_path: str = "/app"):  # type: ignore[return]
     cfg = default_server_config()
+    cfg.ui.app_path = app_path
     cfg.auth = AuthConfig(
         mode="jwt",
         jwt_public_key_pem=_TEST_KEY,

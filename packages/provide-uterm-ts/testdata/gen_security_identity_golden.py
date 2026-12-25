@@ -61,6 +61,9 @@ differently admits somebody the reference refuses.
   is missing. No error holds a secret.
 * ``auth_modes``: the HTTP ``status`` a whole server in this ``mode`` answers
   ``GET /api/sessions`` with, for the ``headers`` sent. ``{key}`` is a good API key.
+* ``share_paths``: the ``session`` whose share cookie is good for ``path``, on a
+  server whose pages are under ``ui.app_path``, here as it was written; null: no
+  cookie is, and the caller has to say who it is as anywhere else.
 * ``worker_admission``: whether a peer that sends ``presented`` as its bearer token
   (null: no header) may register as worker ``w1`` on the worker socket
   (``worker``) and as its tunnel agent (``tunnel``), where the tunnel may have a
@@ -142,6 +145,7 @@ from starlette.testclient import WebSocketDenialResponse
 from provide.uterm.auth import ResolvedIdentity
 from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server import egress
+from provide.uterm.server.app.factory_tunnel_auth import share_session_id_for, share_session_patterns
 from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.fanout._controller import FanOutController
@@ -160,6 +164,7 @@ from provide.uterm.server.bridge.hub.ext import (
 from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes.rest import _hijack_acquire, _hijack_release
+from provide.uterm.server.config_schema import UiConfig, mount_prefix
 from provide.uterm.server.graphical_targets import (
     GraphicalTargetDefinition,
     GraphicalTargetError,
@@ -610,6 +615,28 @@ def _auth_mode_cases() -> list[dict[str, Any]]:
     return rows
 
 
+def _share_path_cases() -> list[dict[str, Any]]:
+    rows = []
+    for app_path in ("/app", "/console", "tools/a.b/", "/"):
+        ui = UiConfig(app_path=app_path)
+        patterns = share_session_patterns(ui)
+        at = mount_prefix(ui.app_path)
+        pages = [f"{at}/{page}/s1" for page in ("session", "operator", "replay", "inspect", "connect")]
+        others = [
+            "/app/session/s1",
+            "/tools/a-b/session/s1",
+            f"/x{at}/session/s1",
+            f"{at}/session/s1/x",
+            f"{at}/session",
+        ]
+        rest = ["/api/sessions/s1", "/api/sessions/s1/events", "/ws/browser/s1/term", "/worker/s1/hijack/acquire"]
+        rows += [
+            {"app_path": app_path, "path": path, "session": share_session_id_for(path, patterns)}
+            for path in dict.fromkeys(pages + others + rest)
+        ]
+    return rows
+
+
 # The cut at 500 characters goes through the secret of the second.
 HELD_COMMANDS = ["echo " + "x" * 600 + "\n", "echo " + "x" * 475 + " password=" + "hunter2" * 6 + " --now\n", "id\n"]
 
@@ -749,6 +776,7 @@ def main() -> None:
         "auth_startup": startup_cases(),
         "worker_admission": _admission_cases(),
         "auth_modes": _isolated(_auth_mode_cases),
+        "share_paths": _share_path_cases(),
         "worker_token_refusals": _isolated(_worker_token_refusals),
         "fanout_hold": [asyncio.run(_hold_case(command)) for command in HELD_COMMANDS],
         "fanout_outcomes": outcome_cases(),

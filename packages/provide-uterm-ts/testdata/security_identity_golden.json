@@ -14239,6 +14239,283 @@
       "secp256k1": "-----BEGIN PUBLIC KEY-----\nMFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAELkDxbjrmLzLpf3asXFdumpP8yQci3jT4\nwKa32DQsaEtT3phra0rkJ16SLDw6rX4tdweg3/AuHXRsbOwYZ7C+Vw==\n-----END PUBLIC KEY-----\n"
     }
   },
+  "share_paths": [
+    {
+      "app_path": "/app",
+      "path": "/app/session/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/app/operator/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/app/replay/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/app/inspect/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/app/connect/s1",
+      "session": null
+    },
+    {
+      "app_path": "/app",
+      "path": "/tools/a-b/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/app",
+      "path": "/x/app/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/app",
+      "path": "/app/session/s1/x",
+      "session": null
+    },
+    {
+      "app_path": "/app",
+      "path": "/app/session",
+      "session": null
+    },
+    {
+      "app_path": "/app",
+      "path": "/api/sessions/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/api/sessions/s1/events",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/ws/browser/s1/term",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/worker/s1/hijack/acquire",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/session/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/operator/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/replay/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/inspect/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/connect/s1",
+      "session": null
+    },
+    {
+      "app_path": "/console",
+      "path": "/app/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/console",
+      "path": "/tools/a-b/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/console",
+      "path": "/x/console/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/session/s1/x",
+      "session": null
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/session",
+      "session": null
+    },
+    {
+      "app_path": "/console",
+      "path": "/api/sessions/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/api/sessions/s1/events",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/ws/browser/s1/term",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/worker/s1/hijack/acquire",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/session/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/operator/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/replay/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/inspect/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/connect/s1",
+      "session": null
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/app/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a-b/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/x/tools/a.b/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/session/s1/x",
+      "session": null
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/session",
+      "session": null
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/api/sessions/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/api/sessions/s1/events",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/ws/browser/s1/term",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/worker/s1/hijack/acquire",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/session/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/operator/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/replay/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/inspect/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/connect/s1",
+      "session": null
+    },
+    {
+      "app_path": "/",
+      "path": "/app/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/",
+      "path": "/tools/a-b/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/",
+      "path": "/x/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/",
+      "path": "/session/s1/x",
+      "session": null
+    },
+    {
+      "app_path": "/",
+      "path": "/session",
+      "session": null
+    },
+    {
+      "app_path": "/",
+      "path": "/api/sessions/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/api/sessions/s1/events",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/ws/browser/s1/term",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/worker/s1/hijack/acquire",
+      "session": "s1"
+    }
+  ],
   "ssh_gateway": [
     {
       "accepted_key": "alice",

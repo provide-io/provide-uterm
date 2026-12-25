@@ -46,14 +46,17 @@ from starlette.testclient import TestClient, WebSocketDenialResponse
 
 from provide.uterm.server import create_server_app, default_server_config
 from provide.uterm.server.app import factory_impl
+from provide.uterm.server.app.factory_tunnel_auth import share_session_patterns
 from provide.uterm.server.auth import Principal
+from provide.uterm.server.models import UiConfig
 
 _WORKER_TOKEN = "uterm-test-worker-bearer-value-32-bytes"
 _ENDPOINT = "/api/durability/capabilities"
 
 
-def _app(*, worker_token: str | None = _WORKER_TOKEN) -> Any:
+def _app(*, worker_token: str | None = _WORKER_TOKEN, app_path: str = "/app") -> Any:
     config = default_server_config()
+    config.ui.app_path = app_path
     config.auth.worker_bearer_token = worker_token
     return create_server_app(config, api_only=True)
 
@@ -282,12 +285,12 @@ def test_the_share_resolver_is_given_this_servers_config_and_patterns(
         return None
 
     monkeypatch.setattr(factory_impl, "resolve_tunnel_share_principal", _record)
-    app = _app()
+    app = _app(app_path="/console")
     with _anon(app) as client:
         client.get(_ENDPOINT)
 
     assert seen["config"] is app.state.uterm_config
-    assert seen["patterns"] is factory_impl._SHARE_SESSION_PATTERNS
+    assert seen["patterns"] == share_session_patterns(UiConfig(app_path="/console"))
 
 
 def test_a_tunnel_worker_principal_authenticates_a_websocket(monkeypatch: pytest.MonkeyPatch) -> None:
