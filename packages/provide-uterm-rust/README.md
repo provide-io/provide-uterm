@@ -328,6 +328,9 @@ Known differences:
   no effect; the server says so when it starts.
 - A shared secret in a published key set (`"kty": "oct"`) checks nothing: what
   is published is no secret. Neither server starts with a JWKS and HMAC anyway.
+- Tokens signed with Ed448, `ES512` or `ES256K` are refused: the library that
+  checks signatures knows none of them. Ed25519, `ES256`, `ES384`, `RS*`, `PS*`
+  and `HS*` are checked.
 - An `https` webhook whose URL has an IPv6 address for a host cannot be reached
   through `security.egress_proxy_url`: the HTTP client fails after the
   `CONNECT`. Nothing is sent.
