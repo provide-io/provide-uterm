@@ -84,7 +84,22 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := requiredJSONBody(w, r)
+	if !ok {
+		return
+	}
+	// Zero, blank and false all mean no port was given, as in the reference.
+	var port *int
+	if given := body["port"]; given != "" && given != false {
+		var err error
+		if port, err = wholeNumber(body, "port"); err != nil {
+			detailError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		if port != nil && *port == 0 {
+			port = nil
+		}
+	}
 	now := s.clock.Wall()
 	profile := serverconfig.ConnectionProfile{
 		ProfileID:        "profile-" + randHex(12),
@@ -92,7 +107,7 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		Name:             strDefault(strings.TrimSpace(stringField(body, "name")), "Unnamed"),
 		ConnectorType:    strDefault(stringField(body, "connector_type"), "ssh"),
 		Host:             optString(strings.TrimSpace(stringField(body, "host"))),
-		Port:             optPort(body),
+		Port:             port,
 		Username:         optString(strings.TrimSpace(stringField(body, "username"))),
 		Tags:             stringList(body["tags"]),
 		InputMode:        strDefault(stringField(body, "input_mode"), "open"),
@@ -126,8 +141,19 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := requiredJSONBody(w, r)
+	if !ok {
+		return
+	}
+	port, perr := wholeNumber(body, "port")
+	if perr != nil {
+		detailError(w, http.StatusUnprocessableEntity, perr.Error())
+		return
+	}
 	updates := allowedProfileUpdates(body)
+	if port != nil {
+		updates["port"] = *port
+	}
 	updated, uerr := s.deps.Profiles.UpdateProfile(id, updates)
 	if uerr != nil {
 		detailError(w, http.StatusUnprocessableEntity, uerr.Error())
@@ -179,7 +205,10 @@ func (s *Server) handleConnectProfile(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := requiredJSONBody(w, r)
+	if !ok {
+		return
+	}
 	connectorConfig := map[string]any{}
 	if profile.Host != nil {
 		connectorConfig["host"] = *profile.Host
@@ -261,14 +290,6 @@ func optString(v string) *string {
 		return nil
 	}
 	return &v
-}
-
-func optPort(body map[string]any) *int {
-	if v, ok := floatField(body, "port"); ok {
-		p := int(v)
-		return &p
-	}
-	return nil
 }
 
 func stringList(v any) []string {

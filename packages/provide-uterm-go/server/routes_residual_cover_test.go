@@ -279,11 +279,18 @@ func sseServer(t *testing.T) *testServer {
 	return ts
 }
 
-func TestEventStreamRejectsInvalidPattern(t *testing.T) {
-	ts := sseServer(t)
-	rec := ts.do("GET", "/api/sessions/s1/events/stream?pattern=(", "", adminHeaders())
+// A usable pattern the bus is configured not to take.
+func TestEventStreamReportsWatchRefusal(t *testing.T) {
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Hub = hub.NewTermHub(hub.TermHubConfig{
+			Clock: deps.Clock, Logger: deps.Logger, OnMetric: deps.Metrics.Inc,
+			EventBus: hub.NewEventBus(hub.EventBusOptions{MaxPatternLength: 1}),
+		})
+	})
+	ts.reg.add("s1", "admin1", "public")
+	rec := ts.do("GET", "/api/sessions/s1/events/stream?pattern=ab", "", adminHeaders())
 	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("bad pattern = %d %s; want 500", rec.Code, rec.Body.String())
+		t.Fatalf("refused pattern = %d %s; want 500", rec.Code, rec.Body.String())
 	}
 }
 

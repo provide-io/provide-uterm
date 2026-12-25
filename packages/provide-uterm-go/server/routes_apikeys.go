@@ -87,14 +87,15 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusUnprocessableEntity, "tenant_id is server-assigned and cannot be supplied")
 		return
 	}
-	var expiresIn *int
-	if raw, present := floatField(body, "expires_in_s"); present {
-		if raw < 60 {
-			detailError(w, http.StatusUnprocessableEntity, "expires_in_s must be >= 60")
-			return
-		}
-		v := int(raw)
-		expiresIn = &v
+	// A lifetime that cannot be read must not become a key that never expires.
+	expiresIn, err := wholeNumber(body, "expires_in_s")
+	if err != nil {
+		detailError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if expiresIn != nil && *expiresIn < 60 {
+		detailError(w, http.StatusUnprocessableEntity, "expires_in_s must be >= 60")
+		return
 	}
 	// Tenant is derived from the authenticated principal, never client input: a
 	// tenant-scoped admin mints keys bound to their own tenant (isolated); a

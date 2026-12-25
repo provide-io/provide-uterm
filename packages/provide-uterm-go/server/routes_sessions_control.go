@@ -172,10 +172,14 @@ func (s *Server) handleWatchSessionEvents(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	pattern, ok := watchPattern(w, r)
+	if !ok {
+		return
+	}
 	p := WatchParams{
 		TimeoutMS: queryInt(r, "timeout_ms", 5000, 100, 30000),
 		MaxEvents: queryInt(r, "max_events", 50, 1, 200),
-		Pattern:   r.URL.Query().Get("pattern"),
+		Pattern:   pattern,
 	}
 	if et := r.URL.Query().Get("event_types"); et != "" {
 		p.EventTypes = splitCSV(et)

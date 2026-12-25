@@ -66,7 +66,7 @@ func TestWatchSessionEventsBusBootstrap(t *testing.T) {
 	res, err := r.WatchSessionEvents(context.Background(), "provide-shell", server.WatchParams{
 		TimeoutMS: 1000,
 		MaxEvents: 2,
-		Pattern:   "n",
+		Pattern:   new("n"),
 	})
 	if err != nil {
 		t.Fatalf("bootstrap: %v", err)
@@ -87,7 +87,7 @@ func TestWatchSessionEventsWatchError(t *testing.T) {
 	if _, err := r.WatchSessionEvents(context.Background(), "provide-shell", server.WatchParams{
 		TimeoutMS: 1000,
 		MaxEvents: 5,
-		Pattern:   "[", // invalid regex -> compile error
+		Pattern:   new("["), // invalid regex -> compile error
 	}); err == nil {
 		t.Fatal("expected pattern compile error")
 	}

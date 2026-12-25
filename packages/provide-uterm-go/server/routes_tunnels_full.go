@@ -87,7 +87,10 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := requiredJSONBody(w, r)
+	if !ok {
+		return
+	}
 	requestedTTL, err := wholeNumber(body, "ttl_s")
 	if err != nil {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())

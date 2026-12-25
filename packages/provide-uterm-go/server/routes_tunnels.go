@@ -33,7 +33,10 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := requiredJSONBody(w, r)
+	if !ok {
+		return
+	}
 	connectorType := strDefault(strings.TrimSpace(stringField(body, "connector_type")), "ssh")
 	displayName := strDefault(stringField(body, "display_name"), connectorType)
 	inputMode := strDefault(stringField(body, "input_mode"), "open")

@@ -12,6 +12,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // TestTunnelTTLCorpus replays POST /api/tunnels: a lifetime that is not a whole
@@ -102,4 +104,139 @@ func TestDecodeJSONKeepsHugeNumbers(t *testing.T) {
 func decodeJSONText(text string) (map[string]any, bool) {
 	r, _ := http.NewRequest("POST", "/", strings.NewReader(text)) //nolint:noctx // never sent
 	return decodeJSONBody(r)
+}
+
+func profileServer(t *testing.T) *testServer {
+	t.Helper()
+	return newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Profiles = serverconfig.NewFileProfileStore(t.TempDir())
+	})
+}
+
+// TestUnusableRequestsCorpus replays the requests this package itself refuses;
+// what the session registry refuses is replayed on the whole server, in cli.
+func TestUnusableRequestsCorpus(t *testing.T) {
+	var rows []struct {
+		Name, Method, Path, Body string
+		Status                   int
+		Detail                   *string
+	}
+	decodeCorpus(t, "security_requests", "unusable", &rows)
+	for _, row := range rows {
+		if row.Method+row.Path == "POST/api/sessions" {
+			continue
+		}
+		ts := profileServer(t)
+		ts.reg.add("s1", "alice", "public")
+		rec := ts.do(row.Method, row.Path, row.Body, adminHeaders())
+		if rec.Code != row.Status || row.Detail != nil && decode(t, rec.Body.Bytes())["detail"] != *row.Detail {
+			t.Errorf("%s: %d %s", row.Name, rec.Code, rec.Body.String())
+		}
+		if len(ts.reg.deleted) != 0 {
+			t.Errorf("%s: deleted %v", row.Name, ts.reg.deleted)
+		}
+		if row.Path == "/api/profiles" {
+			var stored []any
+			_ = json.Unmarshal(ts.do("GET", "/api/profiles", "", adminHeaders()).Body.Bytes(), &stored)
+			if (len(stored) == 1) != (row.Status == http.StatusOK) {
+				t.Errorf("%s: stored %v", row.Name, stored)
+			}
+		}
+	}
+}
+
+// A port that is blank, zero or false was not given; one an update cannot read
+// is refused rather than taken for a cleared port.
+func TestProfilePort(t *testing.T) {
+	ts := profileServer(t)
+	for _, port := range []string{`""`, `0`, `"0"`, `false`, `null`} {
+		rec := ts.do("POST", "/api/profiles", `{"port": `+port+`}`, adminHeaders())
+		if rec.Code != http.StatusOK || decode(t, rec.Body.Bytes())["port"] != nil {
+			t.Errorf("%s: %d %s", port, rec.Code, rec.Body.String())
+		}
+	}
+	id, _ := decode(t, ts.do("POST", "/api/profiles", `{"port": 22}`, adminHeaders()).Body.Bytes())["profile_id"].(string)
+	for _, step := range []struct {
+		port   string
+		status int
+		want   any
+	}{
+		{`"soon"`, http.StatusUnprocessableEntity, 22.0},
+		{`"2222"`, http.StatusOK, 2222.0},
+		{`null`, http.StatusOK, nil},
+	} {
+		rec := ts.do("PUT", "/api/profiles/"+id, `{"port": `+step.port+`}`, adminHeaders())
+		stored := decode(t, ts.do("GET", "/api/profiles/"+id, "", adminHeaders()).Body.Bytes())
+		if rec.Code != step.status || stored["port"] != step.want {
+			t.Errorf("port %s: %d, stored %v", step.port, rec.Code, stored["port"])
+		}
+	}
+}
+
+// TestFanoutMalformedBodyCorpus: a body that is no object is refused by each
+// route that reads one, the empty body included.
+func TestFanoutMalformedBodyCorpus(t *testing.T) {
+	var answers map[string]struct {
+		Body   map[string]any
+		Status int
+	}
+	decodeCorpus(t, "fanout_routes", "malformed_body", &answers)
+	ts := newTestServer(t, nil)
+	created := decode(t, ts.do("POST", "/api/fanout/groups", `{"name": "g"}`, adminHeaders()).Body.Bytes())
+	group := "/api/fanout/groups/" + created["group_id"].(string)
+	paths := map[string]string{"create": "/api/fanout/groups", "send": group + "/send", "grant": group + "/grants"}
+	if len(answers) != len(paths) {
+		t.Fatalf("corpus covers %v", answers)
+	}
+	for route, want := range answers {
+		for _, body := range []string{"[]", "null", `"x"`, "{", ""} {
+			rec := ts.do("POST", paths[route], body, adminHeaders())
+			if rec.Code != want.Status || !reflect.DeepEqual(decode(t, rec.Body.Bytes()), want.Body) {
+				t.Errorf("%s of %q: %d %s", route, body, rec.Code, rec.Body.String())
+			}
+		}
+	}
+}
+
+// A body that cannot be read is not a request for the defaults.
+func TestUnreadableBodyCreatesNothing(t *testing.T) {
+	ts := profileServer(t)
+	id, _ := decode(t, ts.do("POST", "/api/profiles", `{"name": "p"}`, adminHeaders()).Body.Bytes())["profile_id"].(string)
+	for _, route := range []string{
+		"POST /api/tunnels", "POST /api/connect", "POST /api/profiles",
+		"PUT /api/profiles/" + id, "POST /api/profiles/" + id + "/connect",
+	} {
+		method, path, _ := strings.Cut(route, " ")
+		rec := ts.do(method, path, `[1]`, adminHeaders())
+		if rec.Code != http.StatusUnprocessableEntity || len(ts.reg.created) != 0 {
+			t.Errorf("%s: %d %s", route, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// A bulk delete never reaches further than its filter says.
+func TestBulkDeleteFilterIsNotWidened(t *testing.T) {
+	for _, tc := range []struct {
+		filter  string
+		status  int
+		deleted []string
+	}{
+		{`{"state": null}`, http.StatusOK, nil},
+		{`{"state": ["stopped"]}`, http.StatusOK, nil},
+		{`{"older_than_s": "soon"}`, http.StatusUnprocessableEntity, nil},
+		{`{"older_than_s": "nan"}`, http.StatusUnprocessableEntity, nil},
+		{`{"older_than_s": [1]}`, http.StatusUnprocessableEntity, nil},
+		{`{"older_than_s": " 1e12 "}`, http.StatusOK, nil},
+		{`{"older_than_s": "60"}`, http.StatusOK, []string{"s1"}},
+		{`{"state": " stopped ", "older_than_s": null}`, http.StatusOK, []string{"s1"}},
+	} {
+		ts := newTestServer(t, nil)
+		ts.reg.add("s1", "admin1", "public")
+		stoppedAt := ts.srv.clock.Wall() - 3600
+		ts.reg.statuses["s1"].LifecycleState, ts.reg.statuses["s1"].StoppedAt = LifecycleStopped, &stoppedAt
+		rec := ts.do("DELETE", "/api/sessions", `{"filter": `+tc.filter+`}`, adminHeaders())
+		if rec.Code != tc.status || !reflect.DeepEqual(ts.reg.deleted, tc.deleted) {
+			t.Errorf("%s: %d %s, deleted %v", tc.filter, rec.Code, rec.Body.String(), ts.reg.deleted)
+		}
+	}
 }

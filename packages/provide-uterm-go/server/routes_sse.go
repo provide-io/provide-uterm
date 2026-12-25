@@ -31,6 +31,10 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	pattern, ok := watchPattern(w, r)
+	if !ok {
+		return
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -46,10 +50,6 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 	var eventTypes []string
 	if et := r.URL.Query().Get("event_types"); et != "" {
 		eventTypes = splitCSV(et)
-	}
-	var pattern *string
-	if pat := r.URL.Query().Get("pattern"); pat != "" {
-		pattern = &pat
 	}
 	// A share viewer's stream is registered so a revoke can end it, then checked
 	// once registered: a revoke between the read check and here would otherwise
