@@ -33,5 +33,5 @@ async def test_of_sessions(registry: Registry) -> None:
 
 async def test_of_profiles(registry: Registry) -> None:
     env = SimpleNamespace(SESSION_REGISTRY=registry)
-    answer: Any = await route_profiles(request("/api/profiles"), env, "/api/profiles", "GET", "alice")
+    answer: Any = await route_profiles(request("/api/profiles"), env, "/api/profiles", "GET", "alice", is_admin=True)
     assert [profile["profile_id"] for profile in json.loads(answer.body)] == NAMES

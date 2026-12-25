@@ -23,6 +23,7 @@ from cf_js_values import JsNull, sql_exec
 from cf_lifecycle_ws import decode
 from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
+from provide.uterm.cloudflare.entry import Default
 
 from provide.uterm.control_channel import encode_control_frame
 
@@ -203,6 +204,30 @@ class Edge:
 
     async def browser(self, role: str = "admin", subject: str = "someone") -> Socket:
         return await self.join(f"/ws/browser/{self.name}/term", signed_in(role, subject))
+
+
+class Fleet:
+    """The Worker before real objects."""
+
+    def __init__(self) -> None:
+        self.registry = Registry()
+        self.objects: dict[str, Edge] = {}
+        env = SimpleNamespace(
+            AUTH_MODE="jwt",
+            JWT_JWKS_URL=JWKS_URL,
+            WORKER_BEARER_TOKEN=WORKER_BEARER,
+            SESSION_REGISTRY=self.registry,
+            SESSION_RUNTIME=SimpleNamespace(idFromName=lambda name: name, get=self._object),
+        )
+        self.worker = Default(None, env)
+
+    def _object(self, name: str) -> Any:
+        if name not in self.objects:
+            self.objects[name] = Edge(name, self.registry)
+        return SimpleNamespace(fetch=self.objects[name].runtime.fetch)
+
+    async def ask(self, path: str, headers: dict[str, str], method: str = "GET", body: object = None) -> Any:
+        return await self.worker.fetch(request(path, method=method, body=body, headers=headers))
 
 
 @contextmanager

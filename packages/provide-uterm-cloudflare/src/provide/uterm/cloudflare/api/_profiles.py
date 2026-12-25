@@ -54,15 +54,21 @@ async def route_profiles(
     path: str,
     method: str,
     principal_id: str,
+    *,
+    is_admin: bool,
 ) -> object:
-    """Dispatch /api/profiles routes.  *principal_id* is the authenticated user."""
+    """Dispatch /api/profiles routes.  *principal_id* is the authenticated user.
+
+    A shell of the edge is for admins, so nobody else may make a profile of
+    one, or a session from it.
+    """
     kv = getattr(env, "SESSION_REGISTRY", None)
     if kv is None:
         return json_response({"error": "SESSION_REGISTRY not configured"}, status=500)
 
     # POST /api/profiles (create)
     if path == "/api/profiles" and method == "POST":
-        return await _create(request, kv, principal_id)
+        return await _create(request, kv, principal_id, is_admin=is_admin)
 
     # GET /api/profiles (list)
     if path == "/api/profiles" and method == "GET":
@@ -77,7 +83,7 @@ async def route_profiles(
         return json_response({"error": "not_found"}, status=404)
 
     if sub == "connect" and method == "POST":
-        return await _connect(request, env, kv, pid, principal_id)
+        return await _connect(request, env, kv, pid, principal_id, is_admin=is_admin)
     if sub == "" and method == "GET":
         return await _get(kv, pid, principal_id)
     if sub == "" and method == "PUT":
@@ -137,7 +143,7 @@ async def _get(kv: object, pid: str, principal_id: str) -> object:
     return json_response(p)
 
 
-async def _create(request: object, kv: object, principal_id: str) -> object:
+async def _create(request: object, kv: object, principal_id: str, *, is_admin: bool) -> object:
     body = await read_json_or_default(request)
     problem = body_problem(body, _FIELDS)
     if problem is not None:
@@ -146,6 +152,8 @@ async def _create(request: object, kv: object, principal_id: str) -> object:
     ct = body.get("connector_type") or "ssh"
     if ct not in _CONNECTOR_TYPES:
         return json_response({"detail": f"invalid connector_type: {ct}"}, status=422)
+    if ct == "ushell" and not is_admin:
+        return json_response({"detail": "insufficient privileges"}, status=403)
     profile = {
         "profile_id": f"profile-{uuid.uuid4().hex[:12]}",
         "owner": principal_id,
@@ -199,11 +207,14 @@ async def _connect(
     kv: object,
     pid: str,
     principal_id: str,
+    *,
+    is_admin: bool,
 ) -> object:
     p = await _kv_get_profile(kv, pid)
     if p is None:
         return json_response({"detail": f"unknown profile: {pid}"}, status=404)
-    if not _can_access(p, principal_id):
+    ct = str(p.get("connector_type") or "shell")
+    if not _can_access(p, principal_id) or (ct == "ushell" and not is_admin):
         return json_response({"detail": "insufficient privileges"}, status=403)
     # The request body is deliberately not read. The only field the FastAPI
     # route takes from it is ``password``, and credentials must never be
@@ -212,7 +223,6 @@ async def _connect(
     # Build session entry (same shape as /api/connect)
     import json as _json
 
-    ct = str(p.get("connector_type") or "shell")
     prefix = "ushell" if ct == "ushell" else "connect"
     session_id = f"{prefix}-{uuid.uuid4().hex[:12]}"
     connector_config: dict[str, Any] = {}

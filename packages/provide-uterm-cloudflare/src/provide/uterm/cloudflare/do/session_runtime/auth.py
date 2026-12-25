@@ -17,6 +17,8 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.uterm.cloudflare._session_ids import is_a_shell
+
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.auth.jwt import (
         JwtValidationError,
@@ -50,6 +52,8 @@ class _AuthMixin:
     """Mixin providing JWT/share-token authentication helpers for SessionRuntime."""
 
     def _share_role_for_request(self, request: object) -> str | None:
+        if is_a_shell(self.worker_id):  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            return None
         ip_binding = bool(getattr(self.config, "tunnel_ip_binding", False))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
         token = None

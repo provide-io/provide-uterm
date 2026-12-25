@@ -7,14 +7,10 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
-from typing import Any
 from urllib.parse import quote
 
 import pytest
-from cf_session_doubles import WORKER_BEARER, Edge, Registry, bearer, request, signed_in
-from cf_tokens import JWKS_URL
-from provide.uterm.cloudflare.entry import Default
+from cf_session_doubles import WORKER_BEARER, Edge, Fleet, bearer, signed_in
 
 NAMES = ["büro", "端末-1", "сервер_٣", "a" * 200, "端" * 66]
 NO_NAMES = {
@@ -28,30 +24,6 @@ NO_NAMES = {
     "encoded twice": "b%C3%BCro",
     "no text": "\udcff",
 }
-
-
-class Fleet:
-    """The Worker before real objects."""
-
-    def __init__(self) -> None:
-        self.registry = Registry()
-        self.objects: dict[str, Edge] = {}
-        env = SimpleNamespace(
-            AUTH_MODE="jwt",
-            JWT_JWKS_URL=JWKS_URL,
-            WORKER_BEARER_TOKEN=WORKER_BEARER,
-            SESSION_REGISTRY=self.registry,
-            SESSION_RUNTIME=SimpleNamespace(idFromName=lambda name: name, get=self._object),
-        )
-        self.worker = Default(None, env)
-
-    def _object(self, name: str) -> Any:
-        if name not in self.objects:
-            self.objects[name] = Edge(name, self.registry)
-        return SimpleNamespace(fetch=self.objects[name].runtime.fetch)
-
-    async def ask(self, path: str, headers: dict[str, str], method: str = "GET", body: object = None) -> Any:
-        return await self.worker.fetch(request(path, method=method, body=body, headers=headers))
 
 
 def _encoded(name: str) -> str:

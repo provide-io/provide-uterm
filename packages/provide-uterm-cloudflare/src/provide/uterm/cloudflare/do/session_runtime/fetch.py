@@ -18,7 +18,7 @@ import time
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
-from provide.uterm.cloudflare._session_ids import path_of
+from provide.uterm.cloudflare._session_ids import is_a_shell, path_of
 from provide.uterm.same_secret import same_secret
 
 if TYPE_CHECKING:
@@ -275,6 +275,9 @@ class _FetchMixin:
             _principal, auth_error = await self.resolve_principal(request)
             if auth_error is not None:
                 return auth_error
+        # Whoever connects as a worker or types raw did not say who he is.
+        if is_a_shell(self.worker_id) and (_is_worker_ws or await self.browser_role_for_request(request) != "admin"):
+            return Response.json({"error": "forbidden"}, status=403)
         if upgrade_header == "websocket":
             from js import WebSocketPair  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
 
