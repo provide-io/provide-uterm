@@ -290,7 +290,7 @@ func adminSessionScopeFromClaims(claims jwt.MapClaims) (*string, error) {
 func (p *LocalIdentityProvider) jwtKeyFunc(token *jwt.Token) (any, error) {
 	if p.published != nil {
 		kid, _ := token.Header["kid"].(string)
-		return p.published.key(context.Background(), kid)
+		return p.published.key(kid)
 	}
 	if !isBlank(p.Auth.JWTPublicKeyPEM) {
 		if strings.HasPrefix(token.Method.Alg(), "HS") {

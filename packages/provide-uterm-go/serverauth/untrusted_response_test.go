@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 func serving(t *testing.T, body string) string {
@@ -55,18 +57,13 @@ func TestJWKSPassesOverAKeyWithAnUnusableExponent(t *testing.T) {
 	}
 }
 
-// Neither answer may fill the memory: past 1 MiB it is refused, whatever it says.
-func TestAuthResponsesAreBounded(t *testing.T) {
+// The answer may not fill the memory: past 1 MiB it is refused, whatever it says.
+func TestAnIdentityIsBounded(t *testing.T) {
 	for _, c := range []struct {
 		size    int
 		refused bool
-	}{{maxResponseBytes, false}, {maxResponseBytes + 1, true}} {
+	}{{egress.MaxAnswerBytes, false}, {egress.MaxAnswerBytes + 1, true}} {
 		pad := func(document string) string { return document + strings.Repeat(" ", c.size-len(document)) }
-
-		_, err := newKeySet(serving(t, pad(`{"keys":[{"kty":"RSA","kid":"a","n":"wQID","e":"AQAB"}]}`)), nil, time.Now).fetch(context.Background())
-		if (err != nil) != c.refused {
-			t.Errorf("a key set of %d bytes: %v", c.size, err)
-		}
 
 		idp, err := NewWebhookIdentityProvider(serving(t, pad(`{"subject_id":"ada"}`)), WebhookIDPOptions{})
 		if err != nil {

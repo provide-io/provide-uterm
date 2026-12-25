@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -173,9 +174,12 @@ func (w *WebhookIdentityProvider) post(ctx context.Context, body []byte, headers
 		return nil, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	content, err := readResponse(resp.Body)
+	content, err := io.ReadAll(io.LimitReader(resp.Body, egress.MaxAnswerBytes+1))
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(content) > egress.MaxAnswerBytes {
+		return nil, nil, fmt.Errorf("the response is longer than %d bytes", egress.MaxAnswerBytes)
 	}
 	if resp.StatusCode/100 != 2 { // a redirect too: nobody has checked where it leads
 		return nil, nil, fmt.Errorf("webhook IdP returned status %d", resp.StatusCode)
