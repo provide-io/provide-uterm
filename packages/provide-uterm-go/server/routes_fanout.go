@@ -14,6 +14,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fanout"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
@@ -283,12 +284,19 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	s.recordFanoutSend(p.SubjectID, sourceIP(r), data, result)
+	writeJSON(w, http.StatusOK, result.Map())
+}
+
+// recordFanoutSend puts into the audit log what subject sent to a group, over
+// whichever way it came. Port of record_send.
+func (s *Server) recordFanoutSend(subject, sourceIP, data string, result fanout.Result) {
 	// Redacted whole: a cut could leave part of a secret that no rule knows.
 	command := screen.FirstChars(hub.WithoutSecrets(data), auditedCommandMax)
-	s.audit(r, "fanout.send", "", map[string]any{
-		"group_id": groupID, "send_id": result.SendID, "command": command,
+	s.deps.Audit.Record(audit.Event{
+		Action: "fanout.send", Principal: subject, SourceIP: sourceIP,
+		Detail: map[string]any{"group_id": result.GroupID, "send_id": result.SendID, "command": command},
 	})
-	writeJSON(w, http.StatusOK, result.Map())
 }
 
 // handleFanoutGrant grants another principal access to a group (creator only).
