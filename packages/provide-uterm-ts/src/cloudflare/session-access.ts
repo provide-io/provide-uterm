@@ -36,8 +36,10 @@ export interface SessionRequest {
   caller: Caller;
 }
 
-/** Answers for one thing that can be asked of a session. */
-export type SessionHandler = (asked: SessionRequest) => Promise<Response>;
+/** Answers for one thing that can be asked of a session, with what stands in the path. */
+export type SessionHandler = (
+  asked: SessionRequest & { params: Readonly<Record<string, string>> },
+) => Promise<Response>;
 
 /** Who sent a request that was let in. */
 export async function callerOf(request: Request, context: SessionAuthContext): Promise<Caller> {
@@ -93,9 +95,9 @@ export function requireAdmin({ role }: Caller): void {
 }
 
 /** Turn away whoever may only look on. */
-export function requireChange({ session, caller }: SessionRequest): void {
+export function requireChange({ session, caller }: SessionRequest, error = "owner or admin role required"): void {
   if (!mayChange(caller, session.state.meta)) {
-    throw new Refusal(403, "owner or admin role required");
+    throw new Refusal(403, error);
   }
 }
 

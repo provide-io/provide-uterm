@@ -28,6 +28,7 @@ import {
   type SessionRequest,
   textField,
 } from "./session-access.ts";
+import { createWebhook, deleteWebhook, listWebhooks } from "./webhook-routes.ts";
 import { pollUntil, wallNow } from "./workerd.ts";
 
 /** How long a worker has for an analysis, and how often is looked whether it is there. */
@@ -215,6 +216,9 @@ export const SESSION_CAPABILITIES: Readonly<Record<string, SessionHandler>> = {
   "sessions.recording": recording,
   "sessions.recording_entries": recordingEntries,
   "sessions.recording_download": downloadRecording,
+  "sessions.webhooks.create": createWebhook,
+  "sessions.webhooks.list": listWebhooks,
+  "sessions.webhooks.delete": deleteWebhook,
 };
 
 /** Answer a request about the session itself, for somebody who may see it. */
@@ -223,13 +227,14 @@ async function handleApiRequest(asked: SessionRequest): Promise<Response> {
   const { workerId, meta } = session.state;
   const found = dispatchApiRoute(request.method, url.pathname, API_ROUTE_REGISTRY);
   const handler = found.outcome === "matched" ? SESSION_CAPABILITIES[found.capability] : undefined;
-  if (handler === undefined || (found as { params: Record<string, string> }).params.session_id !== workerId) {
+  const { params } = found as { params: Record<string, string> };
+  if (handler === undefined || params.session_id !== workerId) {
     return notFound(url.pathname);
   }
   if (!mayRead(caller, meta)) {
     throw new Refusal(403, "forbidden");
   }
-  return await handler(asked);
+  return await handler({ ...asked, params });
 }
 
 /** Answer somebody who was let in, and whose request is no other site's. */

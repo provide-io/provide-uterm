@@ -43,6 +43,7 @@ import {
 import { randomId, SessionState } from "./session-state.ts";
 import { SocketRegistry, wsKey } from "./socket-registry.ts";
 import type { SessionEvent } from "./store.ts";
+import { WebhookDeliveries } from "./webhook-delivery.ts";
 import { type DurableObjectContext, monotonicNow, type RuntimeSocket, type WorkerEnv, wallNow } from "./workerd.ts";
 import { frameForWire } from "./ws-send.ts";
 
@@ -75,7 +76,8 @@ export class Session {
   readonly registry: SocketRegistry;
   readonly flow: FlowController;
   readonly #ctx: DurableObjectContext;
-  readonly #env: WorkerEnv;
+  readonly env: WorkerEnv;
+  readonly #webhooks: WebhookDeliveries;
   /** Sockets that left, which the runtime may go on listing. */
   readonly #gone = new WeakSet<RuntimeSocket>();
   readonly #limits = new WeakMap<RuntimeSocket, BrowserLimits>();
@@ -83,9 +85,10 @@ export class Session {
 
   constructor(ctx: DurableObjectContext, env: WorkerEnv, config: CloudflareConfig) {
     this.#ctx = ctx;
-    this.#env = env;
+    this.env = env;
     this.config = config;
     this.state = new SessionState(ctx, config);
+    this.#webhooks = new WebhookDeliveries(env, this.state.store);
     this.entry = new SessionEntry(env.SESSION_REGISTRY);
     this.flow = new FlowController({
       highWater: config.limits.backpressure_high_water_bytes,
@@ -468,10 +471,11 @@ export class Session {
     this.sendWorker({ type: "snapshot_req", req_id: crypto.randomUUID(), ts: wallNow() });
   }
 
-  /** Record what the worker said, and pass it on to whoever is watching. */
+  /** Record what the worker said, and pass it on to whoever is watching or asked for it. */
   publish(frame: Record<string, unknown>): SessionEvent {
     const event = this.state.store.appendEvent(this.state.workerId, String(frame.type), frame);
     this.broadcast(frame);
+    this.#ctx.waitUntil(this.#webhooks.fire(this.state.workerId, event));
     const text = plainText(frame);
     if (text !== undefined) {
       for (const socket of [...this.registry.raw.values()] as RuntimeSocket[]) {
@@ -577,7 +581,7 @@ export class Session {
     if (this.state.deleted) {
       return;
     }
-    await updateKvSession(this.#env, this.state.workerId, {
+    await updateKvSession(this.env, this.state.workerId, {
       connected,
       hijacked: this.state.hijack.session !== undefined,
       input_mode: this.state.inputMode,

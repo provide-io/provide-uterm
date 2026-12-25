@@ -49,6 +49,8 @@ export interface DurableObjectNamespace {
 export interface WorkerEnv extends RegistryEnv {
   [setting: string]: unknown;
   SESSION_RUNTIME?: DurableObjectNamespace;
+  /** What webhooks' secrets are put away under, in base64: 32 bytes. */
+  WEBHOOK_SECRET_KEY?: unknown;
 }
 
 /** Seconds since the epoch. */
