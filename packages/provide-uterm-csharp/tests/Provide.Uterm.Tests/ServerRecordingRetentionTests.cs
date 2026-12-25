@@ -8,6 +8,7 @@ using Provide.Uterm.Hub;
 using Provide.Uterm.Recording;
 using Provide.Uterm.Server;
 using Provide.Uterm.Tests.Coverage100;
+using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests;
 
@@ -32,6 +33,8 @@ public sealed class ServerRecordingRetentionTests : IDisposable
 
     private IEnumerable<string?> Left() => Directory.EnumerateFiles(_dir).Select(Path.GetFileName).Order(StringComparer.Ordinal);
 
+    private static readonly HashSet<string> Nobody = [];
+
     private static Event Read(string text) =>
         new() { ["event"] = "read", ["data"] = new Dictionary<string, object?> { ["text"] = text } };
 
@@ -46,23 +49,51 @@ public sealed class ServerRecordingRetentionTests : IDisposable
 
         using var store = new LocalFileStore(_dir);
         var deleted = new List<(string?, double)>();
-        store.DeleteOlderThan(60, Now, (path, age) => deleted.Add((Path.GetFileName(path), age)), (_, error) => throw error);
+        store.DeleteOlderThan(60, Now, Nobody, (path, age) => deleted.Add((Path.GetFileName(path), age)), (_, error) => throw error);
 
         Assert.Equal(["notes.txt", "young.jsonl"], Left());
         Assert.Equal([("old.0123.jsonl", 1000), ("old.jsonl", 60)], deleted.Order());
     }
 
+    /// <summary>
+    /// Against testdata/recordingsweep_golden.json, a copy of the TypeScript corpus that is
+    /// recorded from Python: a session that is alive keeps its recording, whatever its age.
+    /// </summary>
     [Fact]
-    public async Task A_session_that_goes_on_records_into_a_new_file()
+    public async Task The_recording_of_a_silent_session_stays()
     {
-        using var store = new LocalFileStore(_dir);
-        await store.StartSessionAsync("s", new Dictionary<string, object?>());
-        Aged("s.jsonl", 60);
-        store.DeleteOlderThan(60, Now, (_, _) => { }, (_, error) => throw error);
-        Assert.Empty(Left());
+        var retention = Golden("recordingsweep_golden.json", "retention_s").GetInt64();
+        foreach (var row in Rows("recordingsweep_golden.json", "sweeps", 9))
+        {
+            foreach (var path in Directory.EnumerateFiles(_dir)) File.Delete(path);
+            foreach (var file in row.GetProperty("ages_s").EnumerateObject()) Aged(file.Name, file.Value.GetInt64());
+            var before = Left().ToList();
+            var log = new ConcurrentQueue<string>();
+            Dictionary<string, string> states = row.GetProperty("sessions").EnumerateObject().ToDictionary(one => one.Name, one => one.Value.GetString()!);
+            await using (await C100Server.StartAsync(new C100Server.Options
+            {
+                Clock = new ManualClock(Now),
+                Configure = config => config.Recording.RetentionS = retention,
+                Hub = hub => hub.OnLog = (_, message) => log.Enqueue(message),
+                Deps = (config, hub) =>
+                {
+                    Aged("done.jsonl", retention);
+                    var deps = C100Server.Default(
+                        config, hub, recording: new LocalFileStore(_dir), clock: hub.Clock, recordingSweep: TimeSpan.FromMilliseconds(100));
+                    foreach (var id in states.Keys) deps.Registry.Upsert(new() { SessionId = id, ConnectorType = "tunnel", AutoStart = false });
+                    foreach (var item in deps.Registry.ListWithDefinitions()) item.Status!.LifecycleState = states.GetValueOrDefault(item.Status.SessionId, "stopped");
+                    return deps;
+                },
+            }))
+            {
+                // Every file has been looked at once this one is gone twice.
+                await UntilAsync(() => !File.Exists(Path.Combine(_dir, "done.jsonl")));
+                Aged("done.jsonl", retention);
+                await UntilAsync(() => !File.Exists(Path.Combine(_dir, "done.jsonl")));
+            }
 
-        await store.AppendEventsAsync("s", [Read("later")]);
-        Assert.Equal("read", Assert.Single(await store.GetEntriesAsync("s", new Query()))["event"]?.ToString());
+            Assert.Equal(row.GetProperty("deleted").EnumerateArray().Select(name => name.GetString()), before.Except(Left()));
+        }
     }
 
     [Fact]
@@ -79,7 +110,7 @@ public sealed class ServerRecordingRetentionTests : IDisposable
             },
         };
         var failed = new List<(string?, string)>();
-        store.DeleteOlderThan(60, Now, (_, _) => { }, (path, error) => failed.Add((Path.GetFileName(path), error.Message)));
+        store.DeleteOlderThan(60, Now, Nobody, (_, _) => { }, (path, error) => failed.Add((Path.GetFileName(path), error.Message)));
         Assert.Equal([("a.jsonl", "busy")], failed);
         Assert.Equal(["a.jsonl"], Left());
     }
@@ -88,7 +119,7 @@ public sealed class ServerRecordingRetentionTests : IDisposable
     public void Without_a_directory_there_is_nothing_to_delete()
     {
         using var store = new LocalFileStore(Path.Combine(_dir, "none"));
-        store.DeleteOlderThan(60, Now, (_, _) => throw new InvalidOperationException(), (_, error) => throw error);
+        store.DeleteOlderThan(60, Now, Nobody, (_, _) => throw new InvalidOperationException(), (_, error) => throw error);
     }
 
     private static async Task<C100Server> ServerAsync(IRecordingStore store, long retention, ConcurrentQueue<string> log) =>

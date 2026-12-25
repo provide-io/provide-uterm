@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from provide.uterm.server.bridge.frames import make_hello_frame
+from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.routes.ws_gui_vnc import (
     _close_quietly,
     check_vnc_relay_authz,
@@ -289,6 +290,63 @@ def test_ws_relay_handles_text_empty_and_inject_messages() -> None:
         while b"RFB 003.008\n" not in bytes(up_w.buf) and time.monotonic() < deadline:
             time.sleep(0.01)
     assert b"RFB 003.008\n" in bytes(up_w.buf)
+
+
+def _until(done: Any) -> None:
+    deadline = time.monotonic() + 10.0
+    while not done():
+        assert time.monotonic() < deadline
+        time.sleep(0.005)
+
+
+_CTRL = bytes([4, 1, 0, 0, 0, 0, 0xFF, 0xE3])
+_CLICK = bytes([5, 1, 0, 9, 0, 9])
+_PASTE = bytes([6, 0, 0, 0, 0, 0, 0, 1]) + b"x"
+_ASK = bytes([3, 1]) + bytes(8)
+
+
+@pytest.mark.parametrize("end", ["released", "expired", "taken over", "gone with the worker"])
+@pytest.mark.parametrize("typed", [_CTRL, _CLICK, _PASTE])
+def test_input_ends_with_the_lease(end: str, typed: bytes) -> None:
+    """The role and the lease were looked at when the socket was opened, and never again."""
+    hub = TermHub()
+    up_r, up_w = _FakeUpstreamR(), _FakeUpstreamW()
+    hub.vnc_upstream_factory = AsyncMock(return_value=(up_r, up_w))  # type: ignore[attr-defined]
+    client = _relay_client(hub)
+    with client:
+        call = client.portal.call  # type: ignore[union-attr]
+        worker = AsyncMock()
+        call(hub.register_worker, WID, worker)
+
+        def acquire(hijack_id: str) -> None:
+            async def acquired() -> bool:
+                return (
+                    await hub.try_acquire_rest_hijack(
+                        WID, owner="a", lease_s=60, hijack_id=hijack_id, now=time.monotonic(), acquired_by="alice"
+                    )
+                )[0]
+
+            assert call(acquired)
+
+        acquire(HID)
+        with client.websocket_connect(PATH + "?target_id=lab-vnc") as ws:
+            assert ws.receive_bytes().startswith(b"RFB ")
+            ws.send_bytes(b"RFB 003.008\n" + bytes([1, 1]))
+            ws.send_bytes(typed)
+            _until(lambda: typed in bytes(up_w.buf))
+
+            if end == "expired":
+                hub.registry.get(WID).hijack_session.lease_expires_at = time.monotonic()  # type: ignore[union-attr]
+            elif end == "gone with the worker":
+                hub.registry._workers.clear()
+            else:
+                call(hub.release_rest_hijack, WID, HID)
+                if end == "taken over":
+                    acquire("bb" * 16)
+            ws.send_bytes(typed)
+            ws.send_bytes(_ASK)
+            _until(lambda: _ASK in bytes(up_w.buf))
+            assert bytes(up_w.buf).count(typed) == 1
 
 
 def test_ws_factory_error_closes_connection() -> None:

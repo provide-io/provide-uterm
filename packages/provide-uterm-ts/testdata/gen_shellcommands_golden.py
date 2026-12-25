@@ -261,6 +261,9 @@ def _pictures() -> list[Case]:
         case("a picture with a speed", RED_PNG, "--cols 2 --rows 1 --fps 5"),
         case("an animation", RED_BLUE_GIF),
         case("an animation with a speed and a loop", RED_BLUE_GIF, "--cols 1 --rows 1 --fps 0.5 --loop"),
+        case("a picture larger than its screen", gif(picture((0, 0, 5, 4), "0" * 20))),
+        case("a picture beside its screen", gif(picture((4, 0, 1, 1), "0"))),
+        case("the second picture is outside", gif(picture((0, 0, 4, 4), "0" * 16), picture((0, 0, 60_000, 1), "0"))),
         *(case(name, body, "--cols 4 --rows 2") for name, body in _compositions()),
     ]
 

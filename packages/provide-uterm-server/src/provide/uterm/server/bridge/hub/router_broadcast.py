@@ -55,8 +55,14 @@ logger = get_logger(__name__)
 #: out the buffer's cap.
 _DECKMUX_STATE_FRAME_TYPES = frozenset({MSG_PRESENCE_SYNC, MSG_PRESENCE_LEAVE, MSG_CONTROL_TRANSFER})
 
+#: What the hello says as well, as of the browser's registration.
+_SESSION_STATE_FRAME_TYPES = frozenset({"worker_connected", "worker_disconnected", "input_mode_changed"})
+
 #: The screen frame, held and coalesced rather than dropped — see below.
 _SNAPSHOT_FRAME_TYPE = "snapshot"
+_HIJACK_STATE_FRAME_TYPE = "hijack_state"
+#: Each says all there is to say, so only the newest is worth keeping.
+_WHOLE_STATE_FRAME_TYPES = frozenset({_SNAPSHOT_FRAME_TYPE, _HIJACK_STATE_FRAME_TYPE})
 
 
 # A browser inside its startup window is not yet in the broadcast set, so
@@ -65,8 +71,14 @@ _SNAPSHOT_FRAME_TYPE = "snapshot"
 # sequence already carries the same information.
 #
 # A ``term`` chunk is covered by the ``initial_snapshot`` the hello hands over,
-# so replaying it would print the screen twice, and ``hijack_state`` is sent to
-# the browser directly during startup. Those are correctly dropped.
+# so replaying it would print the screen twice. It is correctly dropped.
+#
+# ``hijack_state`` is sent to the browser directly during startup too, and so are
+# the worker's presence and the input mode, in the hello. But each says how things
+# were when it was sent: a hijack that begins between that and the activation was
+# unknown to the browser until the next change. What is held for a
+# ``hijack_state`` is only that there is one, because its owner is "me" for one
+# browser and "other" for the rest; it is made when it is delivered.
 #
 # ``snapshot`` was dropped on the reasoning that "a newer one supersedes it" —
 # which assumes there IS a newer one. A terminal that emits one burst and then
@@ -102,7 +114,8 @@ def _survives_startup_window(msg: dict[str, Any]) -> bool:
     """Whether *msg* must be held for browsers still in their startup window."""
     if msg.get("_channel") == "http":
         return True
-    return msg.get("type") in _DECKMUX_STATE_FRAME_TYPES or msg.get("type") == _SNAPSHOT_FRAME_TYPE
+    kind = msg.get("type")
+    return kind in _DECKMUX_STATE_FRAME_TYPES or kind in _SESSION_STATE_FRAME_TYPES or kind == _SNAPSHOT_FRAME_TYPE
 
 
 # A browser that never finishes its startup sequence must not be able to grow
@@ -121,11 +134,11 @@ def _buffer_for_startup_browsers(hub: Any, st: Any, msg: dict[str, Any], worker_
         if ws not in hub._startup_pending_browsers:
             continue
         queued = hub._startup_pending_frames.setdefault(ws, [])
-        if msg.get("type") == _SNAPSHOT_FRAME_TYPE:
-            # Absolute screen state: keep the newest and drop the one it
+        if msg.get("type") in _WHOLE_STATE_FRAME_TYPES:
+            # Absolute state: keep the newest and drop the one it
             # replaces, so a terminal that is busy through the whole window
             # cannot spend the cap on screens nobody will ever see.
-            queued[:] = [frame for frame in queued if frame.get("type") != _SNAPSHOT_FRAME_TYPE]
+            queued[:] = [frame for frame in queued if frame.get("type") != msg["type"]]
             queued.append(msg)
             continue
         if len(queued) >= _STARTUP_BUFFER_MAX_FRAMES:
@@ -172,6 +185,8 @@ async def activate_browser_broadcasts(hub: Any, worker_id: str, ws: WebSocket) -
             frame = buffered
             if hub._output_policy_gate is not None and buffered.get("type") == _SNAPSHOT_FRAME_TYPE:
                 frame = await hub.redact_snapshot_for_recipient(worker_id, buffered, ws)
+            if buffered.get("type") == _HIJACK_STATE_FRAME_TYPE:
+                frame = await hub.hijack_state_msg_for(worker_id, ws)
             try:
                 await asyncio.wait_for(
                     ws.send_text(_encode_browser_frame(frame)),
@@ -487,6 +502,15 @@ async def send_hijack_state_to(
     return dead
 
 
+def _who_hears_of_a_hijack(hub: Any, st: Any, worker_id: str) -> list[WebSocket]:
+    """The browsers of *st* to tell now; those still in their startup window are told when it ends.
+
+    Caller must hold ``hub._lock``.
+    """
+    _buffer_for_startup_browsers(hub, st, {"type": _HIJACK_STATE_FRAME_TYPE}, worker_id)
+    return [ws for ws in st.browsers if ws not in hub._startup_pending_browsers]
+
+
 async def broadcast_hijack_state(router: MessageRouter, worker_id: str) -> None:
     """Send a hijack_state message to every browser for *worker_id*, cleaning up dead sockets."""
     hub = router._hub
@@ -494,7 +518,7 @@ async def broadcast_hijack_state(router: MessageRouter, worker_id: str) -> None:
         st = hub.registry.get(worker_id)
         if st is None:
             return
-        browsers = [ws for ws in st.browsers if ws not in hub._startup_pending_browsers]
+        browsers = _who_hears_of_a_hijack(hub, st, worker_id)
         hijack_owner = st.hijack_owner
         is_hijacked = hub.is_hijacked(st)
         is_dashboard = hub.is_dashboard_hijack_active(st)
@@ -523,7 +547,7 @@ async def broadcast_hijack_state(router: MessageRouter, worker_id: str) -> None:
             st2 = hub.registry.get(worker_id)
             if st2 is None:
                 return
-            survivors = [ws for ws in st2.browsers if ws not in hub._startup_pending_browsers]
+            survivors = _who_hears_of_a_hijack(hub, st2, worker_id)
             is_h2 = hub.is_hijacked(st2)
             is_dashboard2 = hub.is_dashboard_hijack_active(st2)
             is_rest2 = hub.has_valid_rest_lease(st2)

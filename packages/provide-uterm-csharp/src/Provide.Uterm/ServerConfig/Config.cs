@@ -58,7 +58,6 @@ public sealed class AuthConfig
     public string? WebhookIdpUrl { get; set; }
     public string? WebhookIdpSecret { get; set; }
     public double WebhookIdpTimeoutS { get; set; } = 2.0;
-    public string WebhookIdpOnFailure { get; set; } = "deny";
     /// <summary>Believe only an answer signed with <see cref="WebhookIdpSecret"/>.</summary>
     public bool WebhookIdpRequireSignedResponse { get; set; } = true;
     /// <summary>
@@ -161,6 +160,9 @@ public sealed class ControlPlaneConfig
     public string? DatabaseUrl { get; set; }
     /// <summary>How often the head of the audit chain is written to it, in seconds.</summary>
     public long ReapIntervalS { get; set; } = 3600;
+
+    /// <summary>How many seconds a row that has expired is kept.</summary>
+    public long ReapRetentionS { get; set; } = 604_800;
 }
 
 /// <summary>The tamper-evident log of audited actions; see docs/worm-audit.md.</summary>

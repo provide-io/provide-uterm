@@ -59,7 +59,6 @@ public sealed class StartupAuthTests
     /// <summary>A program that builds its own configuration has no file whose values were checked.</summary>
     [Theory]
     [InlineData("auth.identity_provider: Input should be 'local' or 'webhook'")]
-    [InlineData("auth.webhook_idp_on_failure: Input should be 'deny' or 'viewer'")]
     [InlineData("environment: Input should be 'dev' or 'production'")]
     [InlineData("security.mode: Input should be 'strict' or 'dev'")]
     public void A_configuration_that_was_never_a_file_is_held_to_the_same_values(string refusal)
@@ -68,7 +67,6 @@ public sealed class StartupAuthTests
         switch (refusal[..refusal.IndexOf(':')])
         {
             case "auth.identity_provider": config.Auth.IdentityProvider = "other"; break;
-            case "auth.webhook_idp_on_failure": config.Auth.WebhookIdpOnFailure = "other"; break;
             case "environment": config.Environment = "other"; break;
             default: config.Security.Mode = "other"; break;
         }
@@ -110,7 +108,6 @@ public sealed class StartupAuthTests
     /// <summary>What the rows leave alone.</summary>
     [Theory]
     [InlineData("identity_provider = 'ldap'", "auth.identity_provider: Input should be 'local' or 'webhook'")]
-    [InlineData("webhook_idp_on_failure = 'admin'", "auth.webhook_idp_on_failure: Input should be 'deny' or 'viewer'")]
     [InlineData("identity_provider = 'webhook'\nwebhook_idp_secret = 's'", "auth.webhook_idp_url is required when auth.identity_provider='webhook'")]
     [InlineData("webhook_idp_url = 'ftp://idp.invalid/'", "auth.webhook_idp_url must use http(s)")]
     [InlineData("jwt_jwks_url = 'http://idp.invalid/'", "auth.jwt_jwks_url must use https:// (cleartext http:// is only allowed for loopback hosts)")]
@@ -133,13 +130,11 @@ public sealed class StartupAuthTests
     /// <summary>
     /// Such a server starts, as in Python, and lets in whoever holds an API key.
     /// It never takes a token, though it is given one that a jwt server accepts:
-    /// everybody else is told, as there, that the server is at fault.
+    /// everybody else is nobody.
     /// </summary>
     [Theory]
     [InlineData("api_key")]
     [InlineData("webhook")]
-    [InlineData("unheard-of")]
-    [InlineData("")]
     public async Task A_mode_without_tokens_accepts_only_an_API_key(string mode)
     {
         var config = UtermServerConfig.Default();
@@ -161,8 +156,17 @@ public sealed class StartupAuthTests
 
             var (key, _) = server.ApiKeysForTests.Create("ops", StringSet.Of("admin"), tenantId: "acme");
             Assert.Equal(200, await Status("X-API-Key", key));
-            Assert.Equal(500, await Status("Authorization", "Bearer " + token));
-            Assert.Equal(500, await Status("Cookie", $"{config.Auth.TokenCookie}={token}"));
+            Assert.Equal(401, await Status("Authorization", "Bearer " + token));
+            Assert.Equal(401, await Status("Cookie", $"{config.Auth.TokenCookie}={token}"));
         }
+    }
+
+    /// <summary>A program may build its provider without the checks of a server.</summary>
+    [Fact]
+    public async Task A_mode_nobody_knows_is_an_error()
+    {
+        var provider = new LocalIdentityProvider(new AuthConfig { Mode = "unheard-of" });
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => provider.AuthenticateAsync(new AuthRequest()));
+        Assert.Equal("unknown auth mode: \"unheard-of\"", refused.Message);
     }
 }

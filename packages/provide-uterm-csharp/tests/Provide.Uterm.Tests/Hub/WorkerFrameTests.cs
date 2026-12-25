@@ -28,7 +28,7 @@ public sealed class WorkerFrameTests
     private const double Now = 7.5;
 
     private static Dictionary<string, object?> Map(string json) =>
-        ControlChannelCodec.JsonElementToDictionary(JsonDocument.Parse(json).RootElement);
+        ControlChannelCodec.JsonElementToDictionary(JsonDocument.Parse(json).RootElement, halfCharacters: true);
 
     [Fact]
     public void A_whole_number_is_read_as_in_the_reference()
@@ -56,12 +56,7 @@ public sealed class WorkerFrameTests
         {
             var value = ControlChannelCodec.JsonElementToObject(row.GetProperty("value"));
             var result = row.GetProperty("result");
-            var expected = result.ValueKind == JsonValueKind.Number ? result.GetDouble() : result.GetString() switch
-            {
-                "inf" => double.PositiveInfinity,
-                "-inf" => double.NegativeInfinity,
-                _ => double.NaN,
-            };
+            var expected = result.GetDouble(); // Always one: no text or integer is an infinity here.
             Assert.Equal((Text(row, "name"), expected), (Text(row, "name"), PyValue.Number(value, absent)));
         }
     }
@@ -117,8 +112,7 @@ public sealed class WorkerFrameTests
     [InlineData("""{"type":"snapshot","cursor":[1,2]}""", "cursor: Input should be a valid dictionary")]
     [InlineData("""{"type":"snapshot","prompt_detected":"p"}""", "prompt_detected: Input should be a valid dictionary")]
     [InlineData("""{"type":"snapshot","raw_tail":5}""", "raw_tail: Input should be a valid string")]
-    // Python hands these on as Infinity, which is no JSON: no browser can read it.
-    [InlineData("""{"type":"snapshot","ts":"inf"}""", "ts: Input should be a finite number")]
+    [InlineData("""{"type":"snapshot","screen":"\ud800"}""", "screen: Input should be a valid string")]
     [InlineData("""{"type":"snapshot","prompt_detected":{"a":1e999}}""", "prompt_detected: Input should be a finite number")]
     [InlineData("""{"type":"analysis","raw":[{"a":-1e999}]}""", "raw: Input should be a finite number")]
     [InlineData("""{"type":"status","load":1e999}""", "load: Input should be a finite number")]

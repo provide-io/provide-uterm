@@ -95,7 +95,9 @@ public sealed class LocalIdentityProvider : IAuthenticator
             }
         }
 
-        throw new InvalidOperationException($"unknown auth mode: \"{mode}\"");
+        return mode is "api_key" or "webhook"
+            ? Principal.Anonymous() // an API key would have been found above
+            : throw new InvalidOperationException($"unknown auth mode: \"{mode}\"");
     }
 
     /// <summary>
