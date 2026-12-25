@@ -471,21 +471,11 @@ func (s *Server) handleHijackGUIScreenshot(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	if !s.authorizeHubRoute(w, r, workerID, hubRead) {
+	hs, sess, ok := s.leasedGraphicalSession(w, r, workerID, hijackID, hubRead)
+	if !ok {
 		return
 	}
-	ctx := r.Context()
-	hs, _ := s.deps.Hub.GetRestSession(ctx, workerID, hijackID)
-	if hs == nil {
-		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
-		return
-	}
-	st, err := s.deps.Hub.Registry.Require(workerID)
-	if err != nil || st.GraphicalSession == nil {
-		bridgeError(w, http.StatusNotFound, "No graphical session attached.")
-		return
-	}
-	img, err := st.GraphicalSession.Screenshot()
+	img, err := sess.Screenshot()
 	if err != nil {
 		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_screenshot_failed", err, "worker_id", workerID)
 		return
@@ -508,28 +498,39 @@ func (s *Server) handleHijackGUIScreenshot(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+// requireGraphicalSession returns the graphical session behind the caller's own
+// lease, for a route that drives it, or writes the refusal.
 func (s *Server) requireGraphicalSession(w http.ResponseWriter, r *http.Request, workerID, hijackID string) (gui.GraphicalSession, bool) {
-	if !s.authorizeHubRoute(w, r, workerID, hubHijack) {
-		return nil, false
+	_, sess, ok := s.leasedGraphicalSession(w, r, workerID, hijackID, hubHijack)
+	return sess, ok
+}
+
+// leasedGraphicalSession returns the caller's lease and the graphical session it
+// covers, or writes the refusal. Reading the console and driving it are both
+// bound to the principal the lease was acquired by, not to whoever knows its
+// id; a lease nobody in particular acquired binds nobody. Port of
+// _leased_graphical_session.
+func (s *Server) leasedGraphicalSession(
+	w http.ResponseWriter, r *http.Request, workerID, hijackID string, kind hubAuthKind,
+) (*hub.HijackSession, gui.GraphicalSession, bool) {
+	if !s.authorizeHubRoute(w, r, workerID, kind) {
+		return nil, nil, false
 	}
 	hs, _ := s.deps.Hub.GetRestSession(r.Context(), workerID, hijackID)
 	if hs == nil {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
-		return nil, false
+		return nil, nil, false
 	}
-	// Bind inject to the principal that acquired the lease (AcquiredBy),
-	// not merely a non-empty hijack_id capability or display Owner string.
-	p := principalOf(r)
-	if p == nil || hs.AcquiredBy == nil || *hs.AcquiredBy != p.SubjectID {
+	if hs.AcquiredBy != nil && *hs.AcquiredBy != principalOf(r).SubjectID {
 		bridgeError(w, http.StatusForbidden, "hijack lease not owned by caller")
-		return nil, false
+		return nil, nil, false
 	}
 	st, err := s.deps.Hub.Registry.Require(workerID)
 	if err != nil || st.GraphicalSession == nil {
 		bridgeError(w, http.StatusNotFound, "No graphical session attached.")
-		return nil, false
+		return nil, nil, false
 	}
-	return st.GraphicalSession, true
+	return hs, st.GraphicalSession, true
 }
 
 func (s *Server) handleHijackGUIClick(w http.ResponseWriter, r *http.Request) {
