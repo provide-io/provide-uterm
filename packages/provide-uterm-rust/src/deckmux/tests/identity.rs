@@ -6,12 +6,12 @@ use std::collections::HashSet;
 use serde_json::{json, Value};
 
 use super::obj;
-use crate::deckmux::canonical::{dumps_object, float_repr, COMPACT_SORTED, DEFAULT};
 use crate::deckmux::identity::name_from_subject;
 use crate::deckmux::{
     generate_color, identity_as_principal, parse_identity_frame, presence_from_identity, Principal,
     ResolvedIdentity,
 };
+use crate::pycompat::{dumps_map, json_float, DumpsOptions};
 
 fn parse(frame: Value) -> Option<ResolvedIdentity> {
     parse_identity_frame(&obj(frame), None)
@@ -167,14 +167,14 @@ fn canonical_json() {
         (json!({"v": "del\x7f"}), r#"{"v":"del\u007f"}"#),
     ];
     for (input, want) in cases {
-        assert_eq!(
-            dumps_object(&obj(input), COMPACT_SORTED, 4096).as_deref(),
-            Some(want)
-        );
+        assert_eq!(dumps_map(&obj(input), &DumpsOptions::CANONICAL), want);
     }
     assert_eq!(
-        dumps_object(&obj(json!({"b": [1, 2], "a": {}})), DEFAULT, 4096).as_deref(),
-        Some(r#"{"b": [1, 2], "a": {}}"#)
+        dumps_map(
+            &obj(json!({"b": [1, 2], "a": {}})),
+            &DumpsOptions::PYTHON_DEFAULT
+        ),
+        r#"{"b": [1, 2], "a": {}}"#
     );
 }
 
@@ -203,12 +203,12 @@ fn canonical_numbers() {
     ] {
         let value: Value = serde_json::from_str(&format!(r#"{{"v":{text}}}"#)).expect("json");
         assert_eq!(
-            dumps_object(&obj(value), COMPACT_SORTED, 4096),
-            Some(format!(r#"{{"v":{want}}}"#)),
+            dumps_map(&obj(value), &DumpsOptions::CANONICAL),
+            format!(r#"{{"v":{want}}}"#),
             "{text}"
         );
     }
-    assert_eq!(float_repr(f64::NAN), "NaN");
+    assert_eq!(json_float(f64::NAN), "NaN");
 }
 
 #[test]
