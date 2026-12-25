@@ -15,10 +15,12 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use jsonwebtoken::crypto::aws_lc::DEFAULT_PROVIDER;
 use jsonwebtoken::{Algorithm, AlgorithmFamily, DecodingKey};
+use russh::keys::ssh_key::public::KeyData;
+use russh::keys::PublicKey;
 use serde_json::{Map, Value};
 
 use super::object;
-use crate::pycompat::{loads, strip};
+use crate::pycompat::{is_py_space, loads, strip};
 
 /// The longest token read, in bytes.
 pub const MAX_TOKEN_BYTES: usize = 64 * 1024;
@@ -31,6 +33,11 @@ pub const MIN_HMAC_KEY_BYTES: usize = 32;
 const RSA_MODULUS_BYTES: std::ops::RangeInclusive<usize> = 256..=1024;
 
 const PEM_MARKER: &str = "-----BEGIN";
+
+const PUBLIC_AS_SECRET: JwtError = JwtError::InvalidKey(
+    "The specified key is an asymmetric key or x509 certificate and should not be used as an HMAC \
+     secret.",
+);
 
 /// Why a token was refused. The messages never quote the token.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -109,23 +116,23 @@ pub struct JwtVerifier {
 }
 
 impl JwtVerifier {
-    /// The key in a `jwt_public_key_pem` setting: a public key as PEM, or
-    /// else a shared HMAC secret.
+    /// The key in a `jwt_public_key_pem` setting: a public key as PEM or as
+    /// OpenSSH writes it, or else a shared HMAC secret.
     ///
     /// # Errors
     ///
-    /// The PEM holds no RSA, P-256, P-384 or Ed25519 public key, the RSA key
-    /// is under 2048 or over 8192 bits, or the shared secret is short or is a
-    /// public key in another format.
+    /// The text is, or holds, a public key or a certificate, but not an RSA,
+    /// P-256, P-384 or Ed25519 key in one of these forms; the RSA key is under
+    /// 2048 or over 8192 bits; or the shared secret is short.
     pub fn from_key_text(text: &str) -> Result<Self, JwtError> {
         if text.contains(PEM_MARKER) {
-            return Self::from_pem(strip(text).as_bytes());
+            return Self::from_pem(strip(text));
         }
         if is_public_key_text(text) {
-            return Err(JwtError::InvalidKey(
-                "The specified key is an asymmetric key or x509 certificate and should not be \
-                 used as an HMAC secret.",
-            ));
+            return Self::from_openssh(text).ok_or(PUBLIC_AS_SECRET);
+        }
+        if is_jwk_text(text) {
+            return Err(PUBLIC_AS_SECRET);
         }
         if text.len() < MIN_HMAC_KEY_BYTES {
             return Err(JwtError::InvalidKey(
@@ -140,8 +147,15 @@ impl JwtVerifier {
         })
     }
 
-    fn from_pem(pem: &[u8]) -> Result<Self, JwtError> {
+    fn from_pem(text: &str) -> Result<Self, JwtError> {
         let unreadable = JwtError::InvalidKey("Could not parse the provided public key.");
+        // The library reads the key out of a certificate, whoever signed it
+        // and however long ago it expired. The reference reads none.
+        let label = text.split_once(PEM_MARKER).map(|(_, rest)| rest);
+        if label.is_some_and(|label| label.trim_start().starts_with("CERTIFICATE")) {
+            return Err(unreadable);
+        }
+        let pem = text.as_bytes();
         if let Ok(key) = DecodingKey::from_ec_pem(pem) {
             return Self::from_ec(key).ok_or(unreadable);
         }
@@ -159,6 +173,19 @@ impl JwtVerifier {
             });
         let (n, e) = components.ok_or(unreadable)?;
         Self::from_rsa(&n, &e)
+    }
+
+    /// The key of `type base64 [comment]`, which nothing may come before.
+    fn from_openssh(text: &str) -> Option<Self> {
+        if text.starts_with(is_py_space) {
+            return None;
+        }
+        match PublicKey::from_openssh(text).ok()?.key_data() {
+            KeyData::Rsa(key) => Self::from_rsa(key.n().as_bytes(), key.e().as_bytes()).ok(),
+            KeyData::Ecdsa(key) => Self::from_ec(DecodingKey::from_ec_der(key.as_sec1_bytes())),
+            KeyData::Ed25519(key) => Some(Self::from_ed(DecodingKey::from_ed_der(&key.0))),
+            _ => None,
+        }
     }
 
     fn from_rsa(n: &[u8], e: &[u8]) -> Result<Self, JwtError> {
@@ -228,6 +255,12 @@ impl JwtVerifier {
         Some(verifier)
     }
 
+    /// What the key can check.
+    #[cfg(test)]
+    pub(super) fn algorithms(&self) -> &'static [Algorithm] {
+        self.algorithms
+    }
+
     /// Whether the key is a shared secret.
     #[must_use]
     pub fn is_shared_secret(&self) -> bool {
@@ -282,18 +315,34 @@ impl JwtVerifier {
     }
 }
 
-/// Whether a would-be shared secret is a public key: an SSH key, or a JWK.
-/// Anyone can sign with a secret that is published.
-fn is_public_key_text(text: &str) -> bool {
-    let text = strip(text);
-    if ["ssh-", "ecdsa-sha2-", "sk-"]
+/// Whether `text` is, or holds, a key anybody may know: a PEM or SSH2 header
+/// anywhere, or an OpenSSH public key. As an HMAC secret it would let anybody
+/// sign.
+pub(super) fn is_public_key_text(text: &str) -> bool {
+    if ["-----BEGIN ", "---- BEGIN "]
         .iter()
-        .any(|p| text.starts_with(p))
+        .any(|header| text.contains(header))
     {
-        return text.contains(' ');
+        return true;
     }
+    let text = text.trim_start_matches(is_py_space);
+    let Some((kind, _)) = text.split_once(is_py_space) else {
+        return false;
+    };
+    let is_curve = |bits: &str| !bits.is_empty() && bits.bytes().all(|b| b.is_ascii_digit());
+    let mut hardware = ["sk-ssh-", "sk-ecdsa-"].iter();
+    ["ssh-rsa", "ssh-dss", "ssh-ed25519"].contains(&kind)
+        || kind.strip_prefix("ecdsa-sha2-nistp").is_some_and(is_curve)
+        || hardware.any(|prefix| {
+            kind.strip_prefix(prefix)
+                .is_some_and(|rest| !rest.is_empty())
+        })
+}
+
+/// Whether `text` is a JWK, a list of them or a set, which are published too.
+fn is_jwk_text(text: &str) -> bool {
     let is_jwk = |value: &Value| value.get("kty").is_some() || value.get("keys").is_some();
-    match serde_json::from_str::<Value>(text) {
+    match serde_json::from_str::<Value>(strip(text)) {
         Ok(Value::Array(items)) => items.iter().any(is_jwk),
         Ok(value) => is_jwk(&value),
         Err(_) => false,

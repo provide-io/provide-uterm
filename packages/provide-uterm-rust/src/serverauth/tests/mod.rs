@@ -27,6 +27,7 @@ use crate::serverconfig::{
 };
 
 mod authorization;
+mod confusion;
 mod devidp;
 mod egress;
 mod identity;

@@ -16,10 +16,14 @@ use crate::hub::{
 };
 use crate::serverconfig::{AuthConfig, Secret, Visibility};
 
-pub(super) fn section(file: &str, name: &str, want: usize) -> Vec<Value> {
+pub(super) fn document(file: &str) -> Value {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../provide-uterm-ts/testdata");
     let text = std::fs::read_to_string(format!("{dir}/{file}")).expect(file);
-    let mut corpus: Value = serde_json::from_str(&text).expect(file);
+    serde_json::from_str(&text).expect(file)
+}
+
+pub(super) fn section(file: &str, name: &str, want: usize) -> Vec<Value> {
+    let mut corpus = document(file);
     let mut section = corpus[name].take();
     let rows = if section.is_array() {
         section

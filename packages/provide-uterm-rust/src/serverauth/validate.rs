@@ -6,7 +6,7 @@
 use std::str::FromStr as _;
 
 use super::devidp::{setup_dev_idp, DevIdpError, DevIdpOptions};
-use super::jwt::JwtVerifier;
+use super::jwt::{is_public_key_text, JwtVerifier};
 use super::request::parse_peer_ip;
 use super::warn;
 use crate::pycompat::{str_repr, strip};
@@ -306,7 +306,7 @@ fn validate_jwt(config: &UtermServerConfig) -> Result<(), StartupError> {
     let is_hmac = |name: &String| HMAC_ALGORITHMS.contains(&strip(name).to_uppercase().as_str());
     let hmac = auth.jwt_algorithms.iter().any(is_hmac);
     let asymmetric = !auth.jwt_algorithms.iter().all(is_hmac);
-    if hmac && (asymmetric || strip(key).starts_with(PEM_PREFIX) || has_jwks) {
+    if hmac && (asymmetric || is_public_key_text(key) || has_jwks) {
         return refuse(
             ALGORITHMS,
             "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric \
