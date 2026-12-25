@@ -6,8 +6,7 @@
 /**
  * How any URL from the configuration may be shown.
  *
- * Port of `display_url` in `provide.uterm.server.connector_secrets`, and of
- * `_shown_url` in `provide.uterm.transports.ws_transport`.
+ * Port of `provide.uterm.shown_url`.
  */
 
 import { inspect } from "node:util";
@@ -58,7 +57,10 @@ function splitUrl(url: string): UrlParts {
 /** A URL without its credentials, and with `mask` wherever one stood. */
 function show(url: string, mask: string): string {
   const { scheme, netloc, path, query, fragment } = splitUrl(url);
-  if (netloc !== undefined && !isReadable(netloc)) {
+  // An `@` after the host: a user name or a password with a `/`, `?` or `#` in
+  // it ended the host early, and what looks like host, port and path is part of it.
+  const misread = [path, query, fragment].some((part) => part?.includes("@"));
+  if (misread || (netloc !== undefined && !isReadable(netloc))) {
     return MASK;
   }
   const at = netloc?.lastIndexOf("@") ?? -1;
@@ -76,8 +78,8 @@ function show(url: string, mask: string): string {
  *
  * The user info, query and fragment are where an endpoint's credentials live,
  * so each is masked when present; scheme, host, port and path stay readable.
- * One that cannot be read is masked whole: a password with a `/` in it, for
- * instance, ends up where the port is looked for.
+ * One that cannot be read is masked whole, and so is one with an `@` after the
+ * host: a password with a `/` in it ends the host early.
  */
 export function displayUrl(url: string): string {
   return show(url, MASK);
