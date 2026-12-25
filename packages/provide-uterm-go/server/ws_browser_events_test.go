@@ -187,3 +187,21 @@ func TestARefusedLeaseIsCountedAsAConflict(t *testing.T) {
 		t.Errorf("hijack_conflicts_total %d", got)
 	}
 }
+
+// A guard that was not given is null in the event, and not an empty one.
+func TestTheSendEventHasOnlyTheGuardsThatWereGiven(t *testing.T) {
+	d := newDashboard(t, nil)
+	d.hub.CommitSnapshot("w1", d.setupWorker(t, "w1"), map[string]any{"screen": "$ "})
+	lease := acquireLease(t, d.testServer, "w1", adminHeaders())
+	for given, want := range map[string][2]any{
+		``: {nil, nil},
+		`, "expect_prompt_id": "", "expect_regex": ".*"`: {"", ".*"},
+	} {
+		rec := d.do("POST", "/worker/w1/hijack/"+lease+"/send", `{"keys": "x"`+given+`}`, adminHeaders())
+		event, _ := d.happened()["hijack_send"].(map[string]any)
+		wanted := map[string]any{"hijack_id": lease, "keys": "x", "expect_prompt_id": want[0], "expect_regex": want[1]}
+		if !reflect.DeepEqual(event, wanted) {
+			t.Errorf("%s: %d %v, want %v", given, rec.Code, event, wanted)
+		}
+	}
+}

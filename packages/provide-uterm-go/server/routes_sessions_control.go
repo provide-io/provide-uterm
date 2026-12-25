@@ -242,6 +242,14 @@ func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ts": ts, "seq": evt["seq"]})
 }
 
+// givenString is a string field, nil when it was not given.
+func givenString(m map[string]any, k string) any {
+	if v, ok := m[k].(string); ok {
+		return v
+	}
+	return nil
+}
+
 // stringField reads a string field, tolerating a missing/non-string value.
 func stringField(m map[string]any, k string) string {
 	if v, ok := m[k].(string); ok {
