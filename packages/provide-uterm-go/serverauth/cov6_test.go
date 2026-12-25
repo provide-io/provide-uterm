@@ -156,18 +156,6 @@ func TestFetchJWKSBadRSAKey(t *testing.T) {
 	}
 }
 
-func TestJWTKeyFuncUnknownAlgFamilyReturnsPEM(t *testing.T) {
-	pem := "raw-key-material"
-	p := &LocalIdentityProvider{Auth: &serverconfig.AuthConfig{JWTPublicKeyPEM: &pem}}
-	got, err := p.jwtKeyFunc(&jwt.Token{Method: jwt.SigningMethodEdDSA})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if b, ok := got.([]byte); !ok || string(b) != pem {
-		t.Fatalf("jwtKeyFunc = %#v, want raw PEM bytes", got)
-	}
-}
-
 func TestSecurityOverrideUnknownField(t *testing.T) {
 	v := "x"
 	cfg := &serverconfig.SecurityConfig{CSP: &v}

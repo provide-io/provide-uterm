@@ -253,7 +253,7 @@ func adminSessionScopeFromClaims(claims jwt.MapClaims) (*string, error) {
 }
 
 // jwtKeyFunc ports _resolve_jwt_key: JWKS URL takes precedence, else the
-// configured PEM (interpreted per the token's algorithm family).
+// configured key, which must be of the kind that the token's algorithm is for.
 func (p *LocalIdentityProvider) jwtKeyFunc(token *jwt.Token) (any, error) {
 	if p.Auth.JWTJWKSURL != nil && strings.TrimSpace(*p.Auth.JWTJWKSURL) != "" {
 		return resolveJWKSKey(*p.Auth.JWTJWKSURL, token)
@@ -263,13 +263,13 @@ func (p *LocalIdentityProvider) jwtKeyFunc(token *jwt.Token) (any, error) {
 		alg := token.Method.Alg()
 		switch {
 		case strings.HasPrefix(alg, "HS"):
-			return pem, nil
+			return hmacSecret(*p.Auth.JWTPublicKeyPEM)
 		case strings.HasPrefix(alg, "RS"), strings.HasPrefix(alg, "PS"):
 			return jwt.ParseRSAPublicKeyFromPEM(pem)
 		case strings.HasPrefix(alg, "ES"):
 			return jwt.ParseECPublicKeyFromPEM(pem)
 		default:
-			return pem, nil
+			return nil, fmt.Errorf("no key verifies the algorithm %q", alg)
 		}
 	}
 	return nil, errors.New("jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode")

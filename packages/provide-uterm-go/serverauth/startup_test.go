@@ -96,6 +96,7 @@ func TestValidateStartup(t *testing.T) {
 		{"no key", "jwt", loopbackBind, jwt("", "", "HS256"), "auth.jwt_public_key_pem"},
 		{"two families", "jwt", loopbackBind, jwt(secret, "", "HS256", "RS256"), "auth.jwt_algorithms"},
 		{"an HMAC with a public key", "jwt", loopbackBind, jwt("\n"+publicPEM, "", "HS512"), "auth.jwt_algorithms"},
+		{"an HMAC with an SSH key", "jwt", loopbackBind, jwt("ssh-rsa AAAAB3NzaC1yc2E= idp", "", "HS256"), "auth.jwt_algorithms"},
 		{"an HMAC with a key set", "jwt", loopbackBind, jwt("", keys, "HS384"), "auth.jwt_algorithms"},
 		{"a public key", "jwt", publicBind, jwt(publicPEM, "", "RS256", "ES256"), ""},
 		{"a key set", "jwt", publicBind, jwt("", keys, "RS256"), ""},
