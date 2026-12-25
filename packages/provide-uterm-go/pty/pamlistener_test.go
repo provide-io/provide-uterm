@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,13 +33,15 @@ func TestParseEvent(t *testing.T) {
 			PamEvent{Event: "open", Username: "a", PID: 42, Mode: "notify"}},
 		{"capture-mode", `{"event":"open","username":"a","mode":"capture","capture_socket":"/run/c.sock"}`, true,
 			PamEvent{Event: "open", Username: "a", Mode: "capture", CaptureSocket: "/run/c.sock"}},
+		{"login", `{"event":"open","username":"a","start_ticks":"77","ssh_auth_info":["publickey a b","",7]}`, true,
+			PamEvent{Event: "open", Username: "a", Mode: "notify", StartTicks: 77, SSHAuthInfo: []string{"publickey a b"}}},
 		{"unknown-event", `{"event":"weird","username":"a"}`, false, PamEvent{}},
 		{"missing-username", `{"event":"open"}`, false, PamEvent{}},
 		{"bad-json", `not json`, false, PamEvent{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			ev, ok := parseEvent(ctx, []byte(tc.line))
+			ev, ok := ParsePamEvent(ctx, []byte(tc.line))
 			if ok != tc.ok {
 				t.Fatalf("ok=%v want %v", ok, tc.ok)
 			}
@@ -46,7 +49,8 @@ func TestParseEvent(t *testing.T) {
 				return
 			}
 			if ev.Event != tc.want.Event || ev.Username != tc.want.Username || ev.TTY != tc.want.TTY ||
-				ev.PID != tc.want.PID || ev.Mode != tc.want.Mode || ev.CaptureSocket != tc.want.CaptureSocket {
+				ev.PID != tc.want.PID || ev.Mode != tc.want.Mode || ev.CaptureSocket != tc.want.CaptureSocket ||
+				ev.StartTicks != tc.want.StartTicks || !slices.Equal(ev.SSHAuthInfo, tc.want.SSHAuthInfo) {
 				t.Fatalf("event mismatch: got %+v want %+v", ev, tc.want)
 			}
 		})

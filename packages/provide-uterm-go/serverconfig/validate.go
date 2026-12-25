@@ -460,7 +460,8 @@ func validatePam(p *PamConfig) error {
 		if p.CaptureOwnerHookURL == nil {
 			return fmt.Errorf("pam.capture_owner_hook_url is required when pam.capture_owner is hook")
 		}
-		if p.CaptureOwnerHookSecret == nil { // pragma: allowlist secret
+		// A blank one signs for anybody, who could then name an owner.
+		if p.CaptureOwnerHookSecret == nil || trimSpace(*p.CaptureOwnerHookSecret) == "" { // pragma: allowlist secret
 			return fmt.Errorf("pam.capture_owner_hook_secret is required when pam.capture_owner is hook") // pragma: allowlist secret
 		}
 	}

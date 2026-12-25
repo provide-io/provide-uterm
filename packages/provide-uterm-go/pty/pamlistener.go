@@ -22,7 +22,7 @@ import (
 const (
 	// notifyMaxLine bounds a single notify line (runaway-sender guard). Port of
 	// pam_listener.py _MAX_LINE.
-	notifyMaxLine = 4096
+	notifyMaxLine = 16384
 	// notifyReadTimeout bounds a single readline. Port of the wait_for(5.0).
 	notifyReadTimeout = 5 * time.Second
 	// notifySocketMode / notifyBindUmask: owner-only notify socket.
@@ -40,6 +40,14 @@ type PamEvent struct {
 	Mode          string // "notify" | "capture"
 	CaptureSocket string // set when Mode == "capture"
 	Timestamp     float64
+	// SSHAuthInfo holds the public-key lines of SSH_AUTH_INFO_0, given in
+	// capture opens when sshd exposes them. They stay in this server: the owner
+	// hook is sent fingerprints.
+	SSHAuthInfo []string
+	// StartTicks is when process PID started, in clock ticks since boot, as
+	// pam_uterm.so read it; 0 when it could not. A pid is reused, the pair is
+	// not.
+	StartTicks int64
 }
 
 // PamEventHandler is called for every successfully parsed event. Handler panics
@@ -191,7 +199,7 @@ func (l *PamNotifyListener) handleConn(ctx context.Context, conn net.Conn) {
 		}
 		// The reader's buffer is notifyMaxLine bytes, so ReadSlice never hands
 		// back a longer line: anything longer is ErrBufferFull above.
-		ev, ok := parseEvent(ctx, line)
+		ev, ok := ParsePamEvent(ctx, line)
 		if !ok {
 			continue
 		}
@@ -256,9 +264,9 @@ func (l *PamNotifyListener) Stop(ctx context.Context) error {
 	return nil
 }
 
-// parseEvent parses one JSON line into a PamEvent, returning ok=false on any
+// ParsePamEvent parses one JSON line into a PamEvent, returning ok=false on any
 // error. Port of pam_listener._parse_event.
-func parseEvent(ctx context.Context, line []byte) (PamEvent, bool) {
+func ParsePamEvent(ctx context.Context, line []byte) (PamEvent, bool) {
 	log := ptel.GetLogger(ctx, "provide.uterm.pty")
 	var data map[string]any
 	if err := json.Unmarshal(line, &data); err != nil {
@@ -290,6 +298,15 @@ func parseEvent(ctx context.Context, line []byte) (PamEvent, bool) {
 		captureSocket = s
 	}
 
+	var keys []string
+	if lines, ok := data["ssh_auth_info"].([]any); ok {
+		for _, line := range lines {
+			if key, _ := line.(string); key != "" {
+				keys = append(keys, key)
+			}
+		}
+	}
+
 	return PamEvent{
 		Event:         ev,
 		Username:      username,
@@ -298,6 +315,8 @@ func parseEvent(ctx context.Context, line []byte) (PamEvent, bool) {
 		Mode:          mode,
 		CaptureSocket: captureSocket,
 		Timestamp:     nowTS(),
+		SSHAuthInfo:   keys,
+		StartTicks:    int64(intOrZero(data["start_ticks"])),
 	}, true
 }
 

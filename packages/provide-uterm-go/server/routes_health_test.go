@@ -151,9 +151,9 @@ func TestHealthListsTheCaptureSocketModeOnlyWhenItIsOwnerAndGroup(t *testing.T) 
 // what the server does is listed.
 func TestHealthListsWhatACaptureServerDoes(t *testing.T) {
 	for owner, want := range map[string][]any{
-		"pam_user": {"viewers.revoke.subject", "sessions.capture.owner.pam_user", "capture.input"},
-		"hook":     {"viewers.revoke.subject", "capture.input"},
-		"none":     {"viewers.revoke.subject", "capture.input"},
+		"pam_user": {"viewers.revoke.subject", "sessions.capture.owner.pam_user", "capture.input", "sessions.capture.adopt"},
+		"hook":     {"viewers.revoke.subject", "sessions.capture.owner.hook", "capture.input", "sessions.capture.adopt"},
+		"none":     {"viewers.revoke.subject", "capture.input", "sessions.capture.adopt"},
 	} {
 		ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, _ *Deps) {
 			cfg.Pam.Mode, cfg.Pam.CaptureOwner = "capture", owner

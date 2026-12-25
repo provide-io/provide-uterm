@@ -93,7 +93,7 @@ func TestPamCloseFindsTheIDOpenGaveAfterTheProcessIsGone(t *testing.T) {
 	pinStartTicks(t, ticks)
 	reg := newFakeRegistry()
 	pi := newPamIntegration(serverconfig.PamConfig{Mode: "capture"}, reg)
-	pi.onOpen(context.Background(), captureEvent("open", 4242))
+	pi.onOpen(context.Background(), captureEvent("open", 4242), false)
 	if len(reg.created) != 1 || reg.created[0]["session_id"] != "pam-suokki-capture-4242-31337" {
 		t.Fatalf("created %v", reg.created)
 	}
@@ -114,9 +114,9 @@ func TestPamOpenNeverReusesAStaleID(t *testing.T) {
 	pinStartTicks(t, ticks)
 	reg := newFakeRegistry()
 	pi := newPamIntegration(serverconfig.PamConfig{Mode: "capture"}, reg)
-	pi.onOpen(context.Background(), captureEvent("open", 9))
+	pi.onOpen(context.Background(), captureEvent("open", 9), false)
 	ticks[9] = 200 // no close came; the pid is now a later login's
-	pi.onOpen(context.Background(), captureEvent("open", 9))
+	pi.onOpen(context.Background(), captureEvent("open", 9), false)
 	if len(reg.created) != 2 || reg.created[0]["session_id"] == reg.created[1]["session_id"] {
 		t.Fatalf("created %v: want two distinct ids", reg.created)
 	}
@@ -132,7 +132,7 @@ func TestPamOpenPassesItsIDDownInsteadOfLookingItUpAgain(t *testing.T) {
 	ev := captureEvent("open", 5)
 	id := pi.beginLogin(ev)
 	pi.endLogin(captureEvent("close", 5)) // the close races ahead
-	pi.createCaptureSession(context.Background(), ev, id)
+	pi.createCaptureSession(context.Background(), ev, id, false)
 	if len(reg.created) != 1 || reg.created[0]["session_id"] != id {
 		t.Fatalf("created %v, want the open's id %q", reg.created, id)
 	}
@@ -191,10 +191,10 @@ func TestPamCloseInFlightStillFindsItsEntryAfterAnotherEventPrunes(t *testing.T)
 	pamNow = func() time.Time { return now }
 	reg := newFakeRegistry()
 	pi := newPamIntegration(serverconfig.PamConfig{Mode: "capture"}, reg)
-	pi.onOpen(context.Background(), captureEvent("open", 30))
+	pi.onOpen(context.Background(), captureEvent("open", 30), false)
 	opened := reg.created[0]["session_id"]
 	delete(ticks, 30) // the PAM process exits right after sending its close
-	pi.onOpen(context.Background(), captureEvent("open", 31))
+	pi.onOpen(context.Background(), captureEvent("open", 31), false)
 	now = now.Add(5 * time.Second)
 	pi.onClose(context.Background(), captureEvent("close", 30))
 	if len(reg.deleted) != 1 || reg.deleted[0] != opened {

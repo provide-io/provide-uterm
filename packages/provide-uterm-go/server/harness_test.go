@@ -86,6 +86,7 @@ type fakeRegistry struct {
 	snapshot    map[string]any
 	// created / stopped / deleted capture create/stop/delete calls for the PAM
 	// integration tests.
+	updates []map[string]any
 	created []map[string]any
 	stopped []string
 	deleted []string
@@ -154,10 +155,13 @@ func (f *fakeRegistry) CreateSession(_ context.Context, payload map[string]any) 
 	return st, nil
 }
 
-func (f *fakeRegistry) UpdateSession(_ context.Context, id string, _ map[string]any) (*SessionStatus, error) {
+func (f *fakeRegistry) UpdateSession(_ context.Context, id string, payload map[string]any) (*SessionStatus, error) {
 	if f.updateErr != nil {
 		return nil, f.updateErr
 	}
+	f.mu.Lock()
+	f.updates = append(f.updates, payload)
+	f.mu.Unlock()
 	return f.status(id)
 }
 

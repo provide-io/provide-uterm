@@ -171,12 +171,14 @@ func TestListenerOversizedLineDropped(t *testing.T) {
 	// One oversized line (no newline for >maxLine), then a newline to end it,
 	// then a valid event line — the valid one must still be delivered.
 	_, _ = conn.Write([]byte(strings.Repeat("A", notifyMaxLine*2) + "\n"))
-	_, _ = conn.Write([]byte(`{"event":"open","username":"z","pid":7}` + "\n"))
+	// That one with the keys of a login, which take more than 4 KiB.
+	key := strings.Repeat("k", 4096)
+	_, _ = conn.Write([]byte(`{"event":"open","username":"z","pid":7,"ssh_auth_info":["` + key + `"]}` + "\n"))
 	_ = conn.Close()
 
 	select {
 	case ev := <-got:
-		if ev.Username != "z" {
+		if ev.Username != "z" || len(ev.SSHAuthInfo) != 1 {
 			t.Fatalf("unexpected event %+v", ev)
 		}
 	case <-time.After(2 * time.Second):

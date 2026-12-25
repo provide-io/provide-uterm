@@ -77,11 +77,21 @@ type WebhookAnswer struct {
 // Post posts body and returns the answer. The error is of a webhook that the
 // egress guard refuses or that gave none.
 func (w *SignedWebhook) Post(ctx context.Context, body []byte) (WebhookAnswer, error) {
+	return w.PostOnce(ctx, body, "")
+}
+
+// PostOnce is Post with a nonce, which the webhook is to repeat in its answer:
+// an answer to another request, replayed, repeats another. The caller compares
+// them.
+func (w *SignedWebhook) PostOnce(ctx context.Context, body []byte, nonce string) (WebhookAnswer, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
 	if err != nil {
 		return WebhookAnswer{}, err
 	}
 	req.Header = w.headers(body)
+	if nonce != "" {
+		req.Header.Set("X-Uterm-Nonce", nonce)
+	}
 	resp, err := w.client.Do(req)
 	if err != nil {
 		return WebhookAnswer{}, err

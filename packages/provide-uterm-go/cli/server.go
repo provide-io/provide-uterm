@@ -302,6 +302,9 @@ func buildServerFromConfig(
 
 	webhooks := webhookManagerFor(cfg, bus, tunnelStore, clock, metrics, logger, guard)
 
+	pam := server.NewPamIntegration(cfg.Pam, registry, guard, logger)
+	pam.OnMetric = metrics.Inc
+
 	srv, err := newServer(server.Deps{
 		Hub:              h,
 		Auth:             auth,
@@ -324,7 +327,12 @@ func buildServerFromConfig(
 		// The one boot step: bring up the auto_start sessions once the socket is
 		// bound. Every way of starting this server goes through Serve, so no
 		// entry point can quietly ship without it.
-		OnStarted: registry.StartAutoStartSessions,
+		OnStarted: func(ctx context.Context) {
+			// Logins that opened while no server was there, whose sessions then
+			// start with the others.
+			pam.AdoptLogins(ctx)
+			registry.StartAutoStartSessions(ctx)
+		},
 	})
 	if err != nil {
 		_ = engine.Close(ctx)
@@ -334,7 +342,6 @@ func buildServerFromConfig(
 	// PAM integration (opt-in): a no-op unless pam.notify_socket is set. Started
 	// on the server context so it stops on shutdown. Port of run_pam_integration.
 	if cfg.Pam.NotifySocket != nil && *cfg.Pam.NotifySocket != "" {
-		pam := server.NewPamIntegration(cfg.Pam, registry, guard, logger)
 		go func() {
 			if err := pam.Run(ctx); err != nil {
 				logger.Warn("pam_integration_error", "error", err)
