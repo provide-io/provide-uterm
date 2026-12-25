@@ -61,7 +61,7 @@ async function session(): Promise<{
   bob: Caller;
 }> {
   const app = new Deployment();
-  app.register({ owner: "ann" });
+  app.register({ owner: "ann", visibility: "public" });
   const worker = await app.worker();
   const browser = await app.browser("viewer");
   worker.take();
@@ -200,13 +200,14 @@ describe("acquire", () => {
 
   it("does not take the place of a guest of the same name", async () => {
     const { app, ann } = await session();
-    app.register({ owner: "ann", control_token_hash: hashToken("drive") });
+    app.register({ owner: "ann", visibility: "public", control_token_hash: hashToken("drive") });
     vi.advanceTimersByTime(60_000);
     const guest: Asked = { method: "POST", headers: { Cookie: "uterm_tunnel_s1=drive" } };
     const response = await app.ask("/worker/s1/hijack/acquire", guest);
     const { hijack_id: id } = (await response.json()) as { hijack_id: string };
     expect(await ann.post("hijack/acquire")).toEqual([409, { error: "owner_mismatch" }]);
     // Nobody knows who a guest is, so what counts is the id.
+    expect((await ann.post(`hijack/${id}/heartbeat`))[0]).toBe(200);
     expect((await app.ask(`/worker/s1/hijack/${id}/release`, guest)).status).toBe(200);
   });
 
@@ -232,7 +233,7 @@ describe("acquire", () => {
     const { app, ann, bob } = await session();
     const id = await ann.acquire();
     app.evict();
-    expect(await bob.post(`hijack/${id}/release`)).toEqual([409, { error: "owner_mismatch" }]);
+    expect(await bob.post(`hijack/${id}/heartbeat`)).toEqual([409, { error: "owner_mismatch" }]);
     expect((await ann.post(`hijack/${id}/release`))[0]).toBe(200);
   });
 });
@@ -285,12 +286,34 @@ describe("whoever holds the hijack", () => {
     const { ann, bob, worker } = await session();
     const id = await ann.acquire();
     worker.take();
-    for (const path of ["heartbeat", "release", "step"]) {
+    for (const path of ["heartbeat", "step"]) {
       expect(await bob.post(`hijack/${id}/${path}`)).toEqual([409, { error: "owner_mismatch" }]);
     }
     expect(await bob.post(`hijack/${id}/send`, { keys: "x" })).toEqual([409, { error: "owner_mismatch" }]);
     expect(worker.sent).toEqual([]);
     expect((await ann.post(`hijack/${id}/heartbeat`))[0]).toBe(200);
+  });
+
+  it("is let go by any admin of the deployment, and not by a guest", async () => {
+    const { app, ann, bob, worker } = await session();
+    app.register({ owner: "ann", visibility: "public", control_token_hash: hashToken("drive") });
+    vi.advanceTimersByTime(60_000);
+    const id = await ann.acquire();
+    worker.take();
+    const path = `hijack/${id}/release`;
+    const cookie = { headers: { Cookie: "uterm_tunnel_s1=drive" } };
+    const refused = [403, { error: "not_lease_owner" }];
+    // Also when he signed in, but is an admin by the link alone.
+    const carl = new Caller(app, await tokenFor("carl", ["viewer"]));
+    expect(await carl.post(path, undefined, cookie)).toEqual(refused);
+    const guest = await app.ask(`/worker/s1/${path}`, { method: "POST", ...cookie });
+    expect([guest.status, await guest.json()]).toEqual(refused);
+    expect(worker.sent).toEqual([]);
+    expect((await bob.post(path))[0]).toBe(200);
+    expect(worker.take()).toMatchObject([{ action: "resume" }]);
+    // What a caller took is theirs to give up, by whatever they came in.
+    const own = (await carl.post("hijack/acquire", {}, cookie))[1].hijack_id;
+    expect((await carl.post(`hijack/${own}/release`, undefined, cookie))[0]).toBe(200);
   });
 
   it("is nobody without the id, or once the lease is over", async () => {

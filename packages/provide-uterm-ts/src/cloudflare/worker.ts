@@ -10,7 +10,7 @@
  *
  * A route is answered here or by the Durable Object of the session it is
  * about. An object is only asked for somebody who showed something that may
- * let them in: a request without any credential is turned away here, so that
+ * let them in, and was found good: anybody else is turned away here, so that
  * nobody can have objects started by asking for them.
  */
 
@@ -22,16 +22,26 @@ import { isCrossSite, isStateChanging, isUpgrade, jsonResponse, notFound, withSe
 import { extractBearerOrCookie } from "./jwt.ts";
 import { requirePrincipal } from "./principal.ts";
 import { deleteKvSession } from "./registry.ts";
-import { readCookie, shareCookieName } from "./session-auth.ts";
+import {
+  hasWorkerToken,
+  readCookie,
+  sessionAuthContext,
+  shareCookieName,
+  shareRoleForRequest,
+} from "./session-auth.ts";
+import { SessionEntry } from "./session-entry.ts";
 import { INVITE_REDEEM_HEADER } from "./session-fetch.ts";
 import { extractWorkerId, publicRoute } from "./worker-routes.ts";
-import type { WorkerEnv } from "./workerd.ts";
+import { type WorkerEnv, wallNow } from "./workerd.ts";
 
 /** What this deployment is called where it says how it is. */
 const SERVICE_NAME = "provide-uterm-cloudflare";
 
 /** The sockets that a worker's token opens, and no caller's. */
 const WORKER_SOCKET = /^\/(?:ws\/worker|ws\/raw|tunnel)\//;
+
+/** What the guest of a session may ask of the shared contract without signing in. */
+const GUEST_CAPABILITY = "sessions.get";
 
 /** What a deployment here does not do, and says so. */
 const UNSUPPORTED = {
@@ -62,6 +72,10 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
 
 async function route(request: Request, env: WorkerEnv, config: CloudflareConfig): Promise<Response> {
   const path = new URL(request.url).pathname;
+  // Everything that changes something takes the cookie that somebody signed in with.
+  if (isStateChanging(request.method) && isCrossSite(request)) {
+    return jsonResponse({ error: "cross_site_blocked" }, 403);
+  }
   if (publicRoute(path)?.kind === "health") {
     return jsonResponse({ ok: true, service: SERVICE_NAME, environment: config.environment });
   }
@@ -78,7 +92,7 @@ async function route(request: Request, env: WorkerEnv, config: CloudflareConfig)
   if (workerId === undefined) {
     return notFound(path);
   }
-  return (await turnAway(request, config, path, workerId)) ?? (await askSession(request, env, workerId));
+  return (await turnAway(request, env, config, path, workerId)) ?? (await askSession(request, env, workerId));
 }
 
 /** What the deployment can do about browsers' lifecycles, which is nothing. */
@@ -111,16 +125,16 @@ async function apiRoute(request: Request, env: WorkerEnv, config: CloudflareConf
       return notFound(path);
   }
 
+  const { capability, params, scope } = found;
+  if (capability === GUEST_CAPABILITY && (await isGuest(request, env, config, params.session_id as string))) {
+    return await askSession(request, env, params.session_id as string);
+  }
   const { principal, refusal } = await requirePrincipal(request, config.jwt);
   if (refusal !== undefined) {
     return refusal;
   }
-  const { capability, params, scope } = found;
   if (!rolesSatisfyRoute(found as Pick<RouteDef, "roles">, principal.roles)) {
     return jsonResponse({ error: "forbidden" }, 403);
-  }
-  if (isStateChanging(request.method) && isCrossSite(request)) {
-    return jsonResponse({ error: "cross_site_blocked" }, 403);
   }
   if (scope === "global") {
     const handler = FLEET_CAPABILITIES[capability];
@@ -137,25 +151,43 @@ async function apiRoute(request: Request, env: WorkerEnv, config: CloudflareConf
 /**
  * The answer for somebody whom no session would let in, or nothing.
  *
- * The session's object has the last word. It knows the tokens of its tunnel
- * and of its shares, so of those it is only asked here whether there is one.
+ * The session's object has the last word: it alone knows whom the session is
+ * for, and the last digests of its tunnel's token while the registry fails.
  */
 async function turnAway(
   request: Request,
+  env: WorkerEnv,
   config: CloudflareConfig,
   path: string,
   workerId: string,
 ): Promise<Response | undefined> {
   if (isUpgrade(request.headers) && WORKER_SOCKET.test(path)) {
-    return extractBearerOrCookie(request) === undefined
-      ? jsonResponse({ error: "worker authentication required" }, 403)
-      : undefined;
+    const entry = new SessionEntry(env.SESSION_REGISTRY);
+    if (extractBearerOrCookie(request) !== undefined && !hasWorkerToken(request, config, entry)) {
+      await entry.refresh(workerId);
+    }
+    return entry.unreadable || hasWorkerToken(request, config, entry)
+      ? undefined
+      : jsonResponse({ error: "worker authentication required" }, 403);
   }
-  const cookies = request.headers.get("Cookie");
-  if (cookies !== null && readCookie(cookies, shareCookieName(workerId)) !== undefined) {
-    return undefined;
+  return (await isGuest(request, env, config, workerId))
+    ? undefined
+    : (await requirePrincipal(request, config.jwt)).refusal;
+}
+
+/** Whether somebody holds a link to this very session. The registry is only read for one who shows a cookie. */
+async function isGuest(
+  request: Request,
+  env: WorkerEnv,
+  config: CloudflareConfig,
+  sessionId: string,
+): Promise<boolean> {
+  if (readCookie(request.headers.get("Cookie") ?? "", shareCookieName(sessionId)) === undefined) {
+    return false;
   }
-  return (await requirePrincipal(request, config.jwt)).refusal;
+  const entry = new SessionEntry(env.SESSION_REGISTRY);
+  await entry.refresh(sessionId);
+  return shareRoleForRequest(request, sessionAuthContext(sessionId, config, entry), wallNow()) !== undefined;
 }
 
 /** Have a session's own object answer. */

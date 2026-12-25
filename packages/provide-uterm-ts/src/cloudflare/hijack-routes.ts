@@ -68,6 +68,20 @@ function requireOwn(session: Session, { subject }: Caller): void {
   }
 }
 
+/**
+ * Turn away a guest from a hijack that somebody took who signed in.
+ *
+ * Every caller of these routes is an admin. Whoever signed in as one is one of
+ * the whole deployment, and may end what others started. A guest with a
+ * control link is one of this session, by grace of somebody else.
+ */
+function requireRelease(session: Session, { subject, guest }: Caller): void {
+  const by = session.state.hijack.session?.acquiredBy ?? undefined;
+  if (guest && by !== undefined && by !== subject) {
+    throw new Refusal(403, "not_lease_owner");
+  }
+}
+
 /** The lease of a caller who may make use of it. */
 function leaseOf({ session, hijackId, caller }: HijackRequest): HijackSession {
   const lease = session.state.hijack.session;
@@ -149,7 +163,7 @@ const heartbeat: HijackHandler = async (asked) => {
 const release: HijackHandler = async (asked) => {
   const { session, caller, hijackId } = asked;
   await session.exclusive(async () => {
-    requireOwn(session, caller);
+    requireRelease(session, caller);
     granted(session.state.hijack.release(hijackId));
     session.state.clearLease();
     await session.controlWorker("resume", "release", 0);

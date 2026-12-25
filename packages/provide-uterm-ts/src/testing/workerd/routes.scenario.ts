@@ -40,7 +40,9 @@ async function as(who: string, method: string, path: string, body?: unknown): Pr
 const ROOT = "root/admin";
 const workerOf = async (id: string): Promise<Peer> =>
   await app.connect(`/ws/worker/${id}/term`, { token: WORKER_TOKEN });
+/** Somebody who looks on at a session, which is for everybody from then on. */
 const watcherOf = async (id: string): Promise<Peer> => {
+  expect((await as(ROOT, "PATCH", `/api/sessions/${id}`, { visibility: "public" }))[0]).toBe(200);
   const peer = await app.connect(`/ws/browser/${id}/term`, { token: await tokenFor("eve", ["viewer"]) });
   await peer.next("hello");
   return peer;

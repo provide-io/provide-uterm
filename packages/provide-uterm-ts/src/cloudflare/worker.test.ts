@@ -4,6 +4,7 @@
 //
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hashToken } from "../serverauth/token-hash.ts";
 import { FakeRegistry } from "../testing/cf-durable-object.ts";
 import {
   type Asked,
@@ -185,10 +186,40 @@ describe("a route of the shared contract", () => {
       { error: "cross_site_blocked" },
     ]);
     expect((await edge.ask("/api/sessions/s1", from("https://evil.example.test"))).status).toBe(403);
+    const acquire = { ...from("https://evil.example.test"), method: "POST" };
+    expect((await edge.ask("/worker/s1/hijack/acquire", acquire)).status).toBe(403);
     expect(edge.asked).toEqual([]);
     expect((await edge.ask("/api/sessions", from(ORIGIN))).status).toBe(200);
     const read = { token, headers: { Origin: "https://other.example.test" } };
     expect((await edge.ask("/api/sessions", read)).status).toBe(200);
+  });
+
+  it("tells the guest of a session how it is, and nothing else", async () => {
+    const edge = new Edge();
+    edge.kv.entries.set(
+      "session:s1",
+      JSON.stringify({
+        visibility: "private",
+        share_token_hash: hashToken("look"),
+        control_token_hash: hashToken("drive"),
+      }),
+    );
+    const link = (token: string, method = "GET"): Asked => ({
+      method,
+      headers: { Cookie: `uterm_tunnel_s1=${token}` },
+    });
+    expect((await edge.ask("/api/sessions/s1", link("made-up"))).status).toBe(401);
+    expect((await edge.ask("/api/sessions/s2", link("look"))).status).toBe(401);
+    for (const path of ["/api/sessions", "/api/sessions/s1/events", "/api/sessions/s1/webhooks"]) {
+      expect((await edge.ask(path, link("drive"))).status).toBe(401);
+    }
+    for (const method of ["PATCH", "DELETE"]) {
+      expect((await edge.ask("/api/sessions/s1", link("drive", method))).status).toBe(401);
+    }
+    expect(edge.asked).toEqual([]);
+    expect((await edge.ask("/api/sessions/s1", link("look"))).status).toBe(200);
+    expect((await edge.ask("/api/sessions/s1", link("drive"))).status).toBe(200);
+    expect(edge.asked).toHaveLength(2);
   });
 
   it("goes to the object of its session", async () => {
@@ -229,8 +260,8 @@ describe("the sessions there are", () => {
       expect(text).not.toContain("digest");
       return (JSON.parse(text) as Array<{ session_id: string }>).map(({ session_id }) => session_id);
     };
-    expect(await seen("viewer")).toEqual(["open", "old", "hers"]);
-    expect(await seen("operator")).toEqual(["open", "old", "ops"]);
+    expect(await seen("viewer")).toEqual(["open", "hers"]);
+    expect(await seen("operator")).toEqual(["open", "ops"]);
     expect(await seen("admin")).toEqual(["open", "old", "ops", "hers", "his"]);
     const posted = await edge.ask("/api/sessions", { method: "POST", ...(await as("admin")) });
     expect(await posted.json()).toHaveLength(5);
@@ -327,32 +358,72 @@ describe("a session that is asked for", () => {
 describe("a session's own routes", () => {
   const upgrade = { Upgrade: "websocket" };
 
+  /** The entry of a tunnel. */
+  const TUNNEL = {
+    visibility: "private",
+    worker_token_hash: hashToken("agent"),
+    share_token_hash: hashToken("guest"),
+    control_token_hash: hashToken("driver"),
+    share_invite_hash: hashToken("welcome"),
+  };
+  const tunnel = (more: Record<string, unknown> = {}, settings: Record<string, unknown> = {}): Edge => {
+    const edge = new Edge(settings);
+    edge.kv.entries.set("session:s1", JSON.stringify({ ...TUNNEL, ...more }));
+    return edge;
+  };
+
   it.each(["/ws/worker/s1/term", "/ws/raw/s1/term", "/tunnel/s1"])(
-    "wake no object for a socket without a token: %s",
+    "wake no object for a socket without the worker's token or the tunnel's: %s",
     async (path) => {
-      const edge = new Edge();
-      expect(await edge.told(path, { headers: upgrade })).toEqual([403, { error: "worker authentication required" }]);
-      expect(edge.asked).toEqual([]);
-      // What the token is good for, the object knows.
-      expect((await edge.ask(path, { headers: upgrade, token: "of-a-tunnel" })).status).toBe(200);
-      expect(edge.asked.map(({ name }) => name)).toEqual(["s1"]);
-      expect((await edge.ask(path, { token: "of-a-tunnel" })).status).toBe(401);
+      const refused = [403, { error: "worker authentication required" }];
+      // Also where no such session is, which is not the same as not being able to tell.
+      for (const edge of [new Edge(), tunnel(), new Edge({ SESSION_REGISTRY: undefined })]) {
+        for (const shown of [{}, { token: "made-up" }, { token: "guest" }, await as("admin")]) {
+          expect(await edge.told(path, { headers: upgrade, ...shown })).toEqual(refused);
+        }
+        expect(edge.asked).toEqual([]);
+      }
+      const edge = tunnel();
+      expect((await edge.ask(path, { headers: upgrade, token: "agent" })).status).toBe(200);
+      expect((await edge.ask(path, { headers: upgrade, token: WORKER_TOKEN })).status).toBe(200);
+      expect(edge.asked.map(({ name }) => name)).toEqual(["s1", "s1"]);
+      expect((await edge.ask(path, { token: "agent" })).status).toBe(401);
     },
   );
 
+  it("leave it to the object while the registry cannot be read", async () => {
+    const edge = tunnel();
+    edge.kv.broken = true;
+    expect((await edge.ask("/tunnel/s1", { headers: upgrade, token: "agent" })).status).toBe(200);
+    expect((await edge.ask("/tunnel/s1", { headers: upgrade })).status).toBe(403);
+    expect(edge.asked).toHaveLength(1);
+  });
+
   it("wake no object for a stranger", async () => {
-    const edge = new Edge();
+    const edge = tunnel();
     const path = "/ws/browser/s1/term";
     expect(await edge.told(path, { headers: upgrade })).toEqual([401, { error: "authentication required" }]);
     expect((await edge.ask(path, { headers: upgrade, token: "x.y.z" })).status).toBe(401);
     expect((await edge.ask(path, { headers: upgrade, token: WORKER_TOKEN })).status).toBe(401);
-    const cookie = (name: string) => ({ headers: { ...upgrade, Cookie: `${name}=token` } });
-    expect((await edge.ask(path, cookie("uterm_tunnel_s2"))).status).toBe(401);
+    const cookie = (token: string, name = "uterm_tunnel_s1") => ({
+      headers: { ...upgrade, Cookie: `${name}=${token}` },
+    });
+    for (const shown of [cookie("made-up"), cookie("agent"), cookie("guest", "uterm_tunnel_s2")]) {
+      expect((await edge.ask(path, shown)).status).toBe(401);
+    }
     expect((await edge.ask("/worker/s1/hijack/acquire", { method: "POST" })).status).toBe(401);
-    expect(edge.asked).toEqual([]);
-    expect((await edge.ask(path, cookie("uterm_tunnel_s1"))).status).toBe(200);
-    expect((await edge.ask(path, { headers: upgrade, ...(await as("viewer")) })).status).toBe(200);
-    expect(edge.asked).toHaveLength(2);
+    expect((await edge.ask("/s/s1?invite=made-up")).status).toBe(404);
+    const late = tunnel({ expires_at: Date.now() / 1000 - 1 });
+    expect((await late.ask(path, cookie("guest"))).status).toBe(401);
+    const nowhere = new Edge();
+    expect((await nowhere.ask(path, cookie("made-up"))).status).toBe(401);
+    expect((await nowhere.ask("/api/sessions/s1", cookie("made-up"))).status).toBe(401);
+    expect([...edge.asked, ...late.asked, ...nowhere.asked]).toEqual([]);
+
+    for (const shown of [cookie("guest"), cookie("driver"), { headers: upgrade, ...(await as("viewer")) }]) {
+      expect((await edge.ask(path, shown)).status).toBe(200);
+    }
+    expect(edge.asked).toHaveLength(3);
   });
 
   it("are not taken for the Worker's own when somebody outside says so", async () => {

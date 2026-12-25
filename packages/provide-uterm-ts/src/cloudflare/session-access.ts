@@ -6,8 +6,8 @@
 /**
  * Who asks a session for something, and what they may have of it.
  *
- * Port of `_check_session_visibility` and `_can_mutate_session` from
- * `provide.uterm.cloudflare.api.http_routes`.
+ * Port of `may_read_session` in `provide.uterm.cloudflare.do.session_runtime.auth`
+ * and `_can_mutate_session` in `provide.uterm.cloudflare.api.http_routes`.
  */
 
 import { pyStr } from "../pycompat/index.ts";
@@ -17,15 +17,22 @@ import { jsonResponse } from "./http.ts";
 import { decodeJwt } from "./jwt-verify.ts";
 import type { SessionMeta } from "./registry.ts";
 import type { Session } from "./session.ts";
-import { browserRoleForRequest, browserSubjectForRequest, type SessionAuthContext } from "./session-auth.ts";
+import {
+  browserRoleForRequest,
+  browserSubjectForRequest,
+  type SessionAuthContext,
+  shareRoleForRequest,
+} from "./session-auth.ts";
 import { requestJson } from "./session-io.ts";
 import { wallNow } from "./workerd.ts";
 
 /** Somebody who was let in. */
 export interface Caller {
   role: BrowserRole;
-  /** Who it is. Nothing is known of a guest, who came by a share of the session. */
+  /** Who it is, if they signed in. */
   subject: string | undefined;
+  /** Whether the role is that of a link to this session, and not their own. */
+  guest: boolean;
 }
 
 /** What a session's routes have to go by. */
@@ -44,6 +51,7 @@ export type SessionHandler = (
 /** Who sent a request that was let in. */
 export async function callerOf(request: Request, context: SessionAuthContext): Promise<Caller> {
   return {
+    guest: shareRoleForRequest(request, context, wallNow()) !== undefined,
     role: (await browserRoleForRequest(request, context, decodeJwt, wallNow())) as BrowserRole,
     subject: await browserSubjectForRequest(request, context, decodeJwt),
   };
@@ -54,20 +62,26 @@ function owns({ subject }: Caller, { owner }: SessionMeta): boolean {
   return subject !== undefined && subject === owner;
 }
 
-/** Whether somebody may see what is in a session. */
+/** Whether somebody may see what is in a session, over a socket or by asking. */
 export function mayRead(caller: Caller, meta: SessionMeta): boolean {
   const { visibility } = meta;
   return (
     visibility === "public" ||
+    caller.guest ||
     caller.role === "admin" ||
     (visibility === "operator" && caller.role === "operator") ||
     owns(caller, meta)
   );
 }
 
-/** Whether somebody may change what a session is. An operator who sees it may not. */
+/**
+ * Whether somebody may change what a session is.
+ *
+ * An operator who sees it may not, and neither may a guest: a control link is
+ * for typing in the session, not for giving it away.
+ */
 export function mayChange(caller: Caller, meta: SessionMeta): boolean {
-  return caller.role === "admin" || owns(caller, meta);
+  return (caller.role === "admin" && !caller.guest) || owns(caller, meta);
 }
 
 /** That something is not done, as the caller is told. */

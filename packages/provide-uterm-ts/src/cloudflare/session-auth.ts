@@ -14,9 +14,11 @@
  * is a parameter, which is what makes each of them assertable on its own.
  */
 
+import { digestsMatch } from "../serverauth/digests.ts";
 import { verifyToken } from "../serverauth/index.ts";
-import type { JwtConfig } from "./config.ts";
+import type { CloudflareConfig, JwtConfig } from "./config.ts";
 import { extractBearerOrCookie, JwtValidationError, type Principal, resolveRole } from "./jwt.ts";
+import type { SessionEntry } from "./session-entry.ts";
 
 /** The roles a share cookie can carry. */
 const CONTROL_ROLE = "admin";
@@ -72,6 +74,41 @@ export function readCookie(header: string, name: string): string | undefined {
 /** A request, as much of one as these decisions read. */
 export interface AuthRequest {
   headers?: { get(name: string): string | null | undefined } | undefined;
+}
+
+/** What a decision about a caller of a session is made from. */
+export function sessionAuthContext(
+  workerId: string,
+  { jwt, tunnel_ip_binding }: CloudflareConfig,
+  { controlTokenHash, shareTokenHash, expiresAt, issuedIp }: SessionEntry,
+  owner?: string,
+): SessionAuthContext {
+  return {
+    workerId,
+    jwt,
+    controlTokenHash,
+    shareTokenHash,
+    expiresAt,
+    issuedIp,
+    ipBinding: tunnel_ip_binding,
+    owner,
+  };
+}
+
+/** Whether a request carries the deployment's worker token, or that of this session's tunnel. */
+export function hasWorkerToken(
+  request: AuthRequest,
+  config: CloudflareConfig,
+  { workerTokenHash }: SessionEntry,
+): boolean {
+  const token = extractBearerOrCookie(request);
+  if (token === undefined) {
+    return false;
+  }
+  return (
+    digestsMatch(token, config.worker_bearer_token as string) ||
+    (workerTokenHash !== undefined && verifyToken(token, workerTokenHash))
+  );
 }
 
 /** Read a header, or nothing if the request cannot answer. */
