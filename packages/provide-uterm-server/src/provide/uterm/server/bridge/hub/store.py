@@ -239,6 +239,12 @@ class StateStore:
         else:
             principal = getattr(getattr(ws, "state", None), "uterm_principal", None)
 
+        return self.policy_context_for(principal, worker_id, action, role)
+
+    def policy_context_for(
+        self, principal: Any, worker_id: str, action: str | None, role: str | None = None
+    ) -> PolicyContext:
+        """The :class:`PolicyContext` of *principal*, whose roles beat *role*."""
         if principal and not isinstance(principal, str):
             roles = self._map_roles(principal)
             if roles:

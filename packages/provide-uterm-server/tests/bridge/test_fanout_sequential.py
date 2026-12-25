@@ -19,6 +19,8 @@ from provide.uterm.server.bridge.fanout._models import FanOutGroup
 from provide.uterm.server.bridge.hub import EventBus, TermHub
 from provide.uterm.server.bridge.identity import Principal
 
+_ADMIN = Principal(subject_id="admin", roles=frozenset({"admin"}))
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -78,7 +80,7 @@ async def test_sequential_iterates_in_order() -> None:
 
     hub.send_worker = _tracking_send  # type: ignore[assignment]
 
-    result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal="admin")
+    result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal=_ADMIN)
     for t in _bg_tasks:
         await t
 
@@ -101,7 +103,7 @@ async def test_sequential_captures_output_emitted_inside_send() -> None:
 
     hub.send_worker = _send_with_immediate_output  # type: ignore[assignment]
 
-    result = await ctrl._send_sequential(group, "id\n", 10, 100, principal="admin")
+    result = await ctrl._send_sequential(group, "id\n", 10, 100, principal=_ADMIN)
 
     assert [item.output_delta for item in result.results] == ["immediate-w1", "immediate-w2"]
 
@@ -119,7 +121,7 @@ async def test_sequential_rejected_send_closes_capture_once(monkeypatch: pytest.
             return handle
 
     monkeypatch.setattr("provide.uterm.server.bridge.fanout._controller.OutputCollector", Collector)
-    result = await FanOutController(hub)._send_sequential(_make_group(["w1"]), "id\n", 10, 100, principal="admin")
+    result = await FanOutController(hub)._send_sequential(_make_group(["w1"]), "id\n", 10, 100, principal=_ADMIN)
 
     assert result.failed_sessions == ["w1"]
     handle.collect.assert_not_awaited()
@@ -166,7 +168,7 @@ async def test_sequential_isolates_capture_open_and_send_exceptions(
 
     monkeypatch.setattr("provide.uterm.server.bridge.fanout._controller.OutputCollector", Collector)
 
-    result = await FanOutController(hub)._send_sequential(_make_group(["w1", "w2"]), "id\n", 10, 100, principal="admin")
+    result = await FanOutController(hub)._send_sequential(_make_group(["w1", "w2"]), "id\n", 10, 100, principal=_ADMIN)
 
     assert result.failed_sessions == ["w1", "w2"]
     assert [call.args[0] for call in hub.send_worker.await_args_list] == ["w2"]
@@ -207,7 +209,7 @@ async def test_sequential_stop_on_first_error() -> None:
 
     hub.send_worker = _send_with_output  # type: ignore[assignment]
 
-    result = await ctrl._send_sequential(group, "deploy\n", 300, 5_000, principal="admin")
+    result = await ctrl._send_sequential(group, "deploy\n", 300, 5_000, principal=_ADMIN)
     for t in _bg_tasks:
         await t
 

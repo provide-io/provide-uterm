@@ -28,6 +28,9 @@ from provide.uterm.server.bridge.fanout._collector import OutputCapture, OutputC
 from provide.uterm.server.bridge.fanout._controller import FanOutController
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
 from provide.uterm.server.bridge.hub import EventBus, TermHub
+from provide.uterm.server.bridge.identity import Principal
+
+_ADMIN = Principal(subject_id="admin", roles=frozenset({"admin"}))
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -238,7 +241,7 @@ class TestParallelDivergence:
 
         hub.send_worker = _send_and_emit  # type: ignore[assignment]
 
-        result = await ctrl._send_parallel(group, "ls\n", 300, 5_000, principal="admin")
+        result = await ctrl._send_parallel(group, "ls\n", 300, 5_000, principal=_ADMIN)
         for t in _bg:
             await t
 
@@ -281,7 +284,7 @@ class TestSequentialSendFailure:
 
         hub.send_worker = _send_or_fail  # type: ignore[assignment]
 
-        result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal="admin")
+        result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal=_ADMIN)
         for t in _bg:
             await t
 
@@ -314,7 +317,7 @@ class TestSequentialDivergence:
 
         hub.send_worker = _always_fail  # type: ignore[assignment]
 
-        result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal="admin")
+        result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal=_ADMIN)
 
         assert len(result.results) == 2
         assert all(not r.ok for r in result.results)
@@ -586,7 +589,7 @@ class TestSequentialResponseDeadline:
             return ("first half of a very ", 20)
 
         with patch.object(OutputCapture, "collect", _cut_short):
-            result = await ctrl._send_sequential(group, "tail -f\n", 1, 20, principal="admin")
+            result = await ctrl._send_sequential(group, "tail -f\n", 1, 20, principal=_ADMIN)
 
         assert result.failed_sessions == ["w1"]
         row = next(r for r in result.results if r.worker_id == "w1")
@@ -623,7 +626,7 @@ class TestQuiesceLongerThanBudget:
 
         # quiesce (1s) far exceeds the cap (40ms): the collect can only end on
         # the cap, yet the member said its piece and stopped.
-        result = await ctrl._send_parallel(group, "id\n", 1_000, 40, principal="admin")
+        result = await ctrl._send_parallel(group, "id\n", 1_000, 40, principal=_ADMIN)
 
         assert result.failed_sessions == []
         row = next(r for r in result.results if r.worker_id == "w1")
