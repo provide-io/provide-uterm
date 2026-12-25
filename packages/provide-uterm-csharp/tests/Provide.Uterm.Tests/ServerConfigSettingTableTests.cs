@@ -148,7 +148,7 @@ public sealed class ServerConfigSettingTableTests
             var recorded = table.GetProperty(key);
             var expected = recorded.ValueKind == JsonValueKind.Array && recorded.GetArrayLength() == 0 ? "null" : recorded.GetRawText();
             Assert.Equal((name, expected), (name, Regex.Replace(CanonicalJson.Serialize(setting.Default), "\\s", "")));
-            Assert.NotEmpty(setting.Reason);
+            Assert.NotEmpty(setting.Reason!);
         }
     }
 

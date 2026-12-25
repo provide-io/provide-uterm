@@ -80,7 +80,7 @@ public sealed class DeletedSessionTests
 
         await VisitAsync(server, C100Server.Session);
         var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (server.Deps.Registry.TryGetDefinition(id, out _) && DateTime.UtcNow < deadline) await Task.Delay(20);
+        while ((server.Deps.Registry.TryGetDefinition(id, out _) || server.Hub.Registry.Get(id) is not null) && DateTime.UtcNow < deadline) await Task.Delay(20);
         Assert.False(server.Deps.Registry.TryGetDefinition(id, out _));
         Assert.Null(server.Hub.Registry.Get(id));
         await Task.Delay(600);
@@ -108,19 +108,18 @@ public sealed class DeletedSessionTests
     public async Task A_server_that_stops_removes_nothing()
     {
         var server = await C100Server.StartAsync();
-        var definition = await MadeAsync();
-        using var browser = await server.BrowserAsync(server.AdminToken, definition);
-        await C100Server.NextMessageAsync(browser);
-        await VisitAsync(server, definition);
-        await server.DisposeAsync();
-        Assert.True(server.Deps.Registry.TryGetDefinition(definition, out _));
-
-        async Task<string> MadeAsync()
+        server.Server.EphemeralGrace = TimeSpan.FromSeconds(1);
+        using (var admin = server.Http(server.AdminToken))
         {
-            using var admin = server.Http(server.AdminToken);
-            var made = await C100Server.ReadJsonAsync(await admin.PostAsync("/api/connect", C100Server.Json(new { connector_type = "shell" })));
-            return made.GetProperty("session_id").GetString()!;
+            (await admin.PostAsync("/api/sessions", C100Server.Json(new { session_id = "left", ephemeral = true }))).EnsureSuccessStatusCode();
         }
+
+        await VisitAsync(server, "left");
+        await Task.Delay(300);
+        Assert.Empty(server.Hub.Conn.BrowsersOf("left"));
+        await server.DisposeAsync();
+        await Task.Delay(server.Server.EphemeralGrace + TimeSpan.FromMilliseconds(300));
+        Assert.True(server.Deps.Registry.TryGetDefinition("left", out _));
     }
 
     /// <summary>Whatever makes a session is held to the server's limit.</summary>
