@@ -94,8 +94,11 @@ export class SessionState {
     }
   }
 
-  /** Learn which session this is, and what was put away of it. */
+  /** Learn which session this is, unless that is known, and what was put away of it. */
   name(workerId: string): void {
+    if (this.workerId !== UNKNOWN_WORKER_ID) {
+      return;
+    }
     this.workerId = workerId;
     this.meta = defaultMeta(workerId);
     const meta = this.store.loadSessionMeta(workerId);

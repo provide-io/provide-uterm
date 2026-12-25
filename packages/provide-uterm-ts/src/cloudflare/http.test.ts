@@ -103,6 +103,7 @@ describe("a request from another site", () => {
   it.each([
     ["nothing says so", {}, false],
     ["the browser says another", { "Sec-Fetch-Site": "cross-site" }, true],
+    ["the origin is no origin, though it names the host", { Origin: HOST.replace("https:", "") }, true],
     ["the browser says another, in capitals", { "Sec-Fetch-Site": "Cross-Site" }, true],
     ["the browser says the same", { "Sec-Fetch-Site": "same-origin" }, false],
     ["the browser says a sibling", { "Sec-Fetch-Site": "same-site" }, false],

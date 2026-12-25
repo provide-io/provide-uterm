@@ -52,6 +52,8 @@ describe("whose session it is", () => {
     first.name("s1");
     first.activate();
     expect(state(ctx.evict()).workerId).toBe("s1");
+    first.name("s2");
+    expect(first.workerId).toBe("s1");
   });
 
   it("cannot be kept without SQLite", () => {

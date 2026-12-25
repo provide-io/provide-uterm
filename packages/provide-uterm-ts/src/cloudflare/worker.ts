@@ -151,8 +151,8 @@ async function turnAway(
       ? jsonResponse({ error: "worker authentication required" }, 403)
       : undefined;
   }
-  const cookies = request.headers.get("Cookie") ?? "";
-  if (readCookie(cookies, shareCookieName(workerId)) !== undefined) {
+  const cookies = request.headers.get("Cookie");
+  if (cookies !== null && readCookie(cookies, shareCookieName(workerId)) !== undefined) {
     return undefined;
   }
   return (await requirePrincipal(request, config.jwt)).refusal;
@@ -169,9 +169,6 @@ async function askSession(request: Request, env: WorkerEnv, sessionId: string): 
 
 /** A request without the header by which the Worker makes itself known. */
 function fromOutside(request: Request): Request {
-  if (!request.headers.has(INVITE_REDEEM_HEADER)) {
-    return request;
-  }
   const headers = new Headers(request.headers);
   headers.delete(INVITE_REDEEM_HEADER);
   return new Request(request, { headers });

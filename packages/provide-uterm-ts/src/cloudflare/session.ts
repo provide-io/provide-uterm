@@ -92,19 +92,12 @@ export class Session {
       ackGraceS: config.limits.backpressure_ack_grace_s,
     });
     this.registry = new SocketRegistry(this.flow);
-    this.recall();
-  }
-
-  /** Take up the sockets that were open before this runtime was started. */
-  recall(): void {
-    if (this.state.deleted) {
-      return;
-    }
-    for (const socket of this.#ctx.getWebSockets()) {
+    for (const socket of this.state.deleted ? [] : ctx.getWebSockets()) {
       this.#recall(socket);
     }
   }
 
+  /** Take up a socket again that was open before this runtime was started. */
   #recall(socket: RuntimeSocket): void {
     const kind = socketKind(socket);
     if (kind === "worker" && !this.isCurrentWorker(socket)) {

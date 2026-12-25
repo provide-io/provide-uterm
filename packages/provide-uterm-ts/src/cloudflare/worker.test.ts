@@ -153,6 +153,7 @@ describe("a route of the shared contract", () => {
     expect(response.status).toBe(405);
     expect(response.headers.get("Allow")).toBe("POST");
     expect(await response.json()).toEqual({ error: "method not allowed" });
+    expect((await edge.ask("/api/sessions", { method: "PUT" })).headers.get("Allow")).toBe("DELETE, GET, POST");
     expect(await edge.told("/api/sessions/a%2Fb")).toEqual([422, { error: "invalid route parameter" }]);
     expect(await edge.told("/api/nowhere")).toEqual([404, { error: "not_found", path: "/api/nowhere" }]);
   });
@@ -381,6 +382,7 @@ describe("a session's own routes", () => {
     const response = await edge.ask("/ws/browser/s1/term", { headers: upgrade, ...(await as("admin")) });
     expect(response.status).toBe(101);
     expect(response).toHaveProperty("webSocket", {});
+    expect(response.headers.has("X-Content-Type-Options")).toBe(false);
     expect(app.ctx.sockets).toHaveLength(1);
   });
 });

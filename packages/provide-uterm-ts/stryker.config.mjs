@@ -34,12 +34,16 @@ export default {
   // Perimeter: egress/CIDR + webhook-destination guards, the hub state
   // store, the hosted-server bootstrap factory, server-config schema +
   // validators + posture/security-headers resolution, and the rate
-  // limiter's boundary arithmetic. Excludes anything needing a real
+  // limiter's boundary arithmetic, and whom the Cloudflare Worker lets
+  // in. Excludes anything needing a real
   // WebSocket/PTY/child-process (transports, connectors, the actual hub
   // wiring beyond the store) --- matching why Python/Go exclude live-I/O
   // code from their perimeters; that code is exercised by integration/e2e
   // tests, not unit-level mutation testing.
   mutate: [
+    "src/cloudflare/http.ts",
+    "src/cloudflare/principal.ts",
+    "src/cloudflare/worker.ts",
     "src/egress/egress.ts",
     "src/egress/proxy-url.ts",
     "src/egress/webhook-url.ts",

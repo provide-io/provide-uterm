@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../serverauth/token-hash.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { type Asked, Deployment, ORIGIN, stubWorkerd, tokenFor, WORKER_TOKEN } from "../testing/cf-session.ts";
-import { KV_REFRESH_S, SessionRuntime } from "./index.ts";
+import { browserRole, KV_REFRESH_S, SessionRuntime } from "./index.ts";
 
 const START = 1_800_000_000;
 
@@ -91,6 +91,13 @@ describe("who is let in", () => {
     expect((await app.upgrade("/ws/browser/s1/term", cookie("look"))).status).toBe(401);
   });
 
+  it("is not whoever looks on by a share of a private session that nobody owns", async () => {
+    const app = new Deployment();
+    app.register({ visibility: "private", share_token_hash: hashToken("look") });
+    const cookie = { headers: { Cookie: "uterm_tunnel_s1=look" } };
+    expect((await app.upgrade("/ws/browser/s1/term", cookie)).status).toBe(403);
+  });
+
   it("is no page of another site", async () => {
     const app = new Deployment();
     const token = await tokenFor("user-1", ["admin"]);
@@ -172,6 +179,17 @@ describe("a worker", () => {
       owner: "user-1",
       visibility: "operator",
     });
+    expect(app.ctx.alarmAt).toBe((START + KV_REFRESH_S) * 1000);
+  });
+
+  it("has the object woken, which nobody else does, and counts it as used", async () => {
+    const app = new Deployment();
+    const raw = await app.connect("/ws/raw/s1/term", { token: WORKER_TOKEN });
+    expect(browserRole(raw, { mode: "jwt" })).toBe("admin");
+    expect(app.ctx.rows("runtime_activations")).toBe(1);
+    await app.browser();
+    expect(app.ctx.alarmAt).toBeUndefined();
+    await app.worker();
     expect(app.ctx.alarmAt).toBe((START + KV_REFRESH_S) * 1000);
   });
 
@@ -282,10 +300,10 @@ describe("a plain terminal", () => {
     await app.say(worker, { type: "snapshot", screen: "$ ", ts: 2 });
     await app.say(worker, { type: "analysis", formatted: "a prompt", ts: 2 });
     expect(raw.sent).toEqual(["file\r\n", "$ "]);
-    await app.say(raw, "pwd\r");
+    await app.say(raw, "\u00e9 pwd\r");
     await app.say(raw, new Uint8Array([0x1b, 0xe9]).buffer);
     expect(worker.take()).toEqual([
-      { type: "term", data: "pwd\r" },
+      { type: "term", data: "\u00e9 pwd\r" },
       { type: "term", data: "\u001b\u00e9" },
     ]);
   });
@@ -348,12 +366,11 @@ describe("after hibernation", () => {
     expect(late.take()[0]).toMatchObject({ type: "hello", worker_online: true });
   });
 
-  it("goes on without the name of the object, which its sockets know", async () => {
+  it("goes on without the name of the object, which its storage knows", async () => {
     const app = new Deployment(null);
     const worker = await app.worker();
     const browser = await app.browser();
     browser.take();
-    app.ctx.db.exec("DELETE FROM runtime_activations");
     const [workerNow, browserNow] = app.evict() as [FakeSocket, FakeSocket];
     expect(worker.closed).toEqual([]);
     await app.ring();

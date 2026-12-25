@@ -16,7 +16,7 @@
 
 import { digestsMatch } from "../serverauth/digests.ts";
 import { verifyToken } from "../serverauth/token-hash.ts";
-import { type BrowserRole, type SocketKind, socketKind, socketWorkerId } from "./attachment.ts";
+import { type BrowserRole, type SocketKind, socketKind } from "./attachment.ts";
 import { type CloudflareConfig, configFromEnv } from "./config.ts";
 import { isCrossSite, isUpgrade, jsonResponse, notFound } from "./http.ts";
 import { extractBearerOrCookie } from "./jwt.ts";
@@ -30,7 +30,7 @@ import {
   type SessionAuthContext,
   shareRoleForRequest,
 } from "./session-auth.ts";
-import { lazyWorkerId, UNKNOWN_WORKER_ID } from "./session-fetch.ts";
+import { lazyWorkerId } from "./session-fetch.ts";
 import { monoToWall } from "./session-io.ts";
 import { handleMessage } from "./session-messages.ts";
 import { type DurableObjectContext, monotonicNow, type RuntimeSocket, type WorkerEnv, wallNow } from "./workerd.ts";
@@ -74,9 +74,7 @@ export class SessionRuntime {
   /** Answer a request that the Worker passed on. */
   async fetch(request: Request): Promise<Response> {
     const { state, entry } = this.#session;
-    if (state.workerId === UNKNOWN_WORKER_ID) {
-      this.#name(lazyWorkerId(state.workerId, request.url));
-    }
+    state.name(lazyWorkerId(state.workerId, request.url));
     const path = new URL(request.url).pathname;
     const kind = isUpgrade(request.headers) ? socketFor(path) : undefined;
 
@@ -108,9 +106,8 @@ export class SessionRuntime {
       tryClose(socket, 1008, "stale worker generation");
       return;
     }
-    const size = typeof message === "string" ? Buffer.byteLength(message, "utf-8") : message.byteLength;
     if (kind === "raw") {
-      if (size > this.#config.limits.max_ws_message_bytes) {
+      if (Buffer.byteLength(message) > this.#config.limits.max_ws_message_bytes) {
         tryClose(socket, 1009, "message too large");
         return;
       }
@@ -131,14 +128,12 @@ export class SessionRuntime {
    * workerd does not answer for a socket that an object may sleep behind.
    */
   async webSocketClose(socket: RuntimeSocket, code: number): Promise<void> {
-    this.#wake(socket);
     tryClose(socket, UNSENDABLE_CODES.has(code) ? NORMAL_CLOSURE : code, "");
     await this.#session.leave(socket, "close");
   }
 
   /** A socket failed. */
   async webSocketError(socket: RuntimeSocket): Promise<void> {
-    this.#wake(socket);
     await this.#session.leave(socket, "error");
   }
 
@@ -146,9 +141,6 @@ export class SessionRuntime {
   async alarm(): Promise<void> {
     const session = this.#session;
     const { state } = session;
-    if (state.deleted) {
-      return;
-    }
     const expired = await session.exclusive(async () => {
       const lease = state.hijack.takeExpired();
       if (lease !== undefined) {
@@ -171,20 +163,9 @@ export class SessionRuntime {
     }
   }
 
-  /** Learn which session this is, and take up what is still connected to it. */
-  #name(workerId: string): void {
-    if (workerId !== UNKNOWN_WORKER_ID) {
-      this.#session.state.name(workerId);
-      this.#session.recall();
-    }
-  }
-
-  /** Get ready for a socket's event. @returns Whether there is a session left. */
+  /** Get ready for a message. @returns Whether there is a session left. */
   #wake(socket: RuntimeSocket): boolean {
     const { state } = this.#session;
-    if (state.workerId === UNKNOWN_WORKER_ID) {
-      this.#name(socketWorkerId(socket, state.workerId));
-    }
     if (state.deleted) {
       tryClose(socket, 1001, "session deleted");
       return false;

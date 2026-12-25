@@ -60,6 +60,8 @@ describe("whose storage it is", () => {
   it("is known once a runtime was activated on it", () => {
     const { subject } = store();
     expect(subject.storedWorkerId()).toBeUndefined();
+    subject.recordRuntimeActivation("default", "incarnation");
+    expect(subject.storedWorkerId()).toBeUndefined();
     subject.recordRuntimeActivation("s1", "incarnation");
     expect(subject.storedWorkerId()).toBe("s1");
   });
