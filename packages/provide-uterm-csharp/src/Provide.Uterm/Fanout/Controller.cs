@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Provide.Uterm.Hub;
@@ -131,6 +130,13 @@ public sealed class ControllerConfig
     /// <summary>Asked about each command before it is sent. Without one every command is allowed.</summary>
     public IFanoutPolicyGate? PolicyGate { get; set; }
     public int MaxGroupSize { get; set; } = 50;
+
+    /// <summary>
+    /// How long a member has to accept its input, and its watchers the notice of it. Apart
+    /// from the time it has to answer, which starts when it accepted. The reference leaves
+    /// the member to the keepalive of its socket and gives each watcher this long.
+    /// </summary>
+    public TimeSpan AcceptanceTimeout { get; set; } = TimeSpan.FromSeconds(5);
     public Func<string>? IdGen { get; set; }
     public Action<Exception>? LateFaultObserver { get; set; }
 }
@@ -147,6 +153,7 @@ public sealed partial class Controller
     private readonly IFanoutAuthorizer? _authorizer;
     private readonly IFanoutPolicyGate? _policyGate;
     private readonly int _maxGroupSize;
+    private readonly TimeSpan _acceptanceTimeout;
     private readonly Func<string> _newId;
     private readonly Action<Exception>? _lateFaultObserver;
 
@@ -158,6 +165,7 @@ public sealed partial class Controller
         _authorizer = cfg.Authorizer;
         _policyGate = cfg.PolicyGate;
         _maxGroupSize = cfg.MaxGroupSize <= 0 ? 50 : cfg.MaxGroupSize;
+        _acceptanceTimeout = cfg.AcceptanceTimeout;
         _newId = cfg.IdGen ?? NewHexId;
         _lateFaultObserver = cfg.LateFaultObserver;
     }
@@ -321,14 +329,13 @@ public sealed partial class Controller
 
         var qMs = quiesceMs > 0 ? quiesceMs : Math.Max(1, group.QuiesceMs);
         var mMs = maxResponseMs > 0 ? maxResponseMs : Math.Max(1, group.MaxResponseMs);
-        using var budget = new OperationBudget(ct, mMs);
         if (string.Equals(group.Mode, "sequential", StringComparison.Ordinal))
         {
-            await SendSequentialAsync(group, result, data, principal, qMs, budget, ct).ConfigureAwait(false);
+            await SendSequentialAsync(group, result, data, principal, qMs, mMs, ct).ConfigureAwait(false);
         }
         else
         {
-            await SendParallelAsync(group, result, data, principal, qMs, budget, ct).ConfigureAwait(false);
+            await SendParallelAsync(group, result, data, principal, qMs, mMs, ct).ConfigureAwait(false);
         }
 
         ApplySuccessfulDivergence(result, group.DivergenceThreshold);
@@ -343,8 +350,7 @@ public sealed partial class Controller
     }
 
     private async Task SendParallelAsync(
-        Group group, Result result, string data, string principal, int quiesceMs,
-        OperationBudget budget, CancellationToken callerCancellation)
+        Group group, Result result, string data, string principal, int quiesceMs, int maxResponseMs, CancellationToken ct)
     {
         var subscriptions = new IFanoutOutputSubscription?[group.WorkerIds.Count];
         try
@@ -361,147 +367,120 @@ public sealed partial class Controller
                 }
             }
 
+            // Every member is sent to before any is collected from. After that no
+            // member waits for another: one is collected from as soon as it has
+            // accepted, or a slow one would use up the response of the rest.
             var sends = group.WorkerIds.Select((wid, index) => subscriptions[index] is null
                 ? Task.FromResult(false)
-                : ExecuteParallelSendAsync(
-                    group, result, wid, data, principal, budget, callerCancellation)).ToArray();
-            var accepted = await Task.WhenAll(sends).ConfigureAwait(false);
-            var collects = group.WorkerIds.Select((wid, index) => accepted[index]
-                ? ExecuteParallelCollectAsync(wid, subscriptions[index]!, quiesceMs, budget, callerCancellation)
-                : Task.FromResult(new SessionResult { WorkerId = wid, Ok = false })).ToArray();
-            result.Results.AddRange(await Task.WhenAll(collects).ConfigureAwait(false));
+                : DispatchAsync(group, result, wid, data, principal, ct)).ToArray();
+            var rows = group.WorkerIds.Select((wid, index) => AnswerAsync(
+                wid, sends[index], subscriptions[index], quiesceMs, maxResponseMs, ct)).ToArray();
+            result.Results.AddRange(await Task.WhenAll(rows).ConfigureAwait(false));
             result.FailedSessions.AddRange(result.Results.Where(row => !row.Ok).Select(row => row.WorkerId));
         }
         finally
         {
-            foreach (var subscription in subscriptions)
-            {
-                if (subscription is null) continue;
-                await DisposeBoundedAsync(subscription, budget).ConfigureAwait(false);
-            }
-        }
-    }
-
-    private async Task<bool> ExecuteParallelSendAsync(
-        Group group, Result result, string workerId, string data, string principal, OperationBudget budget,
-        CancellationToken callerCancellation)
-    {
-        try
-        {
-            await AwaitBoundedAsync(
-                token => NotifyAsync(group, result, workerId, data, principal, token), budget).ConfigureAwait(false);
-            var accepted = await AwaitBoundedAsync(
-                token => _hub!.SendWorkerAsync(workerId, InputFrame(data, result.SentAt), token), budget)
-                .ConfigureAwait(false);
-            return accepted;
-        }
-        catch (OperationCanceledException) when (callerCancellation.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private async Task<SessionResult> ExecuteParallelCollectAsync(
-        string workerId, IFanoutOutputSubscription subscription, int quiesceMs,
-        OperationBudget budget, CancellationToken callerCancellation)
-    {
-        try
-        {
-            return await CollectRowAsync(workerId, subscription, quiesceMs, budget).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (callerCancellation.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch
-        {
-            return new SessionResult { WorkerId = workerId, Ok = false };
+            await Task.WhenAll(subscriptions.Select(subscription =>
+                subscription is null ? Task.CompletedTask : DisposeBoundedAsync(subscription))).ConfigureAwait(false);
         }
     }
 
     private async Task SendSequentialAsync(
-        Group group, Result result, string data, string principal, int quiesceMs,
-        OperationBudget budget, CancellationToken callerCancellation)
+        Group group, Result result, string data, string principal, int quiesceMs, int maxResponseMs, CancellationToken ct)
     {
-        var stopped = false;
         Regex? errorPattern = string.IsNullOrEmpty(group.ErrorPattern)
             ? null
             : new Regex(group.ErrorPattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
         for (var index = 0; index < group.WorkerIds.Count; index++)
         {
             var wid = group.WorkerIds[index];
-            if (stopped)
+            IFanoutOutputSubscription subscription;
+            try
+            {
+                subscription = _hub!.SubscribeOutput(wid);
+            }
+            catch
             {
                 AddFailures(result, [wid]);
                 continue;
             }
 
-            if (budget.IsExpired)
-            {
-                AddFailures(result, group.WorkerIds.Skip(index));
-                break;
-            }
-
-            IFanoutOutputSubscription? subscription = null;
             try
             {
-                subscription = _hub!.SubscribeOutput(wid);
-                await AwaitBoundedAsync(
-                    token => NotifyAsync(group, result, wid, data, principal, token), budget).ConfigureAwait(false);
-                var ok = await AwaitBoundedAsync(
-                    token => _hub.SendWorkerAsync(wid, InputFrame(data, result.SentAt), token), budget)
+                var row = await AnswerAsync(
+                    wid, DispatchAsync(group, result, wid, data, principal, ct), subscription, quiesceMs, maxResponseMs, ct)
                     .ConfigureAwait(false);
-                if (!ok)
-                {
-                    AddFailures(result, [wid]);
-                    continue;
-                }
-
-                var row = await CollectRowAsync(wid, subscription, quiesceMs, budget).ConfigureAwait(false);
+                var failed = group.StopOnFirstError && errorPattern is not null && errorPattern.IsMatch(row.OutputDelta ?? "");
                 result.Results.Add(row);
                 if (!row.Ok) result.FailedSessions.Add(wid);
-                if (group.StopOnFirstError && row.Ok && errorPattern is not null && errorPattern.IsMatch(row.OutputDelta ?? ""))
+                if (failed)
                 {
-                    stopped = true;
+                    AddFailures(result, group.WorkerIds.Skip(index + 1));
+                    return;
                 }
             }
-            catch (OperationCanceledException) when (callerCancellation.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch
+            catch (RegexMatchTimeoutException)
             {
                 AddFailures(result, [wid]);
             }
             finally
             {
-                if (subscription is not null)
-                {
-                    await DisposeBoundedAsync(subscription, budget).ConfigureAwait(false);
-                }
+                await DisposeBoundedAsync(subscription).ConfigureAwait(false);
             }
         }
     }
 
-    private async Task<SessionResult> CollectRowAsync(
-        string workerId, IFanoutOutputSubscription subscription, int quiesceMs, OperationBudget budget)
+    /// <summary>Tell a member's watchers, then send it the input. False if it did not accept it in time.</summary>
+    private async Task<bool> DispatchAsync(
+        Group group, Result result, string workerId, string data, string principal, CancellationToken ct)
     {
-        var remainingMs = budget.RemainingMs;
-        if (remainingMs <= 0) return new SessionResult { WorkerId = workerId, Ok = false };
-        var (output, elapsed, cutShort) = await AwaitBoundedAsync(
-            token => OutputCollector.CollectAsync(subscription, quiesceMs, remainingMs, token), budget)
-            .ConfigureAwait(false);
-        // Delivered to, but still talking when the budget ran out. Keep the
-        // partial output on the row and report the member as not ok, so the
-        // caller cannot read a truncated response as a complete one. Both send
-        // paths derive FailedSessions from the row, and the divergence vote
-        // already counts only the rows that are ok -- a cut-off transcript
-        // compared against complete ones would flag the healthy members.
-        return new SessionResult { WorkerId = workerId, Ok = !cutShort, OutputDelta = output, ElapsedMs = elapsed };
+        try
+        {
+            await AwaitAcceptanceAsync(
+                async token =>
+                {
+                    await NotifyAsync(group, result, workerId, data, principal, token).ConfigureAwait(false);
+                    return true;
+                }, ct).ConfigureAwait(false);
+        }
+        catch when (!ct.IsCancellationRequested)
+        {
+            // The input does not depend on whether its watchers could be told.
+        }
+
+        try
+        {
+            return await AwaitAcceptanceAsync(
+                token => _hub!.SendWorkerAsync(workerId, InputFrame(data, result.SentAt), token), ct).ConfigureAwait(false);
+        }
+        catch when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>What a member answered. Its time to answer starts when it has accepted the input, however long that took.</summary>
+    private static async Task<SessionResult> AnswerAsync(
+        string workerId, Task<bool> dispatch, IFanoutOutputSubscription? subscription, int quiesceMs, int maxResponseMs,
+        CancellationToken ct)
+    {
+        if (!await dispatch.ConfigureAwait(false)) return new SessionResult { WorkerId = workerId, Ok = false };
+        try
+        {
+            var (output, elapsed, cutShort) = await OutputCollector.CollectAsync(
+                subscription!, quiesceMs, maxResponseMs, ct).ConfigureAwait(false);
+            // Delivered to, but still talking when its time ran out. Keep the
+            // partial output on the row and report the member as not ok, so the
+            // caller cannot read a truncated response as a complete one. Both send
+            // paths derive FailedSessions from the row, and the divergence vote
+            // already counts only the rows that are ok -- a cut-off transcript
+            // compared against complete ones would flag the healthy members.
+            return new SessionResult { WorkerId = workerId, Ok = !cutShort, OutputDelta = output, ElapsedMs = elapsed };
+        }
+        catch when (!ct.IsCancellationRequested)
+        {
+            return new SessionResult { WorkerId = workerId, Ok = false };
+        }
     }
 
     private Task NotifyAsync(Group group, Result result, string wid, string data, string principal, CancellationToken ct) =>
@@ -514,72 +493,37 @@ public sealed partial class Controller
             ["from_principal"] = principal,
         }, ct);
 
-    private async Task AwaitBoundedAsync(
-        Func<CancellationToken, Task> start, OperationBudget budget)
+    /// <summary>
+    /// Wait for the hub to take a frame, no longer than <see cref="ControllerConfig.AcceptanceTimeout"/>,
+    /// even if what it calls ignores its cancellation.
+    /// </summary>
+    private async Task<bool> AwaitAcceptanceAsync(Func<CancellationToken, Task<bool>> start, CancellationToken ct)
     {
-        budget.CallerCancellation.ThrowIfCancellationRequested();
-        if (budget.IsExpired) throw new FanoutDeadlineExceededException();
-        var task = start(budget.Token);
+        ct.ThrowIfCancellationRequested();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(_acceptanceTimeout);
+        var task = start(deadline.Token);
         try
         {
-            await task.WaitAsync(budget.Token).ConfigureAwait(false);
+            return await task.WaitAsync(deadline.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        finally
         {
             if (!task.IsCompleted) ObserveLateFault(task);
-            budget.CallerCancellation.ThrowIfCancellationRequested();
-            throw new FanoutDeadlineExceededException();
         }
     }
 
-    private async Task<T> AwaitBoundedAsync<T>(
-        Func<CancellationToken, Task<T>> start, OperationBudget budget)
+    private async Task DisposeBoundedAsync(IFanoutOutputSubscription subscription)
     {
-        budget.CallerCancellation.ThrowIfCancellationRequested();
-        if (budget.IsExpired) throw new FanoutDeadlineExceededException();
-        var task = start(budget.Token);
-        try
-        {
-            return await task.WaitAsync(budget.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            if (!task.IsCompleted) ObserveLateFault(task);
-            budget.CallerCancellation.ThrowIfCancellationRequested();
-            throw new FanoutDeadlineExceededException();
-        }
-    }
-
-    private async Task DisposeBoundedAsync(IFanoutOutputSubscription subscription, OperationBudget budget)
-    {
-        Task task;
+        Task? task = null;
         try
         {
             task = subscription.DisposeAsync().AsTask();
+            await task.WaitAsync(_acceptanceTimeout).ConfigureAwait(false);
         }
         catch
         {
-            return;
-        }
-
-        if (task.IsCompleted)
-        {
-            try { await task.ConfigureAwait(false); } catch { _ = task.Exception; }
-            return;
-        }
-        if (budget.IsExpired)
-        {
-            ObserveLateFault(task);
-            return;
-        }
-        try
-        {
-            await task.WaitAsync(budget.Token).ConfigureAwait(false);
-        }
-        catch
-        {
-            if (!task.IsCompleted) ObserveLateFault(task);
-            else _ = task.Exception;
+            if (task is { IsCompleted: false }) ObserveLateFault(task);
         }
     }
 
@@ -687,30 +631,5 @@ public sealed partial class Controller
             // pattern, which is what the reference's PromptRegexError echoes too.
             throw new FanoutGroupRejectedException(ex.Message, ex);
         }
-    }
-
-    private sealed class FanoutDeadlineExceededException : TimeoutException { }
-
-    private sealed class OperationBudget : IDisposable
-    {
-        private readonly Stopwatch _clock = Stopwatch.StartNew();
-        private readonly int _maxResponseMs;
-        private readonly CancellationTokenSource _deadline;
-
-        public OperationBudget(CancellationToken callerCancellation, int maxResponseMs)
-        {
-            CallerCancellation = callerCancellation;
-            _maxResponseMs = Math.Max(1, maxResponseMs);
-            _deadline = CancellationTokenSource.CreateLinkedTokenSource(callerCancellation);
-            _deadline.CancelAfter(_maxResponseMs);
-        }
-
-        public CancellationToken CallerCancellation { get; }
-        public CancellationToken Token => _deadline.Token;
-        public int RemainingMs => Math.Max(0, _maxResponseMs - (int)_clock.ElapsedMilliseconds);
-        public bool IsExpired =>
-            RemainingMs <= 0 || (_deadline.IsCancellationRequested && !CallerCancellation.IsCancellationRequested);
-
-        public void Dispose() => _deadline.Dispose();
     }
 }

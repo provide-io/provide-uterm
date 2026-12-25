@@ -33,6 +33,7 @@ public sealed partial class UtermServer
         new(FanoutHubFor(_deps.Hub), new ControllerConfig
         {
             Authorizer = new ServerFanoutAuthorizer(_deps.Registry, _deps.Authz),
+            AcceptanceTimeout = _deps.Hub.BrowserSendTimeout,
             PolicyGate = ServerFactory.PolicyWebhook(_deps.Config) is { } policy ? new WebhookFanoutPolicyGate(policy) : null,
         });
 

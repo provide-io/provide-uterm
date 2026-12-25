@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Diagnostics;
 using Provide.Uterm.Fanout;
 using Provide.Uterm.ServerAuth;
 
@@ -69,22 +68,31 @@ public sealed partial class FanoutExecutionTests
         Assert.DoesNotContain("caller-only", stored.Grants);
     }
 
-    [Theory]
-    [InlineData("broadcast")]
-    [InlineData("send")]
-    public async Task Noncooperative_Observer_And_Worker_Tasks_Are_Bounded_By_One_Operation_Deadline(string stage)
+    [Fact]
+    public async Task A_Worker_That_Never_Accepts_Its_Input_Is_Given_Up_However_Long_Its_Answer_May_Take()
     {
-        var hub = new HangingStageHub(stage);
-        var controller = NewController(hub, "parallel", ["w1"]);
-        var clock = Stopwatch.StartNew();
+        var hub = new HangingStageHub("send");
+        var controller = NewController(hub, "parallel", ["w1"], acceptanceTimeoutMs: 60);
 
-        var pending = controller.SendAsync("g", "id", Admin("alice"), 5, 60);
-        await hub.Started.Task.WaitAsync(TimeSpan.FromSeconds(1));
-        var result = await pending.WaitAsync(TimeSpan.FromMilliseconds(500));
+        var result = await controller.SendAsync("g", "id", Admin("alice"), 5, int.MaxValue)
+            .WaitAsync(TimeSpan.FromSeconds(30));
 
-        Assert.True(clock.ElapsedMilliseconds < 400, $"operation took {clock.ElapsedMilliseconds}ms");
         Assert.Equal(["w1"], result.FailedSessions);
-        await hub.CancellationObserved.Task.WaitAsync(TimeSpan.FromMilliseconds(100));
+        await hub.CancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    [Theory]
+    [InlineData("parallel")]
+    [InlineData("sequential")]
+    public async Task Watchers_That_Never_Take_The_Notice_Keep_No_Input_From_The_Worker(string mode)
+    {
+        var hub = new HangingStageHub("broadcast");
+        var controller = NewController(hub, mode, ["w1"], acceptanceTimeoutMs: 60);
+
+        var result = await controller.SendAsync("g", "id", Admin("alice"), 5, 100).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Empty(result.FailedSessions);
+        await hub.CancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -99,8 +107,8 @@ public sealed partial class FanoutExecutionTests
         cancellation.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-            await pending.WaitAsync(TimeSpan.FromMilliseconds(500)));
-        await hub.CancellationObserved.Task.WaitAsync(TimeSpan.FromMilliseconds(100));
+            await pending.WaitAsync(TimeSpan.FromSeconds(30)));
+        await hub.CancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -108,36 +116,15 @@ public sealed partial class FanoutExecutionTests
     {
         var hub = new HangingStageHub("send");
         var observed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var controller = NewController(hub, "parallel", ["w1"], lateFaultObserver: error => observed.TrySetResult(error));
+        var controller = NewController(hub, "parallel", ["w1"], lateFaultObserver: error => observed.TrySetResult(error), acceptanceTimeoutMs: 40);
 
-        var result = await controller.SendAsync("g", "id", Admin("alice"), 5, 40)
-            .WaitAsync(TimeSpan.FromMilliseconds(500));
+        var result = await controller.SendAsync("g", "id", Admin("alice"), 5, 1000)
+            .WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal(["w1"], result.FailedSessions);
         hub.Fault(new InvalidOperationException("late boom"));
 
-        var error = await observed.Task.WaitAsync(TimeSpan.FromMilliseconds(500));
+        var error = await observed.Task.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Equal("late boom", error.Message);
-    }
-
-    [Fact]
-    public async Task Sequential_Members_Share_One_Total_Response_Budget()
-    {
-        // 70ms reads against an 80ms total budget: w1's read fits, and w2 is then
-        // left 10ms of budget against a read that wants 70. The shared deadline is
-        // therefore certain to be what ends w2 -- a 60ms margin, several timer ticks
-        // wide -- so w3 is skipped because the budget CTS fired, not because the
-        // elapsed-millisecond arithmetic happened to land on zero.
-        var hub = new SlowReadHub(70);
-        var controller = NewController(hub, "sequential", ["w1", "w2", "w3"]);
-        var clock = Stopwatch.StartNew();
-
-        var result = await controller.SendAsync("g", "id", Admin("alice"), 1000, 80)
-            .WaitAsync(TimeSpan.FromMilliseconds(500));
-
-        Assert.True(clock.ElapsedMilliseconds < 250, $"sequential operation took {clock.ElapsedMilliseconds}ms");
-        Assert.Contains("w2", result.FailedSessions);
-        Assert.Contains("w3", result.FailedSessions);
-        Assert.DoesNotContain("send:w3", hub.Trace);
     }
 
     [Fact]
@@ -336,21 +323,19 @@ public sealed partial class FanoutExecutionTests
     [InlineData("delayed_fault")]
     [InlineData("delayed_success")]
     [InlineData("deadline")]
-    [InlineData("expired_before_dispose")]
     public async Task Subscription_Disposal_Failures_Are_Bounded_And_Do_Not_Change_Delivery(string mode)
     {
         var observed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
         var hub = new DisposalFailureHub(mode);
         var controller = NewController(
-            hub, "parallel", ["w1"], lateFaultObserver: error => observed.TrySetResult(error));
+            hub, "parallel", ["w1"], lateFaultObserver: error => observed.TrySetResult(error),
+            acceptanceTimeoutMs: mode is "deadline" ? 20 : 30_000);
 
-        var result = await controller.SendAsync(
-            "g", "id", Admin("alice"), 1,
-            mode is "deadline" or "expired_before_dispose" ? 20 : 500);
+        var result = await controller.SendAsync("g", "id", Admin("alice"), 1, 500);
 
         Assert.True(Assert.Single(result.Results).Ok);
         Assert.Equal(1, hub.DisposeAttempts);
-        if (mode is "deadline" or "expired_before_dispose")
+        if (mode is "deadline")
         {
             hub.FaultDisposal();
             Assert.Equal("dispose failed", (await observed.Task.WaitAsync(TimeSpan.FromSeconds(1))).Message);
@@ -377,7 +362,7 @@ public sealed partial class FanoutExecutionTests
         {
             observerCalled.TrySetResult();
             throw new InvalidOperationException("observer failed");
-        });
+        }, acceptanceTimeoutMs: 30);
 
         var result = await controller.SendAsync("g", "id", Admin("alice"), 5, 30);
         hub.Fault(new IOException("late worker fault"));
