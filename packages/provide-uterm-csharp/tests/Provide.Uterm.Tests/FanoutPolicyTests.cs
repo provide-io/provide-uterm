@@ -102,29 +102,31 @@ public sealed class FanoutPolicyTests
     [Fact]
     public async Task A_held_fan_out_is_an_event_of_every_session_it_would_reach()
     {
-        var recorded = Golden("security_identity_golden.json", "fanout_hold");
-        var unreadable = recorded.GetProperty("unreadable").EnumerateArray().Select(member => member.GetString()!).ToList();
-        var events = recorded.GetProperty("events").EnumerateObject().ToList();
-        Assert.Equal(3, events.Count);
-        var s = Create([.. events.Select(member => member.Name)]);
-        foreach (var member in events) s.Hub.Conn.RegisterWorker(member.Name, s.Worker);
-        s.Authorizer.Unreadable.UnionWith(unreadable);
-
-        var held = await s.Controller.SendAsync("g1", Text(recorded, "command")!, Alice);
-        foreach (var member in events)
+        foreach (var recorded in Rows("security_identity_golden.json", "fanout_hold", 3))
         {
-            var seen = s.Hub.Router.GetRecentEvents(member.Name, 10).Where(e => (string)e["type"]! == "terminal.fanout.hold").Select(e =>
-            {
-                var data = Assert.IsType<Dictionary<string, object?>>(e["data"]);
-                Assert.True(data.Remove("request_id", out var id));
-                Assert.Equal(held.ApprovalId, id);
-                return new { data, type = e["type"] };
-            }).ToList();
-            Assert.True(
-                JsonElement.DeepEquals(member.Value, JsonSerializer.SerializeToElement(seen)), $"{member.Name}: {JsonSerializer.Serialize(seen)}");
-        }
+            var unreadable = recorded.GetProperty("unreadable").EnumerateArray().Select(member => member.GetString()!).ToList();
+            var events = recorded.GetProperty("events").EnumerateObject().ToList();
+            Assert.Equal(3, events.Count);
+            var s = Create([.. events.Select(member => member.Name)]);
+            foreach (var member in events) s.Hub.Conn.RegisterWorker(member.Name, s.Worker);
+            s.Authorizer.Unreadable.UnionWith(unreadable);
 
-        Assert.Empty(s.Hub.Router.GetRecentEvents("group:g1", 10));
+            var held = await s.Controller.SendAsync("g1", Text(recorded, "command")!, Alice);
+            foreach (var member in events)
+            {
+                var seen = s.Hub.Router.GetRecentEvents(member.Name, 10).Where(e => (string)e["type"]! == "terminal.fanout.hold").Select(e =>
+                {
+                    var data = Assert.IsType<Dictionary<string, object?>>(e["data"]);
+                    Assert.True(data.Remove("request_id", out var id));
+                    Assert.Equal(held.ApprovalId, id);
+                    return new { data, type = e["type"] };
+                }).ToList();
+                Assert.True(
+                    JsonElement.DeepEquals(member.Value, JsonSerializer.SerializeToElement(seen)), $"{member.Name}: {JsonSerializer.Serialize(seen)}");
+            }
+
+            Assert.Empty(s.Hub.Router.GetRecentEvents("group:g1", 10));
+        }
     }
 
     /// <summary>The event shows the start of a long command, and no half of a character.</summary>

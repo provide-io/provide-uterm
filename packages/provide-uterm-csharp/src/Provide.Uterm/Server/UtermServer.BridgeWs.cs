@@ -139,6 +139,7 @@ public sealed partial class UtermServer
                 ctx.RequestAborted).ConfigureAwait(false);
             await _deps.Hub.Conn.ActivateBrowserBroadcastsAsync(workerId, conn, ctx.RequestAborted)
                 .ConfigureAwait(false);
+            await _deps.Hub.ShowPendingApprovalsAsync(workerId, conn, role, ctx.RequestAborted).ConfigureAwait(false);
 
             // One budget per connection, built here rather than on the hub: the
             // reference builds both buckets inside its WebSocket handler, and sharing

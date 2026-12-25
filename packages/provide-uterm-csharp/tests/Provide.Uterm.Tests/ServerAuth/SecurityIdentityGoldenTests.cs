@@ -44,7 +44,7 @@ public sealed class SecurityIdentityGoldenTests
     public async Task A_mode_without_tokens_admits_keys_alone()
     {
         await using var server = await C100Server.StartAsync();
-        var key = server.Deps.ApiKeys.CreateForTenant("t1", "corpus", ["admin"]).RawKey;
+        var key = server.Deps.ApiKeys!.CreateForTenant("t1", "corpus", ["admin"]).RawKey;
         foreach (var row in Rows("auth_modes", 10))
         {
             server.Config.Auth.Mode = row.GetProperty("mode").GetString()!;

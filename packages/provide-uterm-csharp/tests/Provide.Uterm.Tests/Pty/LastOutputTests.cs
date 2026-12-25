@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Runtime.Versioning;
 using System.Text;
 using Provide.Uterm.Pty;
 using Provide.Uterm.Transports;
@@ -12,6 +13,7 @@ namespace Provide.Uterm.Tests.Pty;
 /// <summary>What a program that runs on a terminal of ours says, to its last word.</summary>
 public sealed class LastOutputTests
 {
+    [UnsupportedOSPlatform("windows")]
     private static async Task<(string Said, bool Connected)> RunAsync(string script, TimeSpan wait, int cols = 80, int rows = 25)
     {
         var file = Path.Combine(Path.GetTempPath(), $"uterm-{Guid.NewGuid():N}");
@@ -40,6 +42,7 @@ public sealed class LastOutputTests
     public async Task A_program_that_ends_at_once_is_heard(int waitMs)
     {
         if (OperatingSystem.IsWindows()) return;
+        if (OperatingSystem.IsWindows()) return;
         Assert.Equal(("the last word\r\n", false), await RunAsync("echo the last word", TimeSpan.FromMilliseconds(waitMs)));
     }
 
@@ -47,6 +50,7 @@ public sealed class LastOutputTests
     [Fact]
     public async Task It_runs_once()
     {
+        if (OperatingSystem.IsWindows()) return;
         if (OperatingSystem.IsWindows()) return;
         var trace = Path.Combine(Path.GetTempPath(), $"uterm-{Guid.NewGuid():N}");
         try
@@ -64,6 +68,7 @@ public sealed class LastOutputTests
     public async Task It_finds_its_size_and_no_echo_from_the_start()
     {
         if (OperatingSystem.IsWindows()) return;
+        if (OperatingSystem.IsWindows()) return;
         var (said, _) = await RunAsync("stty size; stty -a | tr ' ;' '\\n\\n' | grep -x -e echo -e -echo", TimeSpan.Zero, 101, 37);
         Assert.Equal("37 101\r\n-echo\r\n", said);
     }
@@ -71,6 +76,7 @@ public sealed class LastOutputTests
     [Fact]
     public async Task A_long_paste_to_a_program_that_reads_late_arrives_whole()
     {
+        if (OperatingSystem.IsWindows()) return;
         if (OperatingSystem.IsWindows()) return;
         var file = Path.Combine(Path.GetTempPath(), $"uterm-{Guid.NewGuid():N}");
         await File.WriteAllTextAsync(file, "#!/bin/sh\nstty raw; echo ready; sleep 1; head -c 100000 | cksum\n");
