@@ -498,7 +498,7 @@ func webhookView(e *webhookEntry) map[string]any {
 	return map[string]any{
 		"webhook_id":  e.id,
 		"session_id":  e.sessionID,
-		"url":         e.url,
+		"url":         egress.DisplayURL(e.url),
 		"event_types": eventTypes,
 		"pattern":     pattern,
 	}

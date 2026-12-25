@@ -181,6 +181,36 @@ func TestWebhookRegistryLifecycle(t *testing.T) {
 	}
 }
 
+// A webhook is shown without the credentials in its URL, wherever it is shown,
+// and called with them.
+func TestAWebhookIsShownWithoutItsCredentials(t *testing.T) {
+	var rows []struct{ URL, Shown string }
+	decodeCorpus(t, "security_requests", "shown_urls", &rows)
+	shown := 0
+	for _, row := range rows {
+		m := NewWebhookRegistry(WebhookOptions{Guard: NewEgressGuard(fixedResolver("93.184.216.34"), nil)})
+		created, err := m.Register("s1", row.URL, nil, "", "", nil)
+		if err != nil { // the corpus holds URLs that are no webhook's
+			continue
+		}
+		shown++
+		id := created["webhook_id"].(string)
+		found, _ := m.GetWebhook(id)
+		for _, view := range append(m.ListWebhooks("s1"), created, found) {
+			if view["url"] != row.Shown {
+				t.Errorf("%s is shown as %v, want %s", row.URL, view["url"], row.Shown)
+			}
+		}
+		if m.entries[id].url != row.URL {
+			t.Errorf("%s is called at %s", row.URL, m.entries[id].url)
+		}
+		m.Shutdown()
+	}
+	if shown < 8 {
+		t.Errorf("%d of the corpus' URLs were registered", shown)
+	}
+}
+
 // TestWebhookRegistryWithoutABusRegistersInertly pins the graceful no-op the
 // reference has for event_bus=None: the webhook exists and can be listed, it
 // simply never fires.

@@ -9,8 +9,8 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/termsession"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
 // websocketConfigKeys mirrors WebSocketSessionConnector._VALID_CONFIG_KEYS.
@@ -42,5 +42,5 @@ func newWebSocket(sessionID, displayName string, config map[string]any) (*transp
 	build := func() *termsession.TransportSession {
 		return termsession.NewWSSession(raw, termsession.WSOptions{})
 	}
-	return newTransportConnector(sessionID, displayName, "websocket", transports.DisplayURL(raw), inputMode, build), nil
+	return newTransportConnector(sessionID, displayName, "websocket", egress.DisplayURL(raw), inputMode, build), nil
 }
