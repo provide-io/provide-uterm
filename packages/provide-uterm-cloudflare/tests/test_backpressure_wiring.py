@@ -9,7 +9,7 @@ A minimal host carrying just the mixin plus the attributes its broadcast/flow
 methods touch keeps these tests independent of the full Durable Object runtime.
 Exercises ACK ingestion (note_browser_ack), the producer pause/resume decision
 (_apply_flow_control → _signal_worker_flow), the per-viewer term drop in
-broadcast_to_browsers, and the recovery resync (_request_worker_snapshot).
+broadcast_to_browsers, and the recovery resync (request_snapshot).
 """
 
 from __future__ import annotations
@@ -33,6 +33,8 @@ class _Host(_SessionRuntimeIoMixin):
         self.browser_sockets: dict[str, object] = {}
         self.browser_hijack_owner: dict[str, str] = {}
         self._ushell = None
+        self._flow_watch = None
+        self.last_snapshot = None
         self.ctx = SimpleNamespace(getWebSockets=list)  # [] → fall back to browser_sockets
 
     def ws_key(self, ws: object) -> str:
@@ -65,9 +67,7 @@ async def test_congestion_emits_flow_pause_then_recovery_emits_resume_and_resync
     assert host.sent[-1] == {"type": "control", "action": "flow_pause", "ts": host.sent[-1]["ts"]}
     # Drain below the low-water mark via a fresh ACK → resume + resync.
     await host.note_browser_ack("a", 230)  # inflight 20 < 40
-    actions = [f["action"] for f in host.sent]
-    assert "flow_resume" in actions
-    assert "snapshot_request" in actions
+    assert [f.get("action", f["type"]) for f in host.sent] == ["flow_pause", "flow_resume", "snapshot_req"]
 
 
 async def test_signal_worker_flow_noop_without_external_worker() -> None:
@@ -77,10 +77,10 @@ async def test_signal_worker_flow_noop_without_external_worker() -> None:
     assert host.sent == []
 
 
-async def test_request_worker_snapshot_noop_without_external_worker() -> None:
+async def testrequest_snapshot_noop_without_external_worker() -> None:
     """No external worker_ws → the resync snapshot request is a no-op."""
     host = _Host(worker_ws=None)
-    await host._request_worker_snapshot()
+    await host.request_snapshot()
     assert host.sent == []
 
 
@@ -104,7 +104,7 @@ async def test_recovery_via_ack_requests_worker_snapshot() -> None:
     host._flow.on_ack("a", 0, now=time.monotonic())
     host._flow.on_sent("a", 250)  # congested
     await host.note_browser_ack("a", 230)  # inflight 20 < low → recovered
-    assert any(f.get("action") == "snapshot_request" for f in host.sent)
+    assert [f["type"] for f in host.sent] == ["snapshot_req"]
 
 
 class _Ushell:
@@ -130,14 +130,21 @@ async def test_signal_worker_flow_routes_to_ushell() -> None:
     assert host.sent == []  # no external worker WS involved
 
 
-async def test_request_worker_snapshot_routes_to_ushell_and_broadcasts() -> None:
+async def testrequest_snapshot_routes_to_ushell_and_broadcasts() -> None:
     """ushell resync: snapshot_request returns frames inline → broadcast to browsers."""
     host = _Host(worker_ws=None)
     ush = _Ushell()
     host._ushell = ush
     viewer = object()
     host.browser_sockets = {host.ws_key(viewer): viewer}
-    await host._request_worker_snapshot()
+    await host.request_snapshot()
     assert ush.controls == ["snapshot_request"]
     delivered = host.delivered.get(host.ws_key(viewer), [])
     assert any(f.get("type") == "snapshot" for f in delivered)
+
+
+async def test_the_shell_of_the_object_is_asked_for_an_analysis() -> None:
+    host = _Host(worker_ws=None)
+    host._ushell = _Ushell()
+    assert await host.request_analysis()
+    assert host._ushell.controls == ["analyze"]

@@ -30,8 +30,31 @@ export interface AppServices extends ServerAppOptions {
   revocations: ShareViewerRevocations;
   /** The event streams that are open. */
   streams: EventStreams;
+  /**
+   * When the tunnel share of a session ends, in wall-clock seconds, asked of
+   * each part of the server that hands them out. No share is undefined, and one
+   * whose end nobody knows is NaN.
+   */
+  readonly shareEnds: ((sessionId: string) => number | undefined)[];
   /** Wall-clock seconds, by the application's own clock. */
   clock(): number;
+  /** The configuration, as the schema reads it. */
+  config: Readonly<Record<string, unknown>>;
+}
+
+/** The section `name` of the configuration, in which every setting has a value. */
+export function settingsOf<T = Readonly<Record<string, unknown>>>({ config }: AppServices, name: string): T {
+  return config[name] as T;
+}
+
+/** Something each application has one of, made when it is first asked for. */
+export function perApp<T>(make: (app: AppServices) => T): (app: AppServices) => T {
+  const made = new WeakMap<AppServices, { thing: T }>();
+  return (app) => {
+    const known = made.get(app) ?? { thing: make(app) };
+    made.set(app, known);
+    return known.thing;
+  };
 }
 
 /** One request, once it is known who sent it. */
@@ -43,12 +66,17 @@ export interface RouteCall {
   principal: ServerPrincipal;
   /** The connection's own remote address, when the runtime can tell. */
   clientAddress: string | undefined;
+  /** The share link the caller came by, when that is what lets them in. */
+  share?: { role: string; token: string } | undefined;
 }
 
 /** A route, and what answers it. */
 export interface FeatureRoute {
   method: HttpMethod;
+  /** A last part of `{*name}` stands for all that follows, as it was sent. */
   template: string;
+  /** Whether it is answered without asking who is calling. */
+  public?: true;
   handle(app: AppServices, call: RouteCall): Promise<Response>;
 }
 
@@ -87,8 +115,12 @@ export type Stop = () => Promise<void>;
 /** One part of the server. */
 export interface ServerFeature {
   routes?: readonly FeatureRoute[];
+  /** The routes whose paths the configuration decides. */
+  mounted?(app: AppServices): readonly FeatureRoute[];
   sockets?: readonly FeatureSocket[];
   services?: readonly BackgroundService[];
+  /** Ties it to the hub and the sessions of an application that has just been built. */
+  install?(app: AppServices): void;
 }
 
 /** One refusal, in the shape the reference's framework emits. */

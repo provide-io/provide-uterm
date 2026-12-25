@@ -69,14 +69,13 @@ public sealed class WebhookIdentityProvider : IAuthenticator, IDisposable
         catch (Exception ex)
         {
             var url = ConnectorSecrets.DisplayUrl(_auth.WebhookIdpUrl!);
-            OnFailure($"webhook_auth_failed url={url} error={ex.Message} on_failure={_auth.WebhookIdpOnFailure}");
+            OnFailure($"webhook_auth_failed url={url} error={ex.Message}");
             Audit.Record("auth.webhook_idp_failure", detail: new Dictionary<string, object?>
             {
-                ["url"] = url, ["on_failure"] = _auth.WebhookIdpOnFailure, ["error"] = ex.Message,
+                ["url"] = url, ["error"] = ex.Message,
             });
 
-            // The same for "deny" and "viewer", as in Python: a server lets the
-            // anonymous viewer do no more than somebody it did not recognise.
+            // The caller is nobody, and the server refuses it.
             return Principal.Anonymous();
         }
     }

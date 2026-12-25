@@ -71,8 +71,8 @@ public static class AuditChain
 
     /// <summary>
     /// Verify an on-disk JSONL audit log. Blank lines are skipped. A line that is
-    /// not UTF-8, not JSON, holds a lone surrogate or nests deeper than
-    /// <see cref="MaxRecordDepth"/> is reported as <c>unparseable line N</c>
+    /// not UTF-8, not JSON, holds a lone surrogate or a number that is not finite,
+    /// or nests deeper than <see cref="MaxRecordDepth"/> is reported as <c>unparseable line N</c>
     /// (1-based), and an object naming a field twice, at any depth, as
     /// <c>duplicate field on line N</c>.
     /// </summary>
@@ -135,6 +135,7 @@ public static class AuditChain
         using var doc = JsonDocument.Parse(line, ParserOptions);
         if (NamesAFieldTwice(doc.RootElement)) throw new DuplicateFieldException();
         if (NestsDeeperThan(doc.RootElement, MaxRecordDepth)) throw new JsonException("nested too deep");
+        if (HoldsNoNumber(doc.RootElement)) throw new JsonException("a number that is not finite");
         return doc.RootElement.ValueKind == JsonValueKind.Object
             ? ControlChannel.ControlChannelCodec.JsonElementToDictionary(doc.RootElement)
             : null;
@@ -279,6 +280,16 @@ public static class AuditChain
     {
         JsonValueKind.Object => depth == 0 || el.EnumerateObject().Any(p => NestsDeeperThan(p.Value, depth - 1)),
         JsonValueKind.Array => depth == 0 || el.EnumerateArray().Any(item => NestsDeeperThan(item, depth - 1)),
+        _ => false,
+    };
+
+    /// <summary>Whether a number in it is none: one as large as <c>1e999</c> is written like any other and is infinity.</summary>
+    private static bool HoldsNoNumber(JsonElement el) => el.ValueKind switch
+    {
+        JsonValueKind.Object => el.EnumerateObject().Any(p => HoldsNoNumber(p.Value)),
+        JsonValueKind.Array => el.EnumerateArray().Any(HoldsNoNumber),
+        // An integer has all its digits here, however many.
+        JsonValueKind.Number => el.GetRawText().AsSpan().IndexOfAny(".eE") >= 0 && !double.IsFinite(el.GetDouble()),
         _ => false,
     };
 

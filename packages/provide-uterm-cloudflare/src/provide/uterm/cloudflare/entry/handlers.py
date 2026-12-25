@@ -14,10 +14,12 @@ import re
 import time
 import uuid
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlparse
+from urllib.parse import quote
 
+from provide.uterm.cloudflare._session_ids import path_of
 from provide.uterm.cloudflare.api._body import body_problem, read_json_or_default
 from provide.uterm.cloudflare.api._cross_site import changes_state, is_cross_site
+from provide.uterm.cloudflare.api._delete_sessions import delete_sessions
 from provide.uterm.cloudflare.entry import auth as _auth_mod
 from provide.uterm.cloudflare.entry.admission import turn_away
 from provide.uterm.cloudflare.entry.auth import _require_jwt, _resolve_principal_id
@@ -60,18 +62,7 @@ async def _handle_sessions(request: object, env: object, config: CloudflareConfi
     """Handle GET/DELETE /api/sessions."""
     method = str(getattr(request, "method", "GET")).upper()
     if method == "DELETE":
-        # Bulk delete is admin-only: any JWT principal must carry the admin role.
-        principal = await _decode_jwt_principal(request, config)
-        if principal is not None and "admin" not in principal.roles:
-            return json_response({"error": "admin role required"}, status=403)
-        kv = getattr(env, "SESSION_REGISTRY", None)
-        if kv is None:
-            return json_response({"error": "SESSION_REGISTRY not configured"}, status=500)
-        keys_resp = await kv.list(prefix="session:")
-        keys = [k.name for k in keys_resp.keys]
-        for key in keys:
-            await kv.delete(key)
-        return json_response({"ok": True, "deleted": len(keys)})
+        return await delete_sessions(request, env)
     # GET: mirror FastAPI's can_read_session policy so the fleet listing matches
     # what individual session reads would allow.
     # - admin/owner: see all sessions
@@ -148,7 +139,7 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
     """Route an incoming request to the appropriate handler."""
     from provide.uterm.cloudflare.entry.registry import _extract_worker_id
 
-    path = urlparse(str(request.url)).path  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    path = path_of(request)
 
     # Every route that changes something takes the cookie somebody signed in with.
     url = str(request.url)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
@@ -214,7 +205,7 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
             invite_context = await _consume_tunnel_invite(request, env, sid)
             if invite_context is not None:
                 page, _share_role, token = invite_context
-                target = f"/app/{page}/{sid}"
+                target = f"/app/{page}/{quote(sid)}"
                 headers = {"location": target}
                 cookie = _share_token_cookie_header(request, sid, token)
                 if cookie is not None:
@@ -224,7 +215,7 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
             if share_context is None:
                 return json_response({"error": "not_found", "session_id": sid}, status=404)
             page, _share_role = share_context
-            target = f"/app/{page}/{sid}"
+            target = f"/app/{page}/{quote(sid)}"
             return Response(None, status=302, headers={"location": target})  # ty:ignore[call-non-callable]
 
         share_context = await _resolve_share_context(request, env, str(spa[1]["session_id"]), config)
@@ -326,7 +317,7 @@ async def _api_pam_events(request: object, env: object, _config: CloudflareConfi
 async def _api_profiles(request: object, env: object, config: CloudflareConfig) -> Response:
     from provide.uterm.cloudflare.api._profiles import route_profiles
 
-    path = urlparse(str(getattr(request, "url", ""))).path
+    path = path_of(request)
     method = str(getattr(request, "method", "GET")).upper()
     # In dev mode, use a fixed principal. In JWT mode, resolve from token.
     principal_id = "dev-user" if config.jwt.mode == "dev" else await _resolve_principal_id(request, config)  # ty:ignore[unresolved-attribute]

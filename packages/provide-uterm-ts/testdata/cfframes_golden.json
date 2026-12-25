@@ -65,6 +65,9 @@
       "browser": {
         "frames": [
           {
+            "cursor": {
+              "x": 1
+            },
             "screen": "$ ",
             "ts": 12.25,
             "type": "snapshot"
@@ -74,6 +77,43 @@
       "limits": {},
       "name": "snapshot",
       "raw": "\u0010\u00020000003d:{\"type\":\"snapshot\",\"screen\":\"$ \",\"ts\":12.25,\"cursor\":{\"x\":1}}"
+    },
+    {
+      "browser": {
+        "frames": [
+          {
+            "cols": 80,
+            "cursor": {
+              "x": 2,
+              "y": 0
+            },
+            "prompt_detected": {
+              "prompt_id": "shell"
+            },
+            "rows": 25,
+            "screen": "$ ",
+            "ts": 12.25,
+            "type": "snapshot"
+          }
+        ]
+      },
+      "limits": {},
+      "name": "snapshot with its cursor, size and prompt",
+      "raw": "\u0010\u000200000091:{\"type\":\"snapshot\",\"screen\":\"$ \",\"ts\":12.25,\"cursor\":{\"x\":2,\"y\":0},\"cols\":80,\"rows\":25,\"prompt_detected\":{\"prompt_id\":\"shell\"},\"screen_hash\":\"h\"}"
+    },
+    {
+      "browser": {
+        "frames": [
+          {
+            "screen": "$ ",
+            "ts": 12.25,
+            "type": "snapshot"
+          }
+        ]
+      },
+      "limits": {},
+      "name": "snapshot with a size and prompt that are none",
+      "raw": "\u0010\u000200000064:{\"type\":\"snapshot\",\"screen\":\"$ \",\"ts\":12.25,\"cursor\":[2,0],\"cols\":\"80\",\"rows\":0,\"prompt_detected\":1}"
     },
     {
       "browser": {

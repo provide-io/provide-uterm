@@ -22,6 +22,8 @@ internal static class StartupAuth
 
     private static readonly string[] LoopbackHosts = ["127.0.0.1", "localhost", "::1"];
 
+    private static readonly string[] Modes = ["dev_token", "jwt", "header", "api_key", "webhook"];
+
     private static readonly string[] Placeholders =
     [
         "key", "token", "secret", "secret123", "dummy-token", "dummy-secret",
@@ -61,6 +63,12 @@ internal static class StartupAuth
                 + "Use 'dev_token' for local development or 'jwt' for production.");
         }
 
+        if (!Modes.Contains(mode))
+        {
+            throw new ArgumentException(
+                $"auth.mode must be one of {string.Join(", ", Modes.Select(PyText.PyRepr))}; got: {PyText.PyRepr(mode)}");
+        }
+
         if (mode == "header")
         {
             RefuseUntrustedHeaders(auth, host);
@@ -95,11 +103,6 @@ internal static class StartupAuth
         if (auth.IdentityProvider is not ("local" or "webhook"))
         {
             throw new ArgumentException("auth.identity_provider: Input should be 'local' or 'webhook'");
-        }
-
-        if (auth.WebhookIdpOnFailure is not ("deny" or "viewer"))
-        {
-            throw new ArgumentException("auth.webhook_idp_on_failure: Input should be 'deny' or 'viewer'");
         }
 
         SecureUrl.Require(auth.WebhookIdpUrl, "auth.webhook_idp_url");

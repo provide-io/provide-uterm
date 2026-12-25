@@ -675,9 +675,14 @@ public sealed partial class ConnectionManager
                 : ControlChannelCodec.EncodeControlFrame(frame);
         }
 
-        var results = await Task.WhenAll(browsers.Select(async browser =>
-            (browser.Ws, Outcome: await SendBrowserBoundedAsync(browser.Ws, encoded[browser.Role], ct)
-                .ConfigureAwait(false))))
+        await DeliverToBrowsersAsync(workerId, browsers.Select(browser => (browser.Ws, encoded[browser.Role])), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Send browsers of a session a frame each, and forget those that are gone.</summary>
+    internal async Task DeliverToBrowsersAsync(string workerId, IEnumerable<(object Ws, string Payload)> frames, CancellationToken ct)
+    {
+        var results = await Task.WhenAll(frames.Select(async frame =>
+            (frame.Ws, Outcome: await SendBrowserBoundedAsync(frame.Ws, frame.Payload, ct).ConfigureAwait(false))))
             .ConfigureAwait(false);
         PruneBrowsers(workerId, results.Where(result => result.Outcome == BrowserSendOutcome.PeerFailed)
             .Select(result => result.Ws));

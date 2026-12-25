@@ -32,6 +32,8 @@ import json
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
+from provide.uterm.cloudflare.api._numbers import int_or
+
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import Response
 else:
@@ -89,11 +91,7 @@ async def route_sse(
     qs = parse_qs(urlparse(url).query)
     # Support both query param and Last-Event-ID header for after_seq.
     last_event_id = str(getattr(request, "headers", {}).get("last-event-id", "0") or "0")
-    after_seq_raw = qs.get("after_seq", [last_event_id])[0]
-    try:
-        after_seq = max(0, int(after_seq_raw))
-    except (ValueError, TypeError):
-        after_seq = 0
+    after_seq = int_or(0, qs.get("after_seq", [last_event_id])[0], min_val=0)
 
     events = runtime.store.list_events_since(runtime.worker_id, after_seq, _MAX_EVENTS)
     return build_sse_response(events)

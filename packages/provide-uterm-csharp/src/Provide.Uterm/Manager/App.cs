@@ -120,6 +120,7 @@ public sealed class ManagerServer : IAsyncDisposable
     private HttpListener? _listener;
     private CancellationTokenSource? _cts;
     private Task? _loop;
+    private string? _token;
 
     public ManagerServer(AgentManager manager) => _manager = manager;
 
@@ -130,12 +131,16 @@ public sealed class ManagerServer : IAsyncDisposable
     /// </summary>
     internal Func<HttpListenerContext, int, object, Task> WriteResponse { get; set; } = WriteJson;
 
+    /// <summary>Where the settings of the environment are read from.</summary>
+    internal Func<string, string?> Getenv { get; init; } = Environment.GetEnvironmentVariable;
+
     public AgentManager Manager => _manager;
     public string? BaseAddress { get; private set; }
 
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         var cfg = _manager.Config;
+        _token = ManagerAuth.TokenFor(cfg, Getenv);
         var prefix = $"http://{cfg.Host}:{cfg.Port}/";
         _listener = new HttpListener();
         _listener.Prefixes.Add(prefix);
@@ -286,11 +291,10 @@ public sealed class ManagerServer : IAsyncDisposable
 
     private bool Authorize(HttpListenerContext ctx)
     {
-        var token = _manager.Config.AuthToken;
         // A browser asks what it may send before it sends the token.
-        if (string.IsNullOrEmpty(token) || ctx.Request.HttpMethod == "OPTIONS") return true;
+        if (_token is null || ctx.Request.HttpMethod == "OPTIONS") return true;
         return ManagerAuth.IsOperator(
-            ManagerAuth.Presented(ctx.Request.Headers["Authorization"], ctx.Request.Headers["X-Api-Token"]), token);
+            ManagerAuth.Presented(ctx.Request.Headers["Authorization"], ctx.Request.Headers["X-Api-Token"]), _token);
     }
 
     private static async Task<Dictionary<string, object?>> ReadBody(HttpListenerContext ctx)
@@ -323,7 +327,10 @@ public sealed class ManagerServer : IAsyncDisposable
 /// <summary>CLI entry helpers for uterm-manager.</summary>
 public static class ManagerProgram
 {
-    public static async Task<int> RunAsync(string[] args)
+    public static Task<int> RunAsync(string[] args) =>
+        RunAsync(args, Environment.GetEnvironmentVariable, Console.Error);
+
+    internal static async Task<int> RunAsync(string[] args, Func<string, string?> getenv, TextWriter errors)
     {
         if (args.Any(a => a is "-h" or "--help" or "help"))
         {
@@ -353,8 +360,17 @@ public static class ManagerProgram
         }
 
         var manager = new AgentManager(cfg);
-        await using var server = new ManagerServer(manager);
-        await server.StartAsync().ConfigureAwait(false);
+        await using var server = new ManagerServer(manager) { Getenv = getenv };
+        try
+        {
+            await server.StartAsync().ConfigureAwait(false);
+        }
+        catch (InvalidOperationException refused)
+        {
+            await errors.WriteLineAsync(refused.Message).ConfigureAwait(false);
+            return 1;
+        }
+
         var log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.manager");
         log.Info("uterm-manager listening", new Dictionary<string, object?> { ["url"] = server.BaseAddress?.ToString() });
         // Interactive wait: production blocks on Ctrl-C; tests assign WaitForCancel.

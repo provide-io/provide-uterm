@@ -316,6 +316,7 @@ public sealed partial class UtermServer
             return;
         }
 
+        var arrival = Hub.ConnectionManager.NextArrival();
         using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
         var conn = new BrowserWsConn(ws);
         // Same as the worker WS route: a configured session's own mode, seeded
@@ -324,14 +325,7 @@ public sealed partial class UtermServer
         // configured as open. A tunnel that means `hijack` says so in its
         // `open` control frame, which HandleTunnelControl applies.
         var hadWorkerState = _deps.Hub.Registry.Contains(workerId);
-        if (!await _deps.Hub.Conn.RegisterWorkerAsync(workerId, conn, ctx.RequestAborted)
-                .ConfigureAwait(false))
-        {
-            await WebSocketCloseHandler.CloseAndTerminateAsync(
-                    ws, WebSocketCloseStatus.PolicyViolation, "worker registration rejected")
-                .ConfigureAwait(false);
-            return;
-        }
+        if (!await TakesWorkerAsync(workerId, conn, ws, arrival, ctx.RequestAborted).ConfigureAwait(false)) return;
 
         if (!hadWorkerState && _deps.Registry.TryGetDefinition(workerId, out var tdef))
         {
@@ -430,18 +424,18 @@ public sealed partial class UtermServer
             Dictionary<string, object?> httpMsg;
             try
             {
-                httpMsg = TunnelCodec.DecodeControl(frame.Payload);
+                httpMsg = HttpMessage(frame.Payload);
             }
-            catch
+            catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException or ArgumentException or ProtocolException)
             {
+                _deps.Hub.Log("warning", $"tunnel_bad_http_frame worker_id={workerId} error={ex.Message}");
                 return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
             }
 
-            httpMsg["_channel"] = "http";
             if (!_deps.Hub.Conn.TryAppendWorkerEvent(
                     workerId,
                     worker,
-                    httpMsg.TryGetValue("type", out var t) ? t?.ToString() ?? "http" : "http",
+                    (string)httpMsg.GetValueOrDefault("type", "http")!,
                     httpMsg))
             {
                 return false;
@@ -475,6 +469,20 @@ public sealed partial class UtermServer
         }
 
         return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
+    }
+
+    /// <summary>
+    /// The message of an HTTP frame, as it goes to the viewers. One that they could not
+    /// read is refused: no object, a number that is not finite, half of a character, or
+    /// nested too deep or too long.
+    /// </summary>
+    private static Dictionary<string, object?> HttpMessage(byte[] payload)
+    {
+        var message = TunnelCodec.DecodeControl(payload);
+        if (message.GetValueOrDefault("type", "http") is not string) throw new FormatException("not a message");
+        message["_channel"] = "http";
+        new ControlFrameDecoder().Feed(ControlChannelCodec.EncodeControlFrame(message));
+        return message;
     }
 
     private async Task<bool> HandleTunnelControlAsync(

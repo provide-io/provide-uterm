@@ -280,11 +280,12 @@ public sealed class AuditTrailTests
         }
 
         records.Clear();
-        var webhook = new AuthConfig { WebhookIdpUrl = "http://user:hunter2@127.0.0.1:1/idp", WebhookIdpSecret = "s", WebhookIdpOnFailure = "deny" }; // pragma: allowlist secret
+        var webhook = new AuthConfig { WebhookIdpUrl = "http://user:hunter2@127.0.0.1:1/idp", WebhookIdpSecret = "s" }; // pragma: allowlist secret
         await new WebhookIdentityProvider(webhook) { Audit = trail }.AuthenticateAsync(new AuthRequest());
         var failed = Assert.Single(records);
         var detail = Assert.IsType<Dictionary<string, object?>>(failed["detail"]);
-        Assert.Equal(("auth.webhook_idp_failure", "deny"), (failed["action"], detail["on_failure"]));
+        Assert.Equal("auth.webhook_idp_failure", failed["action"]);
+        Assert.Equal(["error", "url"], detail.Keys.Order());
         Assert.DoesNotContain("hunter2", JsonSerializer.Serialize(detail), StringComparison.Ordinal);
         Assert.NotEmpty((string)detail["error"]!);
     }

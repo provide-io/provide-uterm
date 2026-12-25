@@ -4,6 +4,7 @@
 //
 
 using System.Security.Cryptography;
+using Provide.Uterm.Screen;
 using Provide.Uterm.Server;
 
 namespace Provide.Uterm.Manager;
@@ -24,4 +25,50 @@ internal static class ManagerAuth
     internal static bool IsOperator(string presented, string token) =>
         CryptographicOperations.FixedTimeEquals(
             WorkerBearerAuthentication.DigestToken(presented), WorkerBearerAuthentication.DigestToken(token));
+
+    /// <summary>The environment variable of the operator's token.</summary>
+    internal const string TokenEnvVar = "UTERM_MANAGER_API_TOKEN";
+
+    /// <summary>Lets a manager run without a token on any address.</summary>
+    private const string AllowUnauthenticatedEnvVar = "UTERM_MANAGER_ALLOW_UNAUTHENTICATED";
+
+    /// <summary>
+    /// The token to ask for, or null where the manager may do without: on an address only this
+    /// machine can reach, or where its operator says so; <paramref name="unprotected"/> is told
+    /// which. Anywhere else a manager without a token is not to be started.
+    /// </summary>
+    internal static string? TokenFor(ManagerConfig config, Func<string, string?> getenv, Action<string> unprotected)
+    {
+        foreach (var token in new[] { config.AuthToken, getenv(TokenEnvVar) })
+        {
+            if (!string.IsNullOrWhiteSpace(token)) return token.Trim();
+        }
+
+        if (getenv(AllowUnauthenticatedEnvVar)?.Trim().ToLowerInvariant() is "1" or "true" or "yes")
+        {
+            unprotected("explicit_opt_out");
+            return null;
+        }
+
+        // 0.0.0.0 is every address of this machine, so it is not in the list.
+        if (config.Host.Trim().ToLowerInvariant() is "127.0.0.1" or "localhost" or "::1")
+        {
+            unprotected("loopback_bind");
+            return null;
+        }
+
+        throw new InvalidOperationException(
+            $"Manager API token is required when binding to a non-loopback host ({PyText.PyRepr(config.Host)}). "
+            + $"Set the {TokenEnvVar} environment variable, bind to 127.0.0.1/localhost/::1, "
+            + $"or set {AllowUnauthenticatedEnvVar}=1 to explicitly run unauthenticated.");
+    }
+
+    /// <summary><see cref="TokenFor(ManagerConfig, Func{string, string}, Action{string})"/>, with the warning in the log.</summary>
+    internal static string? TokenFor(ManagerConfig config, Func<string, string?> getenv) =>
+        TokenFor(config, getenv, reason => Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.manager").Warn(
+            "api_token_auth_disabled",
+            new Dictionary<string, object?>
+            {
+                ["hint"] = $"Set {TokenEnvVar} to enable", ["reason"] = reason, ["bind_host"] = config.Host,
+            }));
 }

@@ -51,6 +51,13 @@ describe("the next event", () => {
     hub.events.closeWorker("w");
     expect(await last).toBe("ended");
 
+    const { hub: next, events: staying } = watched({ everyWorker: true });
+    next.events.closeWorker("w");
+    await next.appendEvent("w", "after");
+    expect(typeOf(await staying.next(0))).toBe("after");
+    staying.close();
+    expect(next.events.watcherCount("w")).toBe(0);
+
     const { hub: other, events: left } = watched();
     const nobody = left.next(60_000);
     left.close();

@@ -342,8 +342,6 @@ export class WorkerTermState {
    * the send path branches on this.
    */
   isTunnelWorker = false;
-  /** Attached graphical console session, once a target is attached. */
-  graphicalSession: unknown;
 
   constructor(options: WorkerTermStateOptions = {}) {
     this.lastActivityAt = (options.now ?? monotonicNow)();

@@ -4,9 +4,15 @@ import contextlib
 import json
 import time
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from . import _row_utils
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+# How many events are read together by who may stop at any of them.
+_EVENTS_AT_ONCE = 50
 
 
 class SqlExecutor(Protocol):
@@ -316,8 +322,8 @@ class SqliteStateStore:
             return 0
         return int(self._row_value(rows[0], "seq", 0) or 0)
 
-    def save_snapshot(self, worker_id: str, snapshot: dict[str, Any]) -> None:
-        payload = json.dumps(snapshot, ensure_ascii=True)
+    def save_snapshot(self, worker_id: str, snapshot: dict[str, Any] | None) -> None:
+        payload = None if snapshot is None else json.dumps(snapshot, ensure_ascii=True)
         now = time.time()
         self._run(
             """
@@ -381,21 +387,39 @@ class SqliteStateStore:
             return 0
         return int(self._row_value(rows[0], "seq", 0) or 0)
 
+    def newest_events(self, worker_id: str) -> Iterator[dict[str, Any]]:
+        """All events, the newest first, read as far as somebody asks for them."""
+        before = self.current_event_seq(worker_id) + 1
+        while page := self._events(
+            """
+            SELECT seq, ts, event_type, payload_json
+            FROM session_events
+            WHERE worker_id = ? AND seq < ?
+            ORDER BY seq DESC
+            LIMIT ?
+            """,
+            worker_id,
+            before,
+            _EVENTS_AT_ONCE,
+        ):
+            yield from page
+            before = page[-1]["seq"]
+
     def list_events_since(self, worker_id: str, seq: int, limit: int = 100) -> list[dict[str, Any]]:
-        rows = self._rows(
-            self._run(
-                """
-                SELECT seq, ts, event_type, payload_json
-                FROM session_events
-                WHERE worker_id = ? AND seq > ?
-                ORDER BY seq ASC
-                LIMIT ?
-                """,
-                worker_id,
-                int(seq),
-                int(limit),
-            )
+        return self._events(
+            """
+            SELECT seq, ts, event_type, payload_json
+            FROM session_events
+            WHERE worker_id = ? AND seq > ?
+            ORDER BY seq ASC
+            LIMIT ?
+            """,
+            worker_id,
+            int(seq),
+            int(limit),
         )
+
+    def _events(self, query: str, *params: object) -> list[dict[str, Any]]:
         return [
             {
                 "seq": int(self._row_value(row, "seq", 0) or 0),
@@ -403,7 +427,7 @@ class SqliteStateStore:
                 "type": str(self._row_value(row, "event_type", 2) or ""),
                 "data": json.loads(str(self._row_value(row, "payload_json", 3) or "{}")),
             }
-            for row in rows
+            for row in self._rows(self._run(query, *params))
         ]
 
     # ------------------------------------------------------------------

@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import io
 import sys
+from unittest.mock import MagicMock
 
 import pytest
 from PIL import Image
@@ -465,3 +466,44 @@ def test_an_animation_out_of_measure_is_refused(
     monkeypatch.setattr(f"provide.uterm.render.image.{limit}", enough - 1)
     with pytest.raises(ValueError, match=r"^image is too large$"):
         image_to_ansi_frames(animation, cols=2, rows=1)
+
+
+def _gif(*places: tuple[int, int, int, int]) -> bytes:
+    """An animation on a screen of 2x2 pixels, with pictures at x, y, width and height that end after one pixel."""
+    pictures = b"".join(b"," + b"".join(n.to_bytes(2, "little") for n in place) + b"\0\2\2\x44\1\0" for place in places)
+    return b"GIF89a" + bytes([2, 0, 2, 0, 0x80, 0, 0]) + bytes(6) + pictures + b";"
+
+
+@pytest.mark.parametrize(
+    "places",
+    [
+        [(0, 0, 12_000, 12_000)],
+        [(0, 0, 1, 1), (0, 0, 12_000, 12_000)],
+        [(0, 0, 1, 1), (11_999, 11_999, 1, 1)],
+        [(2, 0, 1, 1)],
+        [(0, 0, 1, 1), (0, 1, 1, 2)],
+    ],
+)
+def test_a_picture_outside_its_screen_is_refused(
+    places: list[tuple[int, int, int, int]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pillow makes the screen as large as the picture asks, whatever was counted before."""
+    decoded = MagicMock(side_effect=AssertionError("decoded"))
+    if len(places) == 1:
+        monkeypatch.setattr(Image.Image, "convert", decoded)
+    with pytest.raises(ValueError, match=r"^image is too large$"):
+        image_to_ansi_frames(_gif(*places), cols=1, rows=1)
+
+
+def test_a_picture_that_fills_its_screen_is_drawn() -> None:
+    assert len(image_to_ansi_frames(_gif((0, 0, 1, 1), (1, 1, 1, 1)), cols=1, rows=1)[0]) == 2
+
+
+def test_pages_of_different_sizes_are_counted_as_they_are(monkeypatch: pytest.MonkeyPatch) -> None:
+    buf = io.BytesIO()
+    Image.new("RGB", (1, 1)).save(buf, "TIFF", save_all=True, append_images=[Image.new("RGB", (10, 10))])
+    monkeypatch.setattr("provide.uterm.render.image.MAX_PIXELS", 101)
+    assert len(image_to_ansi_frames(buf.getvalue(), cols=1, rows=1)[0]) == 2
+    monkeypatch.setattr("provide.uterm.render.image.MAX_PIXELS", 100)
+    with pytest.raises(ValueError, match=r"^image is too large$"):
+        image_to_ansi_frames(buf.getvalue(), cols=1, rows=1)

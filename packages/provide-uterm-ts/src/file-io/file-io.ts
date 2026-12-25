@@ -12,6 +12,7 @@
  */
 
 import { isUtf8 } from "node:buffer";
+import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -21,6 +22,9 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
   writeSync,
 } from "node:fs";
 import { dirname } from "node:path";
@@ -81,6 +85,25 @@ export function secureCreate(path: string, options: SecureCreateOptions = {}): n
     throw error;
   }
   return fd;
+}
+
+/**
+ * Have `path` hold `text`, for nobody but the user to read.
+ *
+ * Written beside it and moved there: nobody reads half of it, and what was at
+ * `path` before, a link say or a file others may read, is replaced and not
+ * written through.
+ */
+export function replacePrivateFile(path: string, text: string): void {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const fresh = `${path}.${randomUUID()}`;
+  try {
+    writeFileSync(fresh, text, { mode: 0o600, flag: "wx" });
+    renameSync(fresh, path);
+  } catch (error) {
+    rmSync(fresh, { force: true });
+    throw error;
+  }
 }
 
 /** An append-only text sink. */

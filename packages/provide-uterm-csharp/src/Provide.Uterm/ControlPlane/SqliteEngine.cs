@@ -290,13 +290,19 @@ public sealed class SqliteEngine : IEngine, IAsyncDisposable
     private SqliteConnection Require() =>
         _conn ?? throw new SqliteConnectionException("sqlite control plane is not open");
 
-    /// <summary>Drops rows whose soft-delete stamp is older than now-retentionS.</summary>
-    public async Task<int> ReapAsync(double now, int retentionS, CancellationToken ct = default)
+    /// <inheritdoc/>
+    public async Task<int> ReapAsync(double now, long retentionS, CancellationToken ct = default)
     {
-        var cutoff = now - retentionS;
         await using var cmd = Command();
-        cmd.CommandText = "DELETE FROM cp_sessions WHERE deleted_at IS NOT NULL AND deleted_at < $cutoff";
-        cmd.Parameters.AddWithValue("$cutoff", cutoff);
+        // A null is before nothing.
+        cmd.CommandText = """
+            DELETE FROM cp_resume_tokens WHERE revoked_at < $cutoff OR expires_at < $cutoff;
+            DELETE FROM cp_session_tokens WHERE revoked_at < $cutoff OR expires_at < $cutoff;
+            DELETE FROM cp_sessions WHERE deleted_at < $cutoff;
+            DELETE FROM cp_leases WHERE deleted_at < $cutoff OR lease_expires_at < $cutoff;
+            DELETE FROM cp_approvals WHERE resolved_at < $cutoff;
+            """;
+        cmd.Parameters.AddWithValue("$cutoff", now - retentionS);
         return await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 

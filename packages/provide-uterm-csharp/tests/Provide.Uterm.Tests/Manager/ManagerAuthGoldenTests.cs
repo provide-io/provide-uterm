@@ -66,6 +66,28 @@ public sealed class ManagerAuthGoldenTests
         return server;
     }
 
+    /// <summary>
+    /// Without credentials nothing is answered, be it a route of this manager or not. It
+    /// has no sockets, so those rows are left out.
+    /// </summary>
+    [Fact]
+    public async Task A_stranger_is_refused_on_every_route()
+    {
+        await using var server = await StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
+        var routes = Rows("routeaccess_golden.json", "manager", 38).Where(row => Text(row, "method") != "WS")
+            .Select(row => (Method: Text(row, "method")!, Path: Text(row, "path")!, Status: row.GetProperty("status").GetInt32())).ToList();
+        Assert.Equal(36, routes.Count);
+        // Its own, for which the reference has other names.
+        routes.AddRange([("GET", "/swarm/agents", 401), ("POST", "/swarm/agents", 401), ("POST", "/swarm/agents/a/stop", 401), ("DELETE", "/swarm/agents/a", 401)]);
+        foreach (var (method, path, status) in routes)
+        {
+            using var request = new HttpRequestMessage(new HttpMethod(method), path.Replace("{agent_id}", "a", StringComparison.Ordinal));
+            using var answer = await http.SendAsync(request);
+            Assert.Equal((method, path, status), (method, path, (int)answer.StatusCode));
+        }
+    }
+
     [Fact]
     public async Task A_request_is_answered_or_refused_as_by_the_reference()
     {

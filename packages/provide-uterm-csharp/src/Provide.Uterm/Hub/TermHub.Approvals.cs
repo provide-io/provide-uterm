@@ -153,7 +153,7 @@ public sealed partial class TermHub
     /// <summary>
     /// Register a pending approval for <paramref name="command"/>, park
     /// <paramref name="ws"/> so its further keystrokes are buffered rather than
-    /// forwarded, and fan an <c>approval_pending</c> frame out to every browser
+    /// forwarded, and send an <c>approval_pending</c> frame to every browser
     /// of the worker. Port of Go <c>ParkBrowserForApproval</c>.
     /// </summary>
     /// <remarks>
@@ -206,16 +206,7 @@ public sealed partial class TermHub
             PausedBrowsers.Add(ws);
         }
 
-        await Conn.BroadcastToBrowsersAsync(
-            workerId,
-            new Dictionary<string, object?>
-            {
-                ["type"] = "approval_pending",
-                ["command"] = command,
-                ["request_id"] = requestId,
-                ["expires_at"] = expiresAt,
-            },
-            cancellationToken).ConfigureAwait(false);
+        await AnnounceHoldAsync(request, cancellationToken).ConfigureAwait(false);
         return new ApprovalParkResult(requestId, string.Empty);
     }
 
@@ -247,16 +238,14 @@ public sealed partial class TermHub
             return ApprovalResolution.NotPending;
         }
 
-        string? detail = null;
+        ApprovalDelivery delivery = new(true);
         if (approve)
         {
-            var delivery = await DeliverApprovedAsync(req, cancellationToken).ConfigureAwait(false);
+            delivery = await DeliverApprovedAsync(req, cancellationToken).ConfigureAwait(false);
             if (!delivery.Delivered)
             {
-                return await RefuseApprovedAsync(req, delivery.Detail!, resolverSubjectId, cancellationToken).ConfigureAwait(false);
+                return await RefuseApprovedAsync(req, delivery, resolverSubjectId, cancellationToken).ConfigureAwait(false);
             }
-
-            detail = delivery.Detail;
         }
         else
         {
@@ -275,30 +264,28 @@ public sealed partial class TermHub
 
         // Re-check the opaque record identity before publishing a terminal
         // outcome: a long-running resolver may outlive pruning and id reuse.
-        if (!Approvals.SetStatusRevision(requestId, req.Revision, status)) return ApprovalResolution.Resolved with { Detail = detail };
+        if (!Approvals.SetStatusRevision(requestId, req.Revision, status)) return ApprovalResolution.Resolved with { Detail = delivery.Answer };
 
         var resolvedOutcome = approve ? "approved" : "rejected";
-        await BroadcastApprovalResolvedAsync(req.WorkerId, requestId, resolvedOutcome, detail, cancellationToken)
-            .ConfigureAwait(false);
+        await AnnounceOutcomeAsync(req, resolvedOutcome, delivery.Detail, cancellationToken).ConfigureAwait(false);
         Log("info", $"approval_resolved request_id={requestId} worker_id={req.WorkerId} "
-            + $"approved={approve} outcome={resolvedOutcome} detail={detail} resolver={resolverSubjectId ?? "unknown"}");
-        return ApprovalResolution.Resolved with { Detail = detail };
+            + $"approved={approve} outcome={resolvedOutcome} detail={delivery.Answer} resolver={resolverSubjectId ?? "unknown"}");
+        return ApprovalResolution.Resolved with { Detail = delivery.Answer };
     }
 
     /// <summary>End an approval whose command reached no worker.</summary>
     private async Task<ApprovalResolution> RefuseApprovedAsync(
-        ApprovalRequest req, string reason, string? resolverSubjectId, CancellationToken cancellationToken)
+        ApprovalRequest req, ApprovalDelivery delivery, string? resolverSubjectId, CancellationToken cancellationToken)
     {
         if (!Approvals.SetStatusRevision(req.Id, req.Revision, ApprovalStatus.Refused))
         {
             return ApprovalResolution.Resolved;
         }
 
-        await BroadcastApprovalResolvedAsync(req.WorkerId, req.Id, "refused", reason, cancellationToken)
-            .ConfigureAwait(false);
+        await AnnounceOutcomeAsync(req, "refused", delivery.Detail, cancellationToken).ConfigureAwait(false);
         Log("info", $"approval_resolved request_id={req.Id} worker_id={req.WorkerId} "
-            + $"approved=false outcome=refused detail={reason} resolver={resolverSubjectId ?? "unknown"}");
-        return ApprovalResolution.Refused(reason);
+            + $"approved=false outcome=refused detail={delivery.Answer} resolver={resolverSubjectId ?? "unknown"}");
+        return ApprovalResolution.Refused(delivery.Answer!);
     }
 
     /// <summary>Send an approved command: to its group, under its REST lease, or as its browser.</summary>
@@ -343,35 +330,6 @@ public sealed partial class TermHub
         return new ApprovalDelivery(true, all ? replay.Detail : "replay_failed");
     }
 
-    /// <summary>
-    /// Tell the browsers of a session what became of an approval, and keep it as an
-    /// event, which is how watchers and webhooks hear of it.
-    /// </summary>
-    private async Task BroadcastApprovalResolvedAsync(
-        string workerId,
-        string requestId,
-        string outcome,
-        string? detail,
-        CancellationToken cancellationToken)
-    {
-        await Conn.BroadcastToBrowsersAsync(
-            workerId,
-            new Dictionary<string, object?>
-            {
-                ["type"] = "approval_resolved",
-                ["outcome"] = outcome,
-                ["request_id"] = requestId,
-                ["detail"] = detail,
-            },
-            cancellationToken).ConfigureAwait(false);
-        Router.AppendEvent(workerId, "approval_resolved", new()
-        {
-            ["request_id"] = requestId,
-            ["outcome"] = outcome,
-            ["detail"] = detail,
-        });
-    }
-
     /// <summary>Unpark a browser and drop what it typed meanwhile.</summary>
     private void ReleaseParkedBrowser(object? ws)
     {
@@ -393,17 +351,17 @@ public sealed partial class TermHub
         {
             ReleaseParkedBrowser(request.OriginBrowser);
             ReleaseRestInput(request);
-            _ = BroadcastApprovalResolvedAsync(request.WorkerId, requestId, "timeout", "expired", CancellationToken.None);
+            _ = AnnounceOutcomeAsync(request, "timeout", "expired", CancellationToken.None);
         }
     }
 
     /// <summary>
-    /// The red terminal rejection banner. Byte-identical to Go's
-    /// <c>rejectMessage</c> and the reference's deny branch.
+    /// The red terminal rejection banner, which every terminal of the session shows.
+    /// Byte-identical to the reference's deny branch.
     /// </summary>
     internal static string RejectMessage(string command, string? reason)
     {
-        var message = "\r\u001b[31m[REJECTED] Command '" + command.Trim() + "' blocked by Admin.\u001b[0m";
+        var message = "\r\u001b[31m[REJECTED] Command '" + WithoutSecrets(command.Trim()) + "' blocked by Admin.\u001b[0m";
         if (!string.IsNullOrEmpty(reason))
         {
             message += " \u001b[33mReason: " + reason + "\u001b[0m";

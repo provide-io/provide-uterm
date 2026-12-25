@@ -438,14 +438,16 @@ public sealed class LocalFileStore : IRecordingStore, IDisposable
 
     /// <summary>
     /// Delete the recordings last written <paramref name="seconds"/> or more before
-    /// <paramref name="now"/>. A handle still open for one is closed first, so that a
-    /// session that goes on is recorded into a new file and not into the deleted one.
+    /// <paramref name="now"/>, but for those of the sessions that are <paramref name="alive"/>,
+    /// however long they have been silent. A handle still open for one is closed first.
     /// </summary>
-    internal void DeleteOlderThan(long seconds, double now, Action<string, double> deleted, Action<string, Exception> failed)
+    internal void DeleteOlderThan(
+        long seconds, double now, IReadOnlySet<string> alive, Action<string, double> deleted, Action<string, Exception> failed)
     {
         if (!Directory.Exists(_directory)) return;
         foreach (var path in Directory.EnumerateFiles(_directory, "*.jsonl"))
         {
+            if (alive.Contains(Path.GetFileNameWithoutExtension(path))) continue;
             try
             {
                 lock (_lock)

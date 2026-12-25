@@ -151,6 +151,29 @@ public sealed partial class AuditChainFileTests : IDisposable
         }
     }
 
+    /// <summary>A torn write cuts at most the last character: any other bytes that are no text are no part of a record.</summary>
+    [Fact]
+    public async Task Only_what_a_torn_write_can_leave_is_cut_off()
+    {
+        foreach (var row in Rows(Corpus, "torn_bytes", 7))
+        {
+            await File.WriteAllBytesAsync(Log, Convert.FromHexString(Text(row, "lines_hex")!));
+            var engine = new MemoryEngine();
+            await engine.SetAuditHeadAsync(row.GetProperty("head")[0].GetInt64(), row.GetProperty("head")[1].GetString()!);
+            var heard = new Heard();
+            await heard.Trail().ResumeAsync(Log, engine);
+            var name = Text(row, "name");
+            Assert.Equal(
+                (name, Text(row, "alarm"), Text(row, "cut")),
+                (name, heard.Detail("audit.chain_integrity_alarm", "reason"), heard.Detail("audit.torn_record_cut", "text")));
+            // The cut itself is the first record behind what is left.
+            var left = Convert.FromHexString(Text(row, "log_hex")!);
+            var log = await File.ReadAllBytesAsync(Log);
+            Assert.Equal(left, Text(row, "cut") is null ? log : log[..left.Length]);
+            if (Text(row, "alarm") is null) Assert.Equal(row.GetProperty("resumed_seq").GetInt64() + 1, AuditChain.VerifyAuditLog(Log).HeadSeq);
+        }
+    }
+
     /// <summary>A disk that fails when it is told to.</summary>
     private sealed class FailingFile(string path, Queue<string> failures) : FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite, 0)
     {

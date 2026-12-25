@@ -43,7 +43,7 @@ class _Runtime(Reader):
         self.env = SimpleNamespace()
         self.actions: list[str] = []
         self.store = SimpleNamespace(
-            list_events_since=lambda *_args: [{"seq": 2, "type": "snapshot"}],
+            newest_events=lambda *_args: iter([{"seq": 2, "type": "snapshot", "data": {}}]),
             current_event_seq=lambda *_args: 2,
             min_event_seq=lambda *_args: 1,
             load_session=lambda *_args: None,
@@ -85,7 +85,7 @@ async def test_do_route_defs_dispatch_connect_disconnect_and_events_watch() -> N
     assert connect.status == 200
     assert disconnect.status == 200
     assert json.loads(watch.body) == {
-        "events": [{"seq": 2, "type": "snapshot"}],
+        "events": [{"seq": 2, "type": "snapshot", "data": {}}],
         "dropped_count": 0,
         "timed_out": False,
     }
