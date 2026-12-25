@@ -78,6 +78,20 @@ def _decode_embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | 
     return None
 
 
+def _policy_address(
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address,
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """Return the address the deny lists apply to: no IPv6 wrapper, no zone id.
+
+    A zone id names the interface to leave by, not a different destination, but
+    it takes part in equality — ``fd00:ec2::254%1`` is not a member of a set
+    holding ``fd00:ec2::254``.
+    """
+    if not isinstance(ip, ipaddress.IPv6Address):
+        return ip
+    return _decode_embedded_ipv4(ip) or ipaddress.IPv6Address(int(ip))
+
+
 async def _resolve_cached(host: str) -> tuple[str, ...]:
     """Return resolved addresses for *host*, using a TTL-bounded in-process cache.
 
@@ -121,15 +135,10 @@ async def assert_webhook_target_allowed(url: str) -> None:
         if not addresses:
             raise EgressBlockedError(f"webhook target {url!r} could not be resolved") from None
     for addr in addresses:
-        ip = ipaddress.ip_address(addr)
-        # Decode any embedded-IPv4 IPv6 form (mapped / 6to4 / NAT64 / compat) to
-        # its IPv4 so a wrapped metadata address can't slip past the membership
-        # check.  In a NAT64 cluster 64:ff9b::169.254.169.254 is reachable.
-        if isinstance(ip, ipaddress.IPv6Address):
-            embedded = _decode_embedded_ipv4(ip)
-            if embedded is not None:
-                ip = embedded
-        if ip in _METADATA_IPS:
+        # Unwrapped so a wrapped or zoned metadata address can't slip past the
+        # membership check.  In a NAT64 cluster 64:ff9b::169.254.169.254 is
+        # reachable.
+        if _policy_address(ipaddress.ip_address(addr)) in _METADATA_IPS:
             raise EgressBlockedError(f"webhook target {url!r} resolves to a blocked metadata address")
 
 
@@ -147,8 +156,8 @@ def _check_resolved_ip(
     """Apply the metadata-always / private-when-flag policy to one resolved IP.
 
     Decodes any embedded-IPv4 IPv6 form (mapped / 6to4 / NAT64 / compat) to its
-    IPv4 so a wrapped metadata/private address can't slip past the membership
-    checks.  Cloud-metadata IPs are ALWAYS blocked (raising ``EgressBlockedError``
+    IPv4, and drops any zone id, so a wrapped or zoned metadata/private address
+    can't slip past the membership checks.  Cloud-metadata IPs are ALWAYS blocked (raising ``EgressBlockedError``
     with the *on_metadata* message); private / loopback / link-local / reserved /
     multicast / unspecified / RFC 6598 CGNAT are blocked only when *block_private*
     is True (raising with the *on_private* message).
@@ -164,10 +173,7 @@ def _check_resolved_ip(
     ``conformance/EGRESS_GUARD.md`` §1 asks for.  (The webhook guard's copy of
     this check IS unconditional, because its whole deny list is.)
     """
-    if isinstance(ip, ipaddress.IPv6Address):
-        embedded = _decode_embedded_ipv4(ip)
-        if embedded is not None:
-            ip = embedded
+    ip = _policy_address(ip)
     if ip in _METADATA_IPS:
         raise EgressBlockedError(on_metadata)
     if block_private and (
