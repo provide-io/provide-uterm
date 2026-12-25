@@ -43,6 +43,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
 from provide.uterm.deckmux import _names as names_module
 from provide.uterm.deckmux._service import DeckMuxPresence
 
@@ -261,6 +262,48 @@ async def _record_update_wire(fields: str) -> dict[str, Any]:
     return {"raw": raw, "broadcast": _wire(hub), "raised": raised, "warning_reset": warns_again}
 
 
+#: Number literals whose text a port with one number type would change. The
+#: last four selections measure 2048 and 2049 in turn, a float's point included.
+UPDATE_NUMBERS = [
+    *(
+        f'"scroll_line": {literal}'
+        for literal in ("3", "3.0", "-0.0", "-0", "0.0", "1e2", "1E22", "2.5", "9007199254740993", "1e400", "-1e400")
+    ),
+    '"scroll_range": [1.0, 2, 1e400]',
+    '"typing": 0.0',
+    '"typing": -0.0',
+    '"typing": 1.0',
+    '"typing": 1e400',
+    '"typing": 18446744073709551616',
+    '"selection": {"a": {"b": [1.0, 12345678901234567890, 1e400, null]}}',
+    '"selection": 3.0',
+    '"pin": 1e400',
+    '"pin": 9007199254740993',
+    '"selection": {"a": [' + ", ".join(["3.0"] * 407) + ', "xx"]}',
+    '"selection": {"a": [' + ", ".join(["3.0"] * 407) + ', "xxx"]}',
+    '"selection": {"a": [' + ", ".join(["1e400"] * 203) + ', "xxxxxxx"]}',
+    '"selection": {"a": [' + ", ".join(["1e400"] * 203) + ', "xxxxxxxx"]}',
+]
+
+
+async def _record_update_numbers(fields: str) -> dict[str, Any]:
+    """The text one update goes back out as, from the frame to the frame."""
+    hub = _Hub()
+    service = DeckMuxPresence(hub)
+    ws = _Socket()
+    await service.on_browser_connect("w1", ws, "operator", _Principal("u1", "Alice"))
+    _wire(hub)
+    service.get_presence_store("w1").set_owner("u1")
+    transfer = service.get_transfer_manager("w1")
+    transfer.check_auto_transfer(25.0, ["u2"])
+    raw = f'{{"type": "presence_update", {fields}}}'
+    for event in ControlFrameDecoder().feed(f"\x10\x02{len(raw):08x}:{raw}"):
+        await service.handle_message("w1", ws, dict(event.control), _Principal("u1", "Alice"))
+    warns_again, _ = transfer.check_auto_transfer(25.0, ["u2"])
+    sent = [encode_control_frame(record["msg"]) for record in _wire(hub)]
+    return {"raw": raw, "sent": sent, "warning_reset": warns_again}
+
+
 async def _scenario_queue() -> dict[str, Any]:
     """Keystrokes from somebody who cannot type yet."""
     hub = _Hub()
@@ -463,6 +506,7 @@ async def _build() -> dict[str, Any]:
         _reset_uuids()
         recorded[name] = await scenario()
     recorded["update_wire"] = [await _record_update_wire(fields) for fields in UPDATE_FIELDS]
+    recorded["update_numbers"] = [await _record_update_numbers(fields) for fields in UPDATE_NUMBERS]
     return recorded
 
 
