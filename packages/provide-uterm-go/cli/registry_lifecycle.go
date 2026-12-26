@@ -338,8 +338,7 @@ func (r *SessionRegistryImpl) AnalyzeSession(_ context.Context, id string) (map[
 	return out, nil
 }
 
-// AnnotateSession records an operator annotation, returning (ts, seq). A session
-// with no live runtime → ErrNoRuntime. While the session's recording is open
+// AnnotateSession records an operator annotation, returning (ts, seq). While the session's recording is open
 // the annotation is written into it, as the reference's annotate_session logs
 // annotation_data through the runtime's logger; a failed write is returned.
 func (r *SessionRegistryImpl) AnnotateSession(_ context.Context, id string, ann server.Annotation) (float64, int, error) {
@@ -348,10 +347,6 @@ func (r *SessionRegistryImpl) AnnotateSession(_ context.Context, id string, ann 
 	if !ok {
 		r.mu.Unlock()
 		return 0, 0, server.ErrSessionNotFound
-	}
-	if e.conn == nil {
-		r.mu.Unlock()
-		return 0, 0, server.ErrNoRuntime
 	}
 	e.annSeq++
 	seq, rec := e.annSeq, e.recorder

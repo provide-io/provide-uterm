@@ -6,7 +6,6 @@
 package server
 
 import (
-	"errors"
 	"maps"
 	"net/http"
 	"strings"
@@ -225,10 +224,6 @@ func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 	// observers, as the reference's annotate_session does, which answers with
 	// that event's seq.
 	ts, _, err := s.deps.Registry.AnnotateSession(r.Context(), id, ann)
-	if errors.Is(err, ErrNoRuntime) {
-		detailError(w, http.StatusNotFound, "no active runtime for session: "+id)
-		return
-	}
 	if err != nil {
 		s.hideError(w, detailError, http.StatusInternalServerError, annotationFailed,
 			"session_annotate_failed", err, "session_id", id)
