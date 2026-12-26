@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Provide.Uterm.Defaults;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Policy;
 using Provide.Uterm.ServerAuth;
@@ -54,6 +55,9 @@ public sealed partial class UtermServer
             throw;
         }
     }
+
+    /// <summary>How long it may take to reach a console and to agree with it on a session.</summary>
+    internal TimeSpan ConsoleHandshakeTimeout { get; set; } = TimeSpan.FromSeconds(TerminalDefaults.ConsoleHandshakeS);
 
     /// <summary>How long a console may take to end its side of the connection.</summary>
     internal TimeSpan ConsoleEndTimeout { get; set; } = TimeSpan.FromSeconds(1);
@@ -231,7 +235,9 @@ public sealed partial class UtermServer
         var (host, port) = GraphicalTargetParsing.ParseRfbEndpoint(target.Endpoint);
         var addresses = await EgressGuard.AssertConnectorTargetAllowedAsync(
             host, _deps.Config.Security.BlockPrivateConnectorTargets, ctx.RequestAborted).ConfigureAwait(false);
-        return await RfbDialer(addresses, port, ctx.RequestAborted).ConfigureAwait(false);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+        limit.CancelAfter(ConsoleHandshakeTimeout);
+        return await RfbDialer(addresses, port, limit.Token).ConfigureAwait(false);
     }
 
     internal static async Task RunHumanVncRelayAsync(

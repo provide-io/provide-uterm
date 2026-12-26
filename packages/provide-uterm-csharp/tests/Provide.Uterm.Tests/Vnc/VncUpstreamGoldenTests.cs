@@ -6,6 +6,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using Provide.Uterm.Defaults;
 using Provide.Uterm.Gui;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
@@ -180,6 +181,38 @@ public sealed class VncUpstreamGoldenTests
                 Assert.Equal((row.GetRawText(), route.Name, expected), (row.GetRawText(), route.Name, response.StatusCode));
             }
         }
+    }
+
+    /// <summary>One that is connected to and then says nothing, or cannot be reached at all, is not waited for.</summary>
+    [Fact]
+    public async Task A_console_that_does_not_answer_in_time_is_given_up()
+    {
+        using var silent = new TcpListener(IPAddress.Loopback, 0);
+        silent.Start();
+        await using var s = await C100Server.StartAsync(new() { Configure = config => config.Sessions[^1].TenantId = "acme" });
+        Assert.Equal(TimeSpan.FromSeconds(TerminalDefaults.ConsoleHandshakeS), s.Server.ConsoleHandshakeTimeout);
+        s.Server.ConsoleHandshakeTimeout = TimeSpan.FromMilliseconds(200);
+        await s.Deps.GraphicalTargets.CreateAsync(GraphicalTargetScope.System(), new GraphicalTargetDefinition
+        {
+            TargetId = "silent", TenantId = "acme", Protocol = GraphicalTargetConstants.ProtocolRfb, Endpoint = $"rfb://{silent.LocalEndpoint}",
+        });
+        var token = s.TokenFor("admin", "acme", "admin");
+        using var http = s.Http(token);
+        Task<HttpResponseMessage> AttachAsync() =>
+            http.PostAsync($"/worker/{C100Server.Session}/gui/attach", C100Server.Json(new { target_id = "silent" })).WaitAsync(TimeSpan.FromSeconds(10));
+        using (var attach = await AttachAsync()) Assert.Equal(HttpStatusCode.BadGateway, attach.StatusCode);
+
+        s.Server.RfbDialer = async (_, _, given) =>
+        {
+            await Task.Delay(Timeout.Infinite, given);
+            return new TcpClient();
+        };
+        using (var attach = await AttachAsync()) Assert.Equal(HttpStatusCode.BadGateway, attach.StatusCode);
+        var hijackId = Guid.NewGuid().ToString();
+        await LeaseAsync(s, hijackId, holder: null);
+        var end = await VncDoorTests.KnockAsync(
+            s.BaseUrl, $"/worker/{C100Server.Session}/hijack/{hijackId}/gui/vnc?target_id=silent", ("Authorization", "Bearer " + token));
+        Assert.Equal((1013, "upstream unavailable"), end);
     }
 
     [Fact]

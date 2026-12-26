@@ -92,10 +92,12 @@ public sealed partial class UtermServer
                 }
 
                 var client = new Vnc.RfbClient();
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+                limit.CancelAfter(ConsoleHandshakeTimeout);
                 try
                 {
-                    var tcp = await RfbDialer(addresses, rfbPort, ctx.RequestAborted).ConfigureAwait(false);
-                    await client.StartAsync(tcp, ctx.RequestAborted).ConfigureAwait(false);
+                    var tcp = await RfbDialer(addresses, rfbPort, limit.Token).ConfigureAwait(false);
+                    await client.StartAsync(tcp, limit.Token).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
