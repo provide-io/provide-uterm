@@ -294,8 +294,10 @@ async def _handle_presence_message(runtime: RuntimeProtocol, ws: CFWebSocket, fr
     The DO acts as a message router only — browser-side coordinators own state.
     Presence messages are silently dropped when the session has not been
     configured with ``presence: true`` in its KV metadata, and those of whoever
-    only watches a session of another tenant always are.
+    only watches a session of another tenant always are. After a sleep nobody
+    but the registry knows whether it was.
     """
+    await runtime._ensure_entry()
     if not runtime._meets_people(ws):
         return
     frame_type = frame.get("type")

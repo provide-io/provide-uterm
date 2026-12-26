@@ -206,6 +206,8 @@ class SessionRuntime(
             return
         self._entry_due_at = now + _ENTRY_TTL_S
         self._learn_credentials(entry)
+        # Kept nowhere else, and so read with the tokens each time.
+        self.meta["presence"] = bool(entry.get("presence"))
         if is_described(self.meta):
             return
         if not is_described(entry):
@@ -223,6 +225,7 @@ class SessionRuntime(
             "visibility": entry["visibility"],
             "owner": entry.get("owner"),
             "tenant_id": entry.get("tenant_id"),
+            "presence": bool(entry.get("presence")),
         }
 
     def _learn_credentials(self, entry: dict[str, Any]) -> None:

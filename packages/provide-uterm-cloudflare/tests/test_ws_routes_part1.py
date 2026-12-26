@@ -63,6 +63,9 @@ class _Runtime:
     def input_delivery_guard(self):
         return nullcontext()
 
+    async def _ensure_entry(self) -> None:
+        """What there is to know is in ``meta``."""
+
     def _meets_people(self, _ws: object) -> bool:
         return bool(self.meta.get("presence"))
 
