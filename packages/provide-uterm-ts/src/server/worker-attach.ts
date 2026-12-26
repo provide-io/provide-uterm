@@ -194,6 +194,15 @@ export async function attachConnector(
   /** What the connector shows as it is asked to, for the link's synchronous read. */
   let screen: WorkerMessage | undefined;
 
+  /** Another worker may have taken this session while a poll or delivery was in flight. */
+  function current(): boolean {
+    if (hub.registry.get(sessionId)?.workerWs !== socket) {
+      detached = true;
+      drop("closed");
+    }
+    return !detached;
+  }
+
   /**
    * Hand everything a connector produced to the hub, then to the recording.
    *
@@ -206,12 +215,10 @@ export async function attachConnector(
    * Only a failure of the hub's own handling is thrown.
    */
   async function inbound(messages: readonly WorkerMessage[]): Promise<void> {
-    if (hub.registry.get(sessionId)?.workerWs !== socket) {
-      // It is off the hub, and nothing of its is taken.
-      drop("closed");
-      return;
-    }
     for (const message of messages) {
+      if (!current()) {
+        return;
+      }
       const source = { hub, workerId: sessionId, socket, now: now() };
       if (message.type === "term") {
         options.keeper?.noteOutput();
@@ -440,16 +447,18 @@ export async function attachConnector(
       }
       try {
         const messages = await connector.pollMessages();
-        if (detached) {
+        await inbound(messages);
+        // Check even on a quiet poll, when no frame went through inbound.
+        if (!current()) {
           return;
-        }
-        if (messages.length > 0) {
-          await inbound(messages);
         }
         const kinds = new Set(messages.map((message) => message.type));
         if (isFirstOutput && kinds.has("term") && !kinds.has("snapshot") && connector.isConnected()) {
           isFirstOutput = false;
           await inbound([await connector.getSnapshot()]);
+          if (!current()) {
+            return;
+          }
         }
         options.keeper?.saveIfDue();
         await record(() => recording?.logSettledScreen(() => connector.getSnapshot()));
