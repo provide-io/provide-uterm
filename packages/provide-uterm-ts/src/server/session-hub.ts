@@ -46,6 +46,7 @@ import {
   ResumeTokens,
   redactEventsForRecipient,
   redactForRecipient,
+  type StartupBacklog,
   StateStore,
   WORKER_SEND_TIMEOUT_S,
   WorkerRegistry,
@@ -206,7 +207,7 @@ export class SessionHub {
   // meanwhile: shared by the router, which fills them, and the connection
   // manager, which empties them.
   readonly #startupPendingBrowsers = new Set<object>();
-  readonly #startupPendingFrames = new Map<object, Record<string, unknown>[]>();
+  readonly #startupPendingFrames = new Map<object, StartupBacklog>();
   readonly store: StateStore;
   readonly lease: HijackLeaseManager;
   readonly router: MessageRouter;
@@ -386,6 +387,7 @@ export class SessionHub {
         isHijacked: (state) => this.store.isHijacked(state),
         isDashboardHijackActive: (state) => this.store.isDashboardHijackActive(state),
         hasValidRestLease: (state) => this.store.hasValidRestLease(state),
+        requestSnapshot: (workerId) => this.presence.requestSnapshot(workerId),
       },
       now,
       createResumeToken: (workerId, role, ws) => this.resume.issue(workerId, role, ws),

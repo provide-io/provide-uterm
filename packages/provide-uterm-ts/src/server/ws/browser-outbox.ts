@@ -25,15 +25,12 @@
  */
 
 import { DLE, STX } from "../../control-channel/index.ts";
+import { CLOSE_TOO_SLOW, MAX_WAITING_CHARS, TOO_SLOW, Waiting } from "../../hub/index.ts";
 import type { Logger } from "../../telemetry/index.ts";
 import type { SocketConnection } from "./connection.ts";
 
-/** How many characters may wait for one browser. */
-export const MAX_WAITING_CHARS = 2 ** 20;
 /** With how many it is well behind. */
 export const FAR_BEHIND_CHARS = MAX_WAITING_CHARS / 4;
-const CLOSE_TOO_SLOW = 1013;
-const TOO_SLOW = "reading too slowly";
 
 /** How long a send is waited for before it is left to the outbox. One to a browser that keeps up is done at once. */
 export const PATIENCE_MS = 20;
@@ -120,12 +117,9 @@ export class BrowserOutbox implements BrowserConnection {
   readonly #under: SlowConnection;
   readonly #pace: SessionPace;
   readonly #options: OutboxOptions;
-  #waiting: { text: string; output: boolean }[] = [];
-  #waitingChars = 0;
+  #waiting = new Waiting<string>();
   /** A send is under way, or left to the writer. */
   #busy = false;
-  /** Output was dropped since the last screen. */
-  #missed = false;
   #ended = false;
   /** It took nothing while a sender waited. */
   #stuck = false;
@@ -143,12 +137,12 @@ export class BrowserOutbox implements BrowserConnection {
 
   /** Whether the browser gets all the output, if late. */
   get reading(): boolean {
-    return !(this.#stuck || this.#missed || this.#ended);
+    return !(this.#stuck || this.#waiting.missed || this.#ended);
   }
 
   /** Whether so much waits that no more should be printed if nobody else keeps up. */
   get farBehind(): boolean {
-    return this.#waitingChars > FAR_BEHIND_CHARS;
+    return this.#waiting.chars > FAR_BEHIND_CHARS;
   }
 
   async receive(idleS: number): Promise<string | undefined> {
@@ -161,7 +155,9 @@ export class BrowserOutbox implements BrowserConnection {
       throw new Error("connection closed");
     }
     if (this.#busy) {
-      this.#keep(text);
+      if (!this.#waiting.keep({ frame: text, chars: text.length, output: isOutput(text) })) {
+        this.#dropAll();
+      }
       this.#pace.look();
       await this.#holdUp();
       return;
@@ -172,7 +168,7 @@ export class BrowserOutbox implements BrowserConnection {
     try {
       isDone = await within(sending, PATIENCE_MS);
     } finally {
-      if (isDone && this.#waiting.length === 0 && !this.#missed) {
+      if (isDone && this.#waiting.length === 0 && !this.#waiting.missed) {
         this.#busy = false;
       } else {
         this.#writer = this.#write(sending);
@@ -208,30 +204,9 @@ export class BrowserOutbox implements BrowserConnection {
     }
   }
 
-  #keep(text: string): void {
-    const output = isOutput(text);
-    if (output && this.#missed) {
-      return;
-    }
-    this.#waiting.push({ text, output });
-    this.#waitingChars += text.length;
-    if (this.#waitingChars <= MAX_WAITING_CHARS) {
-      return;
-    }
-    const others = this.#waiting.filter((waiting) => !waiting.output);
-    this.#missed ||= others.length < this.#waiting.length;
-    this.#waiting = others;
-    this.#waitingChars = others.reduce((sum, waiting) => sum + waiting.text.length, 0);
-    if (this.#waitingChars > MAX_WAITING_CHARS) {
-      this.#dropAll();
-    }
-  }
-
   #dropAll(): void {
     this.#ended = true;
-    this.#missed = false;
-    this.#waiting = [];
-    this.#waitingChars = 0;
+    this.#waiting = new Waiting();
     this.#pace.look();
   }
 
@@ -239,8 +214,10 @@ export class BrowserOutbox implements BrowserConnection {
   async #write(first: Promise<void>): Promise<void> {
     try {
       await this.#inTime(first);
-      while (this.#waiting.length > 0 || this.#missed) {
-        await (this.#missed ? this.#catchUp() : this.#next());
+      while (this.#waiting.length > 0 || this.#waiting.missed) {
+        await (this.#waiting.missed
+          ? this.#catchUp()
+          : this.#inTime(this.#under.deliver(this.#waiting.take() as string)));
       }
     } catch (error) {
       // It has gone, or read nothing for too long, or the screen may not be shown.
@@ -255,17 +232,11 @@ export class BrowserOutbox implements BrowserConnection {
     }
   }
 
-  async #next(): Promise<void> {
-    const { text } = this.#waiting.shift() as { text: string };
-    this.#waitingChars -= text.length;
-    await this.#inTime(this.#under.deliver(text));
-  }
-
   /** Send the last screen in place of the output that was dropped. */
   async #catchUp(): Promise<void> {
     const screen = await this.#options.lastScreen();
     // What comes from here on is newer than that screen.
-    this.#missed = false;
+    this.#waiting.missed = false;
     this.#pace.look();
     if (screen !== undefined) {
       await this.#inTime(this.#under.deliver(screen));

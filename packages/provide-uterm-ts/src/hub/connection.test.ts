@@ -10,6 +10,7 @@ import {
   ConnectionManager,
   ConnectionQuotaError,
   closeReplaced,
+  type StartupBacklog,
   scanEventsForResume,
   WorkerCapacityError,
   WorkerRegistry,
@@ -117,9 +118,11 @@ function socket(name: string, subjectId?: unknown) {
 class FakeHub implements ConnectionHubCallbacks {
   readonly registry = new WorkerRegistry<WorkerTermState>();
   readonly startupPendingBrowsers = new Set<Connection>();
-  readonly startupPendingFrames = new Map<Connection, Record<string, unknown>[]>();
+  readonly startupPendingFrames = new Map<Connection, StartupBacklog>();
   maxWorkers = 100;
   maxConnectionsPerPrincipal = 100;
+
+  async requestSnapshot(): Promise<void> {}
 
   isHijacked(state: WorkerTermState): boolean {
     return this.isDashboardHijackActive(state) || this.hasValidRestLease(state);

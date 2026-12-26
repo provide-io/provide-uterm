@@ -5,6 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeControlFrame } from "../../control-channel/index.ts";
+import { MAX_WAITING_CHARS } from "../../hub/index.ts";
 import { noopLogger } from "../../telemetry/index.ts";
 import { loadGolden, must } from "../../testing/golden.ts";
 import {
@@ -12,7 +13,6 @@ import {
   FAR_BEHIND_CHARS,
   HOLD_UP_MS,
   LAST_WORDS_MS,
-  MAX_WAITING_CHARS,
   type OutboxOptions,
   PATIENCE_MS,
   SessionPace,
@@ -91,7 +91,7 @@ function frame(number: number | "last", kind: Kind, characters: number): string 
     return `${number}|`.padEnd(characters, ".");
   }
   const bare = encodeControlFrame({ type: kind, x: `${number}|` }).length;
-  return encodeControlFrame({ type: kind, x: `${number}|`.padEnd(Math.max(0, characters - bare) + 3, ".") });
+  return encodeControlFrame({ type: kind, x: `${number}|${".".repeat(Math.max(0, characters - bare))}` });
 }
 
 function numberOf(text: string): Got {

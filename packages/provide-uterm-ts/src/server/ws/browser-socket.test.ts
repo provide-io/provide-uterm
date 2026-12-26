@@ -6,10 +6,10 @@
 /** What a browser is told when it joins, may ask while it is there, and leaves behind. */
 
 import { describe, expect, it, vi } from "vitest";
+import { MAX_WAITING_CHARS } from "../../hub/index.ts";
 import { loadSpec } from "../../testing/golden.ts";
 import { type FakeSocket, joinBrowser, joinWorker, known, WORKER_TOKEN } from "../../testing/socket-harness.ts";
 import { SessionHub, type SessionHubOptions } from "../session-hub.ts";
-import { MAX_WAITING_CHARS } from "./browser-outbox.ts";
 
 const NOW = 1_700_000_000;
 
@@ -116,6 +116,55 @@ describe("joining", () => {
     expect(browser.closed).toEqual({ code: 4410, reason: "gone" });
     expect(browser.received).toEqual([]);
     await done(browser, worker);
+  });
+});
+
+describe("what is broadcast while a browser is being greeted", () => {
+  /** A browser that joins, and what is broadcast in the middle of its greeting. */
+  async function meanwhile(broadcast: (hub: SessionHub) => Promise<void>, options: SessionHubOptions = {}) {
+    const built = await build(options);
+    await built.worker.say({ type: "snapshot", screen: "$ ", ts: 7 });
+    built.hub.browserJoinHooks.push(async () => broadcast(built.hub));
+    return { ...built, browser: await joinBrowser(built.hub, { role: "viewer" }) };
+  }
+
+  it("is told after the greeting, in order", async () => {
+    const { browser, worker } = await meanwhile(async (hub) => {
+      await hub.tell("w1", { type: "term", data: "one" });
+      await hub.tell("w1", { type: "http_req", _channel: "http" });
+    });
+    expect(browser.received.map(({ type }) => type)).toEqual(["hello", "hijack_state", "snapshot", "data", "http_req"]);
+    await done(browser, worker);
+  });
+
+  it("ends the connection when it is too much", async () => {
+    const { hub, browser, worker } = await meanwhile((sent) =>
+      sent.tell("w1", { type: "http_req", _channel: "http", body: "x".repeat(MAX_WAITING_CHARS) }),
+    );
+    expect(browser.closed).toEqual({ code: 1013, reason: "reading too slowly" });
+    expect(browser.of("http_req")).toEqual([]);
+    expect(hub.registry.get("w1")?.browsers.size).toBe(0);
+    await done(browser, worker);
+  });
+
+  it("is not told as it stands when the policy cannot be asked", async () => {
+    let isDown = false;
+    const { browser } = await meanwhile(
+      async (hub) => {
+        isDown = true;
+        await hub.tell("w1", { type: "term", data: "one" });
+      },
+      {
+        outputPolicy: async () => {
+          if (isDown) {
+            throw new Error("no answer");
+          }
+          return [];
+        },
+      },
+    );
+    await expect(browser.leave()).rejects.toThrow("no answer");
+    expect(browser.received.map(({ type }) => type)).toEqual(["hello", "hijack_state", "snapshot"]);
   });
 });
 

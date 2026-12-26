@@ -13,7 +13,12 @@
 
 import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, PREFERRED_PROTOCOL_VERSION } from "../../bridge/contracts.ts";
 import { ControlFrameDecoder, ControlFrameProtocolError, encodeControlFrame } from "../../control-channel/index.ts";
-import { type BrowserRegistration, type BrowserRole, ConnectionQuotaError } from "../../hub/index.ts";
+import {
+  BacklogTooLongError,
+  type BrowserRegistration,
+  type BrowserRole,
+  ConnectionQuotaError,
+} from "../../hub/index.ts";
 import { TokenBucket } from "../../ratelimit/index.ts";
 import type { ServerPrincipal } from "../../serverauth/index.ts";
 import type { SessionHub } from "../session-hub.ts";
@@ -132,7 +137,15 @@ async function visit(
     } else {
       await peer.tell(joined.initialSnapshot);
     }
-    await hub.connections.activateBrowserBroadcasts(workerId, peer);
+    try {
+      await hub.connections.activateBrowserBroadcasts(workerId, peer);
+    } catch (error) {
+      if (!(error instanceof BacklogTooLongError)) {
+        throw error;
+      }
+      connection.close(error.code, error.message);
+      return;
+    }
     await hub.approvalFlow.show(workerId, peer, role);
     await converse(session, connection);
   } finally {
