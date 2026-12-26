@@ -93,12 +93,18 @@ public sealed class CaptureAdoptTests
             var records = CaptureAdopt.Records(dir.FullName).ToDictionary(pair => pair.Item1, pair => pair.Item2);
             Assert.Null(records[0]);
             Assert.Equal(UnixFiles.User == 0, records[pid] is not null);
-            await using var world = await C100Server.StartAsync(new() { Configure = cfg =>
+            var messages = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            await using var world = await C100Server.StartAsync(new()
             {
-                cfg.Sessions.Clear();
-                cfg.Pam.Mode = "capture";
-                cfg.Pam.CaptureSocketDir = dir.FullName;
-            } });
+                Configure = cfg =>
+                {
+                    cfg.Sessions.Clear();
+                    cfg.Pam.Mode = "capture";
+                    cfg.Pam.CaptureSocketDir = dir.FullName;
+                },
+                Hub = hub => hub.OnLog = (level, message) => { if (level == "warning") messages.Enqueue(message); },
+            });
+            Assert.Contains("pam_capture_adopt_skipped pid=0 reason=record_unreadable", messages);
             Assert.Equal(UnixFiles.User == 0, world.Deps.Registry.TryGetStatus($"pam-ada-capture-{pid}-{ticks}", out _));
         }
         finally { dir.Delete(true); }

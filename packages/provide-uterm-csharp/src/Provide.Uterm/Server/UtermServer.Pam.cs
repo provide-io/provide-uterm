@@ -119,7 +119,8 @@ public sealed partial class UtermServer
         if (pam.Mode != "capture" || CaptureDirectory is not { Length: > 0 } directory) return;
         try
         {
-            var (adopted, skipped) = await AdoptAsync(CaptureAdopt.Records(directory), CaptureAdopt.StartTicks).ConfigureAwait(false);
+            var records = CaptureAdopt.Records(directory, message => _deps.Hub.Log("warning", message));
+            var (adopted, skipped) = await AdoptAsync(records, CaptureAdopt.StartTicks).ConfigureAwait(false);
             _deps.Hub.Log("info", $"pam_capture_adopt adopted={adopted} skipped={skipped}");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

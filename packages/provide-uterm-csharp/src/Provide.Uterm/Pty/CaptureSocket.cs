@@ -90,9 +90,11 @@ internal sealed class CaptureSocket(string path, int mode)
         List<Task> producers = [];
         try
         {
-            while (!ct.IsCancellationRequested)
+            while (true)
             {
                 if (producers.Count == MaxProducers) await Task.WhenAny(producers).ConfigureAwait(false);
+                // Shutdown may have released a producer slot and disposed the listener.
+                ct.ThrowIfCancellationRequested();
                 producers.RemoveAll(task => task.IsCompleted);
                 var socket = await listener.AcceptAsync(ct).ConfigureAwait(false);
                 producers.Add(ReceiveAsync(socket, ct));

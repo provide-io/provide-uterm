@@ -75,7 +75,9 @@ public sealed class CaptureProcessTests
             File.SetUnixFileMode(file, (UnixFileMode)384);
             File.WriteAllText(Path.Combine(dir.FullName, "uterm-cap-other.login"), json);
             File.CreateSymbolicLink(Path.Combine(dir.FullName, "uterm-cap-28.login"), file);
-            var rows = CaptureAdopt.LoginFiles(dir.FullName).ToArray();
+            var warnings = new List<string>();
+            var rows = CaptureAdopt.LoginFiles(dir.FullName, warnings.Add).ToArray();
+            Assert.Equal(["pam_capture_adopt_skipped pid=28 reason=record_unreadable"], warnings);
             Assert.Equal([27, 28], rows.Select(row => row.Item1));
             Assert.Equal(UnixFiles.User == 0, rows[0].Item2 is not null);
             Assert.Null(rows[1].Item2);
