@@ -37,6 +37,7 @@ import {
   type SessionRequest,
   textField,
 } from "./session-access.ts";
+import { hasTunnel, NO_STEP } from "./wire.ts";
 import { carryOver, rememberHolder, requireStill } from "./withdrawal.ts";
 import { pollUntil, wallAt } from "./workerd.ts";
 
@@ -196,6 +197,9 @@ const step: HijackHandler = async (asked) => {
   const { session, hijackId } = asked;
   const expiresAt = await session.exclusive(async () => {
     const { owner, leaseExpiresAt } = leaseOf(asked);
+    if (hasTunnel(session)) {
+      throw new Refusal(409, NO_STEP);
+    }
     requireWorker(await session.controlWorker("step", owner, 0));
     return leaseExpiresAt;
   });

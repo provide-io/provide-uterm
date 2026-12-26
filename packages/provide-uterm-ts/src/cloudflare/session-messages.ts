@@ -22,7 +22,7 @@ import { isResumeTokenOf, resumeTokenFor } from "./resume-token.ts";
 import type { Session } from "./session.ts";
 import { buildHelloFrame } from "./session-lifecycle.ts";
 import { wsKey } from "./socket-registry.ts";
-import { BROWSER_OWNER, isOpen, tryClose } from "./wire.ts";
+import { BROWSER_OWNER, hasTunnel, isOpen, NO_STEP, tryClose } from "./wire.ts";
 import { monotonicNow, type RuntimeSocket, wallAt, wallNow } from "./workerd.ts";
 
 /** The roles, from the one that may do least. */
@@ -238,6 +238,9 @@ async function controlHijack(
       return { refusal: "not_owner" };
     }
     if (asked === "hijack_step") {
+      if (hasTunnel(session)) {
+        return { refusal: NO_STEP };
+      }
       return (await session.controlWorker("step", active.owner, 0)) ? {} : { refusal: "no_worker" };
     }
     session.setHijackOwner(socket, undefined);
