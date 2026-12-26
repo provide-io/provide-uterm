@@ -7,16 +7,18 @@
  * What is open with a right, and ends with it.
  *
  * Port of `provide.uterm.server.withdrawal` and `withdrawal_judge` as far as a
- * Worker has what they are about: a terminal, and a lease taken over HTTP. No
- * request waits here for something to happen, and no policy engine is asked.
+ * Worker has what they are about: a terminal, a lease taken over HTTP, and the
+ * socket of a tunnel's agent. No request waits here for something to happen, and
+ * no policy engine is asked.
  *
  * What somebody came with is not sent again. It is written down who they are
  * and which link they had, and they are asked the same as at the door: when the
- * links or the session change, when the link expires, and with every alarm, for
- * a change that the object could not be told of.
+ * links or the session change, when the link or their sign-in ends, and with
+ * every alarm, for a change that the object could not be told of.
  */
 
 import { attachmentFields, isOutsider } from "./attachment.ts";
+import { isSamePerson, type Principal } from "./jwt.ts";
 import type { Session } from "./session.ts";
 import { type Caller, mayRead, Refusal, rightsOf } from "./session-access.ts";
 import { isLinkGood, type SessionAuthContext, sessionAuthContext, type Visitor } from "./session-auth.ts";
@@ -35,6 +37,12 @@ export const LINK_ENDED: End = { code: 4410, reason: "viewer access revoked" };
 /** They may do less than what this was opened for. To connect again gives them what is left. As HTTP's 403. */
 export const CHANGED: End = { code: 4403, reason: "your access to this session has changed" };
 
+/** The sign-in is over that this was opened with. Come back, and sign in anew. As HTTP's 401. */
+export const SIGNED_OUT: End = { code: 4401, reason: "your sign-in has ended" };
+
+/** The token that a worker runs its tunnel with was taken back. */
+export const TUNNEL_ENDED: End = { code: 4410, reason: "the token of this tunnel is no longer valid" };
+
 /** The roles, from the one that may do least. */
 const ROLES: readonly string[] = ["viewer", "operator", "admin"];
 
@@ -48,7 +56,7 @@ const PAST_IT_S = 0.0015;
 /** Where a session's object keeps who took the lease. */
 const LEASE_VISITOR = "_lease_visitor";
 
-/** Who took a lease with a link. */
+/** Who took a lease. */
 interface Holder {
   hijack_id: string;
   visitor: Visitor;
@@ -74,6 +82,10 @@ export function endOf(
   if (visitor === undefined) {
     return CHANGED;
   }
+  if ((visitor.principal?.signedInUntil ?? Number.POSITIVE_INFINITY) <= now) {
+    // Also with a link that is still good: there may be a new sign-in, and only whoever comes back can say so.
+    return SIGNED_OUT;
+  }
   const caller = rightsOf(visitor, context, now);
   if (!caller.there || !mayRead(caller, context)) {
     return visitor.link === undefined || isLinkGood(visitor.link, context, now) ? CHANGED : LINK_ENDED;
@@ -88,9 +100,12 @@ function visitorOn(socket: RuntimeSocket): Visitor | undefined {
   return written === undefined ? undefined : (JSON.parse(written) as Visitor);
 }
 
-/** Have the object woken when somebody's link expires. Whoever goes on without it was judged by that. */
-export function wakeForLink({ state }: Session, visitor: Visitor | undefined): void {
-  const expiresAt = visitor?.link?.expiresAt;
+/** Have the object woken when somebody's sign-in ends, or their link. Whoever goes on without that was judged by it. */
+export function wakeFor({ state }: Session, { principal, link }: Visitor): void {
+  if (principal?.signedInUntil !== undefined) {
+    state.wakeAt(principal.signedInUntil);
+  }
+  const expiresAt = link?.expiresAt;
   if (expiresAt !== undefined && expiresAt >= wallNow()) {
     state.wakeAt(expiresAt + PAST_IT_S);
   }
@@ -98,8 +113,9 @@ export function wakeForLink({ state }: Session, visitor: Visitor | undefined): v
 
 /** Turn away whoever has lost the right to what they asked for since they were let in. */
 export function requireStill(session: Session, caller: Caller): void {
-  if (endOf(caller, caller.visitor, contextOf(session), wallNow()) !== undefined) {
-    throw new Refusal(403, "forbidden");
+  const end = endOf(caller, caller.visitor, contextOf(session), wallNow());
+  if (end !== undefined) {
+    throw end === SIGNED_OUT ? new Refusal(401, "authentication required") : new Refusal(403, "forbidden");
   }
 }
 
@@ -108,7 +124,7 @@ export function rememberHolder(session: Session, hijackId: string, { visitor }: 
   const { store, workerId } = session.state;
   const holder: Holder = { hijack_id: hijackId, visitor };
   store.saveTunnelInviteState(workerId, { ...store.loadTunnelInviteState(workerId), [LEASE_VISITOR]: holder });
-  wakeForLink(session, visitor);
+  wakeFor(session, visitor);
 }
 
 /** Who has the lease, if they took it over HTTP. */
@@ -117,27 +133,77 @@ function holderOf({ state }: Session): Holder | undefined {
   return holder?.hijack_id === state.hijack.session?.hijackId ? holder : undefined;
 }
 
-/** End what is open without a right to it, and be woken when the next link expires. */
+/** Whether somebody has signed in again since, and longer than before. */
+export const isRenewal = (before: Principal | undefined, newer: Principal | undefined): boolean =>
+  before !== undefined &&
+  newer !== undefined &&
+  isSamePerson(before, newer) &&
+  (newer.signedInUntil ?? 0) > (before.signedInUntil ?? Number.POSITIVE_INFINITY);
+
+/**
+ * Have the lease last as long as the sign-in of whoever uses it, if that is a newer one of whoever took it.
+ *
+ * From then on they hold it with all that they came with now. Another person's
+ * never does that, though they may use the lease.
+ */
+export function carryOver(session: Session, caller: Caller): void {
+  const holder = holderOf(session);
+  if (
+    holder !== undefined &&
+    isRenewal(holder.visitor.principal, caller.visitor.principal) &&
+    // They may have lost the right while they were waiting.
+    endOf(HOLDS, caller.visitor, contextOf(session), wallNow()) === undefined
+  ) {
+    rememberHolder(session, holder.hijack_id, caller);
+  }
+}
+
+/** The worker, and whoever else came as one. */
+const workersOf = ({ worker, registry }: Session): RuntimeSocket[] =>
+  [worker, ...(registry.raw.values() as Iterable<RuntimeSocket>)].filter((socket) => socket !== undefined);
+
+/**
+ * Whether a worker's token was taken back.
+ *
+ * That it has run out ends nobody who is there: a program that is being shared
+ * does not die with it. That the registry does not answer says nothing either.
+ */
+const isTakenBack = ({ tunnel }: Visitor, { workerTokenHash, unreadable }: Session["entry"]): boolean =>
+  tunnel !== undefined && !unreadable && tunnel !== workerTokenHash;
+
+/** End what is open without a right to it, and be woken when the next right ends. */
 export async function endWithoutRight(session: Session): Promise<void> {
   const [context, now] = [contextOf(session), wallNow()];
-  const ended = session.browsers.filter((socket) => {
-    const visitor = visitorOn(socket);
-    const end = endOf({ role: session.roleOf(socket), outsider: isOutsider(socket) }, visitor, context, now);
-    if (end === undefined) {
-      wakeForLink(session, visitor);
-    } else {
-      tryClose(socket, end.code, end.reason);
+  const ended: RuntimeSocket[] = [];
+  const end = (socket: RuntimeSocket, { code, reason }: End): void => {
+    tryClose(socket, code, reason);
+    ended.push(socket);
+  };
+  for (const socket of workersOf(session)) {
+    if (isTakenBack(visitorOn(socket) ?? {}, session.entry)) {
+      end(socket, TUNNEL_ENDED);
     }
-    return end !== undefined;
-  });
+  }
+  for (const socket of session.browsers) {
+    const visitor = visitorOn(socket);
+    const how = endOf({ role: session.roleOf(socket), outsider: isOutsider(socket) }, visitor, context, now);
+    if (how === undefined) {
+      wakeFor(session, visitor as Visitor);
+    } else {
+      end(socket, how);
+    }
+  }
   // Nobody who goes is told of the others.
   for (const socket of ended) {
     await session.leave(socket);
   }
   const isLeaseEnded = await session.exclusive(async () => {
     const holder = holderOf(session);
-    if (holder === undefined || endOf(HOLDS, holder.visitor, contextOf(session), now) === undefined) {
-      wakeForLink(session, holder?.visitor);
+    if (holder === undefined) {
+      return false;
+    }
+    if (endOf(HOLDS, holder.visitor, contextOf(session), now) === undefined) {
+      wakeFor(session, holder.visitor);
       return false;
     }
     await session.endHijack(holder.hijack_id, "access_withdrawn");
@@ -148,12 +214,16 @@ export async function endWithoutRight(session: Session): Promise<void> {
   }
 }
 
-/** With the alarm: ask the registry what became of the links, if anybody is there with one, and act on it. */
-export async function lookAfterLinks(session: Session): Promise<void> {
+/**
+ * With the alarm: end what is open without a right to it.
+ *
+ * What became of the tunnel's tokens is asked of the registry, if anybody is there with one.
+ */
+export async function lookAfterRights(session: Session): Promise<void> {
   const { state, entry } = session;
-  const visitors = [holderOf(session)?.visitor, ...session.browsers.map(visitorOn)];
-  if (visitors.some((visitor) => visitor?.link !== undefined)) {
+  const visitors = [holderOf(session)?.visitor, ...[...workersOf(session), ...session.browsers].map(visitorOn)];
+  if (visitors.some((visitor) => visitor?.link !== undefined || visitor?.tunnel !== undefined)) {
     await entry.refresh(state.workerId, state.credentialsAt);
-    await endWithoutRight(session);
   }
+  await endWithoutRight(session);
 }
