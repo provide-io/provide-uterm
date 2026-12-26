@@ -34,6 +34,7 @@ class _WsHelperMixin:
     """Mixin providing WebSocket helper methods for SessionRuntime."""
 
     if TYPE_CHECKING:
+        turns: Any
         worker_ws: CFWebSocket | None
         worker_id: str
         browser_sockets: dict[str, CFWebSocket]
@@ -334,10 +335,8 @@ class _WsHelperMixin:
                 "type": "presence_sync",
                 "your_id": self.ws_key(ws),
                 "users": [{"user_id": uid} for uid in connected_ids],
-                "config": {
-                    "auto_transfer_idle_s": self.config.deckmux_auto_transfer_idle_s,  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-                    "keystroke_queue": self.config.deckmux_keystroke_queue,  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-                },
+                "config": self.turns.settings(),
+                **({"owner_id": self.turns.owner} if self.turns.owner else {}),
                 "ts": time.time(),
             },
         )

@@ -147,6 +147,7 @@ class _SessionRuntimeIoMixin:
         browser_resume_tokens: dict[str, str]
         worker_ws: Any
         _credentials_at: float
+        turns: Any
         _alarm_at: float | None
         _entry_lock: Any
         _ushell: SessionShell | None
@@ -285,6 +286,7 @@ class _SessionRuntimeIoMixin:
         the caller after this method releases the delivery guard.
         """
         ws_id = self.ws_key(ws)
+        self.turns.leave(ws_id)
         released = False
         async with self.input_delivery_guard():
             self._restore_browser_identity(ws)

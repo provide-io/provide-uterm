@@ -64,6 +64,7 @@ class _WithdrawalMixin:
     """Mixin that ends for SessionRuntime what is open without a right to it, and has its alarm."""
 
     if TYPE_CHECKING:
+        turns: Any
         config: Any
         last_snapshot: Any
         _is_tunnel: Any
@@ -221,6 +222,7 @@ class _WithdrawalMixin:
 
     def _tunnel_changed(self, ws: CFWebSocket | None, *, joining: bool) -> None:
         """Start retention at disconnect, or cancel it when another worker takes over."""
+        self.turns.reset()
         if ws is not None and self._is_tunnel(ws):
             self.last_snapshot = None
             if not joining:
