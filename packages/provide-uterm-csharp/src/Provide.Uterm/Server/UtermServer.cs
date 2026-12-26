@@ -68,7 +68,7 @@ public sealed class ServerDeps
 public sealed partial class UtermServer : IAsyncDisposable
 {
     private static readonly Regex SafeId = new(@"^[A-Za-z0-9._-]+\z", RegexOptions.Compiled);
-    private static readonly Regex HijackIdPattern = new(@"^[A-Za-z0-9._-]{1,128}\z", RegexOptions.Compiled);
+    private static readonly Regex HijackIdPattern = new(@"^[0-9a-f-]{1,64}\z", RegexOptions.Compiled);
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,

@@ -251,7 +251,7 @@ public class CoverageTo99Wave9Tests : IDisposable
             http.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + adminTok);
 
             // ad-hoc session.read: snapshot uses AuthorizeHub(session.read) on missing def
-            var adhoc = await http.GetAsync("/worker/never-registered/hijack/h1/snapshot");
+            var adhoc = await http.GetAsync("/worker/never-registered/hijack/a1/snapshot");
             Assert.True((int)adhoc.StatusCode is 404 or 403 or 422);
 
             // acquire may fail without worker; still exercises Int(lease_s) default for bool
@@ -267,7 +267,7 @@ public class CoverageTo99Wave9Tests : IDisposable
             // viewer insufficient privileges on private session.read (snapshot) L1064-1065
             using var httpV = new HttpClient { BaseAddress = new Uri(baseUrl) };
             httpV.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer " + viewerTok);
-            var forb = await httpV.GetAsync("/worker/priv/hijack/hx/snapshot");
+            var forb = await httpV.GetAsync("/worker/priv/hijack/ac/snapshot");
             Assert.Equal(HttpStatusCode.Forbidden, forb.StatusCode);
 
             // invalid worker id on worker WS (L897-898)
