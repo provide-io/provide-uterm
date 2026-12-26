@@ -16,9 +16,9 @@ use super::super::hijack::{expiry, limit};
 use super::super::keepalive::Activity;
 use super::super::served::Served;
 use super::super::socket::Registered;
-use super::super::{sweeps, Ending};
+use super::super::sweeps;
 use super::{fixture, object, Fixture, Socket};
-use crate::hub::{HijackSession, HubError, WorkerConn};
+use crate::hub::{HijackSession, WorkerConn};
 use crate::server::{ApiError, HijackPath, SessionRegistry as _};
 use crate::serverconfig::{ConfigValue, ConnectorTypes, SessionDefinition};
 
@@ -174,13 +174,6 @@ fn a_peer_is_idle_since_it_was_last_heard() {
     assert!((peer.idle_s() - 5.0).abs() < 1e-9);
     peer.touch();
     assert!(peer.idle_s().abs() < 1e-9);
-}
-
-#[test]
-fn a_browser_without_a_role_is_told_so() {
-    let refused = Ending::refused(&HubError::BrowserRoleResolution("no".to_owned()));
-    let want = Ending::new(1008, "browser role resolution failed");
-    assert_eq!(refused, want);
 }
 
 /// Those of workers that are gone make room, and only once it is short.

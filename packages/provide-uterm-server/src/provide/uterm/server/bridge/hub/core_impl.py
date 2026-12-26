@@ -43,6 +43,7 @@ from provide.uterm.server.bridge.hub.polling_service import PollingCoordinator
 from provide.uterm.server.bridge.hub.presence import PresenceManager
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
 from provide.uterm.server.bridge.hub.router import MessageRouter
+from provide.uterm.server.bridge.hub.screen_for_one import request_screen_for
 from provide.uterm.server.bridge.hub.store import StateStore
 
 if TYPE_CHECKING:
@@ -362,6 +363,9 @@ class TermHub:
 
     async def request_snapshot(self, worker_id: str) -> None:
         await self.presence_mgr.request_snapshot(worker_id)
+
+    async def request_screen_for(self, worker_id: str, ws: WebSocket) -> None:
+        await request_screen_for(self, worker_id, ws)
 
     async def request_analysis(self, worker_id: str) -> None:
         await self.presence_mgr.request_analysis(worker_id)

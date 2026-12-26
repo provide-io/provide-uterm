@@ -211,11 +211,7 @@ class CloudflareConfig:
             return str(val)
 
         def _get_bool(name: str, default: bool) -> bool:
-            raw = _get(name, "1" if default else "0").strip().lower()
-            return raw in _YES
-
-        def _get_yes_or_no(name: str, default: bool) -> bool:
-            """As :func:`_get_bool`, but any other word is refused: read as no it would leave a guard off."""
+            """A switch. Any other word is refused: read as no it would leave a guard off."""
             word = _get(name, "true" if default else "false").strip().lower()
             if word not in _YES | _NO:
                 raise ValueError(f"{name} must be true or false")
@@ -320,9 +316,7 @@ class CloudflareConfig:
             security_x_content_type_options=_get_optional("SECURITY_X_CONTENT_TYPE_OPTIONS"),
             security_referrer_policy=_get_optional("SECURITY_REFERRER_POLICY"),
             security_permissions_policy=_get_optional("SECURITY_PERMISSIONS_POLICY"),
-            security_ushell_block_private_addresses=_get_yes_or_no(
-                "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES", default=False
-            ),
+            security_ushell_block_private_addresses=_get_bool("SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES", default=False),
             deckmux_auto_transfer_idle_s=max(1, int(_get("DECKMUX_AUTO_TRANSFER_IDLE_S", "30"))),
             deckmux_keystroke_queue=_get("DECKMUX_KEYSTROKE_QUEUE", "display") or "display",
             resume_ttl_s=max(30, int(_get("RESUME_TTL_S", "300"))),

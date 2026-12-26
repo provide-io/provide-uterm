@@ -31,6 +31,21 @@
           "minLength": 1,
           "description": "What it sees after 'ping' was typed, likewise."
         },
+        "hears": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{2})+$",
+          "description": "The bytes that reach the other side when a browser types an accented letter, a wide one and an emoji, in hexadecimal. UTF-8, unless given."
+        },
+        "shows": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What a browser, the screen and the recording show when the other side writes these three in UTF-8. The same three, unless given: some connectors read code page 437."
+        },
+        "repeats": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Where there is no other side: how the session itself repeats what was typed, as a regular expression with a group for it."
+        },
         "ends": {
           "type": "string",
           "enum": ["stopped", "running"],

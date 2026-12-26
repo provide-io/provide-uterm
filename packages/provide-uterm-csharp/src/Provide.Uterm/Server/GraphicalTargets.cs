@@ -11,7 +11,7 @@ public static class GraphicalTargetConstants
     public const string ProtocolRfb = "rfb";
     public const string ProtocolLitevirt = "litevirt";
 
-    public static readonly HashSet<string> SupportedProtocols = new(StringComparer.OrdinalIgnoreCase)
+    public static readonly HashSet<string> SupportedProtocols = new(StringComparer.Ordinal)
     {
         ProtocolMemory,
         ProtocolRfb,
@@ -123,18 +123,16 @@ public sealed class GraphicalTargetDefinition
             throw new ArgumentException("target_id must be a safe identifier");
         }
 
-        var protocol = Protocol.Trim().ToLowerInvariant();
-        if (!GraphicalTargetConstants.SupportedProtocols.Contains(protocol))
+        if (!GraphicalTargetConstants.SupportedProtocols.Contains(Protocol))
         {
             throw new ArgumentException("unsupported protocol");
         }
-        Protocol = protocol;
 
-        if (protocol == GraphicalTargetConstants.ProtocolRfb)
+        if (Protocol == GraphicalTargetConstants.ProtocolRfb)
         {
             Endpoint = JoinEndpoint(GraphicalTargetParsing.ParseRfbEndpoint(Endpoint));
         }
-        else if (protocol == GraphicalTargetConstants.ProtocolLitevirt)
+        else if (Protocol == GraphicalTargetConstants.ProtocolLitevirt)
         {
             // A litevirt endpoint is a plain host:port gRPC target (no rfb:// scheme).
             // Require it non-empty and shaped like host:port, but do not impose a scheme.

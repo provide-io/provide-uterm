@@ -73,8 +73,12 @@ pub(super) async fn quick_connect(
     body: JsonBody,
 ) -> Result<Response, ApiError> {
     let payload = body.object(BodyShape::Dict)?;
-    let given =
-        |key: &str, default: &str| payload.get(key).map_or_else(|| default.to_owned(), text);
+    // Neither is trimmed: with blanks around it, it is another word.
+    let given = |key: &str, default: &str| {
+        payload
+            .get(key)
+            .map_or_else(|| default.to_owned(), str_value)
+    };
     let connector_type = given("connector_type", "ssh");
     if !state.authz.can_create_session(&principal).await
         || !state
@@ -108,8 +112,7 @@ pub(super) async fn quick_connect(
         // Not masked: it is what the connector signs in with. No answer
         // shows it.
         "connector_config": connector.0,
-        // Spelled exactly: a mode with blanks around it is none.
-        "input_mode": payload.get("input_mode").map_or_else(|| "open".to_owned(), str_value),
+        "input_mode": given("input_mode", "open"),
         "tags": tags,
         "auto_start": true,
         "ephemeral": true,
@@ -279,7 +282,7 @@ pub(super) async fn create_tunnel(
     refuse_tenant(&payload)?;
     let tunnel_type = payload
         .get("tunnel_type")
-        .map_or_else(|| "terminal".to_owned(), text);
+        .map_or_else(|| "terminal".to_owned(), str_value);
     let name = display_name(&payload, "tunnel");
     let ttl_s = ttl(&state, &payload)?;
     let id = new_id("tunnel")?;

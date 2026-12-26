@@ -14,8 +14,10 @@
  * happen to travel over the worker socket rather than a browser one.
  */
 
+import { SCREEN_QUESTION_PREFIX } from "../bridge/contracts.ts";
 import type { BrowserRole, Connection, InputMode, WorkerTermState } from "./models.ts";
 import type { WorkerRegistry } from "./registry.ts";
+import { waitForScreen } from "./screen-for-one.ts";
 
 /** The hub surface the presence manager reaches back through. */
 export interface PresenceHubCallbacks {
@@ -35,6 +37,8 @@ export interface PresenceHubCallbacks {
 export interface PresenceManagerOptions {
   /** Cross-cutting queries and sends, injected to avoid importing the hub. */
   hub: PresenceHubCallbacks;
+  /** The clock that does not jump, in seconds. */
+  now?: () => number;
   /** Wall clock in seconds, for the timestamps the worker shows a human. */
   wallNow?: () => number;
   /** Request-id source; injected so a test can pin it. */
@@ -56,11 +60,13 @@ export interface BrowserStateSnapshot {
 /** Browser-presence queries and the worker-bound presence pokes. */
 export class PresenceManager {
   readonly #hub: PresenceHubCallbacks;
+  readonly #now: () => number;
   readonly #wallNow: () => number;
   readonly #newRequestId: () => string;
 
   constructor(options: PresenceManagerOptions) {
     this.#hub = options.hub;
+    this.#now = options.now ?? (() => performance.now() / 1000);
     this.#wallNow = options.wallNow ?? (() => Date.now() / 1000);
     this.#newRequestId = options.newRequestId ?? (() => crypto.randomUUID());
   }
@@ -115,6 +121,13 @@ export class PresenceManager {
     await this.#poke(workerId, "snapshot_req");
   }
 
+  /** Have the worker's present screen shown to `ws`, a browser of the session, and to nobody else. */
+  async requestScreenFor(workerId: string, ws: Connection): Promise<void> {
+    if (waitForScreen(this.#hub.registry.get(workerId), ws, this.#now())) {
+      await this.#poke(workerId, "snapshot_req", SCREEN_QUESTION_PREFIX);
+    }
+  }
+
   /** Ask the worker for a fresh analysis pass. */
   async requestAnalysis(workerId: string): Promise<void> {
     await this.#poke(workerId, "analyze_req");
@@ -127,10 +140,10 @@ export class PresenceManager {
    * outstanding pokes sharing one would have their answers confused. A worker
    * that is not connected simply drops it — these are requests, not commands.
    */
-  async #poke(workerId: string, type: string): Promise<void> {
+  async #poke(workerId: string, type: string, prefix = ""): Promise<void> {
     await this.#hub.sendWorker(workerId, {
       type,
-      req_id: this.#newRequestId(),
+      req_id: `${prefix}${this.#newRequestId()}`,
       ts: this.#wallNow(),
     });
   }

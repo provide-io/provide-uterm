@@ -10,7 +10,7 @@ import time
 from typing import Any
 
 import pytest
-from cf_session_doubles import Edge, Socket, for_everybody
+from cf_session_doubles import Edge, Socket, for_everybody, signed_in
 
 
 async def _driving() -> tuple[Edge, Socket, Socket]:
@@ -117,3 +117,22 @@ async def test_a_hijack_that_is_resumed_outlives_the_connection_before() -> None
     await edge.say(after, {"type": "input", "data": "ls"})
     assert after.take() == []
     assert [(frame["type"], frame["data"]) for frame in worker.take()] == [("data", "ls")]
+
+
+async def test_a_heartbeat_over_rest_that_ends_the_lease_says_so_to_everybody() -> None:
+    """The first who looks at a lease that has run out ends it, and everybody has to know that nobody drives."""
+    edge = Edge(registry=for_everybody())
+    worker, watcher = await edge.worker(), await edge.browser(subject="another")
+    admin = signed_in("admin", "me")
+    _, lease = await edge.ask("/worker/s1/hijack/acquire", method="POST", body={}, headers=admin)
+    worker.take()
+    watcher.take()
+    edge.runtime.hijack.session.lease_expires_at = time.monotonic() - 1
+    path = f"/worker/s1/hijack/{lease['hijack_id']}/heartbeat"
+    status, _ = await edge.ask(path, method="POST", body={}, headers=admin)
+    assert status == 409
+    assert [frame["action"] for frame in worker.take()] == ["resume"]
+    assert [(frame["type"], frame["hijacked"]) for frame in watcher.take()] == [("hijack_state", False)]
+    # Whoever asks again ends nothing.
+    assert (await edge.ask(path, method="POST", body={}, headers=admin))[0] == 409
+    assert watcher.take() == []

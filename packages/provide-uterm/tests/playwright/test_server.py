@@ -6,7 +6,11 @@
 
 from __future__ import annotations
 
+import time
+
 from playwright.sync_api import Page, expect
+
+_ADMIN = {"X-Uterm-Principal": "admin", "X-Uterm-Role": "admin"}
 
 
 def _operator_url(base_url: str, session_id: str = "provide-shell") -> str:
@@ -95,6 +99,11 @@ class TestReferenceServerPages:
         expect(page.locator("#statustext")).to_have_text("Connected (shared)", timeout=5000)
 
     def test_replay_page_loads_events_and_navigation_works(self, page: Page, reference_server: str) -> None:
+        # The page reads the recording once. A server that has just started has recorded little.
+        entries = f"{reference_server}/api/sessions/provide-shell/recording/entries"
+        deadline = time.monotonic() + 10
+        while len(page.request.get(entries, headers=_ADMIN).json()) < 2 and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
         page.goto(f"{reference_server}/app/replay/provide-shell", wait_until="domcontentloaded")
 
         # Breadcrumb shows session name and "Replay"

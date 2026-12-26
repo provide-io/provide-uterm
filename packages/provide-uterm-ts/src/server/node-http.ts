@@ -25,6 +25,7 @@ import type { ReadableStream } from "node:stream/web";
 import { SERVER_HOST } from "../defaults/index.ts";
 import { carriesPass } from "../sshlogin/index.ts";
 import { getLogger } from "../telemetry/index.ts";
+import { listenOn } from "../transports/listen.ts";
 import type { ServerApp } from "./app.ts";
 import { NodeSockets, type ReadMessage, refuseUpgrade } from "./node-socket.ts";
 
@@ -155,32 +156,29 @@ export async function serveApp(app: ServedApp, options: ListenOptions = {}): Pro
   });
 
   const stop = await app.start();
-  return new Promise<RunningServer>((resolve, reject) => {
-    // A bind that fails must reject rather than leave the caller waiting for
-    // a `listening` that will never come.
-    const failed = (error: Error) => void stop().then(() => reject(error));
-    server.once("error", failed);
-    server.listen(options.port ?? 0, host, () => {
-      server.removeListener("error", failed);
-      const address = server.address() as AddressInfo;
-      resolve({
-        host: address.address,
-        port: address.port,
-        baseUrl: `http://${host}:${address.port}`,
-        close: async () => {
-          const closed = new Promise<void>((done) => {
-            server.close(() => done());
-          });
-          await sockets.close();
-          await stop();
-          // Connections a client left open would otherwise hold the process up
-          // long past the harness's patience.
-          server.closeAllConnections();
-          await closed;
-        },
+  let address: AddressInfo;
+  try {
+    address = await listenOn(server, options.port ?? 0, host);
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  return {
+    host: address.address,
+    port: address.port,
+    baseUrl: `http://${host}:${address.port}`,
+    close: async () => {
+      const closed = new Promise<void>((done) => {
+        server.close(() => done());
       });
-    });
-  });
+      await sockets.close();
+      await stop();
+      // Connections a client left open would otherwise hold the process up
+      // long past the harness's patience.
+      server.closeAllConnections();
+      await closed;
+    },
+  };
 }
 
 /**

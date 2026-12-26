@@ -50,8 +50,7 @@ async fn connect(
     block_private: bool,
     resolver: &dyn Resolver,
 ) -> Result<Arc<dyn GraphicalSession>, ApiError> {
-    let protocol = target.protocol.trim().to_lowercase();
-    match Protocol::parse(&protocol) {
+    match Protocol::parse(&target.protocol) {
         Some(Protocol::Memory) => {
             let session = MemoryGraphicalSession::new(target.width.max(1), target.height.max(1));
             Ok(Arc::new(session))
@@ -60,7 +59,7 @@ async fn connect(
         Some(Protocol::Litevirt) => litevirt(target, block_private, resolver).await,
         _ => Err(ApiError::error(
             StatusCode::NOT_IMPLEMENTED,
-            format!("graphical protocol not supported: {protocol}"),
+            format!("graphical protocol not supported: {}", target.protocol),
         )),
     }
 }

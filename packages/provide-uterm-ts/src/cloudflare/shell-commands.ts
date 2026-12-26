@@ -113,7 +113,11 @@ async function sessionsCommand({ kv, kill }: ShellHost, argument: string): Promi
     if (!namesASession(id)) {
       return says(errorMsg("usage: sessions kill <session_id>"));
     }
-    return says((await kill(id)) ? successMsg(`ended ${id}`) : errorMsg(`session not found: ${id}`));
+    try {
+      return says((await kill(id)) ? successMsg(`ended ${id}`) : errorMsg(`session not found: ${id}`));
+    } catch (error) {
+      return says(errorMsg(plain((error as Error).message)));
+    }
   }
   const sessions = await listKvSessions({ SESSION_REGISTRY: kv });
   const rows = sessions.map(({ session_id, lifecycle_state, connector_type, connected }) => [

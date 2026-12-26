@@ -15,7 +15,7 @@ import { createKeys, HOST_KEY_FILE, loadKeys, PASS_KEY_FILE } from "../gateway/k
 import { parseTomlDocument, validateServerConfig } from "../serverconfig/index.ts";
 import { startCommand } from "../testing/command.ts";
 import { scratch } from "../testing/live-gateway.ts";
-import { GATEWAY_USAGE } from "./gateway.ts";
+import { INIT_USAGE, RUN_USAGE } from "./gateway.ts";
 
 /** What a command says that ends by itself. */
 async function run(...argv: string[]) {
@@ -92,7 +92,11 @@ describe("uterm-ts gateway", () => {
     const { code, said, printed } = await run(...argv);
     expect([code, printed]).toEqual([2, ""]);
     expect(said).toContain(why);
-    expect(said).toContain(GATEWAY_USAGE);
+    // An action shows what it takes itself, and nothing else.
+    expect([said.includes(INIT_USAGE), said.includes(RUN_USAGE.replace(/^usage: /, ""))]).toEqual([
+      argv[0] !== "run",
+      argv[0] !== "init",
+    ]);
   });
 });
 
@@ -117,7 +121,7 @@ describe("uterm-ts gateway run", () => {
       asked.push([method, url]);
       answer.writeHead(404).end("not found");
     });
-    server.listen(0, "localhost");
+    server.listen(0, "127.0.0.1");
     await once(server, "listening");
     onTestFinished(() => void server.close());
     const url = `http://localhost:${(server.address() as AddressInfo).port}/x`;

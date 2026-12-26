@@ -37,6 +37,11 @@ expects as ``?colormode=…``.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from provide.uterm.colors import ColorMode
+
 # ---------------------------------------------------------------------------
 # Telnet byte vocabulary (RFC 854 + option codes)
 # ---------------------------------------------------------------------------
@@ -72,7 +77,7 @@ _MAX_SB_BYTES = 4096
 # ---------------------------------------------------------------------------
 
 
-def derive_colormode(term: str | None, env: dict[str, str] | None) -> str | None:
+def derive_colormode(term: str | None, env: dict[str, str] | None) -> ColorMode | None:
     """Pick the best ``?colormode=…`` value from a ``TERM`` + env map.
 
     Precedence (first match wins; ``None`` when nothing applies):
@@ -279,7 +284,7 @@ class IacNegotiator:
         env_ok = not self._new_environ_requested or self._new_environ_received
         return ttype_ok and env_ok
 
-    def derived_colormode(self) -> str | None:
+    def derived_colormode(self) -> ColorMode | None:
         """Shorthand for :func:`derive_colormode` over the captured hints."""
         return derive_colormode(self.term, self.env)
 

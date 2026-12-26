@@ -30,9 +30,8 @@ public sealed class UshellConnectorConfig
 /// Interactive REPL connector (no external process). Port of Go shell.UshellConnector
 /// and Python UshellConnector: Start/Stop/IsConnected, PollMessages, HandleInput,
 /// HandleControl, GetSnapshot, GetAnalysis, Clear, SetMode.
-/// Also implements <see cref="IConnector"/> for registry/session wiring.
 /// </summary>
-public sealed class UshellConnector : IConnector, IHostedConnector
+public sealed class UshellConnector : IHostedConnector
 {
     private readonly object _gate = new();
     private readonly string _sessionId;
@@ -285,101 +284,6 @@ public sealed class UshellConnector : IConnector, IHostedConnector
 
     public IReadOnlyList<Dictionary<string, object?>> SetMode(string mode) =>
         new[] { ShellFrames.WorkerHello(mode) };
-
-    // --- IConnector surface (session registry / hosted runtime) ---
-
-    public Task StartAsync(CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        Start();
-        return Task.CompletedTask;
-    }
-
-    public Task StopAsync(CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        Stop();
-        return Task.CompletedTask;
-    }
-
-    public async Task HandleInputAsync(string data, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var frames = await AnswerInputAsync(data, cancellationToken).ConfigureAwait(false);
-        lock (_gate)
-        {
-            _pending.AddRange(frames);
-        }
-    }
-
-    void IConnector.HandleControl(string action) => _ = HandleControl(action);
-
-    void IConnector.SetMode(string mode)
-    {
-        if (mode is not ("open" or "hijack"))
-        {
-            throw new ArgumentException($"invalid mode: {mode}");
-        }
-
-        lock (_gate)
-        {
-            _pending.AddRange(SetMode(mode));
-        }
-    }
-
-    void IConnector.Clear()
-    {
-        lock (_gate)
-        {
-            _pending.AddRange(ClearScreen());
-        }
-    }
-
-    Snapshot IConnector.Snapshot()
-    {
-        var f = GetSnapshot();
-        return new Snapshot
-        {
-            Screen = f.TryGetValue("screen", out var s) ? s?.ToString() ?? "" : "",
-            Cols = 80,
-            Rows = 24,
-        };
-    }
-
-    string IConnector.Analysis() => GetAnalysis();
-
-    IReadOnlyList<Dictionary<string, object?>> IConnector.Events()
-    {
-        // Hosted runtime drains frames via Events(); reuse PollMessages without idle sleep.
-        lock (_gate)
-        {
-            if (!_connected || _flowPaused)
-            {
-                return Array.Empty<Dictionary<string, object?>>();
-            }
-
-            if (!_welcomed)
-            {
-                _welcomed = true;
-                return new List<Dictionary<string, object?>>
-                {
-                    ShellFrames.WorkerHello("open"),
-                    ShellFrames.Term(ShellOutput.Banner + ShellOutput.Prompt),
-                };
-            }
-
-            if (_pending.Count == 0)
-            {
-                return Array.Empty<Dictionary<string, object?>>();
-            }
-
-            var copy = _pending.ToList();
-            _pending.Clear();
-            return copy;
-        }
-    }
-
-    TransportSession? IConnector.Session() => null;
 
     private void StartAnimation(AnimatedResult result)
     {

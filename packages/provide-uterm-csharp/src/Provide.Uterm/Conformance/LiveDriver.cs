@@ -3,8 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using Provide.Uterm.Cli;
-
 namespace Provide.Uterm.Conformance;
 
 /// <summary>
@@ -65,7 +63,7 @@ public static class LiveDriver
         Dictionary<string, string> flags;
         try
         {
-            flags = Root.ParseFlags(args.Skip(1).ToArray());
+            flags = DriverFlags.Read(args[1..]);
         }
         catch (ArgumentException ex)
         {
@@ -123,7 +121,7 @@ public static class LiveDriver
         var options = new LiveServeOptions
         {
             Auth = string.IsNullOrEmpty(auth) ? LiveScenario.DefaultServerAuth : auth,
-            Version = Root.Version,
+            Version = Cli.Root.Version,
         };
         return await LiveServeDriver
             .ServeAsync(options, output, input ?? Console.OpenStandardInput(), ct)

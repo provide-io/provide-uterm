@@ -458,7 +458,7 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
         var create = await ahttp.PostAsync(
             "/api/tunnels",
             new StringContent(
-                """{"tunnel_type":"   ","display_name":"   "}""",
+                """{"display_name":"   "}""",
                 Encoding.UTF8,
                 "application/json"));
         create.EnsureSuccessStatusCode();

@@ -12,6 +12,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 from ._connector_helpers import make_connector
 
 
@@ -250,3 +252,16 @@ async def test_stop_capture_tmpdir_none_after_cleanup() -> None:
     conn._capture_tmpdir = tmpdir
     await conn.stop()
     assert conn._capture_tmpdir is None
+
+
+@pytest.mark.parametrize(
+    ("command", "why"),
+    [("/nonexistent/program", "no such file or directory"), ("/etc/hosts", "permission denied")],
+)
+async def test_a_program_that_cannot_be_run_leaves_nothing_behind(command: str, why: str) -> None:
+    connector = make_connector(command, inject=True)
+    with pytest.raises(ValueError, match=f"^cannot run {command}: {why}$"):
+        await connector.start()
+    assert not connector.is_connected()
+    assert (connector._child_pid, connector._master_fd, connector._slave_fd) == (None, None, None)
+    assert (connector._capture_socket, connector._capture_tmpdir) == (None, None)

@@ -51,7 +51,7 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture(scope="session")
-def reference_server() -> Generator[str, None, None]:
+def reference_server(tmp_path_factory: pytest.TempPathFactory) -> Generator[str, None, None]:
     """Session-scoped sync fixture: run the hosted reference server app.
 
     In this process by default; the server command of ``UTERM_TEST_BACKEND``
@@ -77,6 +77,8 @@ def reference_server() -> Generator[str, None, None]:
     config.server.port = port
     config.server.public_base_url = base_url
     config.recording.enabled_by_default = True
+    # Not the folder all of them have: a server that starts replaces the recording another one's page shows.
+    config.recording.directory = tmp_path_factory.mktemp("recordings")
     app = create_server_app(config)
 
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="critical"))

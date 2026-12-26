@@ -15,6 +15,7 @@ using Org.BouncyCastle.Security;
 using Provide.Uterm.Cli;
 using Provide.Uterm.Hub;
 using Provide.Uterm.SshLogin;
+using Provide.Uterm.Tests.Cli;
 using Provide.Uterm.Tests.Coverage100;
 
 namespace Provide.Uterm.Tests.SshLogin;
@@ -97,29 +98,43 @@ public sealed class SshCommandsTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("gateway", "gateway needs an action: init or run")]
-    [InlineData("gateway stay", "gateway needs an action: init or run")]
-    [InlineData("gateway init", "an argument is missing: see --help")]
-    [InlineData("gateway init a b", "too many arguments: see --help")]
-    [InlineData("gateway init a --force=1", "unrecognized argument --force")]
-    [InlineData("gateway run", "--server is required")]
-    [InlineData("gateway run --server http://localhost --id office", "--keys is required")]
-    [InlineData("gateway run --server http://localhost --id office --keys nowhere --port 65536", "--port must be a number from 0 to 65535, got: 65536")]
-    [InlineData("gateway run --server http://localhost --id office --keys nowhere --port x", "--port must be a number from 0 to 65535, got: x")]
-    [InlineData("ssh-key", "ssh-key needs an action: add, list or remove")]
-    [InlineData("ssh-key list x", "too many arguments: see --help")]
-    [InlineData("ssh-key remove", "an argument is missing: see --help")]
-    public void What_cannot_be_meant_is_refused(string line, string why) => Fails(why, line.Split(' '));
-
-    [Theory]
-    [InlineData("gateway", "--keys DIR")]
-    [InlineData("ssh-key", "--token-file FILE")]
-    public void Help_is_there(string command, string said)
+    [InlineData("gateway", "uterm gateway: error: the following arguments are required: ACTION")]
+    [InlineData("gateway stay", "uterm gateway: error: argument ACTION: invalid choice: 'stay' (choose from init, run)")]
+    [InlineData("gateway init", "uterm gateway init: error: the following arguments are required: DIR")]
+    [InlineData("gateway init a b", "uterm gateway init: error: unrecognized arguments: b")]
+    [InlineData("gateway init a --force=1", "uterm gateway init: error: unrecognized arguments: --force=1")]
+    [InlineData("gateway run", "uterm gateway run: error: the following arguments are required: --server, --id, --keys")]
+    [InlineData("gateway run --server http://localhost --id office", "uterm gateway run: error: the following arguments are required: --keys")]
+    [InlineData("gateway run -s http://localhost --id office --keys nowhere", "uterm gateway run: error: the following arguments are required: --server")]
+    [InlineData("gateway run --server http://localhost --id office --keys nowhere --port 65536", "uterm gateway run: error: argument --port: must be from 0 to 65535, got 65536")]
+    [InlineData("gateway run --server http://localhost --id office --keys nowhere --port x", "uterm gateway run: error: argument --port: invalid int value: 'x'")]
+    [InlineData("ssh-key", "uterm ssh-key: error: the following arguments are required: ACTION")]
+    [InlineData("ssh-key list x", "uterm ssh-key list: error: unrecognized arguments: x")]
+    [InlineData("ssh-key remove", "uterm ssh-key remove: error: the following arguments are required: KEY")]
+    [InlineData("ssh-key add a --role owner", "uterm ssh-key add: error: argument --role: invalid choice: 'owner' (choose from viewer, operator, admin)")]
+    public void What_cannot_be_meant_is_refused(string line, string why)
     {
-        var (status, help, _) = Run(command, "--help");
+        var (status, said, errors) = Run(line.Split(' '));
+        var lines = errors.ReplaceLineEndings("\n").Split('\n');
+        Assert.Equal((2, "", why), (status, said, lines[1]));
+        Assert.StartsWith("usage: " + why.Split(": error")[0], lines[0], StringComparison.Ordinal);
+    }
+
+    /// <summary>One action's help says what that action takes, and not what another does.</summary>
+    [Theory]
+    [InlineData("gateway init", "DIR", "--")]
+    [InlineData("gateway run", "--keys DIR", "DIR where")]
+    [InlineData("ssh-key add", "--days DAYS", "--all")]
+    [InlineData("ssh-key list", "--all", "--days")]
+    [InlineData("ssh-key remove", "KEY", "--all")]
+    public void The_help_of_an_action_is_its_own(string line, string has, string hasNot)
+    {
+        var (status, help, _) = Run([.. line.Split(' '), "--help"]);
         Assert.Equal(0, status);
-        Assert.Contains(said, help, StringComparison.Ordinal);
-        Assert.Contains($"  {command} ", Run().Out, StringComparison.Ordinal);
+        help = help.Replace("-h, --help", "", StringComparison.Ordinal);
+        Assert.StartsWith($"usage: uterm {line} ", help, StringComparison.Ordinal);
+        Assert.Contains(has, help, StringComparison.Ordinal);
+        Assert.DoesNotContain(hasNot, help, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -143,39 +158,22 @@ public sealed class SshCommandsTests : IAsyncLifetime
     }
 
     /// <summary>A gateway that runs as somebody started it, until it is disposed.</summary>
-    private sealed class Running : IAsyncDisposable
+    private sealed class Running(RunningCommand command) : IAsyncDisposable
     {
-        private readonly ManualResetEventSlim _stop = new();
-        private readonly StringWriter _said = new();
-        private Task _running = Task.CompletedTask;
+        internal int Port { get; private init; }
 
-        internal int Port { get; private set; }
-
-        internal string Said => _said.ToString();
+        internal string Said => command.Out;
 
         internal static async Task<Running> StartAsync(string server, string keys, string bind = "127.0.0.1")
         {
-            var one = new Running();
-            var began = new TaskCompletionSource();
-            one._running = Task.Run(() => SshCommands.GatewayAsync(
-                ["run", "--server", server, "--id", "office", "--keys", keys, "--bind", bind, "--port", "0"],
-                one._said,
-                () =>
-                {
-                    began.SetResult();
-                    one._stop.Wait();
-                }));
-            await await Task.WhenAny(began.Task, one._running).WaitAsync(Limit);
-            one.Port = int.Parse(one.Said.Split("  ->")[0].Split(':')[^1], CultureInfo.InvariantCulture);
-            return one;
+            var command = new RunningCommand(
+                "gateway", "run", "--server", server, "--id", "office", "--keys", keys, "--bind", bind, "--port", "0");
+            await command.SaysAsync("host key  ");
+            Assert.False(command.IsOver, command.Err);
+            return new Running(command) { Port = int.Parse(command.Out.Split("  ->")[0].Split(':')[^1], CultureInfo.InvariantCulture) };
         }
 
-        public async ValueTask DisposeAsync()
-        {
-            _stop.Set();
-            await _running.WaitAsync(Limit);
-            _stop.Dispose();
-        }
+        public ValueTask DisposeAsync() => command.DisposeAsync();
     }
 
     [Fact]
@@ -238,7 +236,6 @@ public sealed class SshCommandsTests : IAsyncLifetime
         Assert.Equal("no keys\n", Lines(Run(["ssh-key", "list", .. who])).Out);
         Assert.Contains("backup (operator)", Run(["ssh-key", "list", "--all", .. who]).Out, StringComparison.Ordinal);
         Fails("a key for somebody else needs --subject, --role and --days", ["ssh-key", "add", file, "--subject", "backup", .. who]);
-        Fails("--role must be viewer, operator or admin, got: root", ["ssh-key", "add", file, "--subject", "backup", "--role", "root", "--days", "1", .. who]);
     }
 
     [Theory]

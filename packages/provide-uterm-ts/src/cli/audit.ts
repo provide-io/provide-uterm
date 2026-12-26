@@ -12,9 +12,12 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { verifyAuditLog } from "../audit/index.ts";
-import { type Command, parsed, type Surroundings, UsageError } from "./command.ts";
+import { type Group, parsed, type Surroundings, UsageError } from "./command.ts";
 
-export const AUDIT_USAGE = "usage: uterm-ts audit verify PATH [--expected-seq N --expected-hash HEX]";
+const TEXT = { type: "string" } as const;
+const OPTIONS = { "expected-seq": TEXT, "expected-hash": TEXT } as const;
+
+export const VERIFY_USAGE = "usage: uterm-ts audit verify PATH [--expected-seq N --expected-hash HEX]";
 
 /** The bytes of a log, or nothing when there is none. */
 function contentsOf(path: string): Uint8Array | undefined {
@@ -42,13 +45,10 @@ function headOf(seq: string | undefined, hash: string | undefined): readonly [nu
   return [Number(seq), hash];
 }
 
-async function runAudit([action, ...rest]: readonly string[], { print }: Surroundings): Promise<number> {
-  if (action !== "verify") {
-    throw new UsageError("an action is needed: verify");
-  }
-  const text = { type: "string" } as const;
-  const options = { "expected-seq": text, "expected-hash": text } as const;
-  const { values, positionals } = parsed(() => parseArgs({ args: rest, options, allowPositionals: true }));
+async function verify(argv: readonly string[], { print }: Surroundings): Promise<number> {
+  const { values, positionals } = parsed(() =>
+    parseArgs({ args: [...argv], options: OPTIONS, allowPositionals: true }),
+  );
   const expectedHead = headOf(values["expected-seq"], values["expected-hash"]);
   const [path, ...more] = positionals;
   if (path === undefined || more.length > 0) {
@@ -63,4 +63,6 @@ async function runAudit([action, ...rest]: readonly string[], { print }: Surroun
   return found.ok ? 0 : 1;
 }
 
-export const AUDIT: Command = { usage: AUDIT_USAGE, run: runAudit };
+export const AUDIT: Group = {
+  actions: new Map([["verify", { usage: VERIFY_USAGE, options: OPTIONS, run: verify }]]),
+};

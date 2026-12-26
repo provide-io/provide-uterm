@@ -10,6 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::error::DetectionError;
+use super::lax;
 use super::limits::{MAX_FLOW_ITEMS, MAX_KV_FIELDS, MAX_PATTERNS, MAX_RULES_BYTES};
 use super::models::Pattern;
 use super::pattern::py_regex_escape;
@@ -41,33 +42,34 @@ fn version() -> String {
     "1.0".into()
 }
 
-/// An explicit empty string falls back to the default.
-fn or_default<'de, D: Deserializer<'de>>(d: D, def: fn() -> String) -> Result<String, D::Error> {
-    let s = String::deserialize(d)?;
-    Ok(if s.is_empty() { def() } else { s })
-}
+const MATCH_MODES: [&str; 3] = ["regex", "contains", "exact"];
+const INPUT_TYPES: [&str; 5] = ["single_key", "multi_key", "any_key", "menu_choice", "none"];
+const PROMPT_KINDS: [&str; 8] = [
+    "login_name",
+    "login_pass",
+    "game_pass",
+    "pause",
+    "confirm",
+    "menu",
+    "input",
+    "unknown",
+];
+const ACTION_KINDS: [&str; 3] = ["send_keys", "wait", "noop"];
 
 fn de_match_mode<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mode = or_default(d, regex_mode)?;
-    match mode.as_str() {
-        "regex" | "contains" | "exact" => Ok(mode),
-        other => Err(serde::de::Error::unknown_variant(
-            other,
-            &["regex", "contains", "exact"],
-        )),
-    }
-}
-
-fn de_type<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    or_default(d, string_type)
-}
-
-fn de_kind<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    or_default(d, unknown_kind)
+    lax::choice(d, &MATCH_MODES)
 }
 
 fn de_input_type<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    or_default(d, multi_key)
+    lax::choice(d, &INPUT_TYPES)
+}
+
+fn de_prompt_kind<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    lax::choice(d, &PROMPT_KINDS)
+}
+
+fn de_action_kind<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    lax::choice(d, &ACTION_KINDS)
 }
 
 /// A match pattern with a mode.
@@ -76,7 +78,7 @@ pub struct RegexRule {
     /// Pattern text.
     pub pattern: String,
     /// Python `re` flags.
-    #[serde(default = "default_flags")]
+    #[serde(default = "default_flags", deserialize_with = "lax::int")]
     pub flags: i64,
     /// `regex`, `contains` or `exact`.
     #[serde(default = "regex_mode", deserialize_with = "de_match_mode")]
@@ -101,14 +103,19 @@ impl RegexRule {
 #[serde(default)]
 pub struct ScreenConstraint {
     /// Require the cursor at the end of content.
+    #[serde(deserialize_with = "lax::flag")]
     pub expect_cursor_at_end: bool,
     /// Minimum cursor row.
+    #[serde(deserialize_with = "lax::maybe_int")]
     pub cursor_row_min: Option<i64>,
     /// Maximum cursor row.
+    #[serde(deserialize_with = "lax::maybe_int")]
     pub cursor_row_max: Option<i64>,
     /// Minimum cursor column.
+    #[serde(deserialize_with = "lax::maybe_int")]
     pub cursor_col_min: Option<i64>,
     /// Maximum cursor column.
+    #[serde(deserialize_with = "lax::maybe_int")]
     pub cursor_col_max: Option<i64>,
 }
 
@@ -132,17 +139,30 @@ pub struct KVExtractRule {
     /// Extraction regex.
     pub regex: String,
     /// `string`, `int`, `float` or `bool`.
-    #[serde(rename = "type", default = "string_type", deserialize_with = "de_type")]
+    #[serde(rename = "type", default = "string_type")]
     pub kind: String,
     /// Python `re` flags.
-    #[serde(default = "default_flags")]
+    #[serde(default = "default_flags", deserialize_with = "lax::int")]
     pub flags: i64,
-    /// Validation constraints.
+    /// Validation constraints. `validate` counts where both names are there.
     #[serde(default)]
     pub validate: Option<Map<String, Value>>,
     /// Whether the field must be found.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lax::flag")]
     pub required: bool,
+}
+
+/// The reference knows `validate` by the name of its attribute, too.
+fn kv_rules<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<KVExtractRule>, D::Error> {
+    let mut rules: Vec<Map<String, Value>> = Vec::deserialize(d)?;
+    for rule in &mut rules {
+        if let Some(validate) = rule.remove("validate_rule") {
+            rule.entry("validate").or_insert(validate);
+        }
+    }
+    let rules = rules.into_iter().map(Value::Object);
+    let rules: Result<_, _> = rules.map(serde_json::from_value).collect();
+    rules.map_err(serde::de::Error::custom)
 }
 
 /// One detectable prompt.
@@ -151,28 +171,28 @@ pub struct PromptRule {
     /// Prompt id.
     pub id: String,
     /// Prompt kind.
-    #[serde(default = "unknown_kind", deserialize_with = "de_kind")]
+    #[serde(default = "unknown_kind", deserialize_with = "de_prompt_kind")]
     pub kind: String,
     /// Expected input type.
     #[serde(default = "multi_key", deserialize_with = "de_input_type")]
     pub input_type: String,
     /// Positive match.
-    #[serde(rename = "match")]
+    #[serde(rename = "match", deserialize_with = "lax::table")]
     pub match_: RegexRule,
     /// Screen constraint.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lax::table")]
     pub screen: ScreenConstraint,
     /// Data to extract.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "kv_rules")]
     pub kv_extract: Vec<KVExtractRule>,
     /// Free-form notes.
     #[serde(default)]
     pub notes: Option<String>,
     /// Excluding match.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lax::maybe_table")]
     pub negative_match: Option<RegexRule>,
     /// Action taken by default.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lax::maybe_table")]
     pub default_action: Option<ActionRule>,
 }
 
@@ -191,12 +211,13 @@ pub struct MenuRule {
     /// Menu id.
     pub id: String,
     /// Title match.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lax::maybe_table")]
     pub title_match: Option<RegexRule>,
     /// Prompt match.
+    #[serde(deserialize_with = "lax::table")]
     pub prompt_match: RegexRule,
     /// Options.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lax::tables")]
     pub options: Vec<MenuOption>,
     /// Free-form notes.
     #[serde(default)]
@@ -208,12 +229,16 @@ pub struct MenuRule {
 #[serde(default)]
 pub struct TimingRule {
     /// Minimum wait.
+    #[serde(deserialize_with = "lax::int")]
     pub min_wait_ms: i64,
     /// Maximum wait.
+    #[serde(deserialize_with = "lax::int")]
     pub max_wait_ms: i64,
     /// Retry interval.
+    #[serde(deserialize_with = "lax::int")]
     pub retry_ms: i64,
     /// Wait for a stable screen.
+    #[serde(deserialize_with = "lax::flag")]
     pub require_stable_screen: bool,
 }
 
@@ -234,6 +259,7 @@ pub struct ActionRule {
     /// Step id.
     pub id: String,
     /// `send_keys`, `wait` or `noop`.
+    #[serde(deserialize_with = "de_action_kind")]
     pub kind: String,
     /// Keys to send.
     #[serde(default)]
@@ -242,13 +268,13 @@ pub struct ActionRule {
     #[serde(default)]
     pub expects_prompt: Option<String>,
     /// Timing.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lax::table")]
     pub timing: TimingRule,
     /// Prompts gating the step.
     #[serde(default)]
     pub gate_prompts: Vec<String>,
     /// Matches that block the step.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lax::tables")]
     pub block_if_matches: Vec<RegexRule>,
 }
 
@@ -260,6 +286,7 @@ pub struct FlowRule {
     /// Description.
     pub description: String,
     /// Steps.
+    #[serde(deserialize_with = "lax::tables")]
     pub steps: Vec<ActionRule>,
 }
 
@@ -272,13 +299,13 @@ pub struct RuleSet {
     /// Game/namespace (required).
     pub game: String,
     /// Prompts, specific before generic.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lax::tables")]
     pub prompts: Vec<PromptRule>,
     /// Menus.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lax::tables")]
     pub menus: Vec<MenuRule>,
     /// Flows.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lax::tables")]
     pub flows: Vec<FlowRule>,
     /// Free-form metadata.
     #[serde(default)]
@@ -308,7 +335,7 @@ impl RuleSet {
                 "rules exceed {MAX_RULES_BYTES} bytes"
             )));
         }
-        let rules: Self = serde_json::from_slice(data)?;
+        let rules: Self = lax::table(&mut serde_json::Deserializer::from_slice(data))?;
         rules.check_limits()?;
         Ok(rules)
     }

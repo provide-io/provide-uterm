@@ -98,6 +98,7 @@ impl Refusal {
             Self::NoAnswer => CANNOT_ASK,
             Self::NoSshLogin => NO_SSH_LOGIN,
             Self::NotLetIn => NOT_LET_IN,
+            Self::NotOpened => NOT_OPENED,
         }
     }
 }

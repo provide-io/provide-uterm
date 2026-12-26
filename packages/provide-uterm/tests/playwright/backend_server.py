@@ -171,9 +171,7 @@ def build_server_cmd(config_path: Path) -> list[str]:
     backend = backend_name()
     if backend == "python":
         return [sys.executable, "-m", "provide.uterm.server.cli", "--config", str(config_path)]
-    command = [*port_command(backend), "server", "--config", str(config_path)]
-    # C#'s takes it from the environment, as its image has it.
-    return command if backend == "csharp" else [*command, "--frontend-dir", str(FRONTEND_DIR)]
+    return [*port_command(backend), "server", "--config", str(config_path), "--frontend-dir", str(FRONTEND_DIR)]
 
 
 def build_proxy_cmd(telnet_port: int, port: int) -> list[str]:
@@ -259,7 +257,6 @@ def spawn_backend_server(config: str = SUITE_CONFIG) -> Generator[BackendServer,
         env = isolated_env(run_dir)
         token_path = Path(env["UTERM_DEV_TOKEN_PATH"])
         env["UTERM_TEST_MODE"] = "1"
-        env["UTERM_FRONTEND_DIR"] = str(FRONTEND_DIR)
         env.setdefault("UTERM_HEADER_MODE_ACK", "1")
         with err_path.open("wb") as err_fh:
             proc = subprocess.Popen(

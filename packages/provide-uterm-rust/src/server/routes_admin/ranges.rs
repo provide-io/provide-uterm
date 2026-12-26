@@ -3,7 +3,7 @@
 
 //! The `Range` header as Starlette's `FileResponse` reads it.
 
-use crate::server::body::python_int;
+use crate::pycompat::parse_int;
 
 /// Most ranges answered one by one; more get the whole file.
 const MAX_RANGES: usize = 100;
@@ -56,10 +56,10 @@ fn interval(part: &str, size: i64) -> Option<(i64, i64)> {
     let (first, last) = (first.trim(), last.trim());
     match (first.is_empty(), last.is_empty()) {
         (true, true) => None,
-        (true, false) => Some((size.saturating_sub(python_int(last)?).max(0), size)),
-        (false, true) => Some((python_int(first)?, size)),
+        (true, false) => Some((size.saturating_sub(parse_int(last)?).max(0), size)),
+        (false, true) => Some((parse_int(first)?, size)),
         (false, false) => {
-            let (first, last) = (python_int(first)?, python_int(last)?);
+            let (first, last) = (parse_int(first)?, parse_int(last)?);
             Some((first, last.saturating_add(1).min(size)))
         }
     }

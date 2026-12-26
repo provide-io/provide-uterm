@@ -4,14 +4,17 @@
 //! What `uterm server` says of its sessions: their recordings and tunnels.
 
 // Reason: a test asserts by panicking.
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::panic)]
 
 mod hosted_kit;
 
+use futures_util::StreamExt as _;
 use hosted_kit::{until, Home, NO_SESSIONS};
 use percent_encoding::{utf8_percent_encode, CONTROLS};
 use provide_uterm::cli::wait_ready;
 use serde_json::{json, Value};
+use tokio::net::TcpSocket;
+use tokio_tungstenite::tungstenite::Message;
 
 const RECORDED: &str = "[[sessions]]\nsession_id = \"main\"\nconnector_type = \"shell\"\n\
                         input_mode = \"hijack\"\nrecording_enabled = true\n";
@@ -172,4 +175,60 @@ async fn a_session_has_a_name_in_any_script() {
         .await;
         server.stop().await;
     }
+}
+
+/// While a session waits for its other side, a worker of its name may come to
+/// the hub. The session takes its place once it is up, as any later worker
+/// does.
+#[tokio::test]
+async fn a_session_that_comes_late_takes_its_place_back() {
+    let home = Home::new();
+    let secret = "w".repeat(40);
+    let auth = format!("{NO_SESSIONS}[auth]\nworker_bearer_token = \"{secret}\"\n");
+    let server = home.serve(&auth).await;
+    let socket = TcpSocket::new_v4().expect("a socket");
+    let any = "127.0.0.1:0".parse().expect("an address");
+    socket.bind(any).expect("bound");
+    let port = socket.local_addr().expect("an address").port();
+    let session = json!({
+        "session_id": "late", "connector_type": "telnet", "auto_start": true,
+        "connector_config": {"host": "127.0.0.1", "port": port},
+    });
+    let (status, made) = server.call("POST", "/api/sessions", Some(session)).await;
+    assert_eq!(status, 200, "{made}");
+    assert_eq!(made["lifecycle_state"], "starting", "{made}");
+    assert_eq!(made["stopped_at"], Value::Null, "{made}");
+    let state = || async {
+        let (_, status) = server.call("GET", "/api/sessions/late", None).await;
+        status["lifecycle_state"].as_str().map(str::to_owned)
+    };
+    until("it waits", || async {
+        state().await.as_deref() == Some("error")
+    })
+    .await;
+    let worker = server.websocket("/ws/worker/late/term", &secret);
+    let mut other = worker.await;
+    assert_ne!(state().await.as_deref(), Some("running"));
+    let listener = socket.listen(1).expect("listening");
+    let (_peer, _) = hosted_kit::within(listener.accept()).await.expect("tried");
+    until("it is up", || async {
+        state().await.as_deref() == Some("running")
+    })
+    .await;
+    let closed = hosted_kit::within(async {
+        loop {
+            match other.next().await {
+                Some(Ok(Message::Close(Some(close)))) => return u16::from(close.code),
+                Some(Ok(_)) => {}
+                gone => panic!("no reason: {gone:?}"),
+            }
+        }
+    });
+    assert_eq!(closed.await, 4409, "another took its place");
+    drop(other);
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    assert_eq!(state().await.as_deref(), Some("running"));
+    let (status, _) = server.call("DELETE", "/api/sessions/late", None).await;
+    assert_eq!(status, 200);
+    server.stop().await;
 }

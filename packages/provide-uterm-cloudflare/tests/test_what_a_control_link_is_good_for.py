@@ -25,7 +25,9 @@ NOBODY = {
     "as a viewer": signed_in("viewer", "bob"),
     "as an operator": signed_in("operator", "bob"),
 }
-MANAGERS = {"the owner": signed_in("viewer", "alice"), "an admin": signed_in("admin", "carol")}
+# What the hosted server asks for besides owning it: a viewer has none of the capabilities to control a session.
+WATCHES_THEIR_OWN = {"as its owner, who is a viewer now": signed_in("viewer", "alice")}
+MANAGERS = {"the owner": signed_in("operator", "alice"), "an admin": signed_in("admin", "carol")}
 HOOK = {"url": "https://hooks.example.test/"}
 MANAGES: list[tuple[str, str, dict[str, Any]]] = [
     ("PATCH", "", {"visibility": "public"}),
@@ -65,7 +67,7 @@ async def _ask(edge: Edge, route: tuple[str, str, dict[str, Any]], who: dict[str
     return (await edge.ask(path, method=method, body=body, headers=who))[0]
 
 
-@pytest.mark.parametrize("who", NOBODY.values(), ids=NOBODY)
+@pytest.mark.parametrize("who", (NOBODY | WATCHES_THEIR_OWN).values(), ids=[*NOBODY, *WATCHES_THEIR_OWN])
 @pytest.mark.parametrize("link", LINKS.values(), ids=LINKS)
 @pytest.mark.parametrize("route", MANAGES, ids=lambda route: f"{route[0]} {route[1]}")
 async def test_a_link_manages_nothing(

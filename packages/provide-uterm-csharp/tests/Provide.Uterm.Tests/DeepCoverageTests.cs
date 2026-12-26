@@ -72,60 +72,6 @@ public class DeepCoverageTests
         public bool IsConnected() => _connected;
     }
 
-    private sealed class TestConnector : BaseConnector
-    {
-        private readonly FakeTransport _t = new();
-
-        public FakeTransport Transport => _t;
-
-        public override async Task StartAsync(CancellationToken cancellationToken = default)
-        {
-            var session = new TransportSession(_t, ct => _t.ConnectAsync("h", 1, null, ct),
-                new TransportSessionOptions { Cols = 40, Rows = 10, ControlFrames = true });
-            AttachWatch(session);
-            await session.ConnectAsync(cancellationToken);
-            LiveSession = session;
-        }
-    }
-
-    [Fact]
-    public async Task Connector_Base_And_Registry()
-    {
-        var c = new TestConnector();
-        Assert.False(c.IsConnected());
-        await c.StartAsync();
-        Assert.True(c.IsConnected());
-        c.SetMode("hijack");
-        Assert.Contains("hijack", c.Analysis(), StringComparison.Ordinal);
-        Assert.Throws<ArgumentException>(() => c.SetMode("nope"));
-        c.HandleControl("pause");
-        await c.HandleInputAsync("abc");
-        Assert.Contains(c.Transport.Sent, b => Encoding.UTF8.GetString(b) == "abc");
-        c.Transport.Enqueue("OUT\r\n");
-        await Task.Delay(50);
-        var snap = c.Snapshot();
-        Assert.True(snap.Cols > 0);
-        c.Clear();
-        var events = c.Events();
-        Assert.NotNull(events);
-        Assert.NotNull(c.Session());
-        await c.StopAsync();
-        Assert.False(c.IsConnected());
-
-        var reg = new ConnectorRegistry();
-        Assert.Contains("telnet", reg.Types());
-        Assert.Contains("shell", reg.Types());
-        var tel = reg.Create("telnet", new Dictionary<string, object?> { ["host"] = "127.0.0.1", ["port"] = 1 });
-        Assert.IsType<TelnetConnector>(tel);
-        var ssh = reg.Create("ssh", new Dictionary<string, object?>());
-        Assert.IsType<SshConnector>(ssh);
-        var ws = reg.Create("ws", new Dictionary<string, object?> { ["url"] = "ws://x" });
-        Assert.IsType<WebSocketConnector>(ws);
-        var sh = reg.Create("shell", new Dictionary<string, object?>());
-        Assert.IsType<ReferenceShellConnector>(sh);
-        Assert.Throws<ArgumentException>(() => reg.Create("nope", new Dictionary<string, object?>()));
-    }
-
     [Fact]
     public async Task SessionLogger_RecordsEvents()
     {

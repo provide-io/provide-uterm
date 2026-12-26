@@ -36,6 +36,7 @@ from provide.uterm.server.runtime_helpers import (
     _classify_run_error,
     _encode_runtime_frame,
     _read_annotation_key,
+    answer_to,
     asks_for_password,
     settled_screen_due,
 )
@@ -661,7 +662,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         await self._log_control_recv(message)
         mtype = message.get("type")
         if mtype == "snapshot_req":
-            responses.append(await connector.get_snapshot())
+            responses.append(answer_to(message, await connector.get_snapshot()))
         elif mtype == "analyze_req":
             responses.append(
                 {

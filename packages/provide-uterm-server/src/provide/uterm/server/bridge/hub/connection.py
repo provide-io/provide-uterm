@@ -67,6 +67,7 @@ from provide.uterm.server.bridge.hub.ext import (
 )
 from provide.uterm.server.bridge.hub.lease import tell_to_pause
 from provide.uterm.server.bridge.hub.resume import holder_of
+from provide.uterm.server.bridge.hub.screen_for_one import forget_who_waits
 from provide.uterm.server.bridge.models import WorkerTermState
 
 if TYPE_CHECKING:
@@ -115,6 +116,8 @@ def _let_stand(st: WorkerTermState, ws: WebSocket, arrival: int, *, is_tunnel_wo
     st.worker_ws = ws
     st.worker_arrival = arrival
     st.is_tunnel_worker = is_tunnel_worker
+    # It is asked for a screen for everybody.
+    forget_who_waits(st)
     if replaced is ws:
         return None
     st.ownership_generation += 1

@@ -369,9 +369,9 @@ async fn browser_roles_come_from_the_session() {
     }
     assert!(server.websocket(&path("p"), &alice).await.is_ok());
     for id in ["p", "unregistered"] {
-        let mut socket = server.websocket(&path(id), viewer).await.unwrap();
-        let refusal = (1008, "insufficient privileges".to_owned());
-        assert_eq!(closed(&mut socket).await, Some(refusal), "{id}");
+        let (status, body) = server.websocket(&path(id), viewer).await.unwrap_err();
+        let refusal = r#"{"detail":"insufficient privileges"}"#;
+        assert_eq!((status, body.as_str()), (403, refusal), "{id}");
     }
     server.stop().await;
 
@@ -407,12 +407,11 @@ async fn an_ad_hoc_worker_is_the_global_admins() {
             };
             let caller = token("alice", case["role"].as_str().unwrap(), claims);
             let path = "/ws/browser/w1/term";
-            let mut socket = server.websocket(path, &caller).await.unwrap();
+            let opened = server.websocket(path, &caller).await;
             if let Some(role) = case["browser_role"].as_str() {
-                assert_eq!(role_of(&mut socket).await, role, "{case}");
+                assert_eq!(role_of(&mut opened.unwrap()).await, role, "{case}");
             } else {
-                let refusal = (1008, "insufficient privileges".to_owned());
-                assert_eq!(closed(&mut socket).await, Some(refusal), "{case}");
+                assert_eq!(opened.unwrap_err().0, 403, "{case}");
             }
         }
         server.stop().await;

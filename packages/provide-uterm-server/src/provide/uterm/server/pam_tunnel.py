@@ -79,7 +79,7 @@ class PamTunnelBridge:
             SessionPace(),
             idle_limit_s=self._hub.ws_idle_timeout_s,
             last_screen=self._no_screen,
-            ask_for_screen=self._ask_for_screen,
+            ask_for_screen=lambda: self._ask_for_screen(outbox.socket),
         )
         await outbox.socket.accept()
         registered = await self._hub.register_browser(self._session_id, outbox.socket, "admin")
@@ -89,7 +89,7 @@ class PamTunnelBridge:
             await self._hub.resume_store.revoke(registered["resume_token"])
         # A worker that is still to come tells its screen by itself.
         if registered["worker_online"]:
-            await self._ask_for_screen()
+            await self._ask_for_screen(outbox.socket)
         self._typing = asyncio.create_task(self._type())
         logger.info("pam_tunnel_started session_id=%s", self._session_id)
 
@@ -136,9 +136,9 @@ class PamTunnelBridge:
     async def _no_screen(self) -> None:
         """The last one may be older than what was dropped, so a new one is asked for."""
 
-    async def _ask_for_screen(self) -> None:
+    async def _ask_for_screen(self, browser: WebSocket) -> None:
         self._behind = True
-        await self._hub.request_snapshot(self._session_id)
+        await self._hub.request_screen_for(self._session_id, browser)
 
     async def _type(self) -> None:
         """Pass on what is typed over there, until the tunnel ends."""

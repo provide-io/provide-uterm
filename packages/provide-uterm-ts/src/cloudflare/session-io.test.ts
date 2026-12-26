@@ -69,7 +69,6 @@ const BODIES: Record<string, string> = {
   "a JSON null": "null",
   "a JSON number": "42",
   "a nested object": '{"a":{"b":[1,2]}}',
-  "a body at the cap": `{"a":"${"x".repeat(65_536 - 8)}"}`,
 };
 
 function stateFor(record: StateCase["case"], wsId: string) {
@@ -84,8 +83,7 @@ function stateFor(record: StateCase["case"], wsId: string) {
 }
 
 describe("what a request body has to look like", () => {
-  // Whoever reads a body says how much of one is read. The corpus still has it here, and less of it.
-  it.each(golden.requests.filter(({ name }) => name !== "a body over the cap"))("$name", (record) => {
+  it.each(golden.requests)("$name", (record) => {
     const body = BODIES[record.name] as string;
     expect(body.length).toBe(record.body_len);
     const parsed = requestJson(record.content_type ?? undefined, body);

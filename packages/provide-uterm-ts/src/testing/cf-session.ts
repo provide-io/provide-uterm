@@ -141,8 +141,17 @@ export class Deployment {
     return await this.connect("/ws/worker/s1/term", { token: WORKER_TOKEN });
   }
 
-  /** Connect a browser of somebody with a role. */
+  /** Connect a browser of whose coming the worker shows nothing: that it was asked for its screen. */
   async browser(role = "admin", subject = `${role}-1`): Promise<FakeSocket> {
+    const browser = await this.arrivingBrowser(role, subject);
+    for (const { sent } of this.ctx.sockets) {
+      sent.splice(0, sent.length, ...sent.filter((message) => !message.includes('"join:')));
+    }
+    return browser;
+  }
+
+  /** Connect a browser of somebody with a role. */
+  async arrivingBrowser(role = "admin", subject = `${role}-1`): Promise<FakeSocket> {
     return await this.connect("/ws/browser/s1/term", { token: await tokenFor(subject, [role]) });
   }
 

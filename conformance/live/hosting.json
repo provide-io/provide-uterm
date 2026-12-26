@@ -1,21 +1,28 @@
 {
   "shell": {
     "greets_with": "Session online\\.",
-    "answers_with": "received \"ping\""
+    "answers_with": "received \"ping\"",
+    "repeats": "received \"((?!ping)[^\"]*)\""
   },
   "ushell": {
     "greets_with": "ushell",
-    "answers_with": "unknown command: 'ping'"
+    "answers_with": "unknown command: 'ping'",
+    "repeats": "unknown command: '((?!ping)[^']*)'"
   },
   "telnet": {
-    "ends": "stopped"
+    "ends": "stopped",
+    "hears": "823f3f",
+    "shows": "├⌐τòî≡ƒÖé"
   },
   "telnet_late": {
     "connector_type": "telnet",
-    "ends": "stopped"
+    "ends": "stopped",
+    "hears": "823f3f",
+    "shows": "├⌐τòî≡ƒÖé"
   },
   "ssh": {
-    "ends": "stopped"
+    "ends": "stopped",
+    "shows": "├⌐τòî≡ƒÖé"
   },
   "ssh_revoked": {
     "connector_type": "ssh",

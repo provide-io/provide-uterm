@@ -73,8 +73,7 @@ public sealed partial class UtermServer
         if (TenantRefusal(body) is { } namesTenant) return namesTenant;
         var (requestedTtl, badTtl) = WholeNumber(body, "ttl_s");
         if (badTtl is not null) return badTtl;
-        var tunnelType = Str(body, "tunnel_type", "terminal").Trim();
-        if (string.IsNullOrEmpty(tunnelType)) tunnelType = "terminal";
+        var tunnelType = Str(body, "tunnel_type", "terminal");
         var displayName = Str(body, "display_name", "tunnel").Trim();
         if (string.IsNullOrEmpty(displayName)) displayName = "tunnel";
         var tunnelId = "tunnel-" + Guid.NewGuid().ToString("N")[..12];
@@ -313,7 +312,7 @@ public sealed partial class UtermServer
 
         if (!MayServeTunnel(ctx, workerId))
         {
-            ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await RefuseHandshakeAsync(ctx, StatusCodes.Status401Unauthorized, "authentication required").ConfigureAwait(false);
             return;
         }
 

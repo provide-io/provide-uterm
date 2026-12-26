@@ -16,18 +16,27 @@ import { createKeys, type GatewayKeys, loadKeys } from "../gateway/key-files.ts"
 import { NoSshLoginError, ServerClient } from "../gateway/server-client.ts";
 import { startSshGateway } from "../gateway/ssh-gateway.ts";
 import { isGatewayId } from "../serverconfig/gateways.ts";
-import { type Command, parsed, portOf, type Surroundings, UsageError } from "./command.ts";
+import { type Group, parsed, portOf, type Surroundings, UsageError } from "./command.ts";
 
-export const GATEWAY_USAGE = [
-  "usage: uterm-ts gateway init DIR",
-  "       uterm-ts gateway run --server URL --id ID --keys DIR [--ca FILE] [--bind ADDR] [--port PORT]",
-].join("\n");
+export const INIT_USAGE = "usage: uterm-ts gateway init DIR";
+export const RUN_USAGE =
+  "usage: uterm-ts gateway run --server URL --id ID --keys DIR [--ca FILE] [--bind ADDR] [--port PORT]";
+
+const TEXT = { type: "string" } as const;
+const RUN_OPTIONS = {
+  server: TEXT,
+  id: TEXT,
+  keys: TEXT,
+  ca: TEXT,
+  bind: { ...TEXT, default: BIND_ALL },
+  port: { ...TEXT, default: String(GATEWAY_SSH_PORT) },
+} as const;
 
 /** What a gateway is called whose directory has no name for one. */
 const DEFAULT_ID = "gateway";
 
 /** Make both keys, and say what the server and the clients have to know. */
-function init(argv: readonly string[], { print }: Surroundings): number {
+async function init(argv: readonly string[], { print }: Surroundings): Promise<number> {
   const { positionals } = parsed(() => parseArgs({ args: [...argv], options: {}, allowPositionals: true }));
   const [directory, ...more] = positionals;
   if (directory === undefined || more.length > 0) {
@@ -77,20 +86,7 @@ async function needsSshLogin(server: ServerClient, keys: GatewayKeys): Promise<v
 
 /** Serve SSH until told to stop. */
 async function run(argv: readonly string[], { print, until }: Surroundings): Promise<number> {
-  const text = { type: "string" } as const;
-  const { values } = parsed(() =>
-    parseArgs({
-      args: [...argv],
-      options: {
-        server: { ...text, short: "s" },
-        id: text,
-        keys: text,
-        ca: text,
-        bind: { ...text, default: BIND_ALL },
-        port: { ...text, short: "p", default: String(GATEWAY_SSH_PORT) },
-      },
-    }),
-  );
+  const { values } = parsed(() => parseArgs({ args: [...argv], options: RUN_OPTIONS }));
   const [url, gatewayId] = [needed("--server", values.server), needed("--id", values.id)];
   const [directory, wanted] = [needed("--keys", values.keys), portOf("--port", values.port)];
   const keys = loadKeys(directory);
@@ -112,14 +108,9 @@ async function run(argv: readonly string[], { print, until }: Surroundings): Pro
   return 0;
 }
 
-async function runGateway([action, ...rest]: readonly string[], surroundings: Surroundings): Promise<number> {
-  if (action === "init") {
-    return init(rest, surroundings);
-  }
-  if (action === "run") {
-    return run(rest, surroundings);
-  }
-  throw new UsageError("an action is needed: init or run");
-}
-
-export const GATEWAY: Command = { usage: GATEWAY_USAGE, run: runGateway };
+export const GATEWAY: Group = {
+  actions: new Map([
+    ["init", { usage: INIT_USAGE, options: {}, run: init }],
+    ["run", { usage: RUN_USAGE, options: RUN_OPTIONS, run }],
+  ]),
+};

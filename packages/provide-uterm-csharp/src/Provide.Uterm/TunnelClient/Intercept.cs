@@ -8,11 +8,7 @@ using System.Text;
 
 namespace Provide.Uterm.TunnelClient;
 
-/// <summary>
-/// Browser HTTP intercept gate helpers. Port of
-/// packages/provide-uterm-go/tunnelclient/intercept.go pure surfaces
-/// (SanitizeHeaders / ParseActionMessage / InterceptGate).
-/// </summary>
+/// <summary>What somebody has decided about a request that was held. Port of <c>tunnel/intercept.py</c>.</summary>
 public sealed class InterceptDecision
 {
     public string Action { get; init; } = "forward"; // forward | drop | modify
@@ -79,45 +75,17 @@ public static class InterceptHeaders
         }
 
         Dictionary<string, string>? headers = null;
-        if (msg.TryGetValue("headers", out var rawHeaders))
+        if (msg.TryGetValue("headers", out var rawHeaders) && rawHeaders is IReadOnlyDictionary<string, object?> map)
         {
-            var src = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            switch (rawHeaders)
-            {
-                case IReadOnlyDictionary<string, object?> map:
-                    foreach (var (k, v) in map)
-                    {
-                        src[k] = StringifyHeaderValue(v);
-                    }
-
-                    break;
-                case IReadOnlyDictionary<string, string> smap:
-                    foreach (var (k, v) in smap)
-                    {
-                        src[k] = v;
-                    }
-
-                    break;
-            }
-
-            if (src.Count > 0)
-            {
-                var (cleaned, _) = SanitizeHeaders(src);
-                headers = cleaned;
-            }
+            headers = SanitizeHeaders(map.ToDictionary(one => one.Key, one => StringifyHeaderValue(one.Value))).Cleaned;
         }
 
         byte[]? body = null;
         if (msg.TryGetValue("body_b64", out var b64Obj) && b64Obj is string b64)
         {
-            try
-            {
-                body = Convert.FromBase64String(b64);
-            }
-            catch (FormatException)
-            {
-                // invalid base64 ignored
-            }
+            // Python's strict decoder takes no spaces, which .NET's overlooks.
+            var held = new byte[b64.Length];
+            if (!b64.Any(char.IsWhiteSpace) && Convert.TryFromBase64String(b64, held, out var count)) body = held[..count];
         }
 
         return new InterceptDecision { Action = action, Headers = headers, Body = body };
@@ -137,91 +105,81 @@ public static class InterceptHeaders
 }
 
 /// <summary>
-/// Manages pending intercepted HTTP requests (pause-before-forward).
-/// Port of Go InterceptGate pure surface.
+/// Holds requests until somebody has decided about them, or the time for that is over. Port of
+/// <c>InterceptGate</c> in <c>tunnel/intercept.py</c>.
 /// </summary>
-public sealed class InterceptGate
+public sealed class InterceptGate(double timeoutS = 30, string timeoutAction = "forward")
 {
     private readonly object _gate = new();
     private readonly Dictionary<string, TaskCompletionSource<InterceptDecision>> _pending = new();
     private bool _enabled;
     private bool _inspectEnabled = true;
-    private readonly double _timeoutS;
-    private readonly string _timeoutAction;
 
-    public InterceptGate(double timeoutS = 30, string timeoutAction = "forward")
-    {
-        _timeoutS = timeoutS < 1.0 ? 1.0 : timeoutS;
-        _timeoutAction = timeoutAction is "forward" or "drop" ? timeoutAction : "forward";
-    }
+    public double TimeoutS { get; } = timeoutS < 1.0 ? 1.0 : timeoutS;
 
-    public double TimeoutS => _timeoutS;
-    public string TimeoutAction => _timeoutAction;
+    public string TimeoutAction { get; } = timeoutAction is "drop" ? timeoutAction : "forward";
 
+    /// <summary>Whether requests are held at all.</summary>
     public bool Enabled
     {
         get { lock (_gate) return _enabled; }
         set { lock (_gate) _enabled = value; }
     }
 
+    /// <summary>Whether requests are shown.</summary>
     public bool InspectEnabled
     {
         get { lock (_gate) return _inspectEnabled; }
         set { lock (_gate) _inspectEnabled = value; }
     }
 
-    public string RegisterPending(string requestId)
+    /// <summary>How many requests nobody has decided about yet.</summary>
+    public int PendingCount
     {
-        lock (_gate)
-        {
-            _pending[requestId] = new TaskCompletionSource<InterceptDecision>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-        }
-
-        return requestId;
+        get { lock (_gate) return _pending.Count; }
     }
 
+    /// <summary>Whether there was a request of that name to decide about. The first decision stands.</summary>
     public bool Resolve(string requestId, InterceptDecision decision)
     {
-        TaskCompletionSource<InterceptDecision>? tcs;
-        lock (_gate)
-        {
-            if (!_pending.Remove(requestId, out tcs))
-            {
-                return false;
-            }
-        }
-
-        return tcs.TrySetResult(decision);
+        lock (_gate) return _pending.Remove(requestId, out var waiting) && waiting.TrySetResult(decision);
     }
 
-    public async Task<InterceptDecision> AwaitDecisionAsync(
-        string requestId,
-        CancellationToken cancellationToken = default)
+    /// <summary>Decide about all that are held, and say how many those were.</summary>
+    public int CancelAll(string action)
     {
-        TaskCompletionSource<InterceptDecision> tcs;
         lock (_gate)
         {
-            if (!_pending.TryGetValue(requestId, out tcs!))
-            {
-                return new InterceptDecision { Action = _timeoutAction };
-            }
+            var count = _pending.Count;
+            foreach (var waiting in _pending.Values) waiting.TrySetResult(new InterceptDecision { Action = action });
+            _pending.Clear();
+            return count;
         }
+    }
 
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(TimeSpan.FromSeconds(_timeoutS));
+    /// <summary>
+    /// What is decided about a request. It is held from the moment that this is called, so that
+    /// whoever is told of it afterwards cannot answer too early.
+    /// </summary>
+    public Task<InterceptDecision> AwaitDecisionAsync(string requestId, CancellationToken cancellationToken = default)
+    {
+        var waiting = new TaskCompletionSource<InterceptDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate) _pending[requestId] = waiting;
+        return WaitAsync(requestId, waiting.Task, cancellationToken);
+    }
+
+    private async Task<InterceptDecision> WaitAsync(string requestId, Task<InterceptDecision> decided, CancellationToken cancellationToken)
+    {
         try
         {
-            return await tcs.Task.WaitAsync(cts.Token).ConfigureAwait(false);
+            return await decided.WaitAsync(TimeSpan.FromSeconds(TimeoutS), cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (Exception error) when (error is TimeoutException or OperationCanceledException)
         {
-            lock (_gate)
-            {
-                _pending.Remove(requestId);
-            }
-
-            return new InterceptDecision { Action = _timeoutAction };
+            // Whoever decided in this very moment has decided.
+            return Resolve(requestId, new InterceptDecision { Action = TimeoutAction }) || !decided.IsCompleted
+                ? new InterceptDecision { Action = TimeoutAction }
+                : await decided.ConfigureAwait(false);
         }
     }
 }

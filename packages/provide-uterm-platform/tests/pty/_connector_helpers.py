@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from provide.uterm.pty.connector import PTYConnector
 
@@ -17,6 +17,20 @@ def make_connector(command: str = "/bin/echo", args: list[str] | None = None, **
         session_id="test-pty-1",
         display_name="Test PTY",
         config={"command": command, "args": args or [], **kwargs},
+    )
+
+
+#: The two ends of the pipe that a mocked fork's child would say on why there is no program.
+REFUSAL, REFUSED = 33, 34
+
+
+def fork_parent(pid: int = 4242, refused: bytes = b"") -> Any:
+    """Patch ``os`` so that ``start()`` goes on as the parent of a child that said *refused*."""
+    return patch.multiple(
+        "provide.uterm.pty.connector.os",
+        fork=MagicMock(return_value=pid),
+        pipe=MagicMock(return_value=(REFUSAL, REFUSED)),
+        read=MagicMock(return_value=refused),
     )
 
 

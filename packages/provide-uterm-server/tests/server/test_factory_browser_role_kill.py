@@ -38,6 +38,7 @@ from provide.uterm.server.app import factory_impl
 from provide.uterm.server.auth import Principal
 from provide.uterm.server.models import AuthConfig
 from provide.uterm.server.policy import SessionPolicyResolver
+from provide.uterm.server.withdrawal_judge import ADMITTED_ADHOC, ADMITTED_ROLE
 from provide.uterm.server.ws_denial import WebSocketAuthDenied
 
 _WORKER = "w1"
@@ -193,6 +194,21 @@ async def test_whoever_has_a_tenant_at_most_watches_an_unregistered_worker(role:
     ws = _ws(person)
     assert await _resolver(_app(allow_adhoc=True))(ws, _WORKER) == "viewer"
     assert ws.state.uterm_only_watches is True
+
+
+@pytest.mark.parametrize("session", [None, object()])
+async def test_what_somebody_was_let_in_as_is_kept(monkeypatch: pytest.MonkeyPatch, session: Any) -> None:
+    """What is open is held against it when a right is withdrawn."""
+    if session is None:
+        app = _app(allow_adhoc=True)
+    else:
+        app, _authz, _policy = _app_with(monkeypatch, can_read=True, role="operator", session=session)
+    ws = _ws(_principal("operator"))
+
+    assert await _resolver(app)(ws, _WORKER) == "operator"
+
+    assert getattr(ws.state, ADMITTED_ROLE) == "operator"
+    assert getattr(ws.state, ADMITTED_ADHOC) is (session is None)
 
 
 @pytest.mark.parametrize("role", ["operator", "viewer"])

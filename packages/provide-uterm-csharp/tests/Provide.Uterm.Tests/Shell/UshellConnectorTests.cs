@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using Provide.Uterm.Connectors;
 using Provide.Uterm.Shell;
 
 namespace Provide.Uterm.Tests.Shell;
@@ -33,7 +32,7 @@ public class UshellConnectorTests
     }
 
     [Fact]
-    public async Task Poll_Welcome_Then_FlowPause_Withholds_Pending()
+    public void Poll_Welcome_Then_FlowPause_Withholds_Pending()
     {
         var c = NewConn();
         Assert.Empty(c.PollMessages()); // not connected
@@ -50,12 +49,6 @@ public class UshellConnectorTests
         Assert.Empty(c.HandleControl("flow_pause"));
         Assert.Empty(c.PollMessages()); // withheld
         Assert.Empty(c.HandleControl("flow_resume"));
-        // help output was returned from HandleInput, not pending — seed pending via IConnector path
-        var ic = (IConnector)c;
-        await ic.HandleInputAsync("clear\r");
-        var polled = c.PollMessages();
-        Assert.NotEmpty(polled);
-        Assert.Contains("2J", FrameData(polled), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -113,47 +106,6 @@ public class UshellConnectorTests
         Assert.Equal("hijack", mode[0]["input_mode"]);
     }
 
-    [Fact]
-    public async Task IConnector_Registry_Ushell_And_Events()
-    {
-        var reg = new ConnectorRegistry();
-        Assert.Contains("ushell", reg.Types());
-        var conn = reg.Create("ushell", new Dictionary<string, object?>
-        {
-            ["session_id"] = "reg1",
-            ["display_name"] = "Pretty",
-        });
-        Assert.IsType<UshellConnector>(conn);
-        var ush = (UshellConnector)conn;
-        Assert.Equal("Pretty", ush.DisplayName);
-        await conn.StartAsync();
-        Assert.True(conn.IsConnected());
-        var welcome = conn.Events();
-        Assert.Equal(2, welcome.Count);
-        Assert.Equal("worker_hello", welcome[0]["type"]);
-        await conn.HandleInputAsync("help\r");
-        var more = conn.Events();
-        Assert.NotEmpty(more);
-        Assert.Contains("ushell commands", FrameData(more), StringComparison.OrdinalIgnoreCase);
-        conn.HandleControl("flow_pause");
-        Assert.Empty(conn.Events());
-        conn.HandleControl("flow_resume");
-        var snap = conn.Snapshot();
-        Assert.Contains("ushell", snap.Screen, StringComparison.Ordinal);
-        Assert.Contains("analysis", conn.Analysis(), StringComparison.Ordinal);
-        conn.Clear();
-        var afterClear = conn.Events();
-        Assert.NotEmpty(afterClear);
-        Assert.Contains("2J", FrameData(afterClear), StringComparison.Ordinal);
-        Assert.Contains(ShellOutput.Prompt.Trim(), FrameData(afterClear), StringComparison.Ordinal);
-        conn.SetMode("open");
-        var afterMode = conn.Events();
-        Assert.Contains(afterMode, f => f.TryGetValue("type", out var t) && t is "worker_hello");
-        Assert.Null(conn.Session());
-        await conn.StopAsync();
-        Assert.False(conn.IsConnected());
-    }
-
     private sealed class Answers(string body) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
@@ -176,7 +128,7 @@ public class UshellConnectorTests
         _ = c.HandleInput("render --loop http://example.test/x\r");
 
         // It repeats without end, but nobody reads it.
-        IReadOnlyList<Dictionary<string, object?>> Read() => ((IConnector)c).Events();
+        IReadOnlyList<Dictionary<string, object?>> Read() => c.PollMessages();
         var played = 0;
         for (var i = 0; i < 3; i++)
         {

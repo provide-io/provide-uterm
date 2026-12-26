@@ -25,6 +25,9 @@ export const WATCH_USAGE = [
   "    [--token TOKEN] [--token-file FILE]",
 ].join("\n");
 
+const { "display-name": _, ...SERVER_OPTIONS } = TUNNEL_OPTIONS;
+const OPTIONS = { ...SERVER_OPTIONS, layout: { type: "string", default: LAYOUTS[0] } } as const;
+
 /** The other screen, no cursor and no wrapping; and what was there before. */
 const ENTER = "\x1b[?1049h\x1b[?25l\x1b[?7l";
 const LEAVE = "\x1b[?7h\x1b[?25h\x1b[?1049l";
@@ -67,13 +70,8 @@ export interface WatchTarget {
 
 /** What `argv` asks for. */
 export function targetOf(argv: readonly string[], env: Surroundings["env"]): WatchTarget {
-  const { "display-name": _, ...options } = TUNNEL_OPTIONS;
   const { values, positionals } = parsed(() =>
-    parseArgs({
-      args: [...argv],
-      allowPositionals: true,
-      options: { ...options, layout: { type: "string", default: LAYOUTS[0] } },
-    }),
+    parseArgs({ args: [...argv], allowPositionals: true, options: OPTIONS }),
   );
   const [tunnel, ...more] = positionals;
   if (tunnel === undefined || more.length > 0) {
@@ -205,4 +203,4 @@ async function runWatch(argv: readonly string[], { env, terminal, until }: Surro
   return 0;
 }
 
-export const WATCH: Command = { usage: WATCH_USAGE, run: runWatch };
+export const WATCH: Command = { usage: WATCH_USAGE, options: OPTIONS, run: runWatch };

@@ -134,6 +134,7 @@ describe("a terminal", () => {
     expect((await app.upgrade("/ws/browser/s1/term", { token })).status).toBe(401);
     const again = await come(app, "an admin of the tenant");
     again.take();
+    worker.take();
     await app.say(again, { type: "resume", token: resume });
     expect(again.take()).toMatchObject(
       expect.arrayContaining([expect.objectContaining({ type: "hello", resumed: true })]),
@@ -226,6 +227,7 @@ describe("a lease", () => {
       token: await signIn("boss", "admin", "acme", 200),
       body: { keys: "x", expect_prompt_id: "none", timeout_ms: 100 },
     };
+    worker.take();
     wait(99);
     const sending = app.ask(`/worker/s1/hijack/${id}/send`, asked);
     while (!worker.takeTypes().includes("snapshot_req")) {

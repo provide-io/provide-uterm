@@ -31,6 +31,9 @@ public sealed partial class UtermServer
     private static string PyStr(Dictionary<string, JsonElement> body, string key, string absent) =>
         !body.TryGetValue(key, out var value) ? absent : value.ValueKind == JsonValueKind.Null ? "None" : Str(body, key);
 
+    private static IResult? InputModeRefusal(string mode) => mode is InputModes.Open or InputModes.Hijack
+        ? null : DetailError(422, $"input_mode must be 'open' or 'hijack', got: {PyText.PyRepr(mode)}");
+
     /// <summary>The refusal of a session that is to connect to where none may go, or null.</summary>
     private async Task<IResult?> TargetRefusalAsync(HttpContext ctx, string type, IReadOnlyDictionary<string, object?> config) =>
         await SessionTarget.RefusalAsync(type, config, _deps.Config.Security.BlockPrivateConnectorTargets, ctx.RequestAborted).ConfigureAwait(false) is { } problem
@@ -64,11 +67,7 @@ public sealed partial class UtermServer
         if (ConnectorTypeRefusal(type) is { } unknown) return unknown;
         if (SessionFieldRefusal(body) is { } wrongType) return wrongType;
         var mode = PyStr(body, "input_mode", InputModes.Open);
-        if (mode is not (InputModes.Open or InputModes.Hijack))
-        {
-            return DetailError(422, $"input_mode must be 'open' or 'hijack', got: {PyText.PyRepr(mode)}");
-        }
-
+        if (InputModeRefusal(mode) is { } badMode) return badMode;
         var visibility = PyStr(body, "visibility", _deps.Config.Security.DefaultSessionVisibility);
         if (!SessionDefinition.Visibilities.Contains(visibility))
         {

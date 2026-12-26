@@ -116,9 +116,7 @@ def test_recording_entries_after_worker_snapshots(wrangler_server: str) -> None:
     wid = _new_worker_id()
     ws_base = _base_ws(wrangler_server)
 
-    asyncio.get_event_loop().run_until_complete(
-        _connect_worker_send_snapshots(ws_base, wid, ["$ ls", "$ pwd", "$ whoami"])
-    )
+    asyncio.run(_connect_worker_send_snapshots(ws_base, wid, ["$ ls", "$ pwd", "$ whoami"]))
 
     # Check meta
     status, meta = _http_get_json(wrangler_server, f"/api/sessions/{wid}/recording")
@@ -152,7 +150,7 @@ def test_recording_entries_event_filter(wrangler_server: str) -> None:
     wid = _new_worker_id()
     ws_base = _base_ws(wrangler_server)
 
-    asyncio.get_event_loop().run_until_complete(_connect_worker_send_snapshots(ws_base, wid, ["$ hello"]))
+    asyncio.run(_connect_worker_send_snapshots(ws_base, wid, ["$ hello"]))
 
     status, entries = _http_get_json(wrangler_server, f"/api/sessions/{wid}/recording/entries?event=snapshot")
     assert status == 200
@@ -166,7 +164,7 @@ def test_recording_entries_limit(wrangler_server: str) -> None:
     wid = _new_worker_id()
     ws_base = _base_ws(wrangler_server)
 
-    asyncio.get_event_loop().run_until_complete(_connect_worker_send_snapshots(ws_base, wid, ["$ a", "$ b", "$ c"]))
+    asyncio.run(_connect_worker_send_snapshots(ws_base, wid, ["$ a", "$ b", "$ c"]))
 
     status, entries = _http_get_json(wrangler_server, f"/api/sessions/{wid}/recording/entries?limit=1")
     assert status == 200
@@ -179,7 +177,7 @@ def test_status_item_shows_recording_available(wrangler_server: str) -> None:
     wid = _new_worker_id()
     ws_base = _base_ws(wrangler_server)
 
-    asyncio.get_event_loop().run_until_complete(_connect_worker_send_snapshots(ws_base, wid, ["$ test"]))
+    asyncio.run(_connect_worker_send_snapshots(ws_base, wid, ["$ test"]))
 
     status, body = _http_get_json(wrangler_server, f"/api/sessions/{wid}")
     assert status == 200

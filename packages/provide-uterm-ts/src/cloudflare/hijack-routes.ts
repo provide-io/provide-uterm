@@ -35,11 +35,12 @@ import {
   readPayload,
   requireAdmin,
   requireChange,
+  requireDriver,
   type SessionRequest,
   textField,
 } from "./session-access.ts";
 import { NO_STEP } from "./wire.ts";
-import { carryOver, rememberHolder, requireStill } from "./withdrawal.ts";
+import { carryOver, endLapsedLease, rememberHolder, requireStill } from "./withdrawal.ts";
 import { pollUntil, wallAt } from "./workerd.ts";
 
 /** A session's route for admins, and what of the hijack it is for, if that. */
@@ -165,11 +166,14 @@ const acquire: HijackHandler = async (asked) => {
   return { ...about(asked, hijackId), lease_expires_at: wallAt(leaseExpiresAt), owner };
 };
 
-/** Say that the caller is still there. */
+/** Say that the caller is still there. A lease that has run out ends with that, and everybody has to know. */
 const heartbeat: HijackHandler = async (asked) => {
   const { session, payload, caller, hijackId } = asked;
   const leaseS = leaseSeconds(payload);
   const expiresAt = await session.exclusive(async () => {
+    if (await endLapsedLease(session)) {
+      return undefined;
+    }
     requireOwn(session, caller);
     const lease = granted(session.state.hijack.heartbeat(hijackId, leaseS));
     session.state.persistLease(lease);
@@ -177,6 +181,9 @@ const heartbeat: HijackHandler = async (asked) => {
     return lease.leaseExpiresAt;
   });
   await session.broadcastHijackState();
+  if (expiresAt === undefined) {
+    throw new Refusal(409, "not_hijacked");
+  }
   return { ...about(asked, hijackId), lease_expires_at: wallAt(expiresAt) };
 };
 
@@ -231,7 +238,7 @@ async function promptOf(session: Session, guard: SnapshotGuards, payload: Payloa
   let screen: typeof state.snapshot;
   const isThere = (): boolean => {
     if (state.snapshot === screen) {
-      session.requestSnapshot();
+      session.questions.screen();
     }
     screen = state.snapshot;
     return snapshotMatches(screen, guard);
@@ -315,6 +322,8 @@ export async function setInputMode(session: Session, { input_mode: mode }: Paylo
   return { ok: true, input_mode: mode, worker_id: state.workerId };
 }
 
+const changeMode: HijackHandler = ({ session, payload }) => setInputMode(session, payload);
+
 /** Let the worker go. Not for the holder of a control link, which is for the terminal. */
 const disconnectWorker: HijackHandler = async ({ session }) => {
   if (!(await session.dropWorker("disconnected by operator"))) {
@@ -332,7 +341,7 @@ const HANDLERS: Readonly<Record<string, HijackHandler>> = {
   "POST send": send,
   "GET snapshot": snapshot,
   "GET events": events,
-  "POST input_mode": ({ session, payload }) => setInputMode(session, payload),
+  "POST input_mode": changeMode,
   "POST disconnect_worker": disconnectWorker,
 };
 
@@ -346,6 +355,8 @@ export async function handleHijackRequest(asked: SessionRequest): Promise<Respon
   }
   if (handler === disconnectWorker) {
     requireChange(asked);
+  } else if (handler === changeMode) {
+    requireDriver(asked);
   } else {
     requireAdmin(caller);
   }

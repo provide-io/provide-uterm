@@ -13,7 +13,7 @@ use http_body_util::{BodyExt as _, LengthLimitError, Limited};
 use serde_json::{json, Map, Value};
 
 use super::error::{ApiError, Invalid};
-use crate::pycompat::{loads, spelled_out, strip};
+use crate::pycompat::{loads, parse_float, parse_int, spelled_out};
 
 /// The longest body of a request, in bytes, to the server and to the manager.
 /// No route takes more; one that has to is let through by its name.
@@ -242,8 +242,8 @@ impl<S: Send + Sync> FromRequest<S> for JsonBody {
 pub(super) fn whole_number(body: &Map<String, Value>, key: &str) -> Result<Option<i64>, ApiError> {
     let number = match body.get(key) {
         None | Some(Value::Null) => return Ok(None),
-        Some(Value::String(text)) => python_int(text),
-        Some(Value::Number(number)) => python_int(&number.to_string()).or_else(|| {
+        Some(Value::String(text)) => parse_int(text),
+        Some(Value::Number(number)) => parse_int(&number.to_string()).or_else(|| {
             let number = number.as_f64().filter(|number| number.is_finite())?;
             // `int()` drops the fraction. The cast saturates.
             #[allow(clippy::cast_possible_truncation)]
@@ -271,37 +271,12 @@ pub(super) fn finite_number(body: &Map<String, Value>, key: &str) -> Result<Opti
     let number = match body.get(key) {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::Number(number)) => number.as_f64(),
-        Some(Value::String(text)) => strip(text).parse().ok(),
+        Some(Value::String(text)) => parse_float(text),
         Some(_) => None,
     };
     let number = number.filter(|number| number.is_finite());
     let refused = || ApiError::unprocessable(format!("{key} must be a finite number"));
     number.map(Some).ok_or_else(refused)
-}
-
-/// `int(text)`: surrounding space, a sign, and single underscores between
-/// digits are fine. One that does not fit counts as the nearest that does.
-pub(super) fn python_int(text: &str) -> Option<i64> {
-    let text = strip(text);
-    let (negative, digits) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text.strip_prefix('+').unwrap_or(text)),
-    };
-    let mut value: i64 = 0;
-    let mut after_digit = false;
-    for byte in digits.bytes() {
-        match byte {
-            b'0'..=b'9' => {
-                value = value
-                    .saturating_mul(10)
-                    .saturating_add(i64::from(byte - b'0'));
-                after_digit = true;
-            }
-            b'_' if after_digit => after_digit = false,
-            _ => return None,
-        }
-    }
-    after_digit.then_some(if negative { -value } else { value })
 }
 
 #[cfg(test)]

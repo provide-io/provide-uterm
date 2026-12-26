@@ -321,14 +321,16 @@ class MessageRouter:
         *,
         expected_worker: WebSocket | None = None,
         expected_event_seq: int | None = None,
+        only: frozenset[WebSocket] | None = None,
     ) -> None:
-        """Send *msg* to all browser WebSockets registered for *worker_id*."""
+        """Send *msg* to all browser WebSockets registered for *worker_id*, or to those of them in *only*."""
         await _broadcast_impl(
             self,
             worker_id,
             msg,
             expected_worker=expected_worker,
             expected_event_seq=expected_event_seq,
+            only=only,
         )
 
     async def send_hijack_state_to(

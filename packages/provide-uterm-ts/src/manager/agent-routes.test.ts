@@ -29,15 +29,16 @@ describe("the list of agents", () => {
     a0: { last_update_time: 5 },
     c: { last_update_time: 9, state: "queued", config: "mcp://x" },
     d: { last_update_time: 1, session_id: "s", config: "c.yaml" },
+    e: { last_update_time: 0, session_id: "s" },
   };
 
   it.each([
-    ["", ["c", "b", "a0", "a", "d"]],
-    ["?state=running", ["b", "a0", "a", "d"]],
+    ["", ["c", "b", "a0", "a", "d", "e"]],
+    ["?state=running", ["b", "a0", "a", "d", "e"]],
     ["?state=", []],
     ["?interactive_only=true", ["b"]],
     ["?interactive_only=1&state=queued", []],
-    ["?interactive_only=no", ["c", "b", "a0", "a", "d"]],
+    ["?interactive_only=no", ["c", "b", "a0", "a", "d", "e"]],
   ])("%s has the last heard of first", async (query, ids) => {
     const { data } = await setUp(AGENTS).ask("GET", `/agents${query}`);
     const { total, agents } = data as { total: number; agents: (AgentStatus & { interactive: boolean })[] };
@@ -135,6 +136,14 @@ describe("what a worker says of itself when it registers", () => {
     expect(fleet.agents.get("a")).not.toHaveProperty("two");
   });
 
+  it("has room for a mebibyte, and for no more", async () => {
+    const { ask, agent } = setUp();
+    const register = async (filler: string) => (await ask("POST", "/agent/a/register", { filler })).status;
+    await register("");
+    const room = 1024 * 1024 - JSON.stringify(agent("a")).length;
+    expect([await register("x".repeat(room + 1)), await register("x".repeat(room))]).toEqual([422, 200]);
+  });
+
   it("needs room for one more", async () => {
     const { ask } = setUp({ a: {} }, {}, { max_agents: 1 });
     const full = { status: 429, data: { error: "Max agents (1) reached" } };
@@ -155,8 +164,11 @@ describe("a worker's report", () => {
       pid: 9,
       state: "blocked",
       started_at: "3",
-      stopped_at: null,
+      stopped_at: 4,
       last_action: "jump",
+      last_action_time: 5,
+      error_type: "T",
+      error_timestamp: 6,
       recent_actions: [{ action: "jump" }],
       error_message: "m",
       exit_reason: "r",
@@ -170,7 +182,11 @@ describe("a worker's report", () => {
         pid: 9,
         state: "blocked",
         started_at: 3,
+        stopped_at: 4,
         last_action: "jump",
+        last_action_time: 5,
+        error_type: "T",
+        error_timestamp: 6,
         recent_actions: [{ action: "jump" }],
         error_message: "m",
         exit_reason: "r",
@@ -183,6 +199,8 @@ describe("a worker's report", () => {
     await ask("POST", "/agent/a/status", { pid: 2 ** 31 });
     await ask("POST", "/agent/a/status", { pid: -5 });
     expect(agent("a").pid).toBe(9);
+    await ask("POST", "/agent/a/status", { pid: 2 ** 31 - 1, stopped_at: null });
+    expect(agent("a")).toMatchObject({ pid: 2 ** 31 - 1, stopped_at: null });
   });
 
   it("is given to what a game has for it", async () => {
@@ -311,6 +329,38 @@ describe("what a worker is told", () => {
   });
 });
 
+describe("whoever watches the fleet", () => {
+  const localAgents: LocalAgents = {
+    resolve: ({ agent_id: id }) => (id === "here" ? "the agent" : undefined),
+    dispatch: async () => ({}),
+    details: () => ({}),
+  };
+
+  it("hears of what a worker says, and of what an operator does", async () => {
+    const { ask, fleet } = setUp({ here: {}, there: {} }, { localAgents });
+    let heard = 0;
+    fleet.listen(async () => {
+      heard += 1;
+    });
+    const steps = [
+      ["POST", "/agent/there/register"],
+      ["POST", "/agent/there/status"],
+      ["POST", "/agent/there/pause"],
+      ["POST", "/agent/there/cancel-command"],
+      ["POST", "/agent/here/pause"],
+      ["DELETE", "/agent/here"],
+    ] as const;
+    for (const [index, [method, path]] of steps.entries()) {
+      expect((await ask(method, path, method === "POST" ? {} : undefined)).status).toBe(200);
+      expect(heard, path).toBe(index + 1);
+    }
+    // Nothing came of these.
+    await ask("POST", "/agent/there/cancel-command");
+    await ask("GET", "/agent/there/status");
+    expect(heard).toBe(steps.length);
+  });
+});
+
 describe("removing an agent", () => {
   it("ends one that runs, and has the fleet be smaller", async () => {
     const { ask, agent, fleet, launcher, directory } = setUp();
@@ -411,7 +461,8 @@ describe("an agent that runs in this very process", () => {
   };
 
   it("is told at once", async () => {
-    const { ask, agent, launcher } = setUp({ here: { state: "stopped" }, there: {} }, { localAgents });
+    const { ask, agent, launcher, directory } = setUp({ here: { state: "stopped" }, there: {} }, { localAgents });
+    agent("here").config = configIn(directory);
     expect((await ask("POST", "/agent/here/set-directive", { directive: "hide" })).data).toEqual({
       agent_id: "here",
       action: "set_directive",

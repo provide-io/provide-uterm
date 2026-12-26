@@ -203,7 +203,7 @@ export class Bridge {
 
   async #askForScreen(): Promise<void> {
     this.#isBehind = true;
-    await this.#hub.presence.requestSnapshot(this.#sessionId);
+    await this.#hub.presence.requestScreenFor(this.#sessionId, this.#peer);
   }
 
   async #show(text: string): Promise<void> {

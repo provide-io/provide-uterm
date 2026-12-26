@@ -21,7 +21,6 @@ from provide.uterm.control_channel import (
     ControlChunk,
     ControlFrameDecoder,
     DataChunk,
-    encode_control_frame,
     encode_terminal_data,
 )
 from provide.uterm.emulator import TerminalEmulator
@@ -173,14 +172,12 @@ class TestUshellE2E:
             await first.send(encode_terminal_data("half"))
             screen = await _painted_until(first, "half")
             async with websockets.connect(url) as late:
-                await late.send(encode_control_frame({"type": "snapshot_req"}))  # as the page does
                 assert await _painted_until(late, "half") == screen
             async with httpx2.AsyncClient(base_url=ushell_server) as http:
                 assert (await http.post(f"/api/sessions/{session_id}/clear")).status_code == 200
             await first.send(encode_terminal_data("new"))
             screen = await _painted_until(first, "new", without="half")
             async with websockets.connect(url) as late:
-                await late.send(encode_control_frame({"type": "snapshot_req"}))  # as the page does
                 assert await _painted_until(late, "new") == screen
 
 

@@ -226,7 +226,6 @@ class ProxyVnc extends Duplex {
     };
     stream.on("error", lost);
     stream.on("close", () => lost());
-    session.on("error", lost);
   }
 
   override _read(): void {

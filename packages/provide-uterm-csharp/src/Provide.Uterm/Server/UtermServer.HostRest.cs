@@ -7,6 +7,9 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Provide.Uterm.Bridge;
+using Provide.Uterm.ControlChannel;
+using Provide.Uterm.Hub;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
 
@@ -94,30 +97,12 @@ public sealed partial class UtermServer
         if (!body.TryGetValue("scopes", out var scopesEl)) return Missing("scopes");
         if (scopesEl.ValueKind != JsonValueKind.Array) return DetailError(422, "scopes must be a list of role scopes");
 
-        var scopes = new StringSet();
-        var invalid = new List<string>();
-        foreach (var item in scopesEl.EnumerateArray())
-        {
-            var sc = item.ValueKind == JsonValueKind.String ? (item.GetString() ?? "").Trim() : "";
-            if (sc.Length == 0) continue;
-            if (sc is not ("viewer" or "operator" or "admin"))
-            {
-                invalid.Add(sc);
-                continue;
-            }
-
-            scopes.Add(sc);
-        }
-
-        if (scopes.Count == 0 && invalid.Count == 0)
-        {
-            return DetailError(422, "scopes must include at least one role scope");
-        }
-
+        var scopes = StringSet.Of([.. scopesEl.EnumerateArray().Select(item => PyValue.Text(ControlChannelCodec.JsonElementToObject(item)))]);
+        if (scopes.Count == 0) return DetailError(422, "scopes must include at least one role scope");
+        var invalid = scopes.Where(scope => scope is not ("viewer" or "operator" or "admin")).Order(StringComparer.Ordinal).ToList();
         if (invalid.Count > 0)
         {
-            return DetailError(422, "invalid role scopes: " + string.Join(", ", invalid.OrderBy(s => s))
-                + " (allowed: admin, operator, viewer)");
+            return DetailError(422, $"invalid role scopes: {string.Join(", ", invalid)} (allowed: admin, operator, viewer)");
         }
 
         if (body.ContainsKey("tenant_id"))
@@ -459,7 +444,7 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
         if (unreadable is not null) return unreadable;
-        var connectorType = Str(body, "connector_type", "ssh").Trim();
+        var connectorType = Str(body, "connector_type", "ssh");
         if (!_deps.Authz.CanCreateSession(p) || !_deps.Authz.CanUseConnector(p, connectorType))
         {
             return DetailError(403, "insufficient privileges");
@@ -471,8 +456,8 @@ public sealed partial class UtermServer
         var displayName = string.IsNullOrWhiteSpace(Str(body, "display_name"))
             ? connectorType
             : Str(body, "display_name").Trim();
-        var inputMode = Str(body, "input_mode", "open");
-        if (ChoiceRefusal(inputMode, "open", "hijack") is { } refusal) return refusal;
+        var inputMode = PyStr(body, "input_mode", InputModes.Open);
+        if (InputModeRefusal(inputMode) is { } badMode) return badMode;
         var answer = await ConnectNewSessionAsync(ctx, p, new SessionDefinition
         {
             DisplayName = displayName,

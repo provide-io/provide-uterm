@@ -118,7 +118,7 @@ class _FakeHub:
         self.touch_activity_calls: list[Any] = []
         self.hijack_state_msg_calls: list[tuple[Any, Any]] = []
         self.hijack_state_msg_result: Any = HIJACK_STATE_SENTINEL
-        self.request_snapshot_calls: list[Any] = []
+        self.screens_asked_for: list[Any] = []
         self.activate_broadcasts_calls: list[tuple[Any, Any]] = []
         self.ws_idle_timeout_s: float = 12.5
         self.max_ws_message_bytes = 10_000_000
@@ -159,8 +159,8 @@ class _FakeHub:
         self.hijack_state_msg_calls.append((worker_id, websocket))
         return self.hijack_state_msg_result
 
-    async def request_snapshot(self, worker_id: Any) -> None:
-        self.request_snapshot_calls.append(worker_id)
+    async def request_screen_for(self, worker_id: Any, ws: Any) -> None:
+        self.screens_asked_for.append((worker_id, ws))
 
     async def activate_browser_broadcasts(self, worker_id: Any, websocket: Any) -> None:
         self.activate_broadcasts_calls.append((worker_id, websocket))
@@ -402,7 +402,7 @@ async def test_admin_test_mode_connect_sends_exact_hello_then_idle_timeout(monke
 
     assert hub.hijack_state_msg_calls == [(WORKER_ID, ws)]
     assert ws.sent_texts == [HELLO_RETURN_SENTINEL, HIJACK_STATE_SENTINEL]
-    assert hub.request_snapshot_calls == [WORKER_ID]
+    assert hub.screens_asked_for == [(WORKER_ID, ws)]
 
     assert periodic_cleanup_calls == [(hub, WORKER_ID, websockets_impl._BROWSER_HIJACK_CLEANUP_INTERVAL_S)]
 

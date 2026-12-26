@@ -181,6 +181,10 @@ class WorkerTermState:
     # would strand the session. See ``HubConnectionService.set_worker_hello``.
     input_mode_set_by_operator: bool = False
     last_snapshot: dict[str, Any] | None = None
+    #: The browsers for which the worker was asked for its present screen, and when
+    #: (monotonic) it was asked last; see ``hub/screen_for_one.py``.
+    awaiting_screen: set[WebSocket] = field(default_factory=set)
+    screen_asked_at: float | None = None
     events: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=2000))
     event_seq: int = 0
     min_event_seq: int = 0

@@ -25,19 +25,19 @@ public sealed class ServerIntegrationAdhocWorkerTests
             var role = Text(row, "role")!;
             var scope = Text(row, "admin_session_scope");
             var expected = Text(row, "browser_role");
-            using var ws = await s.BrowserAsync(s.TokenWith("alice", null, [role], null, scope), "w1");
-            if (await C100Server.NextMessageAsync(ws) is { } hello)
+            var token = s.TokenWith("alice", null, [role], null, scope);
+            if (expected is null)
             {
-                Assert.Contains("\"type\":\"hello\"", hello);
-                Assert.Contains($"\"role\":\"{expected}\"", hello);
+                using var http = s.Http(token);
+                Assert.Equal((403, """{"detail":"insufficient privileges"}""", ""), await RefusedAsync(http, "/ws/browser/w1/term"));
+                Assert.Null(s.Hub.Registry.Get("w1"));
             }
             else
             {
-                Assert.Null(expected);
-                Assert.Equal(
-                    (WebSocketCloseStatus.PolicyViolation, "insufficient privileges"),
-                    (ws.CloseStatus, ws.CloseStatusDescription));
-                Assert.Null(s.Hub.Registry.Get("w1"));
+                using var ws = await s.BrowserAsync(token, "w1");
+                var hello = await C100Server.NextMessageAsync(ws);
+                Assert.Contains("\"type\":\"hello\"", hello);
+                Assert.Contains($"\"role\":\"{expected}\"", hello);
             }
 
             Assert.Equal(

@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::ConnectorError;
 use crate::pty::InputMode;
-use crate::pycompat::str_repr;
+use crate::pycompat::{parse_int, str_repr};
 
 type Result<T> = std::result::Result<T, ConnectorError>;
 
@@ -85,10 +85,10 @@ impl<'a> Config<'a> {
         };
         let number = match value {
             Value::Number(number) => number.as_i64().or_else(|| whole(number.as_f64()?)),
-            Value::String(text) => match text.trim().parse() {
-                Ok(number) => Some(number),
-                Err(_) if text.len() > 64 => None,
-                Err(_) => {
+            Value::String(text) => match parse_int(text) {
+                Some(number) => Some(number),
+                None if text.len() > 64 => None,
+                None => {
                     return Err(invalid(format!(
                         "invalid literal for int() with base 10: {}",
                         str_repr(text)

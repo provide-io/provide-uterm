@@ -90,7 +90,7 @@ public sealed class Coverage100ProxyTests
     private static async Task BridgeAsync(ScriptedWebSocket ws, FakeTransport tr)
     {
         var saved = ProxyCommand.TransportFactory;
-        ProxyCommand.TransportFactory = _ => (tr, new ConnectOptions());
+        ProxyCommand.TransportFactory = () => tr;
         try
         {
             await ProxyCommand.BridgeAsync(ws, Opts, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
@@ -99,37 +99,6 @@ public sealed class Coverage100ProxyTests
         {
             ProxyCommand.TransportFactory = saved;
         }
-    }
-
-    [Fact]
-    public async Task Transport_selection_follows_the_transport_option()
-    {
-        var (ws, wsOpts) = ProxyCommand.CreateTransport(new ProxyCommand.Options { Transport = "WSS", Host = "h", BbsPort = 9 });
-        Assert.IsType<WebSocketTransport>(ws);
-        Assert.Equal("wss://h:9", wsOpts.Ws!.Url);
-        Assert.False(wsOpts.Ws.SendBinary);
-        await ((IAsyncDisposable)ws).DisposeAsync();
-
-        var (ws2, ws2Opts) = ProxyCommand.CreateTransport(new ProxyCommand.Options { Transport = "ws", UpstreamWsUrl = "ws://up/x" });
-        Assert.Equal("ws://up/x", ws2Opts.Ws!.Url);
-        await ((IAsyncDisposable)ws2).DisposeAsync();
-
-        var known = new List<string> { "/k" };
-        var (ssh, sshOpts) = ProxyCommand.CreateTransport(new ProxyCommand.Options
-        {
-            Transport = "ssh", SshUser = "u", SshPassword = "p", KnownHostsFiles = known, InsecureSkipHostKeyVerify = true,
-        });
-        Assert.IsType<SshTransport>(ssh);
-        Assert.Equal(("u", "p", true), (sshOpts.Ssh!.User, sshOpts.Ssh.Password, sshOpts.Ssh.InsecureSkipHostKeyVerify));
-        Assert.Equal(known, sshOpts.Ssh.KnownHostsFiles);
-        Assert.NotSame(known, sshOpts.Ssh.KnownHostsFiles); // copied, not aliased
-        ((IDisposable)ssh).Dispose();
-
-        var (telnet, telnetOpts) = ProxyCommand.CreateTransport(new ProxyCommand.Options { Transport = "anything-else" });
-        Assert.IsType<TelnetTransport>(telnet);
-        Assert.Equal("", telnetOpts.Ws.Url);
-        Assert.Equal("", telnetOpts.Ssh.User);
-        await ((IAsyncDisposable)telnet).DisposeAsync();
     }
 
     [Fact]
@@ -239,15 +208,5 @@ public sealed class Coverage100ProxyTests
         await BridgeAsync(ws, tr); // the browser pump is cancelled once the upstream pump fails
         Assert.Empty(ws.Sent);
         Assert.Equal(1, tr.Disconnects);
-    }
-
-    /// <summary>Without --ssh-password the host is offered no password.</summary>
-    [Theory]
-    [InlineData("", "none")]
-    [InlineData("open sesame", "password keyboard-interactive")]
-    public void A_proxy_over_ssh_offers_a_password_only_when_it_has_one(string password, string offered)
-    {
-        var (_, connect) = ProxyCommand.CreateTransport(new ProxyCommand.Options { Transport = "ssh", SshUser = "u", SshPassword = password });
-        Assert.Equal(offered, string.Join(' ', SshTransport.Credentials(connect.Ssh).Select(method => method.Name)));
     }
 }

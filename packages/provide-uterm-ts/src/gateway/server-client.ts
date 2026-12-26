@@ -22,6 +22,7 @@ import { parseJson } from "../control-channel/index.ts";
 import { isGatewayId } from "../serverconfig/gateways.ts";
 import { isSafeOrigin, KEYS_PAGE, makePass, type PassDoor, passAudience } from "../sshlogin/index.ts";
 import { getLogger } from "../telemetry/index.ts";
+import { keepAlive } from "../transports/keep-alive.ts";
 
 /** How long the server has to answer. */
 export const ANSWER_TIMEOUT_MS = 10_000;
@@ -361,6 +362,7 @@ export class ServerClient {
       logger().warn({ status: answer.status }, "gateway_terminal_refused");
       throw new (REFUSALS.get(answer.status) ?? NoAnswerError)();
     }
+    keepAlive(ws);
     return {
       messages: textOf(messages),
       ended,

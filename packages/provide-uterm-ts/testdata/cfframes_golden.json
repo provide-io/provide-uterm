@@ -147,6 +147,35 @@
       "browser": {
         "frames": [
           {
+            "req_id": "join:1",
+            "screen": "$ ",
+            "ts": 12.25,
+            "type": "snapshot"
+          }
+        ]
+      },
+      "limits": {},
+      "name": "snapshot that answers a question",
+      "raw": "\u0010\u00020000003e:{\"type\":\"snapshot\",\"screen\":\"$ \",\"ts\":12.25,\"req_id\":\"join:1\"}"
+    },
+    {
+      "browser": {
+        "frames": [
+          {
+            "screen": "$ ",
+            "ts": 12.25,
+            "type": "snapshot"
+          }
+        ]
+      },
+      "limits": {},
+      "name": "snapshot whose question is no text",
+      "raw": "\u0010\u000200000037:{\"type\":\"snapshot\",\"screen\":\"$ \",\"ts\":12.25,\"req_id\":1}"
+    },
+    {
+      "browser": {
+        "frames": [
+          {
             "data": "out",
             "ts": 12.25,
             "type": "term"

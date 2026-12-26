@@ -397,7 +397,6 @@ async fn a_token_is_no_admission() {
     let (_owner, _) = browser(&server, "p", &alice).await;
     let path = "/ws/browser/p/term";
     let stranger = server.websocket(path, &server.tokens.viewer).await;
-    let refusal = (1008, "insufficient privileges".to_owned());
-    assert_eq!(Peer::new(stranger.unwrap()).end().await, Some(refusal));
+    assert_eq!(stranger.unwrap_err().0, 403);
     server.stop().await;
 }

@@ -27,6 +27,13 @@ public static class ColorModes
         _ => ColorMode.Mode16,
     };
 
+    internal static string NameOf(ColorMode mode) => mode switch
+    {
+        ColorMode.Passthrough => Passthrough,
+        ColorMode.Mode256 => Mode256,
+        _ => Mode16,
+    };
+
     /// <summary>
     /// What a terminal can show that calls itself <paramref name="term"/>, or null if that says
     /// nothing. Port of <c>derive_colormode</c>.

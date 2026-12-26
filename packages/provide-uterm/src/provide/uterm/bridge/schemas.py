@@ -93,6 +93,9 @@ class SnapshotFrame(_FrameBase):
     # Manager-assigned causal sequence. Worker-originated snapshots omit it;
     # the server stamps it before storing and broadcasting the committed frame.
     event_seq: int | None = None
+    # The id of the ``snapshot_req`` that a worker answers with this snapshot.
+    # From a worker only: no browser is sent it.
+    req_id: str | None = None
 
 
 # ---------------------------------------------------------------------------

@@ -8,7 +8,7 @@
 //! every host, and a malformed file refused as a whole, since the line that
 //! does not parse could be a revocation.
 
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use hmac::{Hmac, Mac};
@@ -38,7 +38,7 @@ impl KnownHosts {
     pub fn load(files: &[PathBuf]) -> Result<Self, TransportError> {
         let mut known = Self::default();
         for file in files {
-            let text = read_bounded(file).map_err(|reason| bad_file(file, &reason))?;
+            let text = read_bounded(file)?;
             let parsed = Self::parse(&text).map_err(|reason| bad_file(file, &reason))?;
             known.entries.extend(parsed.entries);
         }
@@ -108,15 +108,23 @@ fn bad_file(file: &Path, reason: &str) -> TransportError {
     )
 }
 
-fn read_bounded(file: &Path) -> Result<String, String> {
-    let opened = std::fs::File::open(file).map_err(|error| error.to_string())?;
+fn read_bounded(file: &Path) -> Result<String, TransportError> {
+    let failed = |error: io::Error| match error.kind() {
+        io::ErrorKind::InvalidData => bad_file(file, &error.to_string()),
+        // Not the caller's mistake: it may be there the next time.
+        _ => TransportError::Other(format!("cannot read {}: {error}", file.display())),
+    };
+    let opened = std::fs::File::open(file).map_err(failed)?;
     let mut text = String::new();
     let read = opened
         .take(MAX_FILE_BYTES.saturating_add(1))
         .read_to_string(&mut text)
-        .map_err(|error| error.to_string())?;
+        .map_err(failed)?;
     if u64::try_from(read).map_or(true, |read| read > MAX_FILE_BYTES) {
-        return Err(format!("larger than {MAX_FILE_BYTES} bytes"));
+        return Err(bad_file(
+            file,
+            &format!("larger than {MAX_FILE_BYTES} bytes"),
+        ));
     }
     Ok(text)
 }

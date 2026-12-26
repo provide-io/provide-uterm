@@ -82,7 +82,7 @@ public sealed class InspectForwardingGoldenTests
             return got.ToString();
         });
 
-        await using var proxy = new HttpInspectProxy($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}");
+        await using var proxy = new HttpInspectProxy(((IPEndPoint)listener.LocalEndpoint).Port, new InterceptGate(), _ => Task.CompletedTask, _ => { });
         await proxy.StartAsync();
         using var client = new TcpClient();
         await client.ConnectAsync(IPAddress.Loopback, proxy.Port);

@@ -317,7 +317,7 @@ async def scan_login_records(
 
         # ── Adopted: the same _on_open path, with adopted=True ──────────────
         try:
-            await _on_open(
+            made = await _on_open(
                 ev,
                 pam_cfg,
                 registry,
@@ -327,18 +327,21 @@ async def scan_login_records(
                 adopted=True,
                 egress_proxy_url=egress_proxy_url,
             )
-            adopted += 1
-            logger.info("pam_capture_adopted session_id=%s pid=%d", session_id, pid)
         except Exception as exc:
-            # An adoption that fails to create the session (e.g. the capture
-            # socket is already bound, or the registry rejected it) is logged
-            # and skipped. The record is left in place; a restart retries it.
             logger.warning(
                 "pam_capture_adopt_failed session_id=%s pid=%d error=%s",
                 session_id,
                 pid,
                 exc,
             )
+            made = False
+        # Without a session (the registry refused it, or its socket is bound
+        # already) the login is not adopted, and the log says why by now. The
+        # record is left in place; a restart tries it again.
+        if made:
+            adopted += 1
+            logger.info("pam_capture_adopted session_id=%s pid=%d", session_id, pid)
+        else:
             skipped += 1
 
     if adopted or skipped:

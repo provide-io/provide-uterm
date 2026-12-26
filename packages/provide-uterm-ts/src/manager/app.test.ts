@@ -57,7 +57,8 @@ describe("whom a manager lets in", () => {
     const { send, events } = setUp(env, { host: row.host });
     expect((await send("/health")).status).toBe(row.start === "open" ? 200 : 401);
     expect((await send("/health", { headers: { authorization: `Bearer ${row.token}` } })).status).toBe(200);
-    expect(events("api_token_auth_disabled")).toHaveLength(row.start === "open" ? 1 : 0);
+    const hint = "Set UTERM_MANAGER_API_TOKEN to enable";
+    expect(events("api_token_auth_disabled")).toMatchObject(row.start === "open" ? [{ hint }] : []);
   });
 
   it.each([
@@ -76,6 +77,7 @@ describe("whom a manager lets in", () => {
     const answer = await send(path, { method: "POST", headers: { "x-api-token": token } });
     expect(answer.status).toBe(status);
     if (status === 401) {
+      expect(answer.headers.get("content-type")).toBe("application/json");
       expect(await answer.json()).toEqual({ error: "Unauthorized" });
     }
   });
@@ -122,7 +124,7 @@ describe("a web page of another site", () => {
       "access-control-request-headers": "x-api-token",
     };
     const preflight = await send("/swarm/kill-all", { method: "OPTIONS", headers });
-    expect(preflight.status).toBe(200);
+    expect([preflight.status, await preflight.text()]).toEqual([200, "OK"]);
     expect(Object.fromEntries(preflight.headers)).toMatchObject({
       "access-control-allow-origin": ORIGIN,
       "access-control-allow-credentials": "true",
@@ -137,6 +139,13 @@ describe("a web page of another site", () => {
     // It has to be able to read why it was refused.
     const refused = await send("/agents", { headers: { origin: ORIGIN } });
     expect([refused.status, refused.headers.get("access-control-allow-origin")]).toEqual([401, ORIGIN]);
+  });
+
+  it("is what the answers for one are about, and no other's", async () => {
+    const { send } = setUp();
+    const answer = await send("/health", { method: "OPTIONS", headers: { "access-control-request-method": "GET" } });
+    expect(answer.status).toBe(405);
+    expect(answer.headers.has("access-control-allow-origin")).toBe(false);
   });
 
   it("is refused before anything happens when it is not", async () => {
@@ -158,6 +167,9 @@ describe("a web page of another site", () => {
     const answer = await send("/swarm/kill-all", { method: "POST", ...own });
     expect([answer.status, await answer.json()]).toEqual([403, { error: "host not allowed" }]);
     expect((await send("/agents", { host })).status).toBe(403);
+    for (const almost of ["127.0.[0.1]", "[127.0.]0.1"]) {
+      expect((await send("/agents", { headers: { host: almost } })).status, almost).toBe(403);
+    }
     expect(await open("/ws/swarm", own)).toMatchObject({ status: 403 });
     for (const here of ["127.0.0.1:9", "[::1]:9", "[::1]", "localhost", "LOCALHOST:1"]) {
       expect((await send("/health", { headers: { host: here } })).status, here).toBe(200);
@@ -180,8 +192,8 @@ describe("a web page of another site", () => {
 
   it.each([
     [{}, { cors_origins: [] }, "CORS origin allowlist is empty"],
-    [{ UTERM_CORS_ORIGINS: "," }, {}, "CORS origin allowlist is empty"],
-    [{ UTERM_CORS_ORIGINS: "https://a.example,*" }, {}, "CORS wildcard origin '*' is not allowed"],
+    [{ UTERM_CORS_ORIGINS: ", " }, {}, "(set UTERM_CORS_ORIGINS or cors_origins)"],
+    [{ UTERM_CORS_ORIGINS: "https://a.example, *" }, {}, "CORS wildcard origin '*' is not allowed"],
     [{}, { cors_origins: ["*"] }, "CORS wildcard origin '*' is not allowed"],
   ])("cannot be any there is: %j %j", (env, config, message) => {
     expect(() => setUp(env as Record<string, string>, config)).toThrow(message);
@@ -235,9 +247,10 @@ describe("a manager that is served", () => {
     before.manager.fleet.agents.set("a", newAgent("a", { state: "running" }));
     before.manager.fleet.save();
 
-    const { app } = managed({ config: { state_file } }, directory);
+    const { app } = managed({ config: { state_file, host: "localhost" } }, directory);
     const running = await serveManager(app);
     onTestFinished(() => running.close());
+    expect(new URL(running.baseUrl).hostname).toBe("localhost");
     const answer = await fetch(`${running.baseUrl}/agent/a/status`);
     expect(await answer.json()).toMatchObject({ agent_id: "a", state: "stopped" });
     const socket = new WebSocket(`${running.baseUrl.replace("http", "ws")}/ws/swarm`);

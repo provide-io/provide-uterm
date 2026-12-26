@@ -159,10 +159,6 @@ async fn recorded_requests() {
     let mut replayed = 0;
     for case in golden["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        // Here litevirt is spoken.
-        if case["body"]["target_id"] == "gt-litevirt" {
-            continue;
-        }
         let server = start(vec![
             target("gt-mem", TENANT, "memory"),
             target("gt-other", "other", "memory"),
