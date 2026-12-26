@@ -32,6 +32,9 @@ internal static class ManagerAuth
     /// <summary>Lets a manager run without a token on any address.</summary>
     private const string AllowUnauthenticatedEnvVar = "UTERM_MANAGER_ALLOW_UNAUTHENTICATED";
 
+    internal static bool OptedOut(Func<string, string?> getenv) =>
+        getenv(AllowUnauthenticatedEnvVar)?.Trim().ToLowerInvariant() is "1" or "true" or "yes";
+
     /// <summary>
     /// The token to ask for, or null where the manager may do without: on an address only this
     /// machine can reach, or where its operator says so; <paramref name="unprotected"/> is told
@@ -44,7 +47,7 @@ internal static class ManagerAuth
             if (!string.IsNullOrWhiteSpace(token)) return token.Trim();
         }
 
-        if (getenv(AllowUnauthenticatedEnvVar)?.Trim().ToLowerInvariant() is "1" or "true" or "yes")
+        if (OptedOut(getenv))
         {
             unprotected("explicit_opt_out");
             return null;
