@@ -66,7 +66,7 @@ describe("a tunnel", () => {
     const driving = await enter(driver);
     await driving.next("hello");
     driving.say("ls é\r");
-    expect((await agent.nextBytes()).toString()).toBe("ls é\r");
+    expect(await agent.nextBytes()).toEqual(Buffer.from(shows("ls é\r")));
     agent.say(shows("a.txt\r\n"));
     expect(await looking.next("term")).toMatchObject({ data: "a.txt\r\n" });
 

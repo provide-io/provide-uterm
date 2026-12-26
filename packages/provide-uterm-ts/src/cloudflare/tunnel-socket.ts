@@ -8,14 +8,15 @@
  *
  * Port of `provide.uterm.cloudflare.api.tunnel_routes`, and for what the agent
  * is sent, of `send_worker` of the hosted server: the agent is told what
- * somebody typed as the bytes themselves, and what they decided about a request
- * on the channel of the requests. It has nothing to pause or to step, so of
+ * somebody typed on the channel of the terminal, and what they decided about a
+ * request on that of the requests. It has nothing to pause or to step, so of
  * that it hears nothing.
  */
 
 import { ControlFrameDecoder, encodeControlFrame } from "../control-channel/index.ts";
 import { pyJsonDumps } from "../pycompat/index.ts";
 import {
+  CHANNEL_DATA,
   CHANNEL_HTTP,
   decodeControl,
   decodeFrame,
@@ -31,7 +32,10 @@ import { wallNow } from "./workerd.ts";
 export const TUNNEL_SCREEN_CHARS = 32_768;
 
 /** What the types of the messages on the channel of the requests begin with. */
-const HTTP_TYPE = "http_";
+const HTTP_TYPE = "http";
+
+/** Half a character: a surrogate without the other one. */
+const LONE_SURROGATE = /\p{Cs}/u;
 
 /** Take one message off a tunnel's socket. */
 export async function handleTunnelMessage(session: Session, message: Uint8Array): Promise<void> {
@@ -81,6 +85,17 @@ async function obey(session: Session, message: Record<string, unknown>): Promise
   }
 }
 
+/** Throw for what is in JSON, but cannot be sent on in it: a number that is not finite, and half a character. */
+function requireSendable(name: string, value: unknown): unknown {
+  if (value === Number.POSITIVE_INFINITY || value === Number.NEGATIVE_INFINITY || LONE_SURROGATE.test(name)) {
+    throw new Error("not in JSON");
+  }
+  if (typeof value === "string" && LONE_SURROGATE.test(value)) {
+    throw new Error("not in UTF-8");
+  }
+  return value;
+}
+
 /**
  * A message about a request, as it goes to whoever is watching.
  *
@@ -89,15 +104,17 @@ async function obey(session: Session, message: Record<string, unknown>): Promise
  */
 function httpMessage(payload: Uint8Array): Record<string, unknown> {
   const message = decodeControl(payload);
-  if (typeof message.type !== "string" || !message.type.startsWith(HTTP_TYPE)) {
+  const { type = HTTP_TYPE } = message;
+  if (typeof type !== "string" || !type.startsWith(HTTP_TYPE)) {
     throw new TunnelProtocolError("not about a request");
   }
   const shown = { ...message, _channel: "http" };
   try {
+    JSON.stringify(message, requireSendable);
     new ControlFrameDecoder().feed(encodeControlFrame(shown));
   } catch {
     // Nobody could be sent it, and it would be among the events all the same.
-    throw new TunnelProtocolError("more than a frame holds");
+    throw new TunnelProtocolError("not what a frame holds");
   }
   return shown;
 }
@@ -116,5 +133,5 @@ export function frameForTunnel(frame: Record<string, unknown>): Uint8Array | und
   if (type.startsWith(HTTP_TYPE)) {
     return encodeFrame(CHANNEL_HTTP, Buffer.from(pyJsonDumps(frame)));
   }
-  return type === "input" ? Buffer.from(String(frame.data)) : undefined;
+  return type === "input" ? encodeFrame(CHANNEL_DATA, Buffer.from(String(frame.data))) : undefined;
 }

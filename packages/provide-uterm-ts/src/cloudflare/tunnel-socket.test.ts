@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../serverauth/token-hash.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { Deployment, stubWorkerd, tokenFor, WORKER_TOKEN } from "../testing/cf-session.ts";
+import { loadGolden } from "../testing/golden.ts";
 import {
   CHANNEL_CONTROL,
   CHANNEL_DATA,
@@ -18,6 +19,11 @@ import {
   FLAG_EOF,
 } from "../tunnel/protocol.ts";
 import { isTunnel, TUNNEL_SCREEN_CHARS } from "./index.ts";
+
+/** What the reference passes on of what an agent says about requests. */
+const { tunnel_http: ABOUT_REQUESTS } = loadGolden<{
+  tunnel_http: { name: string; payload: string; viewer: Record<string, unknown>[] }[];
+}>("workerframes_golden.json");
 
 const START = 1_800_000_000;
 const PATH = "/tunnel/s1";
@@ -112,13 +118,27 @@ describe("the agent of a tunnel", () => {
     expect(browser.take()).toEqual([{ ...seen, _channel: "http" }]);
   });
 
+  it.each(ABOUT_REQUESTS)("passes on of what comes on the channel of the requests: $name", async (row) => {
+    const { app, agent, browser } = await running();
+    const before = app.ctx.rows("session_events");
+    await send(app, agent, shows(row.payload, CHANNEL_HTTP));
+    expect(browser.take()).toEqual(row.viewer);
+    expect(app.ctx.rows("session_events")).toBe(before + row.viewer.length);
+    expect(agent.closed).toEqual([]);
+  });
+
+  it("is written down as an event when it says nothing else", async () => {
+    const { app, agent } = await running();
+    await send(app, agent, about({ id: "r1" }));
+    expect(app.store.listEventsSince("s1", 0, 10).at(-1)).toMatchObject({ type: "event", data: { id: "r1" } });
+  });
+
   it.each([
     ["is no object", about([1]), "control payload must be a JSON object"],
     ["is no JSON", shows("{", CHANNEL_HTTP), "invalid control payload"],
-    ["has no type", about({ id: "r1" }), "not about a request"],
     ["is about something else", about({ type: "worker_disconnected" }), "not about a request"],
     ["has a type that is none", about({ type: ["http_req"] }), "not about a request"],
-    ["is more than a frame holds", about({ type: "http_req", body: "a".repeat(1_048_540) }), "more than a frame holds"],
+    ["is more than a frame holds", about({ type: "http_req", body: "a".repeat(1_048_540) }), "not what a frame holds"],
     ["is no frame", Buffer.from("x"), "frame too short"],
     ["is no order", shows("7", CHANNEL_CONTROL), "control payload must be a JSON object"],
   ])("is not passed on when it %s, and the next one is", async (_name, frame, problem) => {
@@ -190,13 +210,15 @@ describe("who may type into a tunnel", () => {
 });
 
 describe("what the agent of a tunnel is sent", () => {
-  it("is what was typed as it is, and what was decided about a request, and nothing else", async () => {
+  it("is what was typed, and what was decided about a request, and nothing else", async () => {
     const { app, agent, browser } = await running();
     // Being paused means nothing to it, so the hijack is not refused for that.
     await app.say(browser, { type: "hijack_request" });
     expect(browser.take()).toContainEqual(expect.objectContaining({ type: "hijack_state", hijacked: true }));
     await app.say(browser, "ls é\r");
-    expect(agent.bytes.splice(0)).toEqual([Buffer.from("ls é\r")]);
+    expect(agent.bytes.splice(0)).toEqual(
+      [encodeFrame(CHANNEL_DATA, Buffer.from("ls é\r"))].map((sent) => Buffer.from(sent)),
+    );
     const [now, browserNow] = app.evict() as [FakeSocket, FakeSocket];
     const decision = { type: "http_action", id: "r1", action: "drop" };
     await app.say(browserNow, decision);

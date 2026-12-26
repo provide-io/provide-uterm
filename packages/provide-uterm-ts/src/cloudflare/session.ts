@@ -533,7 +533,7 @@ export class Session {
 
   /** Record what the worker said, and pass it on to whoever is watching or asked for it. */
   publish(frame: Record<string, unknown>): SessionEvent {
-    const event = this.state.store.appendEvent(this.state.workerId, String(frame.type), frame);
+    const event = this.state.store.appendEvent(this.state.workerId, String(frame.type ?? "event"), frame);
     this.broadcast(frame);
     this.#ctx.waitUntil(this.#webhooks.fire(this.state.workerId, event));
     const text = plainText(frame);
