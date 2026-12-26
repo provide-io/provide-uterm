@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
@@ -75,6 +76,9 @@ func (r *SessionRegistryImpl) newWorkerBridge(e *sessionEntry) *bridge.TermBridg
 	watching, settles := r.observersFor(e)
 	cfg.Observer, cfg.RecordScreens = append(multiObserver{link}, watching...), settles
 	link.bridge = bridge.New(cfg)
+	if speaker, speaks := e.conn.(connectors.Speaker); speaks {
+		speaker.Listen(link.bridge.Say)
+	}
 	return link.bridge
 }
 
@@ -105,6 +109,10 @@ func (l *hubLink) AttemptStarted() {
 func (l *hubLink) Connected() error {
 	l.update(func(e *sessionEntry) {
 		e.lifecycle, e.linked, e.lastErr = server.LifecycleRunning, true, nil
+		if speaker, speaks := e.conn.(connectors.Speaker); speaks {
+			// It is put back in the session's own mode, whatever was typed before.
+			_ = speaker.SetMode(e.inputMode)
+		}
 	})
 	return nil
 }
