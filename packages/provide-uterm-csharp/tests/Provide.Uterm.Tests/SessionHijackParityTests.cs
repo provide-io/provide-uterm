@@ -530,13 +530,20 @@ public sealed class SessionHijackParityTests
         await using (server)
         using (http)
         {
-            var nonsense = await http.PostAsync(
-                "/worker/provide-shell/input_mode", Json("""{"input_mode": "sideways"}"""));
+            // One that cannot be read, or says no mode, asks for none: the session keeps its own.
+            (await http.PostAsync("/worker/provide-shell/input_mode", Json("""{"input_mode": "open"}"""))).EnsureSuccessStatusCode();
+            foreach (var body in new[] { """{"input_mode": "sideways"}""", """{"input_mode": null}""", "{}", "{", "[]", "" })
+            {
+                var nonsense = await http.PostAsync("/worker/provide-shell/input_mode", Json(body));
 
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, nonsense.StatusCode);
-            Assert.Equal(
-                "input_mode must be 'open' or 'hijack'",
-                (await nonsense.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+                Assert.Equal((body, HttpStatusCode.UnprocessableEntity), (body, nonsense.StatusCode));
+                Assert.Equal(
+                    "input_mode must be 'open' or 'hijack'",
+                    (await nonsense.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+            }
+
+            var kept = await http.GetFromJsonAsync<JsonElement>("/api/sessions/provide-shell");
+            Assert.Equal("open", kept.GetProperty("input_mode").GetString());
 
             // A session that was never started has a definition to authorize
             // against but no worker state in the hub.
