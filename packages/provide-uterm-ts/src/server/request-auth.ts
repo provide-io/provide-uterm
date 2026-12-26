@@ -88,7 +88,10 @@ export async function requestCaller(app: AppServices, caller: Caller, path: stri
 
 /** Whether what an upgrade to `path` brings is a worker's token, which is no JWT. */
 function isWorker(app: AppServices, { headers, clientAddress }: Caller, path: string): boolean {
-  const token = extractBearerToken(headers) ?? "";
+  const token = extractBearerToken(headers);
+  if (token === undefined) {
+    return false;
+  }
   const { worker_bearer_token: expected } = app.auth;
   const isTunnel = path.startsWith(TUNNEL_SOCKETS);
   if (expected && (isTunnel || path.startsWith(WORKER_SOCKETS)) && digestsMatch(token, expected)) {

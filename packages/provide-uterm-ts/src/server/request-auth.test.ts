@@ -6,8 +6,11 @@
 /** Who an upgrade is from: a worker, a caller like any other, or everybody at once in a test of a browser. */
 
 import { describe, expect, it } from "vitest";
+import { anonymousPrincipal } from "../serverauth/index.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { ADMIN, serve } from "../testing/served.ts";
+import { built } from "../testing/sharing.ts";
+import { upgradeCaller } from "./request-auth.ts";
 
 const WORKER = { Authorization: `Bearer ${JWT_AUTH.worker_bearer_token}` };
 
@@ -17,7 +20,25 @@ async function upgraded(path: string, headers: Record<string, string>, server = 
   return answer instanceof Response ? answer.status : 101;
 }
 
+/** Who an upgrade is from. */
+async function callerAt(path: string, headers: Record<string, string>, options = {}) {
+  const { app } = built(() => serve(undefined, undefined, options));
+  return upgradeCaller(app, { headers: new Headers(headers) }, path);
+}
+
+const adminBy = (subject: string) => ({
+  principal: { ...anonymousPrincipal(), subject_id: subject, roles: new Set(["admin"]), scopes: new Set(["*"]) },
+});
+
 describe("a worker", () => {
+  it("is an admin who may do everything", async () => {
+    expect(await callerAt("/ws/worker/s1/term", WORKER)).toEqual(adminBy("worker"));
+  });
+
+  it("is not let in for having no token", async () => {
+    await expect(callerAt("/tunnel/s1", {})).resolves.toEqual({ principal: anonymousPrincipal() });
+  });
+
   it("is known by the workers' token at a worker's socket, and nowhere else", async () => {
     expect(await upgraded("/ws/worker/s1/term", WORKER)).toBe(101);
     expect(await upgraded("/ws/browser/s1/term", WORKER)).toBe(401);
@@ -37,6 +58,7 @@ describe("a browser", () => {
   it("is an admin's in a test of one, but no request is", async () => {
     const server = serve(undefined, undefined, { testMode: true });
     expect(await upgraded("/ws/browser/s1/term", {}, server)).toBe(101);
+    expect(await callerAt("/ws/browser/s1/term", {}, { testMode: true })).toEqual(adminBy("test-admin"));
     expect((await server.app.handle(new Request("http://127.0.0.1/api/sessions"))).status).toBe(401);
   });
 });

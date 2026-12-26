@@ -8,6 +8,7 @@ import { encodeControlFrame } from "../../control-channel/index.ts";
 import { MAX_WAITING_CHARS } from "../../hub/index.ts";
 import { noopLogger } from "../../telemetry/index.ts";
 import { loadGolden, must } from "../../testing/golden.ts";
+import { recording } from "../../testing/recording-logger.ts";
 import {
   BrowserOutbox,
   FAR_BEHIND_CHARS,
@@ -192,15 +193,40 @@ describe("a connection with an outbox", () => {
     const said = expect(sending).rejects.toThrow("connection closed");
     reader.leave();
     await said;
+    await settled();
+    // It is for the sender to end the conversation.
+    expect(reader.closed).toBeNull();
+  });
+
+  it("sends at once to one that keeps up, and leaves no clock running", async () => {
+    const { reader, outbox } = alone();
+    reader.reads(null);
+    await outbox.sendText(LINE);
+    void outbox.sendText(frame(2, "term", 10));
+    expect(reader.got).toEqual([1, 2]);
+    await settled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("sends what came while a prompt send was under way", async () => {
+    const { reader, outbox } = alone();
+    const sent = [outbox.sendText(LINE), outbox.sendText(frame(2, "term", 10))];
+    reader.reads(null);
+    await Promise.all(sent);
+    await settled();
+    expect(reader.got).toEqual([1, 2]);
   });
 
   it("ends when the browser goes while something waits", async () => {
-    const { reader, outbox } = alone();
+    const { logger, lines } = recording();
+    const { reader, outbox } = alone({ logger });
     await Promise.all([outbox.sendText(LINE), outbox.sendText(LINE), pass(PATIENCE_MS)]);
     reader.leave();
     await settled();
     await expect(outbox.sendText(LINE)).rejects.toThrow("connection closed");
     expect(reader.got).toEqual([]);
+    const error = new Error("connection closed");
+    expect(lines).toEqual([{ level: "warn", event: "browser_outbox_ended", fields: { error } }]);
   });
 
   it("says goodbye after what waits", async () => {
@@ -219,10 +245,13 @@ describe("a connection with an outbox", () => {
 
   it("says goodbye all the same to one that does not read", async () => {
     const { reader, outbox } = alone();
-    await Promise.all([outbox.sendText(LINE), pass(PATIENCE_MS)]);
+    await Promise.all([outbox.sendText(LINE), outbox.sendText(frame(2, "term", 10)), pass(PATIENCE_MS)]);
     outbox.close(4410, "taken back");
     await pass(LAST_WORDS_MS);
     expect(reader.closed).toEqual([4410, "taken back"]);
+    reader.reads(null);
+    await settled();
+    expect(reader.got).toEqual([1]);
   });
 
   it("hears nothing more once it closes", async () => {
@@ -232,6 +261,88 @@ describe("a connection with an outbox", () => {
     outbox.close(1000);
     expect(await last).toBeUndefined();
     expect(await outbox.receive(1)).toBeUndefined();
+  });
+
+  it("does not wait for a word once it closes", async () => {
+    const { reader, outbox } = alone();
+    reader.receive = () => new Promise(() => undefined);
+    outbox.close(1000);
+    expect(await outbox.receive(1)).toBeUndefined();
+  });
+
+  /** One frame that is being sent, and so much behind it that nobody else should print. */
+  const flood = [LINE, frame(2, "term", FAR_BEHIND_CHARS + 1)];
+
+  /** Send all of `frames`, and tell when that is over. */
+  function senderOf(outbox: BrowserOutbox, frames: readonly string[]) {
+    const sender = { isOver: false };
+    void Promise.all(frames.map((text) => outbox.sendText(text))).then(() => {
+      sender.isOver = true;
+    });
+    return sender;
+  }
+
+  it("holds nobody up any more once another browser comes", async () => {
+    const { pace, outbox } = alone();
+    const sender = senderOf(outbox, flood);
+    await settled();
+    expect(sender.isOver).toBe(false);
+    outboxFor(new Reader(), pace);
+    await settled();
+    expect(sender.isOver).toBe(true);
+  });
+
+  it("holds up only as long, whoever else waits by then", async () => {
+    const { outbox } = alone();
+    const first = senderOf(outbox, flood);
+    await pass(HOLD_UP_MS / 2);
+    const second = senderOf(outbox, [frame(3, "term", 1)]);
+    await pass(HOLD_UP_MS / 2 - 1);
+    expect([first.isOver, second.isOver]).toEqual([false, false]);
+    await pass(1);
+    expect([first.isOver, second.isOver]).toEqual([true, true]);
+    // It is not waited for again, until it reads.
+    expect(outbox.reading).toBe(false);
+  });
+
+  it("holds up again for one that did read something", async () => {
+    const { reader, outbox } = alone();
+    const sender = senderOf(outbox, [...flood, frame(3, "term", FAR_BEHIND_CHARS + 1)]);
+    await pass(HOLD_UP_MS / 2);
+    reader.reads(1);
+    await pass(HOLD_UP_MS / 2);
+    expect(sender.isOver).toBe(true);
+    expect(outbox.reading).toBe(true);
+    // And for one that read nothing for a while, and then did.
+    await Promise.all([outbox.sendText(LINE), pass(HOLD_UP_MS)]);
+    expect(outbox.reading).toBe(false);
+    reader.reads(1);
+    await settled();
+    expect(outbox.reading).toBe(true);
+  });
+
+  it("holds nobody up once another has caught up, before it has read the screen", async () => {
+    const { reader, pace, outbox } = alone();
+    const slow = new Reader();
+    const other = outboxFor(slow, pace);
+    // The one misses output, and the other is far behind.
+    const missing = senderOf(outbox, [LINE, frame(2, "term", MAX_WAITING_CHARS + 1)]);
+    const sender = senderOf(other, flood);
+    await settled();
+    expect([missing.isOver, sender.isOver, outbox.reading]).toEqual([true, false, false]);
+    reader.reads(1);
+    await settled();
+    expect(reader.got).toEqual([1]);
+    expect([outbox.reading, sender.isOver]).toEqual([true, true]);
+  });
+
+  it("sends nothing more once it is stopped", async () => {
+    const { reader, outbox } = alone();
+    await Promise.all([outbox.sendText(LINE), outbox.sendText(frame(2, "term", 10)), pass(PATIENCE_MS)]);
+    await outbox.stop();
+    reader.reads(null);
+    await settled();
+    expect(reader.got).toEqual([1]);
   });
 
   it("closes one whose screen may not be shown", async () => {
