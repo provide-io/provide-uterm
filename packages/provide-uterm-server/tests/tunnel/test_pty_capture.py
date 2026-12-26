@@ -264,11 +264,15 @@ class TestTtyProxy:
             os.close(write_end)
 
     @pytest.mark.asyncio
-    async def test_write_local(self) -> None:
-        """write_local() doesn't raise."""
-        proxy = TtyProxy()
-        proxy._fd = 1  # stdout
-        await proxy.write_local(b"")
+    async def test_what_a_viewer_types_is_shown_at_once(self) -> None:
+        read_end, write_end = os.pipe()
+        os.set_blocking(read_end, False)
+        try:
+            with open(write_end, "w") as shown, patch("sys.stdout", shown):  # noqa: PTH123  # it is no path
+                await TtyProxy().write_local(b"typed")
+                assert os.read(read_end, 100) == b"typed"
+        finally:
+            os.close(read_end)
 
     def test_not_a_tty_with_pipe_fd(self) -> None:
         """start() raises OSError when fd is valid but not a TTY."""

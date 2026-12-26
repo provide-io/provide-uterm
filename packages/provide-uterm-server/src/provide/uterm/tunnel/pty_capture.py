@@ -212,8 +212,13 @@ class TtyProxy:
         return typed
 
     async def write_local(self, data: bytes) -> None:
-        """Write to stdout."""
-        await _in_own_thread(lambda: sys.stdout.buffer.write(data))
+        """Write to stdout, where it is seen at once."""
+
+        def show() -> None:
+            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.flush()
+
+        await _in_own_thread(show)
 
     def term_size(self) -> tuple[int, int]:
         """Return current (cols, rows) of the local TTY."""
