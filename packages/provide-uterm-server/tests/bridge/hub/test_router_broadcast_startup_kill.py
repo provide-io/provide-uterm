@@ -266,3 +266,24 @@ async def test_the_state_of_a_hijack_is_told_once_and_as_this_browser_sees_it() 
     told = [event.control for call in starting.send_text.call_args_list for event in decoder.feed(call.args[0])]
     assert [frame["type"] for frame in told] == ["http_req", "hijack_state", "http_req"]
     assert told[1]["owner"] == "me"
+
+
+@pytest.mark.parametrize("kind", ["presence_sync", "presence_leave", "presence_update", "control_transfer"])
+@pytest.mark.parametrize("only_watches", [False, True])
+async def test_who_is_there_is_not_for_one_that_only_watches(kind: str, only_watches: bool) -> None:
+    hub = await _hub()
+    greeted, starting = await _pending(hub), await _pending(hub)
+    await hub.activate_browser_broadcasts(_WORKER, greeted)
+    for ws in (greeted, starting):
+        ws.state.uterm_only_watches = only_watches
+        ws.send_text.reset_mock()
+
+    await hub.broadcast(_WORKER, {"type": kind, "url": kind})
+    await hub.broadcast(_WORKER, _http(1))
+    await hub.activate_browser_broadcasts(_WORKER, starting)
+
+    told = [] if only_watches else [kind]
+    assert _delivered(greeted) == [*told, "/api/1"]
+    # Where a cursor is, is not held for one that is still being greeted.
+    held = [] if kind == "presence_update" else told
+    assert _delivered(starting) == [*held, "/api/1"]
