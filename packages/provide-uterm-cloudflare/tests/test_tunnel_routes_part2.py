@@ -47,7 +47,7 @@ class TestTunnelAuthz:
         request.url = "https://example.com/api/tunnels"
         request.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal"}))
 
-        principal = Principal(subject_id="alice", roles=frozenset({"viewer"}))
+        principal = Principal(subject_id="alice", roles=frozenset({"operator"}))
         resp = await handle_tunnels(request, env, principal)
         assert resp.status == 200
         stored = json.loads(kv.put.call_args[0][1])

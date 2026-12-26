@@ -15,7 +15,7 @@ import pytest
 from provide.uterm.cloudflare.api._pam import handle_pam_event
 from provide.uterm.cloudflare.api._profiles import route_profiles
 from provide.uterm.cloudflare.api._tunnel_api import handle_tunnels
-from provide.uterm.cloudflare.config import CloudflareConfig
+from provide.uterm.cloudflare.config import CloudflareConfig, JwtConfig
 from provide.uterm.cloudflare.entry.handlers import _handle_connect
 
 from provide.uterm.server.bridge.identity import Principal
@@ -39,13 +39,13 @@ async def _answer(route: str, body: Any, kv: Any) -> Any:
     env = SimpleNamespace(SESSION_REGISTRY=kv)
     request = _request(body)
     if route == "connect":
-        return await _handle_connect(request, env, CloudflareConfig())
+        return await _handle_connect(request, env, CloudflareConfig(jwt=JwtConfig(mode="dev")))
     if route == "pam":
         return await handle_pam_event(request, env)
     if route == "tunnels":
         return await handle_tunnels(request, env)
     path, method = {"create": ("/api/profiles", "POST"), "update": ("/api/profiles/p1", "PUT")}[route]
-    return await route_profiles(request, env, path, method, Principal("alice"))
+    return await route_profiles(request, env, path, method, Principal("alice", roles=frozenset({"operator"})))
 
 
 async def _refused(route: str, body: Any, problem: str) -> None:

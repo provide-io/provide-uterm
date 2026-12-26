@@ -21,7 +21,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from provide.uterm.cloudflare.api._body import body_problem, read_json_or_default
-from provide.uterm.cloudflare.auth.access import belongs, owns, runs_the_deployment
+from provide.uterm.cloudflare.auth.access import belongs, may_make_sessions, owns, runs_the_deployment
 
 from provide.uterm.json_nesting import loads
 
@@ -171,7 +171,7 @@ async def _create(request: object, kv: object, principal: Principal) -> object:
     ct = body.get("connector_type") or "ssh"
     if ct not in _CONNECTOR_TYPES:
         return json_response({"detail": f"invalid connector_type: {ct}"}, status=422)
-    if ct == "ushell" and not runs_the_deployment(principal):
+    if not may_make_sessions(principal) or (ct == "ushell" and not runs_the_deployment(principal)):
         return json_response({"detail": "insufficient privileges"}, status=403)
     profile = {
         "profile_id": f"profile-{uuid.uuid4().hex[:12]}",
@@ -231,7 +231,7 @@ async def _connect(
     p = await _find(kv, pid, principal)
     if p is None:
         return json_response({"detail": f"unknown profile: {pid}"}, status=404)
-    if not _can_access(p, principal):
+    if not _can_access(p, principal) or not may_make_sessions(principal):
         return json_response({"detail": "insufficient privileges"}, status=403)
     # The only field the FastAPI route takes from the body is ``password``, and
     # credentials must never be persisted to KV (see the connector_config note

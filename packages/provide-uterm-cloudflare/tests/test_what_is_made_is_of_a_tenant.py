@@ -77,12 +77,20 @@ async def test_a_profile_is_of_a_tenant(expected: dict[str, Any]) -> None:
             unused = await fleet.ask(template.format(profile_id="none"), WHO[person], method, {})
             if wanted == "not there":
                 assert (answer.status, answer.body.replace(profile_id, "none")) == (404, unused.body)
-            elif person == "vic of acme" and door.endswith("/connect") and expected["visibility"] == "shared":
-                assert answer.status == 200  # A viewer connects from a profile here.
             else:
                 assert answer.status == (403 if wanted == "refused" else wanted), door
             listed = _read(await fleet.ask("/api/profiles", WHO[person]))
             assert bool(listed) == (expected["listed"][person] and method + str(wanted) != "DELETE200"), person
+
+
+@pytest.mark.parametrize("make", [make for make in MAKES if make["method"] == "POST"], ids=lambda make: make["path"])
+async def test_whoever_may_only_watch_makes_nothing(make: dict[str, Any]) -> None:
+    fleet = Fleet()
+    profile = await _profile(fleet, visibility="shared")
+    before = dict(fleet.registry.data)
+    path = make["path"].format(profile_id=profile["profile_id"])
+    answer = await fleet.ask(path, WHO["vic of acme"], "POST", make["body"])
+    assert (answer.status, fleet.registry.data) == (403, before)
 
 
 async def test_only_an_admin_without_a_tenant_has_a_shell() -> None:

@@ -32,6 +32,11 @@ def runs_the_deployment(principal: Principal) -> bool:
     return "admin" in principal.roles and principal.tenant_id is None
 
 
+def may_make_sessions(principal: Principal) -> bool:
+    """Whether somebody may make sessions, and what they are made from. A viewer watches."""
+    return resolve_role(principal) != "viewer"
+
+
 def is_admin_of(principal: Principal, session_id: str) -> bool:
     return "admin" in principal.roles or principal.admin_session_scope == session_id
 

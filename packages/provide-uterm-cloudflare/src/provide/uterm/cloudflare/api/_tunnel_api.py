@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
     from provide.uterm.cloudflare.cf_types import Response, json_response
     from provide.uterm.cloudflare.state.registry import entry_has_digest_of, kv_text
+
+    from provide.uterm.server.bridge.identity import Principal
 else:
     try:
         from provide.uterm.cloudflare.cf_types import Response, json_response
@@ -93,7 +95,7 @@ def _requested_ttl(raw: Any) -> int | None:
         return None
 
 
-async def handle_tunnels(request: object, env: object, principal: object | None = None) -> object:
+async def handle_tunnels(request: object, env: object, principal: Principal | None = None) -> object:
     """Handle POST /api/tunnels — create a tunnel session with share tokens.
 
     When ``principal`` is provided (JWT mode with authenticated caller),
@@ -106,6 +108,8 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
     method = str(getattr(request, "method", "GET")).upper()
     if method != "POST":
         return json_response({"error": "method not allowed"}, status=405)
+    if principal is not None and not access.may_make_sessions(principal):
+        return json_response({"error": "forbidden"}, status=403)
     body = await read_json_or_default(request)
     if not isinstance(body, dict):
         return json_response({"error": "request body must be a JSON object"}, status=422)

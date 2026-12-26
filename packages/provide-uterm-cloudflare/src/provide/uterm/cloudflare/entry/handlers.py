@@ -20,7 +20,7 @@ from provide.uterm.cloudflare._session_ids import is_a_shell, path_of
 from provide.uterm.cloudflare.api._body import body_problem, read_json_or_default
 from provide.uterm.cloudflare.api._cross_site import changes_state, is_cross_site
 from provide.uterm.cloudflare.api._delete_sessions import delete_sessions
-from provide.uterm.cloudflare.auth.access import belongs, may_read, session_record
+from provide.uterm.cloudflare.auth.access import belongs, may_make_sessions, may_read, session_record
 from provide.uterm.cloudflare.entry import auth as _auth_mod
 from provide.uterm.cloudflare.entry.admission import turn_away
 from provide.uterm.cloudflare.entry.auth import _require_jwt, _runs_the_deployment
@@ -103,6 +103,8 @@ async def _handle_connect(request: object, env: object, config: CloudflareConfig
         return json_response({"error": problem}, status=422)
     connector_type = body.get("connector_type") or "shell"
     principal = await _decode_jwt_principal(request, config)
+    if principal is not None and not may_make_sessions(principal):
+        return json_response({"error": "forbidden"}, status=403)
     if connector_type == "ushell" and not _runs_the_deployment(principal, config):
         return json_response({"error": "forbidden"}, status=403)
     prefix = "ushell" if connector_type == "ushell" else "connect"
