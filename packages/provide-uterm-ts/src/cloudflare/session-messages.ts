@@ -59,8 +59,8 @@ export async function handleMessage(
     }
     if (from === "browser") {
       await handleBrowserFrame(session, socket, frame);
-    } else if (!handleWorkerFrame(session, socket, frame)) {
-      return;
+    } else {
+      handleWorkerFrame(session, socket, frame);
     }
   }
 }
@@ -74,8 +74,7 @@ function refuse(session: Session, socket: RuntimeSocket, message: string): void 
 // The worker
 // ---------------------------------------------------------------------------
 
-/** @returns Whether the worker is still one to listen to. */
-function handleWorkerFrame(session: Session, socket: RuntimeSocket, frame: SessionFrame): boolean {
+function handleWorkerFrame(session: Session, socket: RuntimeSocket, frame: SessionFrame): void {
   switch (frame.type) {
     case "snapshot":
       session.state.snapshot = frame;
@@ -85,15 +84,15 @@ function handleWorkerFrame(session: Session, socket: RuntimeSocket, frame: Sessi
       break;
     case "worker_hello":
       if (!greet(session, socket, frame)) {
-        return false;
+        // It was hung up on.
+        return;
       }
       break;
   }
   session.publish(frame);
-  return true;
 }
 
-/** Agree on a version with a worker, and take its mode over. */
+/** Agree on a version with a worker, and take its mode over. @returns Whether there is one, or it is hung up on. */
 function greet(session: Session, socket: RuntimeSocket, frame: SessionFrame): boolean {
   const range = (frame.protocol ?? {}) as { min?: number; max?: number };
   const legacy = Math.max(1, Number(frame.protocol_version ?? 1));
@@ -156,8 +155,8 @@ async function handleBrowserFrame(session: Session, socket: RuntimeSocket, frame
       }
       break;
     case "presence_update":
-      await session.learnEntry();
     case "queued_input":
+      await session.learnEntry();
       if (session.meets(socket)) {
         session.broadcast(frame, socket);
       }
@@ -386,8 +385,8 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
 
   if (resumed.driving) {
     await session.broadcastHijackState();
-  await session.learnEntry();
   }
+  await session.learnEntry();
   session.send(socket, helloAgain(session, resumed.role, resumed.token, session.meets(socket)));
   session.send(socket, { ...session.hijackState(socket) });
   if (session.state.snapshot !== undefined) {
