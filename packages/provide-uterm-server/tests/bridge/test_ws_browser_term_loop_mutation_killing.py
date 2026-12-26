@@ -292,8 +292,8 @@ class FakeHub:
         self._record("hijack_state_msg_for", worker_id, websocket)
         return {"type": "hijack_state"}
 
-    async def request_snapshot(self, worker_id: str) -> None:
-        self._record("request_snapshot", worker_id)
+    async def request_screen_for(self, worker_id: str, ws: Any) -> None:
+        self._record("request_screen_for", worker_id, ws)
 
     async def activate_browser_broadcasts(self, worker_id: str, websocket: Any) -> None:
         self._record("activate_browser_broadcasts", worker_id, websocket)

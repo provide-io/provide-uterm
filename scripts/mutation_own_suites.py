@@ -105,6 +105,9 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/bridge/hub/test_startup_window_redaction.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_router_broadcast_startup_kill.py",
     ),
+    "src/provide/uterm/server/bridge/hub/screen_for_one.py": (
+        "packages/provide-uterm-server/tests/bridge/hub/test_screen_for_one.py",
+    ),
     "src/provide/uterm/server/bridge/routes/departure.py": (
         "packages/provide-uterm-server/tests/bridge/test_departure.py",
     ),

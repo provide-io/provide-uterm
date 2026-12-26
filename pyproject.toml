@@ -557,6 +557,8 @@ source_paths = [
     "src/provide/uterm/server/bridge/browser_outbox.py",
     # What is held for a browser that is still being greeted, and its release.
     "src/provide/uterm/server/bridge/hub/startup_backlog.py",
+    # The present screen for whoever joins, which nobody else may notice. OWN_SUITES.
+    "src/provide/uterm/server/bridge/hub/screen_for_one.py",
     # What a connection held is given back though its handler is cancelled.
     "src/provide/uterm/server/bridge/routes/departure.py",
     # How deep JSON from outside may nest, checked before it is parsed: the count,
@@ -1017,9 +1019,10 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/server/test_webhook_browser_role_signature.py",
     "packages/provide-uterm-server/tests/server/test_webhook_egress.py",
     "packages/provide-uterm-server/tests/server/test_webhook_extensions.py",
-    # browser_outbox.py, routes/departure.py, json_nesting.py, server/json_bodies.py
-    # and server/body_limit.py.
+    # browser_outbox.py, screen_for_one.py, routes/departure.py, json_nesting.py,
+    # server/json_bodies.py and server/body_limit.py.
     "packages/provide-uterm-server/tests/bridge/test_browser_outbox.py",
+    "packages/provide-uterm-server/tests/bridge/hub/test_screen_for_one.py",
     "packages/provide-uterm-server/tests/bridge/test_departure.py",
     "packages/provide-uterm-server/tests/bridge/test_behind_an_outbox.py",
     "packages/provide-uterm/tests/test_json_nesting.py",

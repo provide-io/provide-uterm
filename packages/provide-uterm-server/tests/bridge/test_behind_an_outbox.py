@@ -28,7 +28,7 @@ class _Hub:
         self.ws_idle_timeout_s = 12.5
         self._background_tasks: set[Any] = set()
         self.get_last_snapshot = AsyncMock(return_value=_SCREEN)
-        self.request_snapshot = AsyncMock()
+        self.request_screen_for = AsyncMock()
 
 
 def _socket() -> Any:
@@ -71,7 +71,7 @@ async def test_an_outbox_is_given_the_screen_of_its_browser(
     assert (of_hub, worker_id) == (hub, "w1")
     # As this browser may see it, which the hub knows by the socket it was registered with.
     assert [call.args for call in hub.get_last_snapshot.await_args_list] == [("w1", socket)] * 2
-    hub.request_snapshot.assert_awaited_once_with("w1")
+    hub.request_screen_for.assert_awaited_once_with("w1", socket)
     assert hub.browser_paces == {}
 
 
