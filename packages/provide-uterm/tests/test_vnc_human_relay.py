@@ -7,12 +7,15 @@
 from __future__ import annotations
 
 import io
+import os
 import socket
 import threading
 import time
 from contextlib import suppress
+from pathlib import Path
 
-from provide.uterm.vnc import run_human_relay_streams
+import pytest
+from provide.uterm.vnc import hang_up, run_human_relay_streams
 
 from provide.uterm.bridge.policy import can_inject
 
@@ -329,15 +332,16 @@ class _NoFlushWriter:
 
 
 class _FakeFdStream:
-    """Stream that reports a fileno so _unblock_fd_stream acts on its close()."""
+    """Stream with a descriptor, so that hang_up closes it. It is one of its own, and no socket."""
 
     def __init__(self, data: bytes = b"", *, close: object = "default") -> None:
         self._buf = io.BytesIO(data)
+        self._null = Path(os.devnull).open("rb")  # noqa: SIM115
         if close != "default":
             self.close = close  # type: ignore[assignment]
 
     def fileno(self) -> int:
-        return 3  # any int; _unblock_fd_stream only checks fileno() exists
+        return self._null.fileno()
 
     def read(self, n: int) -> bytes:
         return self._buf.read(n)
@@ -390,8 +394,6 @@ def test_pump_read_oserror_is_logged_not_fatal() -> None:
 
 def test_pump_read_fatal_error_is_reraised() -> None:
     # A non-OSError pump failure propagates after the relay unwinds.
-    import pytest
-
     with pytest.raises(RuntimeError, match="boom"):
         run_human_relay_streams(
             io.BytesIO(_handshake()),
@@ -411,21 +413,6 @@ def test_unblock_fd_close_oserror_swallowed() -> None:
         raise OSError("already closed")
 
     browser_w = _FakeFdStream(close=_raise)
-    run_human_relay_streams(
-        io.BytesIO(_handshake()),
-        browser_w,  # type: ignore[arg-type]
-        io.BytesIO(),
-        io.BytesIO(),
-        can_inject=None,
-        session_id="s",
-        lease_id="l",
-        principal_id="p",
-        principal_role="operator",
-    )
-
-
-def test_unblock_fd_close_not_callable_is_skipped() -> None:
-    browser_w = _FakeFdStream(close=None)
     run_human_relay_streams(
         io.BytesIO(_handshake()),
         browser_w,  # type: ignore[arg-type]
@@ -462,3 +449,80 @@ def test_a_console_with_a_picture_that_stands_still_ends_with_its_client() -> No
     assert not [thread.name for thread in threading.enumerate() if "vnc" in thread.name]
     with console:
         assert console.recv(100) == _handshake() + b"bye"
+
+
+def test_a_writer_wakes_up_though_its_socket_is_half_shut() -> None:
+    """macOS refuses to shut down both ways of a socket when one is shut already."""
+    ours, theirs = socket.socketpair()
+    writer = ours.makefile("wb", buffering=0)
+
+    def fill() -> None:
+        with pytest.raises(OSError):  # which one is the system's affair
+            while True:
+                writer.write(bytes(65_536))
+
+    blocked = threading.Thread(target=fill, daemon=True)
+    blocked.start()
+    time.sleep(0.2)
+    theirs.shutdown(socket.SHUT_WR)
+    hang_up(writer)  # type: ignore[arg-type]
+    blocked.join(5)
+    assert not blocked.is_alive()
+    assert writer.closed
+    ours.close()
+    theirs.close()
+
+
+def test_what_the_console_sends_after_its_client_is_gone_is_read() -> None:
+    """Up to its own end, which comes once it was told that nothing more will be sent."""
+    console, upstream = socket.socketpair()
+    reader, writer = upstream.makefile("rb", buffering=0), upstream.makefile("wb", buffering=0)
+    upstream.close()
+    ended: list[bytes] = []
+
+    def serve() -> None:
+        got = b""
+        while piece := console.recv(100):
+            got += piece
+        # More than any socket holds: it all goes through only if somebody reads it.
+        console.sendall(bytes(8_000_000))
+        console.close()
+        ended.append(got)
+
+    serving = threading.Thread(target=serve, daemon=True)
+    serving.start()
+    run_human_relay_streams(
+        io.BytesIO(_handshake()),
+        io.BytesIO(),
+        reader,  # type: ignore[arg-type]
+        writer,  # type: ignore[arg-type]
+        can_inject=_policy_allow,
+        session_id="s1",
+        lease_id="lease-1",
+        principal_id="alice",
+        principal_role="operator",
+        on_client_gone=lambda: writer.write(b"bye"),
+    )
+    serving.join(5)
+    assert ended == [_handshake() + b"bye"]
+
+
+def test_a_browser_that_takes_no_more_is_reported_once_and_the_console_read_on() -> None:
+    told: list[bool] = []
+    upstream = io.BytesIO(bytes(200_000))
+    browser = io.BytesIO()
+    browser.close()
+    run_human_relay_streams(
+        io.BytesIO(_handshake()),
+        browser,
+        upstream,
+        io.BytesIO(),
+        can_inject=None,
+        session_id="s",
+        lease_id="l",
+        principal_id="p",
+        principal_role="operator",
+        on_upstream_eof=lambda: told.append(True),
+    )
+    assert told == [True]
+    assert upstream.read() == b""

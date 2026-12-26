@@ -188,6 +188,10 @@ class _HeldDown:
     def flush(self) -> None:
         self._upstream.flush()
 
+    def fileno(self) -> int:
+        """For the relay, which tells the console by it that nothing more comes."""
+        return self._upstream.fileno()
+
     def anything(self) -> bool:
         return bool(self._keys) or self._pointer is not None
 
@@ -214,9 +218,12 @@ def _close_quietly(obj: Any) -> None:
             close()
 
 
-def _shutdown_quietly(sock: socket.socket, how: int = socket.SHUT_RDWR) -> None:
-    with suppress(OSError):
-        sock.shutdown(how)
+def _shutdown_quietly(sock: socket.socket, *ways: int) -> None:
+    # Each way for itself: macOS refuses to shut down both of a socket that has
+    # been shut down in one, and whoever waits for it would wait on.
+    for way in ways or (socket.SHUT_RD, socket.SHUT_WR):
+        with suppress(OSError):
+            sock.shutdown(way)
 
 
 async def _close_ws(websocket: WebSocket, *, code: int, reason: str) -> None:

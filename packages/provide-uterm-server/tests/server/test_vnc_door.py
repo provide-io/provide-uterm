@@ -92,7 +92,9 @@ def test_an_operator_with_a_control_link(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize(
-    ("scopes", "close"), [({DRIVE}, REFUSED), ({ATTACH}, REFUSED), ({ATTACH, DRIVE}, LET_IN)], ids=str
+    ("scopes", "close"),
+    [({DRIVE}, REFUSED), ({ATTACH}, REFUSED), ({ATTACH, DRIVE}, LET_IN)],
+    ids=lambda value: str(sorted(value)) if isinstance(value, set) else str(value),
 )
 def test_scopes(client: TestClient, scopes: set[str], close: tuple[int, str]) -> None:
     signed_in = LocalIdentityProvider._principal_from_header_auth
@@ -109,7 +111,9 @@ def test_a_session_that_the_server_does_not_know(client: TestClient) -> None:
 
 
 @pytest.mark.parametrize(
-    ("allowed", "close"), [({ATTACH, DRIVE}, LET_IN), ({DRIVE}, REFUSED), ({ATTACH}, REFUSED), (None, REFUSED)], ids=str
+    ("allowed", "close"),
+    [({ATTACH, DRIVE}, LET_IN), ({DRIVE}, REFUSED), ({ATTACH}, REFUSED), (None, REFUSED)],
+    ids=lambda value: str(sorted(value)) if isinstance(value, set) else str(value),
 )
 def test_a_policy_service(client: TestClient, allowed: set[str] | None, close: tuple[int, str]) -> None:
     """It is asked for both, with the session for the second, and its silence is a no."""
