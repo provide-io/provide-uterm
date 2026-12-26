@@ -195,7 +195,9 @@ async def test_the_kind_of_a_session_cannot_be_changed(client: TestClient) -> No
 
 
 def test_a_group_that_an_admin_shares_does_not_open_it(client: TestClient) -> None:
-    group = client.post("/api/fanout/groups", json={"worker_ids": [USHELL]}, headers=ADMIN).json()["group_id"]
+    group = client.post("/api/fanout/groups", json={"name": "g", "worker_ids": [USHELL]}, headers=ADMIN).json()[
+        "group_id"
+    ]
     for who in ("alice", "bob"):
         client.post(f"/api/fanout/groups/{group}/grants", json={"grantee": who}, headers=ADMIN)
     for who in (OPERATOR, OWNER):

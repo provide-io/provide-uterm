@@ -191,7 +191,7 @@ def test_the_role_on_a_socket_is_the_higher_of_the_two(
 
 
 def _group(client: TestClient) -> str:
-    made = client.post("/api/fanout/groups", json={"worker_ids": ["s1"]}, headers=MANAGERS["an admin"])
+    made = client.post("/api/fanout/groups", json={"name": "g", "worker_ids": ["s1"]}, headers=MANAGERS["an admin"])
     assert made.status_code == 200, made.text
     return str(made.json()["group_id"])
 

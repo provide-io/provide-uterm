@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { DIGIT_NOT_DECIMAL_RANGES, pyIsDigit, pyTake } from "./index.ts";
+import { DIGIT_NOT_DECIMAL_RANGES, pyIsDigit, pyLen, pyTake } from "./index.ts";
 
 interface PyStrGolden {
   unicode_version: string;
@@ -69,6 +69,18 @@ describe("pyIsDigit", () => {
     expect(astral.length).toBe(2);
     expect(pyIsDigit(astral)).toBe(true);
     expect(pyIsDigit(astral[0] ?? "")).toBe(false);
+  });
+});
+
+describe("pyLen", () => {
+  it.each([
+    ["", 0],
+    ["ab", 2],
+    ["\u{1f511}é", 2],
+    // Half of a character is one that nobody can read, as it is to Python.
+    ["\ud83d", 1],
+  ])("counts the characters of %j", (text, count) => {
+    expect(pyLen(text)).toBe(count);
   });
 });
 

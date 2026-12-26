@@ -515,7 +515,7 @@ describe("the audit trail", () => {
 
   it("records nothing for a request it refused", async () => {
     const { routes, audited } = harness();
-    await routes.createGroup(request(PRINCIPAL, { worker_ids: ["secret"] }));
+    await routes.createGroup(request(PRINCIPAL, { name: "fleet", worker_ids: ["secret"] }));
     await routes.deleteGroup(request(PRINCIPAL), "nope");
     expect(audited).toStrictEqual([]);
   });
@@ -550,10 +550,10 @@ describe("the audit trail", () => {
     // write.
     const routes = createFanoutRoutes({
       controller: new FakeController(),
-      registry: { getDefinition: async () => undefined },
+      registry: { getDefinition: async () => "one" },
       authz: { canKnowOf: async () => true, isAdmin: async () => true, canReadSession: async () => true },
     });
-    const { status, body } = await routes.createGroup(request(PRINCIPAL, {}));
+    const { status, body } = await routes.createGroup(request(PRINCIPAL, { name: "fleet", worker_ids: ["w1"] }));
     expect(status).toBe(200);
     // An id nobody can guess, as `uuid4().hex` is: its version and variant say so.
     expect((body as { group_id: string }).group_id).toMatch(/^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/);

@@ -47,6 +47,7 @@ from provide.uterm.server.graphical_targets import (
     parse_rfb_endpoint,
     scope_for_tenant,
 )
+from provide.uterm.server.json_bodies import NoJsonObjectError, json_object
 
 if TYPE_CHECKING:
     from provide.uterm.server.auth import Principal
@@ -188,11 +189,9 @@ def _generate_target_id() -> str:
 async def _read_json_body(request: Request) -> dict[str, Any]:
     """Read a JSON object body; reject invalid JSON / non-object with 422."""
     try:
-        raw = await request.json()
-    except Exception:
+        raw = await json_object(request)
+    except NoJsonObjectError:
         raise _graphical_error(422, ERR_INVALID_PAYLOAD, "invalid request body") from None
-    if not isinstance(raw, dict):
-        raise _graphical_error(422, ERR_INVALID_PAYLOAD, "invalid request body")
     for key in raw:
         if key not in PAYLOAD_KEYS:
             raise _graphical_error(422, ERR_INVALID_PAYLOAD, "invalid request body")
