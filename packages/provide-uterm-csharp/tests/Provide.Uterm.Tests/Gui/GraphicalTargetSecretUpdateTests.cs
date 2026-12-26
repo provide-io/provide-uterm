@@ -45,9 +45,10 @@ public sealed class GraphicalTargetSecretUpdateTests
             Assert.Equal(JsonSerializer.Serialize(row.GetProperty("detail")), detail is null ? "null" : JsonSerializer.Serialize(detail));
             var held = (await server.Deps.GraphicalTargets.GetAsync(scope, id))!;
             var stored = row.GetProperty("stored");
+            string? Stored(string name) => stored.GetProperty(name).GetString();
             Assert.Equal(
-                [stored.GetProperty("secret").GetString(), stored.GetProperty("ca_secret_ref").GetString(), stored.GetProperty("client_cert_secret_ref").GetString(), stored.GetProperty("client_key_secret_ref").GetString()],
-                new[] { held.Secret, held.CaSecretRef, held.ClientCertSecretRef, held.ClientKeySecretRef });
+                (Stored("secret"), Stored("ca_secret_ref"), Stored("client_cert_secret_ref"), Stored("client_key_secret_ref")),
+                (held.Secret, held.CaSecretRef, held.ClientCertSecretRef, held.ClientKeySecretRef));
         }
     }
 }
