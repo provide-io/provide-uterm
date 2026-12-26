@@ -17,8 +17,8 @@
  * free, whether a guessed token was well-formed.
  */
 
+import { canonicalTenantId } from "../auth/tenancy.ts";
 import { PY_SPACE_CLASS, pyStr, pyStrip } from "../pycompat/index.ts";
-import { canonicalTenantId } from "./api-keys.ts";
 import { decodeJwt, type JwtClaims, JwtError } from "./jwt.ts";
 import { HMAC_ALGORITHMS, isPublicKeyText } from "./public-key.ts";
 import { filterKnownRoles, KNOWN_ROLES } from "./roles.ts";

@@ -19,8 +19,9 @@
  */
 
 // The module and not the barrel, which reaches back into this one.
+import { canonicalTenantId, TENANT_PATTERN } from "../auth/tenancy.ts";
 import { egressProxyUrlComplaint } from "../egress/proxy-url.ts";
-import { pyRepr as pyStrRepr } from "../pycompat/index.ts";
+import { pyStrip, pyRepr as pyStrRepr } from "../pycompat/index.ts";
 import { MIN_RATE_PER_SEC } from "../ratelimit/index.ts";
 import { validateGatewayConfig } from "./gateways.ts";
 import { SECTION_FIELD_SPECS, TOP_LEVEL_FIELD_SPEC } from "./schema-fields.ts";
@@ -265,12 +266,18 @@ type FieldRule = (value: unknown, accepted: Readonly<Record<string, unknown>>) =
 /** A rule that rewrites a field rather than refusing it. */
 type FieldTransform = (value: unknown, accepted: Readonly<Record<string, unknown>>) => unknown;
 
+/** The tenant that a setting names, null when it names none. One that cannot be is kept for the complaint. */
+const tenantFrom: FieldTransform = (value) =>
+  value === null || pyStrip(value as string) === "" ? null : (canonicalTenantId(value as string) ?? value);
+
 const FIELD_TRANSFORMS: Readonly<Record<string, Record<string, FieldTransform>>> = {
   UiConfig: {
     app_path: (value) => cleanPath(value as string, "/app"),
     assets_path: (value) => cleanPath(value as string, "/_terminal"),
   },
+  PamConfig: { tenant_id: tenantFrom },
   SessionDefinition: {
+    tenant_id: tenantFrom,
     // Stripped once, here, so everything downstream — the display name, the
     // complaints that name the entry, the identifier a route is built from —
     // sees the same string.
@@ -288,6 +295,11 @@ const FIELD_TRANSFORMS: Readonly<Record<string, Record<string, FieldTransform>>>
 function notBelow(value: unknown, floor: number, message: string): string | undefined {
   return (value as number) < floor ? message : undefined;
 }
+
+const tenantComplaint: FieldRule = (value) =>
+  value === null || canonicalTenantId(value as string) === value
+    ? undefined
+    : `tenant_id must match ${TENANT_PATTERN.source}, got: ${pyRepr(value)}`;
 
 const FIELD_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
   RecordingConfig: {
@@ -318,7 +330,9 @@ const FIELD_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
     previous_scrollback_lines: (value) => scrollbackLinesComplaint(value as number),
     state_dir: (value) => stateDirComplaint(value as string | null),
   },
+  PamConfig: { tenant_id: tenantComplaint },
   SessionDefinition: {
+    tenant_id: tenantComplaint,
     connector_type: (value, accepted) => connectorTypeComplaint(value as string, accepted),
   },
 };

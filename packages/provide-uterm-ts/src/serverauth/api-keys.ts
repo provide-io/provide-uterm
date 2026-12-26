@@ -15,16 +15,11 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
+import { canonicalTenantId, TENANT_PATTERN } from "../auth/tenancy.ts";
 import { digestsMatch } from "./digests.ts";
 
-/**
- * A tenant id: an alphanumeric first character and up to 127 more of
- * `[A-Za-z0-9_.-]`.
- */
-const TENANT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
-
 /** What a caller is told when a tenant id will not do. */
-export const INVALID_TENANT_MESSAGE = "tenant_id is required and must match ^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$";
+export const INVALID_TENANT_MESSAGE = `tenant_id is required and must match ${TENANT_PATTERN.source}`;
 
 /** How many bytes of entropy a key carries. */
 const KEY_BYTES = 32;
@@ -66,17 +61,6 @@ export interface ApiKeyStoreOptions {
   now?: () => number;
   /** Where a raw key comes from. Injected so a test need not be random. */
   newKey?: () => string;
-}
-
-/**
- * The trimmed tenant id when it is one, or nothing.
- *
- * Empty or whitespace-only is absent rather than invalid, which only the caller
- * can tell apart; anything else has to match the shared pattern.
- */
-export function canonicalTenantId(tenantId: string): string | undefined {
-  const text = tenantId.trim();
-  return TENANT_PATTERN.test(text) ? text : undefined;
 }
 
 /** The digest of a raw key. */

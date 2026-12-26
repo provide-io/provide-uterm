@@ -118,6 +118,7 @@ export const SERVER_CONFIG_DEFAULTS: ServerConfigDocument = deepFreeze({
     relay_token: null,
     relay_url: null,
     require_peer_uids: null,
+    tenant_id: null,
   },
   profiles: {
     directory: ".uterm-profiles",
@@ -185,6 +186,7 @@ export const SERVER_CONFIG_DEFAULTS: ServerConfigDocument = deepFreeze({
       recording_enabled: null,
       session_id: "provide-shell",
       tags: ["shell", "reference"],
+      tenant_id: null,
       visibility: "public",
     },
   ],

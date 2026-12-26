@@ -27,6 +27,8 @@ export type ProfileVisibility = (typeof PROFILE_VISIBILITIES)[number];
 export interface ConnectionProfile {
   profile_id: string;
   owner: string;
+  /** The tenant of its owner, which the server sets. People of another do not reach it. */
+  tenant_id: string | null;
   name: string;
   connector_type: ProfileConnectorType;
   host: string | null;
