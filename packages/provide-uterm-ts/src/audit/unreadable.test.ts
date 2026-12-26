@@ -53,6 +53,22 @@ describe("a log that cannot be read", () => {
     const log = golden.chain.map((one) => JSON.stringify(one)).join("\r\n");
     expect(verifyAuditLog(Buffer.from(`\r${log}\r`, "utf8")).ok).toBe(true);
     expect(verifyAuditLog(Buffer.from(`\ufeff${log}`, "utf8")).reason).toBe("unparseable line 1");
+    expect(golden.chain.length).toBeGreaterThan(1);
+    expect(verifyAuditLog(Buffer.from(log.replaceAll("\r\n", "\r"), "utf8")).ok).toBe(true);
+  });
+
+  it.each([
+    ["\r\n", 2],
+    ["\r", 2],
+    ["\n", 2],
+    ["\n\n", 3],
+    ["\r\r", 3],
+    ["\r\n\r\n", 3],
+    ["\n\r", 3],
+  ])("counts the lines before %j alike in bytes and in text", (breaks, number) => {
+    const log = `${line}${breaks}no record`;
+    expect(verifyAuditLog(log).reason).toBe(`unparseable line ${number}`);
+    expect(verifyAuditLog(Buffer.from(log)).reason).toBe(`unparseable line ${number}`);
   });
 
   it("counts lists as nesting, and what is only written in text not at all", () => {

@@ -15,7 +15,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DEV_AUDIENCE, DEV_ISSUER, type DevIdpAuthConfig, setupDevIdp } from "./dev-idp.ts";
 import { decodeJwt } from "./jwt.ts";
 import { type AuthSettings, principalFromJwtToken } from "./principal.ts";
@@ -153,9 +153,12 @@ describe("the secrets it generates", () => {
   });
 
   it("expires a day from now when nobody says otherwise", () => {
-    const before = Math.trunc(Date.now() / 1000);
-    const minted = setupDevIdp(defaultAuth());
-    expect(minted.expiresAt).toBeGreaterThanOrEqual(before + 24 * 3600);
+    vi.useFakeTimers({ now: 1_700_000_000_900 });
+    try {
+      expect(setupDevIdp(defaultAuth()).expiresAt).toBe(1_700_000_000 + 24 * 3600);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("takes its randomness from wherever the caller points it", () => {

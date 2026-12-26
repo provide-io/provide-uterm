@@ -6,7 +6,7 @@
 import { constants, createHmac, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { decodeJwt, type JwtDecodeOptions, JwtError } from "./jwt.ts";
+import { decodeJwt, type JwtDecodeOptions, JwtError, unverifiedKeyId } from "./jwt.ts";
 import { type PublishedKey, publishedKey, signatureHolds } from "./signature-key.ts";
 
 type Outcome = "accepted" | "refused";
@@ -114,10 +114,13 @@ const ssh = (name: string, ...fields: (string | Buffer)[]) =>
   `${name} ${Buffer.concat([name, ...fields].map(field)).toString("base64")} who@where`;
 const part = (key: KeyObject, name: "n" | "e" | "x" | "y") =>
   Buffer.from(key.export({ format: "jwk" })[name] as string, "base64url");
-const point = (key: KeyObject) => Buffer.concat([Buffer.from([4]), part(key, "x"), part(key, "y")]);
+const point = (key: KeyObject, form = 4) => Buffer.concat([Buffer.from([form]), part(key, "x"), part(key, "y")]);
 
 describe("an OpenSSH key", () => {
   const p256 = EC["P-256"].publicKey;
+  const P384 = point(EC["P-384"].publicKey);
+  /** The body of an RSA key that has another name in it. */
+  const named = (name: string) => ssh(name, part(RSA.publicKey, "e"), part(RSA.publicKey, "n")).split(" ")[1] as string;
   const usual = {
     RS256: ssh("ssh-rsa", part(RSA.publicKey, "e"), part(RSA.publicKey, "n")),
     ES256: ssh("ecdsa-sha2-nistp256", "nistp256", point(p256)),
@@ -144,6 +147,11 @@ describe("an OpenSSH key", () => {
     ["on a curve nobody has", "ES256", ssh("ecdsa-sha2-nistp1", "nistp1", point(p256))],
     ["with half a point", "ES256", ssh("ecdsa-sha2-nistp256", "nistp256", Buffer.from([2, ...part(p256, "x")]))],
     ["without a point", "ES256", ssh("ecdsa-sha2-nistp256", "nistp256")],
+    ["of a curve that is not the one in its name", "ES384", ssh("ecdsa-sha2-nistp256", "nistp384", P384)],
+    ["with a point that is written in another way", "ES256", ssh("ecdsa-sha2-nistp256", "nistp256", point(p256, 5))],
+    ["whose name is not the one in it", "RS256", usual.RS256.replace("ssh-rsa", "ssh-ed25519")],
+    ["with the numbers of a key of another name", "RS256", `ssh-rsa ${named("ssh-dss")}`],
+    ["cut short in its last number", "RS256", `ssh-rsa ${named("ssh-rsa").slice(0, -40)}`],
     ["without a key", "EdDSA", ssh("ssh-ed25519")],
     ["cut short", "EdDSA", `ssh-ed25519 ${(usual.EdDSA.split(" ")[1] as string).slice(0, 40)}`],
     ["with nothing in it", "EdDSA", "ssh-ed25519 ="],
@@ -154,6 +162,18 @@ describe("an OpenSSH key", () => {
       new JwtError("InvalidKeyError", "Could not parse the provided public key."),
     );
   });
+});
+
+it("reads a PEM with the name of an OpenSSH key beside it", () => {
+  const key = `made from an ssh-rsa key\n${pem(RSA.publicKey)}`;
+  expect(signatureHolds("RS256", key, DATA, sign("sha256", DATA, RSA.privateKey))).toBe(true);
+});
+
+it("takes no half of a signature that is written longer than the curve's numbers", () => {
+  const made = sign("sha256", DATA, raw(EC["P-256"].privateKey));
+  const zero = Buffer.alloc(1);
+  const longer = Buffer.concat([zero, made.subarray(0, 32), zero, made.subarray(32)]);
+  expect(signatureHolds("ES256", pem(EC["P-256"].publicKey), DATA, longer)).toBe(false);
 });
 
 describe("a text that is no key for an algorithm", () => {
@@ -193,6 +213,11 @@ describe("a member of a key set", () => {
   const jwk = (key: KeyObject, more: object = {}) => ({ ...key.export({ format: "jwk" }), kid: "k", ...more });
   const RSA_JWK = jwk(RSA.publicKey);
   const P256 = jwk(EC["P-256"].publicKey);
+  /** A point whose second half begins with a zero, which is left out. */
+  const SHORT = {
+    ...{ kid: "k", kty: "EC", crv: "P-256", x: "hQtuCMGlZBc-L-mC1BczSRDwMoRwEpaNh0elAK2WqNE" }, // pragma: allowlist secret
+    y: Buffer.from("ADvjSpc5JRpRG-ixRo3Fx7CMajI04ragFJ6mLzL-aaA", "base64url").subarray(1).toString("base64url"),
+  };
   const OCT = { kty: "oct", k: "c2VjcmV0", kid: "k" };
 
   it.each([
@@ -235,6 +260,10 @@ describe("a member of a key set", () => {
     ["half of an RSA key", { ...RSA_JWK, n: undefined }],
     ["half of a point", { ...P256, y: undefined }],
     ["a point without leading zeros", { ...P256, x: "AQ" }],
+    // The platform would take them. Each has a byte less than the curve's numbers.
+    ["a point whose second half is short", SHORT],
+    ["a point whose first half is short", { ...SHORT, x: SHORT.x.slice(0, -2), y: `AA${SHORT.y}` }],
+    ["a secret that is no text", { ...OCT, k: 5 }],
     ["a point of another curve", { ...P256, crv: "P-384" }],
     ["a point without a curve", { ...P256, crv: undefined }],
     ["a point that is no text", { ...P256, x: 5 }],
@@ -267,14 +296,75 @@ describe("a token", () => {
     return [...padded, pad ? `${signature}=` : signature].join(".");
   };
   const options: JwtDecodeOptions = { key: "secret", algorithms: ["HS256"], now: () => 1000 };
-  const codeOf = (text: string, more: Partial<JwtDecodeOptions> = {}) => {
+  const errorOf = (text: string, more: Partial<JwtDecodeOptions> = {}) => {
     try {
       decodeJwt(text, { ...options, ...more });
       return undefined;
     } catch (error) {
-      return (error as JwtError).code;
+      return error as JwtError;
     }
   };
+  const codeOf = (text: string, more: Partial<JwtDecodeOptions> = {}) => errorOf(text, more)?.code;
+  const saidOf = (text: string, more: Partial<JwtDecodeOptions> = {}) => errorOf(text, more)?.message;
+
+  it.each([
+    [{ kid: 7 }, "Key ID header parameter must be a string"],
+    [{ crit: [] }, "Invalid 'crit' header: must be a non-empty list"],
+    [{ crit: [1] }, "Invalid 'crit' header: values must be strings"],
+    [{ crit: ["exp"], exp: 1 }, "Unsupported critical extension: exp"],
+    [{ crit: ["b64"] }, "Critical extension 'b64' is missing from headers"],
+    [{ b64: false }, "A token has to hold its own payload"],
+  ])("says what is wrong with the header %j", (header, said) => {
+    expect(saidOf(token(header))).toBe(said);
+  });
+
+  it.each([
+    [{ sub: 5 }, "Subject must be a string"],
+    [{ jti: 5 }, "JWT ID must be a string"],
+    ["5", "Invalid payload string: must be a json object"],
+    ['"text"', "Invalid payload string: must be a json object"],
+    ["null", "Invalid payload string: must be a json object"],
+    ["[1]", "Invalid payload string: must be a json object"],
+  ])("says what is wrong with the claims %j", (claims, said) => {
+    expect(saidOf(token({}, claims))).toBe(said);
+  });
+
+  it("whose claims are no JSON says so in the words of whoever read them", () => {
+    expect(saidOf(token({}, "{"))).toMatch(/^Invalid payload string: (?!must be)./);
+  });
+
+  it("has no padding but at its end", () => {
+    const parts = token({}).split(".");
+    expect(saidOf(`${parts[0]}.${parts[1]}.ab=c`)).toBe("Invalid crypto padding");
+  });
+
+  it.each([
+    [{ iat: 1000 }, undefined],
+    [{ iat: 1005 }, undefined],
+    [{ iat: 1006 }, "ImmatureSignatureError"],
+    [{ nbf: 1000 }, undefined],
+    [{ nbf: 1005 }, undefined],
+    [{ nbf: 1006 }, "ImmatureSignatureError"],
+    [{ exp: 996 }, undefined],
+    [{ exp: 995 }, "ExpiredSignatureError"],
+  ])("at 1000 and a leeway of 5 with the claims %j", (claims, code) => {
+    expect(codeOf(token({}, claims), { leeway: 5 })).toBe(code);
+  });
+
+  it("is judged by the clock when nobody says what time it is", () => {
+    const { now: _now, ...unclocked } = options;
+    expect(() => decodeJwt(token({}, { exp: Date.now() / 1000 - 60 }), unclocked)).toThrow("Signature has expired");
+  });
+
+  it.each([5, ["us", 5], [5, "us"], true])("whose audience is no text is for nobody: %j", (aud) => {
+    expect(saidOf(token({}, { aud }), { audience: "us" })).toBe("Invalid claim format in token");
+  });
+
+  it("names its key before anything of it is known to be true", () => {
+    expect(unverifiedKeyId(token({ kid: "one" }))).toBe("one");
+    expect(unverifiedKeyId(token({}))).toBeUndefined();
+    expect(() => unverifiedKeyId("one")).toThrow("Not enough segments");
+  });
 
   it("may be padded, and then in full", () => {
     const padded = token({}, { a: 1 }, true);

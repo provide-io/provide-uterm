@@ -26,14 +26,14 @@ import { isPublicKeyText } from "./public-key.ts";
 /** An algorithm that is checked with a public key. */
 type PublicAlgorithm =
   | { kind: "RSA" | "PSS"; hash: string }
-  /** `curve` as Node names it, `width` the bytes of one half of a signature. */
-  | { kind: "EC"; hash: string; curve: string; width: number }
+  /** `curve` as Node names it. */
+  | { kind: "EC"; hash: string; curve: string }
   | { kind: "EdDSA" };
 
 /** What an algorithm does, and with which key. */
 type Algorithm = { kind: "HMAC"; hash: string } | PublicAlgorithm;
 
-const ES512: Algorithm = { kind: "EC", hash: "sha512", curve: "secp521r1", width: 66 };
+const ES512: Algorithm = { kind: "EC", hash: "sha512", curve: "secp521r1" };
 
 /** Every algorithm PyJWT verifies, by the name a token has for it. */
 const ALGORITHMS: ReadonlyMap<string, Algorithm> = new Map<string, Algorithm>([
@@ -46,9 +46,9 @@ const ALGORITHMS: ReadonlyMap<string, Algorithm> = new Map<string, Algorithm>([
   ["PS256", { kind: "PSS", hash: "sha256" }],
   ["PS384", { kind: "PSS", hash: "sha384" }],
   ["PS512", { kind: "PSS", hash: "sha512" }],
-  ["ES256", { kind: "EC", hash: "sha256", curve: "prime256v1", width: 32 }],
-  ["ES256K", { kind: "EC", hash: "sha256", curve: "secp256k1", width: 32 }],
-  ["ES384", { kind: "EC", hash: "sha384", curve: "secp384r1", width: 48 }],
+  ["ES256", { kind: "EC", hash: "sha256", curve: "prime256v1" }],
+  ["ES256K", { kind: "EC", hash: "sha256", curve: "secp256k1" }],
+  ["ES384", { kind: "EC", hash: "sha384", curve: "secp384r1" }],
   ["ES512", ES512],
   // The name PyJWT had for it by mistake, and still knows.
   ["ES521", ES512],
@@ -73,13 +73,13 @@ function refuse(message: string): never {
 
 /** Whether a public key is the kind of key `algorithm` takes. */
 function fits(key: KeyObject, algorithm: PublicAlgorithm): boolean {
-  const { asymmetricKeyType: type, asymmetricKeyDetails: details } = key;
+  const { asymmetricKeyType: type, asymmetricKeyDetails: { namedCurve } = {} } = key;
   switch (algorithm.kind) {
     case "RSA":
     case "PSS":
       return type === "rsa";
     case "EC":
-      return type === "ec" && details?.namedCurve === algorithm.curve;
+      return namedCurve === algorithm.curve;
     case "EdDSA":
       return type === "ed25519" || type === "ed448";
   }
@@ -98,13 +98,11 @@ const PRIVATE_LABELS = new Set(["PRIVATE KEY", "EC PRIVATE KEY"]);
 function keyFromPem(text: string): KeyObject | undefined {
   const blocks = [...text.matchAll(PEM_BLOCK)].map(([block, label]) => ({ block, label: label as string }));
   const found = blocks.find(({ label }) => PUBLIC_LABELS.has(label));
-  if (found !== undefined) {
-    return createPublicKey(found.block);
-  }
-  const secret = blocks.find(({ label }) => PRIVATE_LABELS.has(label));
-  const key = secret && createPublicKey(secret.block);
+  // With neither there is nothing to take apart, which is an error, and no key to the caller.
+  const { block } = found ?? (blocks.find(({ label }) => PRIVATE_LABELS.has(label)) as { block: string });
+  const key = createPublicKey(block);
   // The reference verifies nothing with a private RSA key.
-  return key?.asymmetricKeyType === "rsa" ? undefined : key;
+  return found === undefined && key.asymmetricKeyType === "rsa" ? undefined : key;
 }
 
 /** OpenSSH's names for its curves. */
@@ -125,14 +123,15 @@ function sshFields(data: Buffer): Buffer[] {
   return fields;
 }
 
-/** The key an OpenSSH public key line holds, by its fields. */
+/** The key an OpenSSH public key line holds, by its fields. The line begins with a name and a blank. */
 function keyFromSsh(text: string): KeyObject | undefined {
-  const [, name, body] = /^(\S+)[ \t]+(\S+)/.exec(text) ?? [];
-  const [kind, ...fields] = sshFields(Buffer.from(body ?? "", "base64")) as [Buffer | undefined, ...Buffer[]];
-  if (kind === undefined || kind.toString("latin1") !== name) {
+  const [, name, body] = /(\S+)[ \t]+(\S*)/.exec(text) as unknown as [string, string, string];
+  // A field that is missing is an error where it is used, and no key to the caller.
+  const [kind, ...fields] = sshFields(Buffer.from(body, "base64")) as [Buffer, Buffer, Buffer];
+  if (kind.toString("latin1") !== name) {
     return undefined;
   }
-  const url = (bytes: Buffer | undefined) => (bytes ?? Buffer.alloc(0)).toString("base64url");
+  const url = (bytes: Buffer) => bytes.toString("base64url");
   if (name === "ssh-rsa") {
     const [e, n] = fields;
     return keyFromJwk({ kty: "RSA", e: url(e), n: url(n) });
@@ -140,10 +139,10 @@ function keyFromSsh(text: string): KeyObject | undefined {
   if (name === "ssh-ed25519") {
     return keyFromJwk({ kty: "OKP", crv: "Ed25519", x: url(fields[0]) });
   }
-  const [curve, point] = fields as [Buffer | undefined, Buffer | undefined];
-  const crv = SSH_CURVES[String(curve)];
+  const [curve, point] = fields;
+  const crv = SSH_CURVES[String(curve)] as string;
   // Uncompressed, which is the only way OpenSSH writes one.
-  if (crv === undefined || point?.[0] !== 4 || name !== `ecdsa-sha2-${curve}`) {
+  if (point[0] !== 4 || name !== `ecdsa-sha2-${curve}`) {
     return undefined;
   }
   const half = (point.length - 1) / 2;
@@ -160,8 +159,9 @@ function publicKeyFrom(text: string): KeyObject | undefined {
   try {
     return /^(?:ssh-(?:rsa|ed25519)|ecdsa-sha2-nistp\d+)[ \t]/.test(text) ? keyFromSsh(text) : keyFromPem(text);
   } catch {
-    return undefined;
+    // Whatever is wrong with it, it is none.
   }
+  return undefined;
 }
 
 /** Whether `text` is the JSON of a key, or of something that holds one. Its bytes are no secret then. */
@@ -170,7 +170,7 @@ function holdsJwk(text: string): boolean {
   try {
     parsed = JSON.parse(text);
   } catch {
-    return false;
+    // Then it holds nothing.
   }
   const rest = [parsed];
   while (rest.length > 0) {
@@ -216,16 +216,15 @@ export function signatureHolds(
   if (algorithm === undefined) {
     throw new JwtError("InvalidAlgorithmError", "Algorithm not supported");
   }
-  const material = typeof key === "string" ? undefined : key.material;
   if (algorithm.kind === "HMAC") {
-    const secret = typeof key === "string" ? secretFrom(key) : material;
+    const secret = typeof key === "string" ? secretFrom(key) : key.material;
     if (!Buffer.isBuffer(secret)) {
       refuse("The specified key is an asymmetric key or x509 certificate and should not be used as an HMAC secret.");
     }
     const expected = createHmac(algorithm.hash, secret).update(data).digest();
     return signature.length === expected.length && timingSafeEqual(signature, expected);
   }
-  const publicKey = typeof key === "string" ? publicKeyFrom(key) : material;
+  const publicKey = typeof key === "string" ? publicKeyFrom(key) : key.material;
   if (publicKey === undefined || Buffer.isBuffer(publicKey) || !fits(publicKey, algorithm)) {
     refuse(NO_PUBLIC_KEY);
   }
@@ -237,10 +236,8 @@ export function signatureHolds(
       return verify(algorithm.hash, data, { key: publicKey, padding, saltLength }, signature);
     }
     case "EC":
-      return (
-        signature.length === 2 * algorithm.width &&
-        verify(algorithm.hash, data, { key: publicKey, dsaEncoding: "ieee-p1363" }, signature)
-      );
+      // Two halves as long as the curve's numbers, or it is none.
+      return verify(algorithm.hash, data, { key: publicKey, dsaEncoding: "ieee-p1363" }, signature);
     case "EdDSA":
       return verify(null, data, publicKey, signature);
   }
@@ -277,10 +274,8 @@ function isConsistent({ kty, crv, alg }: Record<string, unknown>): boolean {
  * that spells a public key verifies none, as whoever read that could sign.
  */
 export function publishedKey(jwk: unknown): PublishedKey | undefined {
-  if (typeof jwk !== "object" || jwk === null) {
-    return undefined;
-  }
-  const member = jwk as Record<string, unknown>;
+  // Of what is no object nothing can be read, as of an empty one.
+  const member = (jwk ?? {}) as Record<string, unknown>;
   const { kty, crv, kid, use, k, x, y, d } = member;
   if (!isConsistent(member)) {
     return undefined;
@@ -298,11 +293,12 @@ export function publishedKey(jwk: unknown): PublishedKey | undefined {
     return undefined;
   }
   try {
-    const material = keyFromJwk(jwk);
+    const material = keyFromJwk(member);
     return material.asymmetricKeyType === "x25519" || material.asymmetricKeyType === "x448"
       ? undefined
       : { id, material };
   } catch {
-    return undefined;
+    // It says one thing and holds another.
   }
+  return undefined;
 }

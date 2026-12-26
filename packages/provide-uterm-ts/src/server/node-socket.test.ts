@@ -96,6 +96,30 @@ describe("a conversation", () => {
     await expect(connection.sendBytes(Uint8Array.of(1))).rejects.toThrow("connection closed");
   });
 
+  it("says when text is on its way, which is not before the peer reads", async () => {
+    const { connection, peer } = await pair();
+    let heard = 0;
+    peer.on("message", (data: Buffer) => {
+      heard += data.length;
+    });
+    await connection.deliver("one");
+    peer.pause();
+    // More than any buffer between the two holds.
+    const large = 32 * 1024 * 1024;
+    let isSent = false;
+    const sending = connection.deliver("x".repeat(large)).then(() => {
+      isSent = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(isSent).toBe(false);
+    peer.resume();
+    await sending;
+    await vi.waitFor(() => expect(heard).toBe(3 + large));
+    peer.close();
+    await connection.receive(5);
+    await expect(connection.deliver("x")).rejects.toThrow("connection closed");
+  });
+
   it("says when bytes did not get out", async () => {
     const { connection } = await pair();
     const send = vi

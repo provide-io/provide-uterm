@@ -43,7 +43,7 @@ export type Part =
   | { op: "atomic"; parts: Part[] }
   | { op: "repeat"; greed: Greed; least: number; most: number; parts: Part[] }
   | { op: "groupref"; group: number }
-  | { op: "conditional"; group: number; yes: Part[]; no: Part[] | undefined }
+  | { op: "conditional"; group: number; yes: Part[]; no: Part[] }
   | { op: "assert"; ahead: boolean; not: boolean; parts: Part[] }
   | { op: "failure" };
 

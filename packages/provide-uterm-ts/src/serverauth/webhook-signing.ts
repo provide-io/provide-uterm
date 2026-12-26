@@ -26,8 +26,8 @@ export const WEBHOOK_MAX_AGE_S = 300.0;
 export function buildWebhookSignature(secret: string, body: Uint8Array, timestamp: string): string {
   // The separator matters: concatenating the two would let a body that
   // starts with digits masquerade as a different timestamp.
-  const signed = Buffer.concat([Buffer.from(`${timestamp}.`, "utf8"), Buffer.from(body)]);
-  return `sha256=${createHmac("sha256", Buffer.from(secret, "utf8")).update(signed).digest("hex")}`;
+  const signed = Buffer.concat([Buffer.from(`${timestamp}.`), Buffer.from(body)]);
+  return `sha256=${createHmac("sha256", Buffer.from(secret)).update(signed).digest("hex")}`;
 }
 
 /**
@@ -50,18 +50,13 @@ export function verifiedDigest(
   if ((secret ?? "").trim() === "") {
     return undefined;
   }
-  if (
-    signatureHeader === undefined ||
-    signatureHeader === "" ||
-    timestampHeader === undefined ||
-    timestampHeader === ""
-  ) {
+  if (signatureHeader === undefined || timestampHeader === undefined) {
     return undefined;
   }
-  const timestamp = pyFloat(timestampHeader);
+  const timestamp = pyFloat(timestampHeader) ?? Number.NaN;
   // One that is not finite names no instant. NaN compares false with
   // everything, so it would pass the window below at any age.
-  if (timestamp === undefined || !Number.isFinite(timestamp)) {
+  if (!Number.isFinite(timestamp)) {
     return undefined;
   }
   const now = options.now ?? Date.now() / 1000;
@@ -74,13 +69,6 @@ export function verifiedDigest(
   let supplied = signatureHeader.trim();
   if (supplied.toLowerCase().startsWith("sha256=")) {
     supplied = supplied.slice(supplied.indexOf("=") + 1).trim();
-  }
-  // Not load-bearing on its own — an empty string is a different length
-  // from a digest, so the comparison refuses it either way — but a bare
-  // prefix is a malformed header, not a wrong signature, and saying so here
-  // does not depend on that.
-  if (supplied === "") {
-    return undefined;
   }
   const expected = buildWebhookSignature(secret as string, body, timestampHeader).split("=")[1] as string;
   return digestsMatch(supplied, expected) ? expected : undefined;
@@ -124,7 +112,8 @@ export function responseSignatureOk(
  */
 export function webhookAllows(body: string): boolean {
   try {
-    return (parseJson(body) as { allow?: unknown } | null)?.allow === true;
+    // `null` has no members, which is an error, and an error allows nothing.
+    return (parseJson(body) as { allow?: unknown }).allow === true;
   } catch {
     return false;
   }

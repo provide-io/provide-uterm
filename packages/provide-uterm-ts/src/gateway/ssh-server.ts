@@ -191,7 +191,7 @@ export async function startSshServer(
   assertAuthenticationConfigured({
     host,
     hasPasswordValidator: options.credentialsValidator !== undefined,
-    hasPublicKeyValidator: options.publicKeyValidator !== undefined || options.requireIdentity === true,
+    hasPublicKeyValidator: options.publicKeyValidator !== undefined,
     allowUnauthenticated: options.allowUnauthenticated === true,
   });
 
@@ -213,26 +213,24 @@ export async function startSshServer(
 
     client.on("authentication", (context) => {
       const { username: user, method } = context;
-      authentication
-        .accepts(context)
-        .catch((error: unknown) => {
-          // A key resolver that fails has vouched for nobody.
-          report("authentication_failed", { user, method, error: (error as Error).message });
-          return false;
-        })
-        .then((accepted) => {
-          if (accepted) {
-            context.accept();
-            return;
-          }
-          report("authentication_rejected", { user, method });
-          refusals += 1;
-          if (refusals > MAX_REFUSALS) {
-            client.end();
-            return;
-          }
-          context.reject(options.requireIdentity === true ? ["publickey"] : undefined);
-        });
+      let accepted = false;
+      try {
+        accepted = authentication.accepts(context);
+      } catch (error) {
+        // A validator that fails has vouched for nobody.
+        report("authentication_failed", { user, method, error: (error as Error).message });
+      }
+      if (accepted) {
+        context.accept();
+        return;
+      }
+      report("authentication_rejected", { user, method });
+      refusals += 1;
+      if (refusals > MAX_REFUSALS) {
+        client.end();
+        return;
+      }
+      context.reject();
     });
 
     client.on("session", (accept, reject) => {

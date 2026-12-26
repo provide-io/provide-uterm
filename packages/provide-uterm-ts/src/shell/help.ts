@@ -58,7 +58,7 @@ export const SHELL_COMMAND_HELP: Readonly<Record<string, string>> = {
   render:
     "render [--mode truecolor|256|16] [--cols N] [--rows N] [--fps N] [--loop] <url>\r\n" +
     "  Render an image as ANSI art in the terminal.\r\n" +
-    "  Supports PNG, APNG and GIF.\r\n" +
+    "  Supports PNG, JPEG, GIF, APNG, WebP, BMP and TIFF.\r\n" +
     "  Supports http:// and https:// URLs.\r\n" +
     "  At most 1000 columns, 500 rows and 1000 frames per second.\r\n" +
     "  Animated images stream frames; use --loop to repeat.\r\n",

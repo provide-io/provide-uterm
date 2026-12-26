@@ -405,3 +405,15 @@ reason = """\
 (and the latter whether it is `"open"`). Whatever else it is counts as an error, \
 the empty text included. The type allows no other caller to pass one.\
 """
+
+[[equivalent]]
+file = "src/serverauth/public-key.ts"
+mutator = "ArrayDeclaration"
+code = "return [];"
+original = "[]"
+replacement = '["Stryker was here"]'
+reason = """\
+`elements` is used in this file alone, and only the `tag` of what it returns is \
+read before anything else. A text has none, and an undefined one joins to the \
+empty text, as no element at all does.\
+"""
