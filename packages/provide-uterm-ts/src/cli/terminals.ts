@@ -13,7 +13,7 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import type { ReadStream, WriteStream } from "node:tty";
-import { TerminalInput } from "../pty/index.ts";
+import { nodePty, TerminalInput } from "../pty/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import type { BridgeSource } from "./share.ts";
 
@@ -137,8 +137,7 @@ export async function spawnTerminal(
   env: Environment,
   isThere: (pid: number) => boolean = runs,
 ): Promise<SharedTerminal> {
-  // Imported here: a machine without the native module has the other commands.
-  const pty = await import("node-pty");
+  const pty = await nodePty();
   const child = pty.spawn(file, args, {
     env: Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
     cwd: process.cwd(),

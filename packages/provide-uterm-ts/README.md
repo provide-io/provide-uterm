@@ -105,7 +105,15 @@ connector, and reaches only the hosts the egress rules of `[security]` allow.
 `ushell` is for admins alone; its `render` reads PNG, APNG, GIF, JPEG, WebP, BMP and
 TIFF, but no CMYK, YCbCr or Lab colours, no JPEG inside a TIFF and no fax. The `pty`
 connector starts programs as the server's own user: another account, a PAM
-sign-in and the capture library are refused.
+sign-in and the capture library are refused. Only an admin of the whole server, who is
+of no tenant, says what a `pty` or `pty_capture` session runs; others may watch it,
+type into it and share it as they may any session.
+
+On macOS, `node-pty` starts every program through its `spawn-helper`, which npm
+unpacks without the permission to run it, and by default npm does not run the
+install script that gives it one. The first local terminal, of the `pty` connector or
+of `uterm-ts share`, does so if the file belongs to the account it runs as.
+Otherwise the terminal fails and names the `chmod` command that is needed.
 
 ### The manager
 
