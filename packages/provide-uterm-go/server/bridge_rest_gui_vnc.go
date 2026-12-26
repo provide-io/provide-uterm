@@ -29,6 +29,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/policy"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 // What the VNC socket is closed with. The page cannot read the HTTP status of a
@@ -86,6 +87,8 @@ func (s *Server) handleHumanVnc(w http.ResponseWriter, r *http.Request) {
 	}
 	over, stop := s.deps.Hub.Registry.UntilSessionEnds(workerID)
 	defer stop()
+	visit := s.visits.Open(workerID, withdrawal.Console)
+	defer visit.Close()
 	// Without other options it takes the pages of its own origin only.
 	viewer, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
@@ -97,21 +100,32 @@ func (s *Server) handleHumanVnc(w http.ResponseWriter, r *http.Request) {
 		_ = viewer.Close(websocket.StatusPolicyViolation, reason)
 		return
 	}
+	visit.LetIn(withdrawal.Held{Principal: p})
+	s.visits.Settle(visit)
+	notReached := func() {
+		code, why := websocket.StatusTryAgainLater, vncNoUpstream
+		if end := visit.End(); end != nil {
+			code, why = websocket.StatusCode(end.Code), end.Reason
+		}
+		_ = viewer.Close(code, why)
+	}
+	ctx, cancel := untilEnded(r.Context(), visit)
+	defer cancel()
 	targetID := strings.TrimSpace(r.URL.Query().Get("target_id"))
 	target, err := s.humanVncTarget(p, targetID)
 	if err != nil {
 		s.logger.Info("gui_vnc_no_target", "worker_id", workerID, "target_id", targetID, "error", err.Error())
-		_ = viewer.Close(websocket.StatusTryAgainLater, vncNoUpstream)
+		notReached()
 		return
 	}
-	console, refused := humanVncDial(r.Context(), s, target)
+	console, refused := humanVncDial(ctx, s, target)
 	if refused != nil {
 		s.logger.Info("gui_vnc_upstream_unavailable", "worker_id", workerID, "target_id", targetID, "error", refused.detail)
-		_ = viewer.Close(websocket.StatusTryAgainLater, vncNoUpstream)
+		notReached()
 		return
 	}
 	vnc.ServeHumanRelay(
-		r.Context(), viewer, over, console,
+		r.Context(), viewer, over, visit, console,
 		&leasePolicy{hub: s.deps.Hub, workerID: workerID},
 		workerID, hijackID, p.SubjectID, principalPolicyRole(p),
 	)

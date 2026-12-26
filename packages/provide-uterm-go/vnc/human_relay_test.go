@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 func corpus(t *testing.T, name string, into any) {
@@ -53,9 +55,11 @@ func (want filtered) check(t *testing.T, name string, sent []byte, policy Policy
 	synctest.Test(t, func(t *testing.T) { // no time passes, so the relay asks once at most
 		var out bytes.Buffer
 		err := relayed(&out, policy, "operator").run(bytes.NewReader(sent))
-		got, asked := bytes.CutSuffix(out.Bytes(), whatChanged())
-		if !asked {
-			got = out.Bytes()
+		// It asks between any two messages after the viewer's first request.
+		got := out.Bytes()
+		asked := bytes.Count(got, whatChanged()) > bytes.Count(bytesOf(want.Out), whatChanged())
+		if asked {
+			got = bytes.Replace(got, whatChanged(), nil, 1)
 		}
 		if !bytes.Equal(got, bytesOf(want.Out)) || (err == io.EOF) != (want.Error == nil) || (asked && want.Ready == 0) {
 			t.Errorf("%s: %d bytes, asked %v, %v, want %d, %d, %v", name, len(got), asked, err, len(want.Out), want.Ready, want.Error)
@@ -164,8 +168,8 @@ func TestARelayGoesOnAskingForPictures(t *testing.T) {
 
 // memoryConsole shows what it has been given and takes what it is sent.
 type memoryConsole struct {
-	shows io.Reader
-	heard bytes.Buffer
+	shows  io.Reader
+	heard  bytes.Buffer
 	closed chan struct{}
 }
 
@@ -192,7 +196,7 @@ func TestAViewerMayCutItsMessagesAsItLikes(t *testing.T) {
 		defer close(done)
 		viewer, err := websocket.Accept(w, r, nil)
 		if err == nil {
-			ServeHumanRelay(r.Context(), viewer, nil, console, allowPolicy{}, "s", "l", "p", "op")
+			ServeHumanRelay(r.Context(), viewer, nil, &withdrawal.Visit{}, console, allowPolicy{}, "s", "l", "p", "op")
 		}
 	}))
 	defer server.Close()

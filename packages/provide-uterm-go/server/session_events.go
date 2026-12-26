@@ -153,12 +153,6 @@ func (s *Server) handleWatchSessionEvents(w http.ResponseWriter, r *http.Request
 		s.withholdEvents(w, id, err)
 		return
 	}
-	// The cutoff was checked when the poll started; a revoke during the wait
-	// must not still get one batch of events out.
-	if s.deps.Authz.ShareViewerRevoked(principalOf(r), id) {
-		detailError(w, http.StatusForbidden, "insufficient privileges")
-		return
-	}
 	writeJSON(w, http.StatusOK, watchedEvents(collected, source.Dropped(), timedOut))
 }
 

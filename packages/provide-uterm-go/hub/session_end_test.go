@@ -75,3 +75,18 @@ func TestAWatchOfASessionOutlivesItsWorker(t *testing.T) {
 		t.Errorf("%d are left", left)
 	}
 }
+
+// Whoever watches over the sessions is told of each that is made and each that changes,
+// one that ends included.
+func TestWhoeverWatchesIsToldOfTheSessions(t *testing.T) {
+	r := NewWorkerRegistry()
+	told := ""
+	r.OnSessionCreated = func(id string) { told += id + " made, " }
+	r.OnSessionChanged = func(id string) { told += id + " changed, " }
+	r.SessionCreated("s")
+	r.SessionChanged("s")
+	r.EndSession("s")
+	if told != "s made, s changed, s changed, " {
+		t.Errorf("%q", told)
+	}
+}

@@ -67,7 +67,7 @@ func IsShareSubjectOf(subject, sessionID string) bool {
 // ShareViewerSubjectRevocationsMax, for a new subject only. The caller checks
 // IsShareSubjectOf.
 func (s *AuthorizationService) RevokeShareViewerSubject(sessionID, subject string, now float64) (float64, error) {
-	r := &s.revocations
+	r := s.revocations
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.subjectCutoffs == nil {
@@ -128,7 +128,7 @@ func (r *shareViewerRevocations) dropSubjectLocked(key subjectKey) {
 // ShareViewerSubjectRevocation returns the cutoff recorded for one share
 // subject of sessionID, if any.
 func (s *AuthorizationService) ShareViewerSubjectRevocation(sessionID, subject string) (float64, bool) {
-	r := &s.revocations
+	r := s.revocations
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cutoff, ok := r.subjectCutoffs[subjectKey{sessionID, subject}]

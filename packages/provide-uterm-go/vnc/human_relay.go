@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 // HumanConsole is the connection to a console that a person sees and drives. What is
@@ -75,8 +77,8 @@ const relayGrace = time.Second
 // ServeHumanRelay relays between the viewer's WebSocket c and console until ctx is
 // over, and closes both. policy is asked for each key, click and paste; what it
 // refuses, or all of them if it is nil, is dropped. Once over is closed the session is
-// no more, and the viewer is told so.
-func ServeHumanRelay(ctx context.Context, c *websocket.Conn, over <-chan struct{}, console HumanConsole, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
+// no more, and the viewer is told so, as they are told why once their right has ended.
+func ServeHumanRelay(ctx context.Context, c *websocket.Conn, over <-chan struct{}, right *withdrawal.Visit, console HumanConsole, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
 	// Force close on exit to prevent leaks
 	defer func() { _ = c.Close(websocket.StatusInternalError, "handler exited") }()
 	// The console's connection outlasts the viewer's, for what is let go of then.
@@ -93,12 +95,12 @@ func ServeHumanRelay(ctx context.Context, c *websocket.Conn, over <-chan struct{
 		_, _ = io.Copy(io.Discard, console)
 	}()
 	input := &relayInput{dst: console, mayInject: func() bool {
-		return !isOver(over) && policy != nil && policy.CanInject(sessionID, leaseID, principalID, principalRole) == nil
+		return !isOver(over) && right.End() == nil && policy != nil && policy.CanInject(sessionID, leaseID, principalID, principalRole) == nil
 	}}
 	go func() { inputs <- input.run(&wsReader{ctx: viewing, conn: c}) }()
 
 	// Once either pump is over, so is the other.
-	why := "eof"
+	code, why := websocket.StatusNormalClosure, "eof"
 	var err error
 	select {
 	case err = <-inputs:
@@ -106,12 +108,15 @@ func ServeHumanRelay(ctx context.Context, c *websocket.Conn, over <-chan struct{
 	case err = <-pictures:
 	case <-over:
 		why = "session ended"
+	case <-right.Ended():
+		end := right.End()
+		code, why = websocket.StatusCode(end.Code), end.Reason
 	}
 	// First the word of it, for that is lost with the connection.
 	told := make(chan struct{})
 	go func() {
 		defer close(told)
-		_ = c.Close(websocket.StatusNormalClosure, why)
+		_ = c.Close(code, why)
 	}()
 	select {
 	case <-told:

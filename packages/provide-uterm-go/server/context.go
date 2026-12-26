@@ -20,6 +20,7 @@ const (
 	ctxKeyPrincipal ctxKey = iota
 	ctxKeyRequestID
 	ctxKeyLogin
+	ctxKeyVisit // the door that the request is at
 )
 
 // withPrincipal returns a copy of ctx carrying the resolved principal. The

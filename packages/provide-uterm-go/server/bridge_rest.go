@@ -33,7 +33,7 @@ import (
 func (s *Server) registerBridgeRESTRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/acquire", s.authenticated(s.handleHijackAcquire))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/heartbeat", s.authenticated(s.handleHijackHeartbeat))
-	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/snapshot", s.authenticated(s.handleHijackSnapshot))
+	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/snapshot", s.atReaderDoor("worker_id", s.authenticated(s.handleHijackSnapshot)))
 	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/events", s.authenticated(s.handleHijackEvents))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/send", s.authenticated(s.handleHijackSend))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/step", s.authenticated(s.handleHijackStep))
@@ -186,6 +186,7 @@ func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "hijack_acquired",
 		map[string]any{"hijack_id": hijackID, "owner": owner, "lease_s": leaseS})
 	_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
+	s.endWithTheRight(r, workerID, hijackID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,
 		"worker_id":        workerID,
@@ -222,6 +223,7 @@ func (s *Server) handleHijackHeartbeat(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
+	s.leaseUsed(r, workerID, hijackID)
 	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "hijack_heartbeat",
 		map[string]any{"hijack_id": hijackID, "lease_s": leaseS})
 	_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
@@ -241,6 +243,7 @@ func (s *Server) handleHijackSnapshot(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeHubRoute(w, r, workerID, hubRead) {
 		return
 	}
+	s.letReaderIn(r, workerID)
 	ctx := r.Context()
 	hs, _ := s.deps.Hub.GetRestSession(ctx, workerID, hijackID)
 	if hs == nil {

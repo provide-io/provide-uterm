@@ -195,6 +195,7 @@ func (s *Server) handleRevokeTunnelTokens(w http.ResponseWriter, r *http.Request
 		tenant = def.TenantID
 	}
 	s.deps.TunnelStore.DeleteToken(tunnelID)
+	s.visits.SessionChanged(tunnelID)
 	s.deps.TunnelStore.DiscardInvitesForSession(tunnelID)
 	s.audit(r, "tunnel.tokens.revoke", tunnelID, tenant, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": tunnelID})
@@ -244,6 +245,7 @@ func (s *Server) handleRotateTunnelTokens(w http.ResponseWriter, r *http.Request
 		TunnelType:       tunnelType,
 		SharePage:        tunnelSharePage(tunnelType),
 	})
+	s.visits.SessionChanged(tunnelID)
 	s.deps.TunnelStore.DiscardInvitesForSession(tunnelID)
 	shareInvite, controlInvite := s.deps.TunnelStore.IssueInvites(
 		tunnelID, shareToken, controlToken, expiresAt, now, issuedIP,
@@ -252,6 +254,7 @@ func (s *Server) handleRotateTunnelTokens(w http.ResponseWriter, r *http.Request
 	// Deleted meanwhile, the session took its old tokens along and not these.
 	if _, known := s.deps.Registry.GetDefinition(r.Context(), tunnelID); !known {
 		s.deps.TunnelStore.DeleteToken(tunnelID)
+		s.visits.SessionChanged(tunnelID)
 		s.deps.TunnelStore.DiscardInvitesForSession(tunnelID)
 		detailError(w, http.StatusNotFound, "unknown session: "+tunnelID)
 		return

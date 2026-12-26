@@ -76,6 +76,7 @@ func (s *Server) handleHijackGUIClick(w http.ResponseWriter, r *http.Request) {
 		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_click_failed", err, "worker_id", workerID)
 		return
 	}
+	s.leaseUsed(r, workerID, hijackID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -104,6 +105,7 @@ func (s *Server) handleHijackGUIType(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.leaseUsed(r, workerID, hijackID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -150,6 +152,7 @@ func (s *Server) handleHijackGUIKey(w http.ResponseWriter, r *http.Request) {
 		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_key_failed", err, "worker_id", workerID)
 		return
 	}
+	s.leaseUsed(r, workerID, hijackID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -182,5 +185,6 @@ func (s *Server) handleHijackGUIDrag(w http.ResponseWriter, r *http.Request) {
 		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_drag_failed", err, "worker_id", workerID)
 		return
 	}
+	s.leaseUsed(r, workerID, hijackID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

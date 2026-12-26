@@ -145,7 +145,7 @@ func (s *AuthorizationService) RevokeShareViewersBy(sessionID string, now float6
 
 // revoke records sessionID's cutoff, counted against revoker when capped.
 func (s *AuthorizationService) revoke(sessionID string, now float64, revoker string, capped bool) (cutoff float64, evicted string, err error) {
-	r := &s.revocations
+	r := s.revocations
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.cutoffs == nil {
@@ -185,7 +185,7 @@ func (s *AuthorizationService) revoke(sessionID string, now float64, revoker str
 // ShareViewerRevokedSessions names the sessions holding a cutoff of either
 // kind, each once.
 func (s *AuthorizationService) ShareViewerRevokedSessions() []string {
-	r := &s.revocations
+	r := s.revocations
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	held := slices.Clone(r.order)
@@ -200,7 +200,7 @@ func (s *AuthorizationService) ShareViewerRevokedSessions() []string {
 // ForgetShareViewers drops sessionID's cutoffs, its subjects' included: the
 // session was deleted.
 func (s *AuthorizationService) ForgetShareViewers(sessionID string) {
-	r := &s.revocations
+	r := s.revocations
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.dropLocked(sessionID)
@@ -211,7 +211,7 @@ func (s *AuthorizationService) ForgetShareViewers(sessionID string) {
 
 // ShareViewerRevocation returns the cutoff recorded for sessionID, if any.
 func (s *AuthorizationService) ShareViewerRevocation(sessionID string) (float64, bool) {
-	r := &s.revocations
+	r := s.revocations
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cutoff, ok := r.cutoffs[sessionID]

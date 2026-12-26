@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc"
 
 	pb "github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc/gen/litevirt/v1"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 type mockStream struct {
@@ -91,7 +92,7 @@ func TestLitevirtAIClient_ErrorPaths(t *testing.T) {
 }
 
 // serveRelay takes the viewer's socket as the server does, and relays it.
-func serveRelay(w http.ResponseWriter, r *http.Request, over <-chan struct{}, cc grpc.ClientConnInterface, vmName string, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
+func serveRelay(w http.ResponseWriter, r *http.Request, over <-chan struct{}, right *withdrawal.Visit, cc grpc.ClientConnInterface, vmName string, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
 	viewer, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		return
@@ -101,7 +102,7 @@ func serveRelay(w http.ResponseWriter, r *http.Request, over <-chan struct{}, cc
 		_ = viewer.Close(websocket.StatusTryAgainLater, err.Error())
 		return
 	}
-	ServeHumanRelay(r.Context(), viewer, over, console, policy, sessionID, leaseID, principalID, principalRole)
+	ServeHumanRelay(r.Context(), viewer, over, right, console, policy, sessionID, leaseID, principalID, principalRole)
 }
 
 func TestFilterRFBInput_More(t *testing.T) {
