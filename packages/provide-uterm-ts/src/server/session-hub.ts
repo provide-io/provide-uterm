@@ -590,10 +590,7 @@ export class SessionHub {
     if (state?.workerWs !== worker) {
       return;
     }
-    const waiting = takeWhoWaits(state);
-    if (waiting.size > 0) {
-      await this.router.tellOnly(workerId, screen, waiting);
-    }
+    await this.router.tellOnly(workerId, screen, state, takeWhoWaits(state));
   }
 
   /** Store the most recent screen a worker sent. */

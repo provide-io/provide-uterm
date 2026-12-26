@@ -141,12 +141,14 @@ export class MessageRouter {
     await this.#broadcastToState(workerId, message, state);
   }
 
-  /** Send `message` to those browsers of `workerId` that are in `only`. */
-  async tellOnly(workerId: string, message: Record<string, unknown>, only: ReadonlySet<Connection>): Promise<void> {
-    const state = this.#hub.registry.get(workerId);
-    if (state !== undefined) {
-      await this.#broadcastToState(workerId, message, state, undefined, only);
-    }
+  /** Send `message` to those browsers of `state` that are in `only`. */
+  tellOnly(
+    workerId: string,
+    message: Record<string, unknown>,
+    state: WorkerTermState,
+    only: ReadonlySet<Connection>,
+  ): Promise<void> {
+    return this.#broadcastToState(workerId, message, state, undefined, only);
   }
 
   /** Whether a snapshot still belongs to the current worker generation and sequence. */
