@@ -276,6 +276,37 @@ async fn expired_rows_of_the_control_plane_go() {
     engine.close().expect("closed");
 }
 
+/// What comes after the database is opened may fail as well.
+#[tokio::test]
+async fn a_start_that_fails_leaves_no_database_open() {
+    let home = Home::new();
+    let dir = home.path().display();
+    let database = home.path().join("plane.sqlite");
+    std::fs::write(home.path().join("file"), "").expect("written");
+    let plane =
+        format!("[control_plane]\nbackend = \"sqlite\"\ndatabase_url = \"{dir}/plane.sqlite\"\n");
+    for (more, reason) in [
+        (
+            "[[graphical_targets]]\ntarget_id = \"g\"\nprotocol = \"rfb\"\n".to_owned(),
+            "address",
+        ),
+        (
+            format!(
+                "[session_persistence]\npersist_capture = true\nstate_dir = \"{dir}/file/x\"\n"
+            ),
+            "",
+        ),
+    ] {
+        let started = HostedServer::start(home.load(&format!("{plane}{more}")), home.options());
+        let error = tokio::time::timeout(WAIT, started).await.expect("in time");
+        let error = error.expect_err("refused").to_string();
+        assert!(!error.is_empty() && error.contains(reason), "{error}");
+        assert!(database.exists());
+        // The last connection that is closed takes it along.
+        assert!(!database.with_extension("sqlite-wal").exists());
+    }
+}
+
 /// The next frame of `kind` that the browser is sent.
 async fn told(browser: &mut Browser, kind: &str) -> Value {
     let mut reader = FrameReader::new(1 << 20);
