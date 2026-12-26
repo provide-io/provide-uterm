@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-from cf_js_values import JsNull, sql_exec
+from cf_js_values import JsBytes, JsNull, sql_exec
 from cf_lifecycle_ws import decode
 from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
@@ -79,7 +79,7 @@ class Socket:
 
     def __init__(self) -> None:
         self.attachment: Any = None
-        self.sent: list[str] = []
+        self.sent: list[Any] = []
         self.closed: tuple[int, str] | None = None
         self.fails = False
         # The runtime goes on listing a socket for a while that is closing.
@@ -97,7 +97,8 @@ class Socket:
     def deserializeAttachment(self) -> Any:  # noqa: N802
         return self.attachment
 
-    def send(self, message: str) -> None:
+    def send(self, message: str | JsBytes) -> None:
+        assert isinstance(message, (str, JsBytes)), "a socket takes any other object of Python for text"
         if self.closed is not None:
             self.refused_sends += 1
             raise RuntimeError("Can't call WebSocket send() after close().")

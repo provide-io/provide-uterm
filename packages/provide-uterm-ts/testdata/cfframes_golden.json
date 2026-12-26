@@ -1203,6 +1203,89 @@
       }
     }
   ],
+  "to_agent": [
+    {
+      "frame": "01006c730d",
+      "message": {
+        "data": "ls\r",
+        "ts": 12.25,
+        "type": "input"
+      },
+      "name": "what is typed"
+    },
+    {
+      "frame": "01000200",
+      "message": {
+        "data": "\u0002\u0000",
+        "ts": 12.25,
+        "type": "input"
+      },
+      "name": "a header that is typed"
+    },
+    {
+      "frame": "0100c3bcf09f9880",
+      "message": {
+        "data": "ü😀",
+        "ts": 12.25,
+        "type": "input"
+      },
+      "name": "a character of several bytes"
+    },
+    {
+      "frame": "03007b2274797065223a22687474705f616374696f6e222c226964223a227231222c22616374696f6e223a22666f7277617264227d",
+      "message": {
+        "action": "forward",
+        "id": "r1",
+        "type": "http_action"
+      },
+      "name": "an answer to a request"
+    },
+    {
+      "frame": "03007b2274797065223a22687474705f696e746572636570745f746f67676c65222c22656e61626c6564223a747275657d",
+      "message": {
+        "enabled": true,
+        "type": "http_intercept_toggle"
+      },
+      "name": "to stop requests"
+    },
+    {
+      "frame": "03007b2274797065223a22687474705f696e73706563745f746f67676c65222c22656e61626c6564223a66616c73657d",
+      "message": {
+        "enabled": false,
+        "type": "http_inspect_toggle"
+      },
+      "name": "to show requests"
+    },
+    {
+      "frame": null,
+      "message": {
+        "action": "pause",
+        "lease_s": 60,
+        "owner": "me",
+        "ts": 12.25,
+        "type": "control"
+      },
+      "name": "a pause"
+    },
+    {
+      "frame": null,
+      "message": {
+        "req_id": "r1",
+        "ts": 12.25,
+        "type": "snapshot_req"
+      },
+      "name": "a wish for the screen"
+    },
+    {
+      "frame": null,
+      "message": {
+        "req_id": "r1",
+        "ts": 12.25,
+        "type": "analyze_req"
+      },
+      "name": "a wish for an analysis"
+    }
+  ],
   "tunnel_http": [
     {
       "name": "a request",
@@ -1305,7 +1388,12 @@
     {
       "name": "no type",
       "payload": "{\"id\":\"r1\"}",
-      "sent": []
+      "sent": [
+        {
+          "_channel": "http",
+          "id": "r1"
+        }
+      ]
     },
     {
       "name": "a list",

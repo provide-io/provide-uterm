@@ -18,6 +18,8 @@ import secrets
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.uterm.cloudflare.api.tunnel_routes import encode_for_agent
+
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
 
 if TYPE_CHECKING:
@@ -69,6 +71,7 @@ class _WsHelperMixin:
         resume_token: str | None = None,
         worker_generation: str | None = None,
         hijack_id: str | None = None,
+        is_tunnel: bool = False,
     ) -> None:
         value = {
             "role": role,
@@ -78,6 +81,7 @@ class _WsHelperMixin:
             "resume_token": resume_token,
             "worker_generation": worker_generation,
             "hijack_id": hijack_id,
+            "transport": "tunnel" if is_tunnel else None,
         }
         ws.serializeAttachment(_ATTACHMENT_PREFIX + json.dumps(value, separators=(",", ":"), sort_keys=True))
 
@@ -108,6 +112,10 @@ class _WsHelperMixin:
             return attached
         fallback = getattr(ws, "_ut_worker_generation", None)
         return fallback if isinstance(fallback, str) and fallback else None
+
+    def _is_tunnel(self, ws: CFWebSocket) -> bool:
+        """Whether the agent of a tunnel is at the other end, which reads tunnel frames only."""
+        return self._attachment_data(ws).get("transport") == "tunnel" or getattr(ws, "_ut_is_tunnel", None) is True
 
     def _restore_browser_identity(self, ws: CFWebSocket) -> None:
         """Rebuild browser token and ownership maps from durable attachment state."""
@@ -271,12 +279,23 @@ class _WsHelperMixin:
 
     async def send_ws(self, ws: CFWebSocket, payload: dict[str, Any]) -> None:
         frame_type = str(payload.get("type") or "")
+        if self._is_tunnel(ws):
+            frame = encode_for_agent(payload)
+            if frame is not None:
+                from pyodide.ffi import to_js
+
+                # A socket would take the bytes of Python for text.
+                await self._send_raw(ws, to_js(frame))
+            return
         if frame_type in {"input", "term"}:
             await self._send_text(ws, encode_terminal_data(str(payload.get("data", ""))))
             return
         await self._send_text(ws, encode_control_frame(payload))
 
     async def _send_text(self, ws: CFWebSocket, payload: str) -> None:
+        await self._send_raw(ws, payload)
+
+    async def _send_raw(self, ws: CFWebSocket, payload: Any) -> None:
         result = ws.send(payload)
         if inspect.isawaitable(result):
             await result

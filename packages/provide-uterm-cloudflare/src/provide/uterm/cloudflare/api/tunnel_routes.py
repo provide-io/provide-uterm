@@ -27,6 +27,7 @@ _CHANNEL_DATA = 0x01
 _CHANNEL_HTTP = 0x03
 _FLAG_EOF = 0x01
 _MIN_FRAME = 2
+_HTTP_COMMANDS = frozenset({"http_action", "http_intercept_toggle", "http_inspect_toggle"})
 
 
 def is_tunnel_message(message: Any) -> bool:
@@ -41,15 +42,19 @@ def decode_tunnel_frame(data: bytes) -> tuple[int, int, bytes]:
     return (data[0], data[1], data[_MIN_FRAME:])
 
 
-def encode_tunnel_input(data: str, channel: int = _CHANNEL_DATA) -> bytes:
-    """Encode browser input as a tunnel frame to send to the agent."""
-    return bytes([channel, 0x00]) + data.encode("utf-8")
+def encode_for_agent(message: dict[str, Any]) -> bytes | None:
+    """What a session tells its worker, as a frame for the agent of a tunnel.
 
-
-def encode_tunnel_control(msg: dict[str, Any]) -> bytes:
-    """Encode a control message as a tunnel frame for the agent."""
-    payload = json.dumps(msg, separators=(",", ":")).encode()
-    return bytes([_CHANNEL_CONTROL, 0x00]) + payload
+    As on the hosted server: what is typed on the terminal's channel, a command
+    of the HTTP inspection on that one, and ``None`` for all that an agent has
+    no use for.
+    """
+    kind = message.get("type")
+    if kind == "input":
+        return bytes([_CHANNEL_DATA, 0]) + str(message.get("data", "")).encode("utf-8")
+    if kind in _HTTP_COMMANDS:
+        return bytes([_CHANNEL_HTTP, 0]) + json.dumps(message, separators=(",", ":")).encode("utf-8")
+    return None
 
 
 async def handle_tunnel_message(

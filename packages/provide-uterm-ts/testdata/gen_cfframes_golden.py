@@ -20,6 +20,10 @@ inspection and no others: a frame that names a ``type`` which is not text that
 begins with ``http`` reaches nobody, for a browser would take it for the session's own word.
 Nor does one that a browser could not read. ``sent`` is what the browsers get.
 
+What a session tells its worker goes to the agent of a tunnel as a tunnel frame
+(``to_agent``, in hexadecimal digits) or, where the agent has no use for it, not
+at all.
+
 Usage (from the repository root)::
 
     uv run --package provide-uterm-cloudflare python \\
@@ -35,7 +39,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
-from provide.uterm.cloudflare.api.tunnel_routes import handle_tunnel_message
+from provide.uterm.cloudflare.api.tunnel_routes import encode_for_agent, handle_tunnel_message
 from provide.uterm.cloudflare.contracts import MessageLimits, ProtocolError, parse_stream
 
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
@@ -188,6 +192,20 @@ TUNNEL_HTTP_CASES: list[tuple[str, str]] = [
 ]
 
 
+# (name, message) — what a session tells its worker.
+TO_AGENT_CASES: list[tuple[str, dict[str, Any]]] = [
+    ("what is typed", {"type": "input", "data": "ls\r", "ts": TS}),
+    ("a header that is typed", {"type": "input", "data": "\x02\x00", "ts": TS}),
+    ("a character of several bytes", {"type": "input", "data": "\u00fc\U0001f600", "ts": TS}),
+    ("an answer to a request", {"type": "http_action", "id": "r1", "action": "forward"}),
+    ("to stop requests", {"type": "http_intercept_toggle", "enabled": True}),
+    ("to show requests", {"type": "http_inspect_toggle", "enabled": False}),
+    ("a pause", {"type": "control", "action": "pause", "owner": "me", "lease_s": 60, "ts": TS}),
+    ("a wish for the screen", {"type": "snapshot_req", "req_id": "r1", "ts": TS}),
+    ("a wish for an analysis", {"type": "analyze_req", "req_id": "r1", "ts": TS}),
+]
+
+
 def _tunnel_http(payload: str) -> list[Any]:
     """What the browsers get of a payload."""
     runtime = SimpleNamespace(worker_id="s1", broadcast_worker_frame=AsyncMock())
@@ -225,6 +243,10 @@ def main() -> int:
                 "worker": _parse(raw, "term", limits),
             }
             for name, raw, limits in STREAM_CASES
+        ],
+        "to_agent": [
+            {"name": name, "message": message, "frame": frame.hex() if (frame := encode_for_agent(message)) else None}
+            for name, message in TO_AGENT_CASES
         ],
         "tunnel_http": [
             {"name": name, "payload": payload, "sent": _tunnel_http(payload)} for name, payload in TUNNEL_HTTP_CASES

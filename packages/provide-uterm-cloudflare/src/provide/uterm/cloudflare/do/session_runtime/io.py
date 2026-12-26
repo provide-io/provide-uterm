@@ -167,6 +167,7 @@ class _SessionRuntimeIoMixin:
         ) -> None: ...
         async def _send_text(self, ws: CFWebSocket, payload: str) -> None: ...
         async def send_ws(self, ws: CFWebSocket, payload: dict[str, Any]) -> None: ...
+        def _is_tunnel(self, ws: CFWebSocket) -> bool: ...
 
     @contextlib.asynccontextmanager
     async def input_delivery_guard(self) -> AsyncGenerator[None]:
@@ -210,6 +211,7 @@ class _SessionRuntimeIoMixin:
                     browser_role="admin",
                     socket_id=f"worker-{generation}",
                     worker_generation=generation,
+                    is_tunnel=self._is_tunnel(ws),
                 )
             except Exception:
                 with contextlib.suppress(Exception):
