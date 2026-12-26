@@ -54,6 +54,35 @@ public sealed partial class UtermServer
         }
     }
 
+    /// <summary>How long a console may take to end its side of the connection.</summary>
+    internal TimeSpan ConsoleEndTimeout { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// End the connection to a console in order. Closed while there is still picture to read,
+    /// it is reset, and a reset takes with it what was written last: the releases of the keys
+    /// and buttons that were held down.
+    /// </summary>
+    private async Task EndConsoleAsync(TcpClient console)
+    {
+        using (console)
+        {
+            using var limit = new CancellationTokenSource(ConsoleEndTimeout);
+            try
+            {
+                console.Client.Shutdown(SocketShutdown.Send);
+                var rest = new byte[64 * 1024];
+                while (await console.Client.ReceiveAsync(rest, limit.Token).ConfigureAwait(false) > 0)
+                {
+                    // Nobody looks at it any more.
+                }
+            }
+            catch (Exception error) when (error is SocketException or OperationCanceledException)
+            {
+                // It is gone already, or goes on drawing for ever.
+            }
+        }
+    }
+
     private void MapHumanVncRoutes(WebApplication app)
     {
         app.Map("/worker/{workerId}/hijack/{hijackId}/gui/vnc", HandleHumanVnc);
@@ -149,8 +178,7 @@ public sealed partial class UtermServer
             }
             else if (tcp is not null)
             {
-                // TcpClient.Dispose also closes the NetworkStream, and never throws.
-                tcp.Dispose();
+                await EndConsoleAsync(tcp).ConfigureAwait(false);
             }
             else
             {
