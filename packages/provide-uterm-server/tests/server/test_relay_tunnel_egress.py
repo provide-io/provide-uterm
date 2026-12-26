@@ -20,7 +20,9 @@ import websockets
 from provide.uterm.server import egress, pam_integration
 from provide.uterm.server._net import EgressRoute
 from provide.uterm.server._ws import connect_checked
+from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.models import PamConfig
+from provide.uterm.server.pam_tunnel import PamTunnelBridge
 from provide.uterm.tunnel.client import TunnelClient
 from tests.helpers.loopback_proxy import Proxy, Target, listening, server_tls
 
@@ -165,19 +167,18 @@ async def test_a_login_is_bridged_through_the_configured_proxy(
     pam_listener = pytest.importorskip("provide.uterm.pty.pam_listener")
     login = pam_listener.PamEvent(event="open", username="alice", tty="/dev/pts/3", pid=1234, mode="notify")
     monkeypatch.setattr(pam_integration, "_forward_to_relay", AsyncMock())
-    monkeypatch.setattr(pam_integration, "_get_connector", lambda *_args: MagicMock())
     answered = AsyncMock(return_value=("t0ken", f"ws://{_NAME}/t?key=hunter2"))
     monkeypatch.setattr(pam_integration, "_create_relay_tunnel", answered)
     config = PamConfig(relay_url="https://localhost", relay_token="t" * 32, auto_session=True)
-    registry = MagicMock(create_session=AsyncMock())
-    bridges: dict[str, object] = {}
+    registry = MagicMock(create_session=AsyncMock(), hub=TermHub())
+    bridges: dict[str, PamTunnelBridge] = {}
     async with _relay() as relay:
         proxy = Proxy(relay)
         async with listening(proxy):
             url = f"http://127.0.0.1:{proxy.port}"
             await pam_integration._on_open(login, config, registry, bridges, egress_proxy_url=url)
             [bridge] = bridges.values()
-            await bridge.stop()  # type: ignore[attr-defined]
+            await bridge.stop()
             # A relay may name anything; what it names is logged without the credentials.
             answered.return_value = ("t0ken", "ws://169.254.169.254/t?key=hunter2")
             await pam_integration._on_open(login, config, registry, bridges, egress_proxy_url=url)

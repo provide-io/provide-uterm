@@ -532,11 +532,6 @@ async def test_on_open_bridge_start_failure_cleans_up() -> None:
     )
     registry = MagicMock()
     registry.create_session = AsyncMock()
-    runtime = MagicMock()
-    connector = MagicMock()
-    runtime.connector = connector
-    registry.get_runtime = MagicMock(return_value=runtime)
-
     bridge_mock = MagicMock()
     bridge_mock.start = AsyncMock(side_effect=RuntimeError("connect failed"))
     bridge_mock.stop = AsyncMock()

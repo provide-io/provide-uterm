@@ -6,14 +6,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import tempfile
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from provide.uterm.server import pam_integration
-from provide.uterm.server.models import PamConfig
-from provide.uterm.server.pam_integration import _on_open
+from provide.uterm.server.models import PamConfig, ServerConfig
+from provide.uterm.server.pam_integration import OpenLogins, _on_open, run_pam_integration
 
 pam_listener = pytest.importorskip("provide.uterm.pty.pam_listener", reason="provide-uterm-platform not installed")
 
@@ -65,3 +68,35 @@ async def test_a_login_without_one_is_only_told(
     monkeypatch: pytest.MonkeyPatch, settings: dict[str, Any], socket: str | None, fails: bool
 ) -> None:
     assert await _told_and_asked(monkeypatch, settings, socket, fails=fails) == (1, 0)
+
+
+async def test_a_login_that_ended_while_the_tunnel_was_made_is_not_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+    logins = OpenLogins()
+    bridge = MagicMock(start=AsyncMock(side_effect=logins.clear), stop=AsyncMock())
+    monkeypatch.setattr(pam_integration, "_forward_to_relay", AsyncMock())
+    monkeypatch.setattr(pam_integration, "_create_relay_tunnel", AsyncMock(return_value=("t", "wss://x")))
+    monkeypatch.setattr("provide.uterm.server.pam_tunnel.PamTunnelBridge", MagicMock(return_value=bridge))
+    login = pam_listener.PamEvent(event="open", username="ada", tty="/dev/pts/4", pid=42, mode="notify")
+    registry = MagicMock(create_session=AsyncMock())
+    await _on_open(login, PamConfig(**RELAY, auto_session=True), registry, logins.bridges, logins)
+    bridge.stop.assert_awaited_once_with()
+    assert logins.bridges == {}
+
+
+async def test_the_server_takes_every_bridge_down_with_it() -> None:
+    logins = OpenLogins()
+    bridges = [MagicMock(stop=AsyncMock(side_effect=OSError("gone"))), MagicMock(stop=AsyncMock())]
+    logins.bridges.update(zip("ab", bridges, strict=True))
+    # Under /tmp, not tmp_path: a socket path has about 100 bytes on macOS.
+    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+        notify = Path(directory, "n.sock")
+        config = ServerConfig(pam=PamConfig(notify_socket=str(notify)))
+        running = asyncio.create_task(run_pam_integration(config, MagicMock(), logins=logins))
+        async with asyncio.timeout(10):
+            while not notify.exists():
+                await asyncio.sleep(0.01)
+            running.cancel()
+            await running
+    for bridge in bridges:
+        bridge.stop.assert_awaited_once_with()
+    assert logins.bridges == {}

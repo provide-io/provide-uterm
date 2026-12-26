@@ -142,11 +142,6 @@ class TestPamIntegrationGaps:
         )
         registry = MagicMock()
         registry.create_session = AsyncMock()
-        runtime = MagicMock()
-        connector = MagicMock()
-        runtime.connector = connector
-        registry.get_runtime = MagicMock(return_value=runtime)
-
         bridge_mock = MagicMock()
         bridge_mock.start = AsyncMock()  # succeeds
         bridge_mock.stop = AsyncMock()
@@ -228,76 +223,6 @@ class TestPamIntegrationGaps:
         registry.create_session = AsyncMock(side_effect=RuntimeError("db error"))
 
         await _safe_create(registry, {"session_id": "test"})  # must not raise
-
-    async def test_get_connector_returns_none_on_no_runtime(self) -> None:
-        """Line 313: _get_connector returns None when runtime is None."""
-        from provide.uterm.server.pam_integration import _get_connector
-
-        registry = MagicMock()
-        registry.get_runtime = MagicMock(return_value=None)
-
-        assert _get_connector(registry, "nonexistent") is None
-
-    async def test_get_connector_returns_connector_attribute(self) -> None:
-        """Line 314: _get_connector returns runtime.connector."""
-        from provide.uterm.server.pam_integration import _get_connector
-
-        connector = MagicMock()
-        runtime = MagicMock()
-        runtime.connector = connector
-        registry = MagicMock()
-        registry.get_runtime = MagicMock(return_value=runtime)
-
-        assert _get_connector(registry, "s1") is connector
-
-    async def test_get_connector_exception_returns_none(self) -> None:
-        """Lines 315-316: _get_connector returns None on exception."""
-        from provide.uterm.server.pam_integration import _get_connector
-
-        registry = MagicMock()
-        registry.get_runtime = MagicMock(side_effect=RuntimeError("boom"))
-
-        assert _get_connector(registry, "s1") is None
-
-    async def test_get_connector_no_connector_attr(self) -> None:
-        """Line 314: _get_connector returns None when runtime lacks connector attr."""
-        from provide.uterm.server.pam_integration import _get_connector
-
-        runtime = MagicMock(spec=[])  # no attributes at all
-        registry = MagicMock()
-        registry.get_runtime = MagicMock(return_value=runtime)
-
-        assert _get_connector(registry, "s1") is None
-
-    async def test_on_open_relay_connector_none_skips_bridge(self) -> None:
-        """Line 187->exit: when _get_connector returns None, bridge is not created."""
-        pytest.importorskip("provide.uterm.pty.pam_listener", reason="provide-uterm-platform not installed")
-        from provide.uterm.pty.pam_listener import PamEvent
-        from provide.uterm.server.models import PamConfig
-        from provide.uterm.server.pam_integration import _on_open
-
-        ev = PamEvent(event="open", username="alice", tty="/dev/pts/0", pid=42)
-        cfg = PamConfig(
-            notify_socket="/run/x.sock",
-            relay_url="https://cf.example.com",
-            relay_token="tok",
-            auto_session=True,
-        )
-        registry = MagicMock()
-        registry.create_session = AsyncMock()
-        # get_runtime returns None → _get_connector returns None
-        registry.get_runtime = MagicMock(return_value=None)
-
-        ask = AsyncMock(
-            return_value=_http.Answer(200, json.dumps({"worker_token": "t", "ws_endpoint": "wss://x"}).encode())
-        )
-
-        bridges: dict[str, object] = {}
-        with patch.object(_http, "send_checked", ask):
-            await _on_open(ev, cfg, registry, bridges)
-
-        # No bridge created because connector was None
-        assert "pam-alice-0" not in bridges
 
     async def test_on_close_runtime_stop_not_callable(self) -> None:
         """Line 230->232: when stop_fn is not callable, it's skipped."""
