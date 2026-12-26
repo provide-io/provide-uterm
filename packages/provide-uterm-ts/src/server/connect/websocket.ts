@@ -86,8 +86,12 @@ function opened(socket: WebSocket): Promise<void> {
     // Stays for as long as the socket: one that breaks says so, and then closes.
     socket.on("error", reject);
     socket.once("unexpected-response", (_request, response: IncomingMessage) => {
-      const said = `server rejected WebSocket connection: HTTP ${response.statusCode}`;
-      reject(FINAL_STATUSES.has(response.statusCode) ? new ConnectorRefusedError(said) : new Error(said));
+      const status = response.statusCode as number;
+      // Not followed, and not where it leads: that is the endpoint's to choose.
+      const why =
+        status >= 300 && status < 400 ? "WebSocket upgrade redirect refused" : "server rejected WebSocket connection";
+      const said = `${why}: HTTP ${status}`;
+      reject(FINAL_STATUSES.has(status) ? new ConnectorRefusedError(said) : new Error(said));
     });
   });
 }

@@ -168,6 +168,13 @@ class HijackClient:
             log.warning("HijackClient %s %s failed: %s", method, path, msg)
             return False, {"error": str(exc)}
 
+        if 300 <= r.status_code < 400:
+            # Not followed, and what it says is not handed on: it names where
+            # to go instead, and that is not the server's to choose.
+            refusal = f"redirect refused: HTTP {r.status_code}"
+            log.warning("HijackClient %s %s failed: %s", method, path, refusal)
+            return False, {"error": refusal}
+
         try:
             body = r.json()
         except Exception:

@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 import websockets
+from provide.uterm.transports.ws_dial import NoRedirectConnection
 from provide.uterm.transports.ws_transport import WebSocketTransport
 from websockets.exceptions import ConnectionClosed
 from websockets.protocol import State
@@ -345,6 +346,9 @@ async def _main() -> int:
 
     async def fake_connect(url: str, **kwargs: Any) -> Any:
         """Stand in for ``websockets.connect``."""
+        # Every dial is given this, whatever its options; ports refuse a redirect in their own way.
+        if kwargs.pop("create_connection") is not NoRedirectConnection:
+            raise AssertionError("a dial that follows a redirect")
         patched["seen"] = {"url": url, "kwargs": kwargs}
         if patched["fail"] is not None:
             raise patched["fail"]

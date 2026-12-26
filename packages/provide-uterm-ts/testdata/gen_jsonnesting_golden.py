@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Generate the differential golden corpus for how deep JSON from outside may nest.
+"""Generate the differential golden corpus for how deep JSON from outside may nest, and how long a request may be.
 
 The nesting is counted in the text, before anything parses it: every bracket
 that opens a list or an object, outside of strings, less those that closed one.
@@ -22,6 +22,14 @@ that opens a list or an object, outside of strings, less those that closed one.
   are requests of an admin: ``method``, ``path`` and the status. A webhook's
   answer is signed where it has to be, and ``jwks`` counts the keys. For
   ``recording`` it is the events that are read, for ``cast`` the frames.
+
+* ``lengths``: what a request to ``app``, the ``server`` or the ``manager``,
+  is answered with when its body is ``before``, as many ``a`` as make it
+  ``bytes`` long, and ``after``. One that is not ``declared`` comes in chunks,
+  without a ``Content-Length``. ``who`` is ``admin``, whom that app lets do
+  anything, or null for one who says nothing of themselves. One byte more than
+  ``max_body_bytes`` is refused before anything else is looked at: ``answer`` is
+  told of these only.
 
 Usage (from the repository root)::
 
@@ -338,6 +346,67 @@ DOORS: list[tuple[str, Callable[[str], Any], str, str, int, dict[str, Any]]] = [
 ]
 
 
+# -- The length of a request's body --------------------------------------------
+
+_MANAGER_TOKEN = "manager-token-of-the-nesting-corpus"  # noqa: S105  # pragma: allowlist secret
+
+
+def _manager_client() -> Any:
+    """A manager with no agents, which wants a token."""
+    from starlette.testclient import TestClient
+
+    from provide.uterm.manager.app import create_manager_app
+    from provide.uterm.manager.config import ManagerConfig
+
+    config = ManagerConfig(state_file=str(Path(os.environ["HOME"]) / "manager.json"))
+    with mock.patch.dict(os.environ, {config.auth_token_env_var: _MANAGER_TOKEN}):
+        app, _manager = create_manager_app(config)
+    return TestClient(app, base_url="http://localhost", raise_server_exceptions=False)
+
+
+# (app, who, method, path, before, after).
+LENGTHS: list[tuple[str, str | None, str, str, str, str]] = [
+    ("server", "admin", "PATCH", "/api/sessions/s1", '{"display_name":"d","x":"', '"}'),
+    ("server", "admin", "PATCH", "/api/sessions/s1", '{"display_name"', ""),
+    ("server", None, "PATCH", "/api/sessions/s1", '{"display_name":"d","x":"', '"}'),
+    ("server", "admin", "POST", "/api/nowhere", "", ""),
+    ("manager", "admin", "POST", "/swarm/desired", '{"count":0,"x":"', '"}'),
+    ("manager", "admin", "POST", "/swarm/pause", "", ""),
+    ("manager", None, "POST", "/swarm/pause", "", ""),
+]
+
+
+def _length_cases(
+    app: str, who: str | None, method: str, path: str, before: str, after: str, clients: dict[str, Any]
+) -> list[dict[str, Any]]:
+    from provide.uterm.server.body_limit import MAX_BODY_BYTES
+
+    headers = {"content-type": "application/json"}
+    if who is not None:
+        headers = ADMIN if app == "server" else {**headers, "authorization": f"Bearer {_MANAGER_TOKEN}"}
+    rows = []
+    for length in (MAX_BODY_BYTES, MAX_BODY_BYTES + 1):
+        for declared in (True, False):
+            body = (before + "a" * (length - len(before) - len(after)) + after).encode()
+            content = body if declared else (body[at : at + 65_536] for at in range(0, length, 65_536))
+            answer = clients[app].request(method, path, content=content, headers=headers)
+            rows.append(
+                {
+                    "app": app,
+                    "who": who,
+                    "method": method,
+                    "path": path,
+                    "before": before,
+                    "after": after,
+                    "bytes": length,
+                    "declared": declared,
+                    "status": answer.status_code,
+                    **({"answer": answer.json()} if length > MAX_BODY_BYTES else {}),
+                }
+            )
+    return rows
+
+
 def _door_cases(
     name: str, door: Callable[[str], Any], before: str, after: str, limit: int, more: dict[str, Any]
 ) -> list[dict[str, Any]]:
@@ -356,11 +425,15 @@ def _door_cases(
 
 def main() -> None:
     from provide.uterm.json_nesting import MAX_FRAME_NESTING, MAX_NESTING
+    from provide.uterm.server.body_limit import MAX_BODY_BYTES
 
+    clients = {"server": _client(), "manager": _manager_client()}
     corpus = {
         "limits": {"control_frame": MAX_FRAME_NESTING, "other": MAX_NESTING},
         "texts": [_text_case(*case) for case in TEXTS],
         "doors": [row for case in DOORS for row in _door_cases(*case)],
+        "max_body_bytes": MAX_BODY_BYTES,
+        "lengths": [row for case in LENGTHS for row in _length_cases(*case, clients)],
     }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")
