@@ -86,7 +86,7 @@ internal sealed class SqliteSessionStore(SqliteEngine engine) : ISessionStore
 internal sealed class SqliteTokenStore(SqliteEngine engine) : ITokenStore
 {
     private const string ResumeColumns =
-        "token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at";
+        "token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at, holder";
 
     public async Task PutSessionTokenAsync(SessionTokenRecord rec, CancellationToken ct = default)
     {
@@ -142,8 +142,16 @@ internal sealed class SqliteTokenStore(SqliteEngine engine) : ITokenStore
         await using var cmd = engine.Command();
         cmd.CommandText = """
             INSERT INTO cp_resume_tokens(token_value, session_id, role, created_at,
-                expires_at, was_hijack_owner, revoked_at)
-            VALUES($value, $id, $role, $created, $expires, $owner, $revoked)
+                expires_at, was_hijack_owner, revoked_at, holder)
+            VALUES($value, $id, $role, $created, $expires, $owner, $revoked, $holder)
+            ON CONFLICT(token_value) DO UPDATE SET
+                session_id = excluded.session_id,
+                role = excluded.role,
+                created_at = excluded.created_at,
+                expires_at = excluded.expires_at,
+                was_hijack_owner = excluded.was_hijack_owner,
+                revoked_at = excluded.revoked_at,
+                holder = excluded.holder
             """;
         cmd.Parameters.AddWithValue("$value", rec.TokenValue);
         cmd.Parameters.AddWithValue("$id", rec.SessionId);
@@ -152,6 +160,7 @@ internal sealed class SqliteTokenStore(SqliteEngine engine) : ITokenStore
         cmd.Parameters.AddWithValue("$expires", rec.ExpiresAt);
         cmd.Parameters.AddWithValue("$owner", rec.WasHijackOwner ? 1 : 0);
         cmd.Parameters.AddWithValue("$revoked", SqliteEngine.DbValue(rec.RevokedAt));
+        cmd.Parameters.AddWithValue("$holder", SqliteEngine.DbValue(rec.Holder));
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
@@ -164,6 +173,7 @@ internal sealed class SqliteTokenStore(SqliteEngine engine) : ITokenStore
         ExpiresAt = r.GetDouble(4),
         WasHijackOwner = r.GetInt64(5) != 0,
         RevokedAt = SqliteEngine.NullableDouble(r, 6),
+        Holder = SqliteEngine.NullableString(r, 7),
     };
 
     /// <summary>Returns null for an absent OR revoked token.</summary>

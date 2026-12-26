@@ -66,7 +66,7 @@ public sealed class ControlPlaneGraphicalTargetRegistry : IGraphicalTargetRegist
                 return seeded.Clone();
             }
 
-            var rec = await _engine.GraphicalTargets().GetAsync(targetId, ct).ConfigureAwait(false);
+            var rec = await _engine.InTransactionAsync(own => own.GraphicalTargets().GetAsync(targetId, ct), ct).ConfigureAwait(false);
             if (rec is null)
             {
                 return null;
@@ -91,7 +91,7 @@ public sealed class ControlPlaneGraphicalTargetRegistry : IGraphicalTargetRegist
         {
             EnsureOpen(scope);
             var merged = new Dictionary<string, GraphicalTargetDefinition>(StringComparer.Ordinal);
-            foreach (var rec in await _engine.GraphicalTargets().ListAsync(ct).ConfigureAwait(false))
+            foreach (var rec in await _engine.InTransactionAsync(own => own.GraphicalTargets().ListAsync(ct), ct).ConfigureAwait(false))
             {
                 var def = ToDefinition(rec);
                 if (scope.Permits(def.TenantId))
@@ -140,15 +140,14 @@ public sealed class ControlPlaneGraphicalTargetRegistry : IGraphicalTargetRegist
                     GraphicalTargetErrorCode.AlreadyExists, "graphical target already exists");
             }
 
-            var store = _engine.GraphicalTargets();
-            if (await store.GetAsync(clone.TargetId, ct).ConfigureAwait(false) is not null)
+            if (await _engine.InTransactionAsync(own => own.GraphicalTargets().GetAsync(clone.TargetId, ct), ct).ConfigureAwait(false) is not null)
             {
                 throw new GraphicalTargetException(
                     GraphicalTargetErrorCode.AlreadyExists, "graphical target already exists");
             }
 
             clone.CreatedAt = Now();
-            await store.PutAsync(ToRecord(clone), ct).ConfigureAwait(false);
+            await _engine.InTransactionAsync(own => own.GraphicalTargets().PutAsync(ToRecord(clone), ct), ct).ConfigureAwait(false);
             return clone.Clone();
         }
         finally
@@ -182,8 +181,7 @@ public sealed class ControlPlaneGraphicalTargetRegistry : IGraphicalTargetRegist
                         GraphicalTargetErrorCode.NotFound, "graphical target not found");
             }
 
-            var store = _engine.GraphicalTargets();
-            var existing = await store.GetAsync(clone.TargetId, ct).ConfigureAwait(false)
+            var existing = await _engine.InTransactionAsync(own => own.GraphicalTargets().GetAsync(clone.TargetId, ct), ct).ConfigureAwait(false)
                 ?? throw new GraphicalTargetException(
                     GraphicalTargetErrorCode.NotFound, "graphical target not found");
 
@@ -197,7 +195,7 @@ public sealed class ControlPlaneGraphicalTargetRegistry : IGraphicalTargetRegist
             clone.CreatedAt = current.CreatedAt;
             clone.CreatedBy = current.CreatedBy;
             clone.UpdatedAt = Now();
-            await store.PutAsync(ToRecord(clone), ct).ConfigureAwait(false);
+            await _engine.InTransactionAsync(own => own.GraphicalTargets().PutAsync(ToRecord(clone), ct), ct).ConfigureAwait(false);
             return clone.Clone();
         }
         finally
@@ -223,8 +221,7 @@ public sealed class ControlPlaneGraphicalTargetRegistry : IGraphicalTargetRegist
                         GraphicalTargetErrorCode.NotFound, "graphical target not found");
             }
 
-            var store = _engine.GraphicalTargets();
-            var existing = await store.GetAsync(targetId, ct).ConfigureAwait(false)
+            var existing = await _engine.InTransactionAsync(own => own.GraphicalTargets().GetAsync(targetId, ct), ct).ConfigureAwait(false)
                 ?? throw new GraphicalTargetException(
                     GraphicalTargetErrorCode.NotFound, "graphical target not found");
 
@@ -234,7 +231,7 @@ public sealed class ControlPlaneGraphicalTargetRegistry : IGraphicalTargetRegist
                     GraphicalTargetErrorCode.Forbidden, "graphical target tenant scope denied");
             }
 
-            await store.DeleteAsync(targetId, ct).ConfigureAwait(false);
+            await _engine.InTransactionAsync(own => own.GraphicalTargets().DeleteAsync(targetId, ct), ct).ConfigureAwait(false);
         }
         finally
         {
