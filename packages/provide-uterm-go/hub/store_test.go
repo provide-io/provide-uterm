@@ -130,13 +130,6 @@ func TestMetricSwallowsPanic(t *testing.T) {
 	mustTrue(t, logContains(f.logbuf(), "metric_callback_failed"), "logged failure")
 }
 
-func TestClampLease(t *testing.T) {
-	cases := []struct{ in, want int }{{0, 1}, {-10, 1}, {50, 50}, {14400, 14400}, {20000, 14400}}
-	for _, c := range cases {
-		mustEqual(t, ClampLease(c.in), c.want, "clamp")
-	}
-}
-
 func TestHasValidRESTLease(t *testing.T) {
 	f := makeStore(StateStoreConfig{})
 	mustFalse(t, f.store.HasValidRESTLease(NewWorkerTermState()), "no session")

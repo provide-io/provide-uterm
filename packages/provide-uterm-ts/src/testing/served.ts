@@ -52,6 +52,14 @@ export function serve(
   });
 }
 
+/** What `make` makes with a clock that was a minute behind `now` while it did: a gateway's first seconds are over. */
+export function madeEarlier<T>(make: (now: () => number) => T, now: () => number = () => NOW): T {
+  let ago = 60;
+  const made = make(() => now() - ago);
+  ago = 0;
+  return made;
+}
+
 /** What a server answers. */
 export interface Answer {
   status: number;

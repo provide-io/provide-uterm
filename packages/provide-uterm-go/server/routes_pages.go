@@ -111,7 +111,7 @@ func (s *Server) handleDashboardPage(w http.ResponseWriter, r *http.Request) {
 	cdn := cdnFromUI(s.cfg.UI)
 	// Cookies are response headers — set them before writing the body/status.
 	s.setPageCookies(w, r, principalOf(r).Name(), "operator", isSecureRequest(r))
-	writePage(w, s.ui.operatorDashboardHTML(s.cfg.Server.Title, s.cfg.UI.PagesPrefix(), s.cfg.UI.AssetsPath, cdn))
+	writePage(w, s.ui.operatorDashboardHTML(s.cfg.Server.Title, s.cfg.UI.PagesPrefix(), s.cfg.UI.AssetsPath, s.logins != nil, cdn))
 }
 
 func (s *Server) handleConnectPage(w http.ResponseWriter, r *http.Request) {

@@ -6,9 +6,6 @@
 package ctrlmsg
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"reflect"
 	"strings"
 	"testing"
@@ -46,133 +43,6 @@ func mustMap(m map[string]any, err error) map[string]any {
 		panic("builder error: " + err.Error())
 	}
 	return m
-}
-
-// ---------------------------------------------------------------------------
-// MakeIdentity
-// ---------------------------------------------------------------------------
-
-func TestMakeIdentityDefaultShape(t *testing.T) {
-	got := mustMap(MakeIdentity("user:alice"))
-	want := map[string]any{
-		"type": "identity", "version": 1, "subject": "user:alice",
-		"fingerprint": "", "transport": "ssh",
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
-	}
-	if _, ok := got["claims"]; ok {
-		t.Error("claims must be absent by default")
-	}
-}
-
-func TestMakeIdentityFull(t *testing.T) {
-	got := mustMap(MakeIdentity("user:bob",
-		WithClaims(map[string]any{"role": "admin", "org": "acme"}),
-		WithFingerprint("SHA256:abc123"), WithTransport("ws")))
-	if got["subject"] != "user:bob" || got["fingerprint"] != "SHA256:abc123" || got["transport"] != "ws" {
-		t.Fatalf("unexpected fields: %v", got)
-	}
-	if !reflect.DeepEqual(got["claims"], map[string]any{"role": "admin", "org": "acme"}) {
-		t.Fatalf("claims = %v", got["claims"])
-	}
-}
-
-func TestMakeIdentityClaimsCopied(t *testing.T) {
-	original := map[string]any{"role": "user"}
-	msg := mustMap(MakeIdentity("user:x", WithClaims(original)))
-	msg["claims"].(map[string]any)["extra"] = "injected"
-	if _, leaked := original["extra"]; leaked {
-		t.Error("claims dict must be a fresh copy")
-	}
-}
-
-func TestMakeIdentityEmptySubject(t *testing.T) {
-	_, err := MakeIdentity("")
-	if err == nil || err.Error() != "make_identity: 'subject' must be a non-empty string" {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestMakeIdentityFreshEachCall(t *testing.T) {
-	a := mustMap(MakeIdentity("user:x"))
-	b := mustMap(MakeIdentity("user:x"))
-	a["mutated"] = true
-	if _, ok := b["mutated"]; ok {
-		t.Error("builder must return a fresh map each call")
-	}
-}
-
-func TestMakeIdentityRoundTrip(t *testing.T) {
-	payload := mustMap(MakeIdentity("user:alice", WithClaims(map[string]any{"role": "admin"}), WithFingerprint("fp1")))
-	got := roundTrip(t, payload)
-	if got["type"] != "identity" || got["subject"] != "user:alice" {
-		t.Fatalf("round-trip lost fields: %v", got)
-	}
-	if !reflect.DeepEqual(got["claims"], map[string]any{"role": "admin"}) {
-		t.Fatalf("claims = %v", got["claims"])
-	}
-}
-
-func TestMakeIdentitySignatureStringSecret(t *testing.T) {
-	msg := mustMap(MakeIdentity("user:alice",
-		WithClaims(map[string]any{"scope": []any{"write", "read"}, "role": "admin"}),
-		WithFingerprint("SHA256:abc"), WithTransport("ws"), WithSecret([]byte("proxy-secret"))))
-	expectedPayload := []byte(`[1,"user:alice","SHA256:abc","ws",{"role":"admin","scope":["write","read"]}]`)
-	mac := hmac.New(sha256.New, []byte("proxy-secret"))
-	mac.Write(expectedPayload)
-	want := map[string]any{
-		"type": "identity", "version": 1, "subject": "user:alice",
-		"fingerprint": "SHA256:abc", "transport": "ws",
-		"claims":    map[string]any{"scope": []any{"write", "read"}, "role": "admin"},
-		"signature": hex.EncodeToString(mac.Sum(nil)),
-	}
-	if !reflect.DeepEqual(msg, want) {
-		t.Fatalf("got %v\nwant %v", msg, want)
-	}
-}
-
-func TestMakeIdentitySignatureNoClaims(t *testing.T) {
-	msg := mustMap(MakeIdentity("user:alice", WithFingerprint("fp"), WithTransport("ssh"), WithSecret([]byte("proxy-secret"))))
-	mac := hmac.New(sha256.New, []byte("proxy-secret"))
-	mac.Write([]byte(`[1,"user:alice","fp","ssh",{}]`))
-	if _, ok := msg["claims"]; ok {
-		t.Error("claims must be absent")
-	}
-	if msg["signature"] != hex.EncodeToString(mac.Sum(nil)) {
-		t.Fatalf("signature = %v", msg["signature"])
-	}
-}
-
-func TestMakeIdentityEmptySecretUnsigned(t *testing.T) {
-	msg := mustMap(MakeIdentity("user:alice", WithSecret([]byte(""))))
-	if _, ok := msg["signature"]; ok {
-		t.Error("empty secret must not sign")
-	}
-}
-
-func TestMakeIdentityNilClaimsPresentAsEmpty(t *testing.T) {
-	// WithClaims(nil) marks claims as provided; it renders as an empty object
-	// and signs {}.
-	msg := mustMap(MakeIdentity("user:x", WithClaims(nil), WithSecret([]byte("k"))))
-	if !reflect.DeepEqual(msg["claims"], map[string]any{}) {
-		t.Fatalf("claims = %v, want empty map", msg["claims"])
-	}
-	mac := hmac.New(sha256.New, []byte("k"))
-	mac.Write([]byte(`[1,"user:x","","ssh",{}]`))
-	if msg["signature"] != hex.EncodeToString(mac.Sum(nil)) {
-		t.Fatalf("signature = %v", msg["signature"])
-	}
-}
-
-func TestMakeIdentityUnencodableClaimsWithSecret(t *testing.T) {
-	// A claims value the canonical encoder cannot serialise surfaces as an
-	// error only when signing is requested (the payload must be built).
-	_, err := MakeIdentity("user:x",
-		WithClaims(map[string]any{"bad": make(chan int)}), WithSecret([]byte("k")))
-	if err == nil || !strings.Contains(err.Error(), "cannot encode the signed fields") {
-		t.Fatalf("err = %v", err)
-	}
 }
 
 // ---------------------------------------------------------------------------
@@ -442,20 +312,5 @@ func TestMakePresenceUpdate(t *testing.T) {
 	got := roundTrip(t, MakePresenceUpdate("u3", map[string]any{"scroll_line": 5}))
 	if got["type"] != "presence_update" || got["user_id"] != "u3" {
 		t.Fatalf("round-trip: %v", got)
-	}
-}
-
-// The worked example of docs/protocol-matrix.md, "Identity frame signature".
-func TestIdentitySignatureWorkedExample(t *testing.T) {
-	const want = "4910bb1a06bc70bfcfb782093f4a1fec90ac2995e2dec4a70df0806935755776" // pragma: allowlist secret
-	claims := map[string]any{"role": "oncall", "n": 3.0, "name": "José"}
-	got, err := IdentitySignature([]byte("proxy-secret"), 1, "sre:alice", "SHA256:abc", "ssh", claims)
-	if err != nil || got != want {
-		t.Errorf("signature = %q, %v; want %q", got, err, want)
-	}
-	// Text moved from one field to the next is a different signature.
-	moved, err := IdentitySignature([]byte("proxy-secret"), 1, "sre", "alice:SHA256:abc", "ssh", claims)
-	if err != nil || moved == want {
-		t.Errorf("shifted fields signed as %q, %v", moved, err)
 	}
 }

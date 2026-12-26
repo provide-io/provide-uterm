@@ -205,6 +205,12 @@ impl ApiKeyStore {
         Some(self.lock().get(key_id)?.tenant_id.clone())
     }
 
+    /// A key, withdrawn or not; `None` if there never was one.
+    #[must_use]
+    pub fn find(&self, key_id: &str) -> Option<ApiKey> {
+        self.lock().get(key_id).cloned()
+    }
+
     /// Every key, withdrawn ones included.
     #[must_use]
     pub fn list_keys(&self) -> Vec<ApiKey> {

@@ -72,6 +72,7 @@ func ConfigFromMapping(data map[string]any) (*UtermServerConfig, error) {
 	}
 
 	cfg := DefaultServerConfig()
+	cfg.Server.AssumePublicBaseURL("") // it follows from the host and the port, which may not be the defaults
 	settings := maps.Clone(data)
 	delete(settings, "sessions")
 	delete(settings, "graphical_targets")

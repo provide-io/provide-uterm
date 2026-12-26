@@ -166,8 +166,8 @@ func TestSessionAnnotate(t *testing.T) {
 	if body["seq"] != float64(0) {
 		t.Fatalf("annotate seq: %v", body)
 	}
-	// Missing label → 400.
-	if rec := ts.do("POST", "/api/sessions/s1/annotate", `{}`, adminHeaders()); rec.Code != http.StatusBadRequest {
+	// Missing label → 422.
+	if rec := ts.do("POST", "/api/sessions/s1/annotate", `{}`, adminHeaders()); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("annotate no label: %d", rec.Code)
 	}
 	// Bad severity → 400.

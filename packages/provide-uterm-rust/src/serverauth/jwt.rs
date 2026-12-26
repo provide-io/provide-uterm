@@ -456,7 +456,7 @@ fn check_audience(claim: Option<&Value>, audience: Option<&str>) -> Result<(), J
 
 /// Python's `int(value)`, as a float: a number loses its fraction, and a
 /// string must spell a whole number.
-fn whole(value: &Value) -> Option<f64> {
+pub(super) fn whole(value: &Value) -> Option<f64> {
     match value {
         Value::Bool(flag) => Some(f64::from(u8::from(*flag))),
         Value::Number(number) => {

@@ -127,6 +127,19 @@ func TestSchemaCorpus(t *testing.T) {
 	}
 
 	for _, row := range corpus.Cases {
+		if row.Model == "GatewayConfig" { // an entry of a list inside a section
+			entry := document(row.Kwargs)
+			cfg, err := ConfigFromMapping(map[string]any{"auth": map[string]any{"gateways": []any{entry}}})
+			if len(row.Errors) > 0 {
+				if want := row.Errors[0].asToldHere("auth.gateways[0]"); err == nil || err.Error() != want {
+					t.Errorf("%s: %v, want %s", row.Name, err, want)
+				}
+			} else if gateway := cfg.Auth.Gateways[0]; gateway.ID != row.Accepted["id"] ||
+				gateway.PublicKey != row.Accepted["public_key"] || gateway.AllowAdmin != row.Accepted["allow_admin"] {
+				t.Errorf("%s: %+v", row.Name, gateway)
+			}
+			continue
+		}
 		section, ok := sections[row.Model]
 		if !ok {
 			t.Fatalf("no section is a %s", row.Model)

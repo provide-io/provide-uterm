@@ -26,6 +26,7 @@ type goldenExpected struct {
 	ResumeTokens  []goldenResumeToken  `json:"resume_tokens"`
 	Approvals     []goldenApproval     `json:"approvals"`
 	Leases        []goldenLease        `json:"leases"`
+	SSHKeys       []goldenSSHKey       `json:"ssh_keys"`
 	AuditHead     goldenAudit          `json:"audit_head"`
 }
 
@@ -58,6 +59,22 @@ type goldenResumeToken struct {
 	ExpiresAt      float64  `json:"expires_at"`
 	WasHijackOwner bool     `json:"was_hijack_owner"`
 	RevokedAt      *float64 `json:"revoked_at"`
+	Holder         *string  `json:"holder"`
+}
+
+type goldenSSHKey struct {
+	Fingerprint string   `json:"fingerprint"`
+	PublicKey   string   `json:"public_key"`
+	KeyType     string   `json:"key_type"`
+	Name        string   `json:"name"`
+	SubjectID   string   `json:"subject_id"`
+	TenantID    *string  `json:"tenant_id"`
+	Role        string   `json:"role"`
+	CreatedAt   float64  `json:"created_at"`
+	CreatedBy   string   `json:"created_by"`
+	LastSeenAt  float64  `json:"last_seen_at"`
+	LastUsedAt  *float64 `json:"last_used_at"`
+	ExpiresAt   *float64 `json:"expires_at"`
 }
 
 type goldenApproval struct {
@@ -144,6 +161,7 @@ func readAll(t *testing.T, path string, want goldenExpected) goldenExpected {
 		got.ResumeTokens = append(got.ResumeTokens, goldenResumeToken{
 			TokenValue: rec.TokenValue, SessionID: rec.SessionID, Role: rec.Role, CreatedAt: rec.CreatedAt,
 			ExpiresAt: rec.ExpiresAt, WasHijackOwner: rec.WasHijackOwner, RevokedAt: ptrFloat(rec.RevokedAt),
+			Holder: ptrStr(rec.Holder),
 		})
 	}
 	for _, a := range want.Approvals {
@@ -165,6 +183,18 @@ func readAll(t *testing.T, path string, want goldenExpected) goldenExpected {
 		got.Leases = append(got.Leases, goldenLease{
 			SessionID: rec.SessionID, HijackID: rec.HijackID, Owner: rec.Owner,
 			LeaseExpiresAt: rec.LeaseExpiresAt, CreatedAt: rec.CreatedAt, DeletedAt: ptrFloat(rec.DeletedAt),
+		})
+	}
+	for _, key := range want.SSHKeys {
+		rec, err := e.SSHKeyStore(tx).GetSSHKey(ctx, key.Fingerprint)
+		if err != nil || rec == nil {
+			t.Fatalf("ssh key %s: %v", key.Fingerprint, err)
+		}
+		got.SSHKeys = append(got.SSHKeys, goldenSSHKey{
+			Fingerprint: rec.Fingerprint, PublicKey: rec.PublicKey, KeyType: rec.KeyType, Name: rec.Name,
+			SubjectID: rec.SubjectID, TenantID: ptrStr(rec.TenantID), Role: rec.Role, CreatedAt: rec.CreatedAt,
+			CreatedBy: rec.CreatedBy, LastSeenAt: rec.LastSeenAt, LastUsedAt: ptrFloat(rec.LastUsedAt),
+			ExpiresAt: ptrFloat(rec.ExpiresAt),
 		})
 	}
 	// The audit-head accessor takes the engine tx-lock, so the read transaction
@@ -277,6 +307,7 @@ func buildGoDB(t *testing.T, path string, want goldenExpected) {
 		_ = e.TokenStore(tx).CreateResumeToken(ctx, cp.ResumeTokenRecord{
 			TokenValue: rt.TokenValue, SessionID: rt.SessionID, Role: rt.Role, CreatedAt: rt.CreatedAt,
 			ExpiresAt: rt.ExpiresAt, WasHijackOwner: rt.WasHijackOwner, RevokedAt: nullFloat(rt.RevokedAt),
+			Holder: nullStr(rt.Holder),
 		})
 	}
 	for _, a := range want.Approvals {
@@ -289,6 +320,14 @@ func buildGoDB(t *testing.T, path string, want goldenExpected) {
 		_ = e.LeaseStore(tx).PutLease(ctx, cp.LeaseRecord{
 			SessionID: l.SessionID, HijackID: l.HijackID, Owner: l.Owner,
 			LeaseExpiresAt: l.LeaseExpiresAt, CreatedAt: l.CreatedAt, DeletedAt: nullFloat(l.DeletedAt),
+		})
+	}
+	for _, key := range want.SSHKeys {
+		_, _ = e.SSHKeyStore(tx).AddSSHKey(ctx, cp.SSHKeyRecord{
+			Fingerprint: key.Fingerprint, PublicKey: key.PublicKey, KeyType: key.KeyType, Name: key.Name,
+			SubjectID: key.SubjectID, TenantID: nullStr(key.TenantID), Role: key.Role, CreatedAt: key.CreatedAt,
+			CreatedBy: key.CreatedBy, LastSeenAt: key.LastSeenAt, LastUsedAt: nullFloat(key.LastUsedAt),
+			ExpiresAt: nullFloat(key.ExpiresAt),
 		})
 	}
 	if err := tx.Commit(ctx); err != nil {

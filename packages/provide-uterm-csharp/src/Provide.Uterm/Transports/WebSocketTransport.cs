@@ -23,6 +23,9 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
     // is already waiting attributes the close to us. Reset on every connect.
     private CloseFrame? _sentClose;
 
+    // Set when a send found the peer gone. What came in before is still handed out.
+    private bool _isLost;
+
     /// <summary>Status and reason <see cref="DisconnectAsync"/> sends in its close frame.</summary>
     public static readonly CloseFrame DisconnectFrame = new((int)WebSocketCloseStatus.NormalClosure, "bye");
 
@@ -80,6 +83,7 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
         {
             _ws = ws;
             _sentClose = null;
+            _isLost = false;
         }
     }
 
@@ -90,6 +94,7 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
         {
             ws = _ws;
             _ws = null;
+            _isLost = false;
         }
 
         if (ws is null)
@@ -120,12 +125,13 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
         ws.Dispose();
     }
 
+    /// <summary>Send <paramref name="data"/>. If that fails, the connection is over once <see cref="ReceiveAsync"/> has handed out what came before.</summary>
     public async Task SendAsync(byte[] data, CancellationToken cancellationToken = default)
     {
         ClientWebSocket ws;
         lock (_lock)
         {
-            ws = _ws ?? throw TransportErrors.NotConnected;
+            ws = !_isLost && _ws is { } open ? open : throw TransportErrors.NotConnected;
         }
 
         if (data.Length > _maxMessageBytes)
@@ -141,9 +147,8 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
         }
         catch (Exception ex) when (IsSocketFailure(ex))
         {
-            var close = CloseFromSocket(ws, ex);
-            await DisconnectAsync(CancellationToken.None);
-            throw new TransportClosedException("connection closed", close, ex);
+            lock (_lock) _isLost = true;
+            throw new TransportClosedException("connection closed", CloseFromSocket(ws, ex), ex);
         }
     }
 
@@ -241,7 +246,7 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
     {
         lock (_lock)
         {
-            return _ws is { State: WebSocketState.Open };
+            return !_isLost && _ws is { State: WebSocketState.Open };
         }
     }
 

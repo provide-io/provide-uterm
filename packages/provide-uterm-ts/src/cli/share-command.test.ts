@@ -13,6 +13,7 @@ import { PassThrough } from "node:stream";
 import type { ReadStream, WriteStream } from "node:tty";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { startCommand } from "../testing/command.ts";
+import { runs } from "../testing/processes.ts";
 import { ANSWER, tunnelServer } from "../testing/tunnel-server.ts";
 import { CHANNEL_CONTROL, CHANNEL_DATA, CHANNEL_HTTP, CHANNEL_TCP, FLAG_EOF } from "../tunnel/index.ts";
 import type { Console } from "./command.ts";
@@ -94,6 +95,48 @@ describe("uterm-ts share", () => {
     (await server.tunnel()).ws.close(1000);
     expect(await command.code).toBe(1);
     expect(command.said).toEqual(["uterm-ts share: the server has ended the tunnel"]);
+  });
+
+  it.each([
+    ["is stopped", 0, []],
+    ["loses its server", 1, ["uterm-ts share: the server has ended the tunnel"]],
+  ])("ends while nobody takes what a program shows, when it %s", async (how, code, said) => {
+    const { server, command } = await share(["--", "sh", "-c", "echo $$; read go; exec cat /dev/zero"]);
+    const tunnel = await server.tunnel();
+    await vi.waitFor(() => expect(tunnel.text(CHANNEL_DATA)).toMatch(/^\d+\r\n/));
+    const pid = Number.parseInt(tunnel.text(CHANNEL_DATA), 10);
+    tunnel.say(CHANNEL_DATA, "go\n");
+    await vi.waitFor(() => expect(tunnel.text(CHANNEL_DATA)).toContain("go"));
+    tunnel.ws.pause();
+    // Everything on the way is full by then, and the program waits.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(runs(pid)).toBe(true);
+    if (how === "is stopped") {
+      void command.stop();
+    } else {
+      tunnel.ws.terminate();
+    }
+    expect(await command.code).toBe(code);
+    expect(command.said).toEqual(said);
+    expect(runs(pid)).toBe(false);
+  });
+
+  it("ends with Ctrl-C though nobody takes what was typed", async () => {
+    const { terminal, typed, modes } = started();
+    const { server, command } = await share(["--attach"], terminal);
+    const tunnel = await server.tunnel();
+    await vi.waitFor(() => expect(modes).toEqual([true]));
+    tunnel.ws.pause();
+    // More than fits on the way, and less than has the keyboard wait.
+    for (let size = 0; size < 1_400_000; size += 1 << 16) {
+      typed.write(Buffer.alloc(1 << 16));
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(typed.isPaused()).toBe(false);
+    typed.write("\x03");
+    expect(await command.code).toBe(0);
+    expect(command.said).toEqual([]);
+    expect(modes).toEqual([true, false]);
   });
 
   it("passes on why the server has ended it, without what a terminal would act on", async () => {

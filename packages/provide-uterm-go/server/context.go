@@ -8,7 +8,6 @@ package server
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
@@ -20,6 +19,7 @@ type ctxKey int
 const (
 	ctxKeyPrincipal ctxKey = iota
 	ctxKeyRequestID
+	ctxKeyLogin
 )
 
 // withPrincipal returns a copy of ctx carrying the resolved principal. The
@@ -59,27 +59,4 @@ func identityOf(p *serverauth.Principal) string { return identity.In(p.TenantID,
 // isAnonymous reports whether the principal is the anonymous fallback (or nil).
 func isAnonymous(p *serverauth.Principal) bool {
 	return p == nil || p.SubjectID == "anonymous"
-}
-
-// queryInt reads an integer query param with a default and inclusive clamp to
-// [min,max]. An unparseable value falls back to def. This mirrors the FastAPI
-// Query(default=, ge=, le=) contract closely enough for interop (FastAPI would
-// 422 an out-of-range value; here we clamp, which is a documented deviation for
-// the read-only list endpoints).
-func queryInt(r *http.Request, name string, def, minV, maxV int) int {
-	raw := r.URL.Query().Get(name)
-	if raw == "" {
-		return def
-	}
-	v, err := strconv.Atoi(raw)
-	if err != nil {
-		return def
-	}
-	if v < minV {
-		return minV
-	}
-	if v > maxV {
-		return maxV
-	}
-	return v
 }

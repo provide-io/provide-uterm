@@ -9,7 +9,7 @@ use clap::Args;
 use tokio_util::sync::CancellationToken;
 
 use super::console::printable;
-use super::tunnelreg::{connect, unless_stopped, Registration, ServerArg, TokenArgs};
+use super::tunnelreg::{connect, how_long, unless_stopped, Registration, ServerArg, TokenArgs};
 use super::{CliError, Console};
 use crate::tunnelclient::{
     bridge_share, share_display_name, PtyError, PtySource, SpawnedPty, TtyProxy, TunnelInfo,
@@ -43,10 +43,11 @@ pub(super) struct ShareArgs {
 /// What is printed once the terminal is being shared.
 fn announcement(info: &TunnelInfo) -> String {
     format!(
-        "Sharing terminal session...\n  View:    {}\n  Control: {}\n\n\
+        "Sharing terminal session...\n  View:    {}\n  Control: {}\n{}\n\
          Connected. Press Ctrl+C to stop sharing.\n",
         printable(&info.share_url),
-        printable(&info.control_url)
+        printable(&info.control_url),
+        how_long(info),
     )
 }
 

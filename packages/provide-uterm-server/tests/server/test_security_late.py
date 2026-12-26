@@ -104,6 +104,8 @@ async def test_ssh_connector_handle_input_uses_utf8() -> None:
     connector = SshSessionConnector("sess1", "Session 1", {"host": "localhost", "insecure_no_host_check": True})
     mock_stdin = MagicMock()
     mock_stdin.drain = AsyncMock()
+    connector._conn = MagicMock()
+    connector._stdout = MagicMock()
     connector._stdin = mock_stdin
     connector._stdout = connector._conn = MagicMock()
     connector._connected = True

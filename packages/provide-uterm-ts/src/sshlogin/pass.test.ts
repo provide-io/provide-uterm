@@ -13,6 +13,7 @@ import {
   isSafeOrigin,
   KEYS_PAGE,
   legibleFingerprints,
+  MAX_PASS_AHEAD_S,
   MAX_PASS_CHARS,
   MAX_PASS_LIFETIME_S,
   MAX_PASS_SKEW_S,
@@ -196,6 +197,7 @@ describe("a pass", () => {
       lifetime_s: PASS_LIFETIME_S,
       max_lifetime_s: MAX_PASS_LIFETIME_S,
       max_skew_s: MAX_PASS_SKEW_S,
+      max_ahead_s: MAX_PASS_AHEAD_S,
       max_used: MAX_USED_PASSES,
       max_chars: MAX_PASS_CHARS,
     }).toEqual(corpus.limits);

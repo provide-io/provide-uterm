@@ -5,9 +5,14 @@
 
 /** Where a client reaches the server. */
 
+import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { coerceServerConfig } from "../serverconfig/index.ts";
-import type { AppServices } from "./feature.ts";
+import { testGateway } from "../testing/gateway.ts";
+import { loadGolden } from "../testing/golden.ts";
+import { built, HEADER_AUTH } from "../testing/sharing.ts";
+import { bootstrapServer } from "./bootstrap.ts";
+import { type AppServices, settingsOf } from "./feature.ts";
 import { movedTo, publicBaseUrl } from "./public-url.ts";
 
 const base = (server: Record<string, unknown>, headers: Record<string, string> = {}) => {
@@ -22,11 +27,6 @@ describe("the base of the links", () => {
     expect(base(server, { host: "elsewhere.example" })).toBe("https://terminals.example/x");
   });
 
-  it("is the address that is bound, when the configuration says nothing", () => {
-    expect(base({ public_base_url: "", host: "192.0.2.1", port: 9 })).toBe("http://192.0.2.1:9");
-    expect(base({ public_base_url: "", host: "::1", port: 9 })).toBe("http://[::1]:9");
-  });
-
   it("is where the caller asked, when nobody knew the port", () => {
     const unknown = { public_base_url: "", host: "192.0.2.1", port: 0 };
     expect(base(unknown, { host: "Box.example:8080" })).toBe("http://box.example:8080");
@@ -34,6 +34,35 @@ describe("the base of the links", () => {
       expect([host, base(unknown, { host })]).toEqual([host, "http://192.0.2.7"]);
     }
     expect(base(unknown)).toBe("http://192.0.2.7");
+  });
+});
+
+describe("the address of a server", () => {
+  const { addresses } = loadGolden<{
+    addresses: { name: string; server: Record<string, unknown>; public_base_url: string; written_out: boolean }[];
+  }>("configloader_golden.json");
+  const auth = {
+    ...HEADER_AUTH.auth,
+    trusted_proxy_ips: ["192.0.2.1"],
+    worker_bearer_token: randomBytes(32).toString("hex"),
+  };
+
+  it.each(addresses)("follows from where it listens, unless it is written out: $name", (row) => {
+    const { app } = built(() => bootstrapServer({ document: { auth, server: row.server } }));
+    expect(settingsOf<{ public_base_url: string }>(app, "server").public_base_url).toBe(row.public_base_url);
+    const withGateway = { ...auth, gateways: [testGateway().config] };
+    let complaint = "";
+    try {
+      bootstrapServer({ document: { auth: withGateway, server: row.server } });
+    } catch (error) {
+      complaint = (error as Error).message;
+    }
+    expect(!complaint.includes("written out")).toBe(row.written_out);
+  });
+
+  it("is not known before its port is", () => {
+    const { app } = built(() => bootstrapServer({ document: { auth, server: { port: 0 } } }));
+    expect(settingsOf<{ public_base_url: string }>(app, "server").public_base_url).toBe("");
   });
 });
 

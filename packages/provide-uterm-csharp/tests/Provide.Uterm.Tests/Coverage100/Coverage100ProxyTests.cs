@@ -217,6 +217,20 @@ public sealed class Coverage100ProxyTests
     }
 
     [Fact]
+    public async Task What_the_upstream_said_last_is_shown_when_a_send_finds_it_gone()
+    {
+        var ws = new ScriptedWebSocket();
+        var tr = new FakeTransport { SendError = new IOException("upstream gone") };
+        ws.EnqueueText("x");
+        var bridge = BridgeAsync(ws, tr);
+        await Task.Delay(100);
+        tr.Inbound.Writer.TryWrite("last words"u8.ToArray());
+        tr.Inbound.Writer.Complete();
+        await bridge;
+        Assert.Equal("last words", Encoding.UTF8.GetString(Assert.Single(ws.Sent).Data));
+    }
+
+    [Fact]
     public async Task A_browser_send_failure_ends_the_bridge()
     {
         var ws = new ScriptedWebSocket { SendError = new WebSocketException("browser gone") };

@@ -58,6 +58,14 @@ export type PassRefusal =
   | "used"
   | "full";
 
+/** What a request is answered with that is refused for anything but its pass. */
+const OTHER_STATUSES: Partial<Record<PassRefusal, 429 | 503>> = {
+  // The pass was good, and its gateway has asked too often in this second.
+  rate: 429,
+  // It may have been used before the server started. The next one is good.
+  before_start: 503,
+};
+
 /**
  * A pass that opens nothing.
  *
@@ -67,11 +75,14 @@ export type PassRefusal =
 export class PassRefusedError extends Error {
   readonly reason: PassRefusal;
   readonly refused: GatewayPass | undefined;
+  /** What the request is answered with. */
+  readonly status: 401 | 429 | 503;
 
   constructor(reason: PassRefusal, refused?: GatewayPass) {
     super(reason);
     this.reason = reason;
     this.refused = refused;
+    this.status = OTHER_STATUSES[reason] ?? 401;
   }
 }
 

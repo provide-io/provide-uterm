@@ -11,7 +11,7 @@ import type { BootstrappedServer } from "../server/bootstrap.ts";
 import type { GatewayConfig } from "../serverconfig/index.ts";
 import { makePass, type PassDoor, passAudience } from "../sshlogin/index.ts";
 import type { AuthProbe } from "./auth-setting-probes.ts";
-import { ask, NOW, serve } from "./served.ts";
+import { ask, madeEarlier, NOW, serve } from "./served.ts";
 import { as, HEADER_AUTH } from "./sharing.ts";
 
 /** Where the servers with a gateway are. */
@@ -52,7 +52,7 @@ export function testGateway(id = "office", more: Partial<GatewayConfig> = {}): T
   };
 }
 
-/** A server with one public session and these gateways. */
+/** A server with one public session and these gateways, which has run for a minute. */
 export function serveGateways(
   gateways: readonly TestGateway[],
   document: Record<string, unknown> = {},
@@ -61,7 +61,7 @@ export function serveGateways(
   const { auth, ...more } = document;
   const known = { ...HEADER_AUTH.auth, gateways: gateways.map(({ config }) => config), ...(auth as object) };
   const whole = { auth: known, server: { public_base_url: PUBLIC_URL }, ...more };
-  return serve([{ session_id: "s1" }], whole, options);
+  return madeEarlier((now) => serve([{ session_id: "s1" }], whole, { ...options, now }), options.now);
 }
 
 /** What a server answers with and without each setting about its gateways. */
@@ -72,8 +72,14 @@ export const GATEWAY_PROBES: Record<string, () => AuthProbe> = {
       given: { server: { public_base_url: PUBLIC_URL } },
       set: { auth: { gateways: [office.config] } },
       ask: async (server) => {
-        const pass = office.pass("key", { now: Date.now() / 1000 });
-        return (await ask(server, "POST", "/api/gateway/key", undefined, pass)).body;
+        const later = Date.now() + 60_000;
+        const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+        try {
+          const pass = office.pass("key", { now: later / 1000 });
+          return (await ask(server, "POST", "/api/gateway/key", undefined, pass)).body;
+        } finally {
+          clock.mockRestore();
+        }
       },
       answers: [{ detail: "Not Found" }, { known: false }],
     };

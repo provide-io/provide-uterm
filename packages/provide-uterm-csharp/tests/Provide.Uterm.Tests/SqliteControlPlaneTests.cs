@@ -124,13 +124,13 @@ public sealed class SqliteControlPlaneTests
         foreach (var want in new[]
                  {
                      "cp_schema_version", "cp_sessions", "cp_session_tokens", "cp_resume_tokens",
-                     "cp_approvals", "cp_leases", "cp_audit_head", "cp_graphical_targets",
+                     "cp_approvals", "cp_leases", "cp_audit_head", "cp_graphical_targets", "cp_ssh_keys",
                  })
         {
             Assert.Contains(want, tables);
         }
 
-        Assert.Equal([1L, 2L, 3L], versions);
+        Assert.Equal([1L, 2L, 3L, 4L, 5L], versions);
         Cleanup(path);
     }
 

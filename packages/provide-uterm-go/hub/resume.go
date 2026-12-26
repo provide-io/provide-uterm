@@ -23,13 +23,26 @@ type ResumeSession struct {
 	ExpiresAt      float64 // monotonic
 	WasHijackOwner bool
 	WallCreatedAt  float64 // wall clock at token creation (session-identity checks)
+	Holder         string  // who it was given to, and alone may use it: see HolderOf
+}
+
+// resumeHolder is a browser that says who a token is given to, or shown by, over it.
+type resumeHolder interface{ ResumeHolder() string }
+
+// HolderOf is who a token is given to, or shown by, over ws: the person, or the link of
+// somebody who did not sign in; "" where the server knows nobody by name. Port of
+// resume.holder_of.
+func HolderOf(ws any) string {
+	if one, ok := ws.(resumeHolder); ok {
+		return one.ResumeHolder()
+	}
+	return ""
 }
 
 // ResumeTokenStore is the async resume-token persistence surface. Port of the
-// resume.ResumeTokenStore protocol. Every method takes a context for the future
-// control-plane-backed implementation; the in-memory store ignores it.
+// resume.ResumeTokenStore protocol. The in-memory store ignores the context.
 type ResumeTokenStore interface {
-	Create(ctx context.Context, workerID, role string, ttlS float64) (string, error)
+	Create(ctx context.Context, workerID, role string, ttlS float64, holder string) (string, error)
 	Get(ctx context.Context, token string) (*ResumeSession, error)
 	Consume(ctx context.Context, token string) (*ResumeSession, error)
 	MarkHijackOwner(ctx context.Context, token string, isOwner bool) error
@@ -53,9 +66,7 @@ func defaultTokenGen() string {
 // automatic expiry pruning. Port of resume.InMemoryResumeStore.
 //
 // Deviation: the Python store relies on the event loop for mutual exclusion;
-// this port guards its map with a mutex so it is safe under -race. The
-// control-plane-backed ControlPlaneResumeStore is NOT ported (it depends on the
-// async control-plane token store, which is outside the wave-B perimeter).
+// this port guards its map with a mutex so it is safe under -race.
 type InMemoryResumeStore struct {
 	mu     sync.Mutex
 	tokens map[string]*ResumeSession
@@ -79,7 +90,7 @@ func NewInMemoryResumeStore(clock Clock, gen tokenGen) *InMemoryResumeStore {
 // Create mints and stores a new resume token, opportunistically pruning expired
 // entries first (matching the Python create()'s cleanup-on-create). Port of
 // InMemoryResumeStore.create.
-func (s *InMemoryResumeStore) Create(_ context.Context, workerID, role string, ttlS float64) (string, error) {
+func (s *InMemoryResumeStore) Create(_ context.Context, workerID, role string, ttlS float64, holder string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cleanupLocked()
@@ -92,6 +103,7 @@ func (s *InMemoryResumeStore) Create(_ context.Context, workerID, role string, t
 		CreatedAt:     now,
 		ExpiresAt:     now + ttlS,
 		WallCreatedAt: s.clock.Wall(),
+		Holder:        holder,
 	}
 	return token, nil
 }

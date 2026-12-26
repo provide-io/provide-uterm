@@ -262,6 +262,23 @@ describe("a known key", () => {
     await shell.until(PROMPT);
   });
 
+  it("waits for a server that has started again, and takes no pass in its first seconds", async () => {
+    const times = { ...VISIT_TIMES, reconnectDelayMs: 300 };
+    const { gateway, key, server, clock, restart } = await withAlice({ times });
+    const shell = await Shell.open((await call(gateway.port, with_(key))).client);
+    await shell.until(PROMPT);
+    const [browser] = server.hub.registry.get("lobby")?.browsers.keys() ?? [];
+    const again = await restart();
+    (browser as BrowserPeer).close(1012, "restart");
+    await expect.poll(() => again.metrics.get("auth_failures_ws_total"), { timeout: 4000 }).toBeGreaterThan(0);
+    // Somebody who comes now is not told that they are not let in.
+    const { banners, refused } = await call(gateway.port, with_(key));
+    expect(refused).toBeDefined();
+    expect(banners).toEqual([`${CANNOT_ASK}\r\n`]);
+    clock.now += 3;
+    expect((await shell.until(PROMPT)).replaceAll(`\r\n${LOST}\r\n`, "")).not.toMatch(/server/);
+  });
+
   it("opens a shell and nothing else", async () => {
     const { gateway, key } = await withAlice();
     const { client } = await call(gateway.port, with_(key));

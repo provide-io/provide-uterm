@@ -22,6 +22,7 @@ use super::registry::{RegistryResult, SessionRegistry, WebhookManager};
 use super::routes::RouteGroup;
 use super::serve::Server;
 use super::testmode;
+use super::visits::{SessionJudge, Visits};
 use super::ws_browser::Paces;
 use crate::audit::AuditChain;
 use crate::capturestate::CaptureStateStore;
@@ -119,6 +120,8 @@ pub struct ServerState {
     /// `UTERM_TEST_MODE=1`: WebSocket connections need no credentials. For tests only.
     pub test_mode: bool,
     pub(super) roles: Arc<BrowserRoles>,
+    /// What is open with a right, and ends with it.
+    pub(super) visits: Arc<Visits>,
     /// How the browsers of each session follow it.
     pub(super) paces: Arc<Paces>,
     pub(super) telemetry: Option<Arc<WebhookTelemetrySink>>,
@@ -275,6 +278,7 @@ impl ServerState {
         self.hub.registry().end_session(session_id);
         let _ = self.tunnels.delete_token(session_id);
         self.tunnels.discard_invites_for_session(session_id);
+        self.visits.session_changed(session_id);
         if let Some(webhooks) = &self.webhooks {
             webhooks.forget_session(session_id).await;
         }
@@ -507,6 +511,18 @@ impl ServerBuilder {
         let plane = plane.unwrap_or_else(|| Arc::new(MemoryEngine::new(PlaneConfig::default())));
         let recheck = self.gateway_recheck;
         let gateways = GatewayLogins::from_config(&self.config, plane, Arc::clone(&clock), recheck);
+        let tunnels = self.tunnels;
+        let tunnels = tunnels.unwrap_or_else(|| Arc::new(tunnel::MemStore::new()));
+        let judge = SessionJudge::new(
+            Arc::clone(&roles),
+            Arc::clone(&authz),
+            Arc::clone(&self.registry),
+            Arc::clone(&tunnels),
+            api_keys.clone(),
+            Arc::clone(&clock),
+        );
+        let visits = Visits::new(judge, Arc::clone(&clock));
+        self.registry.listen(visits.listener());
         let deckmux = DeckMuxPresence::new(Arc::new(PresenceBroadcaster::new(hub.clone())));
         let declared = self.declared_auth_mode;
         let state = AppState(Arc::new(ServerState {
@@ -519,9 +535,7 @@ impl ServerBuilder {
             identity,
             authz,
             registry: self.registry,
-            tunnels: self
-                .tunnels
-                .unwrap_or_else(|| Arc::new(tunnel::MemStore::new())),
+            tunnels,
             api_keys,
             graphical: self
                 .graphical
@@ -543,6 +557,7 @@ impl ServerBuilder {
             frontend_dir: self.frontend_dir,
             test_mode: self.test_mode.unwrap_or_else(testmode::enabled),
             roles,
+            visits,
             paces: Arc::default(),
             telemetry,
             on_started: self.on_started,

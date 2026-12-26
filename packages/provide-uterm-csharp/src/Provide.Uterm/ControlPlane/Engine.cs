@@ -61,6 +61,9 @@ public sealed class ResumeTokenRecord
     /// <summary>Stored as INTEGER 0/1.</summary>
     public bool WasHijackOwner { get; set; }
     public double? RevokedAt { get; set; }
+
+    /// <summary>Who it was given to, as the server that gave it says it; null where it knows nobody by name.</summary>
+    public string? Holder { get; set; }
 }
 
 public sealed class ApprovalRecord
@@ -196,6 +199,41 @@ public interface IEngine
     IApprovalStore Approvals();
     ILeaseStore Leases();
     IGraphicalTargetStore GraphicalTargets();
+}
+
+/// <summary>How the parts of a server share one engine.</summary>
+public static class EngineTurns
+{
+    /// <summary>
+    /// Do <paramref name="work"/> in a transaction of its own: all of it or nothing, and
+    /// alone. An engine with a single connection has room for one at a time, and whoever goes
+    /// past this gets into the transaction of somebody else, or meets its end.
+    /// </summary>
+    public static async Task<T> InTransactionAsync<T>(this IEngine engine, Func<IEngine, Task<T>> work, CancellationToken ct = default)
+    {
+        var transaction = await engine.BeginAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var done = await work(engine).ConfigureAwait(false);
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            return done;
+        }
+        finally
+        {
+            // Of no effect after the commit.
+            await transaction.RollbackAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc cref="InTransactionAsync{T}"/>
+    public static Task InTransactionAsync(this IEngine engine, Func<IEngine, Task> work, CancellationToken ct = default) =>
+        engine.InTransactionAsync(
+            async own =>
+            {
+                await work(own).ConfigureAwait(false);
+                return true;
+            },
+            ct);
 }
 
 public sealed class MemoryTx : ITx

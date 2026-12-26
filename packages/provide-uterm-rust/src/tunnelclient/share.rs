@@ -9,7 +9,7 @@ use std::io::{self, Read, Write};
 
 use tokio::sync::mpsc;
 
-use super::client::{Client, ClientError};
+use super::client::{Client, ClientError, TunnelEnded};
 use super::protocol::{decode_frame, CHANNEL_DATA};
 use super::ptycapture::{PtyError, PtySource};
 
@@ -31,8 +31,8 @@ pub enum ShareError {
     #[error(transparent)]
     Client(#[from] ClientError),
     /// The tunnel ended before the terminal did.
-    #[error("the server has ended the tunnel")]
-    Lost,
+    #[error(transparent)]
+    Lost(#[from] TunnelEnded),
 }
 
 fn pump_out(mut reader: Box<dyn Read + Send>, chunks: &mpsc::Sender<Vec<u8>>) {
@@ -88,12 +88,12 @@ pub async fn bridge_share(
     let to_tunnel = async {
         while let Some(chunk) = out_rx.recv().await {
             if client.send_data(&chunk, CHANNEL_DATA).await.is_err() {
-                return Err(ShareError::Lost);
+                return true;
             }
         }
         // The server may already be gone.
         let _ = client.send_eof(CHANNEL_DATA).await;
-        Ok(())
+        false
     };
     let from_tunnel = async {
         while let Ok(message) = client.recv_raw().await {
@@ -113,12 +113,16 @@ pub async fn bridge_share(
             }
         }
     };
-    tokio::select! {
-        ended = to_tunnel => ended,
-        () = from_tunnel => Err(ShareError::Lost),
+    let is_lost = tokio::select! {
+        is_lost = to_tunnel => is_lost,
+        () = from_tunnel => true,
         () = shutdown => {
             let _ = client.send_eof(CHANNEL_DATA).await;
-            Ok(())
+            false
         }
+    };
+    if is_lost {
+        return Err(client.ended().await.into());
     }
+    Ok(())
 }

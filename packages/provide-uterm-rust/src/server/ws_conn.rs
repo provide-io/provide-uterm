@@ -35,6 +35,7 @@ use super::error::ApiError;
 use super::gateways::{GatewayLogin, Visit};
 use super::places::{self, Slot};
 use super::state::AppState;
+use super::visits::{Open, Visitor};
 use super::ws_browser::{Attended, Outbox, Screens};
 use crate::controlchannel::ws_bytes_to_channel_str;
 use crate::deckmux::{self, AnonConn};
@@ -117,7 +118,9 @@ pub struct WsUpgrade {
     config: WebSocketConfig,
     slot: Option<Slot>,
     /// What it counts as while the key of an SSH gateway holds it open.
-    visit: Option<Arc<Visit>>,
+    key: Option<Arc<Visit>>,
+    /// What it counts as while its opener may have it open.
+    open: Option<Arc<Open>>,
     stop: watch::Receiver<bool>,
 }
 
@@ -132,7 +135,8 @@ impl FromRequestParts<AppState> for WsUpgrade {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let slot = parts.extensions.get::<Slot>().cloned();
-        let visit = parts.extensions.remove::<Arc<Visit>>();
+        let key = parts.extensions.remove::<Arc<Visit>>();
+        let open = parts.extensions.remove::<Arc<Open>>();
         let Handshake { upgrade, accept } = Handshake::read(parts)?;
         let limit = state.hub.max_ws_message_bytes();
         let config = WebSocketConfig::default()
@@ -145,7 +149,8 @@ impl FromRequestParts<AppState> for WsUpgrade {
             accept,
             config,
             slot,
-            visit,
+            key,
+            open,
             stop: state.stop_signal(),
         })
     }
@@ -164,7 +169,8 @@ impl WsUpgrade {
             accept,
             config,
             slot,
-            visit,
+            key,
+            open,
             stop,
         } = self;
         let (upgrade, response) = Handshake { upgrade, accept }.accept();
@@ -176,11 +182,16 @@ impl WsUpgrade {
             };
             let io = TokioIo::new(upgraded);
             let socket = Socket::from_raw_socket(io, Role::Server, Some(config)).await;
-            let login = visit.as_ref().map(|visit| Arc::clone(&visit.login));
-            let (sender, reader) = split(socket, stop, login);
+            let login = key.as_ref().map(|key| Arc::clone(&key.login));
+            let visitor = open.as_deref().map(|open| Visitor::clone(open));
+            if let Some(visitor) = &visitor {
+                visitor.settle().await;
+            }
+            let (sender, reader) = split(socket, stop, login, visitor);
             let end = EndOnDrop(sender.clone());
             run(sender, reader).await;
             drop(end);
+            drop(open);
         });
         response
     }
@@ -212,12 +223,14 @@ struct Shared {
     give_up: watch::Sender<bool>,
     /// Who opened it through an SSH gateway.
     login: Option<Arc<GatewayLogin>>,
+    visitor: Option<Visitor>,
 }
 
 fn split(
     socket: Socket,
     stop: watch::Receiver<bool>,
     login: Option<Arc<GatewayLogin>>,
+    visitor: Option<Visitor>,
 ) -> (WsSender, WsReader) {
     let (sink, stream) = socket.split();
     let shared = Arc::new(Shared {
@@ -227,6 +240,7 @@ fn split(
         ended: watch::Sender::new(false),
         give_up: watch::Sender::new(false),
         login,
+        visitor,
     });
     let reader = WsReader {
         stream,
@@ -255,15 +269,17 @@ impl std::fmt::Debug for WsSender {
 
 impl WsSender {
     async fn send(&self, message: Message) -> Result<(), SocketError> {
+        let is_close = matches!(message, Message::Close(_));
+        if let Some(visitor) = self.0.visitor.as_ref().filter(|_| !is_close) {
+            // What changed while it was decided whether they are let in.
+            visitor.settle().await;
+        }
         let mut guard = self.0.sink.lock().await;
         let Some(sink) = guard.as_mut() else {
             return Err(SocketError("the connection is closed".to_owned()));
         };
-        // The key that opened it opens it no more: nothing but the close goes.
-        let login = self.0.login.as_ref();
-        let is_over = login.is_some_and(|login| login.ended().is_some());
-        if is_over && !matches!(message, Message::Close(_)) {
-            return Err(SocketError("the SSH key has ended".to_owned()));
+        if !is_close && self.how_it_ended().is_some() {
+            return Err(SocketError("what opened it opens it no more".to_owned()));
         }
         let sent = sink.send(message).await;
         if self.0.gone.load(Ordering::SeqCst) {
@@ -272,12 +288,32 @@ impl WsSender {
         sent.map_err(|error| SocketError(error.to_string()))
     }
 
-    /// Waits until the SSH key that opened the connection opens it no more, and
-    /// says with what to close it then. For any other connection that is never.
-    pub(super) async fn key_ended(&self) -> (u16, &'static str) {
-        match &self.0.login {
-            Some(login) => (KEY_ENDED_CLOSE_CODE, login.end().await.close_reason()),
-            None => std::future::pending().await,
+    /// With what to close the connection, once what opened it opens it no more:
+    /// an SSH key, a link, a sign-in, or whatever else its opener had.
+    pub(super) fn how_it_ended(&self) -> Option<(u16, &'static str)> {
+        let key = self.0.login.as_ref().and_then(|login| login.ended());
+        let key = key.map(|end| (KEY_ENDED_CLOSE_CODE, end.close_reason()));
+        key.or_else(|| Some(self.0.visitor.as_ref()?.end()?.cause.close()))
+    }
+
+    /// Waits for that. For a connection that nothing can end it is never.
+    pub(super) async fn has_ended(&self) -> (u16, &'static str) {
+        let key = async {
+            match &self.0.login {
+                Some(login) => (KEY_ENDED_CLOSE_CODE, login.end().await.close_reason()),
+                None => std::future::pending().await,
+            }
+        };
+        let right = async {
+            match &self.0.visitor {
+                Some(visitor) => visitor.ended().await.cause.close(),
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            biased;
+            how = key => how,
+            how = right => how,
         }
     }
 
@@ -403,7 +439,9 @@ fn code_for(error: &Error) -> Option<u16> {
 
 impl WsReader {
     /// The next message; `None` once the connection is over. A message that is
-    /// too large ends it with code 1009, the server's shutdown with 1012.
+    /// too large ends it with code 1009, the server's shutdown with 1012. When
+    /// what opened it opens it no more nothing is read either, and the handler's
+    /// [`close`](Self::close) says why.
     /// Dropping the call loses nothing.
     pub async fn next(&mut self) -> Option<WsMessage> {
         while !self.over {
@@ -416,6 +454,7 @@ impl WsReader {
             let received = tokio::select! {
                 biased;
                 () = given_up => None,
+                _ = self.sender.has_ended() => return None,
                 () = stopping => {
                     self.shake_hands(1012, "server shutting down").await;
                     return None;
@@ -463,6 +502,7 @@ impl WsReader {
     }
 
     async fn shake_hands(&mut self, code: u16, reason: &str) {
+        let (code, reason) = self.sender.how_it_ended().unwrap_or((code, reason));
         self.sender.0.closing.store(true, Ordering::SeqCst);
         let handshake = async {
             if self.sender.send(close_frame(code, reason)).await.is_ok() {
@@ -599,6 +639,7 @@ impl AppState {
         principal: &AuthPrincipal,
     ) -> AdmittedBrowser {
         let caller = Caller {
+            visit: sender.0.visitor.clone(),
             principal: Arc::clone(&principal.0),
             only_watches: Arc::default(),
         };

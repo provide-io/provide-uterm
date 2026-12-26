@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message;
 use tunnelclient_support::*;
 
@@ -40,9 +41,20 @@ async fn tunnels(rejects: usize) -> (String, Requests, mpsc::UnboundedReceiver<P
     let info = json!({
         "tunnel_id": "t1", "ws_endpoint": endpoint, "worker_token": "worker",
         "share_url": "https://h/s/t1", "control_url": "https://h/c/t1",
+        "expires_at": 1_800_014_400.0,
     });
     let (server, requests) = registrar("200 OK", &info.to_string()).await;
     (server, requests, peers)
+}
+
+/// `out` without the line that says until when the links are good, which it has
+/// after `link`. The hour is that of whoever is asked.
+fn without_the_end(out: &str, link: &str) -> String {
+    let (before, rest) = out.split_once(link).expect("a link");
+    let (line, rest) = rest.split_once(".\n").expect("a line");
+    let day = "\n  Whoever opens a link may stay until 2027-01-1";
+    assert!(line.starts_with(day), "{out}");
+    format!("{before}{link}\n{rest}")
 }
 
 async fn free_port() -> String {
@@ -112,6 +124,7 @@ async fn a_port_is_tunneled_and_a_half_closed_connection_still_answered() {
         "Tunneling localhost:{port}...\n  Share: https://h/s/t1\n\n\
          Connected. Press Ctrl+C to stop.\n"
     );
+    let out = without_the_end(&out, "https://h/s/t1");
     assert_eq!((code, out, err), (0, want, String::new()));
 }
 
@@ -242,13 +255,22 @@ async fn a_command_is_shared_until_it_ends() {
     let (code, out, err) = running.ends().await;
     let want = "Sharing terminal session...\n  View:    https://h/s/t1\n  \
                 Control: https://h/c/t1\n\nConnected. Press Ctrl+C to stop sharing.\n";
+    let out = without_the_end(&out, "https://h/c/t1");
     assert_eq!((code, out.as_str(), err.as_str()), (0, want, ""));
 }
 
 /// It is no end like any other when it was the server's doing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tunnel_that_the_server_ends_is_an_error() {
-    for command in ["tunnel", "share"] {
+    let revoked = Some("no longer\u{1b}[2J valid");
+    for (command, says) in [
+        ("tunnel", None),
+        ("share", None),
+        ("inspect", None),
+        ("tunnel", revoked),
+        ("share", revoked),
+        ("inspect", revoked),
+    ] {
         if command == "share" && !cfg!(unix) {
             continue;
         }
@@ -260,12 +282,21 @@ async fn a_tunnel_that_the_server_ends_is_an_error() {
             &[port.as_str()]
         };
         let running = start(&[&[command, "-s", &server, "--token", "x"][..], subject].concat());
-        let peer = within(peers.recv()).await.expect("tunnel");
-        running.shows(&running.out, "Connected").await;
+        let mut peer = within(peers.recv()).await.expect("tunnel");
+        running.shows(&running.out, "Press Ctrl+C").await;
+        if let Some(reason) = says {
+            let frame = CloseFrame {
+                code: 4410.into(),
+                reason: reason.into(),
+            };
+            peer.send(Message::Close(Some(frame))).await;
+        }
         drop(peer);
         let (code, _, err) = running.ends().await;
-        let want = "error: the server has ended the tunnel\n";
-        assert_eq!((code, err.as_str()), (1, want), "{command}");
+        let why = says.map_or("", |_| ": no longer[2J valid");
+        let want = format!("error: the server has ended the tunnel{why}\n");
+        assert!(err.ends_with(&want), "{command}: {err}");
+        assert_eq!(code, 1, "{command}");
     }
 }
 
@@ -347,7 +378,7 @@ async fn traffic_is_inspected_held_and_changed() {
          Share: https://h/s/t1\n  Intercept: ON (timeout: 60.0s, action: drop)\n\
          Press Ctrl+C to stop.\n\n"
     );
-    assert_eq!(out, want);
+    assert_eq!(without_the_end(&out, "https://h/s/t1"), want);
     // The decoded path drives neither this terminal nor the browser's.
     assert!(err.contains("POST /"), "{err}");
     for shown in [err, String::from_utf8_lossy(&terminal).into_owned()] {

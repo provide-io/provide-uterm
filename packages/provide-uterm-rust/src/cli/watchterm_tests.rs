@@ -15,6 +15,7 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio_tungstenite::accept_hdr_async;
 use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 
@@ -100,7 +101,7 @@ async fn frames_are_delivered_until_the_server_leaves() {
     let (url, mut authorization) = server(messages, false).await;
     let (sender, mut events) = mpsc::channel(8);
     let read = tokio::time::timeout(WAIT, read_frames(&url, "secret", sender)).await;
-    assert_eq!(read.expect("in time"), Ok(()));
+    assert_eq!(read.expect("in time"), Ok(String::new()));
     let bearer = authorization.recv().await.flatten();
     assert_eq!(bearer.as_deref(), Some("Bearer secret"));
     assert_eq!(events.recv().await, Some(Event::Connected));
@@ -111,6 +112,19 @@ async fn frames_are_delivered_until_the_server_leaves() {
         }
     }
     assert_eq!(events.recv().await, None);
+}
+
+#[tokio::test]
+async fn it_is_told_why_the_server_closed() {
+    let close = CloseFrame {
+        code: 4401.into(),
+        reason: "your sign-in\u{1b}[2J has ended".into(),
+    };
+    let (url, _authorization) = server(vec![Message::Close(Some(close))], true).await;
+    let (sender, _events) = mpsc::channel(8);
+    let read = tokio::time::timeout(WAIT, read_frames(&url, "secret", sender)).await;
+    let why = read.expect("in time").expect("a reason");
+    assert_eq!(why, "your sign-in[2J has ended");
 }
 
 #[tokio::test]

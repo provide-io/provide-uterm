@@ -70,7 +70,7 @@ internal sealed partial class SessionRecorder(
     {
         var screen = type == "snapshot" ? frame.GetValueOrDefault("screen") as string ?? "" : null;
         // Seen whether it is recorded or not: a recording may begin at the prompt.
-        if (screen is not null) _atPasswordPrompt = PasswordPrompt().IsMatch(ScreenNormalize.StripAnsi(screen).TrimEnd());
+        if (screen is not null) _atPasswordPrompt = AsksForPassword(ScreenNormalize.StripAnsi(screen));
         if (!recording()) return;
 
         var data = type == "term" ? frame.GetValueOrDefault("data") as string ?? "" : null;
@@ -137,6 +137,17 @@ internal sealed partial class SessionRecorder(
     internal static Dictionary<string, object?> RecordingPayload(Dictionary<string, object?> data, Redactor? redactor) =>
         (Dictionary<string, object?>)RedactionStructure.Redact(data, redactor ?? (text => text), keyAware: redactor is not null)!;
 
-    [GeneratedRegex(@"(?:password|passphrase)[^\n]*:\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex PasswordPrompt();
+    /// <summary>Whether <paramref name="screen"/>, without its escape sequences, ends with a prompt for a password.</summary>
+    internal static bool AsksForPassword(string screen)
+    {
+        var end = screen.Length;
+        while (end > 0 && (char.IsWhiteSpace(screen[end - 1]) || screen[end - 1] is >= '\x1c' and <= '\x1f')) end--;
+        var lastLine = screen.AsSpan(0, end);
+        lastLine = lastLine[(lastLine.LastIndexOf('\n') + 1)..];
+        return lastLine is [.., ':'] && Password().IsMatch(lastLine);
+    }
+
+    // The long s counts as an s, as in the reference.
+    [GeneratedRegex(@"pa[s\u017f][s\u017f](?:word|phra[s\u017f]e)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Password();
 }

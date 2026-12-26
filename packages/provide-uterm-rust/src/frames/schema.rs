@@ -670,6 +670,8 @@ frame! {
             config: Payload,
             /// User who currently has control.
             owner_id: String,
+            /// The user that the browser it is sent to is.
+            your_id: String,
         }
         extra
     }

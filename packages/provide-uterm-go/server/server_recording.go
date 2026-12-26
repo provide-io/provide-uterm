@@ -7,10 +7,9 @@ package server
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"path/filepath"
-	"strconv"
-	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
@@ -96,36 +95,25 @@ func (s *Server) handleRecordingMeta(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// handleRecordingEntries returns paginated recording entries. limit is clamped
-// to 1..500 (default 200); offset (when present) skips from the start, else the
+// handleRecordingEntries returns paginated recording entries. limit is
+// 1..500 (default 200); offset (when present) skips from the start, else the
 // tail is returned; event filters by event type.
 func (s *Server) handleRecordingEntries(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.recordingGate(w, r)
 	if !ok {
 		return
 	}
-	// Validated as the reference's Query(ge=1, le=500) / Query(ge=0) /
-	// Query(max_length=100) validate: a bad value is a 422, never clamped.
-	q := recording.Query{Limit: 200, Event: r.URL.Query().Get("event")}
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		limit, err := strconv.Atoi(raw)
-		if err != nil || limit < 1 || limit > 500 {
-			detailError(w, http.StatusUnprocessableEntity, "limit must be an integer from 1 to 500")
-			return
-		}
-		q.Limit = limit
-	}
-	if utf8.RuneCountInString(q.Event) > 100 {
-		detailError(w, http.StatusUnprocessableEntity, "event must be at most 100 characters")
+	limit, ok := boundedQueryInt(w, r, "limit", 200, 1, 500)
+	if !ok {
 		return
 	}
-	if raw := r.URL.Query().Get("offset"); raw != "" {
-		off, err := strconv.Atoi(raw)
-		if err != nil || off < 0 {
-			detailError(w, http.StatusUnprocessableEntity, "offset must be a non-negative integer")
-			return
-		}
-		q.Offset = &off
+	offset, ok := boundedQueryInt(w, r, "offset", 0, 0, math.MaxInt)
+	if !ok || !boundedQueryText(w, r, "event", 100) {
+		return
+	}
+	q := recording.Query{Limit: limit, Event: r.URL.Query().Get("event")}
+	if r.URL.Query().Has("offset") {
+		q.Offset = &offset
 	}
 	entries, err := s.deps.Recording.GetEntries(id, q)
 	if err != nil {

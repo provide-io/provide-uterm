@@ -22,6 +22,7 @@ use crate::redaction::redact_credentials;
 use crate::server::auth::Peer;
 use crate::server::connection::Sender;
 use crate::server::state::AppState;
+use crate::server::visits::Came;
 use crate::server::{
     json_response, log_info, log_warn, ApiError, AuthPrincipal, HijackPath, JsonBody, QueryParams,
     WorkerId, HUB_FAILED,
@@ -117,6 +118,7 @@ pub(super) fn expiry(state: &AppState, path: &HijackPath, lease: &HijackSession)
 pub(super) async fn acquire(
     State(state): State<AppState>,
     principal: AuthPrincipal,
+    came: Came,
     WorkerId(worker_id): WorkerId,
     client: Client,
     sender: Option<Extension<Sender>>,
@@ -147,6 +149,11 @@ pub(super) async fn acquire(
         let gone = outcome.is_ok() && sender.is_some_and(|Extension(sender)| sender.is_done());
         if gone {
             outcome = Err(ApiError::error(StatusCode::BAD_REQUEST, DONE_SENDING));
+        }
+        if outcome.is_ok() {
+            state
+                .visits
+                .watch_lease(&state, &worker_id, &hijack_id, came);
         }
         if matches!(answer.send(outcome), Err(Ok(_))) || gone {
             log_warn(&format!("rest_acquire_abandoned worker_id={worker_id}"));
@@ -230,8 +237,41 @@ async fn give_back(state: &AppState, worker_id: &str, hijack_id: &str) -> Result
     Ok(release.released)
 }
 
+/// The same for a lease that was held, as its events and counters tell it.
+async fn release_lease(
+    state: &AppState,
+    worker_id: &str,
+    held: &HijackSession,
+) -> Result<bool, ApiError> {
+    let HijackSession {
+        hijack_id, owner, ..
+    } = held;
+    if !give_back(state, worker_id, hijack_id).await? {
+        return Ok(false);
+    }
+    let hub = &state.hub;
+    hub.metric("hijack_releases_total", 1);
+    log_info(&format!(
+        "rest_release_ok worker_id={worker_id} hijack_id={hijack_id}"
+    ));
+    let event = json!({"hijack_id": hijack_id, "owner": owner});
+    hub.append_event(worker_id, "hijack_released", object(event));
+    hub.prune_if_idle(worker_id);
+    Ok(true)
+}
+
+/// Takes a lease back whose holder may drive the session no more.
+pub(in crate::server) async fn end_lease(state: &AppState, worker_id: &str, hijack_id: &str) {
+    let held = state.hub.get_rest_session(worker_id, hijack_id).await;
+    if let Ok(Some(held)) = held {
+        // A failure is logged there.
+        let _ = release_lease(state, worker_id, &held).await;
+    }
+}
+
 pub(super) async fn heartbeat(
     State(state): State<AppState>,
+    came: Came,
     path: HijackPath,
     body: JsonBody,
 ) -> Result<Response, ApiError> {
@@ -246,6 +286,7 @@ pub(super) async fn heartbeat(
     let hub = &state.hub;
     let extended = hub.extend_hijack_lease(worker_id, hijack_id, &held.owner, lease_s);
     let expires_at = extended.ok_or_else(no_lease)?;
+    state.visits.carry_over(worker_id, hijack_id, &came);
     let event = json!({"hijack_id": hijack_id, "lease_s": lease_s});
     hub.append_event(worker_id, "hijack_heartbeat", object(event));
     hub.broadcast_hijack_state(worker_id).await;
@@ -417,6 +458,7 @@ fn delivered(outcome: RestInputOutcome) -> Result<String, Result<Response, ApiEr
 pub(super) async fn send(
     State(state): State<AppState>,
     principal: AuthPrincipal,
+    came: Came,
     path: HijackPath,
     client: Client,
     body: JsonBody,
@@ -496,6 +538,7 @@ pub(super) async fn send(
     // Redacted whole: a cut could leave part of a secret that no rule knows.
     let kept = redact_credentials(&sent);
     let kept: String = kept.chars().take(EVENT_KEYS_CHARS).collect();
+    state.visits.carry_over(worker_id, hijack_id, &came);
     let event = json!({
         "hijack_id": hijack_id,
         "keys": kept,
@@ -515,6 +558,7 @@ pub(super) async fn send(
 
 pub(super) async fn step(
     State(state): State<AppState>,
+    came: Came,
     path: HijackPath,
     client: Client,
 ) -> Result<Response, ApiError> {
@@ -533,6 +577,7 @@ pub(super) async fn step(
         "ts": hub.clock().wall(),
     });
     deliver(&state, &path, step).await?;
+    state.visits.carry_over(worker_id, hijack_id, &came);
     hub.append_event(
         worker_id,
         "hijack_step",
@@ -586,17 +631,9 @@ pub(super) async fn release(
             "Not the lease owner.",
         ));
     }
-    if !give_back(&state, worker_id, hijack_id).await? {
+    if !release_lease(&state, worker_id, &held).await? {
         return Err(no_lease());
     }
-    let hub = &state.hub;
-    hub.metric("hijack_releases_total", 1);
-    log_info(&format!(
-        "rest_release_ok worker_id={worker_id} hijack_id={hijack_id}"
-    ));
-    let event = json!({"hijack_id": hijack_id, "owner": held.owner});
-    hub.append_event(worker_id, "hijack_released", object(event));
-    hub.prune_if_idle(worker_id);
     Ok(ok(&json!({
         "ok": true,
         "worker_id": worker_id,

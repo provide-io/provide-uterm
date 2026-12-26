@@ -256,6 +256,48 @@ async fn only_admins_have_to_do_with_a_ushell() {
     assert_eq!(role, Role::Viewer);
 }
 
+/// An engine can refuse somebody, and lets nobody else in.
+#[tokio::test]
+async fn only_an_admin_of_the_server_sets_up_a_program() {
+    let root = who("root", Role::Admin);
+    let control = link(Role::Admin);
+    let held = |own: &Principal| Principal::with_link(Some(own.clone()), control.clone());
+    let of_a_tenant = Principal {
+        tenant_id: Some("acme".to_owned()),
+        ..root.clone()
+    };
+    let of_a_session = Principal {
+        admin_session_scope: Some("s1".to_owned()),
+        ..root.clone()
+    };
+    let bob = who("bob", Role::Operator);
+    for (caller, may) in [
+        (&root, true),
+        (&held(&root), true),
+        (&bob, false),
+        (&held(&bob), false),
+        (&of_a_tenant, false),
+        (&of_a_session, false),
+        (&Principal::with_link(None, control.clone()), false),
+    ] {
+        for (service, agrees) in [
+            (AuthorizationService::default(), true),
+            (engine(true), true),
+            (engine(false), false),
+        ] {
+            for kind in ["pty", "pty_capture", " pty\n"] {
+                let answer = service.can_set_up_connector(caller, kind).await;
+                assert_eq!(answer, may && agrees, "{caller:?} {kind:?}");
+            }
+            assert!(service.can_set_up_connector(caller, "shell").await);
+        }
+    }
+}
+
+fn engine(admins: bool) -> AuthorizationService {
+    AuthorizationService::new(Arc::new(Generous { admins }))
+}
+
 /// What is no person is not asked about, least of all by its name.
 #[tokio::test]
 async fn nobody_with_a_link_may_do_nothing_else() {

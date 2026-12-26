@@ -77,12 +77,12 @@ func (c *ConnectionManager) hasWorkerToken() bool {
 
 // -- Worker connection lifecycle ---------------------------------------------
 
-// RegisterWorker registers ws as the active worker for workerID, clearing stale
-// (expired) hijack state from a prior session. A REST lease that has not expired
-// stays: a worker's connection drops now and then, and the lease's holder is not to
-// lose it, nor the worker its place, by that. Port of register_worker. Returns
-// (prevWasHijacked, error); a full worker map for a brand-new worker id yields a
-// [WebSocketRejection] with code 1008.
+// RegisterWorker registers ws as the active worker for workerID. A lease lives on until
+// it expires, whoever comes and goes: a worker that connects meanwhile is told to pause
+// before anything else reaches it. A tunnel has no agent that could, so it is told
+// nothing. Port of register_worker. Returns whether the session had a lease that has
+// expired and has none now, which the caller tells the browsers; a full worker map for a
+// brand-new worker id yields a [WebSocketRejection] with code 1008.
 func (c *ConnectionManager) RegisterWorker(ctx context.Context, workerID string, ws WorkerWS) (bool, error) {
 	return c.RegisterWorkerWithTransport(ctx, workerID, ws, false, c.hub.NextArrival())
 }
@@ -111,7 +111,7 @@ func (h *TermHub) NextArrival() uint64 { return h.arrivals.Add(1) }
 // stands, the error is ErrWorkerReplaced.
 func (c *ConnectionManager) RegisterWorkerWithTransport(
 	ctx context.Context, workerID string, ws WorkerWS, isTunnel bool, arrival uint64,
-) (bool, error) {
+) (leaseEnded bool, err error) {
 	hub := c.hub
 	for {
 		hub.lock.Lock()
@@ -134,14 +134,23 @@ func (c *ConnectionManager) RegisterWorkerWithTransport(
 		if len(st.Events) > hub.eventDequeMaxlen {
 			st.Events = st.Events[len(st.Events)-hub.eventDequeMaxlen:]
 		}
-		now := hub.clock.Monotonic()
-		expired := st.HijackSession != nil && st.HijackSession.LeaseExpiresAt <= now
-		prevWasHijacked := expired || (st.HijackSession == nil && st.HijackOwner != nil)
-		if expired {
-			st.HijackSession = nil
+		lease := st.Lease()
+		if rest, dash := lease.Expire(hub.clock.Monotonic()); rest || dash {
+			if dash {
+				_ = hub.markBrowserResumeOwnerLocked(ctx, st.HijackOwner, false) // It ends as well.
+			}
+			st.ApplyLease(lease)
+			leaseEnded = lease.IsIdle()
 		}
-		if prevWasHijacked {
-			st.clearDashboardOwner()
+		var lifecycle *LifecycleReservation
+		if !isTunnel && !lease.IsIdle() {
+			// Not under the lock, for it may take a while. Nobody ends the lease, nor takes
+			// the worker's place, before it has been told.
+			lifecycle = hub.beginLifecycleLocked(st, "register_pause")
+			hub.lock.Unlock()
+			c.tellWhoseItIs(ctx, workerID, ws, lease)
+			hub.lock.Lock()
+			st.LifecyclePending = nil
 		}
 		replaced := st.WorkerWS
 		st.WorkerWS = ws
@@ -151,13 +160,26 @@ func (c *ConnectionManager) RegisterWorkerWithTransport(
 		// one said. See WorkerTermState.HelloApplied.
 		st.HelloApplied = false
 		st.WorkerGeneration++
+		if lifecycle != nil {
+			close(lifecycle.Done)
+		}
 		hub.lock.Unlock()
 		if replaced != nil && replaced != ws {
 			// Not waited for: a peer that is gone answers no close.
 			go CloseReplaced(context.WithoutCancel(ctx), replaced)
 		}
 		hub.logger.Info(eventSessionRegistered, "worker_id", workerID, "session_type", "worker")
-		return prevWasHijacked, nil
+		return leaseEnded, nil
+	}
+}
+
+// tellWhoseItIs tells a worker that has just connected to pause. One that is gone
+// already ends soon.
+func (c *ConnectionManager) tellWhoseItIs(ctx context.Context, workerID string, ws WorkerWS, lease HijackLease) {
+	opCtx, cancel := boundedOperationContext(ctx)
+	defer cancel()
+	if err := c.hub.Router.deliverWorker(opCtx, ws, false, pauseFrameFor(lease, c.hub.clock.Wall())); err != nil {
+		c.hub.logger.Debug("pause_worker_failed", "worker_id", workerID, "error", err)
 	}
 }
 

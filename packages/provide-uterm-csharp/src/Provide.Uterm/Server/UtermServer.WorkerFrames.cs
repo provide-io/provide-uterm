@@ -25,11 +25,21 @@ public sealed partial class UtermServer
         catch (WorkerReplacedException)
         {
             _deps.Hub.Log("info", $"worker_replaced_before_registration worker_id={workerId}");
-            await WebSocketCloseHandler.CloseAndTerminateAsync(ws, WebSocketCloseStatus.NormalClosure, "").ConfigureAwait(false);
+            await WebSocketCloseHandler.CloseAndTerminateAsync(ws, ReplacedCode, ReplacedReason).ConfigureAwait(false);
         }
 
         return false;
     }
+
+    /// <summary>What a worker is told that does not stand any more. It does not come back after that.</summary>
+    private const WebSocketCloseStatus ReplacedCode = (WebSocketCloseStatus)4409;
+
+    private const string ReplacedReason = "another connection of this worker took over";
+
+    /// <summary>Close the socket of a worker that is through; it hears that another stands only if one does.</summary>
+    private Task CloseWorkerAsync(string workerId, WebSocket ws) => _deps.Hub.Registry.Get(workerId)?.WorkerWs is null
+        ? WebSocketCloseHandler.CloseAndTerminateAsync(ws, WebSocketCloseStatus.NormalClosure, "bye")
+        : WebSocketCloseHandler.CloseAndTerminateAsync(ws, ReplacedCode, ReplacedReason);
 
     /// <summary>
     /// Apply one already-decoded frame from the normal worker transport. False when the

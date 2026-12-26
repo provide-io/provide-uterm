@@ -373,6 +373,7 @@ impl Inner {
             tunnels.delete_token(&entry.id);
             tunnels.discard_invites_for_session(&entry.id);
         }
+        self.tell_changed(&entry.id);
         self.parts.hub.registry().end_session(&entry.id);
         // Stopped first: what it writes last belongs to the recording that is
         // put away, not to a successor's.

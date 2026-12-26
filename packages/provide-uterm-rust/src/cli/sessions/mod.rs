@@ -40,13 +40,13 @@ use self::entry::{bridge_mode, Entry};
 use self::keeper::CaptureKeeper;
 use super::{RecorderError, SessionRecorder};
 use crate::annotation::PatternDetector;
-use crate::capturestate::{login_identity, CaptureRecord, CaptureStateStore};
+use crate::capturestate::CaptureStateStore;
 use crate::connectors::{self, Connector, ConnectorError};
 use crate::hub::{SharedClock, TermHub, WorkerEmptyFn};
 use crate::recording::{self, Store};
 use crate::server::{
-    RegistryError, RegistryResult, SessionAnnotation, SessionListItem, SessionRegistry,
-    SessionStatus, WatchParams, WebhookManager,
+    RegistryError, RegistryResult, SessionAnnotation, SessionListItem, SessionListener,
+    SessionRegistry, SessionStatus, WatchParams, WebhookManager,
 };
 use crate::serverauth::{assert_session_egress_allowed, CachingResolver, Resolver, SystemResolver};
 use crate::serverconfig::{
@@ -131,6 +131,7 @@ struct Inner {
     resolver: Arc<dyn Resolver>,
     build: BuildFn,
     link: OnceLock<HubLink>,
+    listener: OnceLock<Arc<dyn SessionListener>>,
     closed: AtomicBool,
     sessions: Mutex<Sessions>,
 }
@@ -218,6 +219,7 @@ impl HostedSessions {
             resolver,
             build,
             link: OnceLock::new(),
+            listener: OnceLock::new(),
             closed: AtomicBool::new(false),
             sessions: Mutex::default(),
         };
@@ -386,53 +388,6 @@ impl Inner {
         Ok(Entry::new(definition, Some(Arc::new(recorder)), keeper))
     }
 
-    fn restore(&self, store: &CaptureStateStore, pam: &PamConfig, record: CaptureRecord) {
-        let id = record.session_id().to_owned();
-        let socket = record.definition.connector_config.get("socket_path");
-        let socket = socket.and_then(Value::as_str).unwrap_or_default();
-        if !keeper::socket_confined(pam, socket) {
-            warn(&format!(
-                "capture_state_restore_refused session_id={id} reason=socket_not_confined"
-            ));
-            store.end_record(&record);
-        } else if !login_identity(&id).is_some_and(keeper::login_alive) {
-            info(&format!("capture_state_login_gone session_id={id}"));
-            store.end_record(&record);
-        } else if self.adopt(store, record) {
-            info(&format!("capture_state_restored session_id={id}"));
-        }
-    }
-
-    /// Puts a restored session among the others. `false` leaves its record for
-    /// the next start: its id is taken, or there is no more room.
-    fn adopt(&self, store: &CaptureStateStore, record: CaptureRecord) -> bool {
-        let id = record.session_id().to_owned();
-        let mut sessions = lock(&self.sessions);
-        if sessions.entries.contains_key(&id) || sessions.reserved.contains_key(&id) {
-            return false;
-        }
-        if sessions.entries.len() >= self.max_sessions {
-            warn(&format!(
-                "capture_state_restore_skipped session_id={id} reason=session_limit"
-            ));
-            return false;
-        }
-        let definition = record.definition.clone();
-        store.adopt(record);
-        match self.entry(definition) {
-            Ok(entry) => {
-                sessions.entries.insert(id, Arc::new(entry));
-                true
-            }
-            Err(error) => {
-                warn(&format!(
-                    "capture_state_restore_skipped session_id={id} reason={error}"
-                ));
-                false
-            }
-        }
-    }
-
     /// Reserves `id` for a new session, waiting for whoever holds it.
     async fn reserve(self: &Arc<Self>, id: &str) -> RegistryResult<Reservation> {
         let deadline = tokio::time::Instant::now() + RESERVED_ID_WAIT;
@@ -520,6 +475,9 @@ impl Inner {
             sessions.entries.insert(id, Arc::clone(&entry));
             entry
         };
+        if let Some(listener) = self.listener.get() {
+            listener.created(&entry.id);
+        }
         drop(reservation);
         self.write_definition(&entry).await;
         if auto_start {
@@ -581,11 +539,18 @@ impl Inner {
                 state.config_pending_restart = owed;
             }
         });
+        self.tell_changed(&entry.id);
         if let Some(recorder) = &entry.recorder {
             recorder.set_enabled(recorded.unwrap_or(self.recording.enabled_by_default));
         }
         self.write_definition(entry).await;
         Ok(self.status(entry))
+    }
+
+    fn tell_changed(&self, session_id: &str) {
+        if let Some(listener) = self.listener.get() {
+            listener.changed(session_id);
+        }
     }
 
     /// Tells the connector and the hub who may type. The hub holds a copy of
@@ -647,6 +612,10 @@ impl SessionRegistry for HostedSessions {
             definition: entry.definition(),
         };
         entries.iter().map(item).collect()
+    }
+
+    fn listen(&self, listener: Arc<dyn SessionListener>) {
+        let _ = self.inner.listener.set(listener);
     }
 
     async fn count(&self) -> usize {

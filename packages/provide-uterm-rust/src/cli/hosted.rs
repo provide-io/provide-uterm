@@ -325,6 +325,12 @@ impl HostedServer {
         &self.sessions
     }
 
+    /// What the routes see of it.
+    #[cfg(test)]
+    pub(crate) fn state(&self) -> &crate::server::AppState {
+        self.server.state()
+    }
+
     /// Serves until `stop` ends. Then, once nothing is served any more, the
     /// sessions stop, their recordings are written, and the database closes.
     ///

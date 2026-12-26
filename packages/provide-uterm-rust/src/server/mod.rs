@@ -177,6 +177,7 @@ mod state;
 mod testmode;
 mod unused;
 mod ushell_web;
+mod visits;
 mod ws_browser;
 mod ws_conn;
 mod ws_worker;
@@ -204,7 +205,8 @@ pub use places::DRAIN_TIMEOUT;
 pub use posture::security_posture;
 pub use query::QueryParams;
 pub use registry::{
-    RegistryError, RegistryResult, SessionRegistry, WebhookManager, WebhookRejected, WebhookRequest,
+    RegistryError, RegistryResult, SessionListener, SessionRegistry, WebhookManager,
+    WebhookRejected, WebhookRequest,
 };
 pub use registry_memory::MemoryRegistry;
 pub use routes::{BackgroundLoop, RouteGroup};

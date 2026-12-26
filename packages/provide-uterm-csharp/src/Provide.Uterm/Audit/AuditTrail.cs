@@ -75,7 +75,7 @@ public sealed class AuditTrail
         _controlPlane = controlPlane;
         // A head without records says nothing: a run that audited nothing leaves it
         // behind, along with an empty log or none.
-        var kept = await controlPlane.GetAuditHeadAsync(ct).ConfigureAwait(false) is { Seq: > 0 } head
+        var kept = await controlPlane.InTransactionAsync(own => own.GetAuditHeadAsync(ct), ct).ConfigureAwait(false) is { Seq: > 0 } head
             ? new AuditChain.ExpectedHead { Seq = head.Seq, Hash = head.RecordHash }
             : null;
         // A record is on disk before its head is kept, so after a crash the log goes on
@@ -143,7 +143,7 @@ public sealed class AuditTrail
         try
         {
             var head = chain.Head;
-            await _controlPlane.SetAuditHeadAsync(head.Seq, head.Hash, ct).ConfigureAwait(false);
+            await _controlPlane.InTransactionAsync(own => own.SetAuditHeadAsync(head.Seq, head.Hash, ct), ct).ConfigureAwait(false);
         }
         catch (Exception error)
         {
