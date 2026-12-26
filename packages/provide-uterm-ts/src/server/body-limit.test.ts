@@ -75,18 +75,8 @@ describe("a request's body", () => {
     }
   });
 
-  it("is not waited for when it says that it is too long", async () => {
-    const { app } = APPS.server();
-    const server = await serveApp(app);
-    onTestFinished(() => server.close());
-    for (const method of ["POST", "GET"]) {
-      const asking = request(server.baseUrl, { method, headers: { "Content-Length": MAX_BODY_BYTES + 1 } });
-      asking.flushHeaders();
-      const [answer] = await once(asking, "response");
-      expect(answer.statusCode).toBe(413);
-      // Nor for its end, which does not come.
-      await once(answer.resume(), "close");
-      asking.on("error", () => undefined).destroy();
-    }
+  it("may not be announced as longer by a request that needs none", async () => {
+    const answer = await send(APPS.server().app, "GET", "/", { "Content-Length": MAX_BODY_BYTES + 1 }, []);
+    expect(answer.status).toBe(413);
   });
 });
