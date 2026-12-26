@@ -75,13 +75,12 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
     async def quick_connect(request: Request, payload: Annotated[dict[str, Any], Body(...)]) -> dict[str, Any]:
         p = principal(request)
         az = authz(request)
-        connector_type = str(payload.get("connector_type", "ssh")).strip()
+        connector_type = str(payload.get("connector_type", "ssh"))
         if not await az.can_create_session(p) or not await az.can_use_connector(p, connector_type):
             raise HTTPException(status_code=403, detail="insufficient privileges")
         await refuse_programs(request, connector_type)
         refuse_tenant(payload)
         display_name = str(payload.get("display_name") or connector_type).strip() or connector_type
-        input_mode = str(payload.get("input_mode", "open")).strip()
         tags_raw = payload.get("tags", [])
         tags = [str(t).strip() for t in tags_raw if str(t).strip()] if isinstance(tags_raw, list) else []
         session_id = f"connect-{uuid.uuid4().hex[:12]}"
@@ -104,7 +103,7 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
             "display_name": display_name,
             "connector_type": connector_type,
             "connector_config": connector_config,
-            "input_mode": input_mode,
+            "input_mode": payload.get("input_mode", "open"),
             "tags": tags,
             "auto_start": True,
             "ephemeral": True,
@@ -172,7 +171,7 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         cfg = request.app.state.uterm_config
         tunnel_cfg = cfg.tunnel
 
-        tunnel_type = str(payload.get("tunnel_type", "terminal")).strip()
+        tunnel_type = str(payload.get("tunnel_type", "terminal"))
         display_name = str(payload.get("display_name") or "tunnel").strip()
         tunnel_id = f"tunnel-{uuid.uuid4().hex[:12]}"
         worker_token = secrets.token_urlsafe(32)
