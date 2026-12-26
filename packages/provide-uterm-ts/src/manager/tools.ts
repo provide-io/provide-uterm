@@ -46,7 +46,7 @@ export function askInProcess(manager: AgentManager): AskManager {
 export interface ManagerAddress extends OutboundWay {
   /** Without a path. */
   baseUrl: string;
-  /** Its operator token, if it has one. The reference sends none, and can use no manager that wants it. */
+  /** Its operator token, if it has one. */
   token?: string | undefined;
   /** Called once, before the first request: to start the manager, say. */
   onFirstRequest?: (() => Promise<void>) | undefined;

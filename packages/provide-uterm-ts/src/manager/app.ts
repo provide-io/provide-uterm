@@ -6,10 +6,10 @@
 /**
  * The manager as a server: who may ask, and what answers.
  *
- * Port of `provide.uterm.manager.app`. It starts and ends processes, so it says
- * no to more than the reference does. A web page of another site needs no
- * answer to do harm with a request, and a browser sends one to this machine for
- * any page there is: such a request is refused, and not only left unread.
+ * Port of `provide.uterm.manager.app` and `provide.uterm.manager.foreign_pages`.
+ * It starts and ends processes. A web page of another site needs no answer to do
+ * harm with a request, and a browser sends one to this machine for any page there
+ * is: such a request is refused, and not only left unread.
  */
 
 import { type RunningServer, type ServedApp, serveApp } from "../server/node-http.ts";

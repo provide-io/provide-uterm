@@ -391,12 +391,7 @@ export class Launcher {
     this.fleet.announce();
   }
 
-  /**
-   * End every agent there is a process of, and have it stay that way.
-   *
-   * The reference goes on wanting as many agents as there were, and starts them
-   * all again a moment later.
-   */
+  /** End every agent there is a process of, and have it stay that way. */
   async killAll(): Promise<{ killed: string[]; count: number }> {
     this.fleet.desiredAgents = 0;
     this.#restarting.clear();

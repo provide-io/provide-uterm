@@ -105,18 +105,9 @@ workers builds it instead with `createManagerApp` and `serveManager` of
 `provide-uterm-ts/manager`, which take them, the settings and the hooks; the
 manager's MCP tools are there as `callManagerTool`.
 
-It differs from the reference where that would lose an agent or start one that
-nobody wants:
-
-- ending or forgetting the whole fleet asks for none, so that the next round does
-  not start all of them again;
-- there are never more than `max_agents`, however they are started;
-- the agents end with the manager, and a restarted one starts with a clean record;
-- a command has a number of its own that is not used again;
-- an option it does not know is an error, and there is no `--log-level`: that is
-  the level of the web server the reference runs on;
-- without a token, it answers only what is asked for under a name of this machine,
-  and no web page that is not in `cors_origins`.
+It differs from the reference in its command line only: an option it does not
+know is an error, and there is no `--log-level`, which is the level of the web
+server the reference runs on.
 
 ### The other commands
 
