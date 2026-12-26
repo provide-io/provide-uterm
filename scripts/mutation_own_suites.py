@@ -26,10 +26,12 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/server/test_gateway_login.py",
     ),
     "src/provide/uterm/server/gateway_login.py": (
+        "packages/provide-uterm-server/tests/server/test_gateway_login_kill.py",
         "packages/provide-uterm-server/tests/server/test_gateway_login.py",
         "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
     ),
     "src/provide/uterm/server/app/gateways.py": (
+        "packages/provide-uterm-server/tests/server/test_gateway_login_kill.py",
         "packages/provide-uterm-server/tests/server/test_gateway_config.py",
         "packages/provide-uterm-server/tests/server/test_gateway_login.py",
         "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
