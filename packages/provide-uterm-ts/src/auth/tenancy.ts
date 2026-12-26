@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-
 /**
  * Sessions belong to a tenant: who is one of them, and what is theirs.
  *
