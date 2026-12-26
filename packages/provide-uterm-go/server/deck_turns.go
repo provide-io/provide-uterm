@@ -30,12 +30,14 @@ type turnSession struct {
 	transfer   *deckmux.TransferManager
 	idle       float64
 	generation uint64
+	revision   uint64
 	since      float64
 }
 
 type deckNotice struct {
-	to    *browserConn
-	frame map[string]any
+	to       *browserConn
+	frame    map[string]any
+	revision uint64
 }
 
 func (s *Server) joinDeck(id string, bc *browserConn, user string, def *serverconfig.SessionDefinition) {
@@ -88,11 +90,12 @@ func (s *Server) deckTurn(id string, bc *browserConn, msg map[string]any) {
 		}
 		r.store.ClearOwner()
 		r.generation = generation
+		r.revision++
 	}
 	notices := r.advance(s, id, bc, msg, eligible)
 	d.Unlock()
 	for _, notice := range notices {
-		if notice.to.hasEnded() {
+		if !s.maySendDeck(id, r, notice) {
 			continue
 		}
 		if payload, err := encodeControlMap(notice.frame); err == nil {
@@ -109,6 +112,7 @@ func (r *turnSession) reset(now float64) {
 }
 
 func (r *turnSession) handover(now float64, from string, to *browserConn, reason string) []deckNotice {
+	r.revision++
 	user := r.users[to]
 	var queued string
 	if to == nil {
@@ -121,16 +125,21 @@ func (r *turnSession) handover(now float64, from string, to *browserConn, reason
 		} else {
 			queued = r.transfer.GetQueueDisplay(token)
 		}
-		r.forget(to)
+		for tab, member := range r.users {
+			if member == user {
+				r.forget(tab)
+			}
+		}
 	}
 	r.reset(now)
 	var notices []deckNotice
 	for ws := range r.users {
-		keys := ""
-		if ws == to {
-			keys = queued
+		if ws != to {
+			notices = append(notices, deckNotice{ws, deckmux.MakeControlTransfer(from, user, reason, ""), r.revision})
 		}
-		notices = append(notices, deckNotice{ws, deckmux.MakeControlTransfer(from, user, reason, keys)})
+	}
+	if to != nil {
+		notices = append(notices, deckNotice{to, deckmux.MakeControlTransfer(from, user, reason, queued), r.revision})
 	}
 	return notices
 }
@@ -140,7 +149,7 @@ func (r *turnSession) advance(s *Server, id string, bc *browserConn, msg map[str
 	owner, held := r.store.GetOwner()
 	if bc != nil {
 		user, here := r.users[bc]
-		if !here || !eligible || bc.hasEnded() {
+		if !here || !eligible || bc.onlyWatches || bc.hasEnded() {
 			return nil
 		}
 		switch msg["type"] {
@@ -166,7 +175,7 @@ func (r *turnSession) advance(s *Server, id string, bc *browserConn, msg map[str
 			present, _ := r.store.Get(user)
 			frame := present.ToDict()
 			frame["type"], frame["queued_keys"] = deckmux.MsgPresenceUpdate, display
-			return []deckNotice{{bc, frame}}
+			return []deckNotice{{bc, frame, r.revision}}
 		}
 		return nil
 	}
@@ -176,7 +185,7 @@ func (r *turnSession) advance(s *Server, id string, bc *browserConn, msg map[str
 	for len(r.line) > 0 {
 		next := r.line[0]
 		gen, ok := s.deps.Hub.DeckAccess(id, next)
-		if !ok || next.hasEnded() || gen != r.generation || r.users[next] == owner.UserID {
+		if !ok || next.onlyWatches || next.hasEnded() || gen != r.generation || r.users[next] == owner.UserID {
 			r.forget(next)
 			continue
 		}
@@ -189,7 +198,7 @@ func (r *turnSession) advance(s *Server, id string, bc *browserConn, msg map[str
 		if warn {
 			for ws, user := range r.users {
 				if user == owner.UserID {
-					notices = append(notices, deckNotice{ws, map[string]any{"type": deckmux.MsgAutoTransferWarning, "from_user_id": user, "to_user_id": r.users[next], "seconds_remaining": math.Ceil(r.idle - idle)}})
+					notices = append(notices, deckNotice{ws, map[string]any{"type": deckmux.MsgAutoTransferWarning, "from_user_id": user, "to_user_id": r.users[next], "seconds_remaining": math.Ceil(r.idle - idle)}, r.revision})
 				}
 			}
 		}
@@ -205,4 +214,34 @@ func (r *turnSession) enqueue(now float64, bc *browserConn) {
 	if !slices.Contains(r.line, bc) {
 		r.line = append(r.line, bc)
 	}
+}
+
+// Earlier deliveries may have blocked while a browser changed roles, or the
+// worker or owner changed. Never hold the turn lock across socket I/O.
+func (s *Server) maySendDeck(id string, r *turnSession, n deckNotice) bool {
+	if n.to.hasEnded() {
+		return false
+	}
+	d := &s.turns
+	d.Lock()
+	defer d.Unlock()
+	user, member := r.users[n.to]
+	if d.sessions[id] != r || !member || r.revision != n.revision {
+		return false
+	}
+	gen, allowed := s.deps.Hub.DeckAccess(id, n.to)
+	if gen != r.generation {
+		return false
+	}
+	if keys, _ := n.frame["queued_keys"].(string); keys == "" {
+		return true
+	}
+	if !allowed || n.to.onlyWatches {
+		return false
+	}
+	if n.frame["type"] == deckmux.MsgPresenceUpdate {
+		return n.frame["user_id"] == user
+	}
+	owner, held := r.store.GetOwner()
+	return held && owner.UserID == user && n.frame["to_user_id"] == user
 }
