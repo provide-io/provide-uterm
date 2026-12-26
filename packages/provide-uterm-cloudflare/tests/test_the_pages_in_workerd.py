@@ -57,7 +57,7 @@ def _get(worker: LocalWorkerd, path: str, token: str) -> tuple[int, str]:
 def test_every_file_that_a_page_names_is_served(tmp_path: Path) -> None:
     _build(tmp_path)
     key, jwks = build_keypair()
-    token = mint(key, subject="admin-1", roles=("admin",))
+    token = mint(key, subject="admin-1", roles=frozenset({"admin"}))
     with _jwks_server(jwks) as url, local_workerd(url, frontend=tmp_path) as worker:
         missing = {}
         for page in [*PAGES, *PAGES_OF_THE_BUILD]:

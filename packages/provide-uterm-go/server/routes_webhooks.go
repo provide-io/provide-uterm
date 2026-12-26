@@ -54,12 +54,10 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	var eventTypes []string
 	if raw := body["event_types"]; raw != nil {
-		list, isList := raw.([]any)
-		if !isList {
-			detailError(w, http.StatusUnprocessableEntity, "event_types must be a list")
+		if eventTypes = eventTypeNames(raw); eventTypes == nil {
+			detailError(w, http.StatusUnprocessableEntity, "event_types must be a list of event types")
 			return
 		}
-		eventTypes = stringList(list)
 	}
 	pattern, isText := body["pattern"].(string)
 	if !isText && body["pattern"] != nil {
@@ -122,4 +120,19 @@ func (s *Server) handleUnregisterWebhook(w http.ResponseWriter, r *http.Request)
 	}
 	s.deps.Webhooks.Unregister(webhookID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "webhook_id": webhookID})
+}
+
+// eventTypeNames returns the names in raw, or nil if it is not a list of names. An
+// empty one is none, too: no event would ever reach the webhook.
+func eventTypeNames(raw any) []string {
+	list, _ := raw.([]any)
+	var names []string
+	for _, one := range list {
+		name, _ := one.(string)
+		if name == "" {
+			return nil
+		}
+		names = append(names, name)
+	}
+	return names
 }

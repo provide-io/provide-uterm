@@ -90,7 +90,7 @@ class SqliteStateStore:
                 worker_id TEXT PRIMARY KEY, display_name TEXT NOT NULL DEFAULT '',
                 connector_type TEXT NOT NULL DEFAULT 'unknown', created_at REAL NOT NULL DEFAULT 0,
                 tags_json TEXT NOT NULL DEFAULT '[]', visibility TEXT NOT NULL DEFAULT 'private',
-                owner TEXT)""",
+                owner TEXT, tenant_id TEXT)""",
             """CREATE TABLE IF NOT EXISTS tunnel_invite_state (
                 worker_id TEXT PRIMARY KEY, entry_json TEXT NOT NULL, updated_at REAL NOT NULL)""",
         ):
@@ -103,6 +103,8 @@ class SqliteStateStore:
             self._run("ALTER TABLE session_state ADD COLUMN acquired_by TEXT")
         with contextlib.suppress(Exception):
             self._run("ALTER TABLE session_state ADD COLUMN worker_generation TEXT")
+        with contextlib.suppress(Exception):
+            self._run("ALTER TABLE session_meta ADD COLUMN tenant_id TEXT")
 
     # ------------------------------------------------------------------
     # Session metadata (display_name, connector_type, created_at, etc.)
@@ -111,10 +113,12 @@ class SqliteStateStore:
     def save_session_meta(self, worker_id: str, meta: dict[str, Any]) -> None:
         """Persist session metadata to SQLite (UPSERT)."""
         self._run(
-            "INSERT INTO session_meta(worker_id,display_name,connector_type,created_at,tags_json,visibility,owner) "
-            "VALUES(?,?,?,?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET display_name=excluded.display_name,"
+            "INSERT INTO session_meta"
+            "(worker_id,display_name,connector_type,created_at,tags_json,visibility,owner,tenant_id) "
+            "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET display_name=excluded.display_name,"
             "connector_type=excluded.connector_type,created_at=excluded.created_at,"
-            "tags_json=excluded.tags_json,visibility=excluded.visibility,owner=excluded.owner",
+            "tags_json=excluded.tags_json,visibility=excluded.visibility,owner=excluded.owner,"
+            "tenant_id=excluded.tenant_id",
             worker_id,
             str(meta.get("display_name") or worker_id),
             str(meta.get("connector_type") or "unknown"),
@@ -122,13 +126,14 @@ class SqliteStateStore:
             json.dumps(meta.get("tags") or [], ensure_ascii=True),
             str(meta.get("visibility") or "private"),
             meta.get("owner"),
+            meta.get("tenant_id"),
         )
 
     def load_session_meta(self, worker_id: str) -> dict[str, Any] | None:
         """Load persisted session metadata, or ``None`` if never saved."""
         rows = self._rows(
             self._run(
-                "SELECT display_name,connector_type,created_at,tags_json,visibility,owner "
+                "SELECT display_name,connector_type,created_at,tags_json,visibility,owner,tenant_id "
                 "FROM session_meta WHERE worker_id=?",
                 worker_id,
             )
@@ -143,6 +148,7 @@ class SqliteStateStore:
             "tags": _stored(rv(r, "tags_json", 3)) or [],
             "visibility": str(rv(r, "visibility", 4) or "private"),
             "owner": rv(r, "owner", 5),
+            "tenant_id": rv(r, "tenant_id", 6),
         }
 
     # ------------------------------------------------------------------
@@ -237,6 +243,18 @@ class SqliteStateStore:
         keeps its events in memory only, and a recording that is a file it
         moves aside, for the operator. There is no such place here.
         """
+        self.forget()
+        self._run(
+            "INSERT INTO session_state(worker_id, deleted_at, updated_at) VALUES(?, ?, ?)",
+            worker_id,
+            deleted_at,
+            deleted_at,
+        )
+        # What was under way when the session was deleted must not put it back.
+        self._erased = True
+
+    def forget(self) -> None:
+        """Empty every table."""
         for table in (
             "DELETE FROM session_state",
             "DELETE FROM session_events",
@@ -246,14 +264,6 @@ class SqliteStateStore:
             "DELETE FROM tunnel_invite_state",
         ):
             self._run(table)
-        self._run(
-            "INSERT INTO session_state(worker_id, deleted_at, updated_at) VALUES(?, ?, ?)",
-            worker_id,
-            deleted_at,
-            deleted_at,
-        )
-        # What was under way when the session was deleted must not put it back.
-        self._erased = True
 
     def save_worker_generation(self, worker_id: str, generation: str | None) -> None:
         """Persist the only worker generation allowed to publish or disconnect."""

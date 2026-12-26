@@ -61,7 +61,7 @@ def test_has_cf_service_token_exception_handling() -> None:
 
 
 async def test_handle_connect_post_creates_session() -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
+    from provide.uterm.cloudflare.config import CloudflareConfig, JwtConfig
     from provide.uterm.cloudflare.entry.handlers import _handle_connect
 
     async def _text() -> str:
@@ -70,7 +70,7 @@ async def test_handle_connect_post_creates_session() -> None:
     req = SimpleNamespace(method="POST", text=_text)
     kv = AsyncMock()
     env = SimpleNamespace(SESSION_REGISTRY=kv)
-    resp = await _handle_connect(req, env, CloudflareConfig())
+    resp = await _handle_connect(req, env, CloudflareConfig(jwt=JwtConfig(mode="dev")))
     assert resp.status == 200
     data = json.loads(resp.body)
     assert data["connector_type"] == "telnet"
@@ -89,20 +89,22 @@ async def test_handle_connect_non_post_returns_405() -> None:
 
 
 async def test_handle_connect_no_kv_returns_500() -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
+    from provide.uterm.cloudflare.config import CloudflareConfig, JwtConfig
     from provide.uterm.cloudflare.entry.handlers import _handle_connect
 
     async def _text() -> str:
         return json.dumps({})
 
     resp = await _handle_connect(
-        SimpleNamespace(method="POST", text=_text), SimpleNamespace(SESSION_REGISTRY=None), CloudflareConfig()
+        SimpleNamespace(method="POST", text=_text),
+        SimpleNamespace(SESSION_REGISTRY=None),
+        CloudflareConfig(jwt=JwtConfig(mode="dev")),
     )
     assert resp.status == 500
 
 
 async def test_handle_connect_bad_json_uses_defaults() -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
+    from provide.uterm.cloudflare.config import CloudflareConfig, JwtConfig
     from provide.uterm.cloudflare.entry.handlers import _handle_connect
 
     async def _text() -> str:
@@ -110,21 +112,23 @@ async def test_handle_connect_bad_json_uses_defaults() -> None:
 
     kv = AsyncMock()
     resp = await _handle_connect(
-        SimpleNamespace(method="POST", text=_text), SimpleNamespace(SESSION_REGISTRY=kv), CloudflareConfig()
+        SimpleNamespace(method="POST", text=_text),
+        SimpleNamespace(SESSION_REGISTRY=kv),
+        CloudflareConfig(jwt=JwtConfig(mode="dev")),
     )
     assert json.loads(resp.body)["connector_type"] == "shell"
 
 
 async def test_handle_connect_dev_mode_sets_public_no_owner() -> None:
     """In dev/none mode, quick-connect sessions must be public with no owner."""
-    from provide.uterm.cloudflare.config import CloudflareConfig
+    from provide.uterm.cloudflare.config import CloudflareConfig, JwtConfig
     from provide.uterm.cloudflare.entry.handlers import _handle_connect
 
     async def _text() -> str:
         return json.dumps({})
 
     kv = AsyncMock()
-    cfg = CloudflareConfig()  # defaults to dev/none
+    cfg = CloudflareConfig(jwt=JwtConfig(mode="dev"))
     resp = await _handle_connect(
         SimpleNamespace(method="POST", text=_text, headers=SimpleNamespace(get=lambda k, d=None: None)),
         SimpleNamespace(SESSION_REGISTRY=kv),

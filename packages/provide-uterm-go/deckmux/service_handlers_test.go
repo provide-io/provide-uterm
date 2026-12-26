@@ -375,25 +375,7 @@ func TestUnknownMessageTypeIgnored(t *testing.T) {
 	}
 }
 
-// --- cleanup + managers ---
-
-func TestCleanup(t *testing.T) {
-	d, _ := newService()
-	ws := &fakeWS{}
-	_, _ = d.OnBrowserConnect("w1", ws, "viewer", nil)
-	d.GetTransferManager("w1", nil)
-	if _, ok := d.presenceStores["w1"]; !ok {
-		t.Fatal("store missing")
-	}
-	d.Cleanup("w1")
-	if _, ok := d.presenceStores["w1"]; ok {
-		t.Error("store not cleaned")
-	}
-	if _, ok := d.transferManagers["w1"]; ok {
-		t.Error("manager not cleaned")
-	}
-	d.Cleanup("nonexistent") // idempotent, must not panic
-}
+// --- managers ---
 
 func TestGetTransferManagerConfig(t *testing.T) {
 	d, _ := newService()

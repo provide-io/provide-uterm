@@ -10,13 +10,14 @@ package replay
 import (
 	"bufio"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 )
 
 // RebuildRawStream concatenates all "read" event raw bytes from a JSONL log
@@ -32,7 +33,7 @@ func RebuildRawStream(logPath, outPath string) error {
 			continue
 		}
 		var record map[string]any
-		if err := json.Unmarshal([]byte(line), &record); err != nil {
+		if err := boundedjson.Unmarshal([]byte(line), &record); err != nil {
 			return err
 		}
 		if record["event"] != "read" {
@@ -118,7 +119,7 @@ func ReplayLog(logPath string, opts ReplayOptions) error {
 			continue
 		}
 		var record map[string]any
-		if err := json.Unmarshal([]byte(line), &record); err != nil {
+		if err := boundedjson.Unmarshal([]byte(line), &record); err != nil {
 			opts.Logger.Warn("replay_log corrupt line skipped", "path", logPath, "line", lineno)
 			continue
 		}

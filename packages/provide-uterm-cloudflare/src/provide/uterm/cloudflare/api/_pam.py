@@ -23,11 +23,18 @@ dashboard but no live I/O).
 
 from __future__ import annotations
 
+import json
+import logging
 import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.uterm.cloudflare.api._ask_session import ask_the_session
 from provide.uterm.cloudflare.api._body import body_problem, read_json
+from provide.uterm.cloudflare.auth.access import belongs
+from provide.uterm.cloudflare.state.registry import read_entry
+
+logger = logging.getLogger(__name__)
 
 _TTY_SLUG_RE = re.compile(r"[^a-zA-Z0-9]+")
 
@@ -38,8 +45,24 @@ def _tty_slug(tty: str) -> str:
     return _TTY_SLUG_RE.sub("-", basename).strip("-") or "tty"
 
 
-async def handle_pam_event(request: object, env: object) -> object:
-    """Handle POST /api/pam-events."""
+async def _told(request: object, env: object, entry: dict[str, Any]) -> bool:
+    """Tell the session's object of the login, before anybody gets there."""
+    try:
+        response = await ask_the_session(request, env, entry["session_id"], "login", entry)
+        return int(response.status) == 200
+    except Exception as exc:
+        logger.warning("session not told of its login session_id=%s: %s", entry["session_id"], exc)
+        return False
+
+
+async def handle_pam_event(request: object, env: object, principal: Any = None) -> object:
+    """Handle POST /api/pam-events.
+
+    A login is of the tenant of whoever reports it. Its id says who logged in
+    and where, so two tenants can come to the same one, and the second is
+    refused as long as the login of the first lasts. ``principal=None`` is a
+    deployment where nobody signs in.
+    """
     if TYPE_CHECKING:
         from provide.uterm.cloudflare.cf_types import json_response
     else:
@@ -73,8 +96,14 @@ async def handle_pam_event(request: object, env: object) -> object:
     session_id = f"pam-{username}-{slug}"
 
     kv = getattr(env, "SESSION_REGISTRY", None)
+    there = {} if kv is None else await read_entry(kv, f"session:{session_id}")
+    if there is None:
+        return json_response({"error": "registry_unavailable"}, status=503)
+    is_theirs = not there or principal is None or belongs(principal, there, session_id)
 
     if event == "open":
+        if not is_theirs:
+            return json_response({"error": f"session already exists: {session_id}"}, status=409)
         entry: dict[str, Any] = {
             "session_id": session_id,
             "display_name": f"{username} ({tty or 'pam'})",
@@ -88,16 +117,17 @@ async def handle_pam_event(request: object, env: object) -> object:
             "recording_enabled": False,
             "recording_available": False,
             "owner": username,
+            "tenant_id": there.get("tenant_id") if there else getattr(principal, "tenant_id", None),
             "visibility": "operator",
             "last_error": None,
         }
         if kv is not None:
-            import json as _json
-
-            await kv.put(f"session:{session_id}", _json.dumps({**entry, "hijacked": False}))
+            if principal is not None and not await _told(request, env, entry):
+                return json_response({"error": "session_unreachable"}, status=503)
+            await kv.put(f"session:{session_id}", json.dumps({**entry, "hijacked": False}))
         return json_response({"ok": True, "session_id": session_id, "action": "created"})
 
-    # event == "close"
-    if kv is not None:
+    # event == "close". The login of another tenant has not ended.
+    if kv is not None and is_theirs:
         await kv.delete(f"session:{session_id}")
     return json_response({"ok": True, "session_id": session_id, "action": "deleted"})

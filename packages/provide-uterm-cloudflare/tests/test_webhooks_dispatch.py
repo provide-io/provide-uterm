@@ -42,7 +42,7 @@ class _FullRuntime(Reader):
     async def browser_role_for_request(self, request: object) -> str:
         return "admin"
 
-    async def browser_subject_for_request(self, request: object) -> str | None:
+    async def identity_for_request(self, request: object) -> str | None:
         return None
 
     async def request_json(self, request: object) -> dict:

@@ -43,6 +43,9 @@ class _Runtime:
             "owner": None,
         }
 
+    async def is_of_the_tenant(self, _request: object) -> bool:
+        return True
+
 
 def _req(url: str, *, headers: dict[str, str] | None = None) -> SimpleNamespace:
     return SimpleNamespace(url=url, method="GET", headers=headers or {})

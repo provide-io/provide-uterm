@@ -98,7 +98,7 @@ async def test_jwt_roles_claim_takes_priority_over_scopes() -> None:
     )
     cfg = JwtConfig(mode="jwt", public_key_pem="uterm-test-secret-32-byte-minimum-key", algorithms=("HS256",))
     principal = await decode_jwt(token, cfg)
-    assert principal.roles == ("viewer",)
+    assert principal.roles == {"viewer"}
 
 
 # ---------------------------------------------------------------------------

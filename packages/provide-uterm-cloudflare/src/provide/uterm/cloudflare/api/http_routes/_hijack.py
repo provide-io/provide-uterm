@@ -51,7 +51,7 @@ async def _may_release(runtime: RuntimeProtocol, request: object, session: Hijac
     """
     return (
         session.acquired_by is None
-        or session.acquired_by == await runtime.browser_subject_for_request(request)
+        or session.acquired_by == await runtime.identity_for_request(request)
         or await runtime.may_manage_session(request)
     )
 
@@ -74,7 +74,7 @@ async def route_hijack(
         lease_s, lease_error = _parse_lease_s(payload)
         if lease_error is not None or lease_s is None:
             return json_response({"error": lease_error or "invalid lease_s"}, status=400)
-        acquired_by = await runtime.browser_subject_for_request(request)
+        acquired_by = await runtime.identity_for_request(request)
         async with runtime.input_delivery_guard():
             active = runtime.hijack.session
             # The label is the caller's own word. Only who acquired the lease
@@ -114,7 +114,7 @@ async def route_hijack(
         lease_s, lease_error = _parse_lease_s(payload)
         if lease_error is not None or lease_s is None:
             return json_response({"error": lease_error or "invalid lease_s"}, status=400)
-        acquired_by = await runtime.browser_subject_for_request(request)
+        acquired_by = await runtime.identity_for_request(request)
         async with runtime.input_delivery_guard():
             session = runtime.hijack.session
             if session is not None and session.acquired_by is not None and session.acquired_by != acquired_by:

@@ -879,7 +879,7 @@
   ],
   "principals": [
     {
-      "admin_of": null,
+      "admin_session_scope": null,
       "claims": {
         "roles": [
           "admin"
@@ -891,10 +891,11 @@
       "roles": [
         "admin"
       ],
-      "subject_id": "u1"
+      "subject_id": "u1",
+      "tenant_id": null
     },
     {
-      "admin_of": "s1",
+      "admin_session_scope": "s1",
       "claims": {
         "admin_session_scope": "s1",
         "roles": [
@@ -905,10 +906,11 @@
       "config": {},
       "name": "an admin of one session",
       "roles": [],
-      "subject_id": "u1"
+      "subject_id": "u1",
+      "tenant_id": null
     },
     {
-      "admin_of": "s1",
+      "admin_session_scope": "s1",
       "claims": {
         "admin_session_scope": " s1 ",
         "roles": [
@@ -919,10 +921,11 @@
       "config": {},
       "name": "space around the session",
       "roles": [],
-      "subject_id": "u1"
+      "subject_id": "u1",
+      "tenant_id": null
     },
     {
-      "admin_of": "s1",
+      "admin_session_scope": "s1",
       "claims": {
         "admin_session_scope": "s1",
         "roles": [
@@ -936,10 +939,11 @@
       "roles": [
         "operator"
       ],
-      "subject_id": "u1"
+      "subject_id": "u1",
+      "tenant_id": null
     },
     {
-      "admin_of": null,
+      "admin_session_scope": null,
       "claims": {
         "admin_session_scope": "s1",
         "roles": [
@@ -952,10 +956,11 @@
       "roles": [
         "viewer"
       ],
-      "subject_id": "u1"
+      "subject_id": "u1",
+      "tenant_id": null
     },
     {
-      "admin_of": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "admin_session_scope": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "claims": {
         "admin_session_scope": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "roles": [
@@ -966,7 +971,8 @@
       "config": {},
       "name": "the longest session id",
       "roles": [],
-      "subject_id": "u1"
+      "subject_id": "u1",
+      "tenant_id": null
     },
     {
       "claims": {
@@ -1067,7 +1073,7 @@
       "name": "an unreadable one without the role"
     },
     {
-      "admin_of": null,
+      "admin_session_scope": null,
       "claims": {
         "common_name": "ci"
       },
@@ -1078,10 +1084,11 @@
       "roles": [
         "admin"
       ],
-      "subject_id": "ci"
+      "subject_id": "ci",
+      "tenant_id": null
     },
     {
-      "admin_of": "s1",
+      "admin_session_scope": "s1",
       "claims": {
         "admin_session_scope": "s1",
         "common_name": "ci"
@@ -1091,7 +1098,8 @@
       },
       "name": "a service token of one session",
       "roles": [],
-      "subject_id": "ci"
+      "subject_id": "ci",
+      "tenant_id": null
     },
     {
       "claims": {
@@ -1102,6 +1110,198 @@
       "config": {},
       "error": "missing sub",
       "name": "nobody"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "acme"
+      },
+      "config": {},
+      "name": "somebody of a tenant",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "acme"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": " acme "
+      },
+      "config": {},
+      "name": "space around the tenant",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "acme"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": 7
+      },
+      "config": {},
+      "name": "a tenant that is a number",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "7"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": ""
+      },
+      "config": {},
+      "name": "an empty tenant",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": null
+      },
+      "config": {},
+      "name": "a tenant of null",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "a/b"
+      },
+      "config": {},
+      "error": "invalid tenant_id claim",
+      "name": "a tenant that is no id"
+    },
+    {
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": [
+          "acme"
+        ]
+      },
+      "config": {},
+      "error": "invalid tenant_id claim",
+      "name": "a tenant that is a list"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "config": {},
+      "name": "the longest tenant",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "claims": {
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "config": {},
+      "error": "invalid tenant_id claim",
+      "name": "one character more in a tenant"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "org": "acme",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "globex"
+      },
+      "config": {
+        "jwt_tenant_claim": "org"
+      },
+      "name": "a tenant under another claim",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "acme"
+    },
+    {
+      "admin_session_scope": "s1",
+      "claims": {
+        "admin_session_scope": "s1",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "acme"
+      },
+      "config": {},
+      "name": "a tenant and one session",
+      "roles": [],
+      "subject_id": "u1",
+      "tenant_id": "acme"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "common_name": "ci",
+        "tenant_id": "acme"
+      },
+      "config": {
+        "jwt_service_token_admin": true
+      },
+      "name": "a service token of a tenant",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "ci",
+      "tenant_id": "acme"
     }
   ],
   "resolve": [

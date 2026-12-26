@@ -99,6 +99,9 @@ class JwtConfig:
     # IdP-specific tokens (Auth0, Okta, Azure AD) work without token transforms.
     jwt_roles_claim: str = "roles"
     jwt_scopes_claim: str = "scope"
+    # Which tenant somebody is of. Whoever's token does not say is of none, and
+    # an admin of none is one of the whole deployment.
+    jwt_tenant_claim: str = "tenant_id"
     # Role to assign when the JWT contains no roles/scope claims.
     # Useful for Cloudflare Access JWTs which don't include roles by default.
     # Set JWT_DEFAULT_ROLE=operator to grant all CF Access users operator access.
@@ -254,6 +257,7 @@ class CloudflareConfig:
             clock_skew_seconds=max(0, int(_get("JWT_CLOCK_SKEW_SECONDS", "30"))),
             jwt_roles_claim=_get("JWT_ROLES_CLAIM", "roles") or "roles",
             jwt_scopes_claim=_get("JWT_SCOPES_CLAIM", "scope") or "scope",
+            jwt_tenant_claim=_get("JWT_TENANT_CLAIM", "tenant_id") or "tenant_id",
             jwt_default_role=_get("JWT_DEFAULT_ROLE", "viewer") or "viewer",
             jwt_role_map=jwt_role_map,
             jwt_service_token_admin=_get_bool("JWT_SERVICE_TOKEN_ADMIN", default=False),

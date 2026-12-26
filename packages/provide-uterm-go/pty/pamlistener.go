@@ -8,7 +8,6 @@ package pty
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -17,6 +16,8 @@ import (
 	"time"
 
 	ptel "github.com/provide-io/provide-telemetry/go"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 )
 
 const (
@@ -262,7 +263,7 @@ func (l *PamNotifyListener) Stop(ctx context.Context) error {
 func ParsePamEvent(ctx context.Context, line []byte) (PamEvent, bool) {
 	log := ptel.GetLogger(ctx, "provide.uterm.pty")
 	var data map[string]any
-	if err := json.Unmarshal(line, &data); err != nil {
+	if err := boundedjson.Unmarshal(line, &data); err != nil {
 		log.Warn("pam_notify_listener bad_json")
 		return PamEvent{}, false
 	}

@@ -30,8 +30,12 @@ to auto-grant it.
 
 **An issuer can confine the admin role to one session** with the claim
 ``admin_session_scope``, as on the hosted server. Such a principal is an admin
-of that session (``admin_of``) and has no admin role anywhere else. A claim that
+of that session (``admin_session_scope``) and has no admin role anywhere else. A claim that
 cannot be read was meant to confine too, so the token is refused.
+
+**A tenant confines too.** The claim that ``jwt_tenant_claim`` names says of
+which one the caller is, as on the hosted server, and one that is no tenant id
+refuses the token.
 
 **A browser WebSocket cannot send headers**, so the token also comes from the
 ``CF_Authorization`` cookie. Both readers are total: anything unreadable
@@ -338,6 +342,18 @@ PRINCIPAL_CASES: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
         {"jwt_service_token_admin": True},
     ),
     ("nobody", {"roles": ["admin"]}, {}),
+    ("somebody of a tenant", {**_ADMIN, "tenant_id": "acme"}, {}),
+    ("space around the tenant", {**_ADMIN, "tenant_id": " acme "}, {}),
+    ("a tenant that is a number", {**_ADMIN, "tenant_id": 7}, {}),
+    ("an empty tenant", {**_ADMIN, "tenant_id": ""}, {}),
+    ("a tenant of null", {**_ADMIN, "tenant_id": None}, {}),
+    ("a tenant that is no id", {**_ADMIN, "tenant_id": "a/b"}, {}),
+    ("a tenant that is a list", {**_ADMIN, "tenant_id": ["acme"]}, {}),
+    ("the longest tenant", {**_ADMIN, "tenant_id": "a" * 128}, {}),
+    ("one character more in a tenant", {**_ADMIN, "tenant_id": "a" * 129}, {}),
+    ("a tenant under another claim", {**_ADMIN, "org": "acme", "tenant_id": "globex"}, {"jwt_tenant_claim": "org"}),
+    ("a tenant and one session", {**_ADMIN, "tenant_id": "acme", "admin_session_scope": "s1"}, {}),
+    ("a service token of a tenant", {"common_name": "ci", "tenant_id": "acme"}, {"jwt_service_token_admin": True}),
 ]
 
 
@@ -346,7 +362,12 @@ def _principal(claims: dict[str, Any], overrides: dict[str, Any]) -> dict[str, A
         principal = _principal_from_claims(claims, _config(**overrides))
     except JwtValidationError as exc:
         return {"error": str(exc)}
-    return {"subject_id": principal.subject_id, "roles": list(principal.roles), "admin_of": principal.admin_of}
+    return {
+        "subject_id": principal.subject_id,
+        "tenant_id": principal.tenant_id,
+        "roles": sorted(principal.roles),
+        "admin_session_scope": principal.admin_session_scope,
+    }
 
 
 # (name, request) — where the token comes from.

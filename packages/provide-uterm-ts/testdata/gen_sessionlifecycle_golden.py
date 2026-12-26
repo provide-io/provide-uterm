@@ -211,6 +211,10 @@ class RecordingRuntime:
     async def _send_text(self, _ws: Any, text: str) -> None:
         self.actions.append({"kind": "send_text", "text": text})
 
+    def _meets_people(self, _ws: Any) -> bool:
+        # Somebody of another tenant does not, which is the tenant corpus's business.
+        return bool(self.meta["presence"])
+
     async def _maybe_send_presence_sync(self, _ws: Any) -> None:
         # Nobody is told of themselves.
         self.actions.append({"kind": "presence_sync", "exclude_self": True})

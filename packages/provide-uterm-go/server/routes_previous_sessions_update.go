@@ -14,6 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
@@ -42,7 +43,7 @@ type previousChanges struct {
 // nil body.
 func decodePreviousBody(r *http.Request) (map[string]any, bool) {
 	data, err := io.ReadAll(r.Body)
-	if err != nil || !utf8.Valid(data) {
+	if err != nil || !utf8.Valid(data) || !boundedjson.Within(data, boundedjson.MaxDepth) {
 		return nil, false
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))

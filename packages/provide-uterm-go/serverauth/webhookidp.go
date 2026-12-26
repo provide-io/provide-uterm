@@ -20,6 +20,7 @@ import (
 
 	ptel "github.com/provide-io/provide-telemetry/go"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
@@ -190,7 +191,7 @@ func (w *WebhookIdentityProvider) verifyResponse(
 	}
 
 	var data map[string]any
-	if err := json.Unmarshal(respBody, &data); err != nil {
+	if err := boundedjson.Unmarshal(respBody, &data); err != nil {
 		return nil, err
 	}
 	echoed, present := data["nonce"]
