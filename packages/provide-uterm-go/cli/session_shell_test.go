@@ -47,8 +47,9 @@ func TestAShellSessionIsADemonstration(t *testing.T) {
 		}
 		refused := s.do(ask{path: "/api/connect", body: document{"connector_type": "shell", "command": "/bin/sh"}})
 		id, _ := refused.object["session_id"].(string)
-		if status := s.do(ask{path: "/api/sessions/" + id}); !strings.Contains(status.body, "unknown shell connector_config keys: ['command']") {
-			t.Errorf("a command: %d %s", status.status, status.body)
+		failure := func() string { return s.do(ask{path: "/api/sessions/" + id}).body }
+		if !s.eventually(func() bool { return strings.Contains(failure(), "unknown shell connector_config keys: ['command']") }) {
+			t.Errorf("a command: %s", failure())
 		}
 
 		const lease = "/worker/s1/hijack/"
