@@ -123,15 +123,20 @@ func (s *Server) handleGetGraphicalTarget(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, target.PublicCopy())
 }
 
+func graphicalBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	return objectBody(w, r, func() {
+		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, bodyInvalid)
+	})
+}
+
 func (s *Server) handleCreateGraphicalTarget(w http.ResponseWriter, r *http.Request) {
 	scope, p, ok := s.resolveGraphicalScope(w, r, "graphical.target.manage")
 	if !ok {
 		return
 	}
 
-	body, valid := anyObject(r)
-	if !valid {
-		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, "invalid request body")
+	body, ok := graphicalBody(w, r)
+	if !ok {
 		return
 	}
 	if !graphicalKeysAllowed(body) {
@@ -181,9 +186,8 @@ func (s *Server) handleUpdateGraphicalTarget(w http.ResponseWriter, r *http.Requ
 	}
 	targetID := r.PathValue("target_id")
 
-	body, valid := anyObject(r)
-	if !valid {
-		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, "invalid request body")
+	body, ok := graphicalBody(w, r)
+	if !ok {
 		return
 	}
 	if !graphicalKeysAllowed(body) {

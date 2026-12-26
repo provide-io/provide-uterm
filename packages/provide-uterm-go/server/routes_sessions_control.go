@@ -201,7 +201,7 @@ func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	label := strings.TrimSpace(stringField(body, "label"))
 	if label == "" {
-		detailError(w, http.StatusBadRequest, "label is required")
+		detailError(w, http.StatusUnprocessableEntity, "label is required")
 		return
 	}
 	severity := stringField(body, "severity")

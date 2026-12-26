@@ -100,7 +100,7 @@ func TestUnusableRequestsCorpus(t *testing.T) {
 		}
 		stopped := 1.0
 		bundle.registry.entries["s1"].stoppedAt = &stopped
-		rec := do("POST", "/api/fanout/groups", `{"worker_ids": ["s1"]}`)
+		rec := do("POST", "/api/fanout/groups", `{"name": "g", "worker_ids": ["s1"]}`)
 		if err := json.Unmarshal(rec.Body.Bytes(), &group); err != nil || group.ID == "" {
 			t.Fatalf("%d %s", rec.Code, rec.Body.String())
 		}

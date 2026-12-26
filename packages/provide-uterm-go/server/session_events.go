@@ -104,7 +104,10 @@ func (s *Server) handleSessionEvents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	limit := queryInt(r, "limit", 100, 1, 500)
+	limit, ok := boundedQueryInt(w, r, "limit", 100, 1, 500)
+	if !ok {
+		return
+	}
 	events, ok := s.redactedEvents(w, r, id, s.deps.Hub.GetRecentEvents(r.Context(), id, limit))
 	if !ok {
 		return
@@ -121,8 +124,14 @@ func (s *Server) handleWatchSessionEvents(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	timeout := time.Duration(queryInt(r, "timeout_ms", 5000, 100, 30000)) * time.Millisecond
-	maxEvents := queryInt(r, "max_events", 50, 1, 200)
+	timeoutMS, ok := boundedQueryInt(w, r, "timeout_ms", 5000, 100, 30_000)
+	if !ok {
+		return
+	}
+	maxEvents, ok := boundedQueryInt(w, r, "max_events", 50, 1, 200)
+	if !ok {
+		return
+	}
 	bus := s.deps.Hub.EventBus()
 	if bus == nil {
 		// Nothing to wait on: what the ring holds, at once.
@@ -137,7 +146,7 @@ func (s *Server) handleWatchSessionEvents(w http.ResponseWriter, r *http.Request
 		return
 	}
 	defer source.Close()
-	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	ctx, cancel := context.WithTimeout(r.Context(), time.Duration(timeoutMS)*time.Millisecond)
 	defer cancel()
 	collected, timedOut, err := source.collect(ctx, maxEvents)
 	if err != nil {

@@ -174,7 +174,7 @@ func (h *TermHub) takeHeldInput(browser BrowserConn) string {
 func (h *TermHub) judgeReplay(
 	ctx context.Context, workerID string, browser BrowserConn, typed string,
 ) (verdict InputVerdict, ok bool) {
-	if len(typed) > h.maxInputChars {
+	if runeLen(typed) > h.maxInputChars {
 		tellBrowser(ctx, browser, "Input too long.")
 		return InputVerdict{}, false
 	}
