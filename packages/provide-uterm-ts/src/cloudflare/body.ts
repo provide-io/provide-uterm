@@ -14,8 +14,8 @@
 import { parseJson } from "../control-channel/index.ts";
 import { jsonResponse } from "./http.ts";
 
-/** The most of a body that is read, in bytes. */
-export const MAX_BODY_BYTES = 65_536;
+/** The most of a body that is read, in bytes, whatever it says of its length. What every server has. */
+export const MAX_BODY_BYTES = 2_097_152;
 
 /** What whoever says of which tenant something is to be is told. That goes by who makes it. */
 export const TENANT_GIVEN = "tenant_id is server-assigned and cannot be supplied";

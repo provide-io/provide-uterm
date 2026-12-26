@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../serverauth/token-hash.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { type Asked, Deployment, ORIGIN, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
+import { MAX_BODY_BYTES } from "./index.ts";
 
 const START = 1_800_000_000;
 
@@ -173,7 +174,7 @@ describe("acquire", () => {
     const text = { headers: { "Content-Type": "text/plain" } };
     const [, said] = await ann.post("hijack/acquire", { owner: "x" }, text);
     expect(said.owner).toBe("operator");
-    expect(await ann.post("hijack/acquire", { owner: "x".repeat(65_536) })).toEqual([
+    expect(await ann.post("hijack/acquire", { owner: "x".repeat(MAX_BODY_BYTES) })).toEqual([
       413,
       { error: "request body too large" },
     ]);

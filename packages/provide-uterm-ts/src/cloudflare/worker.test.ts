@@ -360,7 +360,7 @@ describe("the sessions there are", () => {
   it("are all kept when more is said than is read", async () => {
     const edge = new Edge();
     edge.kv.entries.set("session:s1", "{}");
-    expect(await remove(edge, { filter: { state: "x".repeat(65_536) } })).toEqual([
+    expect(await remove(edge, { filter: { state: "x".repeat(MAX_BODY_BYTES) } })).toEqual([
       413,
       { error: "request body too large" },
     ]);
@@ -431,6 +431,8 @@ describe("a session that is asked for", () => {
       JSON.stringify({ display_name: "x".repeat(length - '{"display_name":""}'.length) });
     expect(((await connect(edge, body(MAX_BODY_BYTES))) as [number])[0]).toBe(200);
     expect(await connect(edge, body(MAX_BODY_BYTES + 1))).toEqual([413, { error: "request body too large" }]);
+    // What every server reads.
+    expect(MAX_BODY_BYTES).toBe(2 * 1024 * 1024);
     const nothing = await edge.ask("/api/connect", { method: "POST", ...(await as("viewer")) });
     expect(nothing.status).toBe(200);
   });
