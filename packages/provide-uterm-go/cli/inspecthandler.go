@@ -144,10 +144,7 @@ func (s *inspectSession) forward(ctx context.Context, w http.ResponseWriter, fr 
 	// Left to the client, which then decodes the body it asked for: one that came
 	// back in an encoding this request named would be passed on still encoded.
 	req.Header.Del("Accept-Encoding")
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse // httpx does not follow redirects by default
-	}}
-	upstream, err := client.Do(req)
+	upstream, err := egress.NamedClient().Do(req) // a redirect is for the browser
 	if err != nil {
 		s.writeBadGateway(w, err)
 		return

@@ -72,7 +72,8 @@ func readTunnelToken(token, tokenFile string) string {
 }
 
 // createTunnel POSTs to {server}/api/tunnels and returns the parsed response.
-// Errors mirror the Python messages (Execute prepends "error: ").
+// Errors mirror the Python messages (Execute prepends "error: "). A redirect is an
+// answer that is no success.
 func createTunnel(ctx context.Context, server string, body map[string]any, token, userAgent string) (tunnelInfo, error) {
 	url := strings.TrimRight(server, "/") + "/api/tunnels"
 	payload, _ := json.Marshal(body)
@@ -85,13 +86,13 @@ func createTunnel(ctx context.Context, server string, body map[string]any, token
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := egress.NamedClient().Do(req)
 	if err != nil {
 		return tunnelInfo{}, fmt.Errorf("cannot reach server: %s", egress.ErrorText(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode >= 300 {
 		return tunnelInfo{}, fmt.Errorf("tunnel creation failed (HTTP %d): %s", resp.StatusCode, string(raw))
 	}
 	var info tunnelInfo

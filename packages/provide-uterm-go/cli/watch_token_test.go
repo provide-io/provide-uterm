@@ -7,14 +7,17 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
 // Which server `uterm watch` sends which token to. A link may come from anybody, so
@@ -31,52 +34,42 @@ func TestWatchBringsTheDefaultTokenOnlyWhereItMay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const link = "https://warp.example/s/t1"
-	for _, tc := range []struct {
-		argv        []string
-		host, token string
-	}{
-		{[]string{link}, "warp.example", ""},
-		{[]string{link, "--token-file", ""}, "warp.example", ""},
-		{[]string{link, "--server", ""}, "warp.example", ""},
-		{[]string{"http://10.0.0.1:8080/s/t1"}, "10.0.0.1", ""},
-		{[]string{"http://0.0.0.0:8080/s/t1"}, "0.0.0.0", ""},
-		{[]string{"http://[::2]:8080/s/t1"}, "::2", ""},
-		{[]string{"http://[::ffff:7f00:1]:8080/s/t1"}, "::ffff:7f00:1", ""},
-		{[]string{"https://localhost.warp.example/s/t1"}, "localhost.warp.example", ""},
-		{[]string{"https://notlocalhost/s/t1"}, "notlocalhost", ""},
-		{[]string{"https://127.0.0.1.warp.example/s/t1"}, "127.0.0.1.warp.example", ""},
-		{[]string{"https://localhost@warp.example/s/t1"}, "warp.example", ""},
-		{[]string{"https://localhost:80@warp.example/s/t1"}, "warp.example", ""},
-		{[]string{"https://warp.example/s/t1?host=localhost"}, "warp.example", ""},
-		{[]string{"http://localhost:8080/s/t1"}, "localhost", "from-default"},
-		{[]string{"http://LOCALHOST:8080/s/t1"}, "LOCALHOST", "from-default"},
-		{[]string{"http://127.0.0.1:8080/s/t1"}, "127.0.0.1", "from-default"},
-		{[]string{"http://127.8.9.10:8080/s/t1"}, "127.8.9.10", "from-default"},
-		{[]string{"http://[::1]:8080/s/t1"}, "::1", "from-default"},
-		{[]string{link, "--token", "typed"}, "warp.example", "typed"},
-		{[]string{link, "--token", "typed", "--token-file", other}, "warp.example", "typed"},
-		{[]string{link, "--token-file", other}, "warp.example", "from-other"},
-		{[]string{link, "--token-file", byDefault}, "warp.example", "from-default"},
-		{[]string{link, "--token-file", other + ".none"}, "warp.example", ""},
-		{[]string{link, "--server", "https://mine.example"}, "mine.example", "from-default"},
-		{[]string{"t1", "--server", "https://mine.example"}, "mine.example", "from-default"},
-	} {
+	var golden struct {
+		Tokens []struct {
+			Name, Host string
+			Argv       []string
+			Token      string
+		}
+	}
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/watch_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &golden); err != nil {
+		t.Fatal(err)
+	}
+	if len(golden.Tokens) < 31 {
+		t.Fatalf("%d calls", len(golden.Tokens))
+	}
+	for _, tc := range golden.Tokens {
+		for i := range tc.Argv {
+			tc.Argv[i] = strings.NewReplacer("{default}", byDefault, "{other}", other).Replace(tc.Argv[i])
+		}
 		cmd := newWatchCmd()
-		if err := cmd.ParseFlags(tc.argv); err != nil {
+		if err := cmd.ParseFlags(tc.Argv); err != nil {
 			t.Fatal(err)
 		}
 		flag := func(name string) string { return cmd.Flag(name).Value.String() }
 		wsURL, header, err := watchDial(cmd.Flags().Arg(0), flag("server"), flag("token"), flag("token-file"))
 		if err != nil {
-			t.Fatalf("%v: %v", tc.argv, err)
+			t.Fatalf("%v: %v", tc.Argv, err)
 		}
 		asked, err := url.Parse(wsURL)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.TrimPrefix(header.Get("Authorization"), "Bearer "); asked.Hostname() != tc.host || got != tc.token {
-			t.Errorf("%v: %q to %s, want %q to %s", tc.argv, got, asked.Hostname(), tc.token, tc.host)
+		if got := strings.TrimPrefix(header.Get("Authorization"), "Bearer "); !strings.EqualFold(asked.Hostname(), tc.Host) || got != tc.Token {
+			t.Errorf("%s: %q to %s, want %q to %s", tc.Name, got, asked.Hostname(), tc.Token, tc.Host)
 		}
 	}
 	if onThisMachine("http://[::1/s/t1") {
@@ -84,22 +77,44 @@ func TestWatchBringsTheDefaultTokenOnlyWhereItMay(t *testing.T) {
 	}
 }
 
-func TestWatchAsksOnceWhereverItIsSent(t *testing.T) {
-	for _, status := range []int{301, 302, 303, 307, 308, 403} {
-		var asked []string
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			asked = append(asked, r.URL.Path+" "+r.Header.Get("Authorization"))
-			w.Header().Set("Location", "/elsewhere")
-			w.WriteHeader(status)
-		}))
-		program, ended := runWatchProgram(t, "horizontal")
-		header := http.Header{"Authorization": {"Bearer typed"}}
-		watchWSLoop(context.Background(), strings.Replace(server.URL, "http", "ws", 1)+"/first", header, program)
-		program.Quit()
-		<-ended
-		server.Close()
-		if !slices.Equal(asked, []string{"/first Bearer typed"}) {
-			t.Errorf("%d: asked %q", status, asked)
+// The commands take a redirect for the answer of the server that was named, and bring
+// its token nowhere else: neither when a tunnel is registered nor on its WebSocket.
+func TestACommandAsksOnceWhereverItIsSent(t *testing.T) {
+	ask := map[string]func(server string) error{
+		"registration": func(server string) error {
+			_, err := createTunnel(context.Background(), server, nil, "typed", "agent")
+			return err
+		},
+		"tunnel": func(server string) error {
+			return tunnelclient.NewClient(server, "typed").Connect(context.Background())
+		},
+		"watch": func(server string) error {
+			program, ended := runWatchProgram(t, "horizontal")
+			watchWSLoop(context.Background(), server, http.Header{"Authorization": {"Bearer typed"}}, program)
+			program.Quit()
+			if model := (<-ended).(watchModel); model.connected {
+				return nil
+			}
+			return errors.New("not connected")
+		},
+	}
+	for name, ask := range ask {
+		for _, status := range []int{301, 302, 303, 307, 308, 403} {
+			var asked []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				asked = append(asked, r.URL.Path+" "+r.Header.Get("Authorization"))
+				if len(asked) > 1 {
+					return // the second time it would do
+				}
+				w.Header().Set("Location", "/elsewhere")
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte("{}"))
+			}))
+			err := ask(server.URL)
+			server.Close()
+			if err == nil || len(asked) != 1 || !strings.HasSuffix(asked[0], " Bearer typed") {
+				t.Errorf("%s, %d: %v, asked %q", name, status, err, asked)
+			}
 		}
 	}
 }

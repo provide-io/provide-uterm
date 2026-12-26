@@ -20,6 +20,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/coder/websocket"
 	"github.com/spf13/cobra"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // urlTunnelRe extracts a tunnel ID from an app/inspect/session/operator/s URL.
@@ -154,7 +156,7 @@ func runWatch(ctx context.Context, tunnelArg, server, layout, token, tokenFile s
 func watchWSLoop(ctx context.Context, wsURL string, header http.Header, program *tea.Program) {
 	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
 		HTTPHeader: header,
-		HTTPClient: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		HTTPClient: egress.NamedClient(),
 	})
 	if err != nil {
 		program.Send(connStateMsg{connected: false})
