@@ -202,6 +202,48 @@ describe("a console in a browser", () => {
     await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1000, reason: "eof" }));
   });
 
+  it("is over when its session is deleted, and what was held down is let go", async () => {
+    const { server, socket, heard, console } = await held(...KEY);
+    const ended = once(console, "close");
+    expect((await ask(server, "DELETE", "/api/sessions/s1", undefined, ROOT)).status).toBe(200);
+    await ended;
+    expect(socket.closed).toEqual({ code: 1000, reason: "session ended" });
+    expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...KEY_UP));
+  });
+
+  it("is over with its session when another page of it was closed before", async () => {
+    const { endpoint } = await listeningConsole(Buffer.from(SCREEN));
+    const server = build(endpoint);
+    const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;
+    const pages = [await open(server, path), await open(server, path)] as const;
+    for (const page of pages) {
+      await say(page, ...HELLO);
+      await vi.waitFor(() => expect(page.bytes).toEqual(SCREEN));
+    }
+    await pages[0].leave();
+    await ask(server, "DELETE", "/api/sessions/s1", undefined, ROOT);
+    await vi.waitFor(() => expect(pages[1].closed).toEqual({ code: 1000, reason: "session ended" }));
+  });
+
+  it("is over when its session is deleted while it is dialled", async () => {
+    const server = build();
+    const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;
+    const late = new Duplex({ read: () => undefined, write: (_chunk, _encoding, done) => done() });
+    let answer = (_console: Duplex): void => undefined;
+    vi.mocked(gui.dialConsole).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const socket = await open(server, path);
+    await vi.waitFor(() => expect(gui.dialConsole).toHaveBeenCalled());
+    await ask(server, "DELETE", "/api/sessions/s1", undefined, ROOT);
+    expect(socket.closed).toEqual({ code: 1000, reason: "session ended" });
+    answer(late);
+    await vi.waitFor(() => expect(late.destroyed).toBe(true), { timeout: 2 * CONSOLE_CLOSE_TIMEOUT_MS });
+    expect(late.writableLength).toBe(0);
+  });
+
   it("is over when what the browser says is no RFB, or the browser is gone", async () => {
     const { endpoint, sockets } = await listeningConsole(Buffer.from(SCREEN));
     const server = build(endpoint);

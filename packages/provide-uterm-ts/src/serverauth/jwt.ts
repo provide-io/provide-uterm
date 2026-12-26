@@ -24,6 +24,7 @@
 
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { parseJson } from "../control-channel/index.ts";
 import { pyInt } from "../pycompat/index.ts";
 import { JwtError } from "./jwt-error.ts";
 import { type PublishedKey, signatureHolds } from "./signature-key.ts";
@@ -102,7 +103,7 @@ function segment(text: string, what: string): Uint8Array {
 function jsonSegment(bytes: Uint8Array, what: string): unknown {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
+    parsed = parseJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
   } catch (error) {
     throw new JwtError("DecodeError", `Invalid ${what} string: ${(error as Error).message}`);
   }

@@ -5,6 +5,7 @@
 
 /** A question to a service the operator configured, signed when it shares a secret with this server. */
 
+import { parseJson } from "../control-channel/index.ts";
 import { failureText, type OutboundWay, sendChecked } from "../egress/index.ts";
 import type { OutboundAnswer } from "../egress/send.ts";
 import { buildWebhookSignature, responseSignatureOk } from "../serverauth/index.ts";
@@ -136,7 +137,7 @@ export async function answerTo(endpoint: WebhookEndpoint, question: unknown): Pr
 
 function parsed(body: Uint8Array): unknown {
   try {
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+    return parseJson(new TextDecoder("utf-8", { fatal: true }).decode(body));
   } catch {
     return undefined;
   }

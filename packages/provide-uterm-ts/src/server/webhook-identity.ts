@@ -13,6 +13,7 @@
  */
 
 import { randomBytes } from "node:crypto";
+import { parseJson } from "../control-channel/index.ts";
 import { displayUrl, failureText } from "../egress/index.ts";
 import type { OutboundAnswer } from "../egress/send.ts";
 import { pyStr, pyStrip } from "../pycompat/index.ts";
@@ -138,7 +139,7 @@ const isListOfStrings = (value: unknown): value is string[] =>
 
 /** Who an answer says it is. What is not as described is refused and not guessed at. */
 function principalIn(body: Uint8Array, nonce: string, requireNonce: boolean): ServerPrincipal {
-  const answer: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+  const answer = parseJson(new TextDecoder("utf-8", { fatal: true }).decode(body));
   if (!isObject(answer)) {
     throw new Error("webhook IdP response is not a JSON object");
   }

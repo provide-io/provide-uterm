@@ -5,6 +5,7 @@
 
 /** Reading what a request carries. */
 
+import { parseJson } from "../control-channel/index.ts";
 import { pyFloat, pyInt } from "../pycompat/index.ts";
 import { refusal } from "./feature.ts";
 
@@ -18,7 +19,7 @@ const NOT_FINITE = "1e999";
 export async function jsonBody(request: Request): Promise<unknown> {
   try {
     const text = await request.text();
-    return JSON.parse(text.replace(STRING_OR_WORD, (found) => (found.startsWith('"') ? found : NOT_FINITE)));
+    return parseJson(text.replace(STRING_OR_WORD, (found) => (found.startsWith('"') ? found : NOT_FINITE)));
   } catch {
     return undefined;
   }
