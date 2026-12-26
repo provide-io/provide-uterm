@@ -85,6 +85,7 @@ export class SessionEntry {
   /** Forget the tokens, which are about to be others or none, and ask again when next somebody comes. */
   forgetTokens(): void {
     this.#read({});
+    this.unreadable = false;
     this.#freshUntil = Number.NEGATIVE_INFINITY;
   }
 

@@ -27,6 +27,7 @@ import {
   inviteRedemptionAllowed,
 } from "./session-fetch.ts";
 import { CREDENTIALS_AT } from "./session-state.ts";
+import { endWithoutRight } from "./withdrawal.ts";
 import { wallNow } from "./workerd.ts";
 
 /** Where a session's object keeps which invitation of each role was used. */
@@ -78,6 +79,7 @@ async function changeCredentials(session: Session, { credentials_at: at }: Recor
     [CREDENTIALS_AT]: state.credentialsAt,
   });
   session.entry.forgetTokens();
+  await endWithoutRight(session);
   // What is being written may have the old ones in it, and would come after.
   await session.registryWritten();
   // The Worker writes the entry as it has read it, and that may say what is not so any more.

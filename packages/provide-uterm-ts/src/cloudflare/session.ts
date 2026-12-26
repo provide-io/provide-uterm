@@ -243,7 +243,7 @@ export class Session {
     socket: RuntimeSocket,
     kind: SocketKind,
     role: BrowserRole,
-    as: Pick<SocketIdentity, "tunnel" | "outsider"> = {},
+    as: Pick<SocketIdentity, "tunnel" | "outsider" | "visitor"> = {},
   ): Promise<boolean> {
     this.#ctx.acceptWebSocket(socket);
     const { resume_enabled: resumeEnabled, resume_ttl_s: resumeTtlS } = this.config;
@@ -504,6 +504,7 @@ export class Session {
       resumeToken: this.registry.resumeTokens.get(id),
       hijackId,
       outsider: isOutsider(socket),
+      visitor: attachmentFields(socket).visitor,
     });
   }
 

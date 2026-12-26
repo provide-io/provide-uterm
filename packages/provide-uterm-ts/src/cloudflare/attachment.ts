@@ -72,6 +72,8 @@ export interface SocketIdentity {
   tunnel?: boolean;
   /** Whether this browser is there to watch only, and neither meets the people in the session nor learns of them. */
   outsider?: boolean;
+  /** Who opened this, as the next runtime has to know them to judge them again. */
+  visitor?: string | undefined;
 }
 
 /** The three kinds of connection. */
@@ -247,6 +249,7 @@ export function encodeAttachment(identity: SocketIdentity): string {
     hijack_id: identity.hijackId ?? null,
     transport: identity.tunnel ? TUNNEL : null,
     only_watches: identity.outsider ? ONLY_WATCHES : null,
+    ...(identity.visitor !== undefined && { visitor: identity.visitor }),
   };
   return ATTACHMENT_PREFIX + pyJsonDumps(value);
 }

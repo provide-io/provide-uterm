@@ -31,6 +31,7 @@ import {
   type SessionRequest,
 } from "./session-access.ts";
 import { createWebhook, deleteWebhook, listWebhooks } from "./webhook-routes.ts";
+import { endWithoutRight } from "./withdrawal.ts";
 import { pollUntil, wallNow } from "./workerd.ts";
 
 /** How long a worker has for an analysis, and how often is looked whether it is there. */
@@ -119,6 +120,7 @@ const update: SessionHandler = async (asked) => {
   }
   const changed: SessionMeta = { visibility: "private", ...state.meta, ...Object.fromEntries(fields) };
   state.learn({ ...changed, display_name: (changed.display_name as string).trim() });
+  await endWithoutRight(session);
   await session.updateRegistry(null);
   return jsonResponse(statusOf(session));
 };

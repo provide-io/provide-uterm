@@ -22,7 +22,7 @@ import { RESUME_TOKEN_BYTES, type Session } from "./session.ts";
 import { buildHelloFrame } from "./session-lifecycle.ts";
 import { randomId } from "./session-state.ts";
 import { wsKey } from "./socket-registry.ts";
-import { BROWSER_OWNER, tryClose } from "./wire.ts";
+import { BROWSER_OWNER, isOpen, tryClose } from "./wire.ts";
 import { monotonicNow, type RuntimeSocket, wallAt, wallNow } from "./workerd.ts";
 
 /** The roles, from the one that may do least. */
@@ -53,6 +53,10 @@ export async function handleMessage(
     return;
   }
   for (const frame of frames) {
+    if (!isOpen(socket)) {
+      // Closed here, while what it had sent was on its way.
+      return;
+    }
     if (from === "browser") {
       await handleBrowserFrame(session, socket, frame);
     } else if (!handleWorkerFrame(session, socket, frame)) {

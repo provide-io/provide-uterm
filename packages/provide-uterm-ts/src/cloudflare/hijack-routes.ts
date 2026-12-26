@@ -37,6 +37,7 @@ import {
   type SessionRequest,
   textField,
 } from "./session-access.ts";
+import { rememberHolder, requireStill } from "./withdrawal.ts";
 import { pollUntil, wallAt } from "./workerd.ts";
 
 /** A session's route for admins, and what of the hijack it is for, if that. */
@@ -135,6 +136,7 @@ const acquire: HijackHandler = async (asked) => {
   const owner = textField(payload, "owner") || "operator";
   const leaseS = leaseSeconds(payload);
   const { hijackId, leaseExpiresAt } = await session.exclusive(async () => {
+    requireStill(session, caller);
     if (state.inputMode === "open") {
       throw new Refusal(409, "hijack_unavailable_in_open_mode");
     }
@@ -147,6 +149,7 @@ const acquire: HijackHandler = async (asked) => {
     const lease = granted(result);
     lease.acquiredBy = caller.name;
     state.persistLease(lease);
+    rememberHolder(session, lease.hijackId, caller);
     // One that holds already is not told again.
     if (!result.isRenewal && !(await session.controlWorker("pause", owner, leaseS))) {
       state.hijack.release(lease.hijackId);

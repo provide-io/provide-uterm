@@ -17,11 +17,17 @@
  * allowed to say.
  */
 
-import { identityOf, isOfOneTenant, isOwnerIn, type OfATenant, type TenantMember } from "../auth/tenancy.ts";
+import {
+  canonicalTenantId,
+  identityOf,
+  isOfOneTenant,
+  isOwnerIn,
+  type OfATenant,
+  type TenantMember,
+} from "../auth/tenancy.ts";
 import { parseJson } from "../control-channel/index.ts";
 import { pyB64UrlDecode } from "../pycompat/base64.ts";
 import { pyStr, pyStrip } from "../pycompat/str.ts";
-import { canonicalTenantId } from "../serverauth/api-keys.ts";
 import { isAscii, type JwtConfig } from "./config.ts";
 import { readCookie } from "./http.ts";
 

@@ -17,15 +17,8 @@ import { readText } from "./body.ts";
 import { jsonResponse } from "./http.ts";
 import { isOwnerOf, isThereFor, nameOf, reaches } from "./jwt.ts";
 import { decodeJwt } from "./jwt-verify.ts";
-import type { SessionMeta } from "./registry.ts";
 import type { Session } from "./session.ts";
-import {
-  browserRoleForRequest,
-  type SessionAuthContext,
-  sessionOf,
-  shareRoleForRequest,
-  whoSignedIn,
-} from "./session-auth.ts";
+import { isLinkGood, roleOf, type SessionAuthContext, sessionOf, type Visitor, visitorOf } from "./session-auth.ts";
 import { requestJson } from "./session-io.ts";
 import { wallNow } from "./workerd.ts";
 
@@ -47,6 +40,8 @@ export interface Caller {
    * that is not theirs. They neither meet the people in it nor learn of them.
    */
   outsider: boolean;
+  /** What they came with, to be judged by again. */
+  visitor: Visitor;
 }
 
 /** What a session's routes have to go by. */
@@ -64,27 +59,36 @@ export type SessionHandler = (
   asked: SessionRequest & { params: Readonly<Record<string, string>> },
 ) => Promise<Response>;
 
-/** Who sent a request that was let in. */
-export async function callerOf(request: Request, context: SessionAuthContext): Promise<Caller> {
-  const now = wallNow();
-  const guest = shareRoleForRequest(request, context, now) !== undefined;
-  const role = (await browserRoleForRequest(request, context, decodeJwt, now)) as BrowserRole;
-  const withoutLinks = { ...context, controlTokenHash: undefined, shareTokenHash: undefined };
-  const principal = await whoSignedIn(request, context, decodeJwt);
+/** What somebody may have of a session as it is now, with what they came with. */
+export function rightsOf({ principal, link: shown }: Visitor, context: SessionAuthContext, now: number): Caller {
+  const link = shown && isLinkGood(shown, context, now) ? shown : undefined;
+  const guest = link !== undefined;
   const session = sessionOf(context);
   return {
     guest,
-    role,
+    role: roleOf({ principal, link }, context),
     name: principal && nameOf(principal),
     owner: principal !== undefined && isOwnerOf(principal, session),
     outsider: !(guest || (principal !== undefined && reaches(principal, session))),
     there: guest || (principal !== undefined && isThereFor(principal, session)),
-    admin: (await browserRoleForRequest(request, withoutLinks, decodeJwt, now)) === "admin",
+    admin: roleOf({ principal }, context) === "admin",
+    visitor: { principal, link },
   };
 }
 
+/**
+ * Who sent a request that was let in.
+ *
+ * @param context What there is to go by. It is asked for again once it is known
+ *   who they are, for it may have changed meanwhile.
+ */
+export async function callerOf(request: Request, context: () => SessionAuthContext): Promise<Caller> {
+  const visitor = await visitorOf(request, context(), decodeJwt, wallNow());
+  return rightsOf(visitor, context(), wallNow());
+}
+
 /** Whether somebody may see what is in a session, over a socket or by asking. An outsider has no role in it. */
-export function mayRead({ guest, role, owner }: Caller, { visibility }: SessionMeta): boolean {
+export function mayRead({ guest, role, owner }: Caller, { visibility }: { visibility?: string | undefined }): boolean {
   return (
     visibility === "public" || guest || role === "admin" || (visibility === "operator" && role === "operator") || owner
   );

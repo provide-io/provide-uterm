@@ -30,6 +30,7 @@ const NOBODY: Caller = {
   admin: false,
   there: true,
   outsider: false,
+  visitor: expect.anything(),
 };
 
 const contextOf = (owner?: string, tenantId?: string): SessionAuthContext => ({
@@ -41,7 +42,7 @@ const contextOf = (owner?: string, tenantId?: string): SessionAuthContext => ({
 });
 
 const callerWith = async (context: SessionAuthContext, ...who: Parameters<typeof tokenFor>): Promise<Caller> =>
-  await callerOf(request("/", { token: await tokenFor(...who) }), context);
+  await callerOf(request("/", { token: await tokenFor(...who) }), () => context);
 
 describe("a session's owner", () => {
   it("is nobody else, and no guest of a session that has none", async () => {
@@ -52,7 +53,7 @@ describe("a session's owner", () => {
     for (const caller of [
       await callerWith(contextOf("ann"), "bob", ["viewer"]),
       await callerWith(contextOf(), "ann", ["viewer"]),
-      await callerOf(request("/"), contextOf("ann")),
+      await callerOf(request("/"), () => contextOf("ann")),
     ]) {
       expect([mayRead(caller, { visibility: "private" }), mayChange(caller)]).toEqual([false, false]);
     }
@@ -98,6 +99,6 @@ describe("a guest who also signed in", () => {
       headers: { Cookie: "uterm_tunnel_s1=guest" },
     });
     const context = { workerId: "s1", jwt, shareTokenHash: hashToken("guest"), owner: "ann" };
-    expect(await callerOf(asked, context)).toEqual({ ...NOBODY, guest: true });
+    expect(await callerOf(asked, () => context)).toEqual({ ...NOBODY, guest: true });
   });
 });

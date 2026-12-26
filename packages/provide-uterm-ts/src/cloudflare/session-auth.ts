@@ -16,9 +16,18 @@
 
 import { digestsMatch } from "../serverauth/digests.ts";
 import { verifyToken } from "../serverauth/index.ts";
+import type { BrowserRole } from "./attachment.ts";
 import type { CloudflareConfig, JwtConfig } from "./config.ts";
 import { readCookie } from "./http.ts";
-import { extractBearerOrCookie, isAdminOf, JwtValidationError, type Principal, reaches, resolveRole } from "./jwt.ts";
+import {
+  extractBearerOrCookie,
+  isAdminOf,
+  isOwnerOf,
+  JwtValidationError,
+  type Principal,
+  reaches,
+  resolveRole,
+} from "./jwt.ts";
 import type { SessionMeta } from "./registry.ts";
 import type { SessionEntry } from "./session-entry.ts";
 import { isAShell } from "./session-id.ts";
@@ -46,6 +55,8 @@ export interface SessionAuthContext {
   controlTokenHash?: string | undefined;
   /** The digest of the share token, if one was issued. */
   shareTokenHash?: string | undefined;
+  /** The registry could not be asked, so whether these are the tokens is open. */
+  unreadable?: boolean | undefined;
   /** When the tunnel's tokens stop authorising, in seconds. */
   expiresAt?: number | undefined;
   /** The address the tokens were issued to, when the tunnel binds them. */
@@ -69,7 +80,7 @@ export interface AuthRequest {
 export function sessionAuthContext(
   workerId: string,
   { jwt, tunnel_ip_binding }: CloudflareConfig,
-  { controlTokenHash, shareTokenHash, expiresAt, issuedIp }: SessionEntry,
+  { controlTokenHash, shareTokenHash, expiresAt, issuedIp, unreadable }: SessionEntry,
   { owner, tenant_id, visibility }: Pick<SessionMeta, "owner" | "tenant_id" | "visibility"> = {},
 ): SessionAuthContext {
   return {
@@ -77,6 +88,7 @@ export function sessionAuthContext(
     jwt,
     // No link opens a shell.
     ...(isAShell(workerId) ? {} : { controlTokenHash, shareTokenHash }),
+    unreadable,
     expiresAt,
     issuedIp,
     ipBinding: tunnel_ip_binding,
@@ -199,41 +211,79 @@ export async function whoSignedIn(
   }
 }
 
+/** The link that somebody came with. */
+export interface Link {
+  /** What it lets its holder do. */
+  role: BrowserRole;
+  /** The digest of the token that it was exchanged for. */
+  digest: string;
+  /** When that ends, in seconds since the epoch, if it does. */
+  expiresAt?: number | undefined;
+}
+
+/** What somebody came with: who they signed in as, a link to the session, both or neither. */
+export interface Visitor {
+  principal?: Principal | undefined;
+  link?: Link | undefined;
+}
+
 /**
- * The role a caller acts with at the terminal.
+ * Whether a link is good as long as the session has the token it was exchanged for, and that lasts.
  *
- * Who holds a link to the session besides signing in has the higher role of
- * the two. Who is of another tenant at most looks on. Everybody who gets here
- * may look on at least, so this is role extraction rather than authentication.
+ * That the registry does not answer says nothing against it.
  */
-export async function browserRoleForRequest(
+export const isLinkGood = (link: Link, context: SessionAuthContext, now: number): boolean =>
+  now < (link.expiresAt ?? Number.POSITIVE_INFINITY) &&
+  (context.unreadable === true ||
+    link.digest === (link.role === CONTROL_ROLE ? context.controlTokenHash : context.shareTokenHash));
+
+/** What a request was sent with. */
+export async function visitorOf(
   request: AuthRequest,
   context: SessionAuthContext,
   decode: PrincipalDecoder,
   now: number,
-): Promise<string> {
-  if (OPEN_MODES.has(context.jwt.mode)) {
-    return CONTROL_ROLE;
-  }
-  const byLink = shareRoleForRequest(request, context, now);
-  if (byLink === CONTROL_ROLE) {
-    return byLink;
-  }
-  try {
-    const principal = await whoSignedIn(request, context, decode);
-    const session = sessionOf(context);
-    if (principal === undefined || !reaches(principal, session)) {
-      return FALLBACK_ROLE;
-    }
-    return isAdminOf(principal, session)
-      ? CONTROL_ROLE
-      : elevateOwner(resolveRole(principal), context.owner, principal.subjectId);
-  } catch (error) {
-    if (byLink === undefined) {
+): Promise<Visitor> {
+  const role = shareRoleForRequest(request, context, now) as BrowserRole | undefined;
+  const digest = role === CONTROL_ROLE ? context.controlTokenHash : context.shareTokenHash;
+  const link = role && { role, digest: digest as string, expiresAt: context.expiresAt };
+  const signedIn = whoSignedIn(request, context, decode).catch((error: unknown) => {
+    if (link === undefined) {
       throw error;
     }
     // The link was good before they signed in, and is no worse now.
     console.warn(`sign-in beside a link not verified worker_id=${context.workerId}: ${(error as Error).message}`);
-    return byLink;
+    return undefined;
+  });
+  const principal = await signedIn;
+  return {
+    link,
+    // The strongest role stands for all, for it is written down who has something open.
+    principal: principal && { ...principal, roles: [resolveRole(principal)] },
+  };
+}
+
+/**
+ * The role somebody acts with at the terminal.
+ *
+ * Who holds a link to the session besides signing in has the higher role of
+ * the two. Who is of another tenant, or let in by the link alone, at most looks
+ * on by themselves. Everybody who gets here
+ * may look on at least, so this is role extraction rather than authentication.
+ */
+export function roleOf({ principal, link }: Visitor, context: SessionAuthContext): BrowserRole {
+  if (OPEN_MODES.has(context.jwt.mode) || link?.role === CONTROL_ROLE) {
+    return CONTROL_ROLE;
   }
+  const session = sessionOf(context);
+  if (principal === undefined || !reaches(principal, session)) {
+    return FALLBACK_ROLE;
+  }
+  if (isAdminOf(principal, session)) {
+    return CONTROL_ROLE;
+  }
+  const own = elevateOwner(resolveRole(principal), context.owner, principal.subjectId) as BrowserRole;
+  const { visibility } = context;
+  const isLetIn = visibility === "public" || visibility === "operator" || isOwnerOf(principal, session);
+  return isLetIn ? own : FALLBACK_ROLE;
 }

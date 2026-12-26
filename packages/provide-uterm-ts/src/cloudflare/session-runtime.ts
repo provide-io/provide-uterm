@@ -30,6 +30,7 @@ import { handleMessage } from "./session-messages.ts";
 import { handleSessionRequest } from "./session-routes.ts";
 import { handleTunnelMessage } from "./tunnel-socket.ts";
 import { tryClose } from "./wire.ts";
+import { lookAfterLinks, wakeForLink } from "./withdrawal.ts";
 import { type DurableObjectContext, type RuntimeSocket, type WorkerEnv, wallAt, wallNow } from "./workerd.ts";
 
 /** The status of an answer that turns a request into a WebSocket. */
@@ -69,6 +70,7 @@ const AGENT: Caller = {
   admin: false,
   there: true,
   outsider: false,
+  visitor: {},
 };
 
 const forbidden = (): Response => jsonResponse({ error: "forbidden" }, 403);
@@ -106,7 +108,7 @@ export class SessionRuntime {
       return refusal;
     }
     state.describe(entry);
-    const caller = kind === "worker" || kind === "raw" ? AGENT : await callerOf(request, this.#auth());
+    const caller = kind === "worker" || kind === "raw" ? AGENT : await callerOf(request, () => this.#auth());
     // Last, for until here somebody may still have deleted it.
     if (state.deleted || !caller.there) {
       return notFound(path);
@@ -197,6 +199,7 @@ export class SessionRuntime {
     if (expired !== undefined) {
       await session.broadcastHijackState();
     }
+    await lookAfterLinks(session);
     const active = state.hijack.session;
     if (active !== undefined) {
       state.wakeAt(wallAt(active.leaseExpiresAt));
@@ -248,10 +251,11 @@ export class SessionRuntime {
   }
 
   /** Answer with the other end of a socket that is taken in here. */
-  async #upgrade(kind: SocketKind, { role, outsider }: Caller, tunnel: boolean): Promise<Response> {
+  async #upgrade(kind: SocketKind, { role, outsider, visitor }: Caller, tunnel: boolean): Promise<Response> {
     const { WebSocketPair } = globalThis as unknown as WorkerdGlobals;
     const { 0: client, 1: server } = new WebSocketPair();
-    if (!(await this.#session.join(server, kind, role, { tunnel, outsider }))) {
+    wakeForLink(this.#session, visitor);
+    if (!(await this.#session.join(server, kind, role, { tunnel, outsider, visitor: JSON.stringify(visitor) }))) {
       return jsonResponse({ error: "worker replacement rejected" }, 409);
     }
     if (kind === "worker") {
