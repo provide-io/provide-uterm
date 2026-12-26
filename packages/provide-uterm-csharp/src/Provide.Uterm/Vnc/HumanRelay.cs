@@ -63,7 +63,8 @@ public static class HumanRelay
         string principalId,
         string principalRole,
         CancellationToken cancellationToken = default,
-        Func<Task>? onFirstCompletion = null)
+        Func<Task>? onFirstCompletion = null,
+        CancellationToken ended = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = linked.Token;
@@ -117,8 +118,10 @@ public static class HumanRelay
             },
             CancellationToken.None);
 
-        // Wait for first completion, then drain the other (bounded).
-        var first = await Task.WhenAny(clientPump, serverPump).ConfigureAwait(false);
+        // Wait for first completion, or the order to end, then drain the rest (bounded).
+        var order = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var ordered = ended.Register(() => order.TrySetResult()).ConfigureAwait(false);
+        var first = await Task.WhenAny(clientPump, serverPump, order.Task).ConfigureAwait(false);
 
         // Tell the peer the relay is over BEFORE anything is cancelled. The pump
         // that is still running is parked on a read, and for the client side that
@@ -139,7 +142,7 @@ public static class HumanRelay
         }
 
         // A console whose picture stands still sends nothing, for as long as it likes.
-        if (ReferenceEquals(first, clientPump)) await clientGone.CancelAsync().ConfigureAwait(false);
+        if (!ReferenceEquals(first, serverPump)) await clientGone.CancelAsync().ConfigureAwait(false);
 
         var drain = Task.WhenAll(clientPump, serverPump);
         var finished = await Task.WhenAny(drain, Task.Delay(DrainTimeout, CancellationToken.None))

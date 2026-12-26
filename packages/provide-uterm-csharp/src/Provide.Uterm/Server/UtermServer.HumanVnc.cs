@@ -103,6 +103,7 @@ public sealed partial class UtermServer
             return;
         }
 
+        using var life = _deps.Hub.Registry.WatchSession(workerId);
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!AuthorizeHub(p, workerId, "session.control.hijack", out err))
         {
@@ -166,7 +167,7 @@ public sealed partial class UtermServer
 
             using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
             await RunHumanVncRelayAsync(
-                    ws, upstream!, MayInject, workerId, leaseId, p.SubjectId, role, ctx.RequestAborted)
+                    ws, upstream!, MayInject, workerId, leaseId, p.SubjectId, role, ctx.RequestAborted, life.Ended)
                 .ConfigureAwait(false);
         }
         finally
@@ -293,7 +294,8 @@ public sealed partial class UtermServer
         string leaseId,
         string principalId,
         string principalRole,
-        CancellationToken requestAborted)
+        CancellationToken requestAborted,
+        CancellationToken sessionEnded = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
         var token = linked.Token;
@@ -311,8 +313,11 @@ public sealed partial class UtermServer
                     // close frame instead of being aborted out from under it.
                     onFirstCompletion: () => ws.State is WebSocketState.Open
                         ? ws.CloseOutputAsync(
-                            WebSocketCloseStatus.NormalClosure, "relay closed", CancellationToken.None)
-                        : Task.CompletedTask)
+                            WebSocketCloseStatus.NormalClosure,
+                            sessionEnded.IsCancellationRequested ? "session ended" : "relay closed",
+                            CancellationToken.None)
+                        : Task.CompletedTask,
+                    ended: sessionEnded)
                 .ConfigureAwait(false);
         }
         catch (Exception)
