@@ -76,7 +76,7 @@ class _WsHelperMixin:
         only_watches: bool = False,
         visitor: str | None = None,
     ) -> None:
-        value = {
+        value: dict[str, str | None] = {
             "role": role,
             "browser_role": browser_role,
             "worker_id": self.worker_id,
@@ -86,8 +86,9 @@ class _WsHelperMixin:
             "hijack_id": hijack_id,
             "transport": "tunnel" if is_tunnel else None,
             "only_watches": "yes" if only_watches else None,
-            "visitor": visitor,
         }
+        if visitor is not None:
+            value["visitor"] = visitor
         ws.serializeAttachment(_ATTACHMENT_PREFIX + json.dumps(value, separators=(",", ":"), sort_keys=True))
 
     def _set_browser_ownership_attachment(

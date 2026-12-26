@@ -53,14 +53,32 @@ def test_how_long_a_sign_in_is_good(row: dict[str, Any], clock: Clock) -> None:
     claims, until = {"sub": "ann", "exp": row["exp"]}, row["good_until"]
     clock.now = 1_700_000_000.0
     assert worker_jwt._principal_from_claims(claims, config).signed_in_until == until
-    if until is not None:
-        clock.now = until - 0.001
-        assert worker_jwt._principal_from_claims(claims, config).subject_id == "ann"
-        # What was opened with it ends now, and it opens nothing more.
-        clock.now = until
-        for judge in (worker_jwt._principal_from_claims, worker_jwt._validate_claims):
-            with pytest.raises(worker_jwt.JwtValidationError, match="token has expired"):
-                judge(claims, config)
+    if until is None:
+        return
+    clock.now = until - 0.001
+    worker_jwt._validate_claims(claims, config)
+    clock.now = until + 1
+    with pytest.raises(worker_jwt.JwtValidationError, match="token has expired"):
+        worker_jwt._validate_claims(claims, config)
+
+
+def test_claims_that_say_no_end_have_none() -> None:
+    """The token itself is refused for that. What else is derived from its claims does not hang on it."""
+    config = JwtConfig(mode="jwt")
+    assert worker_jwt._principal_from_claims({"sub": "ann"}, config).signed_in_until is None
+    with pytest.raises(worker_jwt.JwtValidationError, match="missing exp claim"):
+        worker_jwt._validate_claims({"sub": "ann"}, config)
+
+
+async def test_a_sign_in_opens_nothing_from_its_end_on(clock: Clock) -> None:
+    edge = session(clock)
+    headers = sign_in(clock, "boss", "admin", "acme", 100)
+    clock.wait(99.9)
+    assert (await edge.knock("/ws/browser/s1/term", headers))[0] == 101
+    clock.wait(0.1)
+    assert (await edge.knock("/ws/browser/s1/term", headers))[0] == 401
+    path = "/worker/s1/hijack/acquire"
+    assert (await edge.ask(path, method="POST", body={}, headers=headers))[0] == 401
 
 
 @pytest.mark.parametrize("exp", ["4102444800", True, float("nan"), float("inf"), [1]])

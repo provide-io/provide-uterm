@@ -255,24 +255,25 @@ def _validate_claims(payload: dict[str, Any], config: JwtConfig) -> None:
 
 
 def _check_exp(payload: dict[str, Any], now: float, leeway: int) -> None:
-    end = _signed_in_until(payload, leeway)
-    if end is not None and now >= end:
-        raise JwtValidationError("token has expired")
-
-
-def _signed_in_until(payload: dict[str, Any], leeway: int) -> int | None:
-    """When the sign-in is over that a token stands for, in seconds since 1970.
-
-    To the whole second, in every implementation, and ``None`` if a number of
-    JSON cannot say it. Whatever was opened with the token ends then, so from
-    then on it opens nothing.
-    """
     exp = payload.get("exp")
     if exp is None:
         raise JwtValidationError("missing exp claim")
     if isinstance(exp, bool) or not isinstance(exp, (int, float)) or not math.isfinite(exp):
         raise JwtValidationError("invalid exp claim")
-    end = int(exp) + leeway
+    if now > exp + leeway:
+        raise JwtValidationError("token has expired")
+
+
+def _signed_in_until(claims: dict[str, Any], leeway: int) -> int | None:
+    """When whatever was opened with a token ends, in seconds since 1970.
+
+    To the whole second, in every implementation, and ``None`` if a number of
+    JSON cannot say it. That there is an ``exp``, and a number, is looked at
+    where the token is.
+    """
+    if "exp" not in claims:
+        return None
+    end = int(claims["exp"]) + leeway
     return end if end <= _MAX_SAFE_INTEGER else None
 
 
@@ -408,9 +409,6 @@ def _principal_from_claims(claims: dict[str, Any], config: JwtConfig) -> Princip
     # What somebody is everywhere. Whoever is an admin of one session only is none there.
     everywhere = frozenset(roles) - ({"admin"} if scope is not None else set())
     issuer = claims.get("iss")
-    leeway = _leeway(config)
-    # Whoever verified the token may have a clock of its own.
-    _check_exp(claims, time.time(), leeway)
     return Principal(
         subject_id=sub,
         tenant_id=_tenant(claims, config),
@@ -418,7 +416,7 @@ def _principal_from_claims(claims: dict[str, Any], config: JwtConfig) -> Princip
         admin_session_scope=scope if "admin" in roles else None,
         # Two issuers may each have somebody of one name.
         claims={"iss": issuer} if isinstance(issuer, str) else {},
-        signed_in_until=_signed_in_until(claims, leeway),
+        signed_in_until=_signed_in_until(claims, _leeway(config)),
     )
 
 
