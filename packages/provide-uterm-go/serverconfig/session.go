@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
@@ -38,21 +39,24 @@ func IsSessionID(id string) bool {
 // SessionDefinition ports config_schema_session.SessionDefinition — the
 // config-backed definition for a named hosted terminal session.
 type SessionDefinition struct {
-	SessionID         string         `json:"session_id"`
-	DisplayName       string         `json:"display_name"`
-	ConnectorType     string         `json:"connector_type"`
-	ConnectorConfig   map[string]any `json:"connector_config"`
-	InputMode         string         `json:"input_mode"`
-	AutoStart         bool           `json:"auto_start"`
-	Tags              []string       `json:"tags"`
-	RecordingEnabled  *bool          `json:"recording_enabled"`
-	CreatedAt         time.Time      `json:"created_at"`
-	Owner             *string        `json:"owner"`
-	Visibility        string         `json:"visibility"`
-	Ephemeral         bool           `json:"ephemeral"`
-	Presence          bool           `json:"presence"`
-	AutoTransferIdleS int            `json:"auto_transfer_idle_s"`
-	KeystrokeQueue    string         `json:"keystroke_queue"`
+	SessionID        string         `json:"session_id"`
+	DisplayName      string         `json:"display_name"`
+	ConnectorType    string         `json:"connector_type"`
+	ConnectorConfig  map[string]any `json:"connector_config"`
+	InputMode        string         `json:"input_mode"`
+	AutoStart        bool           `json:"auto_start"`
+	Tags             []string       `json:"tags"`
+	RecordingEnabled *bool          `json:"recording_enabled"`
+	CreatedAt        time.Time      `json:"created_at"`
+	Owner            *string        `json:"owner"`
+	// TenantID is whose the session is: people of another tenant do not reach it, and an
+	// owner is somebody of this one. Without it, it belongs to no tenant.
+	TenantID          *string `json:"tenant_id"`
+	Visibility        string  `json:"visibility"`
+	Ephemeral         bool    `json:"ephemeral"`
+	Presence          bool    `json:"presence"`
+	AutoTransferIdleS int     `json:"auto_transfer_idle_s"`
+	KeystrokeQueue    string  `json:"keystroke_queue"`
 }
 
 // PlainSession is what a [[sessions]] entry is that says nothing.
@@ -91,7 +95,7 @@ func newDefaultShellSession() SessionDefinition {
 var sessionKnownFields = map[string]struct{}{
 	"session_id": {}, "display_name": {}, "connector_type": {}, "connector_config": {},
 	"input_mode": {}, "auto_start": {}, "tags": {}, "recording_enabled": {},
-	"created_at": {}, "owner": {}, "visibility": {}, "ephemeral": {}, "presence": {},
+	"created_at": {}, "owner": {}, "tenant_id": {}, "visibility": {}, "ephemeral": {}, "presence": {},
 	"auto_transfer_idle_s": {}, "keystroke_queue": {},
 }
 
@@ -117,6 +121,9 @@ func sessionFromMapping(value map[string]any, at string) (SessionDefinition, err
 	}
 
 	if sd.SessionID, err = validateSessionID(sd.SessionID); err != nil {
+		return SessionDefinition{}, err
+	}
+	if sd.TenantID, err = identity.ConfiguredTenant(identity.Text(sd.TenantID)); err != nil {
 		return SessionDefinition{}, err
 	}
 	if sd.ConnectorType, err = validateConnectorType(sd.ConnectorType, sd.SessionID); err != nil {
@@ -186,7 +193,8 @@ func validateConnectorType(value, sessionID string) (string, error) {
 	if ct == "" {
 		ct = "shell"
 	}
-	if _, ok := ServerBuiltinConnectorTypes[ct]; !ok {
+	_, builtin := ServerBuiltinConnectorTypes[ct]
+	if _, host := HostConnectorTypes[ct]; !builtin && !host {
 		label := sessionID
 		if label == "" {
 			label = "<unknown>"

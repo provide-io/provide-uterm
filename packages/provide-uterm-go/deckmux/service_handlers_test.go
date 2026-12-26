@@ -44,9 +44,9 @@ func TestGoldenPresenceUpdateWire(t *testing.T) {
 	}
 	for _, c := range cases {
 		d, h := newService()
-		ws, who := &fakeWS{}, fakePrincipal{"u1", "Alice"}
+		ws, who := &fakeWS{}, fakePrincipal{subjectID: "u1", displayName: "Alice"}
 		_, _ = d.OnBrowserConnect("w", ws, "operator", who)
-		d.GetPresenceStore("w").SetOwner("u1")
+		d.GetPresenceStore("w").SetOwner("/u1")
 		tm := d.GetTransferManager("w", nil)
 		tm.CheckAutoTransfer(25, []string{"u2"})
 		h.reset()
@@ -110,7 +110,7 @@ func TestPresenceUpdateFieldsAreSizeCapped(t *testing.T) {
 func TestPresenceUpdateAllCursorFields(t *testing.T) {
 	d, h := newService()
 	ws := &fakeWS{}
-	p := fakePrincipal{"sre:alice", "Alice"}
+	p := fakePrincipal{subjectID: "sre:alice", displayName: "Alice"}
 	_, _ = d.OnBrowserConnect("w1", ws, "operator", p)
 	h.reset()
 	fields := map[string]any{
@@ -128,7 +128,7 @@ func TestPresenceUpdateAllCursorFields(t *testing.T) {
 			t.Errorf("field %q = %v, want %v", k, m[k], v)
 		}
 	}
-	if u, _ := d.GetPresenceStore("w1").Get("sre:alice"); u.TotalLines != 9 {
+	if u, _ := d.GetPresenceStore("w1").Get("/sre:alice"); u.TotalLines != 9 {
 		t.Error("total_lines not stored")
 	}
 }
@@ -148,11 +148,11 @@ func TestPresenceUpdateUnknownUserIgnored(t *testing.T) {
 func TestPresenceUpdateResolvesPrincipalUserID(t *testing.T) {
 	d, h := newService()
 	ws := &fakeWS{}
-	p := fakePrincipal{"user-abc", "Alice"}
+	p := fakePrincipal{subjectID: "user-abc", displayName: "Alice"}
 	_, _ = d.OnBrowserConnect("w1", ws, "operator", p)
 	h.reset()
 	_ = d.HandleMessage("w1", ws, map[string]any{"type": "presence_update", "scroll_line": 99}, p)
-	if h.last().msg["user_id"] != "user-abc" {
+	if h.last().msg["user_id"] != "/user-abc" {
 		t.Error("principal user_id")
 	}
 }
@@ -160,7 +160,7 @@ func TestPresenceUpdateResolvesPrincipalUserID(t *testing.T) {
 func TestPresenceUpdateOversizedSelectionDropped(t *testing.T) {
 	d, h := newService()
 	ws := &fakeWS{}
-	p := fakePrincipal{"sre:alice", "Alice"}
+	p := fakePrincipal{subjectID: "sre:alice", displayName: "Alice"}
 	_, _ = d.OnBrowserConnect("w1", ws, "operator", p)
 	h.reset()
 	big := map[string]any{}
@@ -175,7 +175,7 @@ func TestPresenceUpdateOversizedSelectionDropped(t *testing.T) {
 	if h.count() != 0 {
 		t.Error("dropped update must not broadcast")
 	}
-	if u, _ := d.GetPresenceStore("w1").Get("sre:alice"); u.Selection != nil {
+	if u, _ := d.GetPresenceStore("w1").Get("/sre:alice"); u.Selection != nil {
 		t.Error("dropped update mutated state")
 	}
 }
@@ -327,14 +327,14 @@ func TestControlRequestIgnoredWhenOtherOwns(t *testing.T) {
 
 func TestControlRequestToRealSubject(t *testing.T) {
 	d, h := newService()
-	pa := fakePrincipal{"sre:alice", "Alice"}
-	pb := fakePrincipal{"sre:bob", "Bob"}
+	pa := fakePrincipal{subjectID: "sre:alice", displayName: "Alice"}
+	pb := fakePrincipal{subjectID: "sre:bob", displayName: "Bob"}
 	_, _ = d.OnBrowserConnect("w1", &fakeWS{}, "operator", pa)
 	wsB := &fakeWS{}
 	_, _ = d.OnBrowserConnect("w1", wsB, "viewer", pb)
 	h.reset()
 	_ = d.HandleMessage("w1", wsB, map[string]any{"type": "control_request"}, pb)
-	if h.last().msg["to_user_id"] != "sre:bob" {
+	if h.last().msg["to_user_id"] != "/sre:bob" {
 		t.Error("control to real subject")
 	}
 }

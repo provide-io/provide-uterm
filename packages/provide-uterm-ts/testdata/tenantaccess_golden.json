@@ -3371,6 +3371,20 @@
         }
       },
       {
+        "data": {
+          "nested": {
+            "tenant_id": "stays"
+          },
+          "tenant_id": "acme"
+        },
+        "type": "anything",
+        "watching": {
+          "nested": {
+            "tenant_id": "stays"
+          }
+        }
+      },
+      {
         "data": {},
         "type": "anything",
         "watching": {}
@@ -3694,6 +3708,12 @@
         "acmes-private": "alice",
         "acmes-public": "alice",
         "nobodys-public": null
+      },
+      "tenants": {
+        "acmes-operator": "acme",
+        "acmes-private": "acme",
+        "acmes-public": "acme",
+        "nobodys-public": null
       }
     },
     "alice of globex": {
@@ -3704,6 +3724,10 @@
         "nobodys-public"
       ],
       "owners": {
+        "acmes-public": null,
+        "nobodys-public": null
+      },
+      "tenants": {
         "acmes-public": null,
         "nobodys-public": null
       }
@@ -3722,6 +3746,12 @@
         "nobodys-operator": null,
         "nobodys-private": "alice",
         "nobodys-public": null
+      },
+      "tenants": {
+        "acmes-public": null,
+        "nobodys-operator": null,
+        "nobodys-private": null,
+        "nobodys-public": null
       }
     },
     "bob of acme": {
@@ -3735,6 +3765,11 @@
       "owners": {
         "acmes-operator": "alice",
         "acmes-public": "alice",
+        "nobodys-public": null
+      },
+      "tenants": {
+        "acmes-operator": "acme",
+        "acmes-public": "acme",
         "nobodys-public": null
       }
     },
@@ -3756,6 +3791,12 @@
         "acmes-private": "alice",
         "acmes-public": "alice",
         "nobodys-public": null
+      },
+      "tenants": {
+        "acmes-operator": "acme",
+        "acmes-private": "acme",
+        "acmes-public": "acme",
+        "nobodys-public": null
       }
     },
     "boss of globex": {
@@ -3766,6 +3807,10 @@
         "nobodys-public"
       ],
       "owners": {
+        "acmes-public": null,
+        "nobodys-public": null
+      },
+      "tenants": {
         "acmes-public": null,
         "nobodys-public": null
       }
@@ -3795,6 +3840,14 @@
         "nobodys-operator": null,
         "nobodys-private": "alice",
         "nobodys-public": null
+      },
+      "tenants": {
+        "acmes-operator": "acme",
+        "acmes-private": "acme",
+        "acmes-public": "acme",
+        "nobodys-operator": null,
+        "nobodys-private": null,
+        "nobodys-public": null
       }
     },
     "vic of acme": {
@@ -3806,6 +3859,10 @@
       ],
       "owners": {
         "acmes-public": "alice",
+        "nobodys-public": null
+      },
+      "tenants": {
+        "acmes-public": "acme",
         "nobodys-public": null
       }
     }

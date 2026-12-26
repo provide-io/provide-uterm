@@ -82,7 +82,7 @@ func (p *PolicyWebhook) InterceptFanout(
 // none to act on.
 func (p *PolicyWebhook) ask(ctx context.Context, pc hub.PolicyContext, payload map[string]any) map[string]any {
 	payload["worker_id"], payload["client_id"], payload["role"] = pc.WorkerID, pc.ClientID, pc.Role
-	payload["metadata"] = pc.Metadata
+	payload["tenant_id"], payload["session_tenant_id"], payload["metadata"] = pc.TenantID, pc.SessionTenantID, pc.Metadata
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil

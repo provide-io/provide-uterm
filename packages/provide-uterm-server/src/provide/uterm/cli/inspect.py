@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     import argparse
 
 from provide.uterm.cli._opener import open_named
-from provide.uterm.cli._tunnel_socket import say_ended, why_ended
+from provide.uterm.cli._tunnel_socket import say_ended, say_how_long, why_ended
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.json_nesting import loads
 from provide.uterm.server.connector_secrets import display_url
@@ -130,6 +130,7 @@ def _cmd_inspect(args: argparse.Namespace) -> None:
     print(f"Inspecting HTTP traffic on localhost:{target_port}")
     if share_url:
         print(f"  Share: {share_url}")
+        say_how_long(tunnel_info)
     if intercept:
         print(f"  Intercept: ON (timeout: {intercept_timeout}s, action: {intercept_timeout_action})")
     print("Press Ctrl+C to stop.\n")

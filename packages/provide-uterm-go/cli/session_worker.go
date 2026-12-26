@@ -8,6 +8,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
@@ -31,6 +32,9 @@ import (
 // watch on every snapshot request.
 type sessionWorker struct {
 	conn connectors.Connector
+	// hijacked is what the connector was last told. The bridge resumes at the end of
+	// every connection, which says something only where there was a pause.
+	hijacked atomic.Bool
 }
 
 var (
@@ -42,10 +46,16 @@ var (
 // nil is returned explicitly rather than as a typed nil so the bridge's
 // `session == nil` checks see it.
 func (w *sessionWorker) Session() bridge.Session {
-	if w.conn.Session() == nil {
+	if _, speaks := w.speaker(); w.conn.Session() == nil && !speaks {
 		return nil
 	}
 	return w
+}
+
+// speaker is the connector, if it has no terminal and is connected.
+func (w *sessionWorker) speaker() (connectors.Speaker, bool) {
+	speaker, speaks := w.conn.(connectors.Speaker)
+	return speaker, speaks && w.conn.IsConnected()
 }
 
 // Ended is closed when the program or the peer of the session is gone.
@@ -59,6 +69,9 @@ func (w *sessionWorker) Ended() <-chan struct{} {
 // SetHijacked pauses (true) or resumes (false) the connector, which is what the
 // hub's pause/resume control frames mean on the worker side.
 func (w *sessionWorker) SetHijacked(_ context.Context, enabled bool) error {
+	if was := w.hijacked.Swap(enabled); !was && !enabled {
+		return nil
+	}
 	action := "resume"
 	if enabled {
 		action = "pause"
@@ -100,6 +113,9 @@ func (w *sessionWorker) SetSize(_ context.Context, _, _ int) error { return nil 
 // session.Snapshot is a struct of strings, numbers and bools, and what marshals
 // from that always unmarshals into a map.
 func (w *sessionWorker) Snapshot() map[string]any {
+	if speaker, speaks := w.speaker(); speaks {
+		return speaker.Frame()
+	}
 	if w.conn.Session() == nil {
 		return nil
 	}

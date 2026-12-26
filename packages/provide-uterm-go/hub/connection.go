@@ -271,10 +271,9 @@ func (c *ConnectionManager) DeregisterWorker(ctx context.Context, workerID strin
 
 // -- Browser connection lifecycle --------------------------------------------
 
-// browserPrincipalSubjectID returns the principal subject_id for quota tracking,
-// or nil for an exempt connection (no principal, or the "anonymous" subject).
-// Port of _browser_principal_subject_id.
-func browserPrincipalSubjectID(ws BrowserConn) *string {
+// browserPrincipal is who a browser is of, or nil when nobody signed in there, which
+// counts against no quota. Port of _browser_principal_identity.
+func browserPrincipal(ws BrowserConn) *Principal {
 	pc, ok := ws.(principalCarrier)
 	if !ok {
 		return nil
@@ -287,76 +286,7 @@ func browserPrincipalSubjectID(ws BrowserConn) *string {
 	if pr.SubjectID == "" || pr.SubjectID == "anonymous" {
 		return nil
 	}
-	return strp(pr.SubjectID)
-}
-
-// ActivateBrowserBroadcasts releases a browser from its startup window,
-// delivering what it missed first. Port of activate_browser_broadcasts.
-//
-// The socket stays pending until its queue is empty, so a frame broadcast
-// while the flush is in flight is buffered behind the ones already waiting
-// instead of overtaking them. Only when nothing is left does the browser join
-// the normal broadcast set.
-//
-// A held screen is the only held frame the output policy covers, and it is
-// redacted here rather than when it was held: the rules are for this browser's
-// role. When the policy fails the browser stays pending, the screen is not sent,
-// and the error is returned for the caller to end the connection. A socket that
-// cannot take a write is not an error here; its own disconnect deals with it.
-func (c *ConnectionManager) ActivateBrowserBroadcasts(ctx context.Context, workerID string, ws BrowserConn) error {
-	hub := c.hub
-	for {
-		hub.lock.Lock()
-		batch := hub.startupPendingFrames[ws]
-		if len(batch) == 0 {
-			delete(hub.startupPendingFrames, ws)
-			st := hub.registry.Get(workerID)
-			// Guard preserved from before this buffered: a browser that
-			// disconnected mid-startup is left pending on purpose.
-			if st != nil {
-				if _, ok := st.Browsers[ws]; ok {
-					delete(hub.startupPendingBrowsers, ws)
-				}
-			}
-			hub.lock.Unlock()
-			return nil
-		}
-		hub.startupPendingFrames[ws] = nil
-		hub.lock.Unlock()
-
-		for _, buffered := range batch {
-			frame := buffered
-			switch str(buffered["type"]) {
-			case hijackStateFrameType:
-				state, err := frameToMap(hub.HijackStateMsgFor(ctx, workerID, ws))
-				if err != nil {
-					return err
-				}
-				frame = state
-			case snapshotFrameType:
-				redacted, err := hub.Router.RedactSnapshotForRecipient(ctx, workerID, buffered, ws)
-				if err != nil {
-					return err
-				}
-				frame = redacted
-			}
-			payload, err := encodeBrowserFrame(frame)
-			if err == nil {
-				err = sendToBrowser(ctx, ws, payload)
-			}
-			if err != nil {
-				// A socket that cannot take its own backlog is gone. Drop the
-				// backlog, but leave it PENDING: pending means the broadcast
-				// path skips it, which is what you want for a socket that just
-				// failed a write. The disconnect path removes it from both.
-				hub.logger.Warn("startup_frame_flush_failed", "worker_id", workerID, "error", err)
-				hub.lock.Lock()
-				delete(hub.startupPendingFrames, ws)
-				hub.lock.Unlock()
-				return nil
-			}
-		}
-	}
+	return pr
 }
 
 // rollbackBrowserQuota undoes the per-principal quota increment for ws (caller
@@ -364,16 +294,16 @@ func (c *ConnectionManager) ActivateBrowserBroadcasts(ctx context.Context, worke
 func (c *ConnectionManager) rollbackBrowserQuota(ws BrowserConn) {
 	hub := c.hub
 	delete(hub.wsToResumeToken, ws)
-	subjectID, ok := hub.wsPrincipal[ws]
+	person, ok := hub.wsPrincipal[ws]
 	if !ok {
 		return
 	}
 	delete(hub.wsPrincipal, ws)
-	remaining := hub.principalBrowserCounts[subjectID] - 1
+	remaining := hub.principalBrowserCounts[person] - 1
 	if remaining <= 0 {
-		delete(hub.principalBrowserCounts, subjectID)
+		delete(hub.principalBrowserCounts, person)
 	} else {
-		hub.principalBrowserCounts[subjectID] = remaining
+		hub.principalBrowserCounts[person] = remaining
 	}
 }
 
@@ -404,13 +334,13 @@ func (c *ConnectionManager) updateLockState(st *WorkerTermState, ws BrowserConn,
 	restStillActive := false
 	resumeWithoutOwner := false
 	delete(st.Browsers, ws)
-	if subjectID, ok := hub.wsPrincipal[ws]; ok {
+	if person, ok := hub.wsPrincipal[ws]; ok {
 		delete(hub.wsPrincipal, ws)
-		remaining := hub.principalBrowserCounts[subjectID] - 1
+		remaining := hub.principalBrowserCounts[person] - 1
 		if remaining <= 0 {
-			delete(hub.principalBrowserCounts, subjectID)
+			delete(hub.principalBrowserCounts, person)
 		} else {
-			hub.principalBrowserCounts[subjectID] = remaining
+			hub.principalBrowserCounts[person] = remaining
 		}
 	}
 	switch {

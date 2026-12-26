@@ -18,7 +18,7 @@ import pytest
 from fastapi import APIRouter, WebSocketDisconnect
 
 from provide.uterm.server.bridge.hub import TermHub
-from provide.uterm.server.bridge.hub.connection import WorkerReplacedError, worker_arrivals
+from provide.uterm.server.bridge.hub.connection import WorkerReplacedError, close_inactive, worker_arrivals
 from provide.uterm.server.bridge.routes import websockets_impl
 from provide.uterm.server.bridge.routes.websockets_impl import _ws_worker_term
 from provide.uterm.tunnel import fastapi_routes
@@ -212,3 +212,9 @@ async def test_only_a_connection_that_stands_is_not_displaced() -> None:
     # Whoever says nothing arrives now.
     await hub.register_worker("w1", anybody)  # type: ignore[arg-type]
     assert await hub.is_active_worker("w1", anybody)  # type: ignore[arg-type]
+
+
+async def test_one_that_no_longer_counts_may_be_gone_already() -> None:
+    worker = _Worker(close_raises=RuntimeError("it is gone"))
+    await close_inactive(TermHub(), "w1", worker)  # type: ignore[arg-type]
+    assert worker.closed == [(1000, None)]

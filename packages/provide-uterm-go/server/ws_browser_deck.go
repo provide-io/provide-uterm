@@ -36,10 +36,16 @@ func (s *Server) deck() *deckmux.DeckMuxPresence {
 
 // deckPrincipalT is the deckmux.Principal (+ optional DisplayNamed) adapter over
 // a resolved server principal.
-type deckPrincipalT struct{ subject, display string }
+type deckPrincipalT struct {
+	subject, display string
+	tenant           *string
+}
 
 // SubjectID implements deckmux.Principal.
 func (p deckPrincipalT) SubjectID() string { return p.subject }
+
+// TenantID implements deckmux.Tenanted.
+func (p deckPrincipalT) TenantID() *string { return p.tenant }
 
 // DisplayName implements deckmux.DisplayNamed ("" falls back to the subject id
 // inside OnBrowserConnect, matching the Python getattr default).
@@ -57,7 +63,7 @@ func deckPrincipalFor(bc *browserConn) any {
 	if p.DisplayName != nil {
 		display = *p.DisplayName
 	}
-	return deckPrincipalT{subject: p.SubjectID, display: display}
+	return deckPrincipalT{subject: p.SubjectID, display: display, tenant: p.TenantID}
 }
 
 // deckOnConnect registers a connecting browser with DeckMux and sends it the
@@ -76,6 +82,9 @@ func (s *Server) deckPrincipal(bc *browserConn) any {
 }
 
 func (s *Server) deckOnConnect(ctx context.Context, bc *browserConn, workerID, role string) {
+	if bc.onlyWatches {
+		return
+	}
 	sync, err := s.deck().OnBrowserConnect(workerID, bc, role, s.deckPrincipal(bc))
 	if err != nil {
 		s.logger.Debug("deckmux_connect_failed", "worker_id", workerID, "error", err)
@@ -88,9 +97,12 @@ func (s *Server) deckOnConnect(ctx context.Context, bc *browserConn, workerID, r
 }
 
 // deckHandle routes a presence_update / queued_input / control_request browser
-// message through DeckMux. Port of the deckmux_handle_message dispatch branch
-// in dispatch_browser_event.
+// message through DeckMux. Whoever only watches is not one of those present. Port
+// of the deckmux_handle_message dispatch branch in dispatch_browser_event.
 func (s *Server) deckHandle(workerID string, bc *browserConn, msg map[string]any) {
+	if bc.onlyWatches {
+		return
+	}
 	if err := s.deck().HandleMessage(workerID, bc, msg, s.deckPrincipal(bc)); err != nil {
 		s.logger.Debug("deckmux_handle_failed", "worker_id", workerID, "error", err)
 	}

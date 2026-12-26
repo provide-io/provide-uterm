@@ -173,8 +173,9 @@ var sessionProofs = map[string]func(*testing.T) proof{
 	"sessions.recording_enabled": plain("recording_enabled", false, true),
 	"sessions.tags":              plain("tags", []any{"a"}, []any{"b"}),
 	"sessions.connector_config": just(proof{
-		given: theOne(document{"auto_start": true, "connector_config": document{"command": []any{"/bin/cat"}}}),
-		set:   theOne(document{"auto_start": true, "connector_config": document{"command": []any{"/bin/sh", "-c", "echo proven; exec cat"}}}),
+		given: theOne(document{"auto_start": true, "connector_type": "pty", "connector_config": document{"command": "/bin/cat"}}),
+		set: theOne(document{"auto_start": true, "connector_type": "pty", "connector_config": document{
+			"command": "/bin/sh", "args": []any{"-c", "echo proven; exec cat"}}}),
 		ask: func(s *provenServer) any {
 			return holds(2*time.Second, func() bool {
 				return strings.Contains(s.do(ask{path: sessionsPath + "/one/snapshot"}).body, "proven")
@@ -192,6 +193,11 @@ var sessionProofs = map[string]func(*testing.T) proof{
 	"sessions.owner": just(proof{
 		given: theOne(document{"visibility": "private"}), set: theOne(document{"visibility": "private", "owner": "bob"}),
 		ask: status(ask{path: sessionsPath + "/one", claims: document{"sub": "bob"}}), answers: [2]any{403, 200},
+	}),
+	"sessions.tenant_id": just(proof{
+		given: theOne(document{"visibility": "private", "owner": "bob"}),
+		set:   theOne(document{"visibility": "private", "owner": "bob", "tenant_id": "acme"}),
+		ask:   status(ask{path: sessionsPath + "/one", claims: document{"sub": "bob", "tenant_id": "acme"}}), answers: [2]any{404, 200},
 	}),
 	"sessions.visibility": just(proof{
 		given: theOne(nil), set: theOne(document{"visibility": "private"}),

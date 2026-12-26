@@ -534,7 +534,7 @@ source_paths = [
     #   and its verifier, the reading of a public key, whom a key stands for and
     #   for how long, the three doors, and what a server needs before it has them.
     #   Every line of them decides who gets in. Bound by the suites of
-    #   OWN_SUITES in scripts/mutation_gate_config.py; the
+    #   OWN_SUITES in scripts/mutation_own_suites.py; the
     #   routes are on the perimeter with routes/ above.
     "src/provide/uterm/server/config_schema_gateway.py",
     "src/provide/uterm/server/gateway_pass.py",
@@ -849,6 +849,15 @@ pytest_add_cli_args_test_selection = [
     # pins the capability, authorize-before-revoke ordering and the audit record;
     # the end-to-end suite drives live share-viewer sockets through the real app.
     "packages/provide-uterm-server/tests/server/test_routes_viewers_mutation_killing.py",
+    # Who may know of a session of another tenant, and who decides a command.
+    "packages/provide-uterm-server/tests/server/test_tenant_sessions.py",
+    "packages/provide-uterm-server/tests/server/test_resume_after_a_restart.py",
+    "packages/provide-uterm-server/tests/server/test_tenant_approvals.py",
+    "packages/provide-uterm-server/tests/server/test_approval_endpoints.py",
+    "packages/provide-uterm-server/tests/server/test_tenancy_foundation.py",
+    "packages/provide-uterm-server/tests/server/test_api_keys_part1.py",
+    "packages/provide-uterm-server/tests/server/test_api_keys_part2.py",
+    "packages/provide-uterm-server/tests/server/test_webhooks_of_a_deleted_session.py",
     "packages/provide-uterm-server/tests/server/test_viewer_revocation.py",
     # The per-subject revoke ({"subject": ...}): its body refusals and caps.
     "packages/provide-uterm-server/tests/server/test_viewer_subject_revocation.py",
@@ -897,6 +906,7 @@ pytest_add_cli_args_test_selection = [
     # at all — its mutants sat in mutmut's "no tests" state, capping the score.
     "packages/provide-uterm-server/tests/bridge/hub/test_lease_kill_fence_recheck.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_lease_kill_owned_send.py",
+    "packages/provide-uterm-server/tests/bridge/hub/test_leased_tunnel.py",
     # ConnectionManager (hub/connection.py) — dedicated covering suites + the
     # behaviour-pinning kill-suites.
     "packages/provide-uterm-server/tests/bridge/test_connections_coverage.py",
@@ -906,6 +916,7 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_register_browser.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_worker_lifecycle.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_worker_state.py",
+    "packages/provide-uterm-server/tests/bridge/hub/test_worker_meets_a_lease.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_browser_disconnect.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_hijack_clearing.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_ratelimit_force.py",
@@ -1053,6 +1064,7 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/bridge/test_resume.py",
     "packages/provide-uterm-server/tests/bridge/test_resume_consume_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_resume_control_plane_mutation_killing.py",
+    "packages/provide-uterm-server/tests/bridge/hub/test_resume_holder.py",
     "packages/provide-uterm-server/tests/bridge/test_dispatch_browser_event_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_resume_worker_on_disconnect_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_build_worker_frame_mutation_killing.py",

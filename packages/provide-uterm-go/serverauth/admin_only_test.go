@@ -82,3 +82,36 @@ func TestAPolicyEngineDoesNotOpenAUshell(t *testing.T) {
 		}
 	}
 }
+
+// Only an admin of the whole server sets up what reaches the server's machine, whatever
+// a policy engine says and not by a link.
+func TestWhoSetsUpWhatReachesTheMachine(t *testing.T) {
+	one := "one"
+	admin := func() *Principal { return &Principal{SubjectID: "carol", Roles: NewSet("admin"), Scopes: NewSet("*")} }
+	confined := admin()
+	confined.AdminSessionScope = &one
+	ofATenant := admin()
+	ofATenant.TenantID = &one
+	for name, row := range map[string]struct {
+		who *Principal
+		may bool
+	}{
+		"an admin":                {admin(), true},
+		"an admin with a link":    {admin().WithLink(controlLink("one")), true},
+		"an admin of one session": {confined, false},
+		"an admin of a tenant":    {ofATenant, false},
+		"an operator":             {&Principal{SubjectID: "alice", Roles: NewSet("operator"), Scopes: NewSet("*")}, false},
+		"nobody but for a link":   {AnonymousPrincipal().WithLink(controlLink("one")), false},
+		"nobody":                  {AnonymousPrincipal(), false},
+	} {
+		authz := NewAuthorizationService()
+		for _, kind := range []string{"pty", "pty_capture", " pty "} {
+			if got := authz.CanSetUpConnector(row.who, kind); got != row.may {
+				t.Errorf("%s: %q is %v", name, kind, got)
+			}
+		}
+		if !authz.CanSetUpConnector(row.who, "shell") || !authz.CanUseConnector(row.who, "pty") {
+			t.Errorf("%s: may not set up a shell, or have to do with a pty", name)
+		}
+	}
+}

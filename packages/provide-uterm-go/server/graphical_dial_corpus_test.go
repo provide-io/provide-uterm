@@ -74,6 +74,9 @@ func TestVNCUpstreamCorpus(t *testing.T) {
 			}
 			ts := attachTestServer(t, targets...)
 			ts.setupWorker(t, "w1")
+			if row.Tenant != nil && *row.Tenant != "" {
+				ts.reg.inTenant("w1", row.Tenant)
+			}
 			ts.srv.cfg.Security.BlockPrivateConnectorTargets = row.BlockPrivate
 			lookups := 0
 			ts.srv.egress = NewEgressGuard(func(_ context.Context, host string) ([]string, error) {
@@ -138,6 +141,7 @@ func TestGUIAttachCorpus(t *testing.T) {
 		}
 		ts := attachTestServer(t, targets...)
 		ts.setupWorker(t, "w1")
+		ts.reg.inTenant("w1", new("acme"))
 		ts.srv.cfg.Security.BlockPrivateConnectorTargets = row.BlockPrivate
 		lookups := 0
 		ts.srv.egress = NewEgressGuard(func(_ context.Context, host string) ([]string, error) {
@@ -169,10 +173,11 @@ func TestGUILeaseCorpus(t *testing.T) {
 	for _, row := range rows {
 		ts := attachTestServer(t, memoryTarget("screen", "acme"))
 		ts.setupWorker(t, "w1")
+		ts.reg.inTenant("w1", new("acme"))
 		if rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"screen"}`, tenantHeaders("admin", "acme")); rec.Code != http.StatusOK {
 			t.Fatalf("attach: %d %s", rec.Code, rec.Body.String())
 		}
-		hijackID := acquireLease(t, ts, "w1", as("alice", "admin"))
+		hijackID := acquireLease(t, ts, "w1", tenantHeaders("admin", "acme"))
 		hs, err := ts.hub.GetRestSession(context.Background(), "w1", hijackID)
 		if err != nil || hs == nil {
 			t.Fatalf("lease: %v, %v", hs, err)
@@ -186,12 +191,14 @@ func TestGUILeaseCorpus(t *testing.T) {
 			path := "/worker/w1/hijack/" + hijackID + "/gui/" + op
 			var rec *httptest.ResponseRecorder
 			if row.Caller != nil {
-				rec = ts.do(method, path, `{}`, as(*row.Caller, "admin"))
+				who := tenantHeaders("admin", "acme")
+				who["X-Subject"] = *row.Caller
+				rec = ts.do(method, path, `{}`, who)
 			} else {
 				// No request gets here without a principal; the nearest is one
 				// whose principal names nobody.
 				rec = httptest.NewRecorder()
-				nobody := &serverauth.Principal{Roles: serverauth.NewSet("admin")}
+				nobody := &serverauth.Principal{TenantID: new("acme"), Roles: serverauth.NewSet("admin")}
 				req := httptest.NewRequest(method, path, http.NoBody)
 				req = req.WithContext(context.WithValue(req.Context(), ctxKeyPrincipal, nobody))
 				req.SetPathValue("worker_id", "w1")
@@ -216,6 +223,7 @@ func TestConsoleDialTriesEachCheckedAddress(t *testing.T) {
 		TargetID: "vm", TenantID: "acme", Protocol: graphical.ProtocolRfb, Endpoint: &endpoint, Width: 64, Height: 48,
 	})
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	ts.srv.egress = NewEgressGuard(fixedResolver("93.184.216.34", "2606:2800:220:1::1"), nil)
 	dials := recordConsoleDials(t)
 	rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"vm"}`, tenantHeaders("admin", "acme"))

@@ -7,8 +7,9 @@
 from __future__ import annotations
 
 import sys
-from contextlib import asynccontextmanager
-from typing import TYPE_CHECKING, NoReturn
+from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from provide.uterm.server.ssh_key_text import without_controls
 
@@ -17,6 +18,17 @@ if TYPE_CHECKING:
 
     from websockets.asyncio.client import ClientConnection
     from websockets.sync.client import ClientConnection as SyncClientConnection
+
+
+def say_how_long(tunnel_info: dict[str, Any]) -> None:
+    """Say until when the links of a new tunnel let somebody in, if the server has said it."""
+    ends = tunnel_info.get("expires_at")
+    if isinstance(ends, bool) or not isinstance(ends, int | float):
+        return
+    # What is no time on this machine is not worth failing over.
+    with suppress(ValueError, OverflowError, OSError):
+        until = datetime.fromtimestamp(ends, UTC).astimezone()
+        print(f"  Whoever opens a link may stay until {until:%Y-%m-%d %H:%M %Z}.")
 
 
 def why_ended(socket: ClientConnection | SyncClientConnection) -> str:

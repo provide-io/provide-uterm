@@ -9,31 +9,19 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
 	"sync"
-	"syscall"
 	"time"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
-	uptty "github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ptychild"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
-// PTYTransport spawns a local command in a freshly-allocated pseudo-terminal and
-// exposes it as a transports.ConnectionTransport, so the shell connector can
-// reuse the same TransportSession machinery as the network connectors. It is
-// backed by the ptychild package and follows the channel-based Receive design
-// of SSHTransport so a parked reader never leaks on Disconnect.
-//
-// Deviation from Python: its ShellSessionConnector is an in-memory reference.
-// This transport is the Go mechanism that makes the shell connector a real local
-// terminal. The pty connector uses it with a spawn of its own.
+// PTYTransport is the terminal of a local program as a
+// transports.ConnectionTransport, so the pty connector can reuse the same
+// TransportSession machinery as the network connectors. It follows the
+// channel-based Receive design of SSHTransport so a parked reader never leaks on
+// Disconnect.
 type PTYTransport struct {
-	command   []string
-	sessionID string    // names the session in the log
-	spawn     spawnFunc // nil runs command
+	spawn spawnFunc
 
 	mu      sync.Mutex
 	master  io.ReadWriteCloser
@@ -51,25 +39,7 @@ type spawnFunc func(ctx context.Context, cols, rows int) (master io.ReadWriteClo
 
 var _ transports.ConnectionTransport = (*PTYTransport)(nil)
 
-// NewPTYTransport returns an unconnected PTY transport that will spawn command
-// on Connect. An empty command defaults to $SHELL, then /bin/sh.
-func NewPTYTransport(command []string) *PTYTransport {
-	return &PTYTransport{command: append([]string(nil), command...)}
-}
-
-// resolveCommand returns the argv to spawn, applying the $SHELL/​/bin/sh default.
-func (t *PTYTransport) resolveCommand() []string {
-	if len(t.command) > 0 {
-		return t.command
-	}
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		shell = "/bin/sh"
-	}
-	return []string{shell}
-}
-
-// Connect spawns the command in a new PTY and starts the reader. host/port are
+// Connect starts the program in its terminal and starts the reader. host/port are
 // ignored (there is no network peer); opts.Cols/Rows size the PTY.
 func (t *PTYTransport) Connect(ctx context.Context, _ string, _ int, opts transports.ConnectOptions) error {
 	cols, rows := opts.Cols, opts.Rows
@@ -79,11 +49,7 @@ func (t *PTYTransport) Connect(ctx context.Context, _ string, _ int, opts transp
 	if rows <= 0 {
 		rows = transports.DefaultRows
 	}
-	spawn := t.spawn
-	if spawn == nil {
-		spawn = t.spawnCommand
-	}
-	master, stop, err := spawn(ctx, cols, rows)
+	master, stop, err := t.spawn(ctx, cols, rows)
 	if err != nil {
 		return fmt.Errorf("pty start: %w", err)
 	}
@@ -100,27 +66,6 @@ func (t *PTYTransport) Connect(ctx context.Context, _ string, _ int, opts transp
 
 	go t.readLoop(master, rxCh, closed, quit)
 	return nil
-}
-
-// spawnCommand runs the transport's command as this process's own user.
-func (t *PTYTransport) spawnCommand(_ context.Context, cols, rows int) (io.ReadWriteCloser, func(), error) {
-	argv := t.resolveCommand()
-	c := exec.Command(argv[0], argv[1:]...) //nolint:gosec // operator-chosen command, by design
-	c.Env = uptty.Environment{}.Of(os.Environ())
-	master, err := ptychild.Start(c, func(terminal *os.File) error {
-		return ptychild.Size(terminal, cols, rows)
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return programTerminal{master, uptty.NewKeyboard(master, t.sessionID, nil)}, func() {
-		// Not reaped, the child keeps its number, so the signal cannot stray. It
-		// leads its session, so the group is its own.
-		_ = processgroup.Signal(c.Process.Pid, syscall.SIGKILL)
-		_ = c.Process.Kill()
-		_ = c.Wait()
-		processgroup.KillTheRest(c.Process.Pid)
-	}, nil
 }
 
 // readLoop pumps PTY master output into rxCh until EOF/error or Disconnect.

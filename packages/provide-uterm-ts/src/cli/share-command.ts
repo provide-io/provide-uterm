@@ -7,13 +7,13 @@
 
 import { parseArgs } from "node:util";
 import { CHANNEL_DATA, encodeFrame, FLAG_EOF } from "../tunnel/index.ts";
-import { bytesOf, shownOnTerminal, type TunnelSocket } from "../tunnelclient/index.ts";
+import { bytesOf, type NodeTunnelSocket, shownOnTerminal, type TunnelSocket } from "../tunnelclient/index.ts";
 import { type Command, parsed, type Surroundings, UsageError } from "./command.ts";
 import { bridgeLoop, planShare, resolveDisplayName, type ShareArgs } from "./share.ts";
 import { LocalTerminal, programOf, type SharedTerminal, spawnTerminal } from "./terminals.ts";
 import {
   planned,
-  SERVER_ENDED,
+  serverEnded,
   serverOf,
   shareEnvironment,
   stopSignal,
@@ -75,7 +75,7 @@ async function runShare(argv: readonly string[], { env, print, terminal, until }
   const program = here === undefined ? programOf(args.cmd, env) : undefined;
   const environment = shareEnvironment(env);
   const stopped = stopSignal(until);
-  let lost = false;
+  let lost: NodeTunnelSocket | undefined;
   await withTunnel(
     {
       ...args,
@@ -103,15 +103,17 @@ async function runShare(argv: readonly string[], { env, print, terminal, until }
       }
       const forget = whenStopped(stopped, () => void shared.close());
       try {
-        lost = (await carry(tunnel, shared, args.attach)) && !stopped.aborted;
+        if ((await carry(tunnel, shared, args.attach)) && !stopped.aborted) {
+          lost = tunnel;
+        }
       } finally {
         forget();
         await shared.close();
       }
     },
   );
-  if (lost) {
-    throw new Error(SERVER_ENDED);
+  if (lost !== undefined) {
+    throw serverEnded(lost);
   }
   return 0;
 }

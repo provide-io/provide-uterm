@@ -53,7 +53,7 @@ func newGoverned(t *testing.T, members ...string) *governed {
 	g.Controller = NewController(g.hub, Config{
 		Clock: clock, Authorizer: g.authorizer, Policy: g.policy, Approvals: g.approvals,
 	})
-	if _, err := g.CreateGroup(newGroup(t, members, nil), "alice"); err != nil {
+	if _, err := g.CreateGroup(newGroup(t, members, nil), "/alice"); err != nil {
 		t.Fatal(err)
 	}
 	return g
@@ -154,8 +154,8 @@ func TestFanoutHoldCorpus(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		group := newGroup(t, members, func(group *Group) { group.GroupID = row.GroupID })
-		if _, err := g.CreateGroup(group, row.Principal); err != nil {
+		group := newGroup(t, members, func(group *Group) { group.GroupID, group.CreatedBy = row.GroupID, "/"+row.Principal })
+		if _, err := g.CreateGroup(group, "/"+row.Principal); err != nil {
 			t.Fatal(err)
 		}
 		g.authorizer.denied = map[string]bool{}
@@ -184,12 +184,13 @@ func TestFanoutHoldCorpus(t *testing.T) {
 }
 
 func TestPolicyIsToldWhoSendsWhat(t *testing.T) {
-	g := newGoverned(t, "w1")
+	g := newGoverned(t, "w1", "w2")
+	g.hub.tenants = map[string]string{"w1": "acme"}
 	held := g.send(t)
 	role, action := "admin", "fanout_send"
 	want := hub.PolicyContext{
 		WorkerID: "group:g1", ClientID: "alice", Role: &role, Action: &action,
-		Metadata: map[string]any{"is_fanout": true, "group_id": "g1"},
+		Metadata: map[string]any{"is_fanout": true, "group_id": "g1", "session_tenant_ids": map[string]any{"w1": "acme", "w2": nil}},
 	}
 	if g.policy.command != "ls\n" || g.policy.groupID != "g1" || !reflect.DeepEqual(g.policy.asked, want) {
 		t.Errorf("asked %q for %s: %+v", g.policy.command, g.policy.groupID, g.policy.asked)
@@ -286,7 +287,7 @@ func TestAnApprovedCommandIsAuthorizedAgain(t *testing.T) {
 		detail    string
 	}{
 		{"no admin any more", func(g *governed) { g.authorizer.admin = false }, false, "fanout_error:" + ErrAdminRequired.Error()},
-		{"no group any more", func(g *governed) { g.DeleteGroup("g1", "alice") }, false, "fanout_error:fan-out group not found"},
+		{"no group any more", func(g *governed) { g.DeleteGroup("g1", "/alice") }, false, "fanout_error:fan-out group not found"},
 		{"one member lost", func(g *governed) { g.authorizer.denied = map[string]bool{"w2": true} }, true, "fanout_partial_failure:w2"},
 		{"every member lost", func(g *governed) {
 			g.authorizer.denied = map[string]bool{"w1": true, "w2": true}

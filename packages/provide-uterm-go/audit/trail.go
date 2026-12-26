@@ -41,8 +41,8 @@ func (t *Trail) Record(e Event) {
 	if e.Detail == nil {
 		e.Detail = map[string]any{}
 	}
-	t.logger.Info("audit_event", "action", e.Action, "principal", e.Principal,
-		"session_id", e.SessionID, "source_ip", e.SourceIP, "detail", e.Detail)
+	t.logger.Info("audit_event", "action", e.Action, "principal", e.Principal, "tenant_id", orNull(e.TenantID),
+		"session_id", e.SessionID, "session_tenant_id", orNull(e.SessionTenantID), "source_ip", e.SourceIP, "detail", e.Detail)
 	if t.chain == nil {
 		return
 	}

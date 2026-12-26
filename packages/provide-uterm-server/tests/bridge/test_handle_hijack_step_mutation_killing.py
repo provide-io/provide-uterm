@@ -166,3 +166,12 @@ async def test_owner_failure_sends_exact_error_and_records_nothing() -> None:
     assert ws.sent == [_error(NO_WORKER)]
     assert hub.metrics == []
     assert hub.events == []
+
+
+async def test_a_tunnel_is_not_stepped_and_the_browser_is_told_so() -> None:
+    ws = _WS()
+    hub = _Hub(ws, generation=GENERATION, send_result=(False, "a tunnel cannot be stepped"))
+    await _handle_hijack_step(hub, ws, WID)
+    assert ws.sent == [_error("a tunnel cannot be stepped")]
+    assert hub.metrics == []
+    assert hub.events == []

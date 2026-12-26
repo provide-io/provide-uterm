@@ -203,9 +203,9 @@ class TestHelperAccessors:
     def test_session_record_says_whose_it_is_within_the_tenant(self) -> None:
         from provide.uterm.server.routes._helpers import session_record
 
-        record = {"session_id": "s1", "owner": "alice"}
-        assert session_record(record, within=True) == {"session_id": "s1", "owner": "alice"}
-        assert session_record(record, within=False) == {"session_id": "s1", "owner": None}
+        record = {"session_id": "s1", "owner": "alice", "tenant_id": "acme"}
+        assert session_record(record, within=True) == {"session_id": "s1", "owner": "alice", "tenant_id": "acme"}
+        assert session_record(record, within=False) == {"session_id": "s1", "owner": None, "tenant_id": None}
 
     async def test_session_definition_missing_raises_404(self) -> None:
         from provide.uterm.server.routes._helpers import session_definition
@@ -1532,7 +1532,7 @@ class TestProfilesRoutes:
         assert out == [{"profile_id": "p1"}]
         authz.is_admin.assert_awaited_once_with(principal)
         store.list_profiles.assert_awaited_once_with(owner=None)
-        prof.model_dump.assert_called_once_with(mode="python")
+        prof.model_dump.assert_called_once_with()
 
     async def test_list_non_admin_filters_by_owner(self) -> None:
         endpoint = _endpoint(self._router(), self._ROOT, "GET")
@@ -1567,7 +1567,7 @@ class TestProfilesRoutes:
         assert out == {"profile_id": "p1", "name": "X"}
         store.get_profile.assert_awaited_once_with("p1")
         authz.can_read_profile.assert_awaited_once_with(principal, prof)
-        prof.model_dump.assert_called_once_with(mode="python")
+        prof.model_dump.assert_called_once_with()
 
     async def test_get_profile_unknown_404(self) -> None:
         endpoint = _endpoint(self._router(), self._ITEM, "GET")
@@ -1718,7 +1718,7 @@ class TestProfilesRoutes:
         assert out == {"profile_id": "p1", "name": "Renamed"}
         authz.can_mutate_profile.assert_awaited_once_with(principal, prof)
         store.update_profile.assert_awaited_once_with("p1", {"name": "Renamed", "host": "h"})
-        updated.model_dump.assert_called_once_with(mode="python")
+        updated.model_dump.assert_called_once_with()
 
     async def test_update_profile_unknown_404(self) -> None:
         endpoint = _endpoint(self._router(), self._ITEM, "PUT")

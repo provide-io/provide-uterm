@@ -29,12 +29,15 @@ type ApprovalRequest struct {
 	ID          string
 	WorkerID    string
 	SubmitterID string
-	Command     string
-	Status      ApprovalStatus
-	CreatedAt   float64
-	ExpiresAt   float64
-	GroupID     *string
-	IsFanout    bool
+	// SubmitterTenantID goes with SubmitterID: a name means somebody within their
+	// tenant alone.
+	SubmitterTenantID *string
+	Command           string
+	Status            ApprovalStatus
+	CreatedAt         float64
+	ExpiresAt         float64
+	GroupID           *string
+	IsFanout          bool
 	// WorkerIDs are the sessions a held fan-out would type in.
 	WorkerIDs []string
 	// Revision is an opaque store-assigned identity. It distinguishes records

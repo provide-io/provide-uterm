@@ -36,6 +36,12 @@ export function frameOf(message: Uint8Array | string): TunnelFrame | undefined {
   return bytes.length < 2 ? undefined : decodeFrame(bytes);
 }
 
+/** The connection of a tunnel over the network. */
+export interface NodeTunnelSocket extends TunnelSocket {
+  /** What the server said when it closed the connection, just as it was sent: often nothing. */
+  whyEnded(): string;
+}
+
 /** What a read or a write says once the tunnel has ended. An end, and no fault. */
 export class TunnelEnded extends Error {
   constructor() {
@@ -55,7 +61,7 @@ export async function connectTunnelSocket(
   headers: Record<string, string>,
   signal: AbortSignal,
   over?: Duplex,
-): Promise<TunnelSocket> {
+): Promise<NodeTunnelSocket> {
   if (!/^wss?:\/\//.test(url)) {
     throw new Error("the server names no WebSocket for the tunnel");
   }
@@ -69,8 +75,12 @@ export async function connectTunnelSocket(
     rejectUnauthorized: true,
     ...(over && { createConnection: () => over }),
   });
+  let whyEnded = "";
   const closed = new Promise<void>((resolve) => {
-    ws.once("close", () => resolve());
+    ws.once("close", (_code, reason) => {
+      whyEnded = reason.toString("utf8");
+      resolve();
+    });
   });
   const waiting: (Uint8Array | string)[] = [];
   let wake: () => void = () => undefined;
@@ -110,6 +120,7 @@ export async function connectTunnelSocket(
 
   return {
     isOpen: () => ws.readyState === WebSocket.OPEN,
+    whyEnded: () => whyEnded,
     async send(data) {
       const late = setTimeout(() => ws.terminate(), SEND_TIMEOUT_MS);
       try {

@@ -48,10 +48,11 @@ func (s *Server) namedProfile(w http.ResponseWriter, r *http.Request) (profile *
 		s.profileError(w, err)
 		return nil, false
 	}
-	if profile == nil {
+	if profile == nil || !s.deps.Authz.ProfileBelongs(principalOf(r), profile) {
 		detailError(w, http.StatusNotFound, "unknown profile: "+id)
+		return nil, false
 	}
-	return profile, profile != nil
+	return profile, true
 }
 
 // profileError answers a 422 that says what is wrong with an invalid profile,
@@ -70,23 +71,18 @@ func (s *Server) handleListProfiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalOf(r)
-	var (
-		profiles []serverconfig.ConnectionProfile
-		err      error
-	)
+	owner := &p.SubjectID
 	if s.deps.Authz.IsAdmin(p) {
-		profiles, err = s.deps.Profiles.ListProfiles(nil)
-	} else {
-		owner := p.SubjectID
-		profiles, err = s.deps.Profiles.ListProfiles(&owner)
-		profiles = slices.DeleteFunc(profiles, func(one serverconfig.ConnectionProfile) bool {
-			return !s.deps.Authz.CanUseConnector(p, one.ConnectorType)
-		})
+		owner = nil
 	}
+	profiles, err := s.deps.Profiles.ListProfiles(owner)
 	if err != nil {
 		s.profileError(w, err)
 		return
 	}
+	profiles = slices.DeleteFunc(profiles, func(one serverconfig.ConnectionProfile) bool {
+		return !s.deps.Authz.CanUseConnector(p, one.ConnectorType) || !s.deps.Authz.ProfileBelongs(p, &one)
+	})
 	writeJSON(w, http.StatusOK, profiles)
 }
 
@@ -119,6 +115,9 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
+	if refusesTenant(w, body) || !s.mayRunPrograms(w, p, stringField(body, "connector_type")) {
+		return
+	}
 	// Zero, blank and false all mean no port was given, as in the reference.
 	var port *int
 	if given := body["port"]; given != "" && given != false {
@@ -135,6 +134,7 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 	profile := serverconfig.ConnectionProfile{
 		ProfileID:        "profile-" + randHex(12),
 		Owner:            p.SubjectID,
+		TenantID:         p.TenantID,
 		Name:             strDefault(strings.TrimSpace(stringField(body, "name")), "Unnamed"),
 		ConnectorType:    strDefault(stringField(body, "connector_type"), "ssh"),
 		Host:             optString(strings.TrimSpace(stringField(body, "host"))),
@@ -166,6 +166,9 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	body, ok := requiredJSONBody(w, r)
 	if !ok {
+		return
+	}
+	if refusesTenant(w, body) || !s.mayRunPrograms(w, principalOf(r), profile.ConnectorType) {
 		return
 	}
 	port, perr := wholeNumber(body, "port")
@@ -219,6 +222,9 @@ func (s *Server) handleConnectProfile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if refusesTenant(w, body) || !s.mayRunPrograms(w, p, profile.ConnectorType) {
+		return
+	}
 	connectorConfig := map[string]any{}
 	if profile.Host != nil {
 		connectorConfig["host"] = *profile.Host
@@ -240,6 +246,7 @@ func (s *Server) handleConnectProfile(w http.ResponseWriter, r *http.Request) {
 		"connector_config":  connectorConfig,
 		"input_mode":        profile.InputMode,
 		"owner":             p.SubjectID,
+		"tenant_id":         nullable(p.TenantID),
 		"visibility":        "private",
 		"auto_start":        true,
 		"ephemeral":         true,

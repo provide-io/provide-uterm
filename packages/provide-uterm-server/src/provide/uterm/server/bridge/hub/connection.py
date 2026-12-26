@@ -65,6 +65,8 @@ from provide.uterm.server.bridge.hub.ext import (
     EVENT_SESSION_DISCONNECTED,
     EVENT_SESSION_REGISTERED,
 )
+from provide.uterm.server.bridge.hub.lease import tell_to_pause
+from provide.uterm.server.bridge.hub.resume import holder_of
 from provide.uterm.server.bridge.models import WorkerTermState
 
 if TYPE_CHECKING:
@@ -72,6 +74,7 @@ if TYPE_CHECKING:
 
     from provide.uterm.bridge.contracts import InputMode
     from provide.uterm.server.bridge.hub.core import TermHub
+    from provide.uterm.server.bridge.models import HijackLease
 
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
@@ -104,6 +107,29 @@ async def close_inactive(hub: TermHub, worker_id: str, ws: WebSocket) -> None:
         return
     with contextlib.suppress(Exception):
         await ws.close()
+
+
+def _let_stand(st: WorkerTermState, ws: WebSocket, arrival: int, *, is_tunnel_worker: bool) -> WebSocket | None:
+    """Make *ws* the connection of the worker, and return another that it replaces."""
+    replaced = st.worker_ws
+    st.worker_ws = ws
+    st.worker_arrival = arrival
+    st.is_tunnel_worker = is_tunnel_worker
+    if replaced is ws:
+        return None
+    st.ownership_generation += 1
+    return replaced
+
+
+async def _tell_whose_it_is(worker_id: str, ws: WebSocket, lease: HijackLease) -> None:
+    """Tell a worker that has just connected to pause. One that is gone already ends soon."""
+    held_by: dict[str, Any] = {"owner": "dashboard", "lease_s": 0}
+    if lease.session is not None:
+        held_by = {"owner": lease.session.owner, "hijack_id": lease.session.hijack_id}
+    try:
+        await tell_to_pause(ws, held_by)
+    except Exception as exc:
+        logger.debug("pause_worker_failed worker_id=%s: %s", worker_id, exc)
 
 
 class ConnectionManager:
@@ -185,9 +211,12 @@ class ConnectionManager:
     ) -> bool:
         """Register *ws* as the active worker for *worker_id*.
 
-        Clears any stale hijack state from a previous crashed worker session.
-        Returns ``True`` if a previous hijack was active (caller should broadcast
-        a cleared-hijack notification), ``False`` otherwise.
+        A lease lives on until it expires, whoever comes and goes: a worker that
+        connects meanwhile is told to pause before anything else reaches it. A
+        tunnel has no agent that could, so it is told nothing.
+
+        Returns ``True`` if the session had a lease that has expired and has none
+        now (the caller tells the browsers), ``False`` otherwise.
 
         *arrival* is the number that the connection took from
         :data:`worker_arrivals`; without one it arrives now. Raises
@@ -210,7 +239,7 @@ class ConnectionManager:
                         state.events = deque(state.events, maxlen=hub._event_deque_maxlen)
                         state.ownership_generation = 1
                         hub.registry._workers[worker_id] = state
-                        prev_was_hijacked = False
+                        lease_ended = False
                         break
                     fence = state.owned_input_fence
                 async with fence:
@@ -221,30 +250,29 @@ class ConnectionManager:
                         if st.worker_ws is not None and arrival < st.worker_arrival:
                             raise WorkerReplacedError(worker_id)
                         st.events = deque(st.events, maxlen=hub._event_deque_maxlen)
-                        _now_mono = time.monotonic()
-                        _expired = st.hijack_session is not None and st.hijack_session.lease_expires_at <= _now_mono
-                        prev_was_hijacked = _expired or (st.hijack_session is None and st.hijack_owner is not None)
-                        changed_epoch = st.worker_ws is not ws or prev_was_hijacked
-                        if _expired:
-                            st.hijack_session = None
-                        if prev_was_hijacked:
-                            st.hijack_owner = None
-                            st.hijack_owner_expires_at = None
-                        if st.worker_ws is not ws:
-                            replaced = st.worker_ws
-                        st.worker_ws = ws
-                        st.worker_arrival = arrival
-                        st.is_tunnel_worker = is_tunnel_worker
-                        if changed_epoch:
+                        lease = st.lease
+                        expired = any(lease.expire(time.monotonic()))
+                        if expired:
+                            st.apply_lease(lease)
                             st.ownership_generation += 1
-                        break
+                        lease_ended = expired and lease.is_idle
+                        to_pause = not lease.is_idle and not is_tunnel_worker
+                        if not to_pause:
+                            replaced = _let_stand(st, ws, arrival, is_tunnel_worker=is_tunnel_worker)
+                    if to_pause:
+                        # Not under the hub's lock, for it may take a while. The lease
+                        # keeps the state, and nobody ends a lease without the fence.
+                        await _tell_whose_it_is(worker_id, ws, lease)
+                        async with hub._lock:
+                            replaced = _let_stand(st, ws, arrival, is_tunnel_worker=False)
+                    break
             if replaced is not None:
                 # Not awaited: a peer that is gone answers no close.
                 task = asyncio.create_task(close_replaced(replaced))
                 hub._background_tasks.add(task)
                 task.add_done_callback(hub._background_tasks.discard)
             logger.info(EVENT_SESSION_REGISTERED, worker_id=worker_id, session_type="worker")
-            return prev_was_hijacked
+            return lease_ended
 
     async def is_active_worker(self, worker_id: str, ws: WebSocket) -> bool:
         """Return True if *ws* is still the registered worker for *worker_id*."""
@@ -437,7 +465,9 @@ class ConnectionManager:
                 try:
                     # Mint the resume token only once the quota gate has passed.
                     if hub._resume_store is not None:
-                        resume_token = await hub._resume_store.create(worker_id, role, hub._resume_ttl_s)
+                        resume_token = await hub._resume_store.create(
+                            worker_id, role, hub._resume_ttl_s, holder=holder_of(ws)
+                        )
                         # Binding arms the token's detach latch so a browser that
                         # reconnects with it can order itself behind THIS socket's
                         # disconnect bookkeeping (see wait_resume_token_ready).

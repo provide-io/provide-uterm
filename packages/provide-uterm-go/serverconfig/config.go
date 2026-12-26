@@ -42,6 +42,12 @@ var ServerBuiltinConnectorTypes = map[string]struct{}{
 // ADMIN_ONLY_CONNECTOR_TYPES.
 var AdminOnlyConnectorTypes = map[string]struct{}{"ushell": {}}
 
+// HostConnectorTypes are the kinds of session that reach the machine the server runs on:
+// they start a program there, or show the terminal of somebody who logged in. Only an
+// admin of the whole server may make one or say what it connects to. All else about them
+// is as for any session. Mirrors HOST_CONNECTOR_TYPES.
+var HostConnectorTypes = map[string]struct{}{"pty": {}, "pty_capture": {}}
+
 // AuthConfig ports config_schema.AuthConfig. Pointer string fields model the
 // Python “str | None“ (a nil pointer is Python None; TOML absence keeps nil).
 type AuthConfig struct {
@@ -327,7 +333,11 @@ type PamConfig struct {
 	CaptureSocketMode int `json:"capture_socket_mode" toml:"capture_socket_mode"`
 	// CaptureOwner is how a capture session's owner is set at creation:
 	// "pam_user" (default), "hook" (ask a configured URL), or "none".
-	CaptureOwner             string  `json:"capture_owner" toml:"capture_owner"`
+	CaptureOwner string `json:"capture_owner" toml:"capture_owner"`
+	// TenantID is the tenant that the sessions of this machine's logins belong to.
+	// Without it they belong to none: their owner without a tenant and the admins of
+	// the whole server reach them.
+	TenantID                 *string `json:"tenant_id" toml:"tenant_id"`
 	CaptureOwnerHookURL      *string `json:"capture_owner_hook_url" toml:"capture_owner_hook_url"`
 	CaptureOwnerHookSecret   *string `json:"capture_owner_hook_secret" toml:"capture_owner_hook_secret"`
 	CaptureOwnerHookTimeoutS float64 `json:"capture_owner_hook_timeout_s" toml:"capture_owner_hook_timeout_s"`

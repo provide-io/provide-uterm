@@ -320,7 +320,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -387,7 +387,7 @@
               "screen_hash": "f97c5d29941bfb1b2fdab0874906ab82",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -410,7 +410,7 @@
               "screen_hash": "5b9164ad6f496d9dee12ec7634ce253f",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -499,7 +499,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -523,7 +523,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -546,7 +546,7 @@
               "screen_hash": "2bac258416cdc68eef50395a6895844a",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -570,7 +570,7 @@
               "screen_hash": "2bac258416cdc68eef50395a6895844a",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -626,7 +626,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -650,7 +650,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -673,7 +673,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -750,7 +750,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -818,7 +818,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -850,7 +850,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -874,7 +874,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -923,7 +923,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -968,7 +968,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -991,7 +991,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1041,7 +1041,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1064,7 +1064,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1106,7 +1106,7 @@
               "screen_hash": "5d41402abc4b2a76b9719d911017c592",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1161,7 +1161,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1189,7 +1189,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1260,7 +1260,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1283,7 +1283,7 @@
               "screen_hash": "66ddcd97cfdeabb2f6fb8a999b4bc76f",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1337,7 +1337,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1360,7 +1360,7 @@
               "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1383,7 +1383,7 @@
               "screen_hash": "66ddcd97cfdeabb2f6fb8a999b4bc76f",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1422,7 +1422,7 @@
               "screen_hash": "1e034b66363e5a081874ae022767f685",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1461,7 +1461,7 @@
               "screen_hash": "56593bcab74581f4f560cd13723e451a",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1504,7 +1504,7 @@
               "screen_hash": "e5d2c6fe7777b38038eb8315e1f5c734",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1527,7 +1527,7 @@
               "screen_hash": "60f5ea71bfa5375e8b45375e53060c5f",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1568,7 +1568,7 @@
               "screen_hash": "49f68a5c8493ec2c0bf489821c21fc3b",
               "cursor_at_end": true,
               "has_trailing_space": false,
-              "prompt_detected": false
+              "prompt_detected": null
             }
           ],
           "connected": true,
@@ -1599,7 +1599,7 @@
           "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
           "cursor_at_end": true,
           "has_trailing_space": false,
-          "prompt_detected": false
+          "prompt_detected": null
         }
       ],
       "connected": true
@@ -1625,7 +1625,7 @@
           "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
           "cursor_at_end": true,
           "has_trailing_space": false,
-          "prompt_detected": false
+          "prompt_detected": null
         }
       ],
       "connected": true
@@ -1649,7 +1649,7 @@
           "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
           "cursor_at_end": true,
           "has_trailing_space": false,
-          "prompt_detected": false
+          "prompt_detected": null
         }
       ],
       "connected": false
@@ -1675,7 +1675,7 @@
           "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
           "cursor_at_end": true,
           "has_trailing_space": false,
-          "prompt_detected": false
+          "prompt_detected": null
         }
       ],
       "connected": true
@@ -1699,7 +1699,7 @@
           "screen_hash": "d41d8cd98f00b204e9800998ecf8427e",
           "cursor_at_end": true,
           "has_trailing_space": false,
-          "prompt_detected": false
+          "prompt_detected": null
         }
       ],
       "connected": true
