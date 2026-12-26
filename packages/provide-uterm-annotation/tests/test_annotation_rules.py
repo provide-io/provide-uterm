@@ -26,7 +26,7 @@ def _rule(rule_id: str) -> DetectionRule:
 
 def _matches(rule_id: str, text: str) -> bool:
     """Return True if the rule with rule_id matches text."""
-    return _rule(rule_id).pattern.search(text) is not None
+    return _rule(rule_id).find(text) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -107,7 +107,7 @@ def test_normal_text_does_not_match_credentials() -> None:
     text = "Hello world, this is a normal terminal output line."
     for rule in BUILTIN_RULES:
         if rule.category == "credentials":
-            assert rule.pattern.search(text) is None, f"Rule {rule.rule_id} falsely matched: {text!r}"
+            assert rule.find(text) is None, f"Rule {rule.rule_id} falsely matched: {text!r}"
 
 
 # ---------------------------------------------------------------------------

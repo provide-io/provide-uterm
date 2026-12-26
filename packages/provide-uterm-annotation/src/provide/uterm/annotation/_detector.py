@@ -60,7 +60,7 @@ class PatternDetector:
                 continue
             if event_type not in rule.event_types:
                 continue
-            m = rule.pattern.search(text)
+            m = rule.find(text)
             if m is None:
                 continue
 

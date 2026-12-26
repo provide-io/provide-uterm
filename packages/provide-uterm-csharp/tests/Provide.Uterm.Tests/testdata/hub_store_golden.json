@@ -254,5 +254,149 @@
    ]
   ],
   "async_callback_ran_before_yield": false
- }
+ },
+ "policy_principals": [
+  {
+   "name": "somebody known",
+   "principal": {
+    "subject_id": "alice",
+    "tenant_id": "acme",
+    "roles": [
+     "operator"
+    ]
+   },
+   "asked": false,
+   "context": {
+    "worker_id": "w1",
+    "client_id": "alice",
+    "tenant_id": "acme",
+    "session_tenant_id": "acme",
+    "role": "operator",
+    "action": "input",
+    "metadata": {
+     "principal": {
+      "subject_id": "alice",
+      "roles": [
+       "operator"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "somebody known, though there is a provider",
+   "principal": {
+    "subject_id": "alice",
+    "tenant_id": "acme",
+    "roles": [
+     "operator"
+    ]
+   },
+   "provider": {
+    "subject_id": "bob",
+    "tenant_id": null,
+    "roles": [
+     "admin"
+    ]
+   },
+   "asked": false,
+   "context": {
+    "worker_id": "w1",
+    "client_id": "alice",
+    "tenant_id": "acme",
+    "session_tenant_id": "acme",
+    "role": "operator",
+    "action": "input",
+    "metadata": {
+     "principal": {
+      "subject_id": "alice",
+      "roles": [
+       "operator"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "the holder of a tunnel link",
+   "principal": {
+    "subject_id": "share:w1:operator",
+    "tenant_id": null,
+    "roles": []
+   },
+   "provider": null,
+   "asked": false,
+   "context": {
+    "worker_id": "w1",
+    "client_id": "share:w1:operator",
+    "tenant_id": null,
+    "session_tenant_id": "acme",
+    "role": "viewer",
+    "action": "input",
+    "metadata": {
+     "principal": {
+      "subject_id": "share:w1:operator",
+      "roles": []
+     }
+    }
+   }
+  },
+  {
+   "name": "somebody the provider knows",
+   "principal": null,
+   "provider": {
+    "subject_id": "bob",
+    "tenant_id": null,
+    "roles": [
+     "admin"
+    ]
+   },
+   "asked": true,
+   "context": {
+    "worker_id": "w1",
+    "client_id": "bob",
+    "tenant_id": null,
+    "session_tenant_id": "acme",
+    "role": "admin",
+    "action": "input",
+    "metadata": {
+     "principal": {
+      "subject_id": "bob",
+      "roles": [
+       "admin"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "somebody the provider does not know",
+   "principal": null,
+   "provider": null,
+   "asked": true,
+   "context": {
+    "worker_id": "w1",
+    "client_id": "anonymous",
+    "tenant_id": null,
+    "session_tenant_id": "acme",
+    "role": "operator",
+    "action": "input",
+    "metadata": {}
+   }
+  },
+  {
+   "name": "nobody",
+   "principal": null,
+   "asked": false,
+   "context": {
+    "worker_id": "w1",
+    "client_id": "anonymous",
+    "tenant_id": null,
+    "session_tenant_id": "acme",
+    "role": "operator",
+    "action": "input",
+    "metadata": {}
+   }
+  }
+ ]
 }

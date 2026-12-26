@@ -24,6 +24,8 @@ logger = get_logger(__name__)
 LEASE = "lease"
 #: Where a lease that is watched has its id.
 _HIJACK_ID = "uterm_hijack_id"
+#: What takes a lease back, which nothing else keeps until it has.
+_ending: set[asyncio.Task[None]] = set()
 
 
 async def end_lease(hub: TermHub, worker_id: str, lease: HijackSession) -> bool:
@@ -31,11 +33,9 @@ async def end_lease(hub: TermHub, worker_id: str, lease: HijackSession) -> bool:
     released, should_resume = await hub.release_rest_hijack(worker_id, lease.hijack_id)
     if not released:
         return False
-    if should_resume and await hub.check_still_hijacked(worker_id):
-        # Re-check under lock: a concurrent hijack_acquire may have written a
-        # new session between release_rest_hijack and _send_worker below.
-        should_resume = False
-    if should_resume:
+    # Re-check under lock: a concurrent hijack_acquire may have written a
+    # new session between release_rest_hijack and _send_worker below.
+    if should_resume and not await hub.check_still_hijacked(worker_id):
         await hub.send_worker_if_unowned(
             worker_id, {"type": "control", "action": "resume", "owner": lease.owner, "lease_s": 0, "ts": time.time()}
         )
@@ -50,7 +50,7 @@ async def end_lease(hub: TermHub, worker_id: str, lease: HijackSession) -> bool:
     # ``/swarm/compare/acquire`` with "Worker is already hijacked" even
     # though the actual hub state had no REST session (caught in
     # uwarp 2026-05-24 compare-iter wedge cycles).
-    hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
+    hub.notify_hijack_changed(worker_id, enabled=False)
     hub.metric("hijack_releases_total")
     logger.info("rest_release_ok worker_id=%s hijack_id=%s owner=%s", worker_id, lease.hijack_id, lease.owner)
     await hub.append_event(worker_id, "hijack_released", {"hijack_id": lease.hijack_id, "owner": lease.owner})
@@ -88,7 +88,6 @@ async def end_with_the_right(hub: TermHub, request: Request, worker_id: str, hij
             visits.close(other)
     # A copy: the request is over, and the lease is not.
     visit = visits.open(worker_id, LEASE, dict(request.scope.get("state", {})) | {_HIJACK_ID: hijack_id})
-    ending: set[asyncio.Task[None]] = set()
 
     async def take_back() -> None:
         lease = _lease(hub, worker_id, hijack_id)
@@ -98,8 +97,8 @@ async def end_with_the_right(hub: TermHub, request: Request, worker_id: str, hij
 
     def ended() -> None:
         task = asyncio.create_task(take_back())
-        ending.add(task)
-        task.add_done_callback(ending.discard)
+        _ending.add(task)
+        task.add_done_callback(_ending.discard)
 
     visit.is_gone = lambda: _lease(hub, worker_id, hijack_id) is None
     visit.when_ended.append(ended)

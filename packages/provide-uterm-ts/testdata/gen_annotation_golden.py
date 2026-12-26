@@ -87,6 +87,8 @@ SCAN_CASES: list[tuple[str, str, str]] = [
     ("a password assignment on a curl line", "send", f"curl -d 'user=bob&password={PASSWORD}' https://login.example"),
     ("a curl -u credential", "send", f"curl -u alice:{PASSWORD} https://x.example"),
     ("url userinfo before the last url", "send", f"curl https://alice:{PASSWORD}@a.example/x -o y https://b.example"),
+    ("a curl line without an address", "send", "man curl curl\ncurl -s http://a.example https://b.example/x"),
+    ("an address on another line", "send", "https://a.example wget x wget\nhttps://b.example"),
     ("the cut would have split a key", "send", "curl -d " + "x" * 61 + "=" + FULL_AWS_KEY + " https://x.example"),
 ]
 
@@ -115,6 +117,11 @@ MASK_CASES: list[str] = [
     "--user-agent foo",
     "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----",
     "-----BEGIN OPENSSH PRIVATE KEY-----",
+    "-----BEGIN \t  RSA  PRIVATE KEY-----MIIE",
+    "-----BEGIN  PRIVATE KEY-----MIIE",
+    "-----BEGIN RSA\tPRIVATE KEY-----MIIE",
+    "eyJeyJa-eyJb.eyJc.d eyJa.eyJb eyJa.eyJb.",
+    "eyJ-eyJa.b.c",
     f"{GH_TOKEN}ghs_{'z' * 8}",
     SECRET_MARKER,
     # The Kelvin sign and the long s fold to k/s under CPython's and RE2's (?i)

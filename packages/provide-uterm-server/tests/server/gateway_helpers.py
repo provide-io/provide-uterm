@@ -21,6 +21,8 @@ from provide.uterm.server.config import config_from_mapping
 from provide.uterm.server.gateway_pass import make_pass, pass_audience
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from fastapi import FastAPI
 
 KEYS = json.loads(
@@ -29,6 +31,8 @@ KEYS = json.loads(
 PUBLIC_URL = "https://uterm.example.com"
 WORKER_TOKEN = "test-bearer-token-32-chars-long-x"
 NOW = 1_800_000_000.0
+#: No pass is good in the first seconds after a start.
+STARTED_AT = NOW - 10
 DAY = 86_400
 PERSON_ADDRESS = "192.0.2.7"
 
@@ -70,11 +74,17 @@ SESSIONS = [
 ]
 
 
+def logins_by_the_clock(clock: Callable[[], float]) -> Any:
+    """Within this, a server is built whose gateway logins go by *clock*."""
+    build = gateways._build_gateway_logins
+    return mock.patch.object(factory_impl, "_build_gateway_logins", lambda *wired: build(*wired, clock=clock))
+
+
 class Server:
     """``office`` brings no admins, ``branch`` does. ``audited`` is what was written to the audit trail."""
 
     def __init__(self, *, auth: dict[str, Any] | None = None, **config: Any) -> None:
-        self.now = NOW
+        self.now = STARTED_AT
         self.audited: list[dict[str, Any]] = []
         settings = {
             "server": {"host": "127.0.0.1", "public_base_url": PUBLIC_URL},
@@ -90,13 +100,9 @@ class Server:
             | (auth or {}),
             "sessions": SESSIONS,
         } | config
-        build = gateways._build_gateway_logins
-        with mock.patch.object(
-            factory_impl,
-            "_build_gateway_logins",
-            lambda *wired: build(*wired, clock=lambda: self.now),
-        ):
+        with logins_by_the_clock(lambda: self.now):
             self.app: FastAPI = create_server_app(config_from_mapping(settings), api_only=True)
+        self.now = NOW
         self.client = TestClient(self.app)
         # The suite signs every client in as an admin (``conftest_part1.py``).
         for header in ("authorization", "x-uterm-principal", "x-uterm-role"):

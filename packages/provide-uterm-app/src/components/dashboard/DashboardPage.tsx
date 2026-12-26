@@ -34,9 +34,16 @@ export function DashboardPage({ bootstrap }: DashboardPageProps) {
       <AppHeader
         bootstrap={bootstrap}
         right={
-          <a href={`${bootstrap.app_path}/connect`} className="action-link btn-primary">
-            Quick connect
-          </a>
+          <>
+            {bootstrap.ssh_keys && (
+              <a href={`${bootstrap.app_path}/ssh-keys`} className="action-link">
+                SSH keys
+              </a>
+            )}
+            <a href={`${bootstrap.app_path}/connect`} className="action-link btn-primary">
+              Quick connect
+            </a>
+          </>
         }
       />
       <div className={styles.content}>
