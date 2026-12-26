@@ -3,9 +3,10 @@ package vnc
 import (
 	"bytes"
 	"io"
-	"net/http/httptest"
+	"net/http"
 	"testing"
 
+	"github.com/coder/websocket"
 	pb "github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc/gen/litevirt/v1"
 	"google.golang.org/grpc"
 )
@@ -88,10 +89,12 @@ func TestLitevirtAIClient_ErrorPaths(t *testing.T) {
 	_ = client.RunHandshakeAndLoop()
 }
 
-func TestServeHumanRelay_Errors(t *testing.T) {
-	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", "/", nil)
-	ServeHumanRelay(w, r, nil, nil, "vm1", nil, "s1", "l1", "p1", "admin")
+// serveRelay takes the viewer's socket as the server does, and relays it.
+func serveRelay(w http.ResponseWriter, r *http.Request, over <-chan struct{}, cc grpc.ClientConnInterface, vmName string, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
+	viewer, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	if err == nil {
+		ServeHumanRelay(r.Context(), viewer, over, cc, vmName, policy, sessionID, leaseID, principalID, principalRole)
+	}
 }
 
 func TestFilterRFBInput_More(t *testing.T) {

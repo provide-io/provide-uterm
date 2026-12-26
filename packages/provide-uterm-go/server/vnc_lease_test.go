@@ -36,6 +36,7 @@ type console struct {
 	left   chan struct{}   // closed once nothing reads from it any more
 	leave  sync.Once
 	hungUp chan struct{} // closed with the connection to it
+	hang   sync.Once
 }
 
 func (c *console) Invoke(context.Context, string, any, any, ...grpc.CallOption) error { return nil }
@@ -113,8 +114,8 @@ func relayed(t *testing.T) (*testServer, *hub.ManualClock, *console, string, *we
 	far := &console{pictures: make(chan []byte, 1), left: make(chan struct{}), hungUp: make(chan struct{})}
 	before := humanVncDial
 	t.Cleanup(func() { humanVncDial = before })
-	humanVncDial = func(*Server, http.ResponseWriter, *http.Request, *graphical.Definition) (grpc.ClientConnInterface, string, func() error, bool) {
-		return far, "vm1", func() error { close(far.hungUp); return nil }, true
+	humanVncDial = func(context.Context, *Server, *graphical.Definition) (grpc.ClientConnInterface, string, func() error, *consoleRefusal) {
+		return far, "vm1", func() error { far.hang.Do(func() { close(far.hungUp) }); return nil }, nil
 	}
 	base, stop := wsServer(t, ts)
 	t.Cleanup(stop)
@@ -189,6 +190,23 @@ func TestAConsoleTakesInputAsLongAsTheLeaseLives(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A lease of nobody's is as good as one's own: what it lets one do is type.
+func TestAConsoleTakesInputByALeaseOfNobodys(t *testing.T) {
+	ts, _, far, lease, _ := relayed(t)
+	ts.hub.Registry.Get("w1").HijackSession.AcquiredBy = nil
+	base, stop := wsServer(t, ts)
+	defer stop()
+	header := http.Header{"X-Subject": {"somebody"}, "X-Role": {"admin"}, "X-Tenant": {"acme"}}
+	viewer, _, err := websocket.Dial(t.Context(), base+vncPath("w1", lease, "gt-lv"), &websocket.DialOptions{HTTPHeader: header})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = viewer.CloseNow() }()
+	send(t, viewer, append([]byte("RFB 003.008\n"), 1, 1))
+	send(t, viewer, otherPaste)
+	arrives(t, far, otherPaste)
 }
 
 // What the relay passed on as pressed does not stay so when the lease ends, though
