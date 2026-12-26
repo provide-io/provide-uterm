@@ -9,6 +9,7 @@ import { AUDIT } from "./audit.ts";
 import { type Command, type Surroundings, UsageError } from "./command.ts";
 import { INSPECT } from "./inspect-command.ts";
 import { LISTEN } from "./listen.ts";
+import { MANAGER } from "./manager.ts";
 import { PROXY } from "./proxy.ts";
 import { SERVER } from "./server.ts";
 import { SHARE } from "./share-command.ts";
@@ -17,6 +18,7 @@ import { WATCH } from "./watch-command.ts";
 
 const COMMANDS: ReadonlyMap<string | undefined, Command> = new Map([
   ["server", SERVER],
+  ["manager", MANAGER],
   ["audit", AUDIT],
   ["proxy", PROXY],
   ["listen", LISTEN],

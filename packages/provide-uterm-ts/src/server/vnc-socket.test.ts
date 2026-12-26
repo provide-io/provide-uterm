@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as gui from "../gui/index.ts";
 import { listeningConsole, takenOver } from "../testing/console.ts";
 import { must } from "../testing/golden.ts";
+import { litevirtHost } from "../testing/litevirt.ts";
 import { ask, bearer, converse, serve } from "../testing/served.ts";
 import { as, sharing } from "../testing/sharing.ts";
 import type { FakeSocket } from "../testing/socket-harness.ts";
@@ -77,6 +78,26 @@ describe("a console in a browser", () => {
     const ended = once(sockets[0] as (typeof sockets)[0], "close");
     await socket.leave();
     await ended;
+  });
+
+  it("is that of a litevirt host's machine as well", async () => {
+    const { endpoint, calls } = await litevirtHost((call) => call.accept().say(Buffer.from(SCREEN)));
+    const config = { vm_name: "vm1", insecure_no_tls: true };
+    const server = build("127.0.0.1:1", {
+      graphical_targets: [
+        { target_id: "console", tenant_id: "acme", protocol: "litevirt", target_address: endpoint, config },
+      ],
+    });
+    const lease = await takenOver(server, ROOT);
+    const socket = await open(server, `${lease}/gui/vnc?target_id=console`);
+    await vi.waitFor(() => expect(socket.bytes).toEqual(SCREEN));
+    await say(socket, ...HELLO, ...KEY);
+    const heard = () => typed([...Buffer.concat(calls[0]?.heard ?? [])]);
+    await vi.waitFor(() => expect(heard()).toBe(text(...HELLO, ...KEY)));
+    await socket.leave();
+    // What was held down is let go, and then the call is over.
+    await vi.waitFor(() => expect(heard()).toBe(text(...HELLO, ...KEY, ...KEY_UP)));
+    await vi.waitFor(() => expect(calls[0]?.hasEnded).toBe(true));
   });
 
   const leaseOf = ({ hub }: BootstrappedServer) => must(hub.registry.get("s1")?.hijackSession, "the lease");

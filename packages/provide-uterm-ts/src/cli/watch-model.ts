@@ -16,8 +16,8 @@ export const MAX_KEPT_BYTES = 64 * 1024 * 1024;
 const METHODS = ["", "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"];
 
 /**
- * Where the details of a request are. The first two show them with the
- * requests, and look the same, as in the reference; the last on their own.
+ * Where the details of a request are: below the requests, beside them, or on
+ * their own.
  */
 export const LAYOUTS = ["horizontal", "vertical", "modal"] as const;
 export type Layout = (typeof LAYOUTS)[number];
