@@ -462,7 +462,7 @@ class AgentManager:
 
         # Not only after ``serve``: a signal that ended that is raised once more
         # at its end, and ends this process there.
-        server.shutdown = shutdown  # type: ignore[method-assign]
+        server.shutdown = shutdown  # type: ignore[method-assign]  # ty: ignore[invalid-assignment]
         try:
             await server.serve()
         finally:
