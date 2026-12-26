@@ -102,9 +102,6 @@ func TestEverySettingHasAReason(t *testing.T) {
 var otherThanDefault = map[string]map[string]any{
 	"tunnel.token_transport":         {"tunnel": map[string]any{"token_transport": "query"}},
 	"governance.external_connectors": {"governance": map[string]any{"external_connectors": []any{telltale}}},
-	"sessions.presence":              oneSession("presence", true),
-	"sessions.auto_transfer_idle_s":  oneSession("auto_transfer_idle_s", 5),
-	"sessions.keystroke_queue":       oneSession("keystroke_queue", "replay"),
 	"graphical_targets.description":  oneTarget("description", telltale),
 	"graphical_targets.is_static":    oneTarget("is_static", true),
 }

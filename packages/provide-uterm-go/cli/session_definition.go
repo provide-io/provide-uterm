@@ -95,8 +95,12 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 		CreatedAt:     time.Now().UTC(),
 		// The model's defaults, which a kept capture session's file carries
 		// and its reader requires.
-		AutoTransferIdleS: 30,
-		KeystrokeQueue:    "display",
+		AutoTransferIdleS:      30,
+		KeystrokeQueue:         "display",
+		KeystrokeReplayConfirm: true,
+	}
+	if err := deckOptions(&def, payload); err != nil {
+		return def, err
 	}
 	if payload["session_id"] == nil {
 		return def, refused("session_id is required")
@@ -145,4 +149,38 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 		def.RecordingEnabled = &records
 	}
 	return def, nil
+}
+
+func deckOptions(def *serverconfig.SessionDefinition, payload map[string]any) error {
+	for _, field := range []struct {
+		name   string
+		target *bool
+	}{{"presence", &def.Presence}, {"keystroke_replay_confirm", &def.KeystrokeReplayConfirm}} {
+		if value, given := payload[field.name]; given {
+			flag, ok := value.(bool)
+			if !ok {
+				return refused("%s must be a boolean", field.name)
+			}
+			*field.target = flag
+		}
+	}
+	if value, given := payload["keystroke_queue"]; given {
+		mode, _ := value.(string)
+		if mode != "display" && mode != "replay" {
+			return refused("keystroke_queue must be 'display' or 'replay'")
+		}
+		def.KeystrokeQueue = mode
+	}
+	if value, given := payload["auto_transfer_idle_s"]; given {
+		n, err := serverconfig.LaxInt(value)
+		switch value.(type) {
+		case int, int64, float64:
+			if err == "" && n >= 0 {
+				def.AutoTransferIdleS = int(n)
+				return nil
+			}
+		}
+		return refused("auto_transfer_idle_s must be a non-negative integer")
+	}
+	return nil
 }

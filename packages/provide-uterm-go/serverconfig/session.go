@@ -34,42 +34,45 @@ type SessionDefinition struct {
 	Owner            *string        `json:"owner"`
 	// TenantID is whose the session is: people of another tenant do not reach it, and an
 	// owner is somebody of this one. Without it, it belongs to no tenant.
-	TenantID          *string `json:"tenant_id"`
-	Visibility        string  `json:"visibility"`
-	Ephemeral         bool    `json:"ephemeral"`
-	Presence          bool    `json:"presence"`
-	AutoTransferIdleS int     `json:"auto_transfer_idle_s"`
-	KeystrokeQueue    string  `json:"keystroke_queue"`
+	TenantID               *string `json:"tenant_id"`
+	Visibility             string  `json:"visibility"`
+	Ephemeral              bool    `json:"ephemeral"`
+	Presence               bool    `json:"presence"`
+	AutoTransferIdleS      int     `json:"auto_transfer_idle_s"`
+	KeystrokeReplayConfirm bool    `json:"keystroke_replay_confirm"`
+	KeystrokeQueue         string  `json:"keystroke_queue"`
 }
 
 // PlainSession is what a [[sessions]] entry is that says nothing.
 func PlainSession() SessionDefinition {
 	return SessionDefinition{
-		InputMode:         "open",
-		AutoStart:         true,
-		Tags:              []string{},
-		CreatedAt:         time.Now().UTC(),
-		Visibility:        "public",
-		AutoTransferIdleS: 30,
-		KeystrokeQueue:    "display",
-		ConnectorType:     "shell",
+		InputMode:              "open",
+		AutoStart:              true,
+		Tags:                   []string{},
+		CreatedAt:              time.Now().UTC(),
+		Visibility:             "public",
+		AutoTransferIdleS:      30,
+		KeystrokeQueue:         "display",
+		KeystrokeReplayConfirm: true,
+		ConnectorType:          "shell",
 	}
 }
 
 // newDefaultShellSession mirrors the provide-shell default session.
 func newDefaultShellSession() SessionDefinition {
 	return SessionDefinition{
-		SessionID:         "provide-shell",
-		DisplayName:       "Provide Shell",
-		ConnectorType:     "shell",
-		ConnectorConfig:   map[string]any{},
-		InputMode:         "open",
-		AutoStart:         true,
-		Tags:              []string{"shell", "reference"},
-		CreatedAt:         time.Now().UTC(),
-		Visibility:        "public",
-		AutoTransferIdleS: 30,
-		KeystrokeQueue:    "display",
+		SessionID:              "provide-shell",
+		DisplayName:            "Provide Shell",
+		ConnectorType:          "shell",
+		ConnectorConfig:        map[string]any{},
+		InputMode:              "open",
+		AutoStart:              true,
+		Tags:                   []string{"shell", "reference"},
+		CreatedAt:              time.Now().UTC(),
+		Visibility:             "public",
+		AutoTransferIdleS:      30,
+		KeystrokeQueue:         "display",
+		KeystrokeReplayConfirm: true,
 	}
 }
 
@@ -79,7 +82,7 @@ var sessionKnownFields = map[string]struct{}{
 	"session_id": {}, "display_name": {}, "connector_type": {}, "connector_config": {},
 	"input_mode": {}, "auto_start": {}, "tags": {}, "recording_enabled": {},
 	"created_at": {}, "owner": {}, "tenant_id": {}, "visibility": {}, "ephemeral": {}, "presence": {},
-	"auto_transfer_idle_s": {}, "keystroke_queue": {},
+	"auto_transfer_idle_s": {}, "keystroke_queue": {}, "keystroke_replay_confirm": {},
 }
 
 // sessionFromMapping validates + builds a SessionDefinition from a decoded

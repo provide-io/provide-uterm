@@ -391,6 +391,11 @@ func anyCall(received) bool { return true }
 // provenByOthers are the settings that are no matter of security and take a clock
 // or a restart to be seen, with the test that shows what each does.
 var provenByOthers = map[string]string{
+	"sessions.presence":                 "server/deck_test.go:TestDeckSessionSettings",
+	"sessions.auto_transfer_idle_s":     "server/deck_test.go:TestDeckSessionSettings",
+	"sessions.keystroke_queue":          "server/deck_test.go:TestDeckSessionSettings",
+	"sessions.keystroke_replay_confirm": "server/deck_test.go:TestDeckSessionSettings",
+
 	"join_screen_timeout":                           "hub/join_screen_timeout_test.go:TestJoinScreenTimeout",
 	"allow_stale_owner_role_resume":                 "server/ws_browser_resume_rights_test.go:TestAnOwnerWhoComesBackTooLate",
 	"auth.ssh_key_max_idle_days":                    "server/gateway_login_corpus_test.go:TestGatewayLoginCorpus",

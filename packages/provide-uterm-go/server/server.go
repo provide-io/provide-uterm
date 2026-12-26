@@ -183,6 +183,7 @@ type Server struct {
 
 	// DeckMux collaborative-presence service, lazily built on first browser
 	// connect (see (*Server).deck) and wired to the hub browser broadcast.
+	turns        deckTurns
 	deckOnce     sync.Once
 	deckPresence *deckmux.DeckMuxPresence
 
