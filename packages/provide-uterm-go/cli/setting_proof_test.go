@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"net"
@@ -93,9 +94,35 @@ func over(documents ...document) document {
 	return whole
 }
 
+// Some corpora start hundreds of independent loopback servers. A shared
+// test host can spread those connections out while earlier sockets expire.
+func proofServerDelay(value string, set bool) (time.Duration, error) {
+	if !set {
+		return 0, nil
+	}
+	ms, err := strconv.ParseUint(value, 10, 16)
+	if err != nil || ms < 1 || ms > 1000 {
+		return 0, errors.New("UTERM_TEST_SERVER_DELAY_MS must be an integer from 1 to 1000")
+	}
+	return time.Duration(ms) * time.Millisecond, nil
+}
+
+// The settings table runs its proofs in parallel. Space out starts across
+// the suite without holding the lock while any server handles a request.
+var proofStarts sync.Mutex
+
 // answer builds a server from doc and has it asked. It has to start, unless p.refusable.
 func (p proof) answer(t *testing.T, doc document) any {
 	t.Helper()
+	delay, err := proofServerDelay(os.LookupEnv("UTERM_TEST_SERVER_DELAY_MS"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if delay != 0 {
+		proofStarts.Lock()
+		time.Sleep(delay)
+		proofStarts.Unlock()
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -462,5 +489,21 @@ func TestSettingsDoWhatTheTableSays(t *testing.T) {
 				t.Errorf("without it and with it: %#v, want %#v", got, p.answers)
 			}
 		})
+	}
+}
+
+func TestProofServerDelay(t *testing.T) {
+	if d, err := proofServerDelay("", false); d != 0 || err != nil {
+		t.Fatalf("unset delay: %v, %v", d, err)
+	}
+	for value, ms := range map[string]int{"1": 1, "100": 100, "1000": 1000} {
+		if d, err := proofServerDelay(value, true); d != time.Duration(ms)*time.Millisecond || err != nil {
+			t.Fatalf("delay %q: %v, %v", value, d, err)
+		}
+	}
+	for _, value := range []string{"", "0", "-1", "1001", "1.5", "bad", " 50", "1s", "65537"} {
+		if _, err := proofServerDelay(value, true); err == nil {
+			t.Errorf("accepted delay %q", value)
+		}
 	}
 }

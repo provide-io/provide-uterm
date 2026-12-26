@@ -164,6 +164,12 @@ cleanliness are enforced across every package. New files need the SPDX header bl
 `testdata/` golden corpora are excluded from detect-secrets (synthetic test
 vectors, not credentials).
 
+The CLI tests start hundreds of independent loopback servers for settings and
+request bodies. On shared hosts where sockets accumulate in TIME_WAIT, run
+`UTERM_TEST_SERVER_DELAY_MS=100 go test ./cli` to pause before each of these
+servers starts. The setting accepts whole milliseconds from 1 through 1000.
+Leave it unset for the default of no delay.
+
 ### Interop gate
 
 ```bash
