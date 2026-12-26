@@ -21,6 +21,7 @@ from provide.uterm.cloudflare.state.registry import is_described
 
 from provide.uterm.server._patterns import MAX_SEARCHED_CHARS, compile_bounded
 
+from ._hijack import set_input_mode
 from ._recording import route_recording
 from ._shared import (
     _extract_prompt_id,
@@ -132,19 +133,7 @@ async def _events_watch(
 async def _set_mode(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if await runtime.browser_role_for_request(request) != "admin":
-        return json_response({"error": "admin role required"}, status=403)
-    payload = await runtime.request_json(request)
-    mode = str(payload.get("input_mode") or "")
-    if mode not in {"hijack", "open"}:
-        return json_response({"error": "input_mode must be 'hijack' or 'open'"}, status=400)
-    async with runtime.input_delivery_guard():
-        if mode == "open" and runtime.hijack.session is not None:
-            return json_response({"error": "Cannot switch to open while hijack is active."}, status=409)
-        runtime.input_mode = mode
-        runtime.store.save_input_mode(runtime.worker_id, mode)
-    await runtime.broadcast_hijack_state()
-    return json_response({"ok": True, "input_mode": mode, "worker_id": runtime.worker_id})
+    return await set_input_mode(runtime, request)
 
 
 def _forget_screen(runtime: RuntimeProtocol) -> None:

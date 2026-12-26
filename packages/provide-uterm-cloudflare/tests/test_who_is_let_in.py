@@ -58,6 +58,10 @@ async def test_everybody_is_at_the_terminal_what_the_hosted_server_makes_of_them
 @pytest.mark.parametrize("who", PEOPLE)
 @pytest.mark.parametrize("session", CORPUS["sessions"])
 async def test_everybody_reads_and_takes_control_as_on_the_hosted_server(session: str, who: str) -> None:
+    owned, person = CORPUS["sessions"][session], PEOPLE[who]
+    of_the_owner = (owned.get("owner"), owned.get("tenant_id")) == (person["subject"], person["tenant"])
+    # The input mode is an owner's too, unless they are a viewer, who only watches.
+    drives = of_the_owner and person["role"] != "viewer"
     for link in LINKS:
         edge, headers = _edge(session), _headers(who, link)
         await edge.worker()
@@ -65,7 +69,8 @@ async def test_everybody_reads_and_takes_control_as_on_the_hosted_server(session
         assert (read == 200) == (("reader", session, who, link) in OPENED), link
         for path, body in (("hijack/acquire", {}), ("input_mode", {"input_mode": "open"})):
             took, _ = await edge.ask(f"/worker/s1/{path}", method="POST", body=body, headers=headers)
-            assert (took == 200) == (("lease", session, who, link) in OPENED), (link, path)
+            may = ("lease", session, who, link) in OPENED or (drives and path == "input_mode")
+            assert (took == 200) == may, (link, path)
             edge = _edge(session)
             await edge.worker()
 
