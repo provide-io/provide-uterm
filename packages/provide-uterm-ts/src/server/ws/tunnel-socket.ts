@@ -155,8 +155,8 @@ async function acceptControl(
   switch (message.type) {
     case "open": {
       const { input_mode: mode = "open" } = message;
-      if (mode === "hijack" || mode === "open") {
-        hub.connections.setWorkerHello(workerId, mode);
+      if ((mode === "hijack" || mode === "open") && hub.connections.setWorkerHello(workerId, mode)) {
+        await hub.router.broadcastHijackState(workerId);
       }
       hub.logger.info(about, "tunnel_open");
       return;
