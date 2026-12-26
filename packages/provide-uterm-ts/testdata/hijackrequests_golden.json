@@ -731,6 +731,26 @@
       "no_json": false
     },
     {
+      "name": "a redirect",
+      "calls": [
+        {
+          "method": "POST",
+          "path": "/worker/w1/hijack/h1/step",
+          "json": null,
+          "params": null
+        }
+      ],
+      "ok": false,
+      "answer": {
+        "error": "redirect refused: HTTP 307"
+      },
+      "status": 307,
+      "no_json": false,
+      "served": {
+        "moved": "http://elsewhere.example/step"
+      }
+    },
+    {
       "name": "an answer that is not json",
       "calls": [
         {

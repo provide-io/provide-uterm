@@ -40,6 +40,12 @@ HID = "00000000-0000-0000-0000-0000000000ab"
 PATH = f"/worker/{WID}/hijack/{HID}/gui/vnc"
 
 
+def _vnc_threads() -> list[str]:
+    """What still works for a console. The thread that ends a hanging test is named after this file."""
+    names = (thread.name for thread in threading.enumerate())
+    return [name for name in names if "vnc" in name and not name.startswith("pytest_timeout")]
+
+
 class _FakeUpstreamR(io.RawIOBase):
     """Fake VNC upstream read stream: emits *data* once, then EOFs.
 
@@ -624,7 +630,7 @@ async def test_a_closed_page_leaves_nothing_behind_at_a_console_that_says_nothin
         while piece := console.recv(100):
             got += piece
     assert got == b"RFB 003.008\n\x01\x01" + _CTRL + _CTRL_UP
-    assert not [thread.name for thread in threading.enumerate() if "vnc" in thread.name]
+    assert not _vnc_threads()
 
 
 class _DrawingConsole:
@@ -718,4 +724,4 @@ async def test_a_console_that_does_not_end_is_cut_off() -> None:
     assert 0.9 < took < 5
     await asyncio.to_thread(console.join)
     assert console.got == _HELLO + _CTRL + _CTRL_UP
-    assert not [thread.name for thread in threading.enumerate() if "vnc" in thread.name]
+    assert not _vnc_threads()

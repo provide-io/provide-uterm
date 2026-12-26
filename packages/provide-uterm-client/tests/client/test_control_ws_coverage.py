@@ -20,6 +20,7 @@ from provide.uterm.client.control_ws import (
     _SyncTestWsConnection,
     connect_test_ws,
 )
+from provide.uterm.transports.ws_dial import NoRedirectConnection
 
 
 class TestLogicalFrameDecoderFinish:
@@ -402,7 +403,9 @@ class TestConnectAsyncWs:
                 assert isinstance(client, AsyncInlineWebSocketClient)
                 # _role is stored on the decoder, not on the client directly
                 assert client._decoder._role == "browser"
-            mock_connect.assert_called_once_with("ws://example.com/ws/browser/x")
+            mock_connect.assert_called_once_with(
+                "ws://example.com/ws/browser/x", create_connection=NoRedirectConnection
+            )
 
     async def test_the_socket_is_drained_while_it_closes(self) -> None:
         """A close that needs a concurrent reader must still complete.

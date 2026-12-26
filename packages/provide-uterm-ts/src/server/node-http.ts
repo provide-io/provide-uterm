@@ -64,14 +64,14 @@ export class BodyTooLargeError extends Error {}
 export async function toRequest(message: IncomingMessage, baseUrl: string, signal?: AbortSignal): Promise<Request> {
   const headers = headersOf(message);
   const method = message.method ?? "GET";
+  // One that says it is too long is not waited for.
+  if (Number(message.headers["content-length"]) > MAX_BODY_BYTES) {
+    throw new BodyTooLargeError("request body too large");
+  }
   // A GET or a HEAD may not carry a body, and constructing a `Request` with
   // one throws — so the body is only read for the methods that can have it.
   const init: RequestInit = { method, headers, ...(signal && { signal }) };
   if (method !== "GET" && method !== "HEAD") {
-    // One that says it is too long is not waited for.
-    if (Number(message.headers["content-length"]) > MAX_BODY_BYTES) {
-      throw new BodyTooLargeError("request body too large");
-    }
     const chunks: Buffer[] = [];
     let size = 0;
     // Whoever stops here still has an answer to give.

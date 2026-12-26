@@ -13,6 +13,7 @@ import pytest
 
 from provide.uterm.server.connectors import KNOWN_CONNECTOR_TYPES, build_connector
 from provide.uterm.server.connectors.websocket import WebSocketSessionConnector
+from provide.uterm.transports.ws_dial import NoRedirectConnection
 
 
 class TestWebSocketSessionConnector:
@@ -62,7 +63,7 @@ class TestWebSocketSessionConnector:
         with patch.dict("sys.modules", {"websockets": mock_mod}):
             c = self._make()
             await c.start()
-            mock_mod.connect.assert_awaited_once_with("ws://localhost:9999/ws")
+            mock_mod.connect.assert_awaited_once_with("ws://localhost:9999/ws", create_connection=NoRedirectConnection)
             assert c.is_connected()
             assert c._ws is mock_ws
 
@@ -407,7 +408,7 @@ class TestUrlDisplay:
             for secret in ("feeder", "hunter2", "t0psecret", "frag"):
                 assert secret not in text
         # Only the display is masked: the connection still uses the real one.
-        connect.assert_awaited_once_with(self.URL)
+        connect.assert_awaited_once_with(self.URL, create_connection=NoRedirectConnection)
 
     @pytest.mark.parametrize(
         ("url", "shown"),
