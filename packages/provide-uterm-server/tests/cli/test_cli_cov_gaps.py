@@ -36,7 +36,7 @@ def test_parse_http_frames_skips_non_http_and_bad_json() -> None:
     assert HttpFrames().read(raw) == []
 
 
-@pytest.mark.parametrize(("levels", "frames"), [(63, 1), (64, 0), (200_000, 0)])
+@pytest.mark.parametrize(("levels", "frames"), [(31, 1), (32, 0), (200_000, 0)])
 def test_parse_http_frames_skips_json_that_nests_too_deep(levels: int, frames: int) -> None:
     payload = '{"_channel":"http","x":' + "[" * levels + "]" * levels + "}"
     assert len(HttpFrames().read(f"\x10\x02{len(payload):08x}:{payload}")) == frames
