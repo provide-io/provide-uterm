@@ -399,15 +399,15 @@ export class DeckMux {
 
   private _sendControlResponse(toUserId: string, response: "accept" | "deny"): void {
     this._presenceBar?.setUserRequesting(toUserId, false);
-    // The actual send is handled by the integration layer that owns the WS
-    // connection. We expose the wsConnection reference so callers can set a
-    // delegate, but for now the message is dispatched as a custom DOM event
-    // on the terminal container so the host app can intercept it.
-    const event = new CustomEvent("deckmux:control_response", {
-      bubbles: true,
-      detail: { toUserId, response },
-    });
-    this._terminalContainer.dispatchEvent(event);
+    this._announce("deckmux:control_response", { toUserId, response });
+  }
+
+  /**
+   * Tell the page what somebody asked for; it owns the connection and sends it.
+   * Composed: the terminal can be in a shadow root, and the page listens outside.
+   */
+  private _announce(name: string, detail: Record<string, unknown>): void {
+    this._terminalContainer.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true, detail }));
   }
 
   private _handleAvatarClick(userId: string): void {
@@ -423,8 +423,7 @@ export class DeckMux {
         icon: "↗",
         label: "Jump to view",
         onClick: () => {
-          const event = new CustomEvent("deckmux:jump_to_view", { bubbles: true, detail: { userId } });
-          this._terminalContainer.dispatchEvent(event);
+          this._announce("deckmux:jump_to_view", { userId });
         },
       },
     ];
@@ -436,8 +435,7 @@ export class DeckMux {
         label: "Hand off control",
         sublabel: `Transfer to ${user.name}`,
         onClick: () => {
-          const event = new CustomEvent("deckmux:hand_off", { bubbles: true, detail: { toUserId: userId } });
-          this._terminalContainer.dispatchEvent(event);
+          this._announce("deckmux:hand_off", { toUserId: userId });
         },
       });
     }
@@ -447,8 +445,7 @@ export class DeckMux {
         icon: "⚡",
         label: "Request control",
         onClick: () => {
-          const event = new CustomEvent("deckmux:request_control", { bubbles: true, detail: {} });
-          this._terminalContainer.dispatchEvent(event);
+          this._announce("deckmux:request_control", {});
         },
       });
     }
@@ -459,8 +456,7 @@ export class DeckMux {
         icon: "👑",
         label: "Claim control",
         onClick: () => {
-          const event = new CustomEvent("deckmux:request_control", { bubbles: true, detail: {} });
-          this._terminalContainer.dispatchEvent(event);
+          this._announce("deckmux:request_control", {});
         },
       });
     }
@@ -471,8 +467,7 @@ export class DeckMux {
         label: "Kick user",
         danger: true,
         onClick: () => {
-          const event = new CustomEvent("deckmux:kick_user", { bubbles: true, detail: { userId } });
-          this._terminalContainer.dispatchEvent(event);
+          this._announce("deckmux:kick_user", { userId });
         },
       });
     }
