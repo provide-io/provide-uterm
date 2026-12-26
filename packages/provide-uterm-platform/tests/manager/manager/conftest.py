@@ -144,6 +144,8 @@ def _groups_of_made_up_processes_are_empty(request: pytest.FixtureRequest, monke
     # A mocked process has a pid that may well be that of a real group here.
     if "real_groups" not in request.fixturenames:
         monkeypatch.setattr(process_impl_spawn, "_somebody_lives", lambda _leader: False)
+        # Nobody waits for these, and a mutant that does is found out at once.
+        monkeypatch.setattr(process_impl_spawn, "_KILLED_GRACE_S", 0.05)
 
 
 @pytest.fixture(autouse=True)
