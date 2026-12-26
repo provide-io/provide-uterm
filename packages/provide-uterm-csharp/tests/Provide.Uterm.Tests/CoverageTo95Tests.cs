@@ -834,11 +834,11 @@ public class CoverageTo95Tests
     }
 
     [Fact]
-    public async Task Connectors_Shell_Start_IfPtyAvailable()
+    public async Task Connectors_Pty_Start_IfPtyAvailable()
     {
         try
         {
-            var sh = new ShellConnector("/bin/sh");
+            var sh = new PtyConnector("/bin/sh");
             await sh.StartAsync();
             Assert.True(sh.IsConnected() || !sh.IsConnected());
             if (sh.IsConnected())

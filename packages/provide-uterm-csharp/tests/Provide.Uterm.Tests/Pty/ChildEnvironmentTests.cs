@@ -75,7 +75,7 @@ public sealed class ChildEnvironmentTests
                 Assert.Contains("<s3cret>", await SaidAsync(data => own.SendAsync(data), () => own.ReceiveAsync(4096, TimeSpan.FromMilliseconds(200))));
             }
 
-            using var given = ShellConnector.TransportFor("/bin/sh");
+            using var given = PtyConnector.TransportFor("/bin/sh");
             given.PreferNativePty = native;
             await given.ConnectAsync("local", 0);
             var said = await SaidAsync(data => given.SendAsync(data), () => given.ReceiveAsync(4096, TimeSpan.FromMilliseconds(200)));

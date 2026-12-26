@@ -182,18 +182,19 @@ public sealed class WebSocketConnector : BaseConnector
     }
 }
 
-public sealed class ShellConnector : BaseConnector
+/// <summary>The type <c>pty</c>, and the only one that starts a program on this machine.</summary>
+public sealed class PtyConnector : BaseConnector
 {
     private readonly string _shell;
 
     /// <summary>
-    /// The shell of a session: whoever types there can read its environment, so it gets
+    /// The program of a session: whoever types there can read its environment, so it gets
     /// none of the secrets that are in this process's.
     /// </summary>
     internal static Pty.PtyTransport TransportFor(string shell) =>
         new(shell) { ProgramEnvironment = Pty.ChildEnvironment.OfThisProcess() };
 
-    public ShellConnector(string? shell = null)
+    public PtyConnector(string? shell = null)
     {
         _shell = shell ?? Environment.GetEnvironmentVariable("SHELL") ?? "/bin/sh";
     }
@@ -227,8 +228,16 @@ public sealed class ConnectorRegistry
             GetInt(cfg, "port", Defaults.TerminalDefaults.SshPort)));
         Register("websocket", cfg => new WebSocketConnector(GetString(cfg, "url", "ws://127.0.0.1/")));
         Register("ws", cfg => new WebSocketConnector(GetString(cfg, "url", "ws://127.0.0.1/")));
-        Register("shell", cfg => new ShellConnector(GetString(cfg, "shell", "")));
-        Register("pty", cfg => new ShellConnector(GetString(cfg, "shell", "")));
+        // The demonstration, which starts no program: a key that names one is refused.
+        Register("shell", cfg =>
+        {
+            var id = GetString(cfg, "session_id", GetString(cfg, "id", "shell"));
+            return new ReferenceShellConnector(
+                id,
+                GetString(cfg, "display_name", id),
+                cfg.Where(one => one.Key is not ("session_id" or "id" or "display_name")).ToDictionary(one => one.Key, one => one.Value));
+        });
+        Register("pty", cfg => new PtyConnector(GetString(cfg, "shell", "")));
         Register("ushell", cfg => new Shell.UshellConnector(
             GetString(cfg, "session_id", GetString(cfg, "id", "ushell")),
             new Shell.UshellConnectorConfig
