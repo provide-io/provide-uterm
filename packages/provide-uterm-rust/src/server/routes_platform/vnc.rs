@@ -111,11 +111,6 @@ async fn authorize(
     worker_id: &str,
     hijack_id: &str,
 ) -> Result<Viewer, &'static str> {
-    let attach = Capability::GraphicalAttach;
-    let session = state.drivable_session(principal, worker_id, Capability::SessionHijack);
-    if !state.authz.has_capability(principal, attach).await || session.await.is_err() {
-        return Err(INSUFFICIENT);
-    }
     let role = if principal.roles.contains(&Role::Admin) {
         "admin"
     } else if principal.roles.contains(&Role::Operator) {
@@ -128,6 +123,12 @@ async fn authorize(
     let subject = principal.subject_id.as_str();
     if lease.acquired_by.is_some_and(|holder| holder != subject) {
         return Err("hijack lease not owned by caller");
+    }
+    // The lease outlives the rights that it was taken by.
+    let attach = Capability::GraphicalAttach;
+    let session = state.drivable_session(principal, worker_id, Capability::SessionHijack);
+    if !state.authz.has_capability(principal, attach).await || session.await.is_err() {
+        return Err(INSUFFICIENT);
     }
     Ok(Viewer {
         worker_id: worker_id.to_owned(),

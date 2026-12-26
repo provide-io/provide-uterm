@@ -168,18 +168,15 @@ async fn only_the_holder_of_the_lease_gets_near() {
     assert_eq!(denied, policy("insufficient privileges"));
     for (wrong, why) in [
         ("vm/hijack/ffff", "invalid or expired hijack session"),
-        ("else/hijack/abc123", "insufficient privileges"),
+        ("else/hijack/abc123", "invalid or expired hijack session"),
     ] {
         let denied = refusal(&server, &format!("/worker/{wrong}/gui/vnc"), &owner()).await;
         assert_eq!(denied, policy(why));
     }
-    for (role, why) in [
-        ("operator", "insufficient privileges"),
-        ("admin", "hijack lease not owned by caller"),
-    ] {
+    for role in ["operator", "admin"] {
         let other = token("oper2", role, json!({"tenant_id": "acme"}));
         let denied = refusal(&server, &path("x"), &other).await;
-        assert_eq!(denied, policy(why));
+        assert_eq!(denied, policy("hijack lease not owned by caller"));
     }
     for bad in [
         "/worker/a%20b/hijack/abc/gui/vnc",
