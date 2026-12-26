@@ -244,6 +244,22 @@
       "listed": true
     },
     {
+      "name": "registered while the worker shows something",
+      "event_types": [
+        "snapshot"
+      ],
+      "steps": [
+        "connect",
+        "show a",
+        "register",
+        "show b"
+      ],
+      "delivered": [
+        "b"
+      ],
+      "listed": true
+    },
+    {
       "name": "the session is deleted",
       "event_types": [
         "snapshot"

@@ -11,9 +11,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	_ "modernc.org/sqlite"
+
 	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane/sqlite"
-	_ "modernc.org/sqlite"
 )
 
 // newPlaneWithPath builds a migrated SQLite engine on a fresh temp file and

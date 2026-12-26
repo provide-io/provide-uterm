@@ -124,3 +124,10 @@ func TestGoldenSyncPayload(t *testing.T) {
 	jsonEqual(t, "sync_payload", store.GetSyncPayload(
 		map[string]any{"auto_transfer_idle_s": 30, "keystroke_queue": "display"}))
 }
+
+func jsonEqualValue(t *testing.T, label string, got, want any) {
+	t.Helper()
+	if gj, wj := mustJSON(t, got), mustJSON(t, want); gj != wj {
+		t.Errorf("%s mismatch:\n  got:  %s\n  want: %s", label, gj, wj)
+	}
+}

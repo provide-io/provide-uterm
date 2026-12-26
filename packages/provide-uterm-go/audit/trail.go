@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"regexp"
 	"time"
 
 	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
@@ -23,6 +24,26 @@ import (
 type HeadStore interface {
 	GetAuditHead(ctx context.Context) (*cp.AuditHead, error)
 	SetAuditHead(ctx context.Context, seq int64, recordHash string) error
+}
+
+// fingerprint is that of an SSH key, whole.
+var fingerprint = regexp.MustCompile(`(SHA256:[A-Za-z0-9+/]{32})[A-Za-z0-9+/]{11}([^A-Za-z0-9+/]|$)`)
+
+// LegibleFingerprints is text as a log can hold it: the first 32 of the 43 characters of
+// each key's fingerprint. A whole one looks like a secret, and what cleans logs would
+// write *** in its place.
+func LegibleFingerprints(text string) string { return fingerprint.ReplaceAllString(text, "$1...$2") }
+
+// legible is detail with the fingerprints in its texts cut short.
+func legible(detail map[string]any) map[string]any {
+	shown := make(map[string]any, len(detail))
+	for name, value := range detail {
+		if text, ok := value.(string); ok {
+			value = LegibleFingerprints(text)
+		}
+		shown[name] = value
+	}
+	return shown
 }
 
 // Trail records what is done to the server: always in the structured log, and in
@@ -42,7 +63,7 @@ func (t *Trail) Record(e Event) {
 		e.Detail = map[string]any{}
 	}
 	t.logger.Info("audit_event", "action", e.Action, "principal", e.Principal, "tenant_id", orNull(e.TenantID),
-		"session_id", e.SessionID, "session_tenant_id", orNull(e.SessionTenantID), "source_ip", e.SourceIP, "detail", e.Detail)
+		"session_id", e.SessionID, "session_tenant_id", orNull(e.SessionTenantID), "source_ip", e.SourceIP, "detail", legible(e.Detail))
 	if t.chain == nil {
 		return
 	}

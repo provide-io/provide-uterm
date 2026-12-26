@@ -20,6 +20,8 @@ from provide.uterm.server.models import AuthConfig
 
 SECRET = "a-signing-secret-of-this-test-only"  # pragma: allowlist secret
 NAMES = ["alice", "50%", "%41", "J\u00fcrgen", "\u0141ukasz", "two\nlines", "nul\x00", "\U0001f600", 'a"\\;, =@/']
+#: A name in the id of a test would not come through a command line whole.
+NUMBERS = [str(number) for number in range(len(NAMES))]
 
 
 @pytest.fixture(scope="module")
@@ -28,7 +30,7 @@ def pages() -> TestClient:
     return TestClient(create_server_app(config_from_mapping({"auth": auth})))
 
 
-@pytest.mark.parametrize("subject", NAMES, ids=ascii)
+@pytest.mark.parametrize("subject", NAMES, ids=NUMBERS)
 def test_a_page_is_shown_to_anybody(pages: TestClient, subject: str) -> None:
     """A name with a control character, or one outside Latin-1, was a 500 on every page."""
     now = int(time.time())
@@ -39,7 +41,7 @@ def test_a_page_is_shown_to_anybody(pages: TestClient, subject: str) -> None:
     assert any(line.startswith("uterm_principal=") for line in answer.headers.get_list("set-cookie"))
 
 
-@pytest.mark.parametrize("name", NAMES, ids=ascii)
+@pytest.mark.parametrize("name", NAMES, ids=NUMBERS)
 def test_the_name_comes_back(name: str) -> None:
     sent = name_in_cookie(name)
     assert sent.isascii()

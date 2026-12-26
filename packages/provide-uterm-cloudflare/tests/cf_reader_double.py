@@ -6,12 +6,33 @@
 
 from __future__ import annotations
 
+from provide.uterm.cloudflare.auth.visitor import Visitor
 from provide.uterm.cloudflare.do.session_runtime.auth import _AuthMixin
 
 from provide.uterm.server.bridge.identity import Principal
 
 
-class Reader:
+class Comer:
+    """Somebody whose right to what they have open nobody takes back."""
+
+    async def visitor_of(self, request: object) -> Visitor:
+        who = getattr(self, "_who_signed_in", None)
+        return Visitor(None if who is None else await who(request))
+
+    def end_of(self, _visitor: Visitor, _role: str) -> None:
+        return None
+
+    def remember_holder(self, _hijack_id: str, _visitor: Visitor) -> None:
+        return None
+
+    def carry_over(self, _visitor: Visitor) -> None:
+        return None
+
+    async def end_without_right(self) -> None:
+        return None
+
+
+class Reader(Comer):
     """Somebody without a name and without a link, unless the double says otherwise."""
 
     meta: dict[str, object]

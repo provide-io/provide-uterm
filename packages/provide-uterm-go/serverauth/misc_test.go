@@ -70,6 +70,13 @@ func TestSetupDevIDP(t *testing.T) {
 	dir := t.TempDir()
 	tokPath := filepath.Join(dir, "tok")
 	auth := serverconfig.DefaultServerConfig().Auth // mode dev_token
+	// One from before that others can read.
+	if err := os.WriteFile(tokPath, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(tokPath, 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	token, err := SetupDevIDP(&auth, DevIDPOptions{TokenPath: tokPath})
 	if err != nil {

@@ -11,13 +11,17 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
 
 // framed is a WebSocket of the server's that is read frame by frame.
@@ -73,10 +77,14 @@ func (f *framed) until(last func(document) bool) []document {
 // resumeStep is one step of a scenario, and what came of it at the reference.
 type resumeStep struct {
 	Do, Browser, Role, Session string
-	Token                      any
-	TokenOf                    string `json:"token_of"`
-	Answer                     document
-	Worker                     []string
+	// Person is who it is of, nil for whoever did not sign in; Link is the kind of link
+	// that they hold.
+	Person, Tenant *string
+	Link           string
+	Token          any
+	TokenOf        string `json:"token_of"`
+	Answer         document
+	Worker         []string
 }
 
 // resumed is a server that a scenario is played against.
@@ -87,6 +95,34 @@ type resumed struct {
 	browsers map[string]*framed
 	tokens   map[string]string
 	markers  int
+	// shares is where the links are, and links how many of each kind there were.
+	shares tunnel.Store
+	links  int
+}
+
+// rotate gives the session new links, and takes the ones it had.
+func (r *resumed) rotate() {
+	r.links++
+	r.shares.PutToken("s1", tunnel.TokenRecord{
+		ShareTokenHash:   tunnel.HashToken(fmt.Sprintf("share-%d", r.links)),
+		ControlTokenHash: tunnel.HashToken(fmt.Sprintf("control-%d", r.links)),
+		ExpiresAt:        float64(time.Now().Add(time.Hour).Unix()),
+	})
+}
+
+// headers are those of whoever connects.
+func (r *resumed) headers(step resumeStep) http.Header {
+	who := ask{anonymous: step.Person == nil}
+	if step.Person != nil {
+		who.claims = document{"sub": *step.Person, "roles": step.Role}
+		if step.Tenant != nil {
+			who.claims["tenant_id"] = *step.Tenant
+		}
+	}
+	if step.Link != "" {
+		who.header = map[string]string{"Cookie": fmt.Sprintf("uterm_tunnel_s1=%s-%d", step.Link, r.links)}
+	}
+	return who.headers()
 }
 
 func (r *resumed) connectWorker() {
@@ -149,7 +185,7 @@ func (r *resumed) take(step resumeStep) (answer document) {
 		if session == "" {
 			session = "s1"
 		}
-		conn, status := r.dial("/ws/browser/"+session+"/term", ask{claims: document{"sub": step.Browser, "roles": step.Role}}.headers())
+		conn, status := r.dial("/ws/browser/"+session+"/term", r.headers(step))
 		if conn == nil {
 			r.Fatalf("%s was not let in: %d", step.Browser, status)
 		}
@@ -168,7 +204,10 @@ func (r *resumed) take(step resumeStep) (answer document) {
 		if deleted.status != http.StatusOK || created.status != http.StatusOK {
 			r.Fatalf("%+v, %+v", deleted, created)
 		}
+		r.rotate()
 		r.connectWorker()
+	case "rotate":
+		r.rotate()
 	case "resume":
 		token := step.Token
 		if step.TokenOf != "" {
@@ -187,39 +226,63 @@ func resumable(id, mode string) document {
 	return document{"session_id": id, "connector_type": "shell", "auto_start": false, "input_mode": mode}
 }
 
+// resumeScenario is a server, or one after another with the same tokens, and what is done
+// there.
+type resumeScenario struct {
+	Name  string
+	Mode  string `json:"input_mode"`
+	Steps []resumeStep
+}
+
+func (c resumeScenario) play(t *testing.T, settings document) {
+	tokens := map[string]string{}
+	settings = over(document{"sessions": []any{resumable("s1", c.Mode), resumable("s2", "open")}}, settings)
+	for at := 0; at < len(c.Steps); at++ {
+		var shares tunnel.Store
+		played := proof{seam: func(deps *server.Deps) { shares = deps.TunnelStore }, ask: func(s *provenServer) any {
+			r := &resumed{provenServer: s, mode: c.Mode, browsers: map[string]*framed{}, tokens: tokens, shares: shares}
+			r.rotate()
+			r.connectWorker()
+			for ; at < len(c.Steps) && c.Steps[at].Do != "restart"; at++ {
+				step := c.Steps[at]
+				answer := r.take(step)
+				if told := r.told(len(step.Worker)); !reflect.DeepEqual(answer, step.Answer) || !reflect.DeepEqual(told, step.Worker) {
+					t.Errorf("step %d, %s of %s: %v and the worker is told %v, want %v and %v",
+						at+1, step.Do, step.Browser, answer, told, step.Answer, step.Worker)
+				}
+			}
+			return nil
+		}}.answer(t, settings)
+		if played == notStarted {
+			t.Fatal("the server does not start")
+		}
+	}
+}
+
 // TestResumeRightsCorpus replays resumerights_golden.json, recorded from the
 // reference by packages/provide-uterm-ts/testdata/gen_resumerights_golden.py: what a
-// resume token gives whoever presents it.
+// resume token gives whoever presents it, also to a server that was started again.
 func TestResumeRightsCorpus(t *testing.T) {
 	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/resumerights_golden.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var corpus struct {
-		Scenarios []struct {
-			Name  string
-			Mode  string `json:"input_mode"`
-			Steps []resumeStep
-		}
-	}
-	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Scenarios) == 0 {
-		t.Fatalf("%d scenarios, %v", len(corpus.Scenarios), err)
+	var corpus struct{ Scenarios, Restarts []resumeScenario }
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Scenarios) == 0 || len(corpus.Restarts) == 0 {
+		t.Fatalf("%d scenarios, %d restarts, %v", len(corpus.Scenarios), len(corpus.Restarts), err)
 	}
 	for _, scenario := range corpus.Scenarios {
 		t.Run(scenario.Name, func(t *testing.T) {
 			t.Parallel()
-			proof{ask: func(s *provenServer) any {
-				r := &resumed{provenServer: s, mode: scenario.Mode, browsers: map[string]*framed{}, tokens: map[string]string{}}
-				r.connectWorker()
-				for i, step := range scenario.Steps {
-					answer := r.take(step)
-					if told := r.told(len(step.Worker)); !reflect.DeepEqual(answer, step.Answer) || !reflect.DeepEqual(told, step.Worker) {
-						t.Errorf("step %d, %s of %s: %v and the worker is told %v, want %v and %v",
-							i+1, step.Do, step.Browser, answer, told, step.Answer, step.Worker)
-					}
-				}
-				return nil
-			}}.answer(t, document{"sessions": []any{resumable("s1", scenario.Mode), resumable("s2", "open")}})
+			scenario.play(t, nil)
+		})
+	}
+	for _, scenario := range corpus.Restarts {
+		t.Run(scenario.Name, func(t *testing.T) {
+			t.Parallel()
+			scenario.play(t, document{"control_plane": document{
+				"backend": "sqlite", "database_url": filepath.Join(t.TempDir(), "plane.db"),
+			}})
 		})
 	}
 }

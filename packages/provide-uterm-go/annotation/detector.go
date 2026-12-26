@@ -67,7 +67,7 @@ func (d *PatternDetector) Scan(eventType, text string, seq int) ([]Annotation, i
 		if !rule.AppliesTo(eventType) {
 			continue
 		}
-		loc := rule.Pattern.FindStringIndex(text)
+		loc := rule.Find(text)
 		if loc == nil {
 			continue
 		}

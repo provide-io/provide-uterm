@@ -55,14 +55,14 @@ var answeredBy = map[string]func(url string) bool{
 		return meta.Exists
 	},
 	"pam_owner_hook": func(url string) bool {
-		pi := NewPamIntegration(ownerHookAt(url), newFakeRegistry(), nil, quietLogger())
+		pi := NewPamIntegration(ownerHookAt(url), newFakeRegistry(), nil, nil, quietLogger())
 		decided, err := pi.askOwner(context.Background(), pty.PamEvent{Username: "u"}, "s1", false)
 		return err == nil && decided["owner"] == "alice"
 	},
 	"pam_relay_tunnel": func(url string) bool {
 		token := "t"
 		cfg := serverconfig.PamConfig{RelayURL: &url, RelayToken: &token}
-		workerToken, _, err := NewPamIntegration(cfg, newFakeRegistry(), nil, quietLogger()).
+		workerToken, _, err := NewPamIntegration(cfg, newFakeRegistry(), nil, nil, quietLogger()).
 			createRelayTunnel(context.Background(), "s1", "d")
 		return err == nil && workerToken == "t"
 	},

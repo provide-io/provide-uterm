@@ -51,7 +51,10 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	displayName := strDefault(stringField(body, "display_name"), connectorType)
-	inputMode := strDefault(stringField(body, "input_mode"), "open")
+	inputMode, given := body["input_mode"] // The registry judges it as it is spelled.
+	if !given {
+		inputMode = "open"
+	}
 	connectorConfig := map[string]any{}
 	for k, v := range body {
 		if _, reserved := reservedConnectKeys[k]; !reserved {

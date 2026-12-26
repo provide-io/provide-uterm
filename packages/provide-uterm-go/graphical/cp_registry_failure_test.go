@@ -118,6 +118,7 @@ func (e *fakeEngine) TokenStore(cp.Tx) cp.TokenStore                      { retu
 func (e *fakeEngine) ApprovalStore(cp.Tx) cp.ApprovalStore                { return nil }
 func (e *fakeEngine) LeaseStore(cp.Tx) cp.LeaseStore                      { return nil }
 
+func (e *fakeEngine) SSHKeyStore(cp.Tx) cp.SSHKeyStore { return nil }
 func (e *fakeEngine) GraphicalTargetStore(cp.Tx) cp.GraphicalTargetStore { return e.store }
 
 func failingRegistry(t *testing.T, mode failMode) (*graphical.ControlPlaneRegistry, graphical.Scope) {

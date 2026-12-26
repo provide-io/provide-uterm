@@ -38,6 +38,9 @@ func (s *Server) StartSweeps(ctx context.Context) {
 			s.launchSweep(ctx, time.Duration(s.cfg.ControlPlane.ReapIntervalS)*time.Second, s.reapControlPlane)
 		}
 		s.startNodeRegistryHeartbeat(ctx)
+		if s.logins != nil {
+			s.sweepWG.Go(func() { s.logins.KeepRechecking(ctx) })
+		}
 	})
 }
 

@@ -1,0 +1,1319 @@
+{
+  "generator": "packages/provide-uterm-ts/testdata/gen_cfkept_golden.py",
+  "kept": 8192,
+  "looked_through": 16384,
+  "rows": [
+    {
+      "chars": 2359,
+      "end": "---------------------------------------,",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr,",
+          149
+        ],
+        [
+          "-",
+          123
+        ],
+        [
+          ",AKIAABCD",
+          1
+        ],
+        [
+          "EFGHABCDEFGH,",
+          1
+        ],
+        [
+          "and so on,",
+          9
+        ]
+      ],
+      "name": "an AWS key id cut off, after a comma",
+      "sha256": "5ed026ca55b65ce7e01b1927ec9b5e7b07ee382dc3c238d1b77af56efc92f296"
+    },
+    {
+      "chars": 2234,
+      "end": "_REDACTED]|[JWT_REDACTED]|[JWT_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr|",
+          149
+        ],
+        [
+          "-",
+          123
+        ],
+        [
+          "|AKIAABCD",
+          1
+        ],
+        [
+          "EFGHABCDEFGH|",
+          1
+        ],
+        [
+          "and so on|",
+          9
+        ]
+      ],
+      "name": "an AWS key id cut off, after a bar",
+      "sha256": "dc55690735212ab13f56469ec4ec41587b9cf36ab03cbda3d1c56c20b48cbaa5"
+    },
+    {
+      "chars": 2359,
+      "end": "--------------------------------------- ",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          149
+        ],
+        [
+          "-",
+          123
+        ],
+        [
+          " AKIAABCD",
+          1
+        ],
+        [
+          "EFGHABCDEFGH ",
+          1
+        ],
+        [
+          "and so on ",
+          9
+        ]
+      ],
+      "name": "an AWS key id cut off, after a blank",
+      "sha256": "83c4db713b84c627e636b1ac85f5b503ed46673584f6d739090c8ca6622cf78f"
+    },
+    {
+      "chars": 2359,
+      "end": "---------------------------------------\n",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n",
+          149
+        ],
+        [
+          "-",
+          123
+        ],
+        [
+          "\nAKIAABCD",
+          1
+        ],
+        [
+          "EFGHABCDEFGH\n",
+          1
+        ],
+        [
+          "and so on\n",
+          9
+        ]
+      ],
+      "name": "an AWS key id cut off, after a new line",
+      "sha256": "9c40d9c2a25e828a0a221fe9265347348f105caf984d494b7f30ec3edeb505a2"
+    },
+    {
+      "chars": 2411,
+      "end": "---------------------------------------,",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr,",
+          148
+        ],
+        [
+          "-",
+          190
+        ],
+        [
+          ",aws_secr",
+          1
+        ],
+        [
+          "et_access_key=wJalrXUtnFwJalrXUtnFwJalrXUtnFwJalrXUtnF,",
+          1
+        ],
+        [
+          "and so on,",
+          9
+        ]
+      ],
+      "name": "an AWS secret cut off, after a comma",
+      "sha256": "af36c5ad6b8810dc986e475835947e3734f701d46b1011b2ca212a22225e2af6"
+    },
+    {
+      "chars": 2219,
+      "end": "_REDACTED]|[JWT_REDACTED]|[JWT_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr|",
+          148
+        ],
+        [
+          "-",
+          190
+        ],
+        [
+          "|aws_secr",
+          1
+        ],
+        [
+          "et_access_key=wJalrXUtnFwJalrXUtnFwJalrXUtnFwJalrXUtnF|",
+          1
+        ],
+        [
+          "and so on|",
+          9
+        ]
+      ],
+      "name": "an AWS secret cut off, after a bar",
+      "sha256": "efba94a111b5f89f40a170c181e10a166085cb5f4b42d1c13452c4e534196854"
+    },
+    {
+      "chars": 2411,
+      "end": "--------------------------------------- ",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          148
+        ],
+        [
+          "-",
+          190
+        ],
+        [
+          " aws_secr",
+          1
+        ],
+        [
+          "et_access_key=wJalrXUtnFwJalrXUtnFwJalrXUtnFwJalrXUtnF ",
+          1
+        ],
+        [
+          "and so on ",
+          9
+        ]
+      ],
+      "name": "an AWS secret cut off, after a blank",
+      "sha256": "3cb027f91988c83c38d5969deb1f4998cf7e68e4bbab71261ff56455216fa6ab"
+    },
+    {
+      "chars": 2411,
+      "end": "---------------------------------------\n",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n",
+          148
+        ],
+        [
+          "-",
+          190
+        ],
+        [
+          "\naws_secr",
+          1
+        ],
+        [
+          "et_access_key=wJalrXUtnFwJalrXUtnFwJalrXUtnFwJalrXUtnF\n",
+          1
+        ],
+        [
+          "and so on\n",
+          9
+        ]
+      ],
+      "name": "an AWS secret cut off, after a new line",
+      "sha256": "dcc5f62e4da34f5a58c999ace9060787e5245d95307941aac0fb5ebdc5c5266b"
+    },
+    {
+      "chars": 2433,
+      "end": "---------------------------------------,",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr,",
+          148
+        ],
+        [
+          "-",
+          212
+        ],
+        [
+          ",ghp_a1B2",
+          1
+        ],
+        [
+          "c3D4e5F6a1B2c3D4e5F6a1B2c3D4e5F6,",
+          1
+        ],
+        [
+          "and so on,",
+          9
+        ]
+      ],
+      "name": "a GitHub token cut off, after a comma",
+      "sha256": "054ccd950be0313d05245c8603b0a343272c6c3b962cb7b718d117257424f10f"
+    },
+    {
+      "chars": 2219,
+      "end": "_REDACTED]|[JWT_REDACTED]|[JWT_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr|",
+          148
+        ],
+        [
+          "-",
+          212
+        ],
+        [
+          "|ghp_a1B2",
+          1
+        ],
+        [
+          "c3D4e5F6a1B2c3D4e5F6a1B2c3D4e5F6|",
+          1
+        ],
+        [
+          "and so on|",
+          9
+        ]
+      ],
+      "name": "a GitHub token cut off, after a bar",
+      "sha256": "efba94a111b5f89f40a170c181e10a166085cb5f4b42d1c13452c4e534196854"
+    },
+    {
+      "chars": 2433,
+      "end": "--------------------------------------- ",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          148
+        ],
+        [
+          "-",
+          212
+        ],
+        [
+          " ghp_a1B2",
+          1
+        ],
+        [
+          "c3D4e5F6a1B2c3D4e5F6a1B2c3D4e5F6 ",
+          1
+        ],
+        [
+          "and so on ",
+          9
+        ]
+      ],
+      "name": "a GitHub token cut off, after a blank",
+      "sha256": "c1e79a39f61f1bfdc8298686d6de571e30f601ba15685de337f1bc516d65df2c"
+    },
+    {
+      "chars": 2433,
+      "end": "---------------------------------------\n",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n",
+          148
+        ],
+        [
+          "-",
+          212
+        ],
+        [
+          "\nghp_a1B2",
+          1
+        ],
+        [
+          "c3D4e5F6a1B2c3D4e5F6a1B2c3D4e5F6\n",
+          1
+        ],
+        [
+          "and so on\n",
+          9
+        ]
+      ],
+      "name": "a GitHub token cut off, after a new line",
+      "sha256": "9f6cad96536b172b938055e0a9de2020df16b1f9fbbb09c0a5c2099e3f67f1d3"
+    },
+    {
+      "chars": 2422,
+      "end": "---------------------------------------,",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr,",
+          148
+        ],
+        [
+          "-",
+          201
+        ],
+        [
+          ",xoxb-123",
+          1
+        ],
+        [
+          "456789012-123456789012-abcdefghijabcdefghij,",
+          1
+        ],
+        [
+          "and so on,",
+          9
+        ]
+      ],
+      "name": "a Slack token cut off, after a comma",
+      "sha256": "8275197dd6a643a3b3a620ee46e07462ce7f3ec94c3fb82dd3b279294628228a"
+    },
+    {
+      "chars": 2219,
+      "end": "_REDACTED]|[JWT_REDACTED]|[JWT_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr|",
+          148
+        ],
+        [
+          "-",
+          201
+        ],
+        [
+          "|xoxb-123",
+          1
+        ],
+        [
+          "456789012-123456789012-abcdefghijabcdefghij|",
+          1
+        ],
+        [
+          "and so on|",
+          9
+        ]
+      ],
+      "name": "a Slack token cut off, after a bar",
+      "sha256": "efba94a111b5f89f40a170c181e10a166085cb5f4b42d1c13452c4e534196854"
+    },
+    {
+      "chars": 2422,
+      "end": "--------------------------------------- ",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          148
+        ],
+        [
+          "-",
+          201
+        ],
+        [
+          " xoxb-123",
+          1
+        ],
+        [
+          "456789012-123456789012-abcdefghijabcdefghij ",
+          1
+        ],
+        [
+          "and so on ",
+          9
+        ]
+      ],
+      "name": "a Slack token cut off, after a blank",
+      "sha256": "22a0dbf5673d8862b7e82a1338bec7cf8a3c42c87790467d133071355a7e050a"
+    },
+    {
+      "chars": 2422,
+      "end": "---------------------------------------\n",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n",
+          148
+        ],
+        [
+          "-",
+          201
+        ],
+        [
+          "\nxoxb-123",
+          1
+        ],
+        [
+          "456789012-123456789012-abcdefghijabcdefghij\n",
+          1
+        ],
+        [
+          "and so on\n",
+          9
+        ]
+      ],
+      "name": "a Slack token cut off, after a new line",
+      "sha256": "43d1890556534c2313baf7e4a3f2b4491f7cfa62df996fc83499f85aaca982f8"
+    },
+    {
+      "chars": 2423,
+      "end": "---------------------------------------,",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr,",
+          148
+        ],
+        [
+          "-",
+          202
+        ],
+        [
+          ",eyJhbGci",
+          1
+        ],
+        [
+          "OiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpM,",
+          1
+        ],
+        [
+          "and so on,",
+          9
+        ]
+      ],
+      "name": "a JWT cut off, after a comma",
+      "sha256": "77bc103ff0c40c66c73fdf9abd3fc75a4784fca2e5576b985083f214849e923d"
+    },
+    {
+      "chars": 2219,
+      "end": "_REDACTED]|[JWT_REDACTED]|[JWT_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr|",
+          148
+        ],
+        [
+          "-",
+          202
+        ],
+        [
+          "|eyJhbGci",
+          1
+        ],
+        [
+          "OiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpM|",
+          1
+        ],
+        [
+          "and so on|",
+          9
+        ]
+      ],
+      "name": "a JWT cut off, after a bar",
+      "sha256": "efba94a111b5f89f40a170c181e10a166085cb5f4b42d1c13452c4e534196854"
+    },
+    {
+      "chars": 2423,
+      "end": "--------------------------------------- ",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          148
+        ],
+        [
+          "-",
+          202
+        ],
+        [
+          " eyJhbGci",
+          1
+        ],
+        [
+          "OiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpM ",
+          1
+        ],
+        [
+          "and so on ",
+          9
+        ]
+      ],
+      "name": "a JWT cut off, after a blank",
+      "sha256": "88f2f556d611cc246c790e2b340a8f0a103dede1608dd563741cb5c58e5955f9"
+    },
+    {
+      "chars": 2423,
+      "end": "---------------------------------------\n",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n",
+          148
+        ],
+        [
+          "-",
+          202
+        ],
+        [
+          "\neyJhbGci",
+          1
+        ],
+        [
+          "OiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpM\n",
+          1
+        ],
+        [
+          "and so on\n",
+          9
+        ]
+      ],
+      "name": "a JWT cut off, after a new line",
+      "sha256": "50f4e3524d4b7395567749e47b421a395acdc19c286bf9d5766ffcfa3edb53e2"
+    },
+    {
+      "chars": 2365,
+      "end": "---------------------------------------,",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr,",
+          149
+        ],
+        [
+          "-",
+          129
+        ],
+        [
+          ",token=s3",
+          1
+        ],
+        [
+          "cr3ts3cr3ts3cr3ts3cr3t,",
+          1
+        ],
+        [
+          "and so on,",
+          9
+        ]
+      ],
+      "name": "a token cut off, after a comma",
+      "sha256": "3cedf6cab6ec4898321a5a217d158e3776713a17754400f0d00507ab8bca3eeb"
+    },
+    {
+      "chars": 2234,
+      "end": "_REDACTED]|[JWT_REDACTED]|[JWT_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr|",
+          149
+        ],
+        [
+          "-",
+          129
+        ],
+        [
+          "|token=s3",
+          1
+        ],
+        [
+          "cr3ts3cr3ts3cr3ts3cr3t|",
+          1
+        ],
+        [
+          "and so on|",
+          9
+        ]
+      ],
+      "name": "a token cut off, after a bar",
+      "sha256": "dc55690735212ab13f56469ec4ec41587b9cf36ab03cbda3d1c56c20b48cbaa5"
+    },
+    {
+      "chars": 2365,
+      "end": "--------------------------------------- ",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          149
+        ],
+        [
+          "-",
+          129
+        ],
+        [
+          " token=s3",
+          1
+        ],
+        [
+          "cr3ts3cr3ts3cr3ts3cr3t ",
+          1
+        ],
+        [
+          "and so on ",
+          9
+        ]
+      ],
+      "name": "a token cut off, after a blank",
+      "sha256": "02601078fb548502742a21b14effcc6015660c6b028d1727f17893f89f5d728c"
+    },
+    {
+      "chars": 2365,
+      "end": "---------------------------------------\n",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n",
+          149
+        ],
+        [
+          "-",
+          129
+        ],
+        [
+          "\ntoken=s3",
+          1
+        ],
+        [
+          "cr3ts3cr3ts3cr3ts3cr3t\n",
+          1
+        ],
+        [
+          "and so on\n",
+          9
+        ]
+      ],
+      "name": "a token cut off, after a new line",
+      "sha256": "fe8e1e5de3a334637f48f4e6ce47bcb31f91ca1dedfa216e4fe3ab71a5e1d0a7"
+    },
+    {
+      "chars": 2365,
+      "end": "---------------------------------------,",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr,",
+          149
+        ],
+        [
+          "-",
+          129
+        ],
+        [
+          ",api_key=",
+          1
+        ],
+        [
+          "s3cr3ts3cr3ts3cr3ts3cr3t,",
+          1
+        ],
+        [
+          "and so on,",
+          9
+        ]
+      ],
+      "name": "an API key cut off, after a comma",
+      "sha256": "3cedf6cab6ec4898321a5a217d158e3776713a17754400f0d00507ab8bca3eeb"
+    },
+    {
+      "chars": 2234,
+      "end": "_REDACTED]|[JWT_REDACTED]|[JWT_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr|",
+          149
+        ],
+        [
+          "-",
+          129
+        ],
+        [
+          "|api_key=",
+          1
+        ],
+        [
+          "s3cr3ts3cr3ts3cr3ts3cr3t|",
+          1
+        ],
+        [
+          "and so on|",
+          9
+        ]
+      ],
+      "name": "an API key cut off, after a bar",
+      "sha256": "dc55690735212ab13f56469ec4ec41587b9cf36ab03cbda3d1c56c20b48cbaa5"
+    },
+    {
+      "chars": 2365,
+      "end": "--------------------------------------- ",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          149
+        ],
+        [
+          "-",
+          129
+        ],
+        [
+          " api_key=",
+          1
+        ],
+        [
+          "s3cr3ts3cr3ts3cr3ts3cr3t ",
+          1
+        ],
+        [
+          "and so on ",
+          9
+        ]
+      ],
+      "name": "an API key cut off, after a blank",
+      "sha256": "02601078fb548502742a21b14effcc6015660c6b028d1727f17893f89f5d728c"
+    },
+    {
+      "chars": 2365,
+      "end": "---------------------------------------\n",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n",
+          149
+        ],
+        [
+          "-",
+          129
+        ],
+        [
+          "\napi_key=",
+          1
+        ],
+        [
+          "s3cr3ts3cr3ts3cr3ts3cr3t\n",
+          1
+        ],
+        [
+          "and so on\n",
+          9
+        ]
+      ],
+      "name": "an API key cut off, after a new line",
+      "sha256": "fe8e1e5de3a334637f48f4e6ce47bcb31f91ca1dedfa216e4fe3ab71a5e1d0a7"
+    },
+    {
+      "chars": 2383,
+      "end": "--------------------,[PASSWORD_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr,",
+          149
+        ],
+        [
+          "-",
+          128
+        ],
+        [
+          ",password",
+          1
+        ],
+        [
+          "=s3cr3ts3cr3ts3cr3ts3cr3t,",
+          1
+        ],
+        [
+          "and so on,",
+          9
+        ]
+      ],
+      "name": "a password cut off, after a comma",
+      "sha256": "634516c675475cdf7eb73dcae223b0e338feded2c44bd2de4990b77503bd2b62"
+    },
+    {
+      "chars": 2383,
+      "end": "--------------------|[PASSWORD_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr|",
+          149
+        ],
+        [
+          "-",
+          128
+        ],
+        [
+          "|password",
+          1
+        ],
+        [
+          "=s3cr3ts3cr3ts3cr3ts3cr3t|",
+          1
+        ],
+        [
+          "and so on|",
+          9
+        ]
+      ],
+      "name": "a password cut off, after a bar",
+      "sha256": "72d5dbeacd91e24eba04619665872eebd3ead7998b9901e3661303861cf97004"
+    },
+    {
+      "chars": 2383,
+      "end": "-------------------- [PASSWORD_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          149
+        ],
+        [
+          "-",
+          128
+        ],
+        [
+          " password",
+          1
+        ],
+        [
+          "=s3cr3ts3cr3ts3cr3ts3cr3t ",
+          1
+        ],
+        [
+          "and so on ",
+          9
+        ]
+      ],
+      "name": "a password cut off, after a blank",
+      "sha256": "1f252fcb654733b9f9a1f7e12a2335bee3760fd2c5d170e2aa07d715a76d5c2a"
+    },
+    {
+      "chars": 2383,
+      "end": "--------------------\n[PASSWORD_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n",
+          149
+        ],
+        [
+          "-",
+          128
+        ],
+        [
+          "\npassword",
+          1
+        ],
+        [
+          "=s3cr3ts3cr3ts3cr3ts3cr3t\n",
+          1
+        ],
+        [
+          "and so on\n",
+          9
+        ]
+      ],
+      "name": "a password cut off, after a new line",
+      "sha256": "dc18cbec3a83aa6baf9a00544e26fdbe3336ef2dd4d4d759b647fe8d1bd21330"
+    },
+    {
+      "chars": 2388,
+      "end": "-----------------,[PRIVATE_KEY_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr,",
+          147
+        ],
+        [
+          "-",
+          160
+        ],
+        [
+          ",-----BEG",
+          1
+        ],
+        [
+          "IN RSA PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END RSA PRIVATE KEY-----,",
+          1
+        ],
+        [
+          "and so on,",
+          9
+        ]
+      ],
+      "name": "a private key cut off, after a comma",
+      "sha256": "eaccc18d22fcfa389073803d9394e216df6abf610f780e4161a83efed648874b"
+    },
+    {
+      "chars": 2388,
+      "end": "-----------------|[PRIVATE_KEY_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr|",
+          147
+        ],
+        [
+          "-",
+          160
+        ],
+        [
+          "|-----BEG",
+          1
+        ],
+        [
+          "IN RSA PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END RSA PRIVATE KEY-----|",
+          1
+        ],
+        [
+          "and so on|",
+          9
+        ]
+      ],
+      "name": "a private key cut off, after a bar",
+      "sha256": "f631a6b1b4a73c576bd6c12ca0e0708d3654d1d3862a627087ce48dd529d2093"
+    },
+    {
+      "chars": 2388,
+      "end": "----------------- [PRIVATE_KEY_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          147
+        ],
+        [
+          "-",
+          160
+        ],
+        [
+          " -----BEG",
+          1
+        ],
+        [
+          "IN RSA PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END RSA PRIVATE KEY----- ",
+          1
+        ],
+        [
+          "and so on ",
+          9
+        ]
+      ],
+      "name": "a private key cut off, after a blank",
+      "sha256": "a1718c0791a0eedcb4cbff78a2adeb08a8d19e398b64746b78034c505c78bd00"
+    },
+    {
+      "chars": 2388,
+      "end": "-----------------\n[PRIVATE_KEY_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n",
+          147
+        ],
+        [
+          "-",
+          160
+        ],
+        [
+          "\n-----BEG",
+          1
+        ],
+        [
+          "IN RSA PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END RSA PRIVATE KEY-----\n",
+          1
+        ],
+        [
+          "and so on\n",
+          9
+        ]
+      ],
+      "name": "a private key cut off, after a new line",
+      "sha256": "626fec9ae2772924f61fade0eadc91b86e1aa58ba19df8d279deca645ecc6cdf"
+    },
+    {
+      "chars": 2314,
+      "end": "-----------------,[PRIVATE_KEY_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr,",
+          144
+        ],
+        [
+          "-",
+          131
+        ],
+        [
+          ",-----BEG",
+          1
+        ],
+        [
+          "IN RSA PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END RSA PRIVATE KEY-----,",
+          1
+        ],
+        [
+          "and so on,",
+          9
+        ]
+      ],
+      "name": "the last line of a private key cut off, after a comma",
+      "sha256": "3004a1c1b403c59a84ba230000e34148d4db251aab16b441e6cedea061d6ca0a"
+    },
+    {
+      "chars": 2314,
+      "end": "-----------------|[PRIVATE_KEY_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr|",
+          144
+        ],
+        [
+          "-",
+          131
+        ],
+        [
+          "|-----BEG",
+          1
+        ],
+        [
+          "IN RSA PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END RSA PRIVATE KEY-----|",
+          1
+        ],
+        [
+          "and so on|",
+          9
+        ]
+      ],
+      "name": "the last line of a private key cut off, after a bar",
+      "sha256": "b3f400a31d3a1ed91671054c05f5ab6b2b23df70d9f10835e373a1628651b3a7"
+    },
+    {
+      "chars": 2314,
+      "end": "----------------- [PRIVATE_KEY_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          144
+        ],
+        [
+          "-",
+          131
+        ],
+        [
+          " -----BEG",
+          1
+        ],
+        [
+          "IN RSA PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END RSA PRIVATE KEY----- ",
+          1
+        ],
+        [
+          "and so on ",
+          9
+        ]
+      ],
+      "name": "the last line of a private key cut off, after a blank",
+      "sha256": "5b580a21f84f37d5d9ff05a9387e23bf87215879c0b3df5daf5dcbfd0dea0d7e"
+    },
+    {
+      "chars": 2314,
+      "end": "-----------------\n[PRIVATE_KEY_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\n",
+          144
+        ],
+        [
+          "-",
+          131
+        ],
+        [
+          "\n-----BEG",
+          1
+        ],
+        [
+          "IN RSA PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END RSA PRIVATE KEY-----\n",
+          1
+        ],
+        [
+          "and so on\n",
+          9
+        ]
+      ],
+      "name": "the last line of a private key cut off, after a new line",
+      "sha256": "de465cc3abc09c51014e69cec35c722859b7d10c5af73204146c44654595dd84"
+    },
+    {
+      "chars": 75,
+      "end": "REDACTED] [JWT_REDACTED] [JWT_REDACTED] ",
+      "input": [
+        [
+          "eyJaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.eyJbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc ",
+          40
+        ]
+      ],
+      "name": "many JWTs with blanks between them",
+      "sha256": "4719d5559e50fd682d47680c3ad2056bd5a83bdc36a79bce549a4bafde2f360c"
+    },
+    {
+      "chars": 74,
+      "end": "_REDACTED]|[JWT_REDACTED]|[JWT_REDACTED]",
+      "input": [
+        [
+          "eyJaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.eyJbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc|",
+          40
+        ]
+      ],
+      "name": "many JWTs with nothing but bars between them",
+      "sha256": "afb054dfa7842af55dc686f0b50a30e94014ad0098c4ba3398abdaa8a2862ac7"
+    },
+    {
+      "chars": 689,
+      "end": "ATE_KEY_REDACTED]\n[PRIVATE_KEY_REDACTED]",
+      "input": [
+        [
+          "-----BEGIN RSA PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END RSA PRIVATE KEY-----\n",
+          60
+        ]
+      ],
+      "name": "many private keys",
+      "sha256": "ba917cd64e5aeab0020dbef00428e10bcecdaf83963b5017270ae96587590cf3"
+    },
+    {
+      "chars": 6980,
+      "end": "word word word word word word word word ",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          100
+        ],
+        [
+          "word ",
+          9000
+        ]
+      ],
+      "name": "words after secrets",
+      "sha256": "cf1144889c8ae60000032cc8691ed6c89180abb74bb2f2757fdd0d85869ff326"
+    },
+    {
+      "chars": 8192,
+      "end": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "input": [
+        [
+          "b",
+          100000
+        ]
+      ],
+      "name": "one word that is longer than all that is looked through",
+      "sha256": "b62fe49961def859a2ffd6c227d89267409abeab00179eecdef9711d5798bd5f"
+    },
+    {
+      "chars": 8192,
+      "end": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "input": [
+        [
+          "a ",
+          1
+        ],
+        [
+          "b",
+          100000
+        ]
+      ],
+      "name": "such a word after a short one",
+      "sha256": "893898fdcb11b2b45cbcc006f15b17a29672f4bde416edd128344a7130578356"
+    },
+    {
+      "chars": 1500,
+      "end": "REDACTED] [JWT_REDACTED] [JWT_REDACTED] ",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          100
+        ],
+        [
+          "b",
+          100000
+        ]
+      ],
+      "name": "such a word after secrets",
+      "sha256": "6bd1a3d6aa6b2a686848f26e5273c17a39a4a74380bae22f7ad805bdd4440d78"
+    },
+    {
+      "chars": 8192,
+      "end": "DACTED],[PASSWORD_REDACTED],[PASSWORD_RE",
+      "input": [
+        [
+          "pwd=a,",
+          7000
+        ]
+      ],
+      "name": "secrets that become longer",
+      "sha256": "f8f6e10b32fdec43d62e84b5c0e934bd66c0951e5064231017640087897e65f1"
+    },
+    {
+      "chars": 8192,
+      "end": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+      "input": [
+        [
+          "\ud83d\ude00",
+          20000
+        ]
+      ],
+      "name": "characters beyond the first plane",
+      "sha256": "233619215231f1923635b5dea857c5d31037824c5d0bc95f3d4ce7a2efed468c"
+    },
+    {
+      "chars": 6984,
+      "end": "\ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 \ud83d\ude00 ",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          100
+        ],
+        [
+          "\ud83d\ude00 ",
+          20000
+        ]
+      ],
+      "name": "such characters after secrets",
+      "sha256": "fd113bee32ffc43bd495430d8b443cc1bb93d164426faac40ad2c6d8aebdfa2a"
+    },
+    {
+      "chars": 2471,
+      "end": "----------------------- [TOKEN_REDACTED]",
+      "input": [
+        [
+          "eyJpppppppppppppppppppppppppppppppp.eyJqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq.rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr ",
+          148
+        ],
+        [
+          "-",
+          234
+        ],
+        [
+          " token=s3cr3ts3cr3t",
+          1
+        ]
+      ],
+      "name": "as much as is looked through, its last word a whole one",
+      "sha256": "39e8b128e91b85d85e69c0b112850ae2411bf88f302dde7d8be52bd78bb22ca6"
+    },
+    {
+      "chars": 8192,
+      "end": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "input": [
+        [
+          "x",
+          8192
+        ]
+      ],
+      "name": "exactly as much as is kept",
+      "sha256": "18f8d2eb4a387bbc1e37ec099a7326805739bc9c99ecf0f14b808a5bcb65bf49"
+    },
+    {
+      "chars": 8192,
+      "end": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "input": [
+        [
+          "x",
+          8193
+        ]
+      ],
+      "name": "one more than is kept",
+      "sha256": "18f8d2eb4a387bbc1e37ec099a7326805739bc9c99ecf0f14b808a5bcb65bf49"
+    },
+    {
+      "chars": 8192,
+      "end": "eyJ-eyJ-eyJ-eyJ-eyJ-eyJ-eyJ-eyJ-eyJ-eyJ-",
+      "input": [
+        [
+          "eyJ-",
+          50000
+        ]
+      ],
+      "name": "the beginning of a secret over and over",
+      "sha256": "f4ca25c02c6a37b5390ac633a00b1c663f2b2d02e309ef67df3a87564e093d7d"
+    }
+  ]
+}

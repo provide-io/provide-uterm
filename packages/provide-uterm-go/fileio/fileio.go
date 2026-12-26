@@ -9,14 +9,20 @@ package fileio
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"unicode/utf8"
+
+	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ansi"
 )
@@ -80,12 +86,47 @@ func SecureOpenAppendMode(path string, mode, dirMode os.FileMode) (*os.File, err
 	return f, nil
 }
 
-// statFile and chmodFile are indirection points so tests can exercise the
+// ownerOnly is the mode of a file that nobody but its owner may use.
+const ownerOnly = 0o600
+
+// WritePrivate makes data the content of path, which nobody but its owner may read.
+// Others are kept out before the first byte is written, of a file that was there already
+// as well.
+func WritePrivate(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, ownerOnly) //nolint:gosec // whoever calls says where
+	if err != nil {
+		return err
+	}
+	err = chmodFile(f, ownerOnly)
+	if err == nil {
+		err = f.Truncate(0)
+	}
+	if err == nil {
+		_, err = f.Write(data)
+	}
+	return errors.Join(err, f.Close())
+}
+
+// KeepToOwner takes the file at path, if there is one, from everybody but its owner. One
+// of another user stays as it is, and the log says so.
+func KeepToOwner(path string) {
+	found, err := os.Stat(path)
+	if err == nil && found.Mode().IsRegular() && found.Mode().Perm()&0o077 != 0 {
+		err = chmodPath(path, ownerOnly)
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		logger().Warn("others_may_use_private_file", "path", path, "error", err.Error())
+	}
+}
+
+// statFile, chmodFile, chmodPath and logger are indirection points so tests can exercise the
 // fd-level error paths, which cannot be triggered deterministically through
 // the filesystem.
 var (
 	statFile  = func(f *os.File) (os.FileInfo, error) { return f.Stat() }
 	chmodFile = func(f *os.File, mode os.FileMode) error { return f.Chmod(mode) }
+	chmodPath = os.Chmod
+	logger    = func() *slog.Logger { return ptel.GetLogger(context.Background(), "provide.uterm.file_io") }
 )
 
 // LoadANS loads a .ans file (BBS ANSI art) as latin-1 text: every byte maps

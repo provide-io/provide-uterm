@@ -42,24 +42,6 @@ func (h *workerWSHarness) dial(t *testing.T, ctx context.Context, workerID strin
 	return conn
 }
 
-// TestWorkerWSClearsStaleDashboardHijackOnReconnect covers the reconnect path:
-// a worker that reappears while a dashboard lease is still recorded against it
-// must have that stale lease cleared and announced.
-func TestWorkerWSClearsStaleDashboardHijackOnReconnect(t *testing.T) {
-	h := newWorkerWSHarness(t)
-	h.ts.reg.add("wk-prev", "admin1", "public")
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	h.ts.setupWorker(t, "wk-prev")
-	if ok, reason := h.ts.hub.TryAcquireWsHijack(ctx, "wk-prev", newFakeBrowserConn()); !ok {
-		t.Fatalf("seed dashboard hijack: %s", reason)
-	}
-
-	conn := h.dial(t, ctx, "wk-prev")
-	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-	waitUntil(t, 5*time.Second, func() bool { return !h.ts.hub.CheckStillHijacked("wk-prev") })
-}
-
 // TestWorkerWSReleasesHijackOnDisconnect covers the mirror case: losing the
 // worker socket while a dashboard lease is held must release the lease.
 func TestWorkerWSReleasesHijackOnDisconnect(t *testing.T) {

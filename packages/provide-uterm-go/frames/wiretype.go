@@ -68,7 +68,6 @@ func (HelloFrame) FrameType() string { return TypeHello }
 func (ResumeFrame) FrameType() string { return TypeResume }
 
 // FrameType returns TypeIdentity.
-func (IdentityFrame) FrameType() string { return TypeIdentity }
 
 // FrameType returns TypeSessionToken.
 func (SessionTokenFrame) FrameType() string { return TypeSessionToken }

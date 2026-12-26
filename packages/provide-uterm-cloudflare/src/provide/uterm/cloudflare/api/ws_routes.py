@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_OPEN = 1
 _ROLE_RANK = {"viewer": 0, "operator": 1, "admin": 2}
 
 try:
@@ -49,6 +50,9 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
         return
 
     for frame in frames:
+        if getattr(ws, "readyState", _OPEN) != _OPEN:
+            # It was closed from here, and what else came with the message counts no more.
+            return
         if is_worker:
             # Declared str | None (not the narrow wire Literal) so the browser
             # branch below can hold runtime-only control types like "ack".

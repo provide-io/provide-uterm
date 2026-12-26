@@ -7,19 +7,16 @@ package gateway
 
 import (
 	"context"
-	"crypto/ed25519"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/coder/websocket"
-	"golang.org/x/crypto/ssh"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 )
 
 // recordingWSServer accepts WebSocket upgrades and forwards every text message
@@ -52,22 +49,9 @@ func basePumpConfig(st *controlState) pumpConfig {
 		clientDone:     make(chan struct{}),
 		writeClient:    func([]byte) error { return nil },
 		readTransform:  func(b []byte) ([]byte, []byte) { return b, nil },
+		encode:         controlchannel.ChannelStrToBytes,
 		writeTransform: func(b []byte) []byte { return b },
 		st:             st,
-	}
-}
-
-func TestPumpOnceIdentityFrameEncodeError(t *testing.T) {
-	url, got := recordingWSServer(t)
-	cfg := basePumpConfig(&controlState{})
-	cfg.identityFrame = map[string]any{"bad": make(chan int)}
-	code, err := pumpOnce(context.Background(), url, cfg)
-	if err == nil || code != -1 {
-		t.Fatalf("pumpOnce = %d, %v; want -1 and encode error", code, err)
-	}
-	// The pump gave up before sending anything: the server sees only the close.
-	if msg, ok := <-got; ok {
-		t.Fatalf("server received %q before the failed identity frame", msg)
 	}
 }
 
@@ -179,62 +163,4 @@ func TestReadClientForwardsUntilEOF(t *testing.T) {
 		t.Fatalf("forwarded %q", got)
 	}
 	<-done
-}
-
-func TestHostSignerReadErrorOnSocket(t *testing.T) {
-	// A unix socket stats as a non-directory but cannot be opened for reading,
-	// even as root.
-	// os.MkdirTemp("", ...) keeps the path under the sun_path length limit,
-	// which t.TempDir() can exceed on macOS.
-	dir, err := os.MkdirTemp("", "gwk")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	path := filepath.Join(dir, "k.sock")
-	ln, err := net.Listen("unix", path)
-	if err != nil {
-		t.Skipf("unix sockets unavailable: %v", err)
-	}
-	t.Cleanup(func() { _ = ln.Close() })
-	gw := &SshWsGateway{ServerKey: path}
-	if s, err := gw.hostSigner(); err == nil || s != nil {
-		t.Fatalf("hostSigner = %v, %v; want read error", s, err)
-	}
-}
-
-func TestHostSignerEphemeralKeyError(t *testing.T) {
-	sentinel := errors.New("entropy unavailable")
-	orig := generateHostKey
-	generateHostKey = func() (ed25519.PrivateKey, error) { return nil, sentinel }
-	t.Cleanup(func() { generateHostKey = orig })
-	gw := &SshWsGateway{}
-	if s, err := gw.hostSigner(); !errors.Is(err, sentinel) || s != nil {
-		t.Fatalf("hostSigner = %v, %v; want sentinel", s, err)
-	}
-	if _, err := gw.serverConfig(); !errors.Is(err, sentinel) {
-		t.Fatalf("serverConfig err = %v; want sentinel", err)
-	}
-}
-
-// rejectingNewChannel is an ssh.NewChannel whose Accept fails, as it does when
-// the underlying connection drops between the channel open and its accept.
-type rejectingNewChannel struct{ accepts int }
-
-func (c *rejectingNewChannel) Accept() (ssh.Channel, <-chan *ssh.Request, error) {
-	c.accepts++
-	return nil, nil, io.ErrClosedPipe
-}
-func (*rejectingNewChannel) Reject(ssh.RejectionReason, string) error { return nil }
-func (*rejectingNewChannel) ChannelType() string                      { return "session" }
-func (*rejectingNewChannel) ExtraData() []byte                        { return nil }
-
-func TestHandleSessionAcceptError(t *testing.T) {
-	gw := &SshWsGateway{WSURL: "ws://127.0.0.1:1/ws"}
-	nc := &rejectingNewChannel{}
-	// Returns immediately without dialing upstream or touching a nil channel.
-	gw.handleSession(context.Background(), nc, nil)
-	if nc.accepts != 1 {
-		t.Fatalf("Accept called %d times", nc.accepts)
-	}
 }

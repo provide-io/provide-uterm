@@ -149,12 +149,18 @@ func TestTunnelDataCorpus(t *testing.T) {
 			Channel, Flags byte
 			Hex            string
 		}
-		Shown string
+		Shown, Kept string
 	}
+	var eventChars int
+	decodeCorpus(t, "workerframes", "event_chars", &eventChars)
 	decodeCorpus(t, "workerframes", "tunnel_data", &rows)
 	for _, row := range rows {
 		t.Run(row.Name, func(t *testing.T) {
-			ts := newTestServer(t, nil)
+			ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+				deps.Hub = hub.NewTermHub(hub.TermHubConfig{
+					Clock: deps.Clock, Logger: deps.Logger, AllowWorkersWithoutToken: true, MaxEventDataChars: eventChars,
+				})
+			})
 			ts.reg.add("w1", "admin1", "public")
 			base, stop := wsServer(t, ts)
 			defer stop()
@@ -189,8 +195,73 @@ func TestTunnelDataCorpus(t *testing.T) {
 			for len(viewer.data) > 0 {
 				shown += <-viewer.data
 			}
-			if shown != row.Shown {
-				t.Errorf("shown %q, want %q", shown, row.Shown)
+			kept := ""
+			for _, event := range ts.hub.GetRecentEvents(ctx, "w1", 100) {
+				if data, _ := event["data"].(map[string]any); event["type"] == "term" {
+					kept += data["data"].(string)
+				}
+			}
+			if shown != row.Shown || kept != row.Kept {
+				t.Errorf("shown %q, want %q\nkept %q, want %q", shown, row.Shown, kept, row.Kept)
+			}
+		})
+	}
+}
+
+// TestActivityCorpus replays workerframes_golden § activity: what of a worker keeps its
+// session from being ended for its silence.
+func TestActivityCorpus(t *testing.T) {
+	var rows []struct {
+		Door, Name string
+		Sent       *string
+		Counts     bool
+	}
+	decodeCorpus(t, "workerframes", "activity", &rows)
+	const aWhile = 1000 // seconds
+	for _, row := range rows {
+		t.Run(row.Door+"/"+row.Name, func(t *testing.T) {
+			clock := &laterClock{Clock: hub.NewRealClock()}
+			ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+				deps.Clock = clock
+				deps.Hub = hub.NewTermHub(hub.TermHubConfig{Clock: clock, Logger: deps.Logger, AllowWorkersWithoutToken: true})
+			})
+			ts.reg.add("w1", "admin1", "public")
+			base, stop := wsServer(t, ts)
+			defer stop()
+			path, kind := "/ws/worker/w1/term", websocket.MessageText
+			last := []byte("\x10\x020000002b:" + `{"type":"worker_hello","input_mode":"open"}`)
+			if row.Door == "tunnel" {
+				path, kind = "/tunnel/w1", websocket.MessageBinary
+				last = tunnelclient.EncodeFrame(tunnelclient.ChannelControl, []byte(`{"type":"open","input_mode":"open"}`), tunnelclient.FlagData)
+			}
+			if row.Sent == nil {
+				clock.ahead.Store(aWhile)
+			}
+			worker, _, err := websocket.Dial(t.Context(), base+path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = worker.CloseNow() }()
+			send := func(message []byte) {
+				if err := worker.Write(t.Context(), kind, message); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mode := func() string { return *ts.hub.HijackStateMsgFor(t.Context(), "w1", nil).InputMode }
+			waitUntil(t, 5*time.Second, func() bool { return ts.hub.Registry.Contains("w1") })
+			if row.Sent != nil {
+				waitUntil(t, 5*time.Second, func() bool { return len(ts.hub.GetIdleCandidates(t.Context(), aWhile/2)) == 0 })
+				clock.ahead.Store(aWhile)
+				message := []byte(*row.Sent)
+				if row.Door == "tunnel" {
+					message, _ = hex.DecodeString(*row.Sent)
+				}
+				send(message)
+			}
+			send(last) // which is no activity
+			waitUntil(t, 5*time.Second, func() bool { return mode() == "open" })
+			if silent := len(ts.hub.GetIdleCandidates(t.Context(), aWhile/2)) == 1; silent == row.Counts {
+				t.Errorf("silent %t, want it to count %t", silent, row.Counts)
 			}
 		})
 	}

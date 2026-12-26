@@ -16,8 +16,9 @@ const (
 	OwnedInputInvalidHijack = "invalid_hijack"
 	OwnedInputNoWorker      = "no_worker"
 	OwnedInputSendFailed    = "send_failed"
-	OwnedInputUnsupported   = "unsupported"
-	OwnedInputNotOwner      = "not_owner"
+	// A step is for the agent of a worker, and a tunnel has none.
+	TunnelNotStepped   = "a tunnel cannot be stepped"
+	OwnedInputNotOwner = "not_owner"
 
 	// What a browser typed while its command waited was refused, or is held in turn.
 	replayBlocked = "replay_blocked"
@@ -174,7 +175,7 @@ func (h *TermHub) takeHeldInput(browser BrowserConn) string {
 func (h *TermHub) judgeReplay(
 	ctx context.Context, workerID string, browser BrowserConn, typed string,
 ) (verdict InputVerdict, ok bool) {
-	if len(typed) > h.maxInputChars {
+	if runeLen(typed) > h.maxInputChars {
 		tellBrowser(ctx, browser, "Input too long.")
 		return InputVerdict{}, false
 	}
@@ -226,7 +227,7 @@ func (h *TermHub) sendOwnedInput(
 	}
 
 	sendErr := error(nil)
-	if reservation.IsTunnel && !tunnelSupportsOwnedMessage(msg) {
+	if reservation.IsTunnel && !tunnelTakes(msg) {
 		sendErr = errOwnedInputUnsupported
 	} else {
 		sendErr = h.Router.deliverWorker(ctx, reservation.Worker, reservation.IsTunnel, msg)
@@ -234,7 +235,8 @@ func (h *TermHub) sendOwnedInput(
 	return h.finishOwnedInput(ctx, workerID, claim, reservation, sendErr)
 }
 
-func tunnelSupportsOwnedMessage(msg map[string]any) bool {
+// tunnelTakes reports whether msg is anything that is sent into a tunnel.
+func tunnelTakes(msg map[string]any) bool {
 	msgType := str(msg["type"])
 	return msgType == "input" || httpInspectControlTypes[msgType]
 }
@@ -335,7 +337,7 @@ func (h *TermHub) finishOwnedInput(
 		return result, nil
 	}
 	if errors.Is(sendErr, errOwnedInputUnsupported) {
-		result.Reason = OwnedInputUnsupported
+		result.Reason = TunnelNotStepped
 		return result, nil
 	}
 	result.Reason = OwnedInputSendFailed

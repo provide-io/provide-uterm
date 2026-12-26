@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"sort"
@@ -85,6 +86,14 @@ func refusesTenant(w http.ResponseWriter, body map[string]any) bool {
 
 // handleListSessions lists readable sessions with query filtering + paging.
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
+	limit, ok := boundedQueryInt(w, r, "limit", 50, 1, 200)
+	if !ok {
+		return
+	}
+	offset, ok := boundedQueryInt(w, r, "offset", 0, 0, math.MaxInt)
+	if !ok || !boundedQueryText(w, r, "q", 200) {
+		return
+	}
 	p := principalOf(r)
 	q := r.URL.Query()
 	items := s.deps.Registry.ListWithDefinitions(r.Context())
@@ -100,8 +109,6 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	out = filterSessions(out, q)
 	sortSessions(out, q.Get("sort"), q.Get("order"))
-	limit := queryInt(r, "limit", 50, 1, 200)
-	offset := queryInt(r, "offset", 0, 0, 1<<30)
 	out = pageSessions(out, offset, limit)
 	writeJSON(w, http.StatusOK, out)
 }

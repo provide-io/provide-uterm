@@ -32,7 +32,8 @@ func TestARequestNestsNoDeeperThanItMay(t *testing.T) {
 			t.Errorf("a key %d deep: %d %s", depth, rec.Code, rec.Body.String())
 		}
 		request := httptest.NewRequest(http.MethodPatch, "/", strings.NewReader("{"+pad))
-		if _, ok := decodePreviousBody(request); ok != may {
+		request.Header.Set("Content-Type", "application/json")
+		if _, ok := previousBody(httptest.NewRecorder(), request); ok != may {
 			t.Errorf("a previous session %d deep: %v", depth, ok)
 		}
 	}

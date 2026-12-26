@@ -37,12 +37,8 @@ func (s *Server) registerViewerRoutes(mux *routetable.Table) {
 // jsonWhitespace is the whitespace JSON allows around a value (RFC 8259).
 const jsonWhitespace = " \t\r\n"
 
-// errInvalidRevokeBody and errNotThisSessionsSubject are the two ways a
-// revoke body is refused, each answered 422 with its own detail.
-var (
-	errInvalidRevokeBody      = errors.New("invalid request body")
-	errNotThisSessionsSubject = errors.New("subject must be a share subject of this session")
-)
+// errNotThisSessionsSubject refuses a revoke body that is one, but not for this session.
+var errNotThisSessionsSubject = errors.New("subject must be a share subject of this session")
 
 // requestedSubject returns the share subject the body names, or "" to revoke
 // every share viewer (a session's share subject is never empty). No body, a
@@ -56,7 +52,7 @@ func requestedSubject(r *http.Request, sessionID string) (string, error) {
 	// reading is a 512-byte subject in its envelope.
 	raw, err := io.ReadAll(io.LimitReader(r.Body, serverauth.ShareViewerRevokeBodyMaxBytes+1))
 	if err != nil || len(raw) > serverauth.ShareViewerRevokeBodyMaxBytes {
-		return "", errInvalidRevokeBody
+		return "", errBodyInvalid
 	}
 	// JSON's own whitespace only, as every port trims, so a body of other
 	// Unicode spaces is malformed everywhere rather than empty in some ports.
@@ -64,11 +60,17 @@ func requestedSubject(r *http.Request, sessionID string) (string, error) {
 	if len(raw) == 0 {
 		return "", nil
 	}
+	if !isJSONType(r.Header.Get("Content-Type")) {
+		return "", errBodyInvalid
+	}
 	// Invalid UTF-8 is refused, as the reference refuses it, rather than
 	// decoded with replacement characters into a subject nobody holds.
+	if !utf8.Valid(raw) {
+		return "", errBodyNotUTF8
+	}
 	var fields map[string]json.RawMessage
-	if !utf8.Valid(raw) || boundedjson.Unmarshal(raw, &fields) != nil {
-		return "", errInvalidRevokeBody
+	if boundedjson.Unmarshal(raw, &fields) != nil {
+		return "", errBodyInvalid
 	}
 	// Only a null body decodes to a nil map ({} is an empty one).
 	if fields == nil {
@@ -76,7 +78,7 @@ func requestedSubject(r *http.Request, sessionID string) (string, error) {
 	}
 	for key := range fields {
 		if key != "subject" {
-			return "", errInvalidRevokeBody
+			return "", errBodyInvalid
 		}
 	}
 	token, named := fields["subject"]
@@ -89,7 +91,7 @@ func requestedSubject(r *http.Request, sessionID string) (string, error) {
 	_ = json.Unmarshal(token, &value)
 	subject, isString := value.(string)
 	if !isString || controlchannel.HasLoneSurrogate(string(token)) {
-		return "", errInvalidRevokeBody
+		return "", errBodyInvalid
 	}
 	if !serverauth.IsShareSubjectOf(subject, sessionID) {
 		return "", errNotThisSessionsSubject
@@ -107,8 +109,11 @@ func (s *Server) handleRevokeViewers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	subject, err := requestedSubject(r, id)
-	if err != nil {
+	if errors.Is(err, errNotThisSessionsSubject) {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	if !refuseBody(w, err) {
 		return
 	}
 	authz := s.deps.Authz

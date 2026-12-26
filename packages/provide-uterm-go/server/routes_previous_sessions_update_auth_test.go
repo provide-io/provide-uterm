@@ -147,12 +147,16 @@ var unreadableBodies = map[string]string{
 	"bad utf-8 in a string": "{\"owner\":\"\xff\"}",
 }
 
-func TestABodyThatIsNotAnObjectIs422(t *testing.T) {
+func TestABodyThatIsNotAnObjectIsRefused(t *testing.T) {
 	ts, dir := previousServer(t, 7)
 	before := onDisk(t, dir, alicePrivate)
 	for name, body := range unreadableBodies {
+		status, detail := http.StatusUnprocessableEntity, "invalid request body"
+		if strings.Contains(name, "utf-8") {
+			status, detail = http.StatusBadRequest, "There was an error parsing the body"
+		}
 		code, out := patchPrevious(ts, alicePrivate, body, rootAdmin)
-		if code != http.StatusUnprocessableEntity || out["detail"] != "invalid request body" {
+		if code != status || out["detail"] != detail {
 			t.Errorf("%s: %d %v", name, code, out)
 		}
 	}
