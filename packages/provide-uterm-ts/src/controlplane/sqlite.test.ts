@@ -162,11 +162,11 @@ describe("opening", () => {
 
   it("refuses the file of a newer program, and lets go of it", async () => {
     await planeAt().migrate();
-    meddle("INSERT INTO cp_schema_version VALUES(5, 1)");
+    meddle("INSERT INTO cp_schema_version VALUES(6, 1)");
     const plane = planeAt();
-    await expect(plane.migrate()).rejects.toThrow("its schema is version 5, and this program knows 4");
+    await expect(plane.migrate()).rejects.toThrow("its schema is version 6, and this program knows 5");
     // It has let go of the file and of its turn.
-    meddle("DELETE FROM cp_schema_version WHERE version = 5");
+    meddle("DELETE FROM cp_schema_version WHERE version = 6");
     await expect(plane.migrate()).resolves.toBeUndefined();
   });
 
@@ -214,7 +214,7 @@ describe("the schema", () => {
 
   it("is built once", async () => {
     await planeAt().migrate();
-    const all = [1, 2, 3, 4].map((version) => ({ version, applied_at: NOW }));
+    const all = [1, 2, 3, 4, 5].map((version) => ({ version, applied_at: NOW }));
     expect(peek(versions)).toEqual(all);
     await planeAt().migrate();
     expect(peek(versions)).toEqual(all);
@@ -222,11 +222,13 @@ describe("the schema", () => {
 
   it("is brought forward from an older one", async () => {
     await planeAt().migrate();
-    meddle(`DROP TABLE cp_ssh_keys; DELETE FROM cp_schema_version WHERE version = 4;
+    meddle(`DROP TABLE cp_ssh_keys; DELETE FROM cp_schema_version WHERE version > 3;
+      INSERT INTO cp_resume_tokens VALUES('old', 's', 'admin', 1, 9e9, 0, NULL, NULL);
       UPDATE cp_schema_version SET applied_at = 1; INSERT INTO cp_audit_head VALUES(1, 9, 'hash', 1)`);
     const plane = planeAt();
     await plane.migrate();
-    expect(peek(versions).map((row) => row.applied_at)).toEqual([1, 1, 1, NOW]);
+    expect(peek(versions).map((row) => row.applied_at)).toEqual([1, 1, 1, NOW, NOW]);
+    expect(peek("SELECT * FROM cp_resume_tokens")).toEqual([]);
     expect(await plane.getAuditHead()).toEqual([9, "hash"]);
     expect(await transact(plane, (tx) => tx.sshKeys.countSshKeys())).toBe(0);
   });
@@ -400,6 +402,8 @@ describe("rows", () => {
     };
     expect(await kept()).toStrictEqual({ ...token, wasHijackOwner: false });
     expect(await kept(true)).toStrictEqual({ ...token, wasHijackOwner: true });
+    Object.assign(token, { holder: '["link", "x"]' });
+    expect(await kept()).toStrictEqual({ ...token, wasHijackOwner: false });
   });
 
   it("gives a target without a configuration an empty one", async () => {

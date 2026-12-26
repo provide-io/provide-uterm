@@ -20,8 +20,8 @@ import {
   ConnectionQuotaError,
 } from "../../hub/index.ts";
 import { TokenBucket } from "../../ratelimit/index.ts";
-import type { ServerPrincipal } from "../../serverauth/index.ts";
 import type { SessionHub } from "../session-hub.ts";
+import type { Visitor } from "../withdrawal.ts";
 import { type BrowserSession, dashboardControl, handleBrowserMessage, letRun } from "./browser-messages.ts";
 import { type BrowserConnection, BrowserOutbox, SessionPace } from "./browser-outbox.ts";
 import { BrowserPeer } from "./browser-peer.ts";
@@ -49,7 +49,7 @@ export async function serveBrowser(
   hub: SessionHub,
   workerId: string,
   connection: SocketConnection,
-  principal: ServerPrincipal,
+  visitor: Visitor,
   role: BrowserRole,
   clientAddress?: string,
   onlyWatches = false,
@@ -65,7 +65,7 @@ export async function serveBrowser(
     askForScreen: () => hub.presence.requestSnapshot(workerId),
     logger: hub.logger,
   });
-  const peer = new BrowserPeer(outbox, principal, clientAddress, onlyWatches);
+  const peer = new BrowserPeer(outbox, visitor, clientAddress, onlyWatches);
   try {
     await visit({ hub, workerId, peer, tookOver: false }, outbox, role);
   } finally {

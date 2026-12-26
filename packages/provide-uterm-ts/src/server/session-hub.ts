@@ -394,7 +394,7 @@ export class SessionHub {
         requestSnapshot: (workerId) => this.presence.requestSnapshot(workerId),
       },
       now,
-      createResumeToken: (workerId, role, ws) => this.resume.issue(workerId, role, ws),
+      createResumeToken: (workerId, role, ws) => this.resume.issue(workerId, role, ws as BrowserPeer),
     });
   }
 

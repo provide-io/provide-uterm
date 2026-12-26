@@ -15,6 +15,9 @@
  * a token is latched until its connection has gone, and whoever presents it
  * waits for the latch: read too early, it would say "held nothing" and the
  * operator would silently return as a spectator.
+ *
+ * It also says whom it was given to. Whoever shows it is compared with that by
+ * the one who serves them.
  */
 
 import type { BrowserRole, Connection } from "./models.ts";
@@ -43,13 +46,20 @@ export interface ResumeSession {
   expiresAt: number;
   /** Wall-clock seconds at which it was made, to be compared with the session's own. */
   createdAt: number;
+  /** Whom it was given to, if the server knows them. */
+  holder?: string | undefined;
   /** Whether the connection held the hijack when it ended. */
   wasHijackOwner: boolean;
 }
 
+/** A connection that is given a token, and whose it is. */
+export interface TokenBearer extends Connection {
+  readonly holder?: string | undefined;
+}
+
 /** Where tokens are kept. */
 export interface ResumeTokenStore {
-  create(workerId: string, role: BrowserRole): Promise<string>;
+  create(workerId: string, role: BrowserRole, holder?: string): Promise<string>;
   /** Look at a token without using it up. */
   get(token: string): Promise<ResumeSession | undefined>;
   /** Use a token up. Only one caller ever gets the session. */
@@ -87,7 +97,7 @@ export class InMemoryResumeStore implements ResumeTokenStore {
     return this.#sessions.size;
   }
 
-  async create(workerId: string, role: BrowserRole): Promise<string> {
+  async create(workerId: string, role: BrowserRole, holder?: string): Promise<string> {
     this.#dropExpired();
     const token = newToken();
     this.#sessions.set(token, {
@@ -96,6 +106,7 @@ export class InMemoryResumeStore implements ResumeTokenStore {
       role,
       expiresAt: this.#now() + this.#ttlS,
       createdAt: this.#wallNow(),
+      holder,
       wasHijackOwner: false,
     });
     return token;
@@ -164,8 +175,8 @@ export class ResumeTokens {
   }
 
   /** Make a token for `ws`, which holds it until {@link release}. */
-  async issue(workerId: string, role: BrowserRole, ws: Connection): Promise<string> {
-    const token = await this.store.create(workerId, role);
+  async issue(workerId: string, role: BrowserRole, ws: TokenBearer): Promise<string> {
+    const token = await this.store.create(workerId, role, ws.holder);
     this.bind(ws, token);
     return token;
   }
