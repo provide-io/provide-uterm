@@ -21,6 +21,7 @@ import uuid
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
+from provide.uterm.cloudflare.auth.visitor import READS_TOO_SLOWLY
 
 from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
@@ -58,6 +59,7 @@ from .flow_control import PAUSE as _FLOW_PAUSE
 from .flow_control import RESUME as _FLOW_RESUME
 
 if TYPE_CHECKING:
+    from provide.uterm.cloudflare.auth.visitor import End
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
 
     from .flow_control import FlowController
@@ -171,6 +173,7 @@ class _SessionRuntimeIoMixin:
         def _is_tunnel(self, ws: CFWebSocket) -> bool: ...
         def _attachment_data(self, ws: CFWebSocket) -> dict[str, str]: ...
         def wake_at(self, at: float) -> None: ...
+        def hang_up(self, ws: CFWebSocket, end: End) -> None: ...
 
     @contextlib.asynccontextmanager
     async def input_delivery_guard(self) -> AsyncGenerator[None]:
@@ -537,6 +540,14 @@ class _SessionRuntimeIoMixin:
             # viewer can't stall the producer for everyone. It is resynced with a
             # fresh snapshot once it drains below low-water (see _apply_flow_control).
             if frame_type == "term" and self._flow.is_congested(ws_id):
+                continue
+            # One that has fallen silent is not congested, and there is no more
+            # room for what it does not read. A screen comes once it reads again.
+            now = time.monotonic()
+            if self._flow.is_lost(ws_id, now):
+                self.hang_up(ws, READS_TOO_SLOWLY)
+                continue
+            if frame_type in {"term", "snapshot"} and self._flow.misses(ws_id, now):
                 continue
             try:
                 encoded = (

@@ -17,6 +17,7 @@ alarm, for a change that the object could not be told of.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -71,13 +72,14 @@ class _WithdrawalMixin:
         _alarm_at: float | None
         _deleted_at: float | None
         _ended_sockets: set[str]
+        _hung_up: set[asyncio.Task[None]]
         _entry_due_at: float
         _registry_unreadable: bool
         _tunnel_worker_token_hash: str | None
         _ushell_started: bool
         _all_live_sockets: Any
         _attachment_data: Any
-        _leave: Any
+        _part_with: Any
         _only_watches: Any
         _socket_browser_role: Any
         _socket_role: Any
@@ -128,8 +130,8 @@ class _WithdrawalMixin:
                 ws.close(end.code, end.reason)
         # Nobody who goes is told of the others.
         for ws, _ in ends:
-            await self._leave(ws, "stopped")
             self._ended_sockets.add(self.ws_key(ws))
+            await self._part_with(ws, "stopped")
         async with self.input_delivery_guard():
             hijack_id, holder = self._lease_holder()
             if holder is None:
@@ -142,6 +144,15 @@ class _WithdrawalMixin:
             self.clear_lease()
             await self.push_worker_control("resume", owner="access_withdrawn", lease_s=0)
         await self.broadcast_hijack_state()
+
+    def hang_up(self, ws: CFWebSocket, end: End) -> None:
+        """End what a browser has open. It leaves by itself: whoever sends something may keep others waiting."""
+        with contextlib.suppress(Exception):
+            ws.close(end.code, end.reason)
+        self._ended_sockets.add(self.ws_key(ws))
+        leaving = asyncio.create_task(self._part_with(ws, "stopped"))
+        self._hung_up.add(leaving)
+        leaving.add_done_callback(self._hung_up.discard)
 
     def _who_is_there(self) -> tuple[list[CFWebSocket], list[CFWebSocket]]:
         """The worker with whoever else came as one, and the browsers."""
