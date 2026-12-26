@@ -8,12 +8,12 @@ use serde_json::{Map, Number, Value};
 use thiserror::Error;
 
 use super::{parse_header, DLE, MAX_CONTROL_PAYLOAD_BYTES};
-use crate::pycompat::{has_lone_surrogate, loads, replace_lone_surrogates};
+use crate::pycompat::{
+    has_lone_surrogate, loads_deep, nesting, replace_lone_surrogates, PARSER_MAX_NESTING,
+};
 
 const DEFAULT_MAX_BUFFER_BYTES: usize = 10_485_760;
 const DEFAULT_MAX_FRAME_DEPTH: usize = 32;
-/// Deepest nesting `serde_json` parses into a `Value`.
-const PARSER_MAX_DEPTH: usize = 127;
 
 /// A malformed inline control frame.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -126,7 +126,7 @@ impl Decoder {
             .min(MAX_CONTROL_PAYLOAD_BYTES),
             max_buffer_bytes: or_default(options.max_buffer_bytes, DEFAULT_MAX_BUFFER_BYTES),
             max_frame_depth: or_default(options.max_frame_depth, DEFAULT_MAX_FRAME_DEPTH)
-                .min(PARSER_MAX_DEPTH),
+                .min(PARSER_MAX_NESTING),
             on_error: options.on_error,
             buffered: String::new(),
         }
@@ -251,7 +251,7 @@ impl Decoder {
     }
 
     fn parse_payload(&self, raw: &str) -> Result<Map<String, Value>, ProtocolError> {
-        if bracket_depth(raw) > PARSER_MAX_DEPTH {
+        if nesting(raw.as_bytes()) > PARSER_MAX_NESTING {
             // Too deep to build a Value. Validating without building one is
             // iterative, so malformed and merely-too-deep stay distinct.
             serde_json::from_str::<IgnoredAny>(&replace_lone_surrogates(raw))
@@ -262,7 +262,7 @@ impl Decoder {
                 ProtocolError::NotAnObject
             });
         }
-        match loads(raw).map_err(|_| ProtocolError::InvalidJson)? {
+        match loads_deep(raw).map_err(|_| ProtocolError::InvalidJson)? {
             Value::Object(map) => {
                 check_values(&map, self.max_frame_depth)?;
                 Ok(map)
@@ -297,31 +297,4 @@ fn check_values(payload: &Map<String, Value>, max_depth: usize) -> Result<(), Pr
         }
     }
     Ok(())
-}
-
-/// Deepest run of open brackets outside strings, without parsing.
-fn bracket_depth(raw: &str) -> usize {
-    let (mut depth, mut deepest) = (0usize, 0usize);
-    let (mut in_string, mut escaped) = (false, false);
-    for b in raw.bytes() {
-        if in_string {
-            match b {
-                _ if escaped => escaped = false,
-                b'\\' => escaped = true,
-                b'"' => in_string = false,
-                _ => {}
-            }
-            continue;
-        }
-        match b {
-            b'"' => in_string = true,
-            b'{' | b'[' => {
-                depth += 1;
-                deepest = deepest.max(depth);
-            }
-            b'}' | b']' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    deepest
 }

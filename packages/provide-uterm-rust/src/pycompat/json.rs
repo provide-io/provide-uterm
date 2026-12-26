@@ -6,9 +6,17 @@
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
+use serde::de::Error as _;
 use serde_json::{Map, Number, Value};
 
 use super::repr::float_repr;
+
+/// How many containers JSON from outside may have inside one another. It is
+/// counted before anything is parsed.
+pub const MAX_NESTING: usize = 64;
+
+/// The most that `serde_json` parses into a [`Value`].
+pub(crate) const PARSER_MAX_NESTING: usize = 127;
 
 /// Keyword arguments of `json.dumps`. [`Default`] matches a bare
 /// `json.dumps(value)` call.
@@ -125,14 +133,59 @@ pub fn json_float(value: f64) -> String {
 ///
 /// `serde_json` refuses a lone UTF-16 surrogate escape (`"\ud800"`), which
 /// both other decoders accept. Such an escape is replaced with U+FFFD — Go's
-/// choice, since a Rust `String` cannot hold a surrogate either. Nesting
-/// deeper than 127 containers is an error.
+/// choice, since a Rust `String` cannot hold a surrogate either.
 ///
 /// # Errors
 ///
-/// When `text` is not valid JSON or nests too deeply.
+/// When `text` is not valid JSON or nests deeper than [`MAX_NESTING`].
 pub fn loads(text: &str) -> serde_json::Result<Value> {
+    check_nesting(text.as_bytes())?;
+    loads_deep(text)
+}
+
+/// [`loads`] for a caller with a limit of its own, up to [`PARSER_MAX_NESTING`].
+pub(crate) fn loads_deep(text: &str) -> serde_json::Result<Value> {
     serde_json::from_str(&replace_lone_surrogates(text))
+}
+
+/// Parses JSON from outside that may not have a lone surrogate either.
+pub(crate) fn loads_strict(json: &[u8]) -> serde_json::Result<Value> {
+    check_nesting(json)?;
+    serde_json::from_slice(json)
+}
+
+fn check_nesting(json: &[u8]) -> serde_json::Result<()> {
+    if nesting(json) > MAX_NESTING {
+        return Err(serde_json::Error::custom("nested too deep"));
+    }
+    Ok(())
+}
+
+/// Deepest run of open brackets outside strings, without parsing.
+pub(crate) fn nesting(json: &[u8]) -> usize {
+    let (mut depth, mut deepest) = (0usize, 0usize);
+    let (mut in_string, mut escaped) = (false, false);
+    for &b in json {
+        if in_string {
+            match b {
+                _ if escaped => escaped = false,
+                b'\\' => escaped = true,
+                b'"' => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'{' | b'[' => {
+                depth += 1;
+                deepest = deepest.max(depth);
+            }
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    deepest
 }
 
 /// `text` with the numbers past every double that Python's `json` has names for

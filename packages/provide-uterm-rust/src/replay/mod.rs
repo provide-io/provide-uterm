@@ -12,6 +12,8 @@ use std::time::Duration;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use serde_json::{Map, Value};
+
+use crate::pycompat::loads_strict;
 use thiserror::Error;
 
 #[cfg(test)]
@@ -113,8 +115,8 @@ pub fn rebuild_raw_stream(
     let mut out = Vec::new();
     for entry in log_lines(log_path.as_ref())? {
         let (line, text) = entry?;
-        let value: Value =
-            serde_json::from_str(&text).map_err(|source| ReplayError::Json { line, source })?;
+        let value =
+            loads_strict(text.as_bytes()).map_err(|source| ReplayError::Json { line, source })?;
         let record = object(&value, line)?;
         if record.get("event").and_then(Value::as_str) != Some("read") {
             continue;
@@ -204,7 +206,7 @@ pub fn replay_log(
     let mut last_ts: Option<f64> = None;
     for entry in log_lines(log_path)? {
         let (line, text) = entry?;
-        let Ok(value) = serde_json::from_str::<Value>(&text) else {
+        let Ok(value) = loads_strict(text.as_bytes()) else {
             (options.on_corrupt_line)(log_path, line);
             continue;
         };
