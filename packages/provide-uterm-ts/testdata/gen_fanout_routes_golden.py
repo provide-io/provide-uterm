@@ -302,7 +302,7 @@ async def _record() -> dict[str, Any]:
             request_with_list._body = ["not", "an", "object"]
             if name != "create":
                 controller.groups["g-none"] = FanOutGroup(
-                    group_id="g-none", name="", worker_ids=[], created_by=PRINCIPAL, created_at=1.0
+                    group_id="g-none", name="", worker_ids=[], created_by=f"acme/{PRINCIPAL}", created_at=1.0
                 )
             malformed[name] = await _call(handler, request_with_list, **kwargs)
         controller.groups.pop("g-none", None)
@@ -346,7 +346,7 @@ async def _record() -> dict[str, Any]:
             group_id="g-long",
             name="",
             worker_ids=["w1"],
-            created_by=PRINCIPAL,
+            created_by=f"acme/{PRINCIPAL}",
             created_at=1.0,
         )
         controller.groups["g-long"] = long_group

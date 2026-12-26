@@ -249,9 +249,9 @@
     },
     "grant": {
       "body": {
-        "error": "only the group creator can grant access"
+        "detail": "request body must be a JSON object"
       },
-      "status": 403
+      "status": 422
     },
     "send": {
       "body": {
