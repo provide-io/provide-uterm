@@ -40,6 +40,9 @@ public sealed class WebSocketFragmentationIntegrationTests
             (kind, count, final) => fragments.Writer.TryWrite((kind, count, final)));
         await using var server = fixture.Server;
         using var browser = await ConnectBrowserAsync(fixture);
+        // A browser that joins has the worker asked for its screen: that is no action of a fragment.
+        if (capture is not null)
+            Assert.Contains("snapshot_req", await capture.NextAsync(), StringComparison.Ordinal);
         using var producer = endpoint switch
         {
             "browser" => browser,
