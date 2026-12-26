@@ -59,6 +59,13 @@ async def test_of_a_batch_those_are_started_there_is_room_for(fleet: Any) -> Non
     assert fleet.states() == {"mine": "running", "agent_000": "running"}
 
 
+async def test_nobody_is_queued_where_there_is_no_room(fleet: Any) -> None:
+    for name in ("one", "two"):
+        await fleet.manager.spawn_agent(fleet.config(), name)
+    assert await fleet.pm.spawn_swarm([fleet.config()]) == []
+    assert fleet.states() == {"one": "running", "two": "running"}
+
+
 async def test_room_that_is_made_meanwhile_is_used(fleet: Any, next_group: asyncio.Event) -> None:
     await fleet.manager.spawn_agent(fleet.config(), "mine")
     batch = asyncio.create_task(fleet.pm.spawn_swarm([fleet.config()] * MOST, group_size=1, group_delay=60))

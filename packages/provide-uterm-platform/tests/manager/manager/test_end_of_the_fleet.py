@@ -90,3 +90,12 @@ async def test_a_restart_that_nobody_asked_for_waits_for_nobody(fleet: Any) -> N
     fleet.manager.agents.pop("a")
     await _respawn_after_restart_exit(fleet.manager, "a", fleet.config(), poll_interval_s=0)
     assert fleet.started == []
+
+
+async def test_one_that_is_killed_keeps_no_other_from_restarting(fleet: Any) -> None:
+    for name in ("a", "b"):
+        assert (await fleet.ask("POST", f"/agent/{name}/restart")).status_code == 200
+    await fleet.pm.kill_agent("a")
+    assert list(fleet.pm._restarting) == ["b"]
+    fleet.pm.cancel_restarts()
+    assert fleet.pm._restarting == {}

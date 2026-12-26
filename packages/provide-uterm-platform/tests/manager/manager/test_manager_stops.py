@@ -11,7 +11,7 @@ import json
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import uvicorn
@@ -71,7 +71,9 @@ async def test_a_worker_that_cannot_be_ended_keeps_no_other_running(
         await stop(agent_id=agent_id, **more)
 
     monkeypatch.setattr(fleet.pm, "_stop_process_tree", stop_b)
-    await fleet.manager.close()
+    with patch.object(process_impl, "logger") as logger:
+        await fleet.manager.close()
+    logger.error.assert_called_once_with("failed_to_kill_agent", agent_id="a", error="not permitted")
     assert b.returncode == -15
     assert _saved(fleet)["agents"]["b"]["state"] == "stopped"
 

@@ -547,11 +547,14 @@ class AgentProcessManager:
         await self.cancel_spawn()
         if self._round is not None:
             await asyncio.wait([self._round])
-        agent_ids = tuple(self.manager.processes)
-        ended = await asyncio.gather(*map(self.kill_agent, agent_ids), return_exceptions=True)
-        for agent_id, error in zip(agent_ids, ended, strict=True):
-            if error is not None:
-                logger.error("failed_to_kill_agent", agent_id=agent_id, error=str(error))
+
+        async def end(agent_id: str) -> None:
+            try:
+                await self.kill_agent(agent_id)
+            except Exception as e:
+                logger.error("failed_to_kill_agent", agent_id=agent_id, error=str(e))
+
+        await asyncio.gather(*map(end, tuple(self.manager.processes)))
 
     async def _look_at_all(self) -> None:
         """Look at the whole fleet once."""

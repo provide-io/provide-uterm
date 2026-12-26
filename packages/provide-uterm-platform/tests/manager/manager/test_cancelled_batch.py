@@ -102,3 +102,19 @@ async def test_one_that_does_not_start_holds_up_no_other(fleet: Any) -> None:
     assert failed.error_message == f"Launch failed: Config not found: {missing}"
     assert failed.stopped_at is not None
     assert fleet.states()["agent_001"] == "running"
+
+
+async def test_the_others_of_its_group_are_started_all_the_same(fleet: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def remove_the_first() -> None:
+        fleet.manager.agents.pop("agent_000", None)
+
+    monkeypatch.setattr(fleet.manager, "broadcast_status", remove_the_first)
+    assert await fleet.pm.spawn_swarm([fleet.config()] * 3) == ["agent_001", "agent_002"]
+
+
+async def test_one_that_somebody_else_has_started_is_no_failure_of_the_batch(fleet: Any) -> None:
+    await fleet.manager.spawn_agent(fleet.config(), "a")
+    fleet.pm._never_started("a", state="error")
+    fleet.pm._never_started("gone", state="error")
+    agent = fleet.manager.agents["a"]
+    assert (fleet.states(), agent.stopped_at) == ({"a": "running"}, None)

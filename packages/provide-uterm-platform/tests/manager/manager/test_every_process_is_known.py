@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -64,6 +65,13 @@ async def test_kill_all_ends_what_somebody_else_is_starting(fleet: Any, slow: Sl
     start = asyncio.create_task(fleet.manager.spawn_agent(fleet.config(), "a"))
     await slow.begun.wait()
     assert await _soon(fleet.manager.kill_all(), slow) == {"killed": ["a"], "count": 1}
+    assert (await start, fleet.states(), fleet.manager.processes) == ("a", {"a": "stopped"}, {})
+
+
+async def test_one_that_is_killed_is_waited_for(fleet: Any, slow: Slow) -> None:
+    start = asyncio.create_task(fleet.manager.spawn_agent(fleet.config(), "a"))
+    await slow.begun.wait()
+    await _soon(fleet.pm.kill_agent("a"), slow)
     assert (await start, fleet.states(), fleet.manager.processes) == ("a", {"a": "stopped"}, {})
 
 
@@ -152,3 +160,11 @@ async def test_a_process_that_has_ended_is_not_signalled(fleet: Any, monkeypatch
     await fleet.pm.end_process("a")
     await fleet.pm.end_process("a")
     assert (stopped, fleet.manager.processes) == ([], {})
+
+
+async def test_what_is_ended_is_ended_under_its_own_name(fleet: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    await fleet.manager.spawn_agent(fleet.config(), "a")
+    process, stop = fleet.manager.processes["a"], AsyncMock()
+    monkeypatch.setattr(fleet.pm, "_stop_process_tree", stop)
+    await fleet.pm.end_process("a")
+    stop.assert_awaited_once_with(agent_id="a", process=process)
