@@ -13,6 +13,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use hub_kit::*;
+use provide_uterm::bridge::InputMode;
 use provide_uterm::frames::*;
 use provide_uterm::hub::*;
 use provide_uterm::redaction::{RedactionRule, StreamRedactor};
@@ -217,6 +218,7 @@ async fn startup_window() {
         "presence_leave",
         "control_transfer",
         "http_req",
+        "hijack_state",
     ];
     assert_eq!(wire.types(), expected);
     assert_eq!(wire.of_type("snapshot")[0]["screen"], "new");
@@ -615,6 +617,58 @@ async fn startup_window_golden() {
         assert!(wire.raw().is_empty());
         kit.hub.activate_browser_broadcasts("w1", &ws).await;
         assert_eq!(json!(wire.frames()), row["released"], "{}", row["name"]);
+    }
+}
+
+/// What a browser learns, once it is let in, of what changed since it was
+/// registered.
+#[tokio::test]
+async fn startup_states_golden() {
+    let golden = golden("security_output");
+    let rows = cases(&golden, "startup_states");
+    assert_eq!(rows.len(), 10);
+    for row in rows {
+        let kit = kit();
+        let hub = &kit.hub;
+        kit.worker("w1").await;
+        let (driver, _) = kit.browser("w1", Role::Admin).await;
+        let (late, wire) = browser();
+        hub.register_browser("w1", &late, Role::Viewer, true)
+            .await
+            .unwrap();
+        for step in row["steps"].as_array().unwrap() {
+            match step.as_str().unwrap() {
+                "hijack" => {
+                    hub.try_acquire_ws_hijack("w1", &driver).await.unwrap();
+                    hub.broadcast_hijack_state("w1").await;
+                }
+                "release" => {
+                    hub.try_release_ws_hijack("w1", &driver).await.unwrap();
+                    hub.broadcast_hijack_state("w1").await;
+                }
+                "open" => hub.set_input_mode("w1", InputMode::Open).await.unwrap(),
+                "hijack mode" => hub.set_input_mode("w1", InputMode::Hijack).await.unwrap(),
+                other => {
+                    let frame = object(json!({"type": other}));
+                    hub.broadcast("w1", &frame).await.unwrap();
+                }
+            }
+        }
+        assert!(wire.raw().is_empty());
+        hub.activate_browser_broadcasts("w1", &late).await;
+        let mut released = wire.frames();
+        for frame in &mut released {
+            frame.remove("ts");
+            if let Some(until @ Value::Number(_)) = frame.get_mut("lease_expires_at") {
+                *until = json!("a time");
+            }
+        }
+        let mut wanted = row["released"].clone();
+        for frame in wanted.as_array_mut().unwrap() {
+            // A field without a value is left out here.
+            frame.as_object_mut().unwrap().retain(|_, v| !v.is_null());
+        }
+        assert_eq!(json!(released), wanted, "{}", row["name"]);
     }
 }
 
