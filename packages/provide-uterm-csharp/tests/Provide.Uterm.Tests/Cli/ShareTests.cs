@@ -393,9 +393,9 @@ public sealed class CliShareTests : IDisposable
         desk.Tunnel["ws_endpoint"] = "elsewhere";
         await FailsAsync("the server does not open the tunnel");
         desk.Tunnel["ws_endpoint"] = 5;
-        await FailsAsync("server response missing ws_endpoint");
+        await FailsAsync("invalid tunnel response");
         desk.Refusal = (200, "[]");
-        await FailsAsync("server response missing ws_endpoint");
+        await FailsAsync("invalid tunnel response");
         desk.Refusal = (200, "<html>");
         await FailsAsync("the server's answer to a new tunnel is no JSON");
         desk.Refusal = (403, "not\u001b for you");

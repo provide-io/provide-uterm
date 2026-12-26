@@ -6,6 +6,7 @@
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Provide.Uterm.Defaults;
 using Provide.Uterm.SshLogin;
@@ -51,14 +52,17 @@ internal sealed record TunnelAnswer(string Id, string ShareUrl, string ControlUr
 /// <summary>How <c>uterm share</c>, <c>tunnel</c> and <c>inspect</c> ask a server for a tunnel.</summary>
 internal static class TunnelRegistration
 {
-    /// <summary>Of an answer or a token file. A longer one is something else.</summary>
+    private const int MaxResponseBytes = 64 * 1024;
+    private static readonly string[] TextFields = ["tunnel_id", "session_id", "ws_endpoint", "share_url", "control_url", "worker_token"];
+
+    /// <summary>Of a token file.</summary>
     private const int MostChars = 64 * 1024;
 
     /// <summary>The names a user may go by, in the order Python's <c>getpass.getuser</c> looks.</summary>
     private static readonly string[] UserNames = ["LOGNAME", "USER", "LNAME", "USERNAME"];
 
     /// <summary>The server that was named gets the token, and nobody else: a redirect is no answer.</summary>
-    private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { MaxResponseContentBufferSize = 1 << 20 };
+    private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(30) };
 
     /// <summary>
     /// Make a tunnel at <paramref name="server"/>. The command that asks is known there by its
@@ -82,13 +86,29 @@ internal static class TunnelRegistration
 
         try
         {
-            using var answer = await Http.SendAsync(request, ct).ConfigureAwait(false);
-            var said = await answer.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!answer.IsSuccessStatusCode) throw new InvalidOperationException($"tunnel creation failed (HTTP {(int)answer.StatusCode}): {PlainText.WithoutControls(said)}");
-            using var document = JsonDocument.Parse(said);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(Http.Timeout);
+            using var answer = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+            using var stream = await answer.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+            var bytes = new byte[MaxResponseBytes + 1];
+            var count = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, deadline.Token).ConfigureAwait(false);
+            if (!answer.IsSuccessStatusCode)
+            {
+                var text = count > MaxResponseBytes ? "" : Encoding.UTF8.GetString(bytes, 0, count);
+                var detail = string.Concat(PlainText.WithoutControls(text).EnumerateRunes().Take(2048));
+                throw new InvalidOperationException($"tunnel creation failed (HTTP {(int)answer.StatusCode}): {detail}");
+            }
+
+            if (count > MaxResponseBytes || !System.Text.Unicode.Utf8.IsValid(bytes.AsSpan(0, count)))
+                throw new InvalidOperationException("invalid tunnel response");
+            using var document = JsonDocument.Parse(bytes.AsMemory(0, count));
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || TextFields.Any(key =>
+                root.TryGetProperty(key, out var value) && value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)))
+                throw new InvalidOperationException("invalid tunnel response");
             return TunnelAnswer.Of(server, document.RootElement);
         }
-        catch (HttpRequestException error)
+        catch (Exception error) when (error is HttpRequestException or IOException)
         {
             throw new InvalidOperationException($"cannot reach server: {error.Message}", error);
         }

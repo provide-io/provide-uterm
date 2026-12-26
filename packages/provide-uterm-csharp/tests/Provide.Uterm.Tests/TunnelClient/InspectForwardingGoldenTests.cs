@@ -19,6 +19,47 @@ namespace Provide.Uterm.Tests.TunnelClient;
 /// </summary>
 public sealed class InspectForwardingGoldenTests
 {
+    [Fact]
+    public async Task Only_known_action_objects_change_inspection_state_or_release_a_request()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(directory.FullName, "spec", "inspect_actions.json")))
+            directory = directory.Parent ?? throw new FileNotFoundException("Missing inspect action corpus");
+        using var corpus = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "spec", "inspect_actions.json")));
+        Assert.Equal(15, corpus.RootElement.GetArrayLength());
+        foreach (var row in corpus.RootElement.EnumerateArray())
+        {
+            var text = Encoding.UTF8.GetBytes(row.GetProperty("text").GetString()!);
+            foreach (var message in new[] { text, TunnelCodec.EncodeFrame(TunnelProtocol.ChannelHttp, text) })
+            {
+                var gate = new InterceptGate { Enabled = true };
+                var replies = 0;
+                await using var proxy = new HttpInspectProxy(0, gate, _ =>
+                {
+                    replies++;
+                    return Task.CompletedTask;
+                }, _ => { });
+                var pending = gate.AwaitDecisionAsync("r1");
+                await proxy.TakeAsync(message);
+                var accepted = replies == 1 || gate.PendingCount == 0;
+                gate.CancelAll("forward");
+                await pending;
+                Assert.True(accepted == row.GetProperty("accept").GetBoolean(), row.ToString());
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Invalid_text_in_an_action_leaves_the_gate_alone()
+    {
+        var gate = new InterceptGate();
+        await using var proxy = new HttpInspectProxy(0, gate, _ => Task.CompletedTask, _ => { });
+        var payload = Encoding.UTF8.GetBytes("""{"type":"http_intercept_toggle","enabled":true,"id":"!"}""");
+        payload[Array.IndexOf(payload, (byte)'!')] = 0xff;
+        await proxy.TakeAsync(TunnelCodec.EncodeFrame(TunnelProtocol.ChannelHttp, payload));
+        Assert.False(gate.Enabled);
+    }
+
     private static List<JsonElement> Rows(string section, int count)
     {
         var rows = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("security_inspect_golden.json")))
