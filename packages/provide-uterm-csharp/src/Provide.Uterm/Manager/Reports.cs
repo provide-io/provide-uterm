@@ -171,6 +171,6 @@ public sealed partial class AgentRecord
                 ["error_message"] = Fields["error_message"]?.DeepClone(), ["error_type"] = Fields["error_type"]?.DeepClone() });
         if (Updated > 0 && Fields["recent_actions"]!.AsArray().Count == 0)
             events.Add(new JsonObject { ["timestamp"] = Updated, ["type"] = "status_update", ["state"] = State });
-        return Reply.Ok(new { agent_id = AgentId, state = State, events = events.OrderByDescending(e => (double)e["timestamp"]!).Take(100) });
+        return Reply.Ok(new { agent_id = AgentId, state = State, events = events.OrderByDescending(e => (double)e["timestamp"]!).Take(50) });
     }
 }

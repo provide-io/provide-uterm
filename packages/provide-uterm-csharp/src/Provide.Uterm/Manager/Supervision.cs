@@ -25,8 +25,18 @@ public sealed partial class AgentManager
     private Task? _monitor;
     private const string SpawnFailed = "agent spawn failed; the manager log has the cause";
 
-    private string Allocate()
+    internal static long? Index(string id)
     {
+        var clean = id.Trim();
+        return clean.StartsWith("agent_", StringComparison.Ordinal)
+            && long.TryParse(clean.AsSpan(6), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number)
+            && number <= 1_000_000_000_000 ? number : null;
+    }
+
+    internal string Allocate()
+    {
+        foreach (var known in _agents.Keys.Concat(_workers.Keys))
+            if (Index(known) is { } index) _index = Math.Max(_index, index + 1);
         string id;
         do { id = $"agent_{_index++:D3}"; } while (_agents.ContainsKey(id));
         return id;
@@ -63,7 +73,7 @@ public sealed partial class AgentManager
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or YamlException or
             System.ComponentModel.Win32Exception or InvalidOperationException or ArgumentException or HttpRequestException or
-            OperationCanceledException or System.Text.Json.JsonException or NotSupportedException or FormatException)
+            TimeoutException or OperationCanceledException or System.Text.Json.JsonException or NotSupportedException or FormatException)
         {
             Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.manager").Warn("agent_spawn_failed",
                 new Dictionary<string, object?> { ["agent_id"] = id, ["reason"] = e.GetType().Name });

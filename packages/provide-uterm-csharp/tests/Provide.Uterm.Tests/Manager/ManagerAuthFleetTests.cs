@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -61,5 +60,51 @@ public sealed class ManagerAuthFleetTests
         ended.EnsureSuccessStatusCode();
         var status = await http.GetFromJsonAsync<JsonNode>("/swarm/status");
         Assert.Equal(0, status!["desired_agents"]!.GetValue<int>());
+    }
+}
+
+public sealed class ManagerAuthMoreTests
+{
+    [Fact]
+    public void Explicit_numbers_are_never_reallocated()
+    {
+        foreach (var row in Rows("managerprocess_golden.json", "parsed", 17))
+            Assert.Equal(row.GetProperty("index").Deserialize<long?>(), AgentManager.Index(Text(row, "id")!));
+        foreach (var row in Rows("managerprocess_golden.json", "allocations", 9))
+        {
+            var agents = row.GetProperty("agents").EnumerateArray().Concat(row.GetProperty("processes").EnumerateArray())
+                .Select(item => item.GetString()!).Distinct().ToArray();
+            var current = new AgentManager();
+            foreach (var id in agents) current.Spawn(agentId: id);
+            Assert.Equal(row.GetProperty("allocated")[0].GetString(), current.Allocate());
+        }
+    }
+
+    [Fact]
+    public async Task Scope_and_config_are_validated_before_launch()
+    {
+        foreach (var row in Rows("managerprocess_golden.json", "scoped", 6))
+        {
+            var env = row.GetProperty("env").Deserialize<Dictionary<string, string?>>()!;
+            WorkerProcess.Scope(env, Text(row, "agent_id")!, new ManagerConfig(), Text(row, "worker_token"));
+            Assert.True(JsonNode.DeepEquals(JsonNode.Parse(row.GetProperty("scoped").GetRawText()), JsonSerializer.SerializeToNode(env)));
+        }
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var cfg = new ManagerConfig { Port = 0, SpawnConfigDir = root.FullName, LogDir = Path.Combine(root.FullName, "logs") };
+            cfg.Workers["idle"] = new WorkerProgram("/bin/sh", "-c", "exit 0");
+            await using var server = new ManagerServer(new AgentManager(cfg));
+            await server.StartAsync();
+            using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
+            var path = Path.Combine(root.FullName, "worker.yaml");
+            foreach (var yaml in new[] { "worker_type: !!str idle", "key: &alias text\nother: *alias", "key: 1\nkey: 2", "key: a\n---\nkey: b", new string('x', 1048577) })
+            {
+                File.WriteAllText(path, yaml);
+                using var failed = await http.PostAsync("/swarm/spawn?config_path=" + Uri.EscapeDataString(path), null);
+                Assert.Equal(400, (int)failed.StatusCode);
+            }
+        }
+        finally { root.Delete(true); }
     }
 }

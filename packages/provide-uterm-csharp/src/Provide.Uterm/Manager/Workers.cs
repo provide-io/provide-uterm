@@ -5,7 +5,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
-using System.Net;
+using Provide.Uterm.Server;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -157,7 +157,9 @@ internal sealed class WorkerProcess
             info.ArgumentList.Add(worker.Executable);
         }
         foreach (var arg in worker.Arguments) info.ArgumentList.Add(arg);
+        info.ArgumentList.Add("--config");
         info.ArgumentList.Add(config);
+        info.ArgumentList.Add("--agent-id");
         info.ArgumentList.Add(id);
         var path = Path.Combine(cfg.LogDir, id + ".log");
         if (File.Exists(path) && new FileInfo(path).Length > 10 * 1024 * 1024) File.Move(path, path + ".prev", true);
@@ -200,22 +202,17 @@ public sealed partial class AgentManager
     private async Task<bool> AllowedAsync(string id, string path, JsonObject raw)
     {
         if (_cfg.SpawnPolicyWebhookUrl.Length == 0) return true;
-        using var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false };
-        if (!string.IsNullOrEmpty(_cfg.EgressProxyUrl))
-        {
-            handler.UseProxy = true;
-            handler.Proxy = new WebProxy(_cfg.EgressProxyUrl);
-        }
-        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(_cfg.SpawnPolicyWebhookTimeoutS), MaxResponseContentBufferSize = 1 << 20 };
+        var timeout = TimeSpan.FromSeconds(_cfg.SpawnPolicyWebhookTimeoutS);
+        using var client = new HttpClient(PinnedHttp.CreateHandler(timeout, _cfg.EgressProxyUrl));
         var body = JsonSerializer.SerializeToUtf8Bytes(new { agent_id = id, config_path = path, raw_config = raw });
         using var request = new HttpRequestMessage(HttpMethod.Post, _cfg.SpawnPolicyWebhookUrl) { Content = new ByteArrayContent(body) };
         request.Content.Headers.ContentType = new("application/json");
         var secret = _cfg.SpawnPolicyWebhookSecret;
         if (secret.Length > 0)
             request.Headers.Add("X-Signature", "sha256=" + Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), body)));
-        using var reply = await client.SendAsync(request, _closing.Token).ConfigureAwait(false);
-        if (reply.StatusCode != HttpStatusCode.OK) return false;
-        var content = await reply.Content.ReadAsByteArrayAsync(_closing.Token).ConfigureAwait(false);
+        var reply = await PinnedHttp.SendCheckedAsync(client, request, _cfg.EgressProxyUrl, timeout, _closing.Token).ConfigureAwait(false);
+        if (reply.Status != 200) return false;
+        var content = reply.Body;
         string? Header(string key) => reply.Headers.TryGetValues(key, out var values) ? values.FirstOrDefault() : null;
         if (secret.Length > 0 && !WebhookSigning.VerifyWebhookSignature(secret, content, Header("X-Uterm-Signature"), Header("X-Uterm-Timestamp"))) return false;
         using var doc = JsonDocument.Parse(content);

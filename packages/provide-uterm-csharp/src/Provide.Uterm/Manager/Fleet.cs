@@ -19,7 +19,7 @@ public sealed partial class ManagerConfig
     public string SpawnPolicyWebhookUrl { get; set; } = "";
     public string SpawnPolicyWebhookSecret { get; set; } = "";
     public double SpawnPolicyWebhookTimeoutS { get; set; } = 2;
-    public string? EgressProxyUrl { get; set; }
+    public ServerConfig.EgressProxy? EgressProxyUrl { get; set; }
     public string WorkerEnvPrefix { get; set; } = "UTERM_";
     public int WorkerRlimitNofileSoft { get; set; }
     public int WorkerRlimitNofileHard { get; set; }
@@ -61,7 +61,7 @@ public sealed partial class AgentManager
     private bool _paused;
     private bool _bust;
     private int _desired;
-    private int _index;
+    private long _index;
     internal static double Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
     internal static double? Number(JsonNode? value) =>
         double.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : null;
