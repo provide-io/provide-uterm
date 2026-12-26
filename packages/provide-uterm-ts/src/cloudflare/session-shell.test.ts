@@ -160,6 +160,14 @@ describe("a session that is a shell", () => {
     expect(said(again)).toBe(BANNER + PROMPT);
   });
 
+  it("ends with the last who leaves, though another one has not finished leaving", async () => {
+    const { app, admin } = await shell();
+    const leaving = await app.admin();
+    leaving.readyState = 2;
+    await app.hangUp(admin);
+    expect(events(app).at(-1)).toMatchObject({ type: "worker_disconnected" });
+  });
+
   it("plays what moves until Ctrl+C, and for nobody not at all", async () => {
     const { app, admin } = await shell();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

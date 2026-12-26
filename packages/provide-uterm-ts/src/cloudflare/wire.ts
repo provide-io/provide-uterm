@@ -18,7 +18,7 @@ const OPEN = 1;
 
 /** Whether a socket can still be sent something. */
 export function isOpen(socket: RuntimeSocket): boolean {
-  return socket.readyState === undefined || socket.readyState === OPEN;
+  return socket.readyState === OPEN;
 }
 
 /** Send, and say whether that worked. */
@@ -27,8 +27,9 @@ export function trySend(socket: RuntimeSocket, message: string | Uint8Array): bo
     socket.send(message);
     return true;
   } catch {
-    return false;
+    // It is closing, or gone.
   }
+  return false;
 }
 
 /** Send a worker a frame, the way it speaks. One that it has no use for is as good as sent. */
@@ -68,7 +69,6 @@ export function plainText(frame: Record<string, unknown>): string | undefined {
       return "\r\n[worker connected]\r\n";
     case "worker_disconnected":
       return "\r\n[worker disconnected]\r\n";
-    default:
-      return undefined;
   }
+  return undefined;
 }

@@ -14,8 +14,8 @@ import type { RegistryEnv } from "./registry.ts";
 
 /** One end of a WebSocket that a Durable Object accepted. */
 export interface RuntimeSocket {
-  /** Absent from a socket that cannot say; 1 is open. */
-  readonly readyState?: number;
+  /** 1 is open. */
+  readonly readyState: number;
   send(data: string | Uint8Array): void;
   close(code?: number, reason?: string): void;
   serializeAttachment(attachment: unknown): void;

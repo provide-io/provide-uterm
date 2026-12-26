@@ -120,6 +120,12 @@ describe("the agent of a tunnel", () => {
     }
   });
 
+  it("may begin with a mark that says how bytes are ordered, which is a character like others", async () => {
+    const { app, agent, browser } = await running();
+    await send(app, agent, shows("\ufeffa"));
+    expect(browser.take()).toEqual([{ type: "term", data: "\ufeffa" }]);
+  });
+
   it("has what is no character shown as one that is not known", async () => {
     const { app, agent, browser } = await running();
     const raw = async (...bytes: number[]) => {
@@ -175,6 +181,7 @@ describe("the agent of a tunnel", () => {
     const before = app.ctx.rows("session_events");
     await send(app, agent, encodeFrame(CHANNEL_DATA, Buffer.from("rest"), FLAG_EOF));
     await send(app, agent, shows(""));
+    await send(app, agent, shows("", CHANNEL_HTTP));
     await send(app, agent, encodeControl({ type: "close", channel: 1 }));
     await send(app, agent, encodeControl({ type: "resize", cols: 80, rows: 24 }));
     expect(browser.take()).toEqual([]);

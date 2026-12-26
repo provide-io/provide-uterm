@@ -434,6 +434,9 @@ describe("a browser that there is no more room for", () => {
     expect(subject.isCongested("a")).toBe(false);
     expect([...subject.takeRecovered()]).toEqual([]);
     expect(subject.misses("a", GRACE + 1)).toBe(true);
+    // But for having caught up after that.
+    subject.onAck("a", 2 * HIGH + 1, GRACE + 2);
+    expect([...subject.takeRecovered()]).toEqual(["a"]);
   });
 
   it("is lost once what it may not miss is too much as well", () => {

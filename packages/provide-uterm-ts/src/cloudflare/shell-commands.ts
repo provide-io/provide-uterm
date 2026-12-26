@@ -30,12 +30,15 @@ export interface ShellHost {
 /** What somebody else wrote, without what a terminal would obey. */
 const plain = (text: string): string => text.replace(/\p{Cc}/gu, "\uFFFD");
 
+/** What an entry has in a column, if anything. */
+const cell = (value: unknown): string => plain(String(value ?? "?"));
+
 /** What a command says, with the prompt for the next one. */
 const says = (text: string): string[] => [text + PROMPT];
 
 /** The first word of an argument, and what follows it. */
 function split(argument: string): [string, string] {
-  const [first = ""] = argument.split(/\s/, 1);
+  const first = argument.replace(/\s.*/s, "");
   return [first, argument.slice(first.length).trim()];
 }
 
@@ -113,10 +116,10 @@ async function sessionsCommand({ kv, kill }: ShellHost, argument: string): Promi
     return says((await kill(id)) ? successMsg(`ended ${id}`) : errorMsg(`session not found: ${id}`));
   }
   const sessions = await listKvSessions({ SESSION_REGISTRY: kv });
-  const rows = sessions.map(({ session_id = "?", lifecycle_state = "?", connector_type = "?", connected }) => [
-    plain(String(session_id)),
-    plain(String(lifecycle_state)),
-    plain(String(connector_type)),
+  const rows = sessions.map(({ session_id, lifecycle_state, connector_type, connected }) => [
+    cell(session_id),
+    cell(lifecycle_state),
+    cell(connector_type),
     connected ? "live" : "idle",
   ]);
   return says(rows.length === 0 ? infoMsg("no sessions found") : fmtTable(rows, HEADERS));

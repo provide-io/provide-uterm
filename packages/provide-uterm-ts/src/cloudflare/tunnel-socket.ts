@@ -67,10 +67,11 @@ async function handleFrame(session: Session, unfinished: Channels, message: Uint
   } else if (isEof(frame)) {
     // A channel that ends says nothing else to whoever is watching.
     finishChannel(session, unfinished, frame.channel);
-  } else if (frame.payload.length === 0) {
-    // Nor does one that is silent.
   } else if (frame.channel === CHANNEL_HTTP) {
-    session.publish(httpMessage(frame.payload));
+    // Nor does one that is silent.
+    if (frame.payload.length > 0) {
+      session.publish(httpMessage(frame.payload));
+    }
   } else {
     let text = unfinished.get(frame.channel);
     if (text === undefined) {

@@ -96,17 +96,9 @@ export class SessionShell {
         kill: (sessionId) => endSession(env, sessionId),
       }),
       context: namesOf(env),
-      ready: () => {
-        if (!this.#goesOn) {
-          session.later(this.#hear());
-        }
-      },
+      ready: () => session.later(this.#hear()),
     });
     void this.#connector.start();
-    if (goesOn) {
-      // Whoever is there was greeted before.
-      void this.#connector.pollMessages();
-    }
   }
 
   /** End it, with whatever it is doing. */
@@ -154,14 +146,19 @@ export class SessionShell {
 
   /** Pass on what waits to be said. */
   async #hear(): Promise<void> {
-    this.#say(await this.#connector.pollMessages());
+    // Whoever is there from before was greeted before.
+    const wasGreeted = this.#goesOn;
+    const messages = await this.#connector.pollMessages();
+    if (!wasGreeted) {
+      this.#say(messages);
+    }
   }
 
   #say(messages: readonly Record<string, unknown>[]): void {
     for (const { data } of messages.filter(({ type }) => type === "term")) {
       const text = String(data);
       if (WHOLE_SCREEN.some((start) => text.startsWith(start))) {
-        this.#session.state.showing({ type: "snapshot", screen: "", ts: wallNow() });
+        this.#session.state.showing(undefined);
       }
       for (const [piece] of text.matchAll(PIECES)) {
         showOutput(this.#session, piece, SHELL_SCREEN_CHARS);
