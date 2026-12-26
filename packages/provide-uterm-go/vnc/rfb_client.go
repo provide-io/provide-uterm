@@ -50,18 +50,13 @@ type RFBClient struct {
 	done    chan struct{}
 }
 
-// DialRFB connects to host:port, completes the handshake, and starts tracking
-// framebuffer updates in the background.
+// NewRFBClient completes the handshake on conn, which is the client's from now on, and
+// starts tracking framebuffer updates in the background.
 //
 // All of that has to be done before ctx ends, which does not end the client.
-// The dialer is injectable so tests drive a scripted pipe rather than a socket.
-func DialRFB(ctx context.Context, host string, port int, dial func(ctx context.Context, network, address string) (net.Conn, error)) (*RFBClient, error) {
-	conn, err := dial(ctx, "tcp", net.JoinHostPort(host, fmt.Sprint(port)))
-	if err != nil {
-		return nil, fmt.Errorf("rfb dial: %w", err)
-	}
+func NewRFBClient(ctx context.Context, conn net.Conn) (*RFBClient, error) {
 	inTime := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	client, err := newRFBClient(conn)
+	client, err := startRFBClient(conn)
 	if err == nil && !inTime() {
 		err = fmt.Errorf("rfb handshake: %w", ctx.Err())
 	}
@@ -72,8 +67,8 @@ func DialRFB(ctx context.Context, host string, port int, dial func(ctx context.C
 	return client, nil
 }
 
-// newRFBClient runs the handshake on an established connection.
-func newRFBClient(conn net.Conn) (*RFBClient, error) {
+// startRFBClient runs the handshake on an established connection.
+func startRFBClient(conn net.Conn) (*RFBClient, error) {
 	clientVersion, err := negotiateVersion(conn)
 	if err != nil {
 		return nil, err

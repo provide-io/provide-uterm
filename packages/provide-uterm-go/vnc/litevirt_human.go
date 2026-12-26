@@ -7,36 +7,12 @@ package vnc
 
 import (
 	"context"
-	"io"
-	"log/slog"
-	"time"
 
-	"github.com/coder/websocket"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
 	pb "github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc/gen/litevirt/v1"
 )
-
-// wsReader adapts a WebSocket connection to an io.Reader
-type wsReader struct {
-	ctx  context.Context
-	conn *websocket.Conn
-	buf  []byte
-}
-
-func (r *wsReader) Read(p []byte) (n int, err error) {
-	for len(r.buf) == 0 {
-		_, msg, err := r.conn.Read(r.ctx)
-		if err != nil {
-			return 0, err
-		}
-		r.buf = msg
-	}
-	n = copy(p, r.buf)
-	r.buf = r.buf[n:]
-	return n, nil
-}
 
 // grpcWriter adapts the gRPC Send() stream to an io.Writer
 type grpcWriter struct {
@@ -50,103 +26,28 @@ func (w *grpcWriter) Write(p []byte) (n int, err error) {
 	return len(p), nil
 }
 
-// showPictures passes what the console shows on to the viewer.
-func showPictures(ctx context.Context, viewer *websocket.Conn, console grpc.BidiStreamingClient[pb.VNCData, pb.VNCData]) error {
-	for {
-		picture, err := console.Recv()
-		if err != nil {
-			return err
-		}
-		if err := viewer.Write(ctx, websocket.MessageBinary, picture.Data); err != nil {
-			return err
-		}
-	}
+// litevirtConsole is the console of a machine of litevirt's.
+type litevirtConsole struct {
+	grpcReader
+	grpcWriter
+	hangUp context.CancelFunc
 }
 
-// relayGrace is how long a relay that is over waits for each of its two ends.
-const relayGrace = time.Second
+func (c *litevirtConsole) CloseWrite() error { return c.grpcWriter.stream.CloseSend() }
 
-// ServeHumanRelay proxies the viewer's WebSocket c to litevirt ProxyVNC until ctx is
-// over. policy is asked for each key, click and paste; what it refuses, or all of
-// them if it is nil, is dropped. Once over is closed the session is no more, and the
-// viewer is told so.
-func ServeHumanRelay(ctx context.Context, c *websocket.Conn, over <-chan struct{}, cc grpc.ClientConnInterface, vmName string, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
-	// Force close on exit to prevent leaks
-	defer func() { _ = c.Close(websocket.StatusInternalError, "handler exited") }()
-	c.SetReadLimit(1 << 20) // 1 MiB
+func (c *litevirtConsole) Close() error {
+	c.hangUp()
+	return nil
+}
 
-	// The console's connection outlasts the viewer's, for what is let go of then.
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	viewing, stopViewing := context.WithCancel(ctx)
-	defer stopViewing()
-
-	client := pb.NewLiteVirtClient(cc)
-	outCtx := metadata.AppendToOutgoingContext(ctx, "x-vm-name", vmName)
-
-	stream, err := client.ProxyVNC(outCtx)
+// OpenLitevirtConsole opens the console of machine vmName over litevirt's ProxyVNC. It
+// stays open until it is closed or ctx is over. The connection cc stays the caller's.
+func OpenLitevirtConsole(ctx context.Context, cc grpc.ClientConnInterface, vmName string) (HumanConsole, error) {
+	ctx, hangUp := context.WithCancel(ctx)
+	stream, err := pb.NewLiteVirtClient(cc).ProxyVNC(metadata.AppendToOutgoingContext(ctx, "x-vm-name", vmName))
 	if err != nil {
-		slog.Error("proxyvnc dial failed", "error", err)
-		_ = c.Close(websocket.StatusTryAgainLater, "upstream unavailable")
-		return
+		hangUp()
+		return nil, err
 	}
-
-	pictures, inputs, ended := make(chan error, 1), make(chan error, 1), make(chan struct{})
-	go func() {
-		defer close(ended)
-		pictures <- showPictures(viewing, c, stream)
-		for err := error(nil); err == nil; {
-			_, err = stream.Recv()
-		}
-	}()
-	input := &relayInput{dst: &grpcWriter{stream: stream}, mayInject: func() bool {
-		return !isOver(over) && policy != nil && policy.CanInject(sessionID, leaseID, principalID, principalRole) == nil
-	}}
-	go func() { inputs <- input.run(&wsReader{ctx: viewing, conn: c}) }()
-
-	// Once either pump is over, so is the other.
-	why := "eof"
-	select {
-	case err = <-inputs:
-		inputs <- nil
-	case err = <-pictures:
-	case <-over:
-		why = "session ended"
-	}
-	// First the word of it, for that is lost with the connection.
-	told := make(chan struct{})
-	go func() {
-		defer close(told)
-		_ = c.Close(websocket.StatusNormalClosure, why)
-	}()
-	select {
-	case <-told:
-	case <-time.After(relayGrace):
-	}
-	stopViewing()
-	late := time.After(relayGrace)
-	select {
-	case <-inputs:
-		// What it was sent last is not to be lost: the console may finish drawing, to
-		// nobody, and closes too.
-		_ = stream.CloseSend()
-		select {
-		case <-ended:
-		case <-late:
-		}
-	case <-late: // It hangs in a write: nothing more gets through.
-	}
-	if err != nil && err != io.EOF {
-		slog.Error("human relay error", "error", err)
-	}
-}
-
-// isOver reports whether the session is no more.
-func isOver(over <-chan struct{}) bool {
-	select {
-	case <-over:
-		return true
-	default:
-		return false
-	}
+	return &litevirtConsole{grpcReader{stream: stream}, grpcWriter{stream}, hangUp}, nil
 }

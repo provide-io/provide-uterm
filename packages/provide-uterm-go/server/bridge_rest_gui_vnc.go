@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -39,14 +40,40 @@ const (
 	vncNoUpstream = "upstream unavailable"
 )
 
-// humanVncDial opens the way to the console of a target for a person; swappable in
-// tests. What it returns third closes it.
-var humanVncDial = func(ctx context.Context, s *Server, target *graphical.Definition) (grpc.ClientConnInterface, string, func() error, *consoleRefusal) {
+// humanVncDial opens the console of a target for a person; swappable in tests.
+var humanVncDial = func(ctx context.Context, s *Server, target *graphical.Definition) (vnc.HumanConsole, *consoleRefusal) {
+	if protocolOf(target) == graphical.ProtocolRfb {
+		console, refused := s.dialRfbTarget(ctx, target)
+		if refused != nil {
+			return nil, refused
+		}
+		return console, nil
+	}
 	conn, vmName, refused := s.dialLitevirtTarget(ctx, target)
 	if refused != nil {
-		return nil, "", nil, refused
+		return nil, refused
 	}
-	return conn, vmName, conn.Close, nil
+	console, err := vnc.OpenLitevirtConsole(ctx, conn, vmName)
+	if err != nil {
+		_ = conn.Close()
+		return nil, &consoleRefusal{http.StatusBadGateway, err.Error()}
+	}
+	return &litevirtScreen{console, conn}, nil
+}
+
+// litevirtScreen is a console of litevirt's with a connection of its own.
+type litevirtScreen struct {
+	vnc.HumanConsole
+	conn io.Closer
+}
+
+func (l *litevirtScreen) Close() error {
+	return errors.Join(l.HumanConsole.Close(), l.conn.Close())
+}
+
+// protocolOf is the protocol of a target as it is compared.
+func protocolOf(target *graphical.Definition) string {
+	return strings.ToLower(strings.TrimSpace(target.Protocol))
 }
 
 // handleHumanVnc is the socket /worker/{worker_id}/hijack/{hijack_id}/gui/vnc, over
@@ -77,16 +104,14 @@ func (s *Server) handleHumanVnc(w http.ResponseWriter, r *http.Request) {
 		_ = viewer.Close(websocket.StatusTryAgainLater, vncNoUpstream)
 		return
 	}
-	console, vmName, hangUp, refused := humanVncDial(r.Context(), s, target)
+	console, refused := humanVncDial(r.Context(), s, target)
 	if refused != nil {
 		s.logger.Info("gui_vnc_upstream_unavailable", "worker_id", workerID, "target_id", targetID, "error", refused.detail)
 		_ = viewer.Close(websocket.StatusTryAgainLater, vncNoUpstream)
 		return
 	}
-	defer func() { _ = hangUp() }()
-
 	vnc.ServeHumanRelay(
-		r.Context(), viewer, over, console, vmName,
+		r.Context(), viewer, over, console,
 		&leasePolicy{hub: s.deps.Hub, workerID: workerID},
 		workerID, hijackID, p.SubjectID, principalPolicyRole(p),
 	)
@@ -116,8 +141,8 @@ func (s *Server) refusesVnc(ctx context.Context, p *serverauth.Principal, worker
 	return ""
 }
 
-// humanVncTarget looks up the target of that id in p's tenant, which has to be of the
-// one protocol that people are connected with.
+// humanVncTarget looks up the target of that id in p's tenant, which has to be of a
+// protocol that people are connected with.
 func (s *Server) humanVncTarget(p *serverauth.Principal, targetID string) (*graphical.Definition, error) {
 	tenant := ""
 	if p.TenantID != nil {
@@ -133,8 +158,8 @@ func (s *Server) humanVncTarget(p *serverauth.Principal, targetID string) (*grap
 		return nil, err
 	case target == nil:
 		return nil, errors.New("there is no such target")
-	case !strings.EqualFold(strings.TrimSpace(target.Protocol), graphical.ProtocolLitevirt):
-		return nil, errors.New("the target is not a litevirt one")
+	case protocolOf(target) != graphical.ProtocolRfb && protocolOf(target) != graphical.ProtocolLitevirt:
+		return nil, errors.New("the target has no console for a person")
 	}
 	return target, nil
 }

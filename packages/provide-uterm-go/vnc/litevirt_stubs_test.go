@@ -93,9 +93,15 @@ func TestLitevirtAIClient_ErrorPaths(t *testing.T) {
 // serveRelay takes the viewer's socket as the server does, and relays it.
 func serveRelay(w http.ResponseWriter, r *http.Request, over <-chan struct{}, cc grpc.ClientConnInterface, vmName string, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
 	viewer, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
-	if err == nil {
-		ServeHumanRelay(r.Context(), viewer, over, cc, vmName, policy, sessionID, leaseID, principalID, principalRole)
+	if err != nil {
+		return
 	}
+	console, err := OpenLitevirtConsole(r.Context(), cc, vmName)
+	if err != nil {
+		_ = viewer.Close(websocket.StatusTryAgainLater, err.Error())
+		return
+	}
+	ServeHumanRelay(r.Context(), viewer, over, console, policy, sessionID, leaseID, principalID, principalRole)
 }
 
 func TestFilterRFBInput_More(t *testing.T) {

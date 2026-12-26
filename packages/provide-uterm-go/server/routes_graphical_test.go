@@ -286,6 +286,34 @@ func TestSeedGraphicalTargets(t *testing.T) {
 	}
 }
 
+// rfbs:// asks for TLS, unless the target's own config says otherwise.
+func TestAConfiguredTargetMayAskForTLSInItsAddress(t *testing.T) {
+	scope, _ := graphical.ScopeForTenant("acme")
+	for _, row := range []struct {
+		address string
+		config  map[string]any
+		tls     any
+	}{
+		{"rfbs://vm:5900", nil, true},
+		{" RFBS://vm:5900", map[string]any{"tls_insecure": true}, true},
+		{"rfbs://vm:5900", map[string]any{"tls": false}, false},
+		{"rfb://vm:5900", nil, nil},
+		{"vm:5900", map[string]any{"tls": true}, true},
+	} {
+		cfg := serverconfig.DefaultServerConfig()
+		cfg.GraphicalTargets = []serverconfig.GraphicalTargetConfig{
+			{TargetID: "vm", TenantID: "acme", Protocol: "rfb", TargetAddress: row.address, Enabled: true, Config: row.config},
+		}
+		targets, err := SeedGraphicalTargets(cfg)
+		if err != nil {
+			t.Fatalf("%q: %v", row.address, err)
+		}
+		if target, err := targets.Get(scope, "vm"); err != nil || *target.Endpoint != "vm:5900" || target.Config["tls"] != row.tls {
+			t.Errorf("%q, %v: %+v, %v", row.address, row.config, target, err)
+		}
+	}
+}
+
 func TestSeedGraphicalTargetsErrors(t *testing.T) {
 	// Unsupported protocol.
 	cfg := serverconfig.DefaultServerConfig()
