@@ -240,6 +240,7 @@ Flags: `0x00` = data, `0x01` = EOF (half-close).
 | Agent endpoint | `WSS /tunnel/{worker_id}` — registers a *tunnel* worker | `WSS /tunnel/{tunnel_id}` (via DO) — registers an *ordinary* worker socket in the Python Worker, a *tunnel* worker in the TypeScript one |
 | Browser endpoint | `WSS /ws/browser/{id}/term` | same |
 | Making a `pty` or `pty_capture` session, or changing its `connector_config` | for an admin of the server alone (no tenant, not limited to one session, no link); everybody else gets `403 only an admin of the server may run programs on it`. Python and TypeScript; the others follow with corpus `hostprograms` | has no sessions of these types |
+| What a tunnel's agent shows | the session's output like any worker's: for its viewers, among the session's events as `term` with its secrets replaced and at most 8192 characters each, so for webhooks and fan-out too, and activity, as is a request of `uterm inspect` (corpus `workerframes`, `tunnel_data` and `activity`). TypeScript and Rust keep no such event yet, and in Rust it is no activity | among the events as a worker's output is, which there keeps its secrets and its length |
 | `POST /api/tunnels` | served | served |
 | `DELETE /api/tunnels/{id}/tokens` | served (revocation) | served (revocation) |
 | `POST /api/tunnels/{id}/tokens/rotate` | served (rotation) | served (rotation) |

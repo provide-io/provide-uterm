@@ -250,7 +250,7 @@ describe("what a webhook is sent", () => {
     const { server } = await build();
     const request = new Request(`http://127.0.0.1${HOOKS}`, {
       method: "POST",
-      headers: ADMIN,
+      headers: { ...ADMIN, "content-type": "application/json" },
       body: JSON.stringify({ url }),
     });
     const answer = await server.app.handle(request);

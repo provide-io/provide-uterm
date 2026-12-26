@@ -24,6 +24,7 @@ import { withoutControls } from "../sshlogin/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import {
   NoAnswerError,
+  NoSshLoginError,
   NotLetInError,
   type Person,
   type ServerClient,
@@ -60,6 +61,7 @@ const MAX_DIGITS = 6;
 const PIECES = /[\s\S]{1,4096}/gu;
 
 export const CANNOT_ASK = "The server cannot be asked at the moment. Please try again later.";
+export const NO_SSH_LOGIN = "This server has no SSH login.";
 export const NOT_LET_IN = "The server does not let you in with this key.";
 export const NO_SESSIONS = "There is no session that you may open.";
 export const LOST = "The connection to the server is lost. Trying again; Ctrl-C leaves.";
@@ -101,6 +103,11 @@ async function within<T, U>(work: Promise<T>, ms: number, otherwise: U): Promise
   }
 }
 
+/** What whoever wants in is told when the server gave no answer. */
+export function whyNotAsked(error: unknown): string {
+  return error instanceof NoSshLoginError ? NO_SSH_LOGIN : CANNOT_ASK;
+}
+
 /** Take somebody to the session `wanted`, or to one they choose; the exit status. */
 export async function visit(
   terminal: VisitorTerminal,
@@ -126,7 +133,7 @@ export async function visit(
     if (!(error instanceof NotLetInError || error instanceof NoAnswerError)) {
       throw error;
     }
-    await say(terminal, error instanceof NotLetInError ? NOT_LET_IN : CANNOT_ASK);
+    await say(terminal, error instanceof NotLetInError ? NOT_LET_IN : whyNotAsked(error));
     return 1;
   }
 }

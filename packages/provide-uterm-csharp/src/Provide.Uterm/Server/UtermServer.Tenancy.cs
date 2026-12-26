@@ -37,7 +37,7 @@ public sealed partial class UtermServer
         var record = EnrichStatus(status);
         if (_deps.Authz.Reaches(p, def)) return record;
         record = record.Clone();
-        record.Owner = null;
+        (record.Owner, record.TenantId) = (null, null);
         return record;
     }
 

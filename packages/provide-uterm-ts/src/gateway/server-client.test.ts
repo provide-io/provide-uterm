@@ -21,6 +21,7 @@ import {
   ask,
   MAX_ANSWER_BYTES,
   NoAnswerError,
+  NoSshLoginError,
   NotLetInError,
   ServerClient,
   type ServerClientOptions,
@@ -205,6 +206,19 @@ describe("a question", () => {
 });
 
 describe("nobody is let in", () => {
+  it.each([
+    ["in JSON", { detail: "Not Found" }],
+    ["in words", Buffer.from("not found")],
+  ])("by a server that knows no such door, and says so %s", async (_how, body) => {
+    const { client } = await clientWith(answer(404, body));
+    await expect(client.isKnown(VISITOR)).rejects.toThrow(NoSshLoginError);
+    await expect(client.person(VISITOR)).rejects.toThrow(NoSshLoginError);
+    expect(said.warnings).toEqual([
+      ["gateway_no_ssh_login", {}],
+      ["gateway_no_ssh_login", {}],
+    ]);
+  });
+
   it("who may not", async () => {
     const { client } = await clientWith(answer(401, { detail: "authentication required" }));
     await expect(client.person(VISITOR)).rejects.toThrow(NotLetInError);
