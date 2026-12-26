@@ -76,6 +76,9 @@ directory = ".uterm-recordings"
 # Block private/loopback connector + RFB/litevirt dials (SSRF). Set false only
 # for lab networks that intentionally target internal VNC endpoints.
 block_private_connector_targets = true
+# The same for fetch, render and cast of the ushell connector, which only admins
+# use: the metadata address of a cloud hands out the machine's credentials.
+ushell_block_private_addresses = true
 
 # Optional: seed a graphical target for human VNC relay (RFB or litevirt).
 # [[graphical_targets]]

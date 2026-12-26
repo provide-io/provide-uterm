@@ -22,7 +22,7 @@ behalf:
   startup failure rather than a setting that silently does nothing — including
   a security setting the operator believes is on.
 * **A type that is not the field's.** Refused rather than coerced from
-  anything, so ``metrics_require_auth = "no"`` cannot read as true.
+  anything, so ``block_private_connector_targets = "no"`` cannot read as true.
 
 The corpus drives the real Pydantic models, so what is recorded is what the
 reference accepts, the error class it raises, and where.
@@ -142,27 +142,30 @@ CASES: list[tuple[str, str, dict[str, Any]]] = [
     ("SecurityConfig", "a mode that is not a string", {"mode": 1}),
     ("SecurityConfig", "a session visibility outside the set", {"default_session_visibility": "everyone"}),
     ("SecurityConfig", "a visibility the set has", {"default_session_visibility": "private"}),
-    ("SecurityConfig", "a boolean written as a word", {"metrics_require_auth": "no"}),
-    ("SecurityConfig", "a boolean written as the string true", {"metrics_require_auth": "true"}),
-    ("SecurityConfig", "a boolean written as a number", {"metrics_require_auth": 1}),
-    ("SecurityConfig", "a boolean given a list", {"metrics_require_auth": []}),
-    ("SecurityConfig", "a boolean given a number outside the set", {"metrics_require_auth": 2}),
-    ("SecurityConfig", "a boolean given a word that is not one", {"metrics_require_auth": "maybe"}),
-    ("SecurityConfig", "a boolean written in capitals", {"metrics_require_auth": "TRUE"}),
-    ("SecurityConfig", "a boolean written as off", {"metrics_require_auth": "off"}),
-    ("SecurityConfig", "a boolean given null", {"metrics_require_auth": None}),
-    ("SecurityConfig", "a field nobody defined", {"metrics_require_authh": True}),
-    ("SecurityConfig", "two things wrong at once", {"mode": "relaxed", "metrics_require_auth": []}),
+    ("SecurityConfig", "a boolean written as a word", {"block_private_connector_targets": "no"}),
+    ("SecurityConfig", "a boolean written as the string true", {"block_private_connector_targets": "true"}),
+    ("SecurityConfig", "a boolean written as a number", {"block_private_connector_targets": 1}),
+    ("SecurityConfig", "a boolean given a list", {"block_private_connector_targets": []}),
+    ("SecurityConfig", "a boolean given a number outside the set", {"block_private_connector_targets": 2}),
+    ("SecurityConfig", "a boolean given a word that is not one", {"block_private_connector_targets": "maybe"}),
+    ("SecurityConfig", "a boolean written in capitals", {"block_private_connector_targets": "TRUE"}),
+    ("SecurityConfig", "a boolean written as off", {"block_private_connector_targets": "off"}),
+    ("SecurityConfig", "a boolean given null", {"block_private_connector_targets": None}),
+    ("SecurityConfig", "a ushell kept off internal addresses", {"ushell_block_private_addresses": True}),
+    ("SecurityConfig", "a ushell kept off some addresses", {"ushell_block_private_addresses": "some"}),
+    ("SecurityConfig", "a setting that is gone", {"metrics_require_auth": True}),
+    ("SecurityConfig", "a field nobody defined", {"block_private_connector_targetsh": True}),
+    ("SecurityConfig", "two things wrong at once", {"mode": "relaxed", "block_private_connector_targets": []}),
     ("SecurityConfig", "a literal given null", {"mode": None}),
     (
         "SecurityConfig",
         "two things wrong, written the other way round",
-        {"metrics_require_auth": [], "mode": "relaxed"},
+        {"block_private_connector_targets": [], "mode": "relaxed"},
     ),
     (
         "SecurityConfig",
         "a name nobody defined alongside a bad value",
-        {"metrics_require_authh": True, "mode": "relaxed"},
+        {"block_private_connector_targetsh": True, "mode": "relaxed"},
     ),
     ("SecurityConfig", "a header given as null", {"csp": None}),
     ("SecurityConfig", "a header given as a number", {"csp": 5}),
