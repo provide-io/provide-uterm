@@ -22,7 +22,12 @@ from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
 
-from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
+from provide.uterm.bridge.contracts import (
+    SCREEN_QUESTION_LOST_S,
+    SCREEN_QUESTION_PREFIX,
+    WORKER_REPLACED_CLOSE_CODE,
+    WORKER_REPLACED_REASON,
+)
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
 from provide.uterm.json_nesting import loads
 
@@ -148,6 +153,8 @@ class _SessionRuntimeIoMixin:
         raw_sockets: Any
         env: Any
         last_snapshot: Any
+        _awaiting_screen: set[str]
+        _screen_asked_at: float | None
         _input_delivery_lock: asyncio.Lock
         _worker_generation: str | None
         _runtime_incarnation: str
@@ -228,6 +235,7 @@ class _SessionRuntimeIoMixin:
             self.worker_ws = ws
             self._worker_generation = generation
             self.store.save_worker_generation(self.worker_id, generation)
+            self._forget_who_waits()
             if old_worker is not None and old_worker is not ws:
                 with contextlib.suppress(Exception):
                     old_worker.close(WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON)
@@ -521,7 +529,8 @@ class _SessionRuntimeIoMixin:
             all_ws = list(self.browser_sockets.values())
         return [ws for ws in all_ws if getattr(ws, "readyState", _OPEN) == _OPEN]
 
-    async def broadcast_to_browsers(self, payload: dict[str, Any]) -> None:
+    async def broadcast_to_browsers(self, payload: dict[str, Any], only: set[str] | None = None) -> None:
+        """Send a frame to every browser, or to those with the keys in ``only``."""
         # Who gets output again needs the screen first, to which this is added.
         await self._apply_flow_control()
         all_ws = self._all_live_sockets()
@@ -531,6 +540,8 @@ class _SessionRuntimeIoMixin:
             if self._socket_role(ws) != "browser" or (frame_type == "presence_leave" and self._only_watches(ws)):
                 continue
             ws_id = self.ws_key(ws)
+            if only is not None and ws_id not in only:
+                continue
             # Tier B: drop high-volume term frames to a congested viewer so one slow
             # viewer can't stall the producer for everyone. It is resynced with a
             # fresh snapshot once it drains below low-water (see _apply_flow_control).
@@ -590,8 +601,7 @@ class _SessionRuntimeIoMixin:
             self._flow_watch.add_done_callback(lambda _done: setattr(self, "_flow_watch", None))
         # Tier B: a viewer that had term frames dropped while congested has a
         # stale screen. It gets what is known of the present one, which for a
-        # tunnel is all there is, and the worker is asked for a fresh one
-        # (broadcast to all — an idempotent repaint).
+        # tunnel is all there is, and the worker is asked for a fresh one.
         recovered = self._flow.take_recovered()
         if not recovered:
             return
@@ -600,7 +610,7 @@ class _SessionRuntimeIoMixin:
                 if self.ws_key(ws) in recovered:
                     with contextlib.suppress(Exception):
                         await self.send_ws(ws, self.last_snapshot)
-        await self.request_snapshot()
+        await self.request_screen_for(recovered)
 
     async def _watch_paused_flow(self) -> None:
         """Look again while the producer is paused: it prints nothing then, and who fell silent says nothing."""
@@ -619,6 +629,54 @@ class _SessionRuntimeIoMixin:
             await self._ushell.repaint()
             return
         await self._send_worker_frame({"type": "snapshot_req", "req_id": str(uuid.uuid4()), "ts": time.time()})
+
+    async def request_screen_for(self, browsers: set[str]) -> None:
+        """Have the worker's present screen shown to these browsers, and to nobody else.
+
+        What is stored is the last snapshot, and a worker that sends its output only
+        may not have sent one for hours. The answer is told by the id of its question;
+        a worker that does not send that back answers everybody. Many who join at once
+        are one question: the answer comes after them in what the worker sends.
+
+        The object's own shell puts its screen away with each output, and a tunnel's
+        agent answers nothing, so that what is known of theirs is all there is.
+        """
+        if self._ushell is not None or self.worker_ws is None or self._is_tunnel(self.worker_ws):
+            return
+        # Whoever left meanwhile is forgotten here, for a worker may never answer.
+        self._awaiting_screen = {self.ws_key(ws) for ws in self._all_live_sockets()} & (
+            self._awaiting_screen | browsers
+        )
+        now = time.monotonic()
+        if self._screen_asked_at is not None and now - self._screen_asked_at < SCREEN_QUESTION_LOST_S:
+            return
+        self._screen_asked_at = now
+        await self._send_worker_frame(
+            {"type": "snapshot_req", "req_id": f"{SCREEN_QUESTION_PREFIX}{uuid.uuid4()}", "ts": time.time()}
+        )
+
+    async def take_screen(self, frame: dict[str, Any]) -> bool:
+        """Take a snapshot of the worker. @returns whether it is one for everybody.
+
+        One that was asked for somebody is shown to those who wait for one. It is not
+        put away and is no event: nobody else may notice, least of all the holder of
+        a hijack, who may be waiting for a certain screen.
+        """
+        req_id = frame.pop("req_id", None)
+        if not isinstance(req_id, str) or not req_id.startswith(SCREEN_QUESTION_PREFIX):
+            self.last_snapshot = dict(frame)
+            self.store.save_snapshot(self.worker_id, self.last_snapshot)
+            return True
+        waiting = self._awaiting_screen
+        self._forget_who_waits()
+        if waiting:
+            await self.broadcast_to_browsers(frame, waiting)
+        return False
+
+    def _forget_who_waits(self) -> None:
+        """There is no question out any more."""
+        self._awaiting_screen = set()
+        self._screen_asked_at = None
 
     async def request_analysis(self) -> bool:
         """Ask the producer what it makes of the screen. @returns whether there is one that was asked."""

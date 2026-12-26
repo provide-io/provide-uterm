@@ -197,9 +197,11 @@ class Edge:
         await self.runtime.webSocketClose(socket, code, "")
 
     async def worker(self) -> Socket:
-        """A worker that was told what every worker is, that it may go on printing."""
+        """A worker that was told what every worker is: to go on printing, and to show its screen."""
         worker = await self.arriving_worker()
-        worker.sent = [message for message in worker.sent if '"flow_resume"' not in message]
+        worker.sent = [
+            message for message in worker.sent if '"flow_resume"' not in message and '"snapshot_req"' not in message
+        ]
         return worker
 
     async def arriving_worker(self) -> Socket:
@@ -209,6 +211,13 @@ class Edge:
         return await self.join(f"/ws/raw/{self.name}/term", bearer(WORKER_BEARER))
 
     async def browser(self, role: str = "admin", subject: str = "someone") -> Socket:
+        """A browser of whose coming the worker shows nothing: that it was asked for its screen."""
+        browser = await self.arriving_browser(role, subject)
+        for socket in self.sockets:
+            socket.sent = [message for message in socket.sent if '"join:' not in str(message)]
+        return browser
+
+    async def arriving_browser(self, role: str = "admin", subject: str = "someone") -> Socket:
         return await self.join(f"/ws/browser/{self.name}/term", signed_in(role, subject))
 
 

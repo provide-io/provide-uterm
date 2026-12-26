@@ -149,6 +149,7 @@ async def test_a_sign_in_that_ended_opens_nothing_and_leaves_its_hijack_to_a_new
     assert (await edge.knock("/ws/browser/s1/term", first))[0] == 401
     again = await come(edge, clock, "an admin of the tenant")
     again.take()
+    worker.take()
     await edge.say(again, {"type": "resume", "token": token})
     assert [frame["resumed"] for frame in again.take() if frame["type"] == "hello"] == [True]
     assert [frame.get("action") for frame in worker.take()] == ["pause"]

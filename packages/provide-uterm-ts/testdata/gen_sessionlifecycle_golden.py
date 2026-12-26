@@ -208,6 +208,14 @@ class RecordingRuntime:
             return
         self.actions.append({"kind": "remove_socket"})
 
+    async def request_snapshot(self) -> None:
+        self.actions.append({"kind": "request_snapshot"})
+
+    async def request_screen_for(self, browsers: set[str]) -> None:
+        # Who is asked, and what becomes of the answer, is the corpus ``joinedscreen``.
+        assert browsers == {WS_ID}
+        self.actions.append({"kind": "request_own_screen"})
+
     async def broadcast_worker_frame(self, frame: dict[str, Any]) -> None:
         self.actions.append({"kind": "broadcast_worker_frame", "frame": _fix(frame)})
 
@@ -303,7 +311,10 @@ async def _run(case: dict[str, Any], event: str) -> dict[str, Any]:
     ):
         if event == "open":
             role = case.get("role", "browser")
-            await lifecycle._LifecycleMixin.join(runtime, socket, role, case.get("browser_role", "viewer"))
+            tunnel = case.get("is_tunnel", False)
+            await lifecycle._LifecycleMixin.join(
+                runtime, socket, role, case.get("browser_role", "viewer"), is_tunnel=tunnel
+            )
         elif event == "close":
             await lifecycle._LifecycleMixin.webSocketClose(runtime, socket, 1000, "bye")
         else:
@@ -323,6 +334,7 @@ async def _run(case: dict[str, Any], event: str) -> dict[str, Any]:
 OPEN_CASES: list[tuple[str, dict[str, Any]]] = [
     ("a worker arriving", {"role": "worker"}),
     ("a worker that could not be told of a hijack", {"role": "worker", "worker_current": False}),
+    ("the agent of a tunnel arriving", {"role": "worker", "is_tunnel": True}),
     ("a raw socket arriving with a screen to show", {"role": "raw", "has_snapshot": True}),
     ("a raw socket arriving with nothing to show", {"role": "raw", "has_snapshot": False}),
     # A port's test looks this one up by its name.

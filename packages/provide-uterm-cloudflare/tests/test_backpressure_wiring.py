@@ -37,10 +37,15 @@ class _Host(_SessionRuntimeIoMixin):
         self._worker_generation = None
         self._flow_watch = None
         self.last_snapshot = None
+        self._awaiting_screen: set[str] = set()
+        self._screen_asked_at: float | None = None
         self.ctx = SimpleNamespace(getWebSockets=list)  # [] → fall back to browser_sockets
 
     def ws_key(self, ws: object) -> str:
         return str(id(ws))
+
+    def _is_tunnel(self, ws: object) -> bool:
+        return False
 
     def _socket_role(self, ws: object) -> str:
         return "browser"

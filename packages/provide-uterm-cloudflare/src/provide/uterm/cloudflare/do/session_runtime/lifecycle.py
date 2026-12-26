@@ -108,6 +108,8 @@ class _LifecycleMixin:
         remove_browser_socket: Any
         broadcast_hijack_state: Any
         tell_worker_flow: Any
+        request_snapshot: Any
+        request_screen_for: Any
 
     async def join(
         self,
@@ -153,6 +155,8 @@ class _LifecycleMixin:
             await self.send_hijack_state(ws)
             if self.last_snapshot is not None:
                 await self.send_ws(ws, self.last_snapshot)
+            # That one may be old, and there may be none.
+            await self.request_screen_for({self.ws_key(ws)})
         except Exception as exc:
             # It left again already. The socket's close is what lets it go.
             logger.warning("browser not greeted worker_id=%s: %s", self.worker_id, exc)
@@ -167,6 +171,8 @@ class _LifecycleMixin:
         self.lifecycle_state = "running"
         await self.tell_worker_flow()
         await self.broadcast_worker_frame({"type": "worker_connected", "worker_id": self.worker_id, "ts": time.time()})
+        if not is_tunnel:
+            await self.request_snapshot()
         await self.report_to_registry(connected=True)
         return True
 

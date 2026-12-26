@@ -108,6 +108,10 @@ class SessionRuntime(
         # critical path; the set holds references so tasks aren't GC'd mid-flight).
         self._webhook_tasks: set[asyncio.Task[None]] = set()
         self.last_snapshot: dict[str, Any] | None = None
+        # The browsers for which the worker was asked for its present screen, and
+        # when it was asked last (monotonic); see ``request_screen_for``.
+        self._awaiting_screen: set[str] = set()
+        self._screen_asked_at: float | None = None
         self.last_analysis: str | None = None
         self.input_mode: str = "hijack"
         self.lifecycle_state: str = "stopped"
