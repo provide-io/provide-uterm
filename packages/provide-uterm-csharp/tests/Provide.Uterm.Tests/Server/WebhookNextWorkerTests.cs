@@ -96,15 +96,16 @@ public sealed class WebhookNextWorkerTests
     [Fact]
     public async Task It_goes_on_with_the_next_worker()
     {
-        foreach (var row in Rows(Corpus, "lives", 9))
+        foreach (var row in Rows(Corpus, "lives", 10))
         {
             var name = Text(row, "name");
             var (server, admin, receiver) = await StartAsync();
             await using var _s = server;
             using var _a = admin;
-            (await RegisterAsync(admin, row.GetProperty("event_types"))).EnsureSuccessStatusCode();
+            var steps = row.GetProperty("steps").EnumerateArray().Select(step => step.GetString()!).ToList();
+            if (!steps.Contains("register")) (await RegisterAsync(admin, row.GetProperty("event_types"))).EnsureSuccessStatusCode();
             var worker = new Silent();
-            foreach (var step in row.GetProperty("steps").EnumerateArray().Select(step => step.GetString()!))
+            foreach (var step in steps)
             {
                 switch (step)
                 {
@@ -122,6 +123,9 @@ public sealed class WebhookNextWorkerTests
                         // It ends a delivery that is under way, so what was shown has to have arrived.
                         await receiver.HasAsync(row.GetProperty("delivered").GetArrayLength());
                         (await admin.DeleteAsync(new Uri($"/api/sessions/{C100Server.Session}", UriKind.Relative))).EnsureSuccessStatusCode();
+                        break;
+                    case "register":
+                        (await RegisterAsync(admin, row.GetProperty("event_types"))).EnsureSuccessStatusCode();
                         break;
                     case "wait":
                         break;
