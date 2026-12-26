@@ -358,7 +358,8 @@ pub fn golden(name: &str) -> Value {
         "{}/../provide-uterm-ts/testdata/{name}_golden.json",
         env!("CARGO_MANIFEST_DIR")
     );
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    // Python writes half a surrogate pair where it has one.
+    provide_uterm::pycompat::loads(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
 /// The answer of a row of `webhookanswers` § `answer_limit`.
