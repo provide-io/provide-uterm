@@ -136,7 +136,7 @@ def test_it_is_borne_for_five_minutes_and_no_longer() -> None:
 
 def test_whoever_is_closed_is_told_a_reason_of_the_corpus() -> None:
     ends = {(end["code"], end["reason"]) for end in CORPUS["ends"].values()}
-    events = [end["event"] for end in CORPUS["ends"].values()]
+    events = [end["event"] for end in CORPUS["ends"].values() if "event" in end]
     seen = [end for scenario in CORPUS["scenarios"] for step in scenario["steps"] for end in step["ended"].values()]
     assert len(seen) > 20
     for end in seen:
