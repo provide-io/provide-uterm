@@ -145,6 +145,13 @@ describe("the driver's transport", () => {
     expect(seen.seen[0]?.headers.Authorization).toBe(`Bearer ${BAD_TOKEN}`);
   });
 
+  it("goes where it was told to, and to no other place that one names", async () => {
+    const seen = recorder(302);
+    const response = await transportFor(seen).request("GET", "/api/health");
+    expect(response.status).toBe(302);
+    expect(seen.seen).toMatchObject([{ redirect: "manual" }]);
+  });
+
   it("records the status of a refusal, and hands the body over unchanged", async () => {
     const seen = recorder(401, '{"detail":"no"}');
     const transport = transportFor(seen);

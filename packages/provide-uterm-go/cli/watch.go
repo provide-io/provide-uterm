@@ -156,7 +156,7 @@ func runWatch(ctx context.Context, tunnelArg, server, layout, token, tokenFile s
 func watchWSLoop(ctx context.Context, wsURL string, header http.Header, program *tea.Program) {
 	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
 		HTTPHeader: header,
-		HTTPClient: egress.NamedClient(),
+		HTTPClient: egress.NamedClient(nil),
 	})
 	if err != nil {
 		program.Send(connStateMsg{connected: false})

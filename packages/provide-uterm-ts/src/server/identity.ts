@@ -73,6 +73,9 @@ export interface LocalIdentityOptions {
 const CF_ACCESS_HEADER = "cf-access-jwt-assertion";
 const CF_ACCESS_COOKIE = "CF_Authorization";
 
+/** What the holder of an API key goes by, followed by the key's id. */
+export const API_KEY_SUBJECT = "apikey:"; // pragma: allowlist secret
+
 /** An address as it is compared: a dual-stack listener reports an IPv4 peer as mapped. */
 function comparable(text: string): string {
   const address = ipAddress(pyStrip(text));
@@ -168,7 +171,7 @@ export class LocalIdentity implements IdentityProvider {
     audit.record({ action: "auth.success", principal: keyId, tenantId: tenant, detail: { method: "api_key" } });
     return {
       ...anonymousPrincipal(),
-      subject_id: `apikey:${keyId}`,
+      subject_id: `${API_KEY_SUBJECT}${keyId}`,
       tenant_id: tenant,
       roles: new Set([role]),
       scopes: new Set(["*"]),

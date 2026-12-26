@@ -17,6 +17,7 @@ import { pyStr, pyStrip } from "../pycompat/index.ts";
 import { auditEvent } from "./audit-event.ts";
 import { type AppServices, type RouteCall, refusal, type ServerFeature, sharedRoute } from "./feature.ts";
 import { INPUT_MODES } from "./hijack-routes.ts";
+import { QueryReader, validationFailure } from "./query-params.ts";
 import { finiteNumber, jsonObject } from "./request-body.ts";
 import {
   answered,
@@ -38,48 +39,21 @@ export const INPUT_MODE_DETAIL = "input_mode must be 'open' or 'hijack'";
 /** How bad what an annotation notes is. */
 const SEVERITIES = new Set(["info", "warning", "high", "critical"]);
 
-/** An integer query parameter, or nothing when it is outside its bounds. */
-function boundedInteger(raw: string | null, fallback: number, low: number, high: number): number | undefined {
-  if (raw === null) {
-    return fallback;
-  }
-  const value = Number(raw);
-  return Number.isInteger(value) && value >= low && value <= high ? value : undefined;
-}
-
-/**
- * Read the query a session list was asked for.
- *
- * `undefined` means the query itself is invalid, which is a 422 — the
- * reference reaches the same status through its framework's own validation.
- */
-export function parseListQuery(parameters: URLSearchParams): SessionListQuery | undefined {
-  const q = parameters.get("q");
-  if (q !== null && q.length > 200) {
-    return undefined;
-  }
-  const limit = boundedInteger(parameters.get("limit"), 50, 1, 200);
-  const offset = boundedInteger(parameters.get("offset"), 0, 0, Number.MAX_SAFE_INTEGER);
-  if (limit === undefined || offset === undefined) {
-    return undefined;
-  }
-  return {
-    tag: parameters.getAll("tag"),
-    connector_type: parameters.get("connector_type") ?? undefined,
-    visibility: parameters.get("visibility") ?? undefined,
-    state: parameters.get("state") ?? undefined,
-    q: q ?? undefined,
-    sort: parameters.get("sort") ?? "created_at",
-    order: parameters.get("order") ?? "desc",
-    limit,
-    offset,
-  };
-}
-
 async function list(app: AppServices, call: RouteCall): Promise<Response> {
-  const query = parseListQuery(call.url.searchParams);
-  if (query === undefined) {
-    return refusal(422, "invalid query parameters");
+  const asked = new QueryReader(call.url.searchParams);
+  const query: SessionListQuery = {
+    tag: call.url.searchParams.getAll("tag"),
+    connector_type: asked.text("connector_type"),
+    visibility: asked.text("visibility"),
+    state: asked.text("state"),
+    q: asked.text("q", 200),
+    sort: asked.text("sort"),
+    order: asked.text("order"),
+    limit: asked.int("limit", 50, { ge: 1, le: 200 }),
+    offset: asked.int("offset", 0, { ge: 0 }),
+  };
+  if (asked.errors.length > 0) {
+    return validationFailure(asked.errors);
   }
   // Filtered by what this caller may read before anything is narrowed, so a
   // paged list never spends its page on sessions it then hides.
@@ -254,11 +228,11 @@ async function setMode(app: AppServices, call: RouteCall): Promise<Response> {
   if (body instanceof Response) {
     return body;
   }
-  const mode = typeof body.input_mode === "string" ? pyStrip(body.input_mode) : "";
-  if (!INPUT_MODES.has(mode)) {
+  const { input_mode: mode } = body;
+  if (typeof mode !== "string" || !INPUT_MODES.has(pyStrip(mode))) {
     return refusal(422, INPUT_MODE_DETAIL);
   }
-  return answered(() => app.sessions.setMode(session.session_id, mode as InputMode));
+  return answered(() => app.sessions.setMode(session.session_id, pyStrip(mode) as InputMode));
 }
 
 /** A route that does one thing to a session, takes `capability`, and answers with how the session is then. */

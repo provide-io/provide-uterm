@@ -327,7 +327,7 @@ export class PtyConnector {
   }
 
   /** The frame describing the session. */
-  private snapshot(): ConnectorMessage {
+  protected snapshot(): ConnectorMessage {
     const screen = this.buffer;
     return {
       type: "snapshot",

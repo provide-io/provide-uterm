@@ -315,6 +315,7 @@ class TestHijackClientWatchEvents:
 
         mock_response = MagicMock(spec=httpx2.Response)
         mock_response.is_success = True
+        mock_response.status_code = 200
         mock_response.json.return_value = {"ok": True}
 
         client = HijackClient("http://test")

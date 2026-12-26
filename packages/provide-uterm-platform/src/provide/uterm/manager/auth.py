@@ -223,9 +223,14 @@ def _opted_out() -> bool:
     return os.environ.get(_ALLOW_UNAUTH_ENV_VAR, "").strip().lower() in {"1", "true", "yes"}
 
 
+def admits_anybody_here(env_var: str) -> bool:
+    """Whether being on this machine is all it takes: no token is set, and nobody said that others may come."""
+    return not os.environ.get(env_var, "").strip() and not _opted_out()
+
+
 def refuse_unauthenticated_bind(host: str | None, *, env_var: str) -> None:
     """Raise ``RuntimeError`` if a manager without a token would listen on *host* and others can reach that."""
-    if os.environ.get(env_var, "").strip() or _opted_out() or _is_loopback_bind(host):
+    if not admits_anybody_here(env_var) or _is_loopback_bind(host):
         return
     raise RuntimeError(
         f"Manager API token is required when binding to a non-loopback host "

@@ -131,6 +131,12 @@ PROCESS_MANAGER_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-platform/tests/manager/manager/test_agent_ops_mutation_killing.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_agent_ops_mutation_killing_2.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_gaps.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_agent_limit.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_cancelled_batch.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_end_of_the_fleet.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_every_process_is_known.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_manager_stops.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_second_life.py",
 )
 
 OWN_SUITES_MUTATION_TESTS: Final[tuple[str, ...]] = tuple(

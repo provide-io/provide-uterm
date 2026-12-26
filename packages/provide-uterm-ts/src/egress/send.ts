@@ -61,6 +61,9 @@ export interface OutboundAnswer {
   more: boolean;
 }
 
+/** Where to connect to, for whoever speaks something else than a request over it. */
+export type OutboundConnection = Pick<OutboundRequest, "url" | "route" | "timeoutS" | "dial" | "ca" | "signal">;
+
 /** One end of a request: the endpoint's, or the proxy's. */
 interface Peer {
   tls: boolean;
@@ -79,7 +82,7 @@ interface Peer {
 /** Take a URL apart. It has passed the guard, so it parses and names a host. */
 function peerOf(url: string): Peer {
   const parsed = new URL(url);
-  const tls = parsed.protocol === "https:";
+  const tls = parsed.protocol === "https:" || parsed.protocol === "wss:";
   const written = writtenHost(url);
   // An address stays spelled as it was, which a WHATWG parser would not leave it.
   const name = written.startsWith("[") ? written.toLowerCase() : parsed.hostname;
@@ -151,6 +154,32 @@ async function exchange(
   };
 }
 
+/** The connection to a proxy, once it is known to be that. */
+function greeted(connection: Duplex, proxy: Peer, { ca }: OutboundConnection): Promise<Duplex> | Duplex {
+  return proxy.tls ? secure(connection, { host: proxy.host, ca }) : connection;
+}
+
+/** What a proxy is told of who asks. */
+function proxyCredentials({ credentials }: Peer): Record<string, string> {
+  return credentials === undefined ? {} : { "Proxy-Authorization": credentials };
+}
+
+/** The connection to the endpoint, whatever is in between. */
+async function reached(
+  connection: Duplex,
+  wanted: OutboundConnection,
+  target: Peer,
+  proxy: Peer | undefined,
+): Promise<Duplex> {
+  let open = connection;
+  if (proxy !== undefined) {
+    open = await greeted(connection, proxy, wanted);
+    // End to end: the proxy carries the bytes and reads none of them.
+    await tunnel(open, `${target.name}:${target.port}`, proxyCredentials(proxy), wanted.route.proxy as string);
+  }
+  return target.tls ? secure(open, { host: target.host, ca: wanted.ca }) : open;
+}
+
 /** Send over an open connection to the route's address. */
 async function sendOver(connection: Duplex, post: OutboundRequest, target: Peer, proxy: Peer | undefined) {
   const headers: Record<string, string> = {
@@ -159,33 +188,22 @@ async function sendOver(connection: Duplex, post: OutboundRequest, target: Peer,
     ...(target.credentials === undefined ? {} : { Authorization: target.credentials }),
     ...post.headers,
   };
-  if (proxy === undefined) {
-    const direct = target.tls ? await secure(connection, { host: target.host, ca: post.ca }) : connection;
-    return exchange(direct, target.path, headers, post);
-  }
-  const toProxy = proxy.tls ? await secure(connection, { host: proxy.host, ca: post.ca }) : connection;
-  const known: Record<string, string> =
-    proxy.credentials === undefined ? {} : { "Proxy-Authorization": proxy.credentials };
-  if (!target.tls) {
+  if (proxy !== undefined && !target.tls) {
     const absolute = `http://${target.authority}${target.path}`;
-    return exchange(toProxy, absolute, { ...headers, ...known }, post);
+    const toProxy = await greeted(connection, proxy, post);
+    return exchange(toProxy, absolute, { ...headers, ...proxyCredentials(proxy) }, post);
   }
-  // End to end: the proxy carries the bytes and reads none of them.
-  await tunnel(toProxy, `${target.name}:${target.port}`, known, post.route.proxy as string);
-  return exchange(await secure(toProxy, { host: target.host, ca: post.ca }), target.path, headers, post);
+  return exchange(await reached(connection, post, target, proxy), target.path, headers, post);
 }
 
-/**
- * Send along the route, to the first of its addresses that accepts.
- *
- * Through the proxy when the route names one, and never around it.
- *
- * @throws When nothing accepts, the peer is not who it should be, the proxy
- *   refuses, the answer is too long, it takes too long, or `signal` ends it.
- */
-export async function sendAlongRoute(post: OutboundRequest): Promise<OutboundAnswer> {
-  const { route, timeoutS, dial = dialTcp, signal } = post;
-  const target = peerOf(post.url);
+/** What `work` makes of a connection to the first of the route's addresses that accepts. */
+async function alongRoute<T>(
+  wanted: OutboundConnection,
+  work: (connection: Duplex, target: Peer, proxy: Peer | undefined) => Promise<T>,
+  finished: (connection: Duplex, isDone: boolean) => void,
+): Promise<T> {
+  const { route, timeoutS, dial = dialTcp, signal } = wanted;
+  const target = peerOf(wanted.url);
   const proxy = route.proxy === undefined ? undefined : peerOf(route.proxy);
   const { port } = proxy ?? target;
   const connection = await dialFirst(route.addresses, (address) => dial(address, port, timeoutS));
@@ -196,14 +214,51 @@ export async function sendAlongRoute(post: OutboundRequest): Promise<OutboundAns
   });
   const hangUp = () => connection.destroy(new Error("ended by its sender"));
   signal?.addEventListener("abort", hangUp);
+  let isDone = false;
   try {
     signal?.throwIfAborted();
-    return await Promise.race([sendOver(connection, post, target, proxy), broken]);
+    const made = await Promise.race([work(connection, target, proxy), broken]);
+    isDone = true;
+    return made;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", hangUp);
-    connection.destroy();
+    finished(connection, isDone);
   }
+}
+
+/**
+ * Send along the route, to the first of its addresses that accepts.
+ *
+ * Through the proxy when the route names one, and never around it.
+ *
+ * @throws When nothing accepts, the peer is not who it should be, the proxy
+ *   refuses, the answer is too long, it takes too long, or `signal` ends it.
+ */
+export function sendAlongRoute(post: OutboundRequest): Promise<OutboundAnswer> {
+  return alongRoute(
+    post,
+    (connection, target, proxy) => sendOver(connection, post, target, proxy),
+    (connection) => connection.destroy(),
+  );
+}
+
+/**
+ * A connection to where `url` points, TLS included, for a conversation that is
+ * no request. The proxy only carries it, also one that is not encrypted.
+ *
+ * @throws As {@link sendAlongRoute} does. `signal` has no more say once it is open.
+ */
+export function connectAlongRoute(wanted: OutboundConnection): Promise<Duplex> {
+  return alongRoute(
+    wanted,
+    (connection, target, proxy) => reached(connection, wanted, target, proxy),
+    (connection, isDone) => {
+      if (!isDone) {
+        connection.destroy();
+      }
+    },
+  );
 }
 
 /** POST along the route. */

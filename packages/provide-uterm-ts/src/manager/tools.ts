@@ -46,7 +46,7 @@ export function askInProcess(manager: AgentManager): AskManager {
 export interface ManagerAddress extends OutboundWay {
   /** Without a path. */
   baseUrl: string;
-  /** Its operator token, if it has one. The reference sends none, and can use no manager that wants it. */
+  /** Its operator token, if it has one. */
   token?: string | undefined;
   /** Called once, before the first request: to start the manager, say. */
   onFirstRequest?: (() => Promise<void>) | undefined;
@@ -71,6 +71,10 @@ export function askOverHttp({ baseUrl, token, onFirstRequest, ...way }: ManagerA
     }).catch((error: unknown) => {
       throw new Error(failureText(error, baseUrl));
     });
+    if (status >= 300 && status < 400) {
+      // Not followed, and not where it leads: that is not the manager's to choose.
+      return { status, data: { error: `redirect refused: HTTP ${status}` } };
+    }
     return { status, data: JSON.parse(said.toString()) };
   };
 }

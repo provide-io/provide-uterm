@@ -563,6 +563,8 @@ source_paths = [
     #   and the bodies of requests. Bound, as the file above, by OWN_SUITES.
     "src/provide/uterm/json_nesting.py",
     "src/provide/uterm/server/json_bodies.py",
+    # How long a body of a request may be. Bound by OWN_SUITES too.
+    "src/provide/uterm/server/body_limit.py",
     # connection.py — ConnectionManager (register/deregister worker + browser,
     # disconnect, cleanup). Kill-suites wired in pytest selection below (the dedicated
     # test_connections_* suites + test_connection_kill_*.py behaviour-pinning
@@ -1006,12 +1008,14 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/server/test_webhook_browser_role_signature.py",
     "packages/provide-uterm-server/tests/server/test_webhook_egress.py",
     "packages/provide-uterm-server/tests/server/test_webhook_extensions.py",
-    # browser_outbox.py, routes/departure.py, json_nesting.py and server/json_bodies.py.
+    # browser_outbox.py, routes/departure.py, json_nesting.py, server/json_bodies.py
+    # and server/body_limit.py.
     "packages/provide-uterm-server/tests/bridge/test_browser_outbox.py",
     "packages/provide-uterm-server/tests/bridge/test_departure.py",
     "packages/provide-uterm-server/tests/bridge/test_behind_an_outbox.py",
     "packages/provide-uterm/tests/test_json_nesting.py",
     "packages/provide-uterm-server/tests/server/test_json_nesting_doors.py",
+    "packages/provide-uterm-server/tests/server/test_body_limit.py",
     # app/factory_impl.py — the authentication dependency, the browser-role
     # resolver, the hub/fan-out/webhook wiring, and the lifespan.
     "packages/provide-uterm-server/tests/server/test_factory_auth_kill.py",
@@ -1191,6 +1195,12 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-platform/tests/manager/manager/test_agent_ops_mutation_killing.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_agent_ops_mutation_killing_2.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_gaps.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_agent_limit.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_cancelled_batch.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_end_of_the_fleet.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_every_process_is_known.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_manager_stops.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_second_life.py",
     # Full-app (create_server_app) suites LAST. mutmut's stats phase runs the
     # whole pytest selection with ``-x`` (stop on first failure); these TestClient/
     # full-app tests are intermittently fragile in the mutants tree (a stray

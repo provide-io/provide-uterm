@@ -10,7 +10,7 @@
  * design is `docs/ard-ssh-gateway-login.md`.
  */
 
-import { createPublicKey, type KeyObject } from "node:crypto";
+import { type AsymmetricKeyDetails, createPublicKey, type KeyObject } from "node:crypto";
 import { pyRepr, pyStrip } from "../pycompat/index.ts";
 
 /** One gateway: its name, and the key that proves a pass to be its own. */
@@ -45,7 +45,7 @@ export function loadGatewayKey(pem: string): KeyObject {
   if (key === undefined) {
     throw new Error("is not a public key in PEM");
   }
-  if (key.asymmetricKeyDetails?.namedCurve !== "prime256v1") {
+  if ((key.asymmetricKeyDetails as AsymmetricKeyDetails).namedCurve !== "prime256v1") {
     throw new Error("is not a P-256 key");
   }
   return key;

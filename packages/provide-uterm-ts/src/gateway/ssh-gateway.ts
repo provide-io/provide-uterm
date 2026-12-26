@@ -18,7 +18,7 @@ import { type AddressInfo, createServer, type Socket } from "node:net";
 import type { AuthContext, Connection, PublicKeyAuthContext, ServerChannel, Session } from "ssh2";
 import ssh2 from "ssh2";
 import type { ColorMode } from "../colors/index.ts";
-import { parsePublicKey, type SshKeyTextError } from "../sshlogin/index.ts";
+import { legibleFingerprints, parsePublicKey, type SshKeyTextError } from "../sshlogin/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { deriveColormode } from "./iac.ts";
 import type { GatewayKeys } from "./key-files.ts";
@@ -43,6 +43,8 @@ export interface GatewayLimits extends DoorwayLimits {
   loginTimeoutMs: number;
   /** Shells of one connection at once. */
   shells: number;
+  /** What one connection may say of its environment, for all its shells together. */
+  env: { readonly requests: number; readonly bytes: number };
   keepaliveMs: number;
 }
 
@@ -52,6 +54,7 @@ export const GATEWAY_LIMITS: Readonly<GatewayLimits> = {
   keysTried: 6,
   loginTimeoutMs: 30_000,
   shells: 10,
+  env: { requests: 32, bytes: 1024 },
   keepaliveMs: 30_000,
 };
 
@@ -59,6 +62,8 @@ export const GATEWAY_LIMITS: Readonly<GatewayLimits> = {
 const KEEPALIVE_COUNT = 3;
 /** What the gateway calls itself. */
 const SERVER_IDENT = "provide-uterm";
+/** The rows of the largest terminal there is, whatever a client says. An empty line is written for each. */
+const MAX_ROWS = 1000;
 /** The longest description of a terminal that is looked at. */
 const MAX_DESCRIPTION_LENGTH = 256;
 /** The only way to log in. */
@@ -90,9 +95,6 @@ const logger = () => getLogger("provide.uterm.gateway");
 const fingerprintOf = (key: Uint8Array) =>
   `SHA256:${createHash("sha256").update(key).digest("base64").replace(/=+$/, "")}`;
 
-/** `fingerprint` as a log takes it: all of one looks like a secret there. */
-const shortened = (fingerprint: string) => `${fingerprint.slice(0, "SHA256:".length + 32)}...`;
-
 /** What one connection has in common with the others. */
 interface Surroundings {
   server: AskedServer;
@@ -118,6 +120,7 @@ class GatewayConnection {
    */
   #login: { fingerprint: string; username: string } | undefined;
   #shells = 0;
+  readonly #said = { requests: 0, bytes: 0 };
   readonly #ended = new AbortController();
 
   constructor(around: Surroundings, socket: Socket, client: Connection, address: string, room: Room) {
@@ -130,7 +133,7 @@ class GatewayConnection {
     client.on("ready", () => {
       room.loggedIn();
       const { fingerprint } = this.#login as { fingerprint: string };
-      logger().info({ fingerprint: shortened(fingerprint), address }, "gateway_logged_in");
+      logger().info({ fingerprint: legibleFingerprints(fingerprint), address }, "gateway_logged_in");
     });
     client.on("session", (accept, reject) => {
       if (this.#shells >= around.limits.shells) {
@@ -219,6 +222,10 @@ class GatewayConnection {
       accept?.();
     });
     session.on("env", (accept, reject, { key, val }) => {
+      if (this.#saysTooMuch(key, val)) {
+        this.#socket.end();
+        return;
+      }
       if (key !== "COLORTERM") {
         reject?.();
         return;
@@ -238,6 +245,14 @@ class GatewayConnection {
       );
       this.#around.visits.add(visited);
     });
+  }
+
+  /** Count one more variable, and say whether that is more than there may be. */
+  #saysTooMuch(key: string, value: string): boolean {
+    const { requests, bytes } = this.#around.limits.env;
+    this.#said.requests += 1;
+    this.#said.bytes += Buffer.byteLength(key) + Buffer.byteLength(value);
+    return this.#said.requests > requests || this.#said.bytes > bytes;
   }
 
   /** Show somebody around until they leave. Never rejects. */
@@ -276,7 +291,7 @@ class ChannelTerminal implements VisitorTerminal {
   }
 
   get rows(): number {
-    return this.#size.rows;
+    return Math.min(this.#size.rows, MAX_ROWS);
   }
 
   async read(): Promise<Uint8Array | undefined> {
@@ -319,6 +334,8 @@ export async function startSshGateway(options: SshGatewayOptions): Promise<Runni
     new ssh2.Server({
       hostKeys: [keys.hostKey],
       ident: SERVER_IDENT,
+      // A little that is sent could be a lot to unpack.
+      algorithms: { compress: ["none"] },
       keepaliveInterval: limits.keepaliveMs,
       keepaliveCountMax: KEEPALIVE_COUNT,
     });

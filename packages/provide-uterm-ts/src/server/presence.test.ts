@@ -146,6 +146,19 @@ describe("what browsers say of themselves", () => {
     expect(bob.closed).toBeUndefined();
   });
 
+  it("goes no further than to the people", async () => {
+    const { hub, join } = build();
+    const others: unknown[] = [];
+    hub.browserMessageHooks.push(async (_session, { type }) => {
+      others.push(type);
+      return true;
+    });
+    const alice = await join();
+    await alice.say({ type: "queued_input", keys: "ls" });
+    await alice.say({ type: "something_else" });
+    expect(others).toEqual(["something_else"]);
+  });
+
   it("hands control over when nobody has it, and back when its owner asks again", async () => {
     const { join } = build();
     const [alice, bob] = [await join(), await join(BOB)];

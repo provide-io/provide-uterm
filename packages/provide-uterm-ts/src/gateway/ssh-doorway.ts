@@ -17,7 +17,7 @@ export interface DoorwayLimits {
 
 /** The address of a peer in the one form a pass takes: no zone, no IPv4 address in IPv6. */
 export function peerAddress(remote: string | undefined): string | undefined {
-  const address = ipAddress(remote?.split("%", 1)[0] ?? "");
+  const address = remote === undefined ? undefined : ipAddress(remote.replace(/%.*/, ""));
   return address && ipToString(ipv4Mapped(address) ?? address);
 }
 

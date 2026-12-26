@@ -105,6 +105,7 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/server/json_bodies.py": (
         "packages/provide-uterm-server/tests/server/test_json_nesting_doors.py",
     ),
+    "src/provide/uterm/server/body_limit.py": ("packages/provide-uterm-server/tests/server/test_body_limit.py",),
     "src/provide/uterm/control_channel.py": (
         "packages/provide-uterm/tests/test_high_roi_mutmut.py",
         "packages/provide-uterm/tests/terminal/test_control_channel_codec.py",

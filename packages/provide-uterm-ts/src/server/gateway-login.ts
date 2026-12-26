@@ -23,23 +23,23 @@ import {
   PassVerifier,
   passAudience,
 } from "../sshlogin/index.ts";
+import type { Logger } from "../telemetry/index.ts";
 import type { AuditLog } from "./audit-log.ts";
 import { SESSION_IN_PATH } from "./route-binding.ts";
 import { type KeyEnd, lowerRole, type SshKeys } from "./ssh-keys.ts";
-
-/** What closes a socket whose key opens it no more. It echoes HTTP 403, and a gateway does not connect again. */
-export const KEY_ENDED_CLOSE_CODE = 4403;
+import { CHANGED, Patience, type Visit } from "./withdrawal.ts";
 
 /** How many times a second each gateway may ask. */
 export const LOOKUPS_PER_S = 100;
 
 /** What the person at the other end is told when their connection ends. */
-const ENDED: Readonly<Record<KeyEnd | "role_changed", string>> = {
+const ENDED = {
   unknown_key: "this SSH key was removed",
   expired_key: "this SSH key has expired",
   idle_key: "sign in to the web page to use this SSH key again",
   role_changed: "your role has changed: connect again",
-};
+  unchecked: "this SSH key cannot be checked at the moment",
+} as const satisfies Record<KeyEnd | "role_changed" | "unchecked", string>;
 
 /** The door a request is at. */
 export interface Door {
@@ -111,8 +111,11 @@ export interface GatewayLoginOptions {
   clockSkewS: number;
   keys: SshKeys;
   audit: AuditLog;
+  logger: Logger;
   /** Wall-clock seconds. */
   now: () => number;
+  /** Seconds of a clock that nobody sets. */
+  monotonic: () => number;
   /** Whose a session is. */
   tenantOf: (sessionId: string) => string | null;
 }
@@ -123,13 +126,19 @@ export class GatewayLogins {
   readonly #options: GatewayLoginOptions;
   readonly #verifier: PassVerifier;
   readonly #mayBringAdmins: ReadonlySet<string>;
-  /** What ends each socket that was opened. */
-  readonly #open = new Map<GatewayLogin, (reason: string) => void>();
+  /** What was opened by each. */
+  readonly #open = new Map<GatewayLogin, Visit>();
+
+  readonly #monotonic: () => number;
+  readonly #patience: Patience;
+  #askAgainAt = Number.NEGATIVE_INFINITY;
 
   constructor(options: GatewayLoginOptions) {
     const { gateways, now } = options;
     this.keys = options.keys;
     this.#options = options;
+    this.#monotonic = options.monotonic;
+    this.#patience = new Patience(options.monotonic);
     this.#mayBringAdmins = new Set(gateways.filter((one) => one.allow_admin === true).map(({ id }) => id));
     const budgets = new Map(gateways.map(({ id }) => [id, new TokenBucket(LOOKUPS_PER_S)]));
     this.#verifier = new PassVerifier({
@@ -150,7 +159,7 @@ export class GatewayLogins {
   async admit(knock: Knock): Promise<GatewayLogin | null> {
     const said = this.#verified(knock);
     const { record, refused } = await this.keys.lookUp(said.fingerprint, said.door === "open");
-    if (record === undefined || refused !== undefined) {
+    if (refused !== undefined) {
       this.#write("gateway.refused", said, record, knock.peer, { reason: refused });
       if (said.door === "key") {
         return null;
@@ -205,32 +214,59 @@ export class GatewayLogins {
     });
   }
 
-  /** Call `end` with the reason once the key of `login` opens no more what it opened, or until this is undone. */
-  watch(login: GatewayLogin, end: (reason: string) => void): () => void {
-    this.#open.set(login, end);
-    return () => {
-      this.#open.delete(login);
-    };
+  /** Watch the key of `login`, by which `visit` was opened, until that is over. */
+  opened(login: GatewayLogin, visit: Visit): void {
+    this.#open.set(login, visit);
+    visit.whenOver.push(() => this.#open.delete(login));
   }
 
-  /** End what was opened with keys that would not open it now, or with this one of them. */
-  async recheck(fingerprint?: string): Promise<void> {
-    const logins = [...this.#open.keys()].filter(
-      ({ record }) => fingerprint === undefined || record.fingerprint === fingerprint,
-    );
+  /**
+   * End what was opened with keys that would not open it now, every time this is called.
+   *
+   * Keys that cannot be looked up have not ended, but not for ever: they are
+   * looked up less and less often, and after some minutes everything ends.
+   */
+  async keepRechecking(): Promise<void> {
+    const now = this.#monotonic();
+    if (now < this.#askAgainAt) {
+      return;
+    }
+    try {
+      await this.recheck();
+      this.#patience.answered();
+    } catch (error) {
+      const pause = this.#patience.pause();
+      this.#options.logger.error({ error, again_in_s: pause ?? null }, "gateway_recheck_failed");
+      if (pause === undefined) {
+        for (const login of [...this.#open.keys()]) {
+          this.#end(login, "unchecked");
+        }
+      }
+      this.#askAgainAt = now + (pause ?? 0);
+    }
+  }
+
+  /** End what was opened with keys that would not open it now. */
+  async recheck(): Promise<void> {
+    const logins = [...this.#open.keys()];
     if (logins.length === 0) {
       return;
     }
     const records = await this.keys.lookUpAll(new Set(logins.map(({ record }) => record.fingerprint)));
     for (const login of logins) {
       const why = this.#whyEnded(login, records.get(login.record.fingerprint));
-      const end = this.#open.get(login);
-      if (why !== undefined && end !== undefined) {
-        this.#open.delete(login);
-        this.#write("gateway.closed", login.said, login.record, "", { reason: why });
-        end(ENDED[why]);
+      if (why !== undefined && this.#open.has(login)) {
+        this.#end(login, why);
       }
     }
+  }
+
+  #end(login: GatewayLogin, why: keyof typeof ENDED): void {
+    const visit = this.#open.get(login) as Visit;
+    this.#open.delete(login);
+    this.#write("gateway.closed", login.said, login.record, "", { reason: why });
+    // A gateway does not connect again after this code.
+    visit.finish({ ...CHANGED, reason: ENDED[why] });
   }
 
   #whyEnded({ said, role, record: was }: GatewayLogin, now: SshKeyRecord | undefined): keyof typeof ENDED | undefined {

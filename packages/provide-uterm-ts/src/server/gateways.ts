@@ -26,19 +26,11 @@ import {
   type ServerFeature,
   settingsOf,
 } from "./feature.ts";
-import {
-  doorOf,
-  type GatewayLogin,
-  GatewayLogins,
-  gatewayPrincipal,
-  KEY_ENDED_CLOSE_CODE,
-  KnockRefusedError,
-} from "./gateway-login.ts";
+import { doorOf, type GatewayLogin, GatewayLogins, gatewayPrincipal, KnockRefusedError } from "./gateway-login.ts";
 import type { Caller } from "./identity.ts";
 import { decodedPath } from "./route-binding.ts";
 import { mayRead } from "./session-access.ts";
 import { SshKeys } from "./ssh-keys.ts";
-import type { SocketHandler } from "./ws/connection.ts";
 
 /** How often the keys of the open sockets are looked up again, in seconds. */
 export const RECHECK_EVERY_S = 0.5;
@@ -65,7 +57,9 @@ export const gatewayLoginsOf = perApp((app): GatewayLogins | undefined => {
     clockSkewS: auth.clock_skew_seconds,
     keys: new SshKeys(controlPlane, auth.ssh_key_max_idle_days, now),
     audit,
+    logger: hub.logger,
     now,
+    monotonic: () => performance.now() / 1000,
     tenantOf: (sessionId) => hub.tenantOf(sessionId),
   });
 });
@@ -91,9 +85,13 @@ export async function admitThroughGateway(
   nobody: ServerPrincipal,
 ): Promise<Admitted | Response | undefined> {
   const logins = gatewayLoginsOf(app);
+  const sent = headers.get("authorization");
+  if (logins === undefined || sent === null) {
+    return undefined;
+  }
   // Two headers of the name are joined by now. No credentials hold a comma.
-  const authorization = headers.get("authorization")?.split(", ") ?? [];
-  if (logins === undefined || !carriesPass(authorization)) {
+  const authorization = sent.split(", ");
+  if (!carriesPass(authorization)) {
     return undefined;
   }
   try {
@@ -129,20 +127,6 @@ export async function followSignIn(app: AppServices, { headers }: Caller, princi
     // Their request goes on. The next one tries again.
     app.hub.logger.error({ error }, "ssh_keys_sign_in_failed");
   }
-}
-
-/** The conversation of `login`, which ends as soon as its key does. */
-export function whileKeyOpens(app: AppServices, login: GatewayLogin, handler: SocketHandler): SocketHandler {
-  return async (connection, gone) => {
-    const logins = gatewayLoginsOf(app) as GatewayLogins;
-    // Closed, it is read no more, and the handler gives back what it held.
-    const undo = logins.watch(login, (reason) => connection.close(KEY_ENDED_CLOSE_CODE, reason));
-    try {
-      await handler(connection, gone);
-    } finally {
-      undo();
-    }
-  };
 }
 
 /** A route for whoever came with a pass; anybody else is refused, signed in or not. */
@@ -186,7 +170,7 @@ export const GATEWAYS: ServerFeature = {
   mounted: (app) => (gatewayLoginsOf(app) === undefined ? [] : DOORS),
   services: [
     every("gateway_recheck", RECHECK_EVERY_S, async (app) => {
-      await gatewayLoginsOf(app)?.recheck();
+      await gatewayLoginsOf(app)?.keepRechecking();
     }),
   ],
 };

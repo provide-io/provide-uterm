@@ -85,6 +85,15 @@ describe("starting an agent", () => {
     expect(JSON.parse(said)).toEqual(["--config", config, "--agent-id", "agent_001"]);
   });
 
+  it("is known by what it runs from, also when that was something else before", async () => {
+    const { directory, fleet, launcher, config } = setUp();
+    await launcher.start(config, "a");
+    await launcher.kill("a");
+    const other = configIn(directory, "other.yaml");
+    await launcher.start(other, "a");
+    expect(fleet.agents.get("a")).toMatchObject({ config: other });
+  });
+
   it("forgets how the process before it ended", async () => {
     const { fleet, launcher, config } = setUp();
     const ended = { stopped_at: 1, completed_at: 1, error_message: "x", error_type: "y", error_timestamp: 1 };
@@ -361,6 +370,18 @@ describe("starting an agent again", () => {
     await end(launcher);
     await vi.waitFor(() => expect(launcher.isComing("a")).toBe(false));
     expect(fleet.processes.size).toBe(_ === "forgotten" ? 1 : 0);
+  });
+
+  it("does not happen when the whole fleet is ended just after its process has", async () => {
+    const { fleet, launcher, config } = setUp({}, {}, { restartPollMs: 20 });
+    fleet.agents.set("a", newAgent("a", { state: "running", config }));
+    const agent = fleet.agents.get("a") as ReturnType<typeof newAgent>;
+    launcher.restart(agent);
+    agent.state = "completed";
+    expect(await launcher.killAll()).toEqual({ killed: [], count: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(states(fleet)).toEqual({ a: "completed" });
+    expect(launcher.isComing("a")).toBe(false);
   });
 
   it("does not happen to one that is killed while its last process ends", async () => {

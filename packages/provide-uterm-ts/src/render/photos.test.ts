@@ -14,7 +14,7 @@ import { readWebp } from "./webp.ts";
 const { width, height, rows } = loadGolden<{
   width: number;
   height: number;
-  rows: { name: string; data: string; drawn: string[] | null }[];
+  rows: { name: string; data: string; drawn: string[] | null; fps: number | null }[];
 }>("photos_golden.json");
 
 /** What the reference reads and this port does not. */
@@ -42,7 +42,8 @@ describe("a JPEG or WebP", () => {
   it.each(rows.filter((row) => row.drawn !== null && row.name !== NOT_READ))(
     "is drawn as the reference draws it: $name",
     async (row) => {
-      expect((await draw(Buffer.from(row.data, "base64"))).frames).toEqual(row.drawn);
+      const { frames, fps } = await draw(Buffer.from(row.data, "base64"));
+      expect({ frames, fps }).toEqual({ frames: row.drawn, fps: row.fps });
     },
   );
 
@@ -54,13 +55,6 @@ describe("a JPEG or WebP", () => {
 
   it("with colours for a press is refused by name", async () => {
     expect(await said(draw(file(NOT_READ)))).toBe("a JPEG with CMYK colours is not read");
-  });
-
-  it("moves as fast as its first frame says", async () => {
-    // The reference does not know it before it has decoded the frame, and says 0.
-    expect((await draw(file(MOVING))).fps).toBe(10);
-    expect((await draw(file(WEBP))).fps).toBe(0);
-    expect((await draw(file(JPEG))).fps).toBe(0);
   });
 });
 

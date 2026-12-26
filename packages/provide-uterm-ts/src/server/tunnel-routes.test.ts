@@ -14,7 +14,7 @@ import { as, built, CAROL, follow, roleOf, sharing } from "../testing/sharing.ts
 import type { BootstrappedServer } from "./bootstrap.ts";
 import { upgradeCaller } from "./request-auth.ts";
 import { matchesShape } from "./route-binding.ts";
-import { type Known, sharedSession } from "./share-link.ts";
+import { type Known, linkHolder, sharedSession, withLink } from "./share-link.ts";
 import { tunnelsOf } from "./tunnels.ts";
 
 type Link = "share" | "control";
@@ -105,6 +105,49 @@ describe("what the holder of a link may do", () => {
 const tunnel = (server: BootstrappedServer, body: unknown = {}, headers = OPERATOR) =>
   ask(server, "POST", "/api/tunnels", body, headers);
 
+describe("whoever has a link", () => {
+  it("is nobody who signed in, and of one session", () => {
+    const nobody = { roles: new Set(["viewer"]), tenant_id: null };
+    expect(linkHolder("s1", "share")).toMatchObject({
+      ...nobody,
+      subject_id: "share:s1:viewer",
+      scopes: new Set(["session.read"]),
+      tunnel_share: true,
+      admin_session_scope: null,
+    });
+    expect(linkHolder("s1", "control")).toMatchObject({
+      subject_id: "share:s1:operator",
+      roles: new Set(["admin"]),
+      scopes: new Set(["*"]),
+      admin_session_scope: "s1",
+    });
+  });
+
+  it.each([
+    ["share", "viewer"],
+    ["control", "operator"],
+  ] as const)("has the part of it in the session: %s", async (link, role) => {
+    const { app } = built(() => serve([{ session_id: "s1" }]));
+    const tunnels = tunnelsOf(app);
+    const grant = tunnels.open("s1", { type: "terminal", ttlS: 60, clientAddress: undefined });
+    const token = tunnels.redeem("s1", grant[`${link}Invite`])?.tunnelToken as string;
+    const own = linkHolder("x", "share");
+    const known = (path: string, cookie: string) => withLink(app, { headers: new Headers({ cookie }) }, path, own);
+    expect(known("/app/session/s1", `uterm_tunnel_s1=${token}`)).toEqual({
+      principal: { ...own, link: linkHolder("s1", link) },
+      share: { role, token },
+    });
+    expect(known("/app/session/s1", "")).toEqual({ principal: own });
+    expect(known("/app/", `uterm_tunnel_undefined=${token}; uterm_tunnel_=${token}`)).toEqual({ principal: own });
+  });
+
+  it("has it at the paths of the session, wherever the pages are", () => {
+    expect(sharedSession("/pages/session/s1", "/pages")).toBe("s1");
+    expect(sharedSession("/elsewhere/session/s1", "/pages")).toBeUndefined();
+    expect(sharedSession("/page/session/s1", "/app")).toBeUndefined();
+  });
+});
+
 describe("a tunnel that is made", () => {
   it("is a private session of the caller's, with two links and a token", async () => {
     const { logger, lines, events } = recording();
@@ -125,7 +168,12 @@ describe("a tunnel that is made", () => {
       },
     ]);
     const session = await ask(server, "GET", `/api/sessions/${id}`, undefined, OPERATOR);
+    expect(server.registry.definition(id)).toMatchObject({
+      connector_config: { tunnel_type: "http" },
+      ephemeral: true,
+    });
     expect(session.body).toMatchObject({
+      auto_start: false,
       display_name: "build",
       connector_type: "websocket",
       input_mode: "open",
@@ -136,8 +184,8 @@ describe("a tunnel that is made", () => {
     });
     expect((await ask(server, "GET", `/api/sessions/${id}`, undefined, VIEWER)).status).toBe(403);
     expect(events("tunnel.create")).toEqual([]);
-    const [audited] = lines.filter((line) => JSON.stringify(line).includes("tunnel.create"));
-    expect(audited).toBeDefined();
+    const audited = events("audit_event").filter(({ action }) => action === "tunnel.create");
+    expect(audited).toMatchObject([{ session_id: id, detail: { tunnel_type: "http", ttl_s: 3600 } }]);
     const said = JSON.stringify(lines);
     for (const secret of [body.worker_token, ...[body.share_url, body.control_url].map((url) => url.split("=")[1])]) {
       expect(said).not.toContain(secret);
@@ -185,7 +233,8 @@ describe("a tunnel that is made", () => {
   });
 
   it("is rotated and revoked by its owner and an admin, and by nobody else", async () => {
-    const server = serve([]);
+    const { logger, events } = recording();
+    const server = serve([], {}, { logger });
     const { body } = await tunnel(server);
     const rotate = `/api/tunnels/${body.tunnel_id}/tokens/rotate`;
     const revoke = `/api/tunnels/${body.tunnel_id}/tokens`;
@@ -204,6 +253,12 @@ describe("a tunnel that is made", () => {
       status: 404,
       body: { detail: "unknown session: none" },
     });
+    const audited = events("audit_event").filter(({ action }) => String(action).startsWith("tunnel.tokens."));
+    expect(audited.map(({ action, session_id }) => [action, session_id])).toEqual([
+      ["tunnel.tokens.rotate", body.tunnel_id],
+      ["tunnel.tokens.revoke", body.tunnel_id],
+    ]);
+    expect(events("tunnel_token_revoked")).toEqual([{ session_id: body.tunnel_id, found: true }]);
     // Nothing to take away, and nobody whose it is.
     expect((await ask(server, "DELETE", "/api/tunnels/none/tokens", undefined, VIEWER)).status).toBe(200);
   });
@@ -259,10 +314,13 @@ describe("a link that is followed", () => {
 
 describe("a connection in one request", () => {
   it.each(CONNECTED)("shows nothing of $name", async ({ payload }) => {
-    const { logger, lines } = recording();
+    const { logger, lines, events } = recording();
     const server = serve([], {}, { logger });
     const { status, body } = await ask(server, "POST", "/api/connect", payload, OPERATOR);
     expect(status).toBe(200);
+    expect(events("audit_event").filter(({ action }) => action === "session.create")).toMatchObject([
+      { session_id: body.session_id, detail: { connector_type: payload.connector_type, ephemeral: true } },
+    ]);
     expect(body).toMatchObject({
       session_id: expect.stringMatching(/^connect-[0-9a-f]{12}$/),
       url: `/app/session/${body.session_id}`,
@@ -290,6 +348,7 @@ describe("a connection in one request", () => {
         input_mode: "hijack",
         tags: [" a ", "", 1],
         recording_enabled: 1,
+        motd: "hello",
         owner: "root",
         visibility: "public",
         ephemeral: false,
@@ -297,6 +356,11 @@ describe("a connection in one request", () => {
       },
       OPERATOR,
     );
+    expect(server.registry.definition(body.session_id)).toMatchObject({
+      connector_config: { motd: "hello" },
+      ephemeral: true,
+    });
+    expect(Object.keys(server.registry.definition(body.session_id)?.connector_config ?? {})).toEqual(["motd"]);
     expect(body).toMatchObject({
       display_name: "box",
       connector_type: "shell",
@@ -345,7 +409,8 @@ describe("the tokens of a tunnel", () => {
 
   it("are swept with the invites nobody used", async () => {
     let now = NOW;
-    const { server, app } = built(() => serve([{ session_id: "s1" }], {}, { now: () => now }));
+    const { logger, events } = recording();
+    const { server, app } = built(() => serve([{ session_id: "s1" }], {}, { now: () => now, logger }));
     const tunnels = tunnelsOf(app);
     const { shareInvite } = tunnels.open("s1", { type: "terminal", ttlS: 3600, clientAddress: undefined });
     const ends = () => app.shareEnds.map((endOf) => endOf("s1"));
@@ -355,13 +420,18 @@ describe("the tokens of a tunnel", () => {
     tunnels.sweep();
     expect(tunnels.redeem("s1", shareInvite)).toBeUndefined();
     expect(ends()).toEqual([NOW + 3600]);
-    now = NOW + 3600.5;
+    now = NOW + 3600;
+    tunnels.sweep();
+    expect(ends()).toEqual([NOW + 3600]);
+    expect(events("tunnel_token_expired")).toEqual([]);
+    now += 0.5;
     vi.useFakeTimers();
     onTestFinished(() => void vi.useRealTimers());
     const stop = await server.app.start();
     await vi.advanceTimersByTimeAsync(60_000);
     await stop();
     expect(ends()).toEqual([undefined]);
+    expect(events("tunnel_token_expired")).toEqual([{ session_id: "s1", swept: true }]);
     expect(tunnels.typeOf("s1")).toBeUndefined();
   });
 

@@ -9,7 +9,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"net/http"
 	"time"
 
 	"github.com/coder/websocket"
@@ -67,26 +66,17 @@ func showPictures(ctx context.Context, viewer *websocket.Conn, console grpc.Bidi
 // relayGrace is how long a relay that is over waits for each of its two ends.
 const relayGrace = time.Second
 
-// ServeHumanRelay proxies a WebSocket to litevirt ProxyVNC. policy is asked for each
-// key, click and paste; what it refuses, or all of them if it is nil, is dropped. Once
-// over is closed the session is no more, and the viewer is told so.
-func ServeHumanRelay(w http.ResponseWriter, r *http.Request, over <-chan struct{}, cc grpc.ClientConnInterface, vmName string, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
-	// Explicit origin policy: same-origin browsers only (nil OriginAllowed rejects
-	// cross-origin upgrades in coder/websocket when Origin is set).
-	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		// Compression and origin defaults; InsecureSkipVerify is false.
-		CompressionMode: websocket.CompressionDisabled,
-	})
-	if err != nil {
-		slog.Error("websocket accept failed", "error", err)
-		return
-	}
+// ServeHumanRelay proxies the viewer's WebSocket c to litevirt ProxyVNC until ctx is
+// over. policy is asked for each key, click and paste; what it refuses, or all of
+// them if it is nil, is dropped. Once over is closed the session is no more, and the
+// viewer is told so.
+func ServeHumanRelay(ctx context.Context, c *websocket.Conn, over <-chan struct{}, cc grpc.ClientConnInterface, vmName string, policy PolicyEngine, sessionID, leaseID, principalID, principalRole string) {
 	// Force close on exit to prevent leaks
 	defer func() { _ = c.Close(websocket.StatusInternalError, "handler exited") }()
 	c.SetReadLimit(1 << 20) // 1 MiB
 
 	// The console's connection outlasts the viewer's, for what is let go of then.
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	viewing, stopViewing := context.WithCancel(ctx)
 	defer stopViewing()
@@ -97,7 +87,7 @@ func ServeHumanRelay(w http.ResponseWriter, r *http.Request, over <-chan struct{
 	stream, err := client.ProxyVNC(outCtx)
 	if err != nil {
 		slog.Error("proxyvnc dial failed", "error", err)
-		_ = c.Close(websocket.StatusInternalError, "upstream unavailable")
+		_ = c.Close(websocket.StatusTryAgainLater, "upstream unavailable")
 		return
 	}
 
