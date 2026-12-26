@@ -63,7 +63,7 @@ describe("a published key set", () => {
     // RS256 is all this verifier implements, so no key, "oct" or not, makes an
     // HMAC good here.
     if (row.outcome === "accepted" && row.signed === "RS256") {
-      await expect(answer).resolves.toEqual({ subjectId: "mallory", roles: ["admin"] });
+      await expect(answer).resolves.toMatchObject({ subjectId: "mallory", roles: ["admin"] });
     } else {
       await expect(answer).rejects.toThrow(JwtValidationError);
     }

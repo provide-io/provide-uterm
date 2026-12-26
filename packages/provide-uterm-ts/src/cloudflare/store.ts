@@ -277,6 +277,7 @@ export class SqliteStateStore {
 
   /** Forget the session, and write what another says that is about to have its id. */
   forget(): void {
+    this.#erased = false;
     for (const table of ERASED_TABLES) {
       this.#rows(`DELETE FROM ${table}`);
     }

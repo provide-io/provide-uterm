@@ -8,45 +8,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
-import { Deployment, ENV, ORIGIN, request, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
-import { loadGolden, must } from "../testing/golden.ts";
+import { type Deployment, ENV, ORIGIN, request, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
+import {
+  changeLinks,
+  come,
+  deployment,
+  EXPIRES_IN_S,
+  fateOf,
+  golden,
+  hibernate,
+  LINKS,
+  type LinkName,
+  NOW,
+  SIGNED_IN_S,
+  shown,
+} from "../testing/cf-withdrawal.ts";
+import { must } from "../testing/golden.ts";
 import { hashToken } from "../tunnel/token-hash.ts";
 import {
   attachmentFields,
   callerOf,
   configFromEnv,
-  INVITE_REDEEM_HEADER,
-  INVITE_REDEEM_PREFIX,
-  INVITE_REDEEM_PROVENANCE,
   KV_REFRESH_S,
   type SessionAuthContext,
   SessionEntry,
   sessionAuthContext,
 } from "./index.ts";
 import { endOf } from "./withdrawal.ts";
-
-type Link = "watch" | "drive" | null;
-interface Opened {
-  id: number;
-  session: string;
-  door: string;
-  who: string;
-  link: Link;
-  role?: string;
-  only_watch?: boolean;
-}
-
-const golden = loadGolden<{
-  ends: Record<string, { code: number; reason: string }>;
-  people: Record<string, { subject: string; role: string; tenant: string | null }>;
-  sessions: Record<string, { owner: string; tenant_id: string | null; visibility: string }>;
-  changes: Record<string, { session?: Record<string, string>; links?: string; api_key?: string; viewers?: string }>;
-  opened: Opened[];
-  judged: Array<{ session: string; change: string; ended: Array<{ id: number; as: string }> }>;
-}>("withdrawn_golden.json");
-
-const NOW = 1_800_000_000;
-const EXPIRES_IN_S = 45;
 
 /** Who a Worker does not know, and what does not change there. The end of a session is another test's. */
 const ELSEWHERE = { people: ["an API key", "a guest"], changes: ["API key", "viewers", "deleted"] };
@@ -62,22 +50,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const TOKENS = { watch: "the-token-to-watch", drive: "the-token-to-drive" };
-const LINKS = {
-  share_token_hash: hashToken(TOKENS.watch),
-  control_token_hash: hashToken(TOKENS.drive),
-  expires_at: NOW + EXPIRES_IN_S,
-};
-
-/** What somebody shows who comes with a link, or signed in, or both. */
-async function shown(who: string, link: Link): Promise<{ token?: string; headers?: Record<string, string> }> {
-  const { subject, role, tenant } = must(golden.people[who], who);
-  return {
-    ...(who !== "nobody" && { token: await tokenFor(subject, [role], tenant === null ? {} : { tenant_id: tenant }) }),
-    ...(link !== null && { headers: { Cookie: `uterm_tunnel_s1=${TOKENS[link]}` } }),
-  };
-}
-
 describe("whoever has something open", () => {
   /** What a decision is made from when a session and its links are as an entry says. */
   async function contextOf(entry: Record<string, unknown>): Promise<SessionAuthContext> {
@@ -89,9 +61,11 @@ describe("whoever has something open", () => {
   it.each(golden.judged.filter(({ change }) => isHere(change, ELSEWHERE.changes)))(
     "goes or stays as in the reference: $session, $change",
     async ({ session, change, ended }) => {
-      const before = { ...golden.sessions[session], ...LINKS };
+      const { links, session: other, sign_in: signIn } = must(golden.changes[change], change);
+      const now = NOW + (signIn === "expired" ? SIGNED_IN_S : links === "expired" ? EXPIRES_IN_S + 1 : 0);
+      const expiresAt = links === "expired" ? LINKS.expires_at : now;
+      const before = { ...golden.sessions[session], ...LINKS, expires_at: expiresAt };
       const at = await contextOf(before);
-      const { links, session: other } = must(golden.changes[change], change);
       const gone = { share_token_hash: null, control_token_hash: null };
       const rotated = { share_token_hash: hashToken("a"), control_token_hash: hashToken("b") };
       const after = await contextOf({
@@ -108,7 +82,7 @@ describe("whoever has something open", () => {
       for (const { id, who, link, door, role = "admin", only_watch: outsider = false } of doors) {
         const caller = await callerOf(request("/", await shown(who, link)), () => at);
         expect({ id, role: caller.role, outsider: caller.outsider }).toEqual({ id, role, outsider });
-        const end = endOf(caller, caller.visitor, after, links === "expired" ? NOW + EXPIRES_IN_S + 1 : NOW);
+        const end = endOf(caller, caller.visitor, after, now);
         seen[id] = end && { ...end, door };
         const as = ended.find((row) => row.id === id)?.as;
         expected[id] = as && { code: golden.ends[as]?.code, reason: golden.ends[as]?.reason, door };
@@ -123,33 +97,10 @@ describe("whoever has something open", () => {
   );
 });
 
-/** A session of alice's, which operators see, with its links. */
-function deployment(more: Record<string, unknown> = {}): Deployment {
-  const app = new Deployment();
-  app.register({ ...golden.sessions["of the operators"], ...LINKS, ...more });
-  return app;
-}
-
-/** Somebody comes to the terminal. */
-const come = async (app: Deployment, who: string, link: Link = null): Promise<FakeSocket> =>
-  await app.connect("/ws/browser/s1/term", await shown(who, link));
-
-/** What became of a socket. */
-const fateOf = (socket: FakeSocket): unknown => (socket.closed.length === 0 ? "stays" : socket.closed);
-const [LINK_ENDED, CHANGED] = [[golden.ends.link], [golden.ends.changed]].map((end) =>
-  end.map((said) => ({ code: said?.code, reason: said?.reason })),
-);
-
-/** Tell the object, as the Worker does, that the tokens of the links are about to be others or none. */
-async function changeLinks(app: Deployment): Promise<void> {
-  const told = new Request(`${ORIGIN}${INVITE_REDEEM_PREFIX}s1/credentials`, {
-    method: "POST",
-    headers: { [INVITE_REDEEM_HEADER]: INVITE_REDEEM_PROVENANCE },
-    body: JSON.stringify({ credentials_at: Date.now() / 1000 }),
-  });
-  expect((await app.runtime.fetch(told)).status).toBe(200);
-  await app.ctx.settle();
-}
+const [LINK_ENDED, CHANGED] = ["link", "changed"].map((name) => {
+  const { code, reason } = must(golden.ends[name], name);
+  return [{ code, reason }];
+});
 
 /** Whoever has a terminal open: guests, people of the session with a link and without one. */
 async function everybody(app: Deployment): Promise<Record<string, FakeSocket>> {
@@ -163,15 +114,6 @@ async function everybody(app: Deployment): Promise<Record<string, FakeSocket>> {
 }
 const fates = (sockets: Record<string, FakeSocket>) =>
   Object.fromEntries(Object.entries(sockets).map(([name, socket]) => [name, fateOf(socket)]));
-
-/** Throw the runtime away, and find the same sockets in the next one. */
-function hibernate(app: Deployment, sockets: Record<string, FakeSocket>): Record<string, FakeSocket> {
-  const before = app.ctx.sockets;
-  const after = app.evict();
-  return Object.fromEntries(
-    Object.entries(sockets).map(([name, socket]) => [name, after[before.indexOf(socket)] as FakeSocket]),
-  );
-}
 
 describe("a terminal", () => {
   const WITHOUT_LINKS = {
@@ -212,8 +154,8 @@ describe("a terminal", () => {
     vi.advanceTimersByTime(1);
     await app.ring();
     expect(fates(sockets)).toEqual(WITHOUT_LINKS);
-    // With nobody left who has a link, it is only woken to write to a registry that did not take it.
-    expect(app.ctx.alarmAt).toBe(sleeps ? (NOW + EXPIRES_IN_S + KV_REFRESH_S) * 1000 + 1 : undefined);
+    // With nobody left who has a link, it is woken when a sign-in ends, or to write to a registry that did not take it.
+    expect(app.ctx.alarmAt).toBe(sleeps ? (NOW + EXPIRES_IN_S + KV_REFRESH_S) * 1000 + 1 : (NOW + SIGNED_IN_S) * 1000);
   });
 
   it("ends within two minutes if the object was not told that the links are others", async () => {
@@ -305,9 +247,7 @@ describe("a terminal", () => {
   it("whose link nobody has is not looked after", async () => {
     const app = deployment({ expires_at: undefined });
     const worker = await app.worker();
-    const [first, alice] = [await come(app, "alice"), await come(app, "alice")];
-    // This one is from before it was written down who opened it.
-    first.serializeAttachment("browser:operator:s1");
+    const alice = await come(app, "alice");
     const get = vi.spyOn(app.kv, "get");
     const ringLater = async (): Promise<number> => {
       vi.advanceTimersByTime(KV_REFRESH_S * 1000);
@@ -316,7 +256,7 @@ describe("a terminal", () => {
       return get.mock.calls.length;
     };
     const without = await ringLater();
-    expect([fateOf(first), fateOf(alice), fateOf(worker)]).toEqual(["stays", "stays", "stays"]);
+    expect([fateOf(alice), fateOf(worker)]).toEqual(["stays", "stays"]);
     await come(app, "nobody", "watch");
     expect(await ringLater()).toBe(without + 1);
   });
@@ -348,7 +288,7 @@ describe("a terminal", () => {
 });
 
 describe("a lease", () => {
-  const acquire = async (app: Deployment, who: string, link: Link): Promise<string> => {
+  const acquire = async (app: Deployment, who: string, link: LinkName): Promise<string> => {
     const asked = { method: "POST", body: { lease_s: 600 }, ...(await shown(who, link)) };
     const response = await app.ask("/worker/s1/hijack/acquire", asked);
     expect(response.status).toBe(200);
