@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import ssh2 from "ssh2";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { loadGatewayKey } from "../serverconfig/gateways.ts";
 import { scratch } from "../testing/live-gateway.ts";
 import { createKeys, HOST_KEY_FILE, loadKeys, PASS_KEY_FILE } from "./key-files.ts";
@@ -52,6 +52,8 @@ describe("the keys of a gateway", () => {
     const host = ssh2.utils.parseKey(read.hostKeyLine) as ssh2.ParsedKey;
     expect(host.type).toBe("ssh-ed25519");
     expect(host.getPublicSSH()).toEqual((ssh2.utils.parseKey(read.hostKey) as ssh2.ParsedKey).getPublicSSH());
+    // A comment would tell whoever sees the key where it is from.
+    expect((ssh2.utils.parseKey(read.hostKey) as ssh2.ParsedKey).comment).toBe("");
     expect(read.hostKeyFingerprint).toMatch(/^SHA256:[^=]{43}$/);
   });
 
@@ -86,6 +88,31 @@ describe("the keys of a gateway", () => {
       chmodSync(path, mode);
       expect(() => loadKeys(directory)).toThrow(`${path} can be read by others: chmod 600 ${path}`);
     }
+  });
+
+  it("are used on Windows, where the mode of a file says nothing of who can read it", () => {
+    const directory = scratch();
+    createKeys(directory);
+    chmodSync(join(directory, PASS_KEY_FILE), 0o644);
+    const platform = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+    onTestFinished(() => platform.mockRestore());
+    expect(loadKeys(directory).publicPem).toContain("PUBLIC KEY");
+  });
+
+  it("are not held open, read or refused", () => {
+    const directory = scratch();
+    createKeys(directory);
+    // Many times, since others may open one or two meanwhile.
+    const left = (what: () => void) => {
+      const before = readdirSync("/dev/fd").length;
+      for (let times = 0; times < 50; times += 1) {
+        what();
+      }
+      return readdirSync("/dev/fd").length - before;
+    };
+    expect(left(() => loadKeys(directory))).toBeLessThan(50);
+    chmodSync(join(directory, PASS_KEY_FILE), 0o644);
+    expect(left(() => expect(() => loadKeys(directory)).toThrow("can be read by others"))).toBeLessThan(50);
   });
 
   it.each([
