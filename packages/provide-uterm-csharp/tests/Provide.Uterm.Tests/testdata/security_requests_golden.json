@@ -1728,14 +1728,14 @@
     },
     {
       "body": "{\"name\": \"k\", \"scopes\": [\"viewer\"], \"expires_in_s\": \"60\"}",
-      "detail": null,
+      "detail": "an API key belongs to the tenant of whoever creates it, and this login has no tenant",
       "method": "POST",
       "name": "a key lifetime as text",
       "path": "/api/keys",
       "sessions": [
         "s1"
       ],
-      "status": 200
+      "status": 403
     },
     {
       "body": "{\"session_id\": \"s2\", \"connector_config\": null}",
