@@ -232,7 +232,27 @@ class AgentProcessManager:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await self._settled(*self._starting)
+        # Nobody starts these any more. Left as they are, they would be started
+        # later all the same.
+        waiting = [agent.agent_id for agent in self.manager.agents.values() if self._is_queued(agent)]
+        for agent_id in waiting:
+            self._never_started(agent_id, state="stopped", exit_reason="launch_cancelled")
+        if waiting:
+            await self.manager.broadcast_status()
         return bool(tasks)
+
+    @staticmethod
+    def _is_queued(agent: AgentStatusBase | None) -> bool:
+        """Whether an agent waits for this manager to start it. A worker may say it is queued as well."""
+        return agent is not None and agent.state == "queued" and agent.pid == 0
+
+    def _never_started(self, agent_id: str, **fields: Any) -> None:
+        """Note what became of an agent instead, unless somebody else has started or removed it meanwhile."""
+        agent = self.manager.agents.get(agent_id)
+        if agent is not None and self._is_queued(agent):
+            agent.stopped_at = time.time()
+            for name, value in fields.items():
+                setattr(agent, name, value)
 
     async def _settled(self, *agent_ids: str) -> None:
         """Wait until none of the agents is being started any more."""
@@ -414,7 +434,8 @@ class AgentProcessManager:
             base_index = self.sync_next_agent_index()
             self._next_agent_index = base_index + total
             # There may be room for the others by the time it is their turn.
-            for i, config in enumerate(config_paths[: max(self.manager.free_places, 0)]):
+            queued = max(self.manager.free_places, 0)
+            for i, config in enumerate(config_paths[:queued]):
                 agent_id = f"agent_{base_index + i:03d}"
                 if agent_id not in self.manager.agents:  # pragma: no branch
                     self.manager.agents[agent_id] = self.manager._agent_status_class(
@@ -429,13 +450,16 @@ class AgentProcessManager:
             group_end = min(group_start + group_size, total)
             group_configs = config_paths[group_start:group_end]
 
-            for i, config in enumerate(group_configs):
-                bid = f"agent_{base_index + group_start + i:03d}"
+            for i, config in enumerate(group_configs, start=group_start):
+                bid = f"agent_{base_index + i:03d}"
+                if i < queued and not self._is_queued(self.manager.agents.get(bid)):
+                    continue  # somebody else has started or removed it
                 try:
                     await self.spawn_agent(config, bid)
                     agent_ids.append(bid)
                 except Exception as e:
                     logger.exception("agent_spawn_failed_in_group", agent_id=bid, config=config, error=str(e))
+                    await self._launch_failed(bid, e)
 
             if group_end < total:
                 await asyncio.sleep(group_delay)
@@ -508,11 +532,13 @@ class AgentProcessManager:
             await self.spawn_agent(config, agent_id)
         except Exception as e:
             logger.exception("stale_queued_agent_launch_failed", agent_id=agent_id, error=str(e))
-            if agent_id in self.manager.agents:
-                self.manager.agents[agent_id].state = "error"
-                self.manager.agents[agent_id].error_message = f"Launch failed: {e}"
-                self.manager.agents[agent_id].exit_reason = "launch_failed"
-            await self.manager.broadcast_status()
+            await self._launch_failed(agent_id, e)
+
+    async def _launch_failed(self, agent_id: str, error: Exception) -> None:
+        self._never_started(
+            agent_id, state="error", error_message=f"Launch failed: {error}", exit_reason="launch_failed"
+        )
+        await self.manager.broadcast_status()
 
     async def close(self) -> None:
         """Start nothing any more, and end every worker."""
