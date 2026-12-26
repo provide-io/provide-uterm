@@ -286,8 +286,8 @@ public sealed partial class UtermServer
         }
     }
 
-    private static IResult? ChoiceRefusal(string value, string first, string second) =>
-        value == first || value == second ? null : DetailError(422, $"Input should be '{first}' or '{second}'");
+    private static IResult? ChoiceRefusal(string value, params string[] choices) =>
+        ServerConfig.SettingKind.Choice(choices).Read(value).Problem is { } problem ? DetailError(422, problem) : null;
 
     private static IResult NotAnObject() => DetailError(422, "request body must be a JSON object");
 

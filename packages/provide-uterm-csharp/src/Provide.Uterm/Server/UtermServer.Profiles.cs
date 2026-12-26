@@ -6,6 +6,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Provide.Uterm.ControlChannel;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
 
@@ -62,9 +63,12 @@ public sealed partial class UtermServer
             if (badPort is not null) return badPort;
         }
 
+        var connectorType = Str(body, "connector_type");
+        if (string.IsNullOrWhiteSpace(connectorType)) connectorType = "ssh";
         var inputMode = Str(body, "input_mode", "open");
         var visibility = Str(body, "visibility", "private");
-        if ((ChoiceRefusal(inputMode, "open", "hijack") ?? ChoiceRefusal(visibility, "private", "shared")) is { } badChoice)
+        if ((ChoiceRefusal(connectorType, "ssh", "telnet", "websocket", "ushell", "shell")
+            ?? ChoiceRefusal(inputMode, "open", "hijack") ?? ChoiceRefusal(visibility, "private", "shared")) is { } badChoice)
         {
             return badChoice;
         }
@@ -76,14 +80,12 @@ public sealed partial class UtermServer
             Owner = p.SubjectId,
             TenantId = p.TenantId,
             Name = string.IsNullOrWhiteSpace(Str(body, "name")) ? "Unnamed" : Str(body, "name").Trim(),
-            ConnectorType = string.IsNullOrWhiteSpace(Str(body, "connector_type"))
-                ? "ssh"
-                : Str(body, "connector_type"),
+            ConnectorType = connectorType,
             Host = NullIfEmpty(Str(body, "host")),
             Port = port,
             Username = NullIfEmpty(Str(body, "username")),
             InputMode = inputMode,
-            RecordingEnabled = body.TryGetValue("recording_enabled", out var re) && re.ValueKind == JsonValueKind.True,
+            RecordingEnabled = body.TryGetValue("recording_enabled", out var recorded) && !IsFalsy(recorded),
             Visibility = visibility,
             CreatedAt = now,
             UpdatedAt = now,
@@ -122,7 +124,12 @@ public sealed partial class UtermServer
             badPort = DetailError(422, "port must be a whole number");
         }
 
+        var recordingEnabled = existing.RecordingEnabled;
+        var badRecording = body.TryGetValue("recording_enabled", out var recorded)
+            ? LaxValue.Flag(ControlChannelCodec.JsonElementToObject(recorded), out recordingEnabled)
+            : null;
         if ((badPort
+            ?? (badRecording is null ? null : DetailError(422, "recording_enabled: " + badRecording))
             ?? ChoiceRefusal(Str(body, "input_mode", existing.InputMode), "open", "hijack")
             ?? ChoiceRefusal(Str(body, "visibility", existing.Visibility), "private", "shared")) is { } refusal)
         {
@@ -134,7 +141,7 @@ public sealed partial class UtermServer
             if (body.ContainsKey("name")) prof.Name = Str(body, "name", prof.Name);
             if (body.ContainsKey("host")) prof.Host = NullIfEmpty(Str(body, "host"));
             if (body.ContainsKey("username")) prof.Username = NullIfEmpty(Str(body, "username"));
-            if (body.ContainsKey("connector_type")) prof.ConnectorType = Str(body, "connector_type", prof.ConnectorType);
+            prof.RecordingEnabled = recordingEnabled;
             if (body.ContainsKey("visibility")) prof.Visibility = Str(body, "visibility", prof.Visibility);
             if (body.ContainsKey("input_mode")) prof.InputMode = Str(body, "input_mode", prof.InputMode);
             if (body.ContainsKey("port")) prof.Port = port;
