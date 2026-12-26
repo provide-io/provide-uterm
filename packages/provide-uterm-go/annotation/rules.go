@@ -154,7 +154,7 @@ var BuiltinRules = []DetectionRule{
 	{
 		RuleID:              "conn.curl",
 		Label:               "outbound_connection",
-		Pattern:             mustCompile(`\bcurl\b.*https?://`),
+		Pattern:             mustCompile(`(?P<found>\bcurl\b.*https?://)|\bcurl\b.*`),
 		Severity:            "info",
 		DescriptionTemplate: "curl HTTP request detected: {match}",
 		EventTypes:          bothEventTypes,
@@ -163,7 +163,7 @@ var BuiltinRules = []DetectionRule{
 	{
 		RuleID:              "conn.wget",
 		Label:               "outbound_connection",
-		Pattern:             mustCompile(`\bwget\b.*https?://`),
+		Pattern:             mustCompile(`(?P<found>\bwget\b.*https?://)|\bwget\b.*`),
 		Severity:            "info",
 		DescriptionTemplate: "wget HTTP request detected: {match}",
 		EventTypes:          bothEventTypes,

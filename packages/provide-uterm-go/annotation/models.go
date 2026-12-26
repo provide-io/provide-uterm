@@ -101,6 +101,22 @@ func (r DetectionRule) AppliesTo(eventType string) bool {
 	return ok
 }
 
+// Find returns where the first match in text begins and ends, nil if there is none. A
+// pattern may have a group named found: a match in which that has no part is none, and the
+// search goes on after it.
+func (r DetectionRule) Find(text string) []int {
+	found := r.Pattern.SubexpIndex("found")
+	if found < 0 {
+		return r.Pattern.FindStringIndex(text)
+	}
+	for _, match := range r.Pattern.FindAllStringSubmatchIndex(text, -1) {
+		if match[2*found] >= 0 {
+			return match[:2]
+		}
+	}
+	return nil
+}
+
 // EventTypeSet is the Go analogue of a Python frozenset[str] of event types.
 type EventTypeSet map[string]struct{}
 
