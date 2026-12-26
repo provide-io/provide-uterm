@@ -8,6 +8,7 @@ package shell
 import (
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -34,6 +35,16 @@ var Prompt = Green + "❯" + Reset + " "
 // Banner is the ushell startup banner.
 var Banner = Bold + Cyan + "ushell" + Reset + " " + Dim + "— a small command shell in your terminal" + Reset + "\r\n" +
 	Dim + "Type " + Reset + "help" + Dim + " for available commands." + Reset + "\r\n\r\n"
+
+// plain is what somebody else wrote, without what a terminal would obey.
+func plain(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return '\ufffd'
+		}
+		return r
+	}, text)
+}
 
 // ErrorMsg formats a red "error:" line.
 func ErrorMsg(text string) string {

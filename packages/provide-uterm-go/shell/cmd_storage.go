@@ -37,7 +37,7 @@ func cmdStorage(ctx context.Context, c *Context, arg string) Result {
 		var kept []string
 		for _, k := range keys {
 			if k != "" {
-				kept = append(kept, "  "+Cyan+k+Reset)
+				kept = append(kept, "  "+Cyan+plain(k)+Reset)
 			}
 		}
 		if len(kept) == 0 {
@@ -56,7 +56,7 @@ func cmdStorage(ctx context.Context, c *Context, arg string) Result {
 		if value == nil {
 			return textResult(InfoMsg("key not found: "+keyArg) + Prompt)
 		}
-		return textResult(Dim + keyArg + Reset + "\r\n" + *value + "\r\n" + Prompt)
+		return textResult(Dim + keyArg + Reset + "\r\n" + plain(*value) + "\r\n" + Prompt)
 	}
 
 	return textResult(ErrorMsg("usage: storage list | storage get <key>") + Prompt)

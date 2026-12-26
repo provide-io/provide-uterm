@@ -71,17 +71,6 @@ func (k *fakeKV) Delete(_ context.Context, key string) error {
 	return k.delErr
 }
 
-// fakeDO is a DONamespace.
-type fakeDO struct {
-	err    error
-	killed []string
-}
-
-func (d *fakeDO) Kill(_ context.Context, sessionID string) error {
-	d.killed = append(d.killed, sessionID)
-	return d.err
-}
-
 // fakeStorage is a Storage.
 type fakeStorage struct {
 	names   []string
@@ -111,12 +100,10 @@ func (s *fakeStorage) Get(_ context.Context, key string) (*string, error) {
 // fakeEnv is an Env with optional bindings and attributes.
 type fakeEnv struct {
 	registry KVStore
-	runtime  DONamespace
 	attrs    map[string]string
 }
 
-func (e *fakeEnv) Registry() KVStore    { return e.registry }
-func (e *fakeEnv) Runtime() DONamespace { return e.runtime }
+func (e *fakeEnv) Registry() KVStore { return e.registry }
 func (e *fakeEnv) Attrs() map[string]string {
 	if e.attrs == nil {
 		return map[string]string{}
