@@ -214,8 +214,11 @@ class SessionRuntime(
     def _admit(self) -> None:
         """Put away what only counts for whoever was let in.
 
-        Not earlier: whoever is turned away leaves nothing behind.
+        Not earlier: whoever is turned away leaves nothing behind. Nor does
+        whoever was let in to delete the session.
         """
+        if self._deleted_at is not None:
+            return
         self._record_runtime_activation()
         if is_described(self.meta) and not self._meta_stored:
             self.store.save_session_meta(self.worker_id, self.meta)
