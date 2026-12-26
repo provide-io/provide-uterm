@@ -89,10 +89,11 @@ def test_a_key_that_others_can_reach_is_refused(tmp_path: Path, name: str, mode:
         (PASS_KEY_FILE, _pem(ec.generate_private_key(ec.SECP384R1())), "must hold a P-256 key"),
         (PASS_KEY_FILE, _pem(ed25519.Ed25519PrivateKey.generate()), "must hold a P-256 key"),
         (PASS_KEY_FILE, b"x" * (64 * 1024 + 1), "too large"),
+        (PASS_KEY_FILE, b"x" * (64 * 1024), "no private key without a passphrase"),
         (HOST_KEY_FILE, b"", "no OpenSSH private key"),
         (HOST_KEY_FILE, _pem(ec.generate_private_key(ec.SECP256R1()), PrivateFormat.OpenSSH), "an Ed25519 key"),
     ],
-    ids=["empty", "passphrase", "p384", "ed25519", "large", "no host key", "p256 host key"],
+    ids=["empty", "passphrase", "p384", "ed25519", "large", "not too large", "no host key", "p256 host key"],
 )
 def test_a_file_that_holds_something_else_is_refused(tmp_path: Path, name: str, content: bytes, said: str) -> None:
     create_keys(tmp_path)

@@ -109,12 +109,11 @@ def load_keys(directory: Path) -> GatewayKeys:
 def _read_private(path: Path) -> bytes:
     with path.open("rb") as file:
         # Asked of the open file, so that it is the one that is read.
-        mode = os.fstat(file.fileno()).st_mode
-        if not stat.S_ISREG(mode):
+        found = os.fstat(file.fileno())
+        if not stat.S_ISREG(found.st_mode):
             raise ValueError(f"{path} is not a file")
-        if os.name == "posix" and mode & 0o077:
+        if os.name == "posix" and found.st_mode & 0o077:
             raise ValueError(f"{path} can be read by others: chmod 600 {path}")
-        content = file.read(_MAX_FILE_BYTES + 1)
-    if len(content) > _MAX_FILE_BYTES:
-        raise ValueError(f"{path} is too large for a key")
-    return content
+        if found.st_size > _MAX_FILE_BYTES:
+            raise ValueError(f"{path} is too large for a key")
+        return file.read()
