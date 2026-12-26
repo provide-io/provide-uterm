@@ -324,6 +324,23 @@ describe("who else is there", () => {
     expect((await app.browser()).take()[1]?.owner_id).toBeUndefined();
   });
 
+  it.each([true, false])("resets the owner's idle timer only for active typing: %s", async (typing) => {
+    const app = new Deployment();
+    app.register({ visibility: "public", presence: true, auto_transfer_idle_s: 13 });
+    const first = await app.browser();
+    const next = await app.browser("admin", "next");
+    await app.say(first, { type: "control_request" });
+    await app.say(next, { type: "queued_input", keys: "x" });
+    first.take();
+    later(2);
+    await app.say(first, { type: "presence_update", typing });
+    later(1);
+    expect(first.takeTypes()).toEqual(typing ? [] : ["auto_transfer_warning"]);
+    later(2);
+    expect(first.takeTypes()).toEqual(typing ? ["auto_transfer_warning"] : []);
+    await app.hangUp(next);
+  });
+
   it("honors a disabled timeout and keeps the preview private until a manual turn", async () => {
     const app = new Deployment("s1", { DECKMUX_AUTO_TRANSFER_IDLE_S: "0" });
     app.register({ visibility: "public", presence: true });
@@ -398,6 +415,8 @@ describe("who else is there", () => {
     expect(first.take()).toEqual([]);
     await app.say(first, { type: "hijack_request" });
     first.take();
+    await app.say(second, { type: "queued_input", keys: "private" });
+    expect(first.take()).toEqual([]);
     await app.say(first, { type: "control_request" });
     expect(first.take()).toEqual([]);
     await app.say(second, { type: "control_request" });
