@@ -12,6 +12,7 @@ import { Deployment, ENV, ORIGIN, request, stubWorkerd, tokenFor } from "../test
 import { loadGolden, must } from "../testing/golden.ts";
 import { hashToken } from "../tunnel/token-hash.ts";
 import {
+  attachmentFields,
   callerOf,
   configFromEnv,
   INVITE_REDEEM_HEADER,
@@ -285,7 +286,10 @@ describe("a terminal", () => {
     const app = deployment();
     const worker = await app.worker();
     const [guest, alice] = [await come(app, "nobody", "drive"), await come(app, "alice")];
+    const before = attachmentFields(guest);
     await app.say(guest, { type: "hijack_request" });
+    // It is still written down who is there.
+    expect(attachmentFields(guest)).toEqual({ ...before, hijack_id: expect.any(String) });
     worker.take();
     alice.take();
     await changeLinks(app);
