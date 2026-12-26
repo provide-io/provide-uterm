@@ -859,6 +859,7 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/server/test_api_keys_part1.py",
     "packages/provide-uterm-server/tests/server/test_api_keys_part2.py",
     "packages/provide-uterm-server/tests/server/test_webhooks_of_a_deleted_session.py",
+    "packages/provide-uterm-server/tests/server/test_webhooks_outlive_workers.py",
     "packages/provide-uterm-server/tests/server/test_viewer_revocation.py",
     # The per-subject revoke ({"subject": ...}): its body refusals and caps.
     "packages/provide-uterm-server/tests/server/test_viewer_subject_revocation.py",

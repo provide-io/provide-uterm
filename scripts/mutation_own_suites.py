@@ -160,6 +160,7 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/server/webhooks.py": (
         "packages/provide-uterm-server/tests/server/test_routes_webhooks_mutation_killing.py",
         "packages/provide-uterm-server/tests/server/test_webhooks_of_a_deleted_session.py",
+        "packages/provide-uterm-server/tests/server/test_webhooks_outlive_workers.py",
         "packages/provide-uterm-server/tests/server/test_webhook_egress.py",
         "packages/provide-uterm-server/tests/server/test_webhook_extensions.py",
         "packages/provide-uterm-server/tests/server/test_what_a_control_link_is_good_for.py",
