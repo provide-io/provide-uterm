@@ -155,6 +155,27 @@ func TestDialLitevirtTargetClientConstructionFailure(t *testing.T) {
 	}
 }
 
+// shakesHands is a console of 64 by 48 that says nothing more, until conn ends.
+func shakesHands(conn net.Conn) bool {
+	step := func(out []byte, readN int) bool {
+		if _, err := conn.Write(out); err != nil {
+			return false
+		}
+		_, err := io.ReadFull(conn, make([]byte, readN))
+		return err == nil
+	}
+	if !step([]byte("RFB 003.008\n"), 12) || !step([]byte{1, 1}, 1) || !step([]byte{0, 0, 0, 0}, 1) {
+		return false
+	}
+	init := make([]byte, 24)
+	init[1], init[3] = 64, 48
+	if _, err := conn.Write(init); err != nil {
+		return false
+	}
+	_, err := io.Copy(io.Discard, conn)
+	return err == nil
+}
+
 // startFakeRFB serves a minimal RFB 3.8 handshake (security None, 64x48) and
 // then drains the client until it hangs up.
 func startFakeRFB(t *testing.T) (string, int) {
@@ -170,22 +191,7 @@ func startFakeRFB(t *testing.T) (string, int) {
 			return
 		}
 		defer func() { _ = conn.Close() }()
-		step := func(out []byte, readN int) bool {
-			if _, err := conn.Write(out); err != nil {
-				return false
-			}
-			_, err := io.ReadFull(conn, make([]byte, readN))
-			return err == nil
-		}
-		if !step([]byte("RFB 003.008\n"), 12) || !step([]byte{1, 1}, 1) || !step([]byte{0, 0, 0, 0}, 1) {
-			return
-		}
-		init := make([]byte, 24)
-		init[1], init[3] = 64, 48
-		if _, err := conn.Write(init); err != nil {
-			return
-		}
-		_, _ = io.Copy(io.Discard, conn)
+		_ = shakesHands(conn)
 	}()
 	addr := ln.Addr().(*net.TCPAddr)
 	return addr.IP.String(), addr.Port

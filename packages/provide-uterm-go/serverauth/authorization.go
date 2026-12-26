@@ -177,17 +177,28 @@ type AuthorizationService struct {
 	// revocations holds the per-session share-viewer cutoffs; checked ahead of
 	// the provider so no provider (or a public visibility) can readmit a
 	// revoked viewer. Process-local, like the tunnel token store.
-	revocations shareViewerRevocations
+	revocations *shareViewerRevocations
 }
 
 // NewAuthorizationService builds a service backed by the local RBAC provider.
 func NewAuthorizationService() *AuthorizationService {
-	return &AuthorizationService{provider: LocalAuthorizationProvider{}}
+	return NewAuthorizationServiceWith(LocalAuthorizationProvider{})
 }
 
 // NewAuthorizationServiceWith builds a service backed by a custom provider.
 func NewAuthorizationServiceWith(provider AuthorizationProvider) *AuthorizationService {
-	return &AuthorizationService{provider: provider}
+	return &AuthorizationService{provider: provider, revocations: &shareViewerRevocations{}}
+}
+
+// Hearing is s for whoever has to know whether a no was one: unanswered is told each
+// question that the provider gave no answer to, and that was therefore answered with the
+// least.
+func (s *AuthorizationService) Hearing(unanswered func(question string)) *AuthorizationService {
+	heard := *s
+	if webhook, asks := s.provider.(*WebhookAuthorizationProvider); asks {
+		heard.provider = webhook.hearing(unanswered)
+	}
+	return &heard
 }
 
 // HasRole ports has_role — a direct role-membership check (never delegated).
@@ -354,6 +365,36 @@ func (s *AuthorizationService) CanMutateProfile(p *Principal, profile *servercon
 
 // browserRoles are the roles of a browser, the least privileged first.
 var browserRoles = []string{"viewer", "operator", "admin"}
+
+// LowerRole reports whether one is a role of a browser with less than other has.
+func LowerRole(one, other string) bool {
+	return slices.Index(browserRoles, one) < slices.Index(browserRoles, other)
+}
+
+// BrowserRole is as what p gets the terminal of session, "" if they do not, and whether
+// they are of another tenant and only there to watch.
+//
+// A worker that connected without a definition has a nil session, and no visibility to go
+// by. Only a global admin may see it, unless adhocObservers opens it to everybody who is
+// signed in. It is of no tenant, so whoever has one at most watches it. Port of
+// SessionPolicyResolver.browser_role.
+func (s *AuthorizationService) BrowserRole(p *Principal, session *serverconfig.SessionDefinition, adhocObservers bool) (role string, onlyWatches bool) {
+	here := p.TenantID == nil
+	switch {
+	case session != nil && s.CanReadSession(p, session):
+		return s.ResolveBrowserRole(p, session), !s.Reaches(p, session)
+	case session != nil:
+		return "", false
+	case here && s.IsAdmin(p):
+		return "admin", false
+	case !adhocObservers:
+		return "", false
+	case here && p.Roles.Has("operator"):
+		return "operator", false
+	default:
+		return "viewer", !here
+	}
+}
 
 // ResolveBrowserRole is the highest role that p has by who they are or by a tunnel
 // link. This is the SessionPolicyResolver.role_for entrypoint (policy.py wraps

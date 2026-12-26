@@ -14,13 +14,11 @@ import (
 	"image"
 	"io"
 	"math"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
@@ -35,7 +33,7 @@ import (
 func (s *Server) registerBridgeRESTRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/acquire", s.authenticated(s.handleHijackAcquire))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/heartbeat", s.authenticated(s.handleHijackHeartbeat))
-	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/snapshot", s.authenticated(s.handleHijackSnapshot))
+	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/snapshot", s.atReaderDoor("worker_id", s.authenticated(s.handleHijackSnapshot)))
 	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/events", s.authenticated(s.handleHijackEvents))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/send", s.authenticated(s.handleHijackSend))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/step", s.authenticated(s.handleHijackStep))
@@ -188,6 +186,7 @@ func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "hijack_acquired",
 		map[string]any{"hijack_id": hijackID, "owner": owner, "lease_s": leaseS})
 	_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
+	s.endWithTheRight(r, workerID, hijackID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,
 		"worker_id":        workerID,
@@ -224,6 +223,7 @@ func (s *Server) handleHijackHeartbeat(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
+	s.leaseUsed(r, workerID, hijackID)
 	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "hijack_heartbeat",
 		map[string]any{"hijack_id": hijackID, "lease_s": leaseS})
 	_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
@@ -243,6 +243,7 @@ func (s *Server) handleHijackSnapshot(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeHubRoute(w, r, workerID, hubRead) {
 		return
 	}
+	s.letReaderIn(r, workerID)
 	ctx := r.Context()
 	hs, _ := s.deps.Hub.GetRestSession(ctx, workerID, hijackID)
 	if hs == nil {
@@ -393,7 +394,7 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 // it is ready, over all addresses of the host; shorter in tests.
 var attachLimit = 15 * time.Second
 
-// consoleDialTimeout is how much of that one address of the console has to answer.
+// consoleDialTimeout is how much of that one address of a litevirt console has to answer.
 const consoleDialTimeout = 10 * time.Second
 
 // What a refused or failed attach tells the caller, matching the reference's
@@ -424,8 +425,7 @@ const (
 func (s *Server) buildGraphicalSession(
 	ctx context.Context, target *graphical.Definition,
 ) (gui.GraphicalSession, io.Closer, context.CancelFunc, *consoleRefusal) {
-	protocol := strings.ToLower(strings.TrimSpace(target.Protocol))
-	switch protocol {
+	switch protocol := protocolOf(target); protocol {
 	case graphical.ProtocolMemory:
 		return gui.NewMemoryGraphicalSession(target.Width, target.Height), nil, nil, nil
 	case graphical.ProtocolLitevirt:
@@ -441,19 +441,11 @@ func (s *Server) buildGraphicalSession(
 func (s *Server) buildRfbSession(
 	ctx context.Context, target *graphical.Definition,
 ) (gui.GraphicalSession, io.Closer, context.CancelFunc, *consoleRefusal) {
-	host, port, err := graphical.ParseRfbEndpoint(target.Endpoint)
-	if err != nil {
-		return nil, nil, nil, &consoleRefusal{http.StatusForbidden, "invalid endpoint: " + err.Error()}
-	}
-
-	addresses, refused := s.checkedConsoleAddresses(ctx, target, host)
+	conn, refused := s.dialRfbTarget(ctx, target)
 	if refused != nil {
 		return nil, nil, nil, refused
 	}
-
-	client, err := vnc.DialRFB(ctx, host, port, func(ctx context.Context, network, address string) (net.Conn, error) {
-		return egress.DialFirst(ctx, dialConsole, network, address, addresses, consoleDialTimeout)
-	})
+	client, err := vnc.NewRFBClient(ctx, conn)
 	if err != nil {
 		// The registry entry is valid and the console is not answering, so this
 		// is a gateway failure rather than a bad request.

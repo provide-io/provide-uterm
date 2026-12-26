@@ -501,6 +501,16 @@ func toGraphicalDefinition(target serverconfig.GraphicalTargetConfig) (*graphica
 		targetID = generateGraphicalTargetID()
 	}
 
+	config := seedConfig(target)
+	if protocol == graphical.ProtocolRfb {
+		// rfbs:// is no part of the endpoint, but asks for TLS where the config says nothing.
+		plain, secured := graphical.CutTLSScheme(endpoint)
+		if _, said := config["tls"]; secured && !said {
+			config["tls"] = true
+		}
+		endpoint = plain
+	}
+
 	// AddStatic validates and normalizes it.
 	var endpointPtr *string
 	if protocol != graphical.ProtocolMemory {
@@ -520,7 +530,7 @@ func toGraphicalDefinition(target serverconfig.GraphicalTargetConfig) (*graphica
 		Endpoint:    endpointPtr,
 		Width:       clampDimension(target.Width, 640),
 		Height:      clampDimension(target.Height, 480),
-		Config:      seedConfig(target),
+		Config:      config,
 		IsSystem:    true,
 		IsStatic:    true,
 	}

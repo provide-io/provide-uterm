@@ -108,6 +108,20 @@ func TestVNCUpstreamCorpus(t *testing.T) {
 			if lookups > 1 {
 				t.Errorf("%s %d: resolved %d times", protocol, i, lookups)
 			}
+
+			// A person at the VNC socket gets there and no farther.
+			dials, who, name := recordConsoleDials(t), &serverauth.Principal{TenantID: row.Tenant}, ""
+			if row.TargetID != nil {
+				name = *row.TargetID
+			}
+			if target, err := ts.srv.humanVncTarget(who, name); err == nil {
+				if _, refused := humanVncDial(t.Context(), ts.srv, target); refused == nil {
+					t.Errorf("%d: a person has a console", i)
+				}
+			}
+			if again := dials(); !slices.Equal(again, dialled) {
+				t.Errorf("%d: dialled %v for a person, %v for an attach", i, again, dialled)
+			}
 		}
 	}
 }

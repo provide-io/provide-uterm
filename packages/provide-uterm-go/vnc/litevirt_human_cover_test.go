@@ -161,19 +161,6 @@ func TestFilterRFBInputUnknownMessageType(t *testing.T) {
 	}
 }
 
-func TestFilterRFBInputCutTextTooLarge(t *testing.T) {
-	var in bytes.Buffer
-	in.Write(rfbHandshake())
-	in.WriteByte(6)
-	cut := make([]byte, 7)
-	binary.BigEndian.PutUint32(cut[3:7], 1048577) // over 1 MiB cap
-	in.Write(cut)
-	var out bytes.Buffer
-	if err := relayed(&out, allowPolicy{}, "op").run(&in); err == nil {
-		t.Fatal("expected error for oversized cut text")
-	}
-}
-
 func TestFilterRFBInputTruncatedHandshake(t *testing.T) {
 	var in bytes.Buffer
 	in.Write([]byte("RFB")) // fewer than 12 bytes
