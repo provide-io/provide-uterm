@@ -255,7 +255,7 @@ impl TermHub {
             .await
     }
 
-    async fn broadcast_while(
+    pub(super) async fn broadcast_while(
         &self,
         worker_id: &str,
         msg: &Event,

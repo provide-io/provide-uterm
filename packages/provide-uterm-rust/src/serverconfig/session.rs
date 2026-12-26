@@ -149,6 +149,8 @@ pub struct SessionDefinition {
     pub auto_transfer_idle_s: i64,
     /// What happens to keys typed meanwhile.
     pub keystroke_queue: KeystrokeQueue,
+    /// Ask before replaying a private queue in the browser.
+    pub keystroke_replay_confirm: bool,
 }
 
 fn check_session_id(value: &str) -> Result<String, ErrorDetail> {
@@ -187,7 +189,7 @@ pub(super) fn configured_tenant_id(value: Option<String>) -> Result<Option<Strin
 }
 
 /// Every setting of the session, which decides what is a connector's.
-const FIELDS: [&str; 16] = [
+const FIELDS: [&str; 17] = [
     "session_id",
     "display_name",
     "connector_type",
@@ -204,6 +206,7 @@ const FIELDS: [&str; 16] = [
     "presence",
     "auto_transfer_idle_s",
     "keystroke_queue",
+    "keystroke_replay_confirm",
 ];
 
 /// Moves the keys that are not the session's into `connector_config`, where
@@ -323,6 +326,7 @@ impl Field for SessionDefinition {
             at_least(0, "auto_transfer_idle_s must be >= 0"),
         );
         let keystroke_queue = reader.field("keystroke_queue", KeystrokeQueue::default, Ok);
+        let confirm = reader.field("keystroke_replay_confirm", || true, Ok);
         let errors = reader.finish();
         if !errors.is_empty() {
             return Err(errors);
@@ -345,6 +349,7 @@ impl Field for SessionDefinition {
                 presence: presence?,
                 auto_transfer_idle_s: auto_transfer_idle_s?,
                 keystroke_queue: keystroke_queue?,
+                keystroke_replay_confirm: confirm?,
             })
         };
         read().ok_or(errors)
@@ -368,6 +373,7 @@ impl Field for SessionDefinition {
             self.presence.dump(),
             self.auto_transfer_idle_s.dump(),
             self.keystroke_queue.dump(),
+            self.keystroke_replay_confirm.dump(),
         ];
         let names = FIELDS.iter().map(|&name| name.to_owned());
         ConfigValue::Table(names.zip(values).collect())
@@ -410,6 +416,7 @@ impl SessionDefinition {
             presence: false,
             auto_transfer_idle_s: 30,
             keystroke_queue: KeystrokeQueue::Display,
+            keystroke_replay_confirm: true,
         }
     }
 }

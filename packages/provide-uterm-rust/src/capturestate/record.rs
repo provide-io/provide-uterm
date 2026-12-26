@@ -425,7 +425,7 @@ fn well_typed(name: &str, value: &Value) -> Option<bool> {
         "session_id" | "display_name" | "connector_type" => value.is_string(),
         "connector_config" => value.is_object(),
         "input_mode" => one_of(&["open", "hijack"]),
-        "auto_start" | "ephemeral" | "presence" => value.is_boolean(),
+        "auto_start" | "ephemeral" | "presence" | "keystroke_replay_confirm" => value.is_boolean(),
         "tags" => value
             .as_array()
             .is_some_and(|tags| tags.iter().all(Value::is_string)),

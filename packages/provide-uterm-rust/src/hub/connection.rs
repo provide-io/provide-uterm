@@ -308,6 +308,7 @@ impl TermHub {
                 if st.is_tunnel_worker {
                     st.last_snapshot = None;
                 }
+                st.turns.clear();
                 st.cancel_screen_timer();
                 Step::Done(st.worker_ws.take().map(|ws| (ws, was_hijacked)))
             })
