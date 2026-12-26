@@ -144,6 +144,7 @@ class _SessionRuntimeIoMixin:
         _entry_lock: Any
         _ushell: SessionShell | None
         _typed_before: str | None
+        _leaving: set[asyncio.Task[None]]
         raw_sockets: Any
         env: Any
         last_snapshot: Any
@@ -569,8 +570,15 @@ class _SessionRuntimeIoMixin:
             except Exception:
                 failed.append(ws)
         for ws in failed:
-            await self.remove_browser_socket(ws)
+            # Later: the guard that this waits for may be held for this output.
+            task = asyncio.create_task(self._let_go(ws))
+            self._leaving.add(task)
+            task.add_done_callback(self._leaving.discard)
         await self._apply_flow_control()
+
+    async def _let_go(self, ws: CFWebSocket) -> None:
+        if await self.remove_browser_socket(ws):
+            await self.broadcast_hijack_state()
 
     async def _apply_flow_control(self) -> None:
         """Emit a producer pause/resume hint and resync any recovered viewers."""

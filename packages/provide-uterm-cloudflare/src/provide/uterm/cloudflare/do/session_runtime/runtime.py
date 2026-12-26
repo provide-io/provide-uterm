@@ -160,6 +160,8 @@ class SessionRuntime(
         self._ushell: SessionShell | None = None
         # What was typed of a line there when it was last put away.
         self._typed_before: str | None = None
+        # Browsers that nothing could be sent to, until they are let go.
+        self._leaving: set[asyncio.Task[None]] = set()
 
         self._restore_state()
         self.recall_sockets()
