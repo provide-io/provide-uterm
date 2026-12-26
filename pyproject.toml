@@ -1135,6 +1135,7 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/server/test_local_idp.py",
     "packages/provide-uterm-server/tests/server/test_jwt_key_confusion.py",
     "packages/provide-uterm-server/tests/server/test_auth_identity_kill.py",
+    "packages/provide-uterm-server/tests/server/test_where_a_claim_stands.py",
     "packages/provide-uterm-server/tests/server/test_auth_startup_kill.py",
     # capture_adopt.py kill-suite: the startup login-record scan. Tmp-dir tests
     # fake /proc start ticks and file ownership so mutmut's forked workers never

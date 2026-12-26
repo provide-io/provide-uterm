@@ -77,7 +77,11 @@ The columns map to:
 A session and a connection profile store the `tenant_id` of whoever makes them.
 The server sets it, from the sign-in (`auth.jwt_tenant_claim`,
 `auth.tenant_header`, an API key's tenant, or `tenant_id` in the answer of an
-identity webhook); a request that names one is refused with 422.
+identity webhook); a request that names one is refused with 422. The setting may
+be the path to a claim below others, as `custom.tenant_id`, which is where
+Cloudflare Access puts what an identity provider says; so may
+`auth.jwt_roles_claim` and `auth.jwt_scopes_claim`. A claim whose whole name is
+what is left of the path comes first.
 
 - A name means somebody within a tenant: an owner is the same subject of the
   same tenant. So are the holder of a lease, whoever a connection counts for,
