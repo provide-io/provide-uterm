@@ -44,6 +44,9 @@ internal sealed class TunnelDesk : IAsyncDisposable
     /// <summary>What it says instead of opening a socket.</summary>
     internal (int Status, string Body)? SocketRefusal { get; set; }
 
+    /// <summary>How much longer that is announced to be than it is.</summary>
+    internal int Withheld { get; set; }
+
     /// <summary>Whether it takes in what comes through a tunnel.</summary>
     internal bool Reads { get; set; } = true;
 
@@ -77,6 +80,7 @@ internal sealed class TunnelDesk : IAsyncDisposable
             if (SocketRefusal is { } no)
             {
                 context.Response.StatusCode = no.Status;
+                if (Withheld > 0) context.Response.ContentLength = Encoding.UTF8.GetByteCount(no.Body) + Withheld;
                 await context.Response.WriteAsync(no.Body);
                 return;
             }
