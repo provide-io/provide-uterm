@@ -29,7 +29,12 @@ from provide.uterm.server.bridge.frames import (
     make_worker_connected_frame,
     make_worker_disconnected_frame,
 )
-from provide.uterm.server.bridge.hub.connection import WorkerReplacedError, close_replaced, worker_arrivals
+from provide.uterm.server.bridge.hub.connection import (
+    WorkerReplacedError,
+    close_inactive,
+    close_replaced,
+    worker_arrivals,
+)
 from provide.uterm.server.bridge.routes.departure import see_through
 from provide.uterm.server.bridge.routes.websockets_worker import _build_worker_frame
 from provide.uterm.tunnel.protocol import (
@@ -113,8 +118,8 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
                     continue
                 if len(raw) < 2:
                     continue
-                if not await hub.is_active_worker(worker_id, websocket):  # pragma: no cover
-                    await close_replaced(websocket)
+                if not await hub.is_active_worker(worker_id, websocket):
+                    await close_inactive(hub, worker_id, websocket)
                     break
 
                 frame = decode_frame(raw)

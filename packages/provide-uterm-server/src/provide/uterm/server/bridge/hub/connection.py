@@ -92,6 +92,20 @@ async def close_replaced(ws: WebSocket) -> None:
         await ws.close(code=WORKER_REPLACED_CLOSE_CODE, reason=WORKER_REPLACED_REASON)
 
 
+async def close_inactive(hub: TermHub, worker_id: str, ws: WebSocket) -> None:
+    """Close a connection that is not the worker's any more; it may be gone already.
+
+    It is told that another stands only if one does: a worker does not come back
+    after that.
+    """
+    state = hub.registry.get(worker_id)
+    if state is not None and state.worker_ws is not None:
+        await close_replaced(ws)
+        return
+    with contextlib.suppress(Exception):
+        await ws.close()
+
+
 class ConnectionManager:
     """Worker/browser connection lifecycle for TermHub.
 
