@@ -45,6 +45,8 @@ def _set_term_size(fd: int, cols: int, rows: int) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, packed)
 
 
+_CTRL_C = b"\x03"
+
 _Outcome = typing.TypeVar("_Outcome")
 
 
@@ -177,6 +179,7 @@ class TtyProxy:
     _fd: int | None = field(default=None, repr=False)
     _old_attrs: list[object] | None = field(default=None, repr=False)
     _active: bool = field(default=False, repr=False)
+    _ended: bool = field(default=False, repr=False)
 
     @property
     def active(self) -> bool:
@@ -194,12 +197,19 @@ class TtyProxy:
         return _get_term_size(fd)
 
     async def read(self, size: int = 4096) -> bytes:
-        """Read from stdin."""
+        """Read from stdin, up to Ctrl+C: that ends it, and nothing after it is read.
+
+        In raw mode it is a key like any other, which nobody else acts on.
+        """
+        if self._ended:
+            return b""
         fd = self._fd
         if fd is None:
             msg = "stdin is not active"
             raise OSError(msg)
-        return await _in_own_thread(lambda: os.read(fd, size))
+        typed, ctrl_c, _ = (await _in_own_thread(lambda: os.read(fd, size))).partition(_CTRL_C)
+        self._ended = bool(ctrl_c)
+        return typed
 
     async def write_local(self, data: bytes) -> None:
         """Write to stdout."""

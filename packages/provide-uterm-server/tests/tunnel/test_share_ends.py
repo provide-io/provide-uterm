@@ -9,9 +9,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import os
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
 from unittest.mock import patch
 
@@ -25,6 +27,9 @@ from provide.uterm.tunnel.protocol import CHANNEL_DATA, FLAG_EOF, encode_frame
 if sys.platform == "win32":
     pytest.skip("uterm share needs a POSIX terminal", allow_module_level=True)
 
+import pty
+import termios
+
 from provide.uterm.tunnel.pty_capture import SpawnedPty, spawn_pty
 
 EOF_FRAME = encode_frame(CHANNEL_DATA, b"", flags=FLAG_EOF)
@@ -37,6 +42,7 @@ class _Server:
 
     def __init__(self, on_open: Callable[[ServerConnection], object]) -> None:
         self.frames: list[bytes] = []
+        self.opened = threading.Event()
         self.over = threading.Event()
         self._on_open = on_open
         self._server = serve(self._serve, "127.0.0.1", 0)
@@ -44,6 +50,7 @@ class _Server:
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
 
     def _serve(self, connection: ServerConnection) -> None:
+        self.opened.set()
         self._on_open(connection)
         with contextlib.suppress(ConnectionClosed):
             for message in connection:
@@ -132,6 +139,50 @@ def test_it_is_stopped_while_its_program_is_quiet() -> None:
         assert isinstance(outcome, asyncio.CancelledError)
         assert server.over.wait(LIMIT_S)
     assert server.output() == b"here\r\n"
+    assert server.frames[-1] == EOF_FRAME
+
+
+def _typed_at_an_attached_terminal(server: _Server, *typed: bytes) -> object:
+    """What sharing one's own terminal comes to when *typed* is typed there, one after the other."""
+    near, far = pty.openpty()
+    args = argparse.Namespace(
+        server="http://127.0.0.1", cmd=[], token="t", token_file=None, attach=True, display_name="d"
+    )
+
+    def person() -> None:
+        for number, keys in enumerate(typed):
+            while len(server.frames) < number or not server.opened.is_set():
+                time.sleep(0.01)
+            os.write(near, keys)
+
+    try:
+        with (
+            patch("provide.uterm.cli.share._create_tunnel", return_value={"ws_endpoint": server.url}),
+            patch("sys.stdin") as stdin,
+        ):
+            stdin.fileno.return_value = far
+            before = termios.tcgetattr(far)
+            threading.Thread(target=person, daemon=True).start()
+            outcome = _outcome_of(lambda: _cmd_share(args))
+            assert termios.tcgetattr(far) == before
+        return outcome
+    finally:
+        os.close(near)
+        os.close(far)
+
+
+def test_ctrl_c_ends_the_sharing_of_ones_own_terminal() -> None:
+    with _server() as server:
+        assert _typed_at_an_attached_terminal(server, b"\x03") is None
+        assert server.over.wait(LIMIT_S)
+    assert server.frames == [EOF_FRAME]
+
+
+def test_what_was_typed_before_ctrl_c_is_shared_and_nothing_after_it() -> None:
+    with _server() as server:
+        assert _typed_at_an_attached_terminal(server, b"one", b"two\x03three") is None
+        assert server.over.wait(LIMIT_S)
+    assert server.output() == b"onetwo"
     assert server.frames[-1] == EOF_FRAME
 
 
