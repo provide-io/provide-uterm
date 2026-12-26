@@ -46,13 +46,13 @@ from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
 from provide.uterm.server.bridge.hub.ext import PolicyContext
-from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.models import WorkerTermState
 
 if TYPE_CHECKING:
     from fastapi import WebSocket
 
     from provide.uterm.server.bridge.hub.core import TermHub
+    from provide.uterm.server.bridge.identity import Principal
 
 logger = get_logger(__name__)
 
@@ -227,15 +227,19 @@ class StateStore:
         return role
 
     async def prepare_policy_context(self, ws: WebSocket, worker_id: str, action: str | None = None) -> PolicyContext:
-        """Create a :class:`PolicyContext` for the given browser WebSocket and worker."""
+        """Create a :class:`PolicyContext` for the given browser WebSocket and worker.
+
+        It is about whoever the connection was let in as. The identity provider
+        is asked only where nobody was: this runs for every key that is typed,
+        and what let somebody in may be used up or not its own to show.
+        """
         hub = self._hub
         async with hub._lock:
             st = hub.registry.get(worker_id)
             role = st.browsers.get(ws) if st else None
 
         principal = getattr(getattr(ws, "state", None), "uterm_principal", None)
-        through_gateway = isinstance(principal, Principal) and principal.gateway is not None
-        if hub._identity_provider and not through_gateway:
+        if principal is None and hub._identity_provider:
             principal = await hub._identity_provider.resolve_principal(ws)
 
         return self.policy_context_for(principal, worker_id, action, role)

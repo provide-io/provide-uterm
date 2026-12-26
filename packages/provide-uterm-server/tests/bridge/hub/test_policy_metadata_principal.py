@@ -36,6 +36,7 @@ def _hub_with_principal(principal: Principal) -> tuple[TermHub, MagicMock]:
     mock_idp.resolve_principal = AsyncMock(return_value=principal)
     hub = TermHub(identity_provider=mock_idp)
     mock_ws = MagicMock(spec=WebSocket)
+    mock_ws.state.uterm_principal = None
     return hub, mock_ws
 
 
