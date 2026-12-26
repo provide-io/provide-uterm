@@ -5,6 +5,7 @@ use std::io::Cursor;
 
 use ::image::codecs::gif::GifEncoder;
 use ::image::{Delay, Frame, ImageFormat, Rgba, RgbaImage};
+use serde_json::json;
 
 use crate::render::image::{resample, Renderer};
 use crate::render::*;
@@ -103,9 +104,9 @@ fn animated_gif() {
     assert!((got.fps - 10.0).abs() < f64::EPSILON);
     let got = image_to_ansi_frames(&gif(&frames, 0), 2, 1, ColorMode::Ansi16).unwrap();
     assert!(got.fps.abs() < f64::EPSILON);
-    // One frame is a still, whatever its delay.
+    // One frame has a speed as well, as in the reference.
     let got = image_to_ansi_frames(&gif(&frames[..1], 100), 2, 1, ColorMode::Ansi16).unwrap();
-    assert!(got.frames.len() == 1 && got.fps.abs() < f64::EPSILON);
+    assert!(got.frames.len() == 1 && (got.fps - 10.0).abs() < f64::EPSILON);
 }
 
 /// An 8x8 red frame, then a 2x2 blue one at the origin, disposal "keep".
@@ -250,4 +251,60 @@ fn a_transparent_pixel_does_not_bleed() {
     for Rgba([r, _, b, _]) in resample(&image, 3, 3).pixels() {
         assert_eq!((*r, *b), (0, 0));
     }
+}
+
+/// The two colours of every cell of a frame.
+fn cells(frame: &str) -> Vec<Vec<u8>> {
+    let (mut cells, mut colours) = (Vec::new(), Vec::new());
+    for part in frame.split_inclusive(['m', '\u{2584}']) {
+        if let Some((_, sgr)) = part.split_once("\x1b[38;2;") {
+            let numbers = sgr.trim_end_matches('m').replace("48;2;", "");
+            colours = numbers.split(';').map(|n| n.parse().unwrap()).collect();
+        } else if part.ends_with('\u{2584}') {
+            cells.push(colours.clone());
+        }
+    }
+    cells
+}
+
+/// What is refused of a picture, and the colours, number and speed of its frames.
+#[test]
+fn pictures_are_read_as_by_the_reference() {
+    use base64::Engine as _;
+
+    /// Its library rounds otherwise where transparent frames lie over each other.
+    const ROUNDED: u8 = 1;
+    const CORPUS: &str = include_str!("../../../../provide-uterm-ts/testdata/photos_golden.json");
+
+    let corpus: serde_json::Value = serde_json::from_str(CORPUS).unwrap();
+    let size = |key: &str| corpus[key].as_i64().unwrap();
+    let rows = corpus["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 64);
+    let mut differ = Vec::new();
+    for row in rows {
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(row["data"].as_str().unwrap())
+            .unwrap();
+        let mode = ColorMode::Truecolor;
+        let read = image_to_ansi_frames(&data, size("width"), size("height") / 2, mode);
+        let (drawn, fps) = read.ok().map(|a| (a.frames, a.fps)).unzip();
+        let is_near = |got: &String, want: &serde_json::Value| {
+            let (got, want) = (cells(got), cells(want.as_str().unwrap()));
+            let pairs = got.iter().flatten().zip(want.iter().flatten());
+            got.len() == want.len()
+                && got[0].len() == 6
+                && pairs.into_iter().all(|(a, b)| a.abs_diff(*b) <= ROUNDED)
+        };
+        let moves = row["name"].as_str().unwrap().starts_with("moving");
+        let is_same = match (&drawn, row["drawn"].as_array()) {
+            (Some(got), Some(want)) if moves => {
+                got.len() == want.len() && got.iter().zip(want).all(|(a, b)| is_near(a, b))
+            }
+            (got, _) => json!(got) == row["drawn"],
+        };
+        if !is_same || json!(fps) != row["fps"] {
+            differ.push(format!("{}: at {fps:?}", row["name"]));
+        }
+    }
+    assert!(differ.is_empty(), "{differ:#?}");
 }

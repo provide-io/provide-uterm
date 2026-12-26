@@ -301,7 +301,8 @@ impl Outbox {
     /// After the first send: nothing more to do, or a writer for the rest.
     fn go_on_with(&self, sending: Option<Sending>) {
         let mut queue = lock(&self.0.queue);
-        let done = sending.is_none() && queue.waiting.is_empty() && !queue.ended;
+        let nothing_waits = queue.waiting.is_empty() && !queue.waiting.missed;
+        let done = sending.is_none() && nothing_waits && !queue.ended;
         if done || queue.closing {
             queue.busy = false;
             return;

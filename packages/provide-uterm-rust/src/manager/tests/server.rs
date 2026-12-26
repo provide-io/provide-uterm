@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::net::SocketAddr;
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 
@@ -22,15 +21,6 @@ fn options(argv: &[&str]) -> ManagerOptions {
         spawn_command: command(argv),
         ..ManagerOptions::default()
     }
-}
-
-/// Sends raw bytes and reads until the server closes the connection.
-async fn exchange(address: SocketAddr, bytes: &str) -> String {
-    let mut stream = TcpStream::connect(address).await.unwrap();
-    stream.write_all(bytes.as_bytes()).await.unwrap();
-    let mut answer = String::new();
-    stream.read_to_string(&mut answer).await.unwrap();
-    answer
 }
 
 #[tokio::test]
@@ -53,7 +43,7 @@ async fn serves_until_stopped_and_leaves_no_worker_behind() {
     ));
     let address = address.await.unwrap();
 
-    let health = "GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
+    let health = "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
     let answer = exchange(address, health).await;
     assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
     assert!(answer.ends_with(r#"{"status":"ok"}"#), "{answer}");
@@ -62,7 +52,7 @@ async fn serves_until_stopped_and_leaves_no_worker_behind() {
 
     let agent = agent.display();
     let spawn = format!(
-        "POST /swarm/spawn?config_path={agent} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+        "POST /swarm/spawn?config_path={agent} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
     );
     let answer = exchange(address, &spawn).await;
     let body: Value = serde_json::from_str(answer.split_once("\r\n\r\n").unwrap().1).unwrap();
@@ -108,7 +98,7 @@ async fn a_client_that_is_done_sending_is_still_answered() {
         stopped.await.unwrap_or_default();
     }));
     let mut client = TcpStream::connect(address).await.unwrap();
-    let request = b"GET /slow HTTP/1.1\r\nHost: x\r\n\r\n";
+    let request = b"GET /slow HTTP/1.1\r\nHost: localhost\r\n\r\n";
     client.write_all(request).await.unwrap();
     client.shutdown().await.unwrap();
     let mut answer = String::new();

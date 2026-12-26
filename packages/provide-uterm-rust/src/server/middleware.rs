@@ -21,6 +21,7 @@ use hyper_util::service::TowerToHyperService;
 use provide_telemetry::{bind_propagation_context, extract_w3c_context, PropagationContext};
 
 use super::auth::is_websocket;
+use super::body::with_whole_body;
 use super::cors::Origins;
 use super::error::{ApiError, SERVER_FAILED};
 use super::state::AppState;
@@ -107,7 +108,10 @@ impl Site {
         let metrics = &self.state.metrics;
         metrics.inc("http_requests_total", 1);
 
-        let mut response = self.dispatch(request).await;
+        let mut response = match with_whole_body(request).await {
+            Ok(request) => self.dispatch(request).await,
+            Err(refusal) => refusal.into_response(),
+        };
 
         let status = response.status();
         if status.is_server_error() {
