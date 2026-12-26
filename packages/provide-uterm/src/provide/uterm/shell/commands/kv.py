@@ -19,6 +19,7 @@ from provide.uterm.shell._output import (
     error_msg,
     fmt_table,
     info_msg,
+    plain,
     success_msg,
 )
 
@@ -39,9 +40,9 @@ async def cmd_sessions(ctx: dict[str, Any]) -> list[str]:
         return [info_msg("no sessions found") + PROMPT]
     rows: list[tuple[str, ...]] = [
         (
-            str(s.get("session_id", "?")),
-            str(s.get("lifecycle_state", "?")),
-            str(s.get("connector_type", "?")),
+            plain(str(s.get("session_id", "?"))),
+            plain(str(s.get("lifecycle_state", "?"))),
+            plain(str(s.get("connector_type", "?"))),
             "live" if s.get("connected") else "idle",
         )
         for s in sessions
@@ -86,7 +87,7 @@ async def cmd_kv(ctx: dict[str, Any], arg: str) -> list[str]:
             names = [k.get("name") if isinstance(k, dict) else getattr(k, "name", str(k)) for k in keys]
             if not names:
                 return [info_msg("no keys found") + PROMPT]
-            lines = "\r\n".join(f"  {CYAN}{n}{RESET}" for n in names if n)
+            lines = "\r\n".join(f"  {CYAN}{plain(str(n))}{RESET}" for n in names if n)
             return [lines + "\r\n" + PROMPT]
         except Exception as exc:
             return [error_msg(str(exc)) + PROMPT]
@@ -100,7 +101,7 @@ async def cmd_kv(ctx: dict[str, Any], arg: str) -> list[str]:
             # A key that is not there gives a Worker JavaScript's null, which is only falsy.
             if not value and value != "":
                 return [info_msg(f"key not found: {full_key}") + PROMPT]
-            return [f"{DIM}{full_key}{RESET}\r\n{entry_as_shown(str(value))}\r\n" + PROMPT]
+            return [f"{DIM}{full_key}{RESET}\r\n{plain(entry_as_shown(str(value)))}\r\n" + PROMPT]
         except Exception as exc:
             return [error_msg(str(exc)) + PROMPT]
 

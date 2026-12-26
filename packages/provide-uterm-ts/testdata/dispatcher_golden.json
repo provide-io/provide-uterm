@@ -434,6 +434,54 @@
       "output": [
         "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
       ]
+    },
+    {
+      "stored": "\u001b]0;x\u0007 a\tb\r\nc2J",
+      "name": "what a terminal would obey, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n�]0;x� a�b��c��2J\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "\u001b]0;x\u0007 a\tb\r\nc2J",
+      "name": "what a terminal would obey, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n�]0;x� a�b��c��2J\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "\u001b]0;x\u0007 a\tb\r\nc2J",
+      "name": "what a terminal would obey, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"display_name\": \"2J\"}",
+      "name": "an entry with what a terminal would obey, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"display_name\":\"��2J\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"display_name\": \"2J\"}",
+      "name": "an entry with what a terminal would obey, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"display_name\":\"��2J\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"display_name\": \"2J\"}",
+      "name": "an entry with what a terminal would obey, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
     }
   ],
   "kills": [
@@ -517,6 +565,77 @@
       "line": "Sessions kill séance-1_b",
       "output": [
         "\u001b[32mended séance-1_b\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    }
+  ],
+  "listings": [
+    {
+      "sessions": [],
+      "name": "no session",
+      "line": "sessions",
+      "output": [
+        "\u001b[2mno sessions found\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "keys": [],
+      "name": "no session, by key",
+      "line": "kv list",
+      "output": [
+        "\u001b[2mno keys found\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "sessions": [
+        {
+          "session_id": "s1",
+          "lifecycle_state": "running",
+          "connector_type": "tunnel",
+          "connected": true
+        },
+        {
+          "session_id": "s2"
+        }
+      ],
+      "name": "two sessions",
+      "line": "sessions",
+      "output": [
+        "  \u001b[1msession_id\u001b[0m  \u001b[1mstate  \u001b[0m  \u001b[1mtype  \u001b[0m  \u001b[1mstatus\u001b[0m\r\n  ----------  -------  ------  ------\r\n  s1          running  tunnel  live  \r\n  s2          ?        ?       idle  \r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "keys": [
+        "session:s1",
+        "session:s2"
+      ],
+      "name": "two sessions, by key",
+      "line": "kv list",
+      "output": [
+        "  \u001b[36msession:s1\u001b[0m\r\n  \u001b[36msession:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "sessions": [
+        {
+          "session_id": "\u001b]0;x\u00072J",
+          "lifecycle_state": "a\nb",
+          "connector_type": "\t"
+        }
+      ],
+      "name": "what a terminal would obey",
+      "line": "sessions",
+      "output": [
+        "  \u001b[1msession_id\u001b[0m  \u001b[1mstate\u001b[0m  \u001b[1mtype\u001b[0m  \u001b[1mstatus\u001b[0m\r\n  ----------  -----  ----  ------\r\n  �]0;x��2J   a�b    �     idle  \r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "keys": [
+        "session:\u001b]0;x\u00072J"
+      ],
+      "name": "what a terminal would obey, by key",
+      "line": "kv list",
+      "output": [
+        "  \u001b[36msession:�]0;x��2J\u001b[0m\r\n\u001b[32m❯\u001b[0m "
       ]
     }
   ]

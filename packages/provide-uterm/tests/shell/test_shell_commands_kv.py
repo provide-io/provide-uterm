@@ -291,3 +291,25 @@ async def test_cmd_kv_delete_exception():
     d = make_dispatcher(make_kv_ctx(kv))
     frames = await d.dispatch("kv delete mykey")
     assert "delete error" in first_data(frames)
+
+
+OBEYED = "\x1b]0;x\x07\t\r\n\x7f\x9b2J"
+SHOWN = "\ufffd]0;x\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd2J"
+
+
+async def _said(line: str, ctx: dict[str, Any]) -> str:
+    [said] = await make_dispatcher(ctx).dispatch(line)
+    return said
+
+
+async def test_what_others_wrote_does_not_steer_the_terminal():
+    """A name or a value is somebody's text, and whoever looks at it is an admin."""
+    kv, storage = AsyncMock(), AsyncMock()
+    kv.list.return_value = storage.list.return_value = SimpleNamespace(keys=[{"name": OBEYED}])
+    kv.get.return_value = storage.get.return_value = OBEYED
+    row = {"session_id": OBEYED, "lifecycle_state": OBEYED, "connector_type": OBEYED}
+    ctx = make_kv_ctx(kv) | {"storage": storage, "list_kv_sessions": AsyncMock(return_value=[row])}
+    for line, times in (("kv list", 1), ("kv get s1", 1), ("storage list", 1), ("storage get x", 1), ("sessions", 3)):
+        said = await _said(line, ctx)
+        assert said.count(SHOWN) == times, line
+        assert not {"\x07", "\t", "\x7f", "\x9b", "\x1b]"} & {said[i : i + n] for i in range(len(said)) for n in (1, 2)}
