@@ -52,32 +52,16 @@ function optionsOf(argv: readonly string[]) {
 
 /** Share `terminal` until it ends, or the tunnel does. True when it was the tunnel. */
 async function carry(tunnel: TunnelSocket, terminal: SharedTerminal, isAttach: boolean): Promise<boolean> {
-  let lost = true;
-  await bridgeLoop(
-    {
-      write: (data) => terminal.write(data),
-      writeLocal: (data) => terminal.writeLocal(data),
-      async read(size) {
-        const data = await terminal.read(size);
-        if (data.length === 0) {
-          lost = !tunnel.isOpen();
-          await tunnel.send(encodeFrame(CHANNEL_DATA, data, FLAG_EOF)).catch(() => undefined);
-          await tunnel.close();
-        }
-        return data;
-      },
-    },
+  const lost = await bridgeLoop(
+    terminal,
     (frame) => tunnel.send(frame),
-    async () => {
-      try {
-        return bytesOf(await tunnel.recv());
-      } catch (error) {
-        await terminal.close();
-        throw error;
-      }
-    },
+    async () => bytesOf(await tunnel.recv()),
     { isAttach },
   );
+  if (!lost) {
+    // The server may have gone as well by now.
+    await Promise.allSettled([tunnel.send(encodeFrame(CHANNEL_DATA, new Uint8Array(), FLAG_EOF))]);
+  }
   return lost;
 }
 

@@ -252,6 +252,18 @@ class TestTtyProxy:
             await proxy.read()
 
     @pytest.mark.asyncio
+    async def test_a_read_that_fails_says_why(self) -> None:
+        read_end, write_end = os.pipe()
+        os.close(read_end)
+        proxy = TtyProxy()
+        proxy._fd = write_end
+        try:
+            with pytest.raises(OSError, match="Bad file descriptor"):
+                await proxy.read()
+        finally:
+            os.close(write_end)
+
+    @pytest.mark.asyncio
     async def test_write_local(self) -> None:
         """write_local() doesn't raise."""
         proxy = TtyProxy()

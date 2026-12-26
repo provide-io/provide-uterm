@@ -1,0 +1,155 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""``uterm share`` ends with its program, with its tunnel, and when it is told to: real programs and sockets."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import contextlib
+import subprocess
+import sys
+import threading
+from collections.abc import Callable, Iterator
+from unittest.mock import patch
+
+import pytest
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.server import ServerConnection, serve
+
+from provide.uterm.cli.share import _cmd_share, _run_share
+from provide.uterm.tunnel.protocol import CHANNEL_DATA, FLAG_EOF, encode_frame
+
+if sys.platform == "win32":
+    pytest.skip("uterm share needs a POSIX terminal", allow_module_level=True)
+
+from provide.uterm.tunnel.pty_capture import SpawnedPty, spawn_pty
+
+EOF_FRAME = encode_frame(CHANNEL_DATA, b"", flags=FLAG_EOF)
+#: Longer than anything here takes, and far shorter than what would hold it up.
+LIMIT_S = 20
+
+
+class _Server:
+    """The far end of a tunnel. It keeps what comes, and does *on_open* with each connection."""
+
+    def __init__(self, on_open: Callable[[ServerConnection], object]) -> None:
+        self.frames: list[bytes] = []
+        self.over = threading.Event()
+        self._on_open = on_open
+        self._server = serve(self._serve, "127.0.0.1", 0)
+        self.url = f"ws://127.0.0.1:{self._server.socket.getsockname()[1]}/tunnel/t"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def _serve(self, connection: ServerConnection) -> None:
+        self._on_open(connection)
+        with contextlib.suppress(ConnectionClosed):
+            for message in connection:
+                assert isinstance(message, bytes)
+                self.frames.append(message)
+        self.over.set()
+
+    def output(self) -> bytes:
+        return b"".join(frame[2:] for frame in self.frames if frame != EOF_FRAME)
+
+    def stop(self) -> None:
+        self._server.shutdown()
+
+
+@contextlib.contextmanager
+def _server(on_open: Callable[[ServerConnection], object] = lambda _connection: None) -> Iterator[_Server]:
+    server = _Server(on_open)
+    try:
+        yield server
+    finally:
+        server.stop()
+
+
+def _outcome_of(call: Callable[[], object]) -> object:
+    """What *call* comes to, which it has to within the limit."""
+    outcome: list[object] = []
+
+    def run() -> None:
+        try:
+            outcome.append(call())
+        except BaseException as exc:
+            outcome.append(exc)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(LIMIT_S)
+    assert not thread.is_alive(), "it goes on"
+    return outcome[0]
+
+
+def _share(server: _Server, *cmd: str) -> object:
+    args = argparse.Namespace(
+        server="http://127.0.0.1", cmd=list(cmd), token="t", token_file=None, attach=False, display_name="d"
+    )
+    with patch("provide.uterm.cli.share._create_tunnel", return_value={"ws_endpoint": server.url}):
+        return _outcome_of(lambda: _cmd_share(args))
+
+
+def test_it_ends_with_its_program() -> None:
+    with _server() as server:
+        assert _share(server, "sh", "-c", "echo the last words") is None
+        assert server.over.wait(LIMIT_S)
+    assert server.output() == b"the last words\r\n"
+    assert server.frames[-1] == EOF_FRAME
+
+
+def test_it_ends_with_its_tunnel_and_says_so(capsys: pytest.CaptureFixture[str]) -> None:
+    with _server(lambda connection: connection.close()) as server:
+        outcome = _share(server, "sleep", "60")
+    assert isinstance(outcome, SystemExit)
+    assert outcome.code == 1
+    assert capsys.readouterr().err == "error: the server has ended the tunnel\n"
+
+
+def test_it_ends_with_its_tunnel_while_its_program_talks() -> None:
+    with _server(lambda connection: connection.close()) as server:
+        outcome = _share(server, "yes")
+    assert isinstance(outcome, SystemExit)
+
+
+def test_it_is_stopped_while_its_program_is_quiet() -> None:
+    async def stopped(program: SpawnedPty, server: _Server) -> None:
+        # What asyncio.run does for Ctrl+C.
+        sharing = asyncio.create_task(_run_share(program, server.url, ""))
+        while not server.frames:
+            await asyncio.sleep(0.01)
+        sharing.cancel()
+        await sharing
+
+    with _server() as server:
+        program = spawn_pty(["sh", "-c", "echo here; sleep 60"])
+        try:
+            outcome = _outcome_of(lambda: asyncio.run(stopped(program, server)))
+        finally:
+            program.close()
+        assert isinstance(outcome, asyncio.CancelledError)
+        assert server.over.wait(LIMIT_S)
+    assert server.output() == b"here\r\n"
+    assert server.frames[-1] == EOF_FRAME
+
+
+async def test_a_program_gets_all_that_is_typed_however_slowly_it_reads() -> None:
+    typed = b"0123456789abcdef" * 4096
+    program = spawn_pty(["sh", "-c", f"stty raw -echo; echo ready; sleep 1; head -c {len(typed)} | cksum; sleep 60"])
+    try:
+        async with asyncio.timeout(LIMIT_S):
+            shown = b""
+            while b"ready" not in shown:
+                shown += await program.read()
+            writing = asyncio.create_task(program.write(typed))
+            await asyncio.sleep(0)
+            assert not writing.done()
+            while not shown.split(b"ready")[1].strip():
+                shown += await program.read()
+            await writing
+    finally:
+        program.close()
+    summed = subprocess.run(["cksum"], input=typed, capture_output=True, check=True)
+    assert shown.split(b"ready")[1].split() == summed.stdout.split()
