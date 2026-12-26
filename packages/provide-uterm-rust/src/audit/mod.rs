@@ -52,7 +52,7 @@ const FINGERPRINT: (&str, usize, usize) = ("SHA256:", 43, 32);
 /// `text` as a log can hold it: the first 32 of the 43 characters of each key's
 /// fingerprint. A whole one looks like a secret, and the logger would write
 /// `***` in its place.
-fn legible_fingerprints(text: &str) -> String {
+pub(crate) fn legible_fingerprints(text: &str) -> String {
     let (prefix, whole, kept) = FINGERPRINT;
     let mut parts = text.split(prefix);
     let mut legible = parts.next().unwrap_or_default().to_owned();

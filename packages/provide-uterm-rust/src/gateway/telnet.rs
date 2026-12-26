@@ -17,7 +17,7 @@ use super::control::append_colormode;
 use super::iac::IacNegotiator;
 use super::pump::{Bytestream, Protocol, Session, READ_BYTES};
 use super::token_file::TokenFile;
-use super::{bind, serve, GatewayError, GatewayLimits, UpstreamOptions, LOGGER};
+use super::{bind, serve, ConnectionLimiter, GatewayError, GatewayLimits, UpstreamOptions, LOGGER};
 
 const MAX_NEGOTIATE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Input kept from the negotiation window; more of it ends the window.
@@ -113,9 +113,19 @@ impl TelnetWsGateway {
         listener: TcpListener,
         shutdown: impl Future<Output = ()>,
     ) -> Result<(), GatewayError> {
-        serve(listener, &self.shared.options.limits, shutdown, |stream| {
-            Arc::clone(&self.shared).handle(stream)
-        })
+        let limiter = ConnectionLimiter::of(&self.shared.options.limits);
+        serve(
+            listener,
+            |ip| limiter.admit(ip),
+            shutdown,
+            |stream, slot| {
+                let shared = Arc::clone(&self.shared);
+                async move {
+                    let _slot = slot;
+                    shared.handle(stream).await;
+                }
+            },
+        )
         .await
     }
 }

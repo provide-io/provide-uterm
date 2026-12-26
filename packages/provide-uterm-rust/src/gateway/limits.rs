@@ -147,6 +147,10 @@ impl ConnectionLimiter {
         }
     }
 
+    pub(super) fn of(limits: &GatewayLimits) -> Self {
+        Self::new(limits.max_connections, limits.max_connections_per_ip)
+    }
+
     /// Takes a slot for a connection from `ip`, or `None` when it is over a
     /// limit. Dropping the slot gives it back.
     #[must_use]

@@ -44,6 +44,7 @@ pub use protocol::{
 pub use proxy_server::ProxyLimits;
 #[cfg(unix)]
 pub use ptycapture::{PtyError, PtySource, SpawnedPty, TtyProxy, DEFAULT_TERM_SIZE};
+pub(crate) use register::expand_user;
 pub use register::{
     create_tunnel, read_tunnel_token, resolve_ws_endpoint, share_display_name, RegisterError,
     TunnelInfo,

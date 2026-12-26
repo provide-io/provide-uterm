@@ -32,9 +32,6 @@ use crate::serverauth::gateway_pass::{
 use crate::serverauth::{Principal, Role, API_KEY_HEADER};
 use crate::serverconfig::UtermServerConfig;
 
-/// An application close code: the key that opened this socket opens it no more.
-/// 4403 echoes HTTP 403, and tells a gateway not to connect again.
-pub(in crate::server) const KEY_ENDED_CLOSE_CODE: u16 = 4403;
 /// How many times a second each gateway may ask.
 const LOOKUPS_PER_S: f64 = 100.0;
 /// How often the keys of the open sockets are looked up again.

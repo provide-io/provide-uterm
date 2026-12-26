@@ -32,7 +32,7 @@ use super::auth::AuthPrincipal;
 use super::core::Admitted;
 use super::encode_message;
 use super::error::ApiError;
-use super::gateways::{GatewayLogin, Visit, KEY_ENDED_CLOSE_CODE};
+use super::gateways::{GatewayLogin, Visit};
 use super::serve::Slot;
 use super::state::AppState;
 use super::ws_browser::{Attended, Outbox, Screens};
@@ -41,6 +41,7 @@ use crate::deckmux::{self, AnonConn};
 use crate::hub::{
     BrowserConn, BrowserSocket, PrincipalRef, SocketError, TermHub, WorkerConn, WorkerSocket,
 };
+use crate::serverauth::gateway_pass::KEY_ENDED_CLOSE_CODE;
 use crate::serverauth::Principal;
 
 type Socket = WebSocketStream<TokioIo<Upgraded>>;

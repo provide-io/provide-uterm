@@ -30,7 +30,9 @@ use super::control::append_colormode;
 use super::iac::derive_colormode;
 use super::pump::{ClientReader, ClientWriter, Protocol, Session};
 use super::token_file::TokenFile;
-use super::{bind, serve, GatewayError, GatewayLimits, HostKey, UpstreamOptions, LOGGER};
+use super::{
+    bind, serve, ConnectionLimiter, GatewayError, GatewayLimits, HostKey, UpstreamOptions, LOGGER,
+};
 use crate::auth::{ResolvedIdentity, SshKeyResolver};
 use crate::controlchannel::encode_control_frame;
 use crate::ctrlmsg::{make_identity, CtrlMsgError, IdentityOptions};
@@ -169,9 +171,19 @@ impl SshWsGateway {
         listener: TcpListener,
         shutdown: impl Future<Output = ()>,
     ) -> Result<(), GatewayError> {
-        serve(listener, &self.shared.options.limits, shutdown, |stream| {
-            Arc::clone(&self.shared).handle(stream)
-        })
+        let limiter = ConnectionLimiter::of(&self.shared.options.limits);
+        serve(
+            listener,
+            |ip| limiter.admit(ip),
+            shutdown,
+            |stream, slot| {
+                let shared = Arc::clone(&self.shared);
+                async move {
+                    let _slot = slot;
+                    shared.handle(stream).await;
+                }
+            },
+        )
         .await
     }
 }

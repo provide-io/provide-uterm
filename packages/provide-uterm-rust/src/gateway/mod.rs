@@ -17,18 +17,25 @@
 //! A gateway that cannot tell its clients apart (telnet always, SSH unless it
 //! requires a known key) only listens on loopback unless told otherwise.
 
+mod ask;
 mod control;
 mod dial;
+mod doorway;
 mod host_key;
 mod iac;
+mod key_files;
 mod limits;
+mod login;
 mod pump;
+mod server_client;
 mod ssh;
 mod telnet;
 mod token_file;
+mod visit;
 
 use std::future::Future;
 use std::io;
+use std::net::IpAddr;
 use std::time::Duration;
 
 use provide_telemetry::get_logger;
@@ -41,10 +48,15 @@ use crate::colors::ColorMode;
 use crate::transports::ws_tls::client_config;
 
 pub use crate::client::wsconn::WsConnectError;
+pub(crate) use ask::Server;
+pub use ask::ServerAddressError;
 pub use control::{apply_redirect, ResumeToken, TextEncoding, UpstreamDecoder, UpstreamEvent};
 pub use host_key::{HostKey, HostKeyError};
 pub use iac::{derive_colormode, strip_iac, IacNegotiator, IacOutput, MAX_SUBNEGOTIATION_BYTES};
+pub use key_files::{GatewayKeys, KeyFileError, HOST_KEY_FILE, PASS_KEY_FILE};
 pub use limits::{is_loopback_bind_host, ConnectionLimiter, ConnectionSlot, GatewayLimits};
+pub use login::SshGateway;
+pub use server_client::GatewayServerError;
 pub use ssh::{SshGatewayOptions, SshWsGateway};
 pub use telnet::{TelnetGatewayOptions, TelnetWsGateway};
 pub use token_file::{parse_token_record, TokenFile};
@@ -200,20 +212,19 @@ async fn bind(
     Ok(listener)
 }
 
-/// Runs `handle` for each connection within the limits, until `shutdown`. Ending
-/// ends every connection.
-async fn serve<F, Fut>(
+/// Runs `handle` for each connection that is given a slot, until `shutdown`.
+/// Ending ends every connection.
+async fn serve<S, F, Fut>(
     listener: TcpListener,
-    limits: &GatewayLimits,
+    admit: impl Fn(IpAddr) -> Option<S>,
     shutdown: impl Future<Output = ()>,
     handle: F,
 ) -> Result<(), GatewayError>
 where
-    F: Fn(TcpStream) -> Fut,
+    F: Fn(TcpStream, S) -> Fut,
     Fut: Future<Output = ()> + Send + 'static,
 {
     let log = get_logger(Some(LOGGER));
-    let limiter = ConnectionLimiter::new(limits.max_connections, limits.max_connections_per_ip);
     let mut connections = JoinSet::new();
     let mut failures = 0;
     tokio::pin!(shutdown);
@@ -227,17 +238,13 @@ where
         match accepted {
             Ok((stream, peer)) => {
                 failures = 0;
-                let Some(slot) = limiter.admit(peer.ip()) else {
+                let Some(slot) = admit(peer.ip()) else {
                     log.warn(&format!("gateway_connection refused, too many: {peer}"));
                     continue;
                 };
                 // Keystrokes must not wait for more. Fails on a dead socket only.
                 let _ = stream.set_nodelay(true);
-                let connection = handle(stream);
-                connections.spawn(async move {
-                    let _slot = slot;
-                    connection.await;
-                });
+                connections.spawn(handle(stream, slot));
             }
             Err(error) => {
                 failures += 1;

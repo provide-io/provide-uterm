@@ -161,6 +161,11 @@ impl TestServer {
     /// Starts an already built server.
     pub async fn run(server: Server, registry: Arc<MemoryRegistry>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        Self::on(listener, server, registry)
+    }
+
+    /// Starts an already built server at an address that is known already.
+    pub fn on(listener: TcpListener, server: Server, registry: Arc<MemoryRegistry>) -> Self {
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = oneshot::channel::<()>();
         let serving = server.clone().serve(listener, async move {

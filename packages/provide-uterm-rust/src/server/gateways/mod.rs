@@ -13,8 +13,6 @@ mod startup;
 #[cfg(test)]
 mod tests;
 
-pub(super) use logins::{
-    GatewayLogin, GatewayLogins, Knock, Visit, KEY_ENDED_CLOSE_CODE, RECHECK_EVERY,
-};
+pub(super) use logins::{GatewayLogin, GatewayLogins, Knock, Visit, RECHECK_EVERY};
 pub(super) use routes::{routes, ThroughGateway};
 pub use startup::{validate_gateways, GatewaySettingsError};
