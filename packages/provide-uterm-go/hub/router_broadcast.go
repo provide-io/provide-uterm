@@ -317,6 +317,9 @@ func (r *MessageRouter) SendWorker(ctx context.Context, workerID string, msg map
 	ws := st.WorkerWS
 	isTunnel := st.IsTunnelWorker
 	hub.lock.Unlock()
+	if isTunnel && !tunnelTakes(msg) {
+		return true, nil // It has no agent, which there would be nothing to do for.
+	}
 
 	sendErr := r.deliverWorker(ctx, ws, isTunnel, msg)
 	if sendErr == nil {

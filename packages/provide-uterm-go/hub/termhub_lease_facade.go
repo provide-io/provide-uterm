@@ -138,6 +138,13 @@ func (h *TermHub) acquireWsHijackAndPause(ctx context.Context, workerID string, 
 	var lifecycle *LifecycleReservation
 	var worker WorkerWS
 	var workerGeneration uint64
+	isTunnel := false
+	pause := func() error {
+		if isTunnel {
+			return nil // It has no agent that could: the lease says who alone may type.
+		}
+		return h.Router.deliverWorker(opCtx, worker, false, dashboardPauseFrame(h.clock.Wall()))
+	}
 	for {
 		h.lock.Lock()
 		st := h.registry.Get(workerID)
@@ -156,22 +163,18 @@ func (h *TermHub) acquireWsHijackAndPause(ctx context.Context, workerID string, 
 			h.lock.Unlock()
 			return false, "already_hijacked"
 		}
-		if st.IsTunnelWorker {
-			h.lock.Unlock()
-			return false, OwnedInputUnsupported
-		}
 		if st.InputMode == InputModeOpen {
 			h.lock.Unlock()
 			return false, "open_mode"
 		}
-		worker = st.WorkerWS
+		worker, isTunnel = st.WorkerWS, st.IsTunnelWorker
 		workerGeneration = st.WorkerGeneration
 		lifecycle = h.beginLifecycleLocked(st, "ws_acquire_pause")
 		h.lock.Unlock()
 		break
 	}
 	defer h.finishLifecycle(workerID, lifecycle)
-	if err := h.Router.deliverWorker(opCtx, worker, false, pauseFrame("dashboard", "", h.clock.Wall())); err != nil {
+	if err := pause(); err != nil {
 		if opCtx.Err() != nil {
 			return false, "cancelled"
 		}

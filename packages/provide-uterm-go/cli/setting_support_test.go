@@ -6,7 +6,6 @@
 package cli
 
 import (
-	"context"
 	"encoding/json"
 	"log/slog"
 	"maps"
@@ -33,8 +32,8 @@ func configured(t *testing.T, data map[string]any) *serverconfig.UtermServerConf
 	return cfg
 }
 
-// said is what a server says of cfg's settings: its refusal and its log.
-func said(cfg *serverconfig.UtermServerConfig) (log []string, refusal error) {
+// said is what a server says of cfg's settings.
+func said(cfg *serverconfig.UtermServerConfig) []string {
 	var text strings.Builder
 	quiet := &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
 		if a.Key == slog.TimeKey || a.Key == slog.LevelKey {
@@ -42,8 +41,8 @@ func said(cfg *serverconfig.UtermServerConfig) (log []string, refusal error) {
 		}
 		return a
 	}}
-	refusal = refuseUnservedSettings(cfg, slog.New(slog.NewTextHandler(&text, quiet)))
-	return slices.DeleteFunc(strings.Split(text.String(), "\n"), func(line string) bool { return line == "" }), refusal
+	tellOfUnservedSettings(cfg, slog.New(slog.NewTextHandler(&text, quiet)))
+	return slices.DeleteFunc(strings.Split(text.String(), "\n"), func(line string) bool { return line == "" })
 }
 
 // The table names every setting that the configuration has, here and in the
@@ -101,9 +100,6 @@ func TestEverySettingHasAReason(t *testing.T) {
 // otherThanDefault is, for each setting that is refused or warned about, a
 // document that sets it.
 var otherThanDefault = map[string]map[string]any{
-	"auth.upstream_proxy_secret": {"auth": map[string]any{"upstream_proxy_secret": telltale}}, // pragma: allowlist secret
-	"auth.require_upstream_proxy_secret": {"auth": map[string]any{
-		"require_upstream_proxy_secret": true, "upstream_proxy_secret": telltale}}, // pragma: allowlist secret
 	"security.ushell_block_private_addresses": {"security": map[string]any{"ushell_block_private_addresses": true}},
 	"tunnel.token_transport":                  {"tunnel": map[string]any{"token_transport": "query"}},
 	"governance.external_connectors":          {"governance": map[string]any{"external_connectors": []any{telltale}}},
@@ -132,21 +128,14 @@ func TestASettingWithoutEffectIsTold(t *testing.T) {
 		if !set {
 			continue
 		}
-		log, refusal := said(configured(t, document))
-		if support.handling == settingRefused {
-			want := name + ": the Go server does not implement this setting: " + support.reason
-			if refusal == nil || refusal.Error() != want {
-				t.Errorf("%s: %v", name, refusal)
-			}
-			continue
-		}
+		log := said(configured(t, document))
 		entry := `""`
 		if section, _, _ := strings.Cut(name, "."); section == "sessions" || section == "graphical_targets" {
 			entry = "one"
 		}
 		want := []string{"msg=setting_without_effect name=" + name + ` reason="` + support.reason + `" entry=` + entry}
-		if refusal != nil || !slices.Equal(log, want) {
-			t.Errorf("%s: %v, %q, want %q", name, refusal, log, want)
+		if !slices.Equal(log, want) {
+			t.Errorf("%s: %q, want %q", name, log, want)
 		}
 	}
 }
@@ -159,16 +148,8 @@ func TestAPlainConfigurationIsNoMatter(t *testing.T) {
 		oneSession("keystroke_queue", "display"),
 		oneTarget("enabled", false),
 	} {
-		if log, refusal := said(configured(t, document)); refusal != nil || len(log) > 0 {
-			t.Errorf("%v: %v, %q", document, refusal, log)
+		if log := said(configured(t, document)); len(log) > 0 {
+			t.Errorf("%v: %q", document, log)
 		}
-	}
-}
-
-// A server does not start with a setting that it must not ignore.
-func TestAServerRefusesASettingItDoesNotServe(t *testing.T) {
-	bundle, err := buildServerFromConfig(context.Background(), configured(t, otherThanDefault["auth.require_upstream_proxy_secret"]), "")
-	if bundle != nil || err == nil || !strings.HasPrefix(err.Error(), "auth.require_upstream_proxy_secret: ") || strings.Contains(err.Error(), telltale) {
-		t.Errorf("%v, %v", bundle, err)
 	}
 }

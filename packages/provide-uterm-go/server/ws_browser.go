@@ -48,6 +48,37 @@ func (s *Server) resolveBrowserRole(ctx context.Context, p *serverauth.Principal
 	}
 }
 
+// whoOpens is as what the caller of r may open the terminal of workerID; who they are is
+// put into bc. ok is false for whoever may not, who has been answered.
+func (s *Server) whoOpens(w http.ResponseWriter, r *http.Request, workerID string, bc *browserConn) (role string, ok bool) {
+	switch {
+	case s.carriesPass(r):
+		login, ok := s.admit(w, r)
+		if !ok {
+			return "", false
+		}
+		bc.principal = login.Principal()
+		s.logins.Opened(login, &bc.visit)
+	case os.Getenv(testModeEnvVar) == "1":
+		// UTERM_TEST_MODE=1: multi-backend Playwright e2e — an admin browser for any
+		// worker_id. Never default-on; production servers must not set this env.
+		bc.principal = &serverauth.Principal{SubjectID: "test-admin", Roles: serverauth.NewSet("admin")}
+		return "admin", true
+	default:
+		bc.principal = s.resolvePrincipal(r)
+	}
+	if isAnonymous(bc.principal) {
+		s.deps.Hub.Metric("auth_failures_ws_total", 1)
+		detailError(w, http.StatusUnauthorized, "authentication required")
+		return "", false
+	}
+	role, bc.onlyWatches = s.resolveBrowserRole(context.Background(), bc.principal, workerID)
+	if role == "" {
+		detailError(w, http.StatusForbidden, "insufficient privileges")
+	}
+	return role, role != ""
+}
+
 // handleBrowserWS serves /ws/browser/{id}/term — dashboard viewers + hijack
 // control. Port of ws_browser_term.
 //
@@ -70,64 +101,20 @@ func (s *Server) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 	// upgrade, leaves no half-open socket, and matches the C# port and this
 	// server's own HTTP paths, which already answer 401 "authentication
 	// required" (middleware.go, routes_api.go, bridge_rest_gui_vnc.go).
-	//
-	// Skipped under UTERM_TEST_MODE, which mints its own admin principal below.
-	var preRole string
-	var onlyWatches bool
-	if os.Getenv("UTERM_TEST_MODE") != "1" {
-		principal := s.resolvePrincipal(r)
-		if isAnonymous(principal) {
-			s.deps.Hub.Metric("auth_failures_ws_total", 1)
-			detailError(w, http.StatusUnauthorized, "authentication required")
-			return
-		}
-		preRole, onlyWatches = s.resolveBrowserRole(bg, principal, workerID)
-		if preRole == "" {
-			detailError(w, http.StatusForbidden, "insufficient privileges")
-			return
-		}
+	bc := &browserConn{sourceIP: sourceIP(r), closeGrace: s.browserCloseGraceOverride}
+	defer bc.visit.Close()
+	role, ok := s.whoOpens(w, r, workerID, bc)
+	if !ok {
+		return
 	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
 	}
-	// UTERM_TEST_MODE=1: multi-backend Playwright e2e — open admin browser for any worker_id.
-	// Never default-on; production servers must not set this env.
-	if os.Getenv("UTERM_TEST_MODE") == "1" {
-		principal := &serverauth.Principal{SubjectID: "test-admin", Roles: serverauth.NewSet("admin")}
-		bc := &browserConn{wsBase: wsBase{conn: conn}, principal: principal, sourceIP: sourceIP(r), closeGrace: s.browserCloseGraceOverride}
-		defer s.behindAnOutbox(bc, workerID)()
-		role, canHijack := "admin", true
-		state, err := s.deps.Hub.RegisterBrowser(bg, workerID, bc, role, true)
-		if err != nil {
-			_ = bc.Close(bg, int(websocket.StatusPolicyViolation), "browser registration rejected")
-			return
-		}
-		if s.deps.BrowserSetupHook != nil && s.deps.BrowserSetupHook() != nil {
-			s.browserCleanup(bg, workerID, bc, false)
-			_ = bc.Close(bg, int(websocket.StatusInternalError), "browser setup failed")
-			return
-		}
-		s.deps.Hub.State.TouchActivity(workerID)
-		if !s.browserHandshake(bg, workerID, bc, role, canHijack, state) {
-			s.deckOnDisconnect(workerID, bc)
-			s.browserCleanup(bg, workerID, bc, false)
-			return
-		}
-		owned := s.browserRecvLoop(r.Context(), conn, workerID, bc, role, canHijack)
-		// Same ordering as the production path below: DeckMux leave before hub cleanup.
-		s.deckOnDisconnect(workerID, bc)
-		s.browserCleanup(bg, workerID, bc, owned)
-		return
-	}
-	// Both decided above, before the upgrade.
-	principal := s.resolvePrincipal(r)
-	role := preRole
-	bc := &browserConn{
-		wsBase: wsBase{conn: conn}, principal: principal, onlyWatches: onlyWatches,
-		sourceIP: sourceIP(r), closeGrace: s.browserCloseGraceOverride,
-	}
+	bc.conn = conn
+	principal := bc.principal
 	defer s.behindAnOutbox(bc, workerID)()
+	defer bc.closesWithVisit()()
 	canHijack := role == "admin"
 
 	browserPreRegisterHook(workerID)
@@ -267,7 +254,7 @@ func (s *Server) browserRecvLoop(ctx context.Context, conn *websocket.Conn, work
 	owned := false
 	for {
 		msgType, raw, err := conn.Read(ctx)
-		if err != nil {
+		if err != nil || bc.visit.End() != nil { // whose right has ended says no more
 			return owned
 		}
 		var chunk string

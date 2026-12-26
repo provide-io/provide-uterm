@@ -236,18 +236,6 @@ func TestAcquireWsHijackAndPauseAlreadyHijacked(t *testing.T) {
 	mustEqual(t, reason, "already_hijacked", "reason")
 }
 
-func TestAcquireWsHijackAndPauseRefusesTunnelWorker(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	st := registerWorkerState(h, "w", &fakeTunnelWS{})
-	h.lock.Lock()
-	st.IsTunnelWorker = true
-	h.lock.Unlock()
-
-	ok, reason := h.AcquireWsHijackAndPause(bg(), "w", newBrowserWS("b"))
-	mustFalse(t, ok, "tunnel worker accepted an owned pause")
-	mustEqual(t, reason, OwnedInputUnsupported, "reason")
-}
-
 func TestAcquireWsHijackAndPauseDetachesWorkerOnPauseFailure(t *testing.T) {
 	h, _ := newTestHub(t, nil)
 	worker := &fakeWorkerWS{failSend: errors.New("socket closed")}

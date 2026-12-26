@@ -76,7 +76,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
             return token;
         }
 
-        public bool StillGood(string token) => Tokens.Find(token) is not null;
+        public async Task<bool> StillGoodAsync(string token) => await Tokens.FindAsync(token) is not null;
 
         public string Refusal()
         {
@@ -96,7 +96,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         Assert.Equal(("viewer", false, false, true), (hello["role"], Bool(hello, "can_hijack"), Bool(hello, "hijacked_by_me"), Bool(hello, "resumed")));
         Assert.Null(r.State.HijackOwner);
         var renewed = hello["resume_token"]!.ToString()!;
-        Assert.Equal((false, false, true), (r.StillGood(token), r.StillGood(viewersToken), r.StillGood(renewed)));
+        Assert.Equal((false, false, true), (await r.StillGoodAsync(token), await r.StillGoodAsync(viewersToken), await r.StillGoodAsync(renewed)));
 
         viewer.Abort();
         var (admin, _) = await r.AttachAsync("admin");
@@ -132,7 +132,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
 
         r.Server.Deps.Registry.Upsert(new SessionDefinition { SessionId = "other", Visibility = "public" });
         r.Server.Hub.Conn.RegisterWorker("other", new RecordingWorker());
-        using (var elsewhere = await r.Server.BrowserAsync(r.Server.AdminToken, "other"))
+        using (var elsewhere = await r.Server.BrowserAsync(r.Server.Token("somebody", "admin"), "other"))
         {
             await DrainHandshakeAsync(elsewhere);
             Assert.Null(await ResumeAsync(elsewhere, token));
@@ -147,7 +147,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         Assert.Null(await ResumeAsync(socket, token));
         Assert.Equal("session_gone", r.Refusal());
         Assert.Null(r.State.HijackOwner);
-        Assert.Equal((true, true), (r.StillGood(token), r.StillGood(own)));
+        Assert.Equal((true, true), (await r.StillGoodAsync(token), await r.StillGoodAsync(own)));
 
         await SendControlAsync(socket, "resume");
         Assert.Null(await ResumeAsync(socket, "made up"));
@@ -170,7 +170,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         GC.Collect();
         GC.WaitForPendingFinalizers();
         var hello = await ResumeAsync(socket, token);
-        Assert.Equal((allowed, !allowed), (hello is not null, r.StillGood(token)));
+        Assert.Equal((allowed, !allowed), (hello is not null, await r.StillGoodAsync(token)));
         Assert.Same(holder, r.State.HijackOwner);
         if (hello is null)
         {
@@ -224,7 +224,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         Assert.Null(await ResumeAsync(socket, token));
         Assert.Equal("reclaim_failed", r.Refusal());
         Assert.Null(r.State.HijackOwner);
-        Assert.True(r.StillGood(token));
+        Assert.True(await r.StillGoodAsync(token));
     }
 
     /// <summary>Of two browsers with the same token one is resumed, and the other gives back what it took.</summary>

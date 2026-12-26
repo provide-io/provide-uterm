@@ -134,6 +134,10 @@ func (s *StateStore) runResolver(ctx context.Context, ws BrowserConn, workerID s
 
 // PreparePolicyContext builds a [PolicyContext] for a browser WS + worker. Port
 // of prepare_policy_context. action may be nil.
+//
+// It is about whoever the connection was let in as. The identity provider is asked only
+// where nobody was: this runs for every key that is typed, and what let somebody in may
+// be used up.
 func (s *StateStore) PreparePolicyContext(
 	ctx context.Context, ws BrowserConn, workerID string, action *string,
 ) (PolicyContext, error) {
@@ -146,15 +150,12 @@ func (s *StateStore) PreparePolicyContext(
 	}
 	s.lock.Unlock()
 
-	var principal any
-	if s.identityProvider != nil {
-		p, err := s.identityProvider.ResolvePrincipal(ctx, ws)
-		if err != nil {
+	principal := principalFromWS(ws)
+	if principal == nil && s.identityProvider != nil {
+		var err error
+		if principal, err = s.identityProvider.ResolvePrincipal(ctx, ws); err != nil {
 			return PolicyContext{}, err
 		}
-		principal = p
-	} else {
-		principal = principalFromWS(ws)
 	}
 
 	pc := s.policyContextFor(principal, workerID, action, role)

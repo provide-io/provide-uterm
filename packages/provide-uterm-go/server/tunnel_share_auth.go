@@ -110,6 +110,7 @@ func (s *Server) resolveShareprincipal(r *http.Request) *serverauth.Principal {
 			Scopes:            serverauth.NewSet("*"),
 			AdminSessionScope: &scope,
 			Claims:            map[string]any{},
+			LinkHash:          entry.ControlTokenHash,
 		}
 	}
 	if tunnel.VerifyToken(provided, entry.ShareTokenHash) {
@@ -121,6 +122,7 @@ func (s *Server) resolveShareprincipal(r *http.Request) *serverauth.Principal {
 			Claims:    map[string]any{},
 			// Revoked by rotating the tunnel's tokens, never by the viewer cutoff.
 			TunnelShare: true,
+			LinkHash:    entry.ShareTokenHash,
 		}
 	}
 	s.logger.Info("tunnel_token_validation_failed", "session_id", sessionID, "source_ip", src)

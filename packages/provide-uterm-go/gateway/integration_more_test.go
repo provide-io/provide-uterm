@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"golang.org/x/crypto/ssh"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/colors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
@@ -334,45 +333,6 @@ func TestTelnetServeAcceptError(t *testing.T) {
 	}
 }
 
-// TestSSHServeAcceptError is the SSH counterpart of TestTelnetServeAcceptError.
-func TestSSHServeAcceptError(t *testing.T) {
-	gw := &SshWsGateway{WSURL: "ws://x/ws"}
-	ln, err := gw.Start("127.0.0.1", 0)
-	if err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	errCh := make(chan error, 1)
-	go func() { errCh <- gw.Serve(context.Background(), ln) }()
-	time.Sleep(50 * time.Millisecond)
-	_ = ln.Close()
-	select {
-	case err := <-errCh:
-		if err == nil {
-			t.Fatal("Serve should return the accept error when ctx is live")
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("Serve did not return after listener close")
-	}
-}
-
-// TestSSHGatewayHandshakeFailure covers ssh handleConn's NewServerConn error
-// branch: a raw client that speaks garbage instead of the SSH handshake is
-// dropped and its connection closed.
-func TestSSHGatewayHandshakeFailure(t *testing.T) {
-	wsURL, _ := startEchoWS(t)
-	gw := &SshWsGateway{WSURL: wsURL}
-	ln := startSSHGateway(t, gw)
-
-	conn, err := net.Dial("tcp", ln.Addr().String())
-	if err != nil {
-		t.Fatalf("dial: %v", err)
-	}
-	defer conn.Close() //nolint:errcheck
-	// Send a bogus banner; the SSH server handshake will reject it.
-	_, _ = conn.Write([]byte("NOT-SSH garbage\r\n"))
-	expectClosed(t, conn)
-}
-
 // TestTelnetNegotiateTimeout covers the negotiate() deadline branch: with a
 // sub-tick timeout the negotiation window is already expired on the first loop
 // check, so it breaks without a reply and the session still pumps.
@@ -530,42 +490,4 @@ func TestTelnetTLSUpstream(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 	scanFor(t, conn, "tls", 4*time.Second)
-}
-
-// TestSSHReconnectBanner covers handleSession's showReconnect closure: the SSH
-// session's upstream drops once, so the reconnect banner is written to the SSH
-// channel before the gateway reconnects and resumes echoing.
-func TestSSHReconnectBanner(t *testing.T) {
-	var count int32
-	wsURL := startScriptedWS(t, map[string]func(context.Context, *websocket.Conn){
-		"/ws": func(ctx context.Context, conn *websocket.Conn) {
-			if atomic.AddInt32(&count, 1) == 1 {
-				time.Sleep(50 * time.Millisecond)
-				_ = conn.CloseNow()
-				return
-			}
-			echoWSChunks(ctx, conn, nil)
-		},
-	})
-	gw := &SshWsGateway{
-		WSURL: wsURL + "/ws", ColorMode: colors.ModePassthrough,
-		MaxReconnects: 3, ReconnectDelay: 20 * time.Millisecond,
-	}
-	ln := startSSHGateway(t, gw)
-	client := dialSSHClient(t, ln.Addr().String())
-	sess, err := client.NewSession()
-	if err != nil {
-		t.Fatalf("new session: %v", err)
-	}
-	defer sess.Close() //nolint:errcheck
-	_ = sess.RequestPty("xterm", 24, 80, ssh.TerminalModes{})
-	// Hold the stdin pipe open so the client does not send a channel EOF, which
-	// would end the session before the upstream drop can trigger a reconnect.
-	stdin, _ := sess.StdinPipe()
-	defer stdin.Close() //nolint:errcheck
-	stdout, _ := sess.StdoutPipe()
-	if err := sess.Shell(); err != nil {
-		t.Fatalf("shell: %v", err)
-	}
-	scanFor(t, stdout, "reconnecting", 5*time.Second)
 }

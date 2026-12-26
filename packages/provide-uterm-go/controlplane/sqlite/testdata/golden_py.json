@@ -39,6 +39,7 @@
     {
       "created_at": 5.0,
       "expires_at": 9999.0,
+      "holder": "[\"https://idp.example.test\",\"acme\",\"ada\"]",
       "revoked_at": null,
       "role": "viewer",
       "session_id": "sess-1",
@@ -48,6 +49,7 @@
     {
       "created_at": 6.0,
       "expires_at": 8888.0,
+      "holder": null,
       "revoked_at": null,
       "role": "admin",
       "session_id": "sess-2",
@@ -95,6 +97,36 @@
       "session_id": "sess-2",
       "updated_at": 10.0,
       "visibility": "public"
+    }
+  ],
+  "ssh_keys": [
+    {
+      "created_at": 7.0,
+      "created_by": "root",
+      "expires_at": 99.0,
+      "fingerprint": "SHA256:abc",
+      "key_type": "ssh-ed25519",
+      "last_seen_at": 8.0,
+      "last_used_at": 9.0,
+      "name": "laptop",
+      "public_key": "ssh-ed25519 AAAA",
+      "role": "operator",
+      "subject_id": "ada",
+      "tenant_id": "acme"
+    },
+    {
+      "created_at": 7.0,
+      "created_by": "ada",
+      "expires_at": null,
+      "fingerprint": "SHA256:def",
+      "key_type": "ssh-ed25519",
+      "last_seen_at": 8.0,
+      "last_used_at": null,
+      "name": "laptop",
+      "public_key": "ssh-ed25519 AAAA",
+      "role": "operator",
+      "subject_id": "ada",
+      "tenant_id": null
     }
   ]
 }

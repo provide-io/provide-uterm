@@ -47,12 +47,12 @@ type countingFailStore struct {
 	n int
 }
 
-func (s *countingFailStore) Create(ctx context.Context, w, r string, ttl float64) (string, error) {
+func (s *countingFailStore) Create(ctx context.Context, w, r string, ttl float64, holder string) (string, error) {
 	s.n++
 	if s.n >= 2 {
 		return "", errors.New("second create fails")
 	}
-	return s.InMemoryResumeStore.Create(ctx, w, r, ttl)
+	return s.InMemoryResumeStore.Create(ctx, w, r, ttl, holder)
 }
 
 func TestRollbackBrowserQuotaRemainingPositive(t *testing.T) {

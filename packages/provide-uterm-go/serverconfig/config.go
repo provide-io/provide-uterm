@@ -15,6 +15,7 @@
 package serverconfig
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
@@ -83,9 +84,6 @@ type AuthConfig struct {
 	RequireJWTInProduction bool     `json:"require_jwt_in_production" toml:"require_jwt_in_production"`
 	TrustedProxyIPs        []string `json:"trusted_proxy_ips" toml:"trusted_proxy_ips"`
 
-	UpstreamProxySecret        *string `json:"upstream_proxy_secret" toml:"upstream_proxy_secret"`
-	RequireUpstreamProxySecret bool    `json:"require_upstream_proxy_secret" toml:"require_upstream_proxy_secret"`
-
 	IdentityProvider                string   `json:"identity_provider" toml:"identity_provider"`
 	DelegateRoles                   bool     `json:"delegate_roles" toml:"delegate_roles"`
 	WebhookIDPURL                   *string  `json:"webhook_idp_url" toml:"webhook_idp_url"`
@@ -97,6 +95,11 @@ type AuthConfig struct {
 	WebhookIDPForwardCookies        []string `json:"webhook_idp_forward_cookies" toml:"webhook_idp_forward_cookies"`
 
 	AllowAdhocBrowserObservers bool `json:"allow_adhoc_browser_observers" toml:"allow_adhoc_browser_observers"`
+
+	// Gateways are the SSH gateways people may log in through, and SSHKeyMaxIdleDays how
+	// long a person may go without signing in before their keys are refused.
+	Gateways          []GatewayConfig `json:"gateways" toml:"gateways"`
+	SSHKeyMaxIdleDays int             `json:"ssh_key_max_idle_days" toml:"ssh_key_max_idle_days"`
 }
 
 func defaultAuthConfig() AuthConfig {
@@ -124,6 +127,8 @@ func defaultAuthConfig() AuthConfig {
 		WebhookIDPRequireSignedResponse: true,
 		WebhookIDPForwardHeaders:        []string{},
 		WebhookIDPForwardCookies:        []string{},
+		Gateways:                        []GatewayConfig{},
+		SSHKeyMaxIdleDays:               30,
 	}
 }
 
@@ -303,6 +308,26 @@ type ServerBindConfig struct {
 	NodeID         string   `json:"node_id" toml:"node_id"`
 	AllowedOrigins []string `json:"allowed_origins" toml:"allowed_origins"`
 	MaxSessions    *int     `json:"max_sessions" toml:"max_sessions"`
+	// assumedBaseURL is the PublicBaseURL that nobody has written.
+	assumedBaseURL string
+}
+
+// AssumePublicBaseURL takes url for the server's address, though nobody has said that it
+// is.
+func (s *ServerBindConfig) AssumePublicBaseURL(url string) {
+	s.PublicBaseURL, s.assumedBaseURL = url, url
+}
+
+// NamesPublicAddress reports whether PublicBaseURL was written out.
+func (s *ServerBindConfig) NamesPublicAddress() bool { return s.PublicBaseURL != s.assumedBaseURL }
+
+// ListensAt is the URL of where the server listens.
+func (s *ServerBindConfig) ListensAt(scheme string) string {
+	host := s.Host
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return scheme + "://" + host + ":" + strconv.Itoa(s.Port)
 }
 
 func defaultServerBindConfig() ServerBindConfig {

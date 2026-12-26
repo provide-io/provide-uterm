@@ -68,6 +68,13 @@ func refuseBody(w http.ResponseWriter, err error) bool {
 // typedObject reads the JSON object of a request; nil if there is no body, or null. What
 // is not sent as JSON is not read as it.
 func typedObject(r *http.Request) (map[string]any, error) {
+	body, err := writtenObject(r)
+	plainNumbers(body)
+	return body, err
+}
+
+// writtenObject is typedObject with each number as it was written, a json.Number.
+func writtenObject(r *http.Request) (map[string]any, error) {
 	raw, err := io.ReadAll(r.Body)
 	switch {
 	case err != nil:
@@ -87,24 +94,28 @@ func isJSONType(contentType string) bool {
 	return err == nil && isApplication && (subtype == "json" || strings.HasSuffix(subtype, "+json"))
 }
 
-// anyObject reads a JSON object whatever it is sent as; ok=false for anything else.
-func anyObject(r *http.Request) (body map[string]any, ok bool) {
-	raw, err := io.ReadAll(r.Body)
-	if err != nil {
-		return nil, false
-	}
-	body, err = objectOrNull(raw)
-	return body, err == nil && body != nil
+// objectBody is requiredBody for a route with words of its own for a request that
+// brings no JSON object, which refuse writes. Port of server/json_bodies.json_object.
+func objectBody(w http.ResponseWriter, r *http.Request, refuse func()) (body map[string]any, ok bool) {
+	body, err := typedObject(r)
+	return refuseNoObject(w, body, err, refuse)
 }
 
-// jsonObjectBody is anyObject for a route that answers 422 without one. Port of
-// fanout/_routes._json_object.
-func jsonObjectBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
-	body, ok := anyObject(r)
-	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, bodyNotObject)
+// refuseNoObject is what objectBody makes of what was read.
+func refuseNoObject(w http.ResponseWriter, body map[string]any, err error, refuse func()) (map[string]any, bool) {
+	switch {
+	case errors.Is(err, errBodyNotUTF8):
+		return nil, refuseBody(w, err)
+	case err != nil || body == nil:
+		refuse()
+		return nil, false
 	}
-	return body, ok
+	return body, true
+}
+
+// jsonObjectBody is objectBody in the words that most of its routes have.
+func jsonObjectBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	return objectBody(w, r, func() { detailError(w, http.StatusUnprocessableEntity, bodyNotObject) })
 }
 
 // objectOrNull reads raw, which has to be one JSON object, or null, which is nil.
@@ -124,7 +135,6 @@ func objectOrNull(raw []byte) (map[string]any, error) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return nil, errBodyInvalid
 	}
-	plainNumbers(body)
 	return body, nil
 }
 

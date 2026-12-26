@@ -59,7 +59,12 @@ func (r *resumption) mode(mode string) {
 // attach connects a browser, and gives its resume token.
 func (r *resumption) attach(role string) (*browserClient, string) {
 	r.t.Helper()
-	b := dialBrowser(r.t, r.ctx, r.url, "somebody", role)
+	return r.attachAs("somebody", role)
+}
+
+func (r *resumption) attachAs(who, role string) (*browserClient, string) {
+	r.t.Helper()
+	b := dialBrowser(r.t, r.ctx, r.url, who, role)
 	r.t.Cleanup(func() { _ = b.conn.Close(websocket.StatusNormalClosure, "") })
 	token, _ := b.waitFrame(r.t, "hello", 5*time.Second)["resume_token"].(string)
 	return b, token
@@ -144,6 +149,35 @@ func TestAResumeTakesTheLowerRole(t *testing.T) {
 	admin.send(t, r.ctx, map[string]any{"type": "hijack_request"})
 	if refusal := admin.waitFrame(t, "error", 5*time.Second); refusal["message"] != "Hijack requires admin role." {
 		t.Errorf("%v", refusal)
+	}
+}
+
+// A token is good for whom it was given to; shown by anybody else it is good for nobody.
+func TestATokenThatSomebodyElseShowsIsEnded(t *testing.T) {
+	r := newResumption(t, asConfigured)
+	token := r.tokenOfAnOwner()
+	other, _ := r.attachAs("somebody else", "admin")
+	if hello := r.resume(other, token); hello != nil || r.hub.CheckStillHijacked("s") {
+		t.Errorf("somebody else is let in with it: %v", hello)
+	}
+	if r.stillGood(token) {
+		t.Error("a token that somebody else has is good")
+	}
+}
+
+// A session of the configuration is made anew with each server, and is the one that it was.
+func TestASessionOfTheConfigurationIsTheSameOne(t *testing.T) {
+	made := time.Now().Add(time.Hour)
+	for name, now := range map[string]time.Time{"as configured": made, "made again": made.Add(time.Second)} {
+		r := newResumption(t, func(cfg *serverconfig.UtermServerConfig) {
+			cfg.Sessions = []serverconfig.SessionDefinition{{SessionID: "s", CreatedAt: made}}
+		})
+		r.reg.defs["s"].CreatedAt = now
+		token := r.tokenOfAnOwner()
+		b, _ := r.attach("admin")
+		if hello := r.resume(b, token); (hello != nil) != now.Equal(made) {
+			t.Errorf("%s: %v", name, hello)
+		}
 	}
 }
 

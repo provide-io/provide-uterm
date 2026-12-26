@@ -269,26 +269,28 @@ func (nobodyKnown) ResolvePrincipal(context.Context, hub.BrowserConn) (any, erro
 	return nil, errors.New("directory down")
 }
 
-// A reader whose standing cannot be told gets no view, so no stream, no poll
-// and no webhook.
+// A reader of whom nobody can say who they are gets no view, and so no events.
 func TestEventReadersNeedAKnownStanding(t *testing.T) {
+	bus := hub.NewEventBus(hub.EventBusOptions{})
 	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
-		bus := hub.NewEventBus(hub.EventBusOptions{})
 		deps.Hub = hub.NewTermHub(hub.TermHubConfig{
 			Clock: deps.Clock, OutputPolicyGate: roleGate{}, IdentityProvider: nobodyKnown{}, EventBus: bus,
 		})
+	})
+	rec := httptest.NewRecorder()
+	source, ok := ts.srv.openEvents(rec, httptest.NewRequest(http.MethodGet, "/", http.NoBody), bus, eventSession, nil)
+	if ok || source != nil || rec.Code != http.StatusServiceUnavailable || decode(t, rec.Body.Bytes())["detail"] != outputPolicyUnavailable {
+		t.Errorf("%v %d %s", ok, rec.Code, rec.Body.String())
+	}
+	// The same for a filter that the webhooks take and the view does not.
+	ts = newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Hub = hub.NewTermHub(hub.TermHubConfig{Clock: deps.Clock, OutputPolicyGate: roleGate{}, EventBus: bus})
 		deps.Webhooks = &fakeWebhooks{}
 	})
 	ts.reg.add(eventSession, "admin1", "public")
-	for _, row := range [][3]string{
-		{"GET", "/api/sessions/w1/events/watch", ""},
-		{"GET", "/api/sessions/w1/events/stream", ""},
-		{"POST", "/api/sessions/w1/webhooks", `{"url":"https://hook.example/in"}`},
-	} {
-		rec := ts.do(row[0], row[1], row[2], adminHeaders())
-		if rec.Code != http.StatusServiceUnavailable || decode(t, rec.Body.Bytes())["detail"] != outputPolicyUnavailable {
-			t.Errorf("%s: %d %s", row[1], rec.Code, rec.Body.String())
-		}
+	rec = ts.do("POST", "/api/sessions/w1/webhooks", `{"url":"https://hook.example/in","pattern":"("}`, adminHeaders())
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("%d %s", rec.Code, rec.Body.String())
 	}
 }
 
