@@ -53,7 +53,7 @@ describe("where what is typed goes", () => {
   });
 
   it("does not matter when the terminal takes nothing more", async () => {
-    terminal.current = { ...terminal.current, fd: openSync(typed, "r") };
+    terminal.current = { ...terminal.current, fd: openSync(typed, "r"), _socket: { destroyed: false } };
     await type("ls\n");
     expect(written).toEqual([]);
   });

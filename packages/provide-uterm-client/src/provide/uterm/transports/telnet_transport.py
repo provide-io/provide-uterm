@@ -60,6 +60,35 @@ def _close_from_socket_error(exc: OSError) -> TransportClose:
     return close_from_exception(exc, initiator)
 
 
+class _ReaderToTheEnd(asyncio.StreamReader):
+    """Hands out all that came before it tells that the connection was lost.
+
+    A plain ``StreamReader`` raises the loss at once and never gives out what it
+    still holds, which is what the peer said last.
+    """
+
+    _lost: Exception | None = None
+
+    def set_exception(self, exc: Exception) -> None:
+        self._lost = exc
+        self.feed_eof()
+
+    async def read(self, n: int = -1) -> bytes:
+        data = await super().read(n)
+        if not data and self._lost is not None:
+            raise self._lost
+        return data
+
+
+async def _open_connection(host: str, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """``asyncio.open_connection`` with a :class:`_ReaderToTheEnd`."""
+    loop = asyncio.get_running_loop()
+    reader = _ReaderToTheEnd(loop=loop)
+    protocol = asyncio.StreamReaderProtocol(reader, loop=loop)
+    transport, _ = await loop.create_connection(lambda: protocol, host, port)
+    return reader, asyncio.StreamWriter(transport, protocol, reader, loop)
+
+
 class TelnetTransport(ConnectionTransport):
     """Full RFC 854 telnet client implementing the ConnectionTransport interface.
 
@@ -204,10 +233,9 @@ class TelnetTransport(ConnectionTransport):
         Raises:
             ConnectionError: If the connection attempt fails.
         """
-        if self._writer:
-            await self.disconnect()
+        await self.disconnect()
         try:
-            self._reader, self._writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=timeout)
+            self._reader, self._writer = await asyncio.wait_for(_open_connection(host, port), timeout=timeout)
         except Exception as exc:
             raise ConnectionError(f"Failed to connect to {host}:{port}") from exc
 
@@ -220,12 +248,24 @@ class TelnetTransport(ConnectionTransport):
         logger.debug("telnet_transport connected host=%s port=%d", host, port)
 
     async def disconnect(self) -> None:
-        """Close the connection."""
-        if not self._writer:
+        """Close the connection and forget what was not read of it."""
+        if not self._writer and not self._reader:
             return
         try:
-            self._writer.close()
-            await self._writer.wait_closed()
+            await self._hang_up()
+        finally:
+            self._reader = None
+            self._rx_buf.clear()
+            self._rx_carry = b""
+            self._negotiated = {"do": set(), "dont": set(), "will": set(), "wont": set()}
+
+    async def _hang_up(self) -> None:
+        """Close the connection; what has come in can still be read."""
+        writer, self._writer = self._writer, None
+        try:
+            if writer is not None:
+                writer.close()
+                await writer.wait_closed()
         except (ConnectionResetError, BrokenPipeError, RuntimeError):
             # Best-effort close of an already-dead connection; task cleanup follows in finally.
             pass
@@ -233,20 +273,18 @@ class TelnetTransport(ConnectionTransport):
             for t in list(self._tasks):
                 t.cancel()
             self._tasks.clear()
-            self._writer = None
-            self._reader = None
-            self._rx_buf.clear()
-            self._rx_carry = b""
-            self._negotiated = {"do": set(), "dont": set(), "will": set(), "wont": set()}
 
     async def send(self, data: bytes) -> None:
         """Send bytes with IAC escaping (RFC 854: ``0xFF`` → ``0xFF 0xFF``).
+
+        A send that fails closes the connection. What came in before that is
+        still handed out by :meth:`receive`, which then says it is closed.
 
         Args:
             data: Raw bytes to send.
 
         Raises:
-            ConnectionError: If not connected.
+            ConnectionError: If not connected, or if sending failed.
         """
         if not self._writer:
             raise ConnectionError("Not connected")
@@ -257,7 +295,7 @@ class TelnetTransport(ConnectionTransport):
             self._writer.write(escaped)
             await self._writer.drain()
         except (ConnectionResetError, BrokenPipeError) as exc:
-            await self.disconnect()
+            await self._hang_up()  # what the peer said last is still to be received
             raise TransportClosedError("Send failed", _close_from_socket_error(exc)) from exc
 
     async def _read_bounded(self, reader: asyncio.StreamReader, max_bytes: int, timeout: float) -> bytes:

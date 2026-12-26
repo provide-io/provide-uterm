@@ -1849,6 +1849,237 @@
       "connected": true
     }
   ],
+  "failed_writes": [
+    {
+      "name": "nothing left",
+      "left": [],
+      "messages": [
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnected to ssh://guest@127.0.0.1:22\u001b[0m\n",
+          "cursor": {
+            "x": 46,
+            "y": 5
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "9e39a5c6a1a9bd72",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ssh_stream"
+          },
+          "ts": 1700000000.0
+        }
+      ],
+      "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 0\nconnected: False",
+      "connected": false,
+      "typed_after": [
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mConnected to ssh://guest@127.0.0.1:22\u001b[0m\n",
+          "cursor": {
+            "x": 46,
+            "y": 5
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "9e39a5c6a1a9bd72",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ssh_stream"
+          },
+          "ts": 1700000000.0
+        }
+      ],
+      "polled_after": []
+    },
+    {
+      "name": "the last words left",
+      "left": [
+        "last words\r\n"
+      ],
+      "messages": [
+        {
+          "type": "term",
+          "data": "last words\r\n",
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mReceived 12 bytes from SSH upstream.\u001b[0m\n\nlast words",
+          "cursor": {
+            "x": 10,
+            "y": 7
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "97b3625789e12d33",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ssh_stream"
+          },
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mReceived 12 bytes from SSH upstream.\u001b[0m\n\nlast words",
+          "cursor": {
+            "x": 10,
+            "y": 7
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "97b3625789e12d33",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ssh_stream"
+          },
+          "ts": 1700000000.0
+        }
+      ],
+      "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 12\nconnected: False",
+      "connected": false,
+      "typed_after": [
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mReceived 12 bytes from SSH upstream.\u001b[0m\n\nlast words",
+          "cursor": {
+            "x": 10,
+            "y": 7
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "97b3625789e12d33",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ssh_stream"
+          },
+          "ts": 1700000000.0
+        }
+      ],
+      "polled_after": []
+    },
+    {
+      "name": "more than one read left",
+      "left": [
+        "one\r\n",
+        "two\r\n",
+        "É\n"
+      ],
+      "messages": [
+        {
+          "type": "term",
+          "data": "one\r\n",
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mReceived 5 bytes from SSH upstream.\u001b[0m\n\none",
+          "cursor": {
+            "x": 3,
+            "y": 7
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "5f8e5da7cab248eb",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ssh_stream"
+          },
+          "ts": 1700000000.0
+        },
+        {
+          "type": "term",
+          "data": "two\r\n",
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mReceived 10 bytes from SSH upstream.\u001b[0m\n\none\ntwo",
+          "cursor": {
+            "x": 3,
+            "y": 8
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "125ae10ebbb292d6",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ssh_stream"
+          },
+          "ts": 1700000000.0
+        },
+        {
+          "type": "term",
+          "data": "╔\n",
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mReceived 12 bytes from SSH upstream.\u001b[0m\n\none\ntwo\n╔",
+          "cursor": {
+            "x": 1,
+            "y": 9
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "65e6f0dd80ac8cd6",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ssh_stream"
+          },
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mReceived 12 bytes from SSH upstream.\u001b[0m\n\none\ntwo\n╔",
+          "cursor": {
+            "x": 1,
+            "y": 9
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "65e6f0dd80ac8cd6",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ssh_stream"
+          },
+          "ts": 1700000000.0
+        }
+      ],
+      "analysis": "[ssh session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 22\nuser: guest\ninput_mode: open\npaused: False\nbytes_received: 12\nconnected: False",
+      "connected": false,
+      "typed_after": [
+        {
+          "type": "snapshot",
+          "screen": "\u001b[1;35m[Demo Session (sess-1)]\u001b[0m\n------------------------------------------------------------\n\u001b[32mUpstream:\u001b[0m ssh://guest@127.0.0.1:22\n\u001b[32mMode:\u001b[0m Shared input\n\u001b[32mControl:\u001b[0m Live\n\u001b[33mReceived 12 bytes from SSH upstream.\u001b[0m\n\none\ntwo\n╔",
+          "cursor": {
+            "x": 1,
+            "y": 9
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "65e6f0dd80ac8cd6",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "ssh_stream"
+          },
+          "ts": 1700000000.0
+        }
+      ],
+      "polled_after": []
+    }
+  ],
   "mode_refusal": {
     "error": "invalid mode: readonly"
   },

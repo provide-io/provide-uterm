@@ -50,6 +50,14 @@ def test_a_value_that_is_no_text_is_refused(client: TestClient, field: str, said
         assert (answer.status_code, answer.json()) == (422, {"detail": said})
 
 
+@pytest.mark.parametrize("mode", [" open", "open\n", "hijack ", "Open", ""])
+def test_a_mode_is_spelled_exactly(client: TestClient, mode: str) -> None:
+    """As ``/worker/{id}/input_mode`` has it: what is not the word itself is refused."""
+    answer = client.post("/api/sessions/s1/mode", json={"input_mode": mode})
+    assert (answer.status_code, answer.json()) == (422, {"detail": "input_mode must be 'open' or 'hijack'"})
+    assert client.get("/api/sessions/s1").json()["input_mode"] == "hijack"
+
+
 @pytest.mark.parametrize(("method", "path"), [("POST", "/api/sessions/s1/mode"), ("PATCH", "/api/sessions/s1")])
 def test_opening_a_hijacked_session_releases_it(client: TestClient, method: str, path: str) -> None:
     hub = client.app.state.uterm_hub  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]

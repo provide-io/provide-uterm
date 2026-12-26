@@ -142,6 +142,25 @@ describe("telnet", () => {
     expect(peer).toBeDefined();
   });
 
+  it.each(["end", "resetAndDestroy"] as const)("shows the last words of one that has gone: %s", async (goes) => {
+    const port = await listen((socket) => {
+      socket.on("error", () => undefined);
+      socket.write("last words", () => setTimeout(() => socket[goes](), 50));
+    });
+    const connector = made("telnet", { host: HERE, port });
+    await connector.start();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const said = [];
+    for (let typed = 0; typed < 3; typed += 1) {
+      said.push(...(await connector.handleInput("x")));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    while (connector.isConnected()) {
+      said.push(...(await connector.pollMessages()));
+    }
+    expect(said.filter(({ type }) => type === "term").map(({ data }) => data)).toEqual(["last words"]);
+  });
+
   it("loses nothing that comes between two reads", async () => {
     let peer: Socket | undefined;
     const port = await listen((socket) => {
