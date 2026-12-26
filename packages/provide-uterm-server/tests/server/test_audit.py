@@ -6,15 +6,20 @@
 
 from __future__ import annotations
 
+import json
 import time
+from pathlib import Path
 from unittest.mock import patch
 
 import jwt
 import pytest
 from fastapi.testclient import TestClient
 
+from provide.telemetry.pii import redact_secret_spans
 from provide.uterm.server import create_server_app, default_server_config
-from provide.uterm.server.audit import audit_event
+from provide.uterm.server.audit import audit_event, configure_audit_chain, legible_fingerprints
+from provide.uterm.server.audit_chain import AuditChain
+from tests.server.gateway_helpers import fingerprint
 
 _TEST_KEY = "uterm-test-secret-32-byte-minimum-key"
 
@@ -22,6 +27,32 @@ _TEST_KEY = "uterm-test-secret-32-byte-minimum-key"
 # ---------------------------------------------------------------------------
 # Unit tests for audit_event
 # ---------------------------------------------------------------------------
+
+
+def test_the_fingerprint_of_a_key_stays_legible(tmp_path: Path) -> None:
+    """The logger takes a whole one for a secret and writes ``***``; the chain has no such rule."""
+    digest = fingerprint("laptop").removeprefix("SHA256:")
+    detail = {"fingerprint": f"SHA256:{digest}", "key": f"of SHA256:{digest}!", "expires_at": 5.0}
+    chain = AuditChain(str(tmp_path / "audit.log"))
+    configure_audit_chain(chain)
+    try:
+        with patch("provide.uterm.server.audit._audit_log") as log:
+            audit_event("ssh_key.add", detail=detail)
+    finally:
+        configure_audit_chain(None)
+    written = log.info.call_args.kwargs["extra"]["detail"]
+    assert written == {
+        "fingerprint": f"SHA256:{digest[:32]}...",
+        "key": f"of SHA256:{digest[:32]}...!",
+        "expires_at": 5.0,
+    }
+    assert all(redact_secret_spans(str(value)) == str(value) for value in written.values())
+    assert json.loads((tmp_path / "audit.log").read_text())["detail"] == detail
+
+
+@pytest.mark.parametrize("digest", ["a" * 42, "a" * 44, "a" * 64])
+def test_what_is_no_fingerprint_is_not_shortened(digest: str) -> None:
+    assert legible_fingerprints(f"SHA256:{digest}") == f"SHA256:{digest}"
 
 
 def test_audit_event_emits_structured_log() -> None:

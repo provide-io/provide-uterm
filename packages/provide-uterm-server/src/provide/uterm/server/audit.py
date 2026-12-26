@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +19,8 @@ if TYPE_CHECKING:
     from provide.uterm.server.audit_chain import AuditChain
 
 _audit_log = get_logger("provide.uterm.audit")
+
+_FINGERPRINT = re.compile(r"(SHA256:[A-Za-z0-9+/]{32})[A-Za-z0-9+/]{11}(?![A-Za-z0-9+/])")
 
 # Process-global tamper-evident WORM chain sink. None until the server lifespan
 # enables it (audit.chain_enabled); reset to None on shutdown so a re-created
@@ -33,6 +36,14 @@ def configure_audit_chain(chain: AuditChain | None) -> None:
     """
     global _chain
     _chain = chain
+
+
+def legible_fingerprints(text: str) -> str:
+    """*text* as a log can hold it: the first 32 of the 43 characters of each key's fingerprint.
+
+    A whole one looks like a secret, and the logger would write ``***`` in its place.
+    """
+    return _FINGERPRINT.sub(r"\1...", text)
 
 
 def audit_event(
@@ -70,7 +81,10 @@ def audit_event(
             "principal": principal,
             "session_id": session_id,
             "source_ip": source_ip,
-            "detail": detail or {},
+            "detail": {
+                name: legible_fingerprints(value) if isinstance(value, str) else value
+                for name, value in (detail or {}).items()
+            },
             "ts": time.time(),
         },
     )

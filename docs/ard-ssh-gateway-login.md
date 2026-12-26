@@ -252,6 +252,9 @@ is known, and the reason for a refusal. A pass never appears in any log.
 apart; `gateway.closed` only when the server ends a connection because of its key.
 A request with a pass away from the doors is `no_door`, and nothing it says is
 written down. The words for each reason are those of the corpora.
+A whole fingerprint looks like a secret to provide-telemetry, which writes `***`
+for it: a log holds its first 32 characters after `SHA256:` and `...`, the audit
+chain all of it.
 
 ## What goes
 
