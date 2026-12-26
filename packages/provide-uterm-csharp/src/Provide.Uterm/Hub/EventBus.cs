@@ -67,19 +67,26 @@ public sealed class EventBus
         }
     }
 
-    /// <summary>Signal end-of-stream to all watchers of <paramref name="workerId"/>.</summary>
+    /// <summary>
+    /// Signal end-of-stream to the watchers of <paramref name="workerId"/>, but for those
+    /// that stay for the next worker.
+    /// </summary>
     public void CloseWorker(string workerId)
     {
-        List<Subscription> list;
+        List<Subscription> ending;
         lock (_gate)
         {
-            if (!_subs.Remove(workerId, out list!))
+            if (!_subs.Remove(workerId, out var list))
             {
                 return;
             }
+
+            var staying = list.Where(sub => sub.BeyondWorker).ToList();
+            if (staying.Count > 0) _subs[workerId] = staying;
+            ending = list.Where(sub => !sub.BeyondWorker).ToList();
         }
 
-        foreach (var sub in list)
+        foreach (var sub in ending)
         {
             PutSentinel(sub);
         }
@@ -87,12 +94,14 @@ public sealed class EventBus
 
     /// <summary>
     /// Register a subscription. Returns the sub and an unsubscribe action.
-    /// A null event on the channel is the worker-disconnected sentinel.
+    /// A null event on the channel is the worker-disconnected sentinel, which one that
+    /// stays <paramref name="beyondWorker"/> never gets.
     /// </summary>
     public (Subscription Sub, Action Unsubscribe) Watch(
         string workerId,
         IReadOnlyCollection<string>? eventTypes = null,
-        string? pattern = null)
+        string? pattern = null,
+        bool beyondWorker = false)
     {
         lock (_gate)
         {
@@ -125,6 +134,7 @@ public sealed class EventBus
             Channel = channel,
             EventTypes = typeSet,
             Pattern = compiled,
+            BeyondWorker = beyondWorker,
         };
 
         lock (_gate)
@@ -308,6 +318,7 @@ public sealed class EventBus
         public required Channel<Dictionary<string, object?>?> Channel { get; init; }
         public HashSet<string>? EventTypes { get; init; }
         public Regex? Pattern { get; init; }
+        public bool BeyondWorker { get; init; }
         public int Dropped;
     }
 

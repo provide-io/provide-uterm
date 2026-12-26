@@ -217,6 +217,12 @@ public sealed partial class WebhookManager
         Func<string?, EventView?>? viewOf = null)
     {
         ValidateUrl(url);
+        // An empty list, too: no event would ever reach the webhook.
+        if (eventTypes is not null && (eventTypes.Count == 0 || eventTypes.Any(string.IsNullOrEmpty)))
+        {
+            throw new ArgumentException("event_types must be a list of event types");
+        }
+
         ValidatePattern(pattern);
         var cfg = new WebhookConfig
         {

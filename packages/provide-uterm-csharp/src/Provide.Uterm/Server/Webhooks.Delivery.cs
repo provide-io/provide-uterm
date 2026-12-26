@@ -175,7 +175,8 @@ public sealed partial class WebhookManager : IAsyncDisposable
             return null;
         }
 
-        var (sub, unsubscribe) = _eventBus.Watch(cfg.SessionId, cfg.EventTypes, view is null ? cfg.Pattern : null);
+        var (sub, unsubscribe) = _eventBus.Watch(
+            cfg.SessionId, cfg.EventTypes, view is null ? cfg.Pattern : null, beyondWorker: true);
         CancellationTokenSource cancel;
         try
         {
@@ -202,8 +203,8 @@ public sealed partial class WebhookManager : IAsyncDisposable
     }
 
     /// <summary>
-    /// One webhook's delivery worker: drain the subscription until the
-    /// worker-disconnected sentinel or teardown. Port of <c>_delivery_loop</c>.
+    /// One webhook's delivery worker: drain the subscription, whichever worker its
+    /// events come from, until teardown. Port of <c>_delivery_loop</c>.
     /// </summary>
     private async Task DeliveryLoopAsync(
         WebhookConfig cfg,
@@ -228,11 +229,6 @@ public sealed partial class WebhookManager : IAsyncDisposable
                 catch (ChannelClosedException)
                 {
                     return; // the subscription was removed under us
-                }
-
-                if (evt is null)
-                {
-                    return; // worker-disconnected sentinel
                 }
 
                 if (view is not null)
