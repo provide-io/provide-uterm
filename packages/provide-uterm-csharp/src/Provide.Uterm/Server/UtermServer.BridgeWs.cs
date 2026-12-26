@@ -335,19 +335,7 @@ public sealed partial class UtermServer
                 await ReleaseHijackAsync(workerId, conn, ct).ConfigureAwait(false);
                 break;
             case "hijack_step":
-                if (_deps.Hub.Lease.TouchIfOwner(workerId, conn) is not null)
-                {
-                    _ = await _deps.Hub.Conn.SendWorkerAsync(
-                        workerId,
-                        new Dictionary<string, object?>
-                        {
-                            ["type"] = "control",
-                            ["action"] = "step",
-                            ["source"] = "dashboard",
-                            ["ts"] = _clock.Wall(),
-                        },
-                        ct).ConfigureAwait(false);
-                }
+                await StepAsync(workerId, conn, ct).ConfigureAwait(false);
                 break;
             case "snapshot_req":
                 // Another's request would disturb the holder of a lease, who waits for a prompt.
@@ -477,6 +465,7 @@ public sealed partial class UtermServer
         });
         try
         {
+            await _deps.Hub.Presence.RequestSnapshotAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
             while (ws.State == WebSocketState.Open)
             {
                 WebSocketMessage message;
@@ -533,9 +522,7 @@ public sealed partial class UtermServer
             await _deps.Hub.Conn.ReconcileWorkerDisconnectAsync(workerId, conn)
                 .ConfigureAwait(false);
 
-            await WebSocketCloseHandler.CloseAndTerminateAsync(
-                    ws, WebSocketCloseStatus.NormalClosure, "bye")
-                .ConfigureAwait(false);
+            await CloseWorkerAsync(workerId, ws).ConfigureAwait(false);
         }
     }
 
@@ -564,6 +551,8 @@ public sealed partial class UtermServer
         public string SubjectId => Principal.SubjectId;
 
         public string? TenantId => Principal.TenantId;
+
+        public virtual bool IsTunnel => false;
 
         public bool OnlyWatches { get; init; }
 
@@ -611,6 +600,8 @@ public sealed partial class UtermServer
 
         public void Abort() => _ws.Abort();
 
+        public void Replaced() => _ = CloseOutputAsync(ReplacedCode, ReplacedReason);
+
         public virtual Task SendTextAsync(string payload, CancellationToken cancellationToken = default) =>
             SendAsync(Encoding.UTF8.GetBytes(payload), WebSocketMessageType.Text, cancellationToken);
 
@@ -639,6 +630,8 @@ public sealed partial class UtermServer
     /// </remarks>
     private sealed class TunnelAgentConn(WebSocket ws) : BrowserWsConn(ws)
     {
+        public override bool IsTunnel => true;
+
         public override Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
         {
             var typed = string.Concat(new ControlFrameDecoder().Feed(payload).OfType<DataChunk>().Select(chunk => chunk.Data));

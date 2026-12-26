@@ -1,0 +1,3124 @@
+{
+ "rows": [
+  {
+   "first": "worker",
+   "taken": "rest",
+   "how": "still there",
+   "then": null,
+   "says": null,
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "snapshot_req",
+       null
+      ],
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "browser",
+   "how": "still there",
+   "then": null,
+   "says": null,
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "rest",
+   "how": "still there",
+   "then": null,
+   "says": null,
+   "first_got": [],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 409,
+     "error": "a tunnel cannot be stepped",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "browser",
+   "how": "still there",
+   "then": null,
+   "says": null,
+   "first_got": [],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [
+      [
+       "error",
+       "a tunnel cannot be stepped"
+      ]
+     ],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "rest",
+   "how": "still there",
+   "then": "worker",
+   "says": null,
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ],
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "snapshot_req",
+       null
+      ],
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ],
+   "pause": {
+    "type": "control",
+    "action": "pause",
+    "owner": "me"
+   }
+  },
+  {
+   "first": "worker",
+   "taken": "rest",
+   "how": "still there",
+   "then": "worker",
+   "says": "hijack",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ],
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     "other",
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "snapshot_req",
+       null
+      ],
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ],
+   "pause": {
+    "type": "control",
+    "action": "pause",
+    "owner": "me"
+   }
+  },
+  {
+   "first": "worker",
+   "taken": "rest",
+   "how": "still there",
+   "then": "worker",
+   "says": "open",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ],
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "snapshot_req",
+       null
+      ],
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ],
+   "pause": {
+    "type": "control",
+    "action": "pause",
+    "owner": "me"
+   }
+  },
+  {
+   "first": "worker",
+   "taken": "rest",
+   "how": "still there",
+   "then": "tunnel",
+   "says": null,
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 409,
+     "error": "a tunnel cannot be stepped",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "rest",
+   "how": "still there",
+   "then": "tunnel",
+   "says": "hijack",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     "other",
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 409,
+     "error": "a tunnel cannot be stepped",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "rest",
+   "how": "still there",
+   "then": "tunnel",
+   "says": "open",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 409,
+     "error": "a tunnel cannot be stepped",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "rest",
+   "how": "expired",
+   "then": "worker",
+   "says": "hijack",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "step",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "pause"
+      ]
+     ]
+    },
+    {
+     "ask": "release",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "rest",
+   "how": "expired",
+   "then": "tunnel",
+   "says": "hijack",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "step",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "rest",
+   "how": "gone",
+   "then": "worker",
+   "says": "hijack",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": null,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_disconnected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "step",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "pause"
+      ]
+     ]
+    },
+    {
+     "ask": "release",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "rest",
+   "how": "gone",
+   "then": "tunnel",
+   "says": "hijack",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [],
+   "first_ended": null,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_disconnected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "step",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "rest",
+   "how": "still there",
+   "then": "worker",
+   "says": null,
+   "first_got": [],
+   "then_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ],
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "snapshot_req",
+       null
+      ],
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ],
+   "pause": {
+    "type": "control",
+    "action": "pause",
+    "owner": "me"
+   }
+  },
+  {
+   "first": "tunnel",
+   "taken": "rest",
+   "how": "still there",
+   "then": "worker",
+   "says": "hijack",
+   "first_got": [],
+   "then_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ],
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     "other",
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "snapshot_req",
+       null
+      ],
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ],
+   "pause": {
+    "type": "control",
+    "action": "pause",
+    "owner": "me"
+   }
+  },
+  {
+   "first": "tunnel",
+   "taken": "rest",
+   "how": "still there",
+   "then": "worker",
+   "says": "open",
+   "first_got": [],
+   "then_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ],
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "snapshot_req",
+       null
+      ],
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ],
+   "pause": {
+    "type": "control",
+    "action": "pause",
+    "owner": "me"
+   }
+  },
+  {
+   "first": "tunnel",
+   "taken": "rest",
+   "how": "still there",
+   "then": "tunnel",
+   "says": null,
+   "first_got": [],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 409,
+     "error": "a tunnel cannot be stepped",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "rest",
+   "how": "still there",
+   "then": "tunnel",
+   "says": "hijack",
+   "first_got": [],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     "other",
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 409,
+     "error": "a tunnel cannot be stepped",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "rest",
+   "how": "still there",
+   "then": "tunnel",
+   "says": "open",
+   "first_got": [],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "status": 409,
+     "error": "a tunnel cannot be stepped",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 200,
+     "error": null,
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "rest",
+   "how": "expired",
+   "then": "worker",
+   "says": "hijack",
+   "first_got": [],
+   "then_got": [
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "step",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "pause"
+      ]
+     ]
+    },
+    {
+     "ask": "release",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "rest",
+   "how": "expired",
+   "then": "tunnel",
+   "says": "hijack",
+   "first_got": [],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "step",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "rest",
+   "how": "gone",
+   "then": "worker",
+   "says": "hijack",
+   "first_got": [],
+   "then_got": [
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": null,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_disconnected",
+     null
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "step",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 200,
+     "error": null,
+     "got": [
+      [
+       "frame",
+       "control",
+       "pause"
+      ]
+     ]
+    },
+    {
+     "ask": "release",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "rest",
+   "how": "gone",
+   "then": "tunnel",
+   "says": "hijack",
+   "first_got": [],
+   "then_got": [],
+   "first_ended": null,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_disconnected",
+     null
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "heartbeat",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "send",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "step",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    },
+    {
+     "ask": "acquire",
+     "status": 200,
+     "error": null,
+     "got": []
+    },
+    {
+     "ask": "release",
+     "status": 404,
+     "error": "Invalid or expired hijack session.",
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "browser",
+   "how": "still there",
+   "then": "worker",
+   "says": null,
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ],
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ],
+   "pause": {
+    "type": "control",
+    "action": "pause",
+    "owner": "dashboard",
+    "lease_s": 0
+   }
+  },
+  {
+   "first": "worker",
+   "taken": "browser",
+   "how": "still there",
+   "then": "worker",
+   "says": "hijack",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ],
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     "me",
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ],
+   "pause": {
+    "type": "control",
+    "action": "pause",
+    "owner": "dashboard",
+    "lease_s": 0
+   }
+  },
+  {
+   "first": "worker",
+   "taken": "browser",
+   "how": "still there",
+   "then": "worker",
+   "says": "open",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ],
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ],
+   "pause": {
+    "type": "control",
+    "action": "pause",
+    "owner": "dashboard",
+    "lease_s": 0
+   }
+  },
+  {
+   "first": "worker",
+   "taken": "browser",
+   "how": "still there",
+   "then": "tunnel",
+   "says": null,
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [
+      [
+       "error",
+       "a tunnel cannot be stepped"
+      ]
+     ],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "browser",
+   "how": "still there",
+   "then": "tunnel",
+   "says": "hijack",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     "me",
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [
+      [
+       "error",
+       "a tunnel cannot be stepped"
+      ]
+     ],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "browser",
+   "how": "still there",
+   "then": "tunnel",
+   "says": "open",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [
+      [
+       "error",
+       "a tunnel cannot be stepped"
+      ]
+     ],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "browser",
+   "how": "expired",
+   "then": "worker",
+   "says": "hijack",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "input",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "browser",
+   "how": "expired",
+   "then": "tunnel",
+   "says": "hijack",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "input",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "browser",
+   "how": "gone",
+   "then": "worker",
+   "says": "hijack",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": null,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_disconnected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "input",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "worker",
+   "taken": "browser",
+   "how": "gone",
+   "then": "tunnel",
+   "says": "hijack",
+   "first_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ]
+   ],
+   "then_got": [],
+   "first_ended": null,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_disconnected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "input",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "browser",
+   "how": "still there",
+   "then": "worker",
+   "says": null,
+   "first_got": [],
+   "then_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ],
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ],
+   "pause": {
+    "type": "control",
+    "action": "pause",
+    "owner": "dashboard",
+    "lease_s": 0
+   }
+  },
+  {
+   "first": "tunnel",
+   "taken": "browser",
+   "how": "still there",
+   "then": "worker",
+   "says": "hijack",
+   "first_got": [],
+   "then_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ],
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     "me",
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ],
+   "pause": {
+    "type": "control",
+    "action": "pause",
+    "owner": "dashboard",
+    "lease_s": 0
+   }
+  },
+  {
+   "first": "tunnel",
+   "taken": "browser",
+   "how": "still there",
+   "then": "worker",
+   "says": "open",
+   "first_got": [],
+   "then_got": [
+    [
+     "frame",
+     "control",
+     "pause"
+    ],
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "text",
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": [
+      [
+       "frame",
+       "control",
+       "step"
+      ]
+     ]
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": [
+      [
+       "frame",
+       "control",
+       "resume"
+      ]
+     ]
+    }
+   ],
+   "pause": {
+    "type": "control",
+    "action": "pause",
+    "owner": "dashboard",
+    "lease_s": 0
+   }
+  },
+  {
+   "first": "tunnel",
+   "taken": "browser",
+   "how": "still there",
+   "then": "tunnel",
+   "says": null,
+   "first_got": [],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [
+      [
+       "error",
+       "a tunnel cannot be stepped"
+      ]
+     ],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "browser",
+   "how": "still there",
+   "then": "tunnel",
+   "says": "hijack",
+   "first_got": [],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     "me",
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [
+      [
+       "error",
+       "a tunnel cannot be stepped"
+      ]
+     ],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "browser",
+   "how": "still there",
+   "then": "tunnel",
+   "says": "open",
+   "first_got": [],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "frame",
+     "worker_connected",
+     null
+    ]
+   ],
+   "mode": "hijack",
+   "leased": true,
+   "asked": [
+    {
+     "ask": "acquire",
+     "status": 409,
+     "error": "Worker is already hijacked.",
+     "got": []
+    },
+    {
+     "ask": "input",
+     "gets": [],
+     "got": [
+      [
+       "bytes",
+       1,
+       "x"
+      ]
+     ]
+    },
+    {
+     "ask": "step",
+     "gets": [
+      [
+       "error",
+       "a tunnel cannot be stepped"
+      ]
+     ],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [
+      [
+       "hijack_state",
+       null,
+       "hijack"
+      ]
+     ],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "browser",
+   "how": "expired",
+   "then": "worker",
+   "says": "hijack",
+   "first_got": [],
+   "then_got": [
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "input",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "browser",
+   "how": "expired",
+   "then": "tunnel",
+   "says": "hijack",
+   "first_got": [],
+   "then_got": [],
+   "first_ended": 4409,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "input",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "browser",
+   "how": "gone",
+   "then": "worker",
+   "says": "hijack",
+   "first_got": [],
+   "then_got": [
+    [
+     "frame",
+     "snapshot_req",
+     null
+    ]
+   ],
+   "first_ended": null,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_disconnected",
+     null
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "input",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [],
+     "got": []
+    }
+   ]
+  },
+  {
+   "first": "tunnel",
+   "taken": "browser",
+   "how": "gone",
+   "then": "tunnel",
+   "says": "hijack",
+   "first_got": [],
+   "then_got": [],
+   "first_ended": null,
+   "then_got_after_hello": [],
+   "watcher_got": [
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ],
+    [
+     "frame",
+     "worker_disconnected",
+     null
+    ],
+    [
+     "frame",
+     "worker_connected",
+     null
+    ],
+    [
+     "hijack_state",
+     null,
+     "hijack"
+    ]
+   ],
+   "mode": "hijack",
+   "leased": false,
+   "asked": [
+    {
+     "ask": "input",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "step",
+     "gets": [],
+     "got": []
+    },
+    {
+     "ask": "release",
+     "gets": [],
+     "got": []
+    }
+   ]
+  }
+ ]
+}
