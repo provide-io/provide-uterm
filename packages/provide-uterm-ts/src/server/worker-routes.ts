@@ -5,7 +5,6 @@
 
 /** The routes about a worker itself, whoever made it: `/worker/{worker_id}/...`. */
 
-import { isAdmin } from "./authorization.ts";
 import { malformedId, refusal, type ServerFeature } from "./feature.ts";
 import { disconnectWorker } from "./worker-presence.ts";
 
@@ -20,7 +19,11 @@ export const WORKERS: ServerFeature = {
         if (malformed !== undefined) {
           return malformed;
         }
-        if (!isAdmin(principal)) {
+        if (!(await app.hub.authorization.isAdmin(principal))) {
+          app.hub.report("auth.denied", workerId, {
+            principal: principal.subject_id,
+            metadata: { status: 403, reason: "admin_required" },
+          });
           return refusal(403, "admin role required");
         }
         return (await disconnectWorker(app.hub, workerId))

@@ -61,7 +61,7 @@ async def _call(
 ) -> tuple[int, Any]:
     req = _req(method, body)
     env = _env(kv)
-    resp = await route_profiles(req, env, path, method, principal)
+    resp = await route_profiles(req, env, path, method, principal, is_admin=True)
     status = getattr(resp, "status", 200)
     raw = getattr(resp, "body", "")
     if isinstance(raw, bytes):
@@ -324,7 +324,7 @@ async def test_connect_from_shared_profile() -> None:
 async def test_profiles_no_kv() -> None:
     env = SimpleNamespace()  # no SESSION_REGISTRY
     req = _req()
-    resp = await route_profiles(req, env, "/api/profiles", "GET", "alice")
+    resp = await route_profiles(req, env, "/api/profiles", "GET", "alice", is_admin=True)
     assert getattr(resp, "status", 200) == 500
 
 
@@ -359,7 +359,7 @@ async def test_connect_without_session_kv() -> None:
         return {}
 
     req = SimpleNamespace(json=_json)
-    resp = await _connect(req, env_no_kv, kv, "p1", "alice")
+    resp = await _connect(req, env_no_kv, kv, "p1", "alice", is_admin=True)
     assert resp.status == 500
 
 
@@ -390,7 +390,7 @@ async def test_create_profile_bad_json() -> None:
 
     env = _env(kv)
     req = SimpleNamespace(method="POST", url="http://localhost/api/profiles", json=_bad_json)
-    resp = await route_profiles(req, env, "/api/profiles", "POST", "alice")
+    resp = await route_profiles(req, env, "/api/profiles", "POST", "alice", is_admin=True)
     status = getattr(resp, "status", 200)
     assert status == 200  # falls back to empty body → defaults
 
@@ -407,7 +407,7 @@ async def test_update_profile_bad_json() -> None:
 
     env = _env(kv)
     req = SimpleNamespace(method="PUT", url=f"http://localhost/api/profiles/{pid}", json=_bad_json)
-    resp = await route_profiles(req, env, f"/api/profiles/{pid}", "PUT", "alice")
+    resp = await route_profiles(req, env, f"/api/profiles/{pid}", "PUT", "alice", is_admin=True)
     body = json.loads(getattr(resp, "body", b""))
     assert body["name"] == "Original"  # unchanged
 
@@ -424,7 +424,7 @@ async def test_connect_bad_json() -> None:
 
     env = _env(kv)
     req = SimpleNamespace(method="POST", url=f"http://localhost/api/profiles/{pid}/connect", json=_bad_json)
-    resp = await route_profiles(req, env, f"/api/profiles/{pid}/connect", "POST", "alice")
+    resp = await route_profiles(req, env, f"/api/profiles/{pid}/connect", "POST", "alice", is_admin=True)
     status = getattr(resp, "status", 200)
     assert status == 200
 

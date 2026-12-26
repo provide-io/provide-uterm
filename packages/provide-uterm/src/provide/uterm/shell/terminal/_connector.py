@@ -41,20 +41,18 @@ else:
 
 from provide.uterm.shell._output import BANNER, CLEAR_SCREEN, PROMPT
 from provide.uterm.shell._repl import LineBuffer
-from provide.uterm.shell._sandbox import Sandbox
 from provide.uterm.shell.commands import AnimatedResult, CommandDispatcher
 from provide.uterm.shell.terminal._output import term, worker_hello
 
 
 class UshellConnector(_SessionConnector):
-    """Interactive Python REPL connector that needs no external process.
+    """A small command shell that needs no external process.
 
     Args:
         session_id:   Worker / session identifier (used in analysis output).
         display_name: Human-readable name (unused in output; reserved).
         _config:      Optional connector config dict (currently unused).
-        extra_ctx:    Extra names injected into the sandbox and command
-                      dispatcher context.  Pass CF bindings here (e.g.
+        extra_ctx:    What the commands work with.  Pass CF bindings here (e.g.
                       ``{"env": cf_env, "list_kv_sessions": fn}``).
     """
 
@@ -70,9 +68,7 @@ class UshellConnector(_SessionConnector):
         self._connected = False
         self._welcomed = False
         self._buf = LineBuffer()
-        self._sandbox = Sandbox(extra=extra_ctx)
-        ctx: dict[str, Any] = dict(extra_ctx or {})
-        self._dispatcher = CommandDispatcher(ctx, self._sandbox)
+        self._dispatcher = CommandDispatcher(dict(extra_ctx or {}))
         self._pending_frames: list[dict[str, Any]] = []
         self._animation_task: asyncio.Task[None] | None = None
         # Tier-A backpressure: when flow-paused, poll_messages withholds output so
@@ -169,7 +165,7 @@ class UshellConnector(_SessionConnector):
     async def handle_control(self, action: str) -> list[dict[str, Any]]:
         """Handle control actions.
 
-        Hijack ``pause``/``resume``/``step`` are ignored — the REPL is always
+        Hijack ``pause``/``resume``/``step`` are ignored — the shell is always
         interactive. Tier-A backpressure ``flow_pause``/``flow_resume`` gate
         ``poll_messages`` output, and ``snapshot_request`` returns a fresh
         snapshot to resync a recovered viewer.
@@ -210,7 +206,6 @@ class UshellConnector(_SessionConnector):
                 f"[ushell analysis — session: {self._session_id}]",
                 f"connected: {self._connected}",
                 f"current_line: {self._buf.current_line()!r}",
-                f"sandbox_names: {sorted(k for k in self._sandbox.namespace if not k.startswith('__'))}",
             ]
         )
 

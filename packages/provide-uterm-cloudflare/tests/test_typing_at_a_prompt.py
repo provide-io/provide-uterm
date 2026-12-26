@@ -110,3 +110,24 @@ async def test_without_a_prompt_named_typed_at_once() -> None:
     status, answer = await typist.type()
     assert (status, answer["matched_prompt_id"]) == (200, "shell")
     assert typist.typed == ["root"]
+
+
+@pytest.mark.parametrize("prompt", ["(login|password): ", ".*login.*", r"^\w+: *$"])
+async def test_what_people_wait_for_can_be_said(prompt: str) -> None:
+    typist = await Typist().start(LOGIN)
+    assert (await typist.type(expect_regex=prompt))[0] == 200
+    assert typist.typed == ["root"]
+
+
+@pytest.mark.parametrize("prompt", ["(a|a)" * 26 + "b", "(a{1,9}){9}b", "(a+)+b", ".*.*.*b"])
+async def test_what_would_keep_the_object_busy_can_not(prompt: str) -> None:
+    typist = await Typist().start({"type": "snapshot", "screen": "a" * 60, "ts": 5.0})
+    status, answer = await typist.type(expect_regex=prompt)
+    assert (status, answer) == (400, {"error": "unsafe expect_regex: may take too long"})
+    assert typist.worker.take() == []
+
+
+@pytest.mark.parametrize(("after", "status"), [(8185, 200), (8186, 409)])
+async def test_a_prompt_is_looked_for_at_the_end_of_the_screen(after: int, status: int) -> None:
+    typist = await Typist().start({"type": "snapshot", "screen": "Login: " + "x" * after, "ts": 5.0})
+    assert (await typist.type(expect_regex="login: ", **SOON))[0] == status

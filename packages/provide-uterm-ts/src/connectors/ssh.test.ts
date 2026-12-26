@@ -438,6 +438,29 @@ describe("an SSH session in use", () => {
     expect((await drive(record)).messages).toEqual([]);
   });
 
+  it("is not connected any more once the shell has ended, until it is started again", async () => {
+    const session = new ScriptedSession([
+      { binary: false, data: "last" },
+      { binary: true, data: new Uint8Array() },
+      { binary: false, data: "of the next" },
+    ]);
+    const connector = connectorFor({}, session);
+    await connector.start();
+    expect(await connector.pollMessages()).toHaveLength(2);
+    expect(connector.isConnected()).toBe(true);
+    expect(await connector.pollMessages()).toEqual([]);
+    expect(connector.isConnected()).toBe(false);
+    // Nothing is read from it or typed into it, and it is let go of all the same.
+    expect(await connector.pollMessages()).toEqual([]);
+    await connector.handleInput("x");
+    expect(session.written).toEqual([]);
+    await connector.stop();
+    expect(session.teardown).toEqual(["eof", "process", "connection"]);
+    await connector.start();
+    expect(connector.isConnected()).toBe(true);
+    expect(await connector.pollMessages()).toHaveLength(2);
+  });
+
   it("keeps the newest output when the buffer fills", async () => {
     const record = golden.drive_cases.find((entry) => entry.name === "more output than the buffer holds") as DriveCase;
     const screen = ((await drive(record)).messages[1] as { screen: string }).screen;
@@ -547,17 +570,28 @@ describe("an SSH session shutting down or going wrong", () => {
     expect(session.written).toEqual([]);
   });
 
-  it("passes a read failure on rather than swallowing it", async () => {
-    // Only a timeout is quiet; a real failure is the caller's to see.
-    class BrokenSession extends ScriptedSession {
-      override async read(): Promise<SshChunk> {
-        throw new Error("channel closed");
+  it.each([true, false])(
+    "is over when it cannot be read any more, and says why to who listens: %s",
+    async (listens) => {
+      class BrokenSession extends ScriptedSession {
+        override async read(): Promise<SshChunk> {
+          throw new Error("channel closed");
+        }
       }
-    }
-    const connector = connectorFor({}, new BrokenSession());
-    await connector.start();
-    await expect(connector.pollMessages()).rejects.toThrow("channel closed");
-  });
+      const lost: unknown[] = [];
+      const onLost = (sessionId: string, error: unknown) => lost.push([sessionId, error]);
+      const connector = new SshSessionConnector(
+        "sess-1",
+        "Shell",
+        { known_hosts: "/etc/ssh/known_hosts" },
+        { connect: async () => new BrokenSession(), ...(listens ? { onLost } : {}) },
+      );
+      await connector.start();
+      expect(await connector.pollMessages()).toEqual([]);
+      expect(connector.isConnected()).toBe(false);
+      expect(lost).toEqual(listens ? [["sess-1", new Error("channel closed")]] : []);
+    },
+  );
 
   it("refuses a mode the session does not have", async () => {
     const connector = connectorFor({});

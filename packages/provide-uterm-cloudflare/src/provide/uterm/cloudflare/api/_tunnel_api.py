@@ -14,6 +14,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
+from provide.uterm.cloudflare._session_ids import is_a_shell
 from provide.uterm.cloudflare.api._ask_session import ask_the_session
 
 from provide.uterm.tunnel.token_hash import hash_token, verify_token
@@ -239,7 +240,7 @@ async def handle_tunnel_revoke_tokens(
         raw = await kv_text(kv, f"session:{tunnel_id}")
     except Exception:
         return None
-    if raw is None:
+    if raw is None or is_a_shell(tunnel_id):
         return json_response({"error": "not found"}, status=404)
     try:
         entry = json.loads(raw)
@@ -275,7 +276,7 @@ async def handle_tunnel_rotate_tokens(
         raw = await kv_text(kv, f"session:{tunnel_id}")
     except Exception:
         return None
-    if raw is None:
+    if raw is None or is_a_shell(tunnel_id):
         return json_response({"error": "not found"}, status=404)
     try:
         entry = json.loads(raw)
@@ -330,7 +331,7 @@ async def resolve_share_context(
         raw = await kv_text(kv, f"session:{tunnel_id}")
     except Exception:
         return None
-    if raw is None:
+    if raw is None or is_a_shell(tunnel_id):
         return None
     try:
         session = json.loads(raw)
@@ -409,7 +410,7 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
     except Exception:
         invite = None
     # A made-up invitation wakes no object, let alone one that nobody created.
-    if not invite or not await entry_has_digest_of(env, tunnel_id, invite, _INVITE_DIGESTS):
+    if not invite or is_a_shell(tunnel_id) or not await entry_has_digest_of(env, tunnel_id, invite, _INVITE_DIGESTS):
         return None
 
     try:

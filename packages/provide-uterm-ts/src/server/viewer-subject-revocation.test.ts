@@ -164,6 +164,7 @@ describe("the subject cutoff table", () => {
 
 const SECRET = "uterm-test-secret-32-byte-minimum-key"; // pragma: allowlist secret
 const AUTH = {
+  mode: "jwt",
   jwt_public_key_pem: SECRET,
   jwt_algorithms: ["HS256"],
   jwt_issuer: "provide-uterm",

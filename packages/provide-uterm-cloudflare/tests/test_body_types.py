@@ -43,7 +43,7 @@ async def _answer(route: str, body: Any, kv: Any) -> Any:
     if route == "tunnels":
         return await handle_tunnels(request, env)
     path, method = {"create": ("/api/profiles", "POST"), "update": ("/api/profiles/p1", "PUT")}[route]
-    return await route_profiles(request, env, path, method, "alice")
+    return await route_profiles(request, env, path, method, "alice", is_admin=True)
 
 
 async def _refused(route: str, body: Any, problem: str) -> None:

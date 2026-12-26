@@ -16,6 +16,7 @@
  * nudged for a fresh one, which is deliberately *not* on every poll.
  */
 
+import type { BoundedPattern } from "../patterns/index.ts";
 import type { WorkerTermState } from "./models.ts";
 import type { WorkerRegistry } from "./registry.ts";
 import { compileExpectRegex, PromptRegexError, snapshotMatches } from "./rest-helpers.ts";
@@ -58,7 +59,7 @@ export interface PollingCoordinatorOptions {
    * throws that is not a {@link PromptRegexError} is a bug rather than a bad
    * pattern, and is rethrown rather than reported as a refusal.
    */
-  compileGuard?: (pattern?: string) => RegExp | undefined;
+  compileGuard?: (pattern?: string) => BoundedPattern | undefined;
 }
 
 /** Arguments for {@link PollingCoordinator.waitForSnapshot}. */
@@ -93,7 +94,7 @@ export interface GuardWaitResult {
 export class PollingCoordinator {
   readonly #hub: PollingHubCallbacks;
   readonly #wallNow: () => number;
-  readonly #compileGuard: (pattern?: string) => RegExp | undefined;
+  readonly #compileGuard: (pattern?: string) => BoundedPattern | undefined;
 
   constructor(options: PollingCoordinatorOptions) {
     this.#hub = options.hub;
@@ -155,7 +156,7 @@ export class PollingCoordinator {
    * otherwise be flooded with requests it is already answering.
    */
   async waitForGuard(workerId: string, options: GuardWaitOptions): Promise<GuardWaitResult> {
-    let expectRegex: RegExp | undefined;
+    let expectRegex: BoundedPattern | undefined;
     try {
       expectRegex = this.#compileGuard(options.expectRegex);
     } catch (error) {

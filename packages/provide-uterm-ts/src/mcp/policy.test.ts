@@ -268,7 +268,7 @@ describe("the limits an LLM is held to", () => {
 
   it("refuses the patterns that would take exponential time", () => {
     // Recorded from the reference's own guard, which this port already has
-    // in `hub/pattern-safety`.
+    // in `patterns`.
     for (const name of ["a nested quantifier", "a quantified backreference"]) {
       expect(golden.patterns.find((entry) => entry.name === name)?.rejection).toMatchObject({
         error: "invalid_pattern",

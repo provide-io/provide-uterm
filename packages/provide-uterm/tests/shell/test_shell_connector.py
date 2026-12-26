@@ -44,13 +44,6 @@ async def test_display_name_override():
     assert conn._display_name == "Pretty Name"
 
 
-async def test_extra_ctx_injected():
-    conn = UshellConnector("s1", extra_ctx={"MY_CTX": 42})
-    # extra_ctx available in sandbox namespace
-    out = conn._sandbox.run("MY_CTX")
-    assert "42" in out
-
-
 # ---------------------------------------------------------------------------
 # poll_messages
 # ---------------------------------------------------------------------------
@@ -191,7 +184,6 @@ async def test_get_analysis_structure():
     assert "[ushell analysis" in analysis
     assert "connected: True" in analysis
     assert "current_line:" in analysis
-    assert "sandbox_names:" in analysis
 
 
 async def test_get_analysis_not_connected():
@@ -251,16 +243,6 @@ async def test_config_param_accepted():
 # ---------------------------------------------------------------------------
 
 
-async def test_extra_ctx_available_via_py_command():
-    # Kills mutmut_18: CommandDispatcher(ctx, None) creates a sandbox
-    # without extra_ctx names, so `py MY_CTX` would NameError.
-    conn = UshellConnector("s1", extra_ctx={"MY_CTX": 99})
-    await conn.start()
-    frames = await conn.handle_input("py MY_CTX\r")
-    data = " ".join(f["data"] for f in frames)
-    assert "99" in data
-
-
 async def test_extra_ctx_visible_in_env_command():
     # Kills mutmut_13/17: ctx=None means self._ctx is None; env calls
     # self._ctx.get(...) which raises AttributeError on None.
@@ -297,15 +279,7 @@ async def test_get_analysis_line_structure():
     assert lines[0].startswith("[ushell analysis")
     assert lines[1].startswith("connected:")
     assert lines[2].startswith("current_line:")
-    assert lines[3].startswith("sandbox_names:")
-
-
-async def test_get_analysis_sandbox_names_excludes_dunders():
-    # Kills mutmut_4 (filter inverted) and mutmut_6 (prefix 'XX__XX')
-    conn = UshellConnector("s1")
-    analysis = await conn.get_analysis()
-    sandbox_line = next(ln for ln in analysis.split("\n") if ln.startswith("sandbox_names:"))
-    assert "__builtins__" not in sandbox_line
+    assert len(lines) == 3
 
 
 # ---------------------------------------------------------------------------

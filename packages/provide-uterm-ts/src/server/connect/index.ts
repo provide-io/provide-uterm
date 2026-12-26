@@ -40,6 +40,8 @@ export function hostedConnectors(logger: Logger): ReadonlyMap<string, SessionCon
           connect: (options) => connectSsh(options, policyOf(config)),
           onInsecureHostCheck: (sessionId, host) =>
             logger.warn({ session_id: sessionId, host }, "ssh_connector_no_known_hosts"),
+          onLost: (sessionId, error) =>
+            logger.warn({ session_id: sessionId, error: (error as Error).message }, "ssh_connector_receive_failed"),
         }),
     ],
     [

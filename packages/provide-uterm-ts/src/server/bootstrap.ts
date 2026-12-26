@@ -25,24 +25,29 @@ import { pyStrip } from "../pycompat/index.ts";
 import { type AuthSettings, applyCfAccessTeamDomain, type DevIdpAuthConfig, setupDevIdp } from "../serverauth/index.ts";
 import {
   coerceServerConfig,
+  computeSecurityPosture,
   deepMerge,
   normalizeDocument,
+  type PostureConfig,
   resolveSecurityHeaders,
   SERVER_CONFIG_DEFAULTS,
   type SecurityHeaderConfig,
   validateServerConfig,
 } from "../serverconfig/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
-import { createServerApp, type ServerApp } from "./app.ts";
+import { createServerApp, type ServerApp, type ServerAppOptions } from "./app.ts";
 import type { AuditChainSettings } from "./audit-log.ts";
+import { WebhookAuthorization } from "./authorization-provider.ts";
 import {
   authModeComplaint,
   authSecretsComplaint,
   devHeadersComplaint,
   type GuardedAuthSettings,
+  unsignedIdentityComplaint,
 } from "./config-guards.ts";
 import { registerHostedConnectors } from "./connect/index.ts";
 import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
+import { INITIAL_METRICS } from "./operations.ts";
 import type { OutputPolicy } from "./output-policy.ts";
 import { policyWebhookOf } from "./policy-webhook.ts";
 import { SessionHub } from "./session-hub.ts";
@@ -52,7 +57,9 @@ import { SessionRegistry } from "./session-registry.ts";
 import { SessionRuntimes } from "./session-runtime.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
 import { refuseUnservedSettings } from "./setting-support.ts";
+import { TelemetryWebhook } from "./telemetry-webhook.ts";
 import { resumesInto } from "./terminal-sockets.ts";
+import { governanceWebhook } from "./webhook-question.ts";
 
 /**
  * The version this server reports.
@@ -103,6 +110,8 @@ export interface BootstrapOptions {
   inputPolicy?: InputPolicyGate | undefined;
   /** What is hidden from whom in what a terminal shows. Nothing from anybody unless this is given. */
   outputPolicy?: OutputPolicy | undefined;
+  /** How services the operator configured are reached. The platform's own way unless a test says otherwise. */
+  outbound?: ServerAppOptions["outbound"];
   /** Let every WebSocket in as an admin's. For end-to-end tests of a browser; nothing a configuration can turn on. */
   testMode?: boolean | undefined;
 }
@@ -153,12 +162,9 @@ export interface BootstrappedServer {
    * sees each increment as it happens, which is what a `/api/metrics` handler
    * would need and what a test needs to assert a counter was observed at all.
    *
-   * Counters appear when they are first emitted, where the reference pre-seeds
-   * every known name at zero. The reference has to: it serves `/api/metrics`
-   * and `/api/metrics/prometheus`, and an absent name there would read as a
-   * counter that does not exist rather than one that has not fired. This port
-   * serves neither route yet, so nothing is owed the zeros, and a map holding
-   * only what actually happened cannot claim a counter this port never emits.
+   * Every known name is there from the start, at zero: `/api/metrics` serves
+   * this, and an absent name there would read as a counter that does not exist
+   * rather than one that has not fired.
    */
   metrics: ReadonlyMap<string, number>;
   /**
@@ -238,10 +244,12 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   const auth = section<DevIdpAuthConfig & AuthSettings & GuardedAuthSettings>(config, "auth");
   auth.mode = pyStrip(auth.mode).toLowerCase();
   const host = pyStrip(section<{ host: string }>(config, "server").host).toLowerCase();
-  refuse(authModeComplaint(auth.mode, host));
+  refuse(authModeComplaint(auth, host));
   // Read before the stub IdP rewrites the section, and told last: what is wrong
   // with a setting everywhere comes before what is missing here.
-  const unserved = refuseUnservedSettings(config, options.logger ?? getLogger("provide.uterm.server.config"));
+  const logger = options.logger ?? getLogger("provide.uterm.server.config");
+  const unserved = refuseUnservedSettings(config, logger);
+  const declaredAuthMode = auth.mode;
   let token = "";
   if (auth.mode === "dev_token") {
     // Rewrites `auth` in place, leaving the mode as `jwt`: from here on there
@@ -251,11 +259,18 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     // A team domain stands for a key set, so what is wrong is not a missing key.
     applyCfAccessTeamDomain(auth as unknown as Record<string, unknown>);
   }
-  // Any other mode is unserved, and never read as `jwt`.
-  refuse(auth.mode === "jwt" ? authSecretsComplaint(auth, host) : undefined);
+  refuse(authSecretsComplaint(auth, host));
   refuse(unserved);
   const security = section<SecuritySettings>(config, "security");
   refuse(devHeadersComplaint(security, host));
+  refuse(unsignedIdentityComplaint(auth, config.environment as string, host));
+  if (auth.mode === "header") {
+    const trusted = auth.trusted_proxy_ips.length > 0 ? auth.trusted_proxy_ips : "all callers";
+    logger.warn(
+      { trusted, reason: "a caller that reaches this server directly can claim any identity" },
+      "auth_mode_header_trusts_identity_headers",
+    );
+  }
 
   const recording = recordingSettingsFrom(section(config, "recording"));
   const createdAt = new Date(Math.trunc((options.now ?? (() => Date.now() / 1000))() * 1000)).toISOString();
@@ -279,7 +294,10 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // sink is not optional decoration: the store discards every counter when it
   // has none, so a hosted server that left this out would emit its whole
   // metrics surface into nothing while every call site still read correctly.
-  const metrics = new Map<string, number>();
+  const metrics = new Map(INITIAL_METRICS.map((name) => [name, 0]));
+  const clock = options.now ?? (() => Date.now() / 1000);
+  const policyEngine = governanceWebhook({ config, outbound: options.outbound, clock }, "authz_webhook");
+  const fleet = governanceWebhook({ config, outbound: options.outbound, clock }, "telemetry_webhook");
   registerHostedConnectors(options.logger ?? getLogger("provide.uterm.server.connectors"));
   const policyWebhook = policyWebhookOf(config, options.now);
   const hub = new SessionHub({
@@ -293,6 +311,11 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     workerToken: auth.worker_bearer_token,
     rejectInvalidWorkerFrames: config.worker_frame_on_invalid === "reject",
     browserRate: config.browser_rate_limit_per_sec as number,
+    authorization:
+      policyEngine &&
+      new WebhookAuthorization(policyEngine, options.logger ?? getLogger("provide.uterm.server.authorization")),
+    telemetry: fleet && new TelemetryWebhook(fleet, options.logger ?? getLogger("provide.uterm.server.telemetry")),
+    delegateRoles: section(config, "auth").delegate_roles as boolean,
     allowStaleOwnerRoleResume: config.allow_stale_owner_role_resume as boolean,
     mayResume: (kept) => resumesInto(registry, kept),
     logger: options.logger,
@@ -325,6 +348,12 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // Read off the merged document, so a deployment that never mentioned
   // `[webhooks]` still gets the reference's own default and the bind term.
   const allowLoopbackDestinations = effectiveAllowLoopbackDestinations(config as unknown as WebhookEgressConfig);
+  const posture = computeSecurityPosture({
+    ...config,
+    auth: { ...auth, _declared_auth_mode: declaredAuthMode },
+  } as unknown as PostureConfig);
+  const { environment, bind_host, auth_mode, dev_opt_outs, secure } = posture;
+  logger.info({ environment, bind_host, auth_mode, dev_opt_outs, secure }, "security_posture");
   const app = createServerApp({
     registry,
     auth,
@@ -343,7 +372,10 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     allowAdhocBrowserObservers: section(config, "auth").allow_adhoc_browser_observers as boolean,
     testMode: options.testMode,
     config,
+    metrics,
+    posture,
     allowLoopbackDestinations,
+    outbound: options.outbound,
   });
   // The address that was judged above, and no other spelling of it.
   const listen = { host, port: section(config, "server").port as number };

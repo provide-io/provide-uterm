@@ -57,6 +57,10 @@ function verify(
   return verifyWebhookSignature(secret, body, signature, timestamp, { now });
 }
 
+it("takes no role out of a list within the list", () => {
+  expect([...filterKnownRoles([["admin"], " Operator\x1c"])]).toEqual(["operator"]);
+});
+
 describe("buildWebhookSignature", () => {
   it.each(golden.signatures)("$name", (record) => {
     expect(buildWebhookSignature(record.secret, Uint8Array.from(record.body), golden.timestamp)).toBe(record.signature);

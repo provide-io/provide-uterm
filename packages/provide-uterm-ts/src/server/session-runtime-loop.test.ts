@@ -9,12 +9,26 @@ import { describe, expect, it } from "vitest";
 import { ConnectorRefusedError, type SessionConnector, type WorkerMessage } from "../connectors/index.ts";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import { EgressBlockedError } from "../egress/index.ts";
+import { loadGolden } from "../testing/golden.ts";
 import { joinBrowser, joinWorker, WORKER_TOKEN } from "../testing/socket-harness.ts";
 import { SessionHub } from "./session-hub.ts";
 import { SessionRegistry } from "./session-registry.ts";
 import { CONNECTOR_OFFLINE, RETRY_BACKOFF_MS, SessionRuntimes } from "./session-runtime.ts";
-import { sessionDefinitionFrom } from "./session-status.ts";
+import { type SessionRuntimeStatus, sessionDefinitionFrom } from "./session-status.ts";
 import { disconnectWorker } from "./worker-presence.ts";
+
+/** What a status says of a session's fate. */
+const observed = (status: SessionRuntimeStatus | undefined) => ({
+  lifecycle_state: status?.lifecycle_state,
+  connected: status?.connected,
+  last_error: status?.last_error,
+  stopped_at_set: status?.stopped_at !== null,
+});
+
+const golden =
+  loadGolden<Record<"upstream_ended" | "reconnecting" | "recovered" | "replaced", ReturnType<typeof observed>>>(
+    "sessionruntime_golden.json",
+  );
 
 const CREATED = "2026-01-01T00:00:00.000Z";
 
@@ -76,7 +90,7 @@ describe("a session that fails", () => {
     expect(RETRY_BACKOFF_MS).toStrictEqual([250, 500, 1000, 2000, 5000]);
   });
 
-  it("stays on the last wait there is, and keeps what went wrong once it is up", async () => {
+  it("stays on the last wait there is, and is well once it is up", async () => {
     let attempts = 0;
     const { runtimes, status, becomes } = sessionOf(
       () => {
@@ -95,7 +109,7 @@ describe("a session that fails", () => {
     expect(status()).toMatchObject({ lifecycle_state: "error", connected: false, last_error: "attempt 1" });
     await becomes("running");
     expect(attempts).toBe(5);
-    expect(status()).toMatchObject({ connected: true, last_error: "attempt 4" });
+    expect(status()).toMatchObject({ connected: true, last_error: null });
     await runtimes.stop("w1");
     expect(status()).toMatchObject({ lifecycle_state: "stopped", connected: false, stopped_at: 7 });
   });
@@ -224,19 +238,38 @@ describe("a session whose connection the hub ends", () => {
     await browser.leave();
   });
 
-  it("notices that another worker has its place when it has something to say", async () => {
+  it("is over when another worker takes its place, which it does not take back", async () => {
     const connector = new Fake();
-    const { hub, runtimes, becomes } = sessionOf(() => connector, { backoffMs: [3_600_000] });
+    const { hub, runtimes, status, becomes } = sessionOf(() => connector);
     await runtimes.start("w1");
     const browser = await joinBrowser(hub);
     const other = await joinWorker(hub);
     browser.news();
     connector.pending.push({ type: "term", data: "late" });
-    await becomes("error");
+    await becomes("stopped");
+    expect(observed(status())).toEqual(golden.replaced);
+    expect(connector.stopped).toBe(1);
     expect(browser.news()).toEqual([]);
-    await runtimes.stop("w1");
+    expect(hub.registry.get("w1")?.workerWs).toBeDefined();
     await other.leave();
     await browser.leave();
+  });
+
+  it("says what went wrong until it has found back", async () => {
+    const { hub, runtimes, registry, becomes } = sessionOf(() => new Fake(), { backoffMs: [20] });
+    await runtimes.start("w1");
+    const seen: unknown[] = [];
+    const setState = registry.setState.bind(registry);
+    registry.setState = (id, state) => {
+      setState(id, state);
+      seen.push(observed(registry.status("w1")));
+    };
+    await disconnectWorker(hub, "w1");
+    await becomes("error");
+    await becomes("running");
+    expect(seen).toContainEqual({ ...golden.reconnecting, last_error: "the hub closed the worker's connection" });
+    expect(observed(registry.status("w1"))).toEqual(golden.recovered);
+    await runtimes.stopAll();
   });
 
   it("has nobody to take off when no worker is there", async () => {
@@ -257,6 +290,59 @@ describe("a session whose connection the hub ends", () => {
     };
     await socket?.sendText(encodeControlFrame({ type: "snapshot_req" }));
     expect(asked).toBe(0);
+    await runtimes.stopAll();
+  });
+});
+
+describe("a session whose program or peer ends", () => {
+  /** One that is up until it is told otherwise. */
+  async function running() {
+    const connector = new Fake();
+    let built = 0;
+    const all = sessionOf(() => {
+      built += 1;
+      return connector;
+    });
+    await all.runtimes.start("w1");
+    return { ...all, connector, built: () => built };
+  }
+
+  it("shows what it said last, and is not begun a second time", async () => {
+    const { hub, becomes, connector, status, built } = await running();
+    const browser = await joinBrowser(hub);
+    browser.news();
+    connector.pollMessages = async () => {
+      connector.up = false;
+      return [{ type: "term", data: "goodbye" }];
+    };
+    await becomes("stopped");
+    expect(observed(status())).toEqual(golden.upstream_ended);
+    expect(browser.news()).toMatchObject([{ type: "data", data: "goodbye" }, { type: "worker_disconnected" }]);
+    expect(connector.stopped).toBe(1);
+    expect(built()).toBe(1);
+    await browser.leave();
+  });
+
+  it("is over when that happens while the hub is away", async () => {
+    const { hub, becomes, connector, status, built } = await running();
+    connector.pollMessages = () => new Promise(() => undefined);
+    await disconnectWorker(hub, "w1");
+    connector.up = false;
+    await becomes("stopped");
+    expect(observed(status())).toEqual(golden.upstream_ended);
+    expect(built()).toBe(1);
+  });
+
+  it("is over when that happens between two attempts", async () => {
+    const { hub, runtimes, becomes, connector, status } = await running();
+    await disconnectWorker(hub, "w1");
+    await becomes("error");
+    connector.up = false;
+    await becomes("stopped");
+    expect(status()?.last_error).toBe(golden.upstream_ended.last_error);
+    // Whoever wants it again says so.
+    await runtimes.start("w1");
+    expect(observed(status())).toEqual(golden.recovered);
     await runtimes.stopAll();
   });
 });

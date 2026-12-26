@@ -121,6 +121,8 @@ export interface SshConnectorOptions {
   now?: () => number;
   /** Told when a session is built with host-key checking turned off. */
   onInsecureHostCheck?: (sessionId: string, host: string) => void;
+  /** Told what broke a shell off that was open. */
+  onLost?: (sessionId: string, error: unknown) => void;
 }
 
 /**
@@ -143,7 +145,10 @@ export class SshSessionConnector implements SessionConnector {
   readonly #now: () => number;
   readonly #hubOverlay: boolean;
   readonly #blockPrivate: boolean;
+  readonly #onLost: SshConnectorOptions["onLost"];
   #session: SshConnectorSession | undefined;
+  /** Whether the shell is over, or its connection is lost. */
+  #ended = false;
   #inputMode: string;
   #paused = false;
   #receivedBytes = 0;
@@ -185,6 +190,7 @@ export class SshSessionConnector implements SessionConnector {
       options.onInsecureHostCheck?.(sessionId, this.#host);
     }
     this.#connect = options.connect;
+    this.#onLost = options.onLost;
     this.#now = options.now ?? (() => Date.now() / 1000);
     this.#inputMode = String(config.input_mode ?? "open");
     this.#hubOverlay = config.hub_overlay === undefined ? true : pyTruthy(config.hub_overlay);
@@ -252,6 +258,7 @@ export class SshSessionConnector implements SessionConnector {
       }
     }
     this.#session = session;
+    this.#ended = false;
   }
 
   /**
@@ -273,19 +280,21 @@ export class SshSessionConnector implements SessionConnector {
     await session.closeConnection().catch(() => undefined);
   }
 
+  /** Whether there is a shell. One that ended is still there to be let go of. */
   isConnected(): boolean {
-    return this.#session !== undefined;
+    return this.#session !== undefined && !this.#ended;
   }
 
   /**
    * Whatever the shell has written, as terminal output and a new snapshot.
    *
    * Nothing to read is not a disconnection — it is what a shell waiting at a
-   * prompt looks like — so a read that times out says nothing at all.
+   * prompt looks like — so a read that times out says nothing at all. A read
+   * that has nothing without waiting, or that fails, is the end of the shell.
    */
   async pollMessages(): Promise<WorkerMessage[]> {
     const session = this.#session;
-    if (session === undefined) {
+    if (session === undefined || this.#ended) {
       return [];
     }
     let chunk: SshChunk;
@@ -295,13 +304,16 @@ export class SshSessionConnector implements SessionConnector {
       if (error instanceof SshReadTimeout) {
         return [];
       }
-      throw error;
+      this.#ended = true;
+      this.#onLost?.(this.#sessionId, error);
+      return [];
     }
     // Text is put back into bytes before it is read as CP437, which is what
     // the reference does — so a character latin-1 cannot hold becomes `?`
     // rather than passing through.
     const payload = chunk.binary ? chunk.data : latin1Bytes(chunk.data);
     if (payload.length === 0) {
+      this.#ended = true;
       return [];
     }
     this.#receivedBytes += payload.length;
@@ -313,7 +325,7 @@ export class SshSessionConnector implements SessionConnector {
 
   async handleInput(data: string): Promise<WorkerMessage[]> {
     const session = this.#session;
-    if (session !== undefined) {
+    if (session !== undefined && !this.#ended) {
       // Sent as UTF-8, unlike telnet's CP437: a modern shell reads UTF-8, and
       // this connector's own overlay is the only thing that speaks CP437.
       await session.write(new TextEncoder().encode(data));

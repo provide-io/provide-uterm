@@ -29,7 +29,7 @@ describe("a background service", () => {
     await vi.advanceTimersByTimeAsync(9999);
     expect(run).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(20_001);
-    expect(run).toHaveBeenCalledExactlyOnceWith(app);
+    expect(run).toHaveBeenCalledExactlyOnceWith(app, expect.any(AbortSignal));
     finish[0]?.();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(run).toHaveBeenCalledTimes(2);
@@ -42,6 +42,26 @@ describe("a background service", () => {
     finish[1]?.();
     await stopping;
     expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it("begins at once if it is to", async () => {
+    const run = vi.fn(async () => {});
+    const stop = every("eager", 10, run, { atOnce: true })(app);
+    expect(run).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(run).toHaveBeenCalledTimes(2);
+    await stop();
+    expect(run.mock.lastCall).toMatchObject([app, { aborted: true }]);
+  });
+
+  it.each([1e9, Number.POSITIVE_INFINITY, Number.NaN])("waits as long as it can for %d seconds", async (seconds) => {
+    const run = vi.fn(async () => {});
+    const stop = every("rare", seconds, run)(app);
+    await vi.advanceTimersByTimeAsync(2 ** 31 - 2);
+    expect(run).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run).toHaveBeenCalledTimes(1);
+    await stop();
   });
 
   it("goes on after it failed once", async () => {

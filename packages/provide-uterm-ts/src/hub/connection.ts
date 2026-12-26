@@ -15,10 +15,11 @@
  * exactly even when registration fails halfway through.
  */
 
+import { WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON } from "../bridge/contracts.ts";
 import { type BrowserRole, type Connection, type InputMode, type WorkerSocket, WorkerTermState } from "./models.ts";
 import { type OutputRules, redactForRecipient } from "./output-redaction.ts";
 import type { WorkerRegistry } from "./registry.ts";
-import { encodeBrowserFrame, SNAPSHOT_FRAME_TYPE } from "./router.ts";
+import { encodeBrowserFrame, HIJACK_STATE_FRAME_TYPE, hijackStateFrame, SNAPSHOT_FRAME_TYPE } from "./router.ts";
 
 /** Raised when the hub is already holding as many workers as it will. */
 export class WorkerCapacityError extends Error {
@@ -33,6 +34,15 @@ export class WorkerReplacedError extends Error {
   constructor(workerId: string) {
     super(`a newer connection of ${workerId} stands`);
     this.name = "WorkerReplacedError";
+  }
+}
+
+/** Tell a worker that a later connection of its id stands. It may be gone already. */
+export function closeReplaced(ws: WorkerSocket): void {
+  try {
+    ws.close?.(WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON);
+  } catch {
+    // Nobody is left to be told.
   }
 }
 
@@ -198,6 +208,8 @@ export class ConnectionManager {
    * Register `ws` as the worker for `workerId`.
    *
    * Reports whether a hijack was cleared, so the caller can tell the browsers.
+   * A connection that stood until now is closed with a code that tells it not
+   * to come back.
    *
    * A lease is cleared **only when it has actually expired**. Worker sockets
    * drop routinely — a Durable Object rotating, a manager restarting, a
@@ -234,8 +246,12 @@ export class ConnectionManager {
       state.hijackOwner = undefined;
       state.hijackOwnerExpiresAt = undefined;
     }
+    const replaced = state.workerWs === ws ? undefined : state.workerWs;
     state.workerWs = ws;
     state.workerArrival = arrival;
+    if (replaced !== undefined) {
+      closeReplaced(replaced);
+    }
     return prevWasHijacked;
   }
 
@@ -394,7 +410,15 @@ export class ConnectionManager {
       // either way -- calling through lands in the catch below, which is the
       // resting state such a connection should be left in.
       const sender = ws as { sendText: (payload: string) => Promise<void> };
-      for (const message of batch) {
+      for (let message of batch) {
+        if (message.type === HIJACK_STATE_FRAME_TYPE) {
+          // Made now, for this browser. A worker that has gone has no state to tell of.
+          const state = this.#hub.registry.get(workerId);
+          if (state === undefined) {
+            continue;
+          }
+          message = hijackStateFrame(this.#hub, state, ws);
+        }
         // A held screen is the only held frame the output policy covers. It is
         // redacted now rather than when it was held because the rules are this
         // browser's, and outside the `try` so that a policy which fails ends

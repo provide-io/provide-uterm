@@ -3,60 +3,40 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-/** Who a request is from, by what it carries. */
+/** Who an upgrade is from: a worker, a caller like any other, or everybody at once in a test of a browser. */
 
 import { describe, expect, it } from "vitest";
-import { encodeJwt } from "../serverauth/index.ts";
-import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
-import { bootstrapServer } from "./bootstrap.ts";
-import { cookieValue, requestPrincipal, upgradePrincipal } from "./request-auth.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
+import { ADMIN, serve } from "../testing/served.ts";
 
-const NOW = 1_700_000_000;
-const { auth } = bootstrapServer({ document: { auth: { ...JWT_AUTH, token_cookie: "session" } }, now: () => NOW });
-const options = { auth, now: () => NOW };
-const token = (sub: string) =>
-  encodeJwt({ sub, roles: ["admin"], iss: "provide-uterm", aud: "provide-uterm-server", exp: NOW + 60 }, JWT_SECRET);
+const WORKER = { Authorization: `Bearer ${JWT_AUTH.worker_bearer_token}` };
 
-const as = (headers: Record<string, string>) => requestPrincipal(new Headers(headers), options).subject_id;
+/** What `path` is answered with when it is to be upgraded: 101 for a conversation. */
+async function upgraded(path: string, headers: Record<string, string>, server = serve()): Promise<number> {
+  const answer = await server.app.upgrade(new Request(`http://127.0.0.1${path}`, { headers }));
+  return answer instanceof Response ? answer.status : 101;
+}
 
-describe("a request", () => {
-  it("is from whoever its token names, in the header before the cookie", () => {
-    expect(as({ Authorization: `Bearer ${token("header")}`, Cookie: `session=${token("cookie")}` })).toBe("header");
-    expect(as({ Cookie: `session=${token("cookie")}` })).toBe("cookie");
-  });
-
-  it.each([{}, { Cookie: "session=" }, { Cookie: "session=x" }, { Authorization: "Bearer x" }])(
-    "is nobody's with %j",
-    (headers) => {
-      expect(as(headers as Record<string, string>)).toBe("anonymous");
-    },
-  );
-
-  it("is not a worker's, whatever it asks for but a worker's socket", () => {
-    const headers = new Headers({ Authorization: `Bearer ${JWT_AUTH.worker_bearer_token}` });
-    expect(requestPrincipal(headers, options).subject_id).toBe("anonymous");
-    expect(upgradePrincipal(headers, "/ws/browser/s/term", options).subject_id).toBe("anonymous");
-    const worker = upgradePrincipal(headers, "/ws/worker/s/term", options);
-    expect([worker.subject_id, [...worker.roles], [...worker.scopes]]).toEqual(["worker", ["admin"], ["*"]]);
-    expect(upgradePrincipal(new Headers(), "/ws/worker/s/term", options).subject_id).toBe("anonymous");
-  });
-
-  it("is not a worker's where no token was set for them", () => {
-    const { worker_bearer_token: _none, ...rest } = auth as typeof options.auth & { worker_bearer_token: string };
-    const headers = new Headers({ Authorization: "Bearer " });
-    expect(upgradePrincipal(headers, "/ws/worker/s/term", { ...options, auth: rest }).subject_id).toBe("anonymous");
+describe("a worker", () => {
+  it("is known by the workers' token at a worker's socket, and nowhere else", async () => {
+    expect(await upgraded("/ws/worker/s1/term", WORKER)).toBe(101);
+    expect(await upgraded("/ws/browser/s1/term", WORKER)).toBe(401);
+    expect(await upgraded("/ws/worker/s1/term", {})).toBe(401);
+    expect(await upgraded("/ws/worker/s1/term", { Authorization: `Bearer ${JWT_AUTH.worker_bearer_token}x` })).toBe(
+      401,
+    );
   });
 });
 
-describe("a cookie", () => {
-  it.each([
-    ["a=1; b=2", "b", "2"],
-    ['a="1"', "a", "1"],
-    ["a=1=2", "a", "1=2"],
-    ["a", "a", undefined],
-    ["a=1", "c", undefined],
-    ["a=1", null, undefined],
-  ])("in %j named %j is %j", (header, name, value) => {
-    expect(cookieValue(new Headers({ Cookie: header }), name)).toBe(value);
+describe("a browser", () => {
+  it("is known as a request is", async () => {
+    expect(await upgraded("/ws/browser/s1/term", ADMIN)).toBe(101);
+    expect(await upgraded("/ws/browser/s1/term", {})).toBe(401);
+  });
+
+  it("is an admin's in a test of one, but no request is", async () => {
+    const server = serve(undefined, undefined, { testMode: true });
+    expect(await upgraded("/ws/browser/s1/term", {}, server)).toBe(101);
+    expect((await server.app.handle(new Request("http://127.0.0.1/api/sessions"))).status).toBe(401);
   });
 });
