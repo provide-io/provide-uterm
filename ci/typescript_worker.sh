@@ -31,11 +31,6 @@ NOT_RUN=(
   "tests/test_e2e_ws.py::test_resume_token_is_one_time_use"
   # It hijacks a session in the open mode: T3 in docs/cloudflare-divergence-matrix.md.
   "tests/test_e2e_full_stack.py::test_hosted_runtime_hijack_cycle"
-  # They want an event loop that nobody has made since Python 3.12.
-  "tests/test_e2e_recording.py::test_recording_entries_after_worker_snapshots"
-  "tests/test_e2e_recording.py::test_recording_entries_event_filter"
-  "tests/test_e2e_recording.py::test_recording_entries_limit"
-  "tests/test_e2e_recording.py::test_status_item_shows_recording_available"
 )
 
 echo "=== scenarios ==="
