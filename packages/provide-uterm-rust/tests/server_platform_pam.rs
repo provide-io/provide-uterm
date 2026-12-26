@@ -522,9 +522,13 @@ async fn a_relayed_login_can_be_watched_and_used_from_afar() {
     let output = object(json!({"type": "term", "data": "h\u{e9}llo", "ts": 1.0}));
     assert!(near.broadcast("pam-ada-3", &output).await.is_ok());
     until("the output arrives", || screen.text() == "h\u{e9}llo").await;
-    let typed = object(json!({"type": "input", "data": "l\u{e9}s\r"}));
-    assert!(far.server.state().hub.send_worker(&id, &typed, None).await);
-    until("the input arrives", || shell.text() == "l\u{e9}s\r").await;
+    // Among it what would be the header of a frame, and of another channel.
+    let typed = ["l\u{e9}s\r", "x", "\x02\0GET / HTTP/1.1\r\n", "\x01\x01"];
+    for text in typed {
+        let input = object(json!({"type": "input", "data": text}));
+        assert!(far.server.state().hub.send_worker(&id, &input, None).await);
+    }
+    until("the input arrives", || shell.text() == typed.concat()).await;
 
     host.tell(login("close")).await;
     host.called("delete pam-ada-3").await;

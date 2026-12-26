@@ -28,6 +28,7 @@ mod tests;
 mod webhook_dials;
 
 pub use recording_webhook::WebhookRecordingStore;
+pub(super) use webhook_guard::WebhookGuard;
 pub use webhook_registry::{ShareCheck, WebhookOptions, WebhookRegistry};
 
 /// This group's routes.

@@ -14,6 +14,7 @@ use axum::routing::post;
 use serde_json::{json, Value};
 
 use crate::hub::BrowserConn;
+use crate::pycompat::loads_strict;
 use crate::server::audit::{Audit, SourceIp};
 use crate::server::{
     json_response, read_body, ApiError, AppState, AuthPrincipal, RouteGroup, SessionId,
@@ -51,7 +52,7 @@ fn requested_subject(body: &[u8], session_id: &str) -> Result<Option<String>, Ap
         return Ok(None);
     }
     // Refuses invalid UTF-8 and lone surrogates, as the reference does.
-    let body: Value = serde_json::from_slice(body).map_err(|_| invalid_body())?;
+    let body = loads_strict(body).map_err(|_| invalid_body())?;
     let mut fields = match body {
         Value::Null => return Ok(None),
         Value::Object(fields) => fields,

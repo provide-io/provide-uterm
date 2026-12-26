@@ -118,7 +118,7 @@ impl Resolve for Pinned {
     clippy::disallowed_methods,
     reason = "the one place that makes the clients of webhooks"
 )]
-fn client(timeout: Duration, way: &Way) -> Result<Client, WebhookError> {
+pub(crate) fn client_along(timeout: Duration, way: &Way) -> Result<Client, WebhookError> {
     // The crate's one TLS configuration: the platform verifier over the
     // aws-lc-rs provider.
     let tls = crate::client::wsconn::tls_config()
@@ -154,7 +154,7 @@ pub(crate) async fn post_along(
     headers: HeaderMap,
     body: Vec<u8>,
 ) -> Result<u16, WebhookError> {
-    let request = client(timeout, &route.way)?.post(route.url.clone());
+    let request = client_along(timeout, &route.way)?.post(route.url.clone());
     let response = json(request, headers, body).send().await;
     Ok(response
         .map_err(|error| describe(&error))?
@@ -189,7 +189,7 @@ impl HttpClient {
         if let Some((_, client)) = kept.as_ref().filter(|(kept, _)| *kept == way) {
             return Ok((client.clone(), url));
         }
-        let client = client(self.timeout, &way)?;
+        let client = client_along(self.timeout, &way)?;
         *kept = Some((way, client.clone()));
         Ok((client, url))
     }

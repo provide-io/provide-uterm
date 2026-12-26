@@ -165,7 +165,7 @@ fn lone_surrogate_escape_is_accepted() {
         Decoder::default()
             .feed(&frame(r#"{"a":"\ud800"}"#))
             .unwrap(),
-        [control(json!({"a": "\u{fffd}"}))]
+        [Chunk::Garbled(map(json!({"a": "\u{fffd}"})))]
     );
 }
 
@@ -209,6 +209,27 @@ fn oversized_payload_is_rejected_from_the_header() {
         Decoder::new(options(usize::MAX)).feed(&header).unwrap_err(),
         ProtocolError::PayloadTooLarge
     );
+}
+
+/// Half of a character has no UTF-8, so the payload is not what was sent. Two
+/// halves in the right order are a whole one, and `\\ud800` is a backslash.
+#[test]
+fn half_a_character_is_told() {
+    for (text, whole) in [
+        (r#"{"a":"\ud800"}"#, false),
+        (r#"{"\udfff":1}"#, false),
+        (r#"{"a":["\ude00\ud83d"]}"#, false),
+        (r#"{"a":"\ud83d\ude00"}"#, true),
+        (r#"{"a":"\\ud800"}"#, true),
+        (r#"{"a":"\u00e9"}"#, true),
+    ] {
+        let events = Decoder::default().feed(&frame(text)).unwrap();
+        let [event] = events.as_slice() else {
+            panic!("{events:?}");
+        };
+        assert_eq!(matches!(event, Chunk::Control(_)), whole, "{text}");
+        assert_eq!(event.kind(), "control");
+    }
 }
 
 #[test]
@@ -473,7 +494,7 @@ proptest! {
             .iter()
             .flat_map(|event| match event {
                 Chunk::Data(data) => channel_str_to_bytes(data),
-                Chunk::Control(_) => panic!("control from data"),
+                Chunk::Control(_) | Chunk::Garbled(_) => panic!("control from data"),
             })
             .collect();
         prop_assert_eq!(back, raw);

@@ -36,7 +36,7 @@ impl Browser {
     pub(super) async fn dispatch(&mut self, chunk: Chunk, limits: &mut Limits) -> Result<(), Gone> {
         let frame = match chunk {
             Chunk::Data(data) => return self.input(&data, limits).await,
-            Chunk::Control(frame) => frame,
+            Chunk::Control(frame) | Chunk::Garbled(frame) => frame,
         };
         let kind = frame
             .get("type")

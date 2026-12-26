@@ -13,7 +13,7 @@ use std::time::Duration;
 use proptest::prelude::*;
 use provide_uterm::policy::PolicyError;
 use provide_uterm::vnc::{
-    filter_rfb_input, PolicyEngine, RelayPrincipal, StrictPolicyEngine, VncError,
+    filter_rfb_input, PolicyEngine, Pressed, RelayPrincipal, StrictPolicyEngine, VncError,
     DEFAULT_UPDATE_DRIVE_INTERVAL, DRIVE_FBUR, DRIVE_HANDSHAKE_WAIT, MAX_CUT_TEXT,
 };
 use serde_json::Value;
@@ -106,7 +106,10 @@ async fn filter(
         .as_ref()
         .map(|policy| policy as &(dyn PolicyEngine + Sync));
     let mut ready = 0;
-    let result = filter_rfb_input(&mut sink, input, policy, &who, || ready += 1).await;
+    let result = filter_rfb_input(&mut sink, input, policy, &who, &Pressed::default(), || {
+        ready += 1;
+    })
+    .await;
     (result, sink.writes, ready)
 }
 
@@ -253,6 +256,42 @@ fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
         .block_on(future)
 }
 
+#[tokio::test]
+async fn nobody_holds_more_keys_than_can_be_remembered() {
+    let press = |key: u16| {
+        let [high, low] = key.to_be_bytes();
+        [4, 1, 0, 0, 0, 0, high, low]
+    };
+    let mut input = HANDSHAKE.to_vec();
+    // One twice, which is one key.
+    for key in (0..256).chain([255, 256, 257]) {
+        input.extend(press(key));
+    }
+    let who = RelayPrincipal {
+        session_id: "s",
+        lease_id: "l",
+        principal_id: "p",
+        principal_role: "operator",
+    };
+    let (pressed, mut sink) = (Pressed::default(), Sink::default());
+    let policy = Fixed(true);
+    let relayed = filter_rfb_input(&mut sink, &input[..], Some(&policy), &who, &pressed, || ());
+    relayed.await.unwrap();
+    assert_eq!(sink.writes.len(), 3 + 256 + 1);
+    let mut sink = Sink {
+        fail_at: Some(3),
+        ..Sink::default()
+    };
+    assert!(pressed.let_go(&mut sink).await.is_err());
+    // The one that failed is still held.
+    let mut rest = Sink::default();
+    pressed.let_go(&mut rest).await.unwrap();
+    assert_eq!((sink.writes.len(), rest.writes.len()), (2, 254));
+    assert_eq!(rest.writes[0], [4, 0, 0, 0, 0, 0, 0, 2]);
+    pressed.let_go(&mut rest).await.unwrap();
+    assert_eq!(rest.writes.len(), 254);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
@@ -287,7 +326,7 @@ proptest! {
             let sent = input.clone();
             tokio::spawn(async move { peer.write_all(&sent).await.unwrap(); });
             let mut sink = Sink::default();
-            filter_rfb_input(&mut sink, stream, Some(&Fixed(true)), &who, || ()).await.unwrap();
+            filter_rfb_input(&mut sink, stream, Some(&Fixed(true)), &who, &Pressed::default(), || ()).await.unwrap();
             sink.writes
         });
         prop_assert_eq!(writes.len(), 3 + picks.len());

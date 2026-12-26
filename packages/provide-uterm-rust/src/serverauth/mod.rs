@@ -72,7 +72,7 @@ pub(crate) use factory::{
 pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES};
 pub use local::LocalIdentityProvider;
 pub use outbound::WebhookError;
-pub(crate) use outbound::{bearer_headers, post_along, HttpClient};
+pub(crate) use outbound::{bearer_headers, client_along, post_along, HttpClient};
 pub use principal::{
     anonymous, AuditEvent, AuditHook, AuthError, IdentityProvider, Principal, ANONYMOUS,
 };
@@ -84,7 +84,7 @@ pub use revocation::{
     SHARE_VIEWER_SUBJECT_MAX_BYTES, SHARE_VIEWER_SUBJECT_REVOCATIONS_MAX,
     SHARE_VIEWER_SUBJECT_REVOCATIONS_PER_SESSION_MAX,
 };
-pub use roles::{filter_known_roles, roles_from_value, Role, RoleError};
+pub use roles::{filter_known_roles, Role};
 #[cfg(all(test, any(not(mutation_slice), mutation_server)))]
 pub(crate) use route::Way;
 pub use route::{assert_webhook_target_allowed, Egress};

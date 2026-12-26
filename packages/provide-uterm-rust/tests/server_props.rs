@@ -87,7 +87,7 @@ proptest! {
         for chunk in chunks {
             match chunk {
                 Chunk::Data(text) => data.push_str(&text),
-                Chunk::Control(frame) => frames.push(frame),
+                Chunk::Control(frame) | Chunk::Garbled(frame) => frames.push(frame),
             }
         }
         let terminal = |p: &&Map<String, Value>| p["type"] == "term" || p["type"] == "input";
