@@ -201,10 +201,12 @@ describe("the default menu scan", () => {
   });
 
   it("agrees with backtracking on every tail of up to six symbols", () => {
+    const otherwise: string[] = [];
+    let screens = 0;
     const walk = (screen: string, depth: number): void => {
-      const [got, want] = [extractMenuOptions(screen), backtrack(screen)];
-      if (JSON.stringify(got) !== JSON.stringify(want)) {
-        expect({ screen, got }).toStrictEqual({ screen, got: want });
+      screens += 1;
+      if (JSON.stringify(extractMenuOptions(screen)) !== JSON.stringify(backtrack(screen))) {
+        otherwise.push(screen);
       }
       if (depth > 0) {
         for (const symbol of [" ", "x", "\n", "<", "[B]"]) {
@@ -213,6 +215,8 @@ describe("the default menu scan", () => {
       }
     };
     walk("<A>", 6);
+    expect(otherwise).toEqual([]);
+    expect(screens).toBe((5 ** 7 - 1) / 4);
   });
 
   /** The same hostile shapes the reference is held to, at about `size` characters. */

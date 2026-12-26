@@ -15,16 +15,19 @@ import { WebhookInputPolicyGate } from "./input-policy.ts";
 const SECRET = "hunter2"; // pragma: allowlist secret
 const at = (scheme: string): string => `${scheme}://ops:${SECRET}@db.example/uterm`;
 
-/** Start a server, and give every word it logged or refused with. */
-function said(document: Record<string, unknown>): string {
+/** Start a server that `starts` or does not, and give every word it logged or refused with. */
+function said(document: Record<string, unknown>, starts = false): string {
   const words: unknown[] = [];
+  let started = false;
   const log = (...entry: unknown[]): void => void words.push(entry);
   const logger: Logger = { trace: log, debug: log, info: log, warn: log, error: log, child: () => logger };
   try {
     bootstrapServer({ document, logger });
+    started = true;
   } catch (error) {
     words.push(String(error), (error as Error).stack, String((error as Error).cause));
   }
+  expect(started, "a server that says so little because it did not start").toBe(starts);
   return JSON.stringify(words);
 }
 
@@ -55,7 +58,7 @@ describe("a URL with credentials in it", () => {
   it.each([[{ pam: { relay_url: at("https") } }], [{ pam: { capture_owner_hook_url: at("https") } }]])(
     "is not quoted by a server that takes it: %#",
     (document) => {
-      expect(said(document)).not.toContain(SECRET);
+      expect(said(document, true)).not.toContain(SECRET);
     },
   );
 

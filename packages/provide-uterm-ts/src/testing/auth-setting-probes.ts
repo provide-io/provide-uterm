@@ -20,6 +20,8 @@ export interface AuthProbe {
   set: Document;
   ask(server: BootstrappedServer): unknown;
   answers: readonly [unknown, unknown];
+  /** What the refusal names, where one of them is not started, and that is not the setting. */
+  names?: string;
 }
 
 /** What a service that says who callers are answers to `question`, at `path`. */
@@ -119,6 +121,7 @@ export function authProbes(
       set: auth({ cf_access_team_domain: "team" }),
       ask: ({ config }) => (config.auth as Document).jwt_jwks_url,
       answers: ["refused", "https://team.cloudflareaccess.com/cdn-cgi/access/certs"],
+      names: "auth.jwt_public_key_pem or",
     }),
     "auth.jwt_tenant_claim": () => ({
       given: auth({ ...JWT_AUTH, api_keys_enabled: true }),
