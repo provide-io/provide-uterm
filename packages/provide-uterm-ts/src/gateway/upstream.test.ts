@@ -92,11 +92,10 @@ describe("what a gateway says", () => {
       .flatMap((text) => new ControlFrameDecoder().feed(text))
       .map((chunk) => chunk.kind === "control" && chunk.control);
 
-  it("begins with who the client is, its session and what is spoken", () => {
+  it("begins with its session and what is spoken", () => {
     const hello = { type: "hello", v: 1, features: ["supports_redirect"] };
-    expect(frames(openingFrames(undefined, undefined))).toEqual([hello]);
-    expect(frames(openingFrames({ type: "identity", subject: "a" }, { token: "t", playerId: 7 }))).toEqual([
-      { type: "identity", subject: "a" },
+    expect(frames(openingFrames(undefined))).toEqual([hello]);
+    expect(frames(openingFrames({ token: "t", playerId: 7 }))).toEqual([
       { type: "resume", token: "t", player_id: 7 },
       hello,
     ]);

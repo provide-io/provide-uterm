@@ -102,13 +102,9 @@ export class UpstreamDecoder {
 /** Says that redirects are followed here. What a transport can do, never what an application is. */
 const HELLO = encodeControlFrame({ type: "hello", v: 1, features: ["supports_redirect"] });
 
-/** What every WebSocket begins with: who the client is, which session is its own, and what is spoken here. */
-export function openingFrames(identity: Record<string, unknown> | undefined, held: ResumeToken | undefined): string[] {
-  return [
-    ...(identity === undefined ? [] : [encodeControlFrame(identity)]),
-    ...(held === undefined ? [] : [encodeControlFrame(makeResume(held.token, held.playerId))]),
-    HELLO,
-  ];
+/** What every WebSocket begins with: which session is its own, and what is spoken here. */
+export function openingFrames(held: ResumeToken | undefined): string[] {
+  return [...(held === undefined ? [] : [encodeControlFrame(makeResume(held.token, held.playerId))]), HELLO];
 }
 
 /**

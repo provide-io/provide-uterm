@@ -60,8 +60,6 @@ export interface SessionOptions {
   colorMode?: ColorMode | undefined;
   /** What the text of the upstream is. */
   textEncoding?: TextEncoding | undefined;
-  /** Who the client is, as an `identity` frame: each WebSocket begins with it. */
-  identity?: Record<string, unknown> | undefined;
   limits?: Partial<SessionLimits> | undefined;
 }
 
@@ -248,7 +246,7 @@ class Session {
         this.#limits.writeTimeoutMs,
       );
     try {
-      for (const frame of openingFrames(this.#options.identity, this.#token)) {
+      for (const frame of openingFrames(this.#token)) {
         await send(frame);
       }
       for (;;) {

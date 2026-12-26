@@ -152,9 +152,8 @@ describe("the session of a gateway's client", () => {
       }
     });
     const who = client();
-    const identity = { type: "identity", subject: "user:a" };
-    void session(who, server.url, { identity });
-    await vi.waitFor(() => expect(server.calls[0]?.frames).toHaveLength(2));
+    void session(who, server.url);
+    await vi.waitFor(() => expect(server.calls[0]?.frames).toHaveLength(1));
     // It has the token once what came after it is shown.
     server.calls[0]?.ws.send(encodeTerminalData("on"));
     await vi.waitFor(() => expect(who.shown()).toBe("on"));
@@ -163,7 +162,6 @@ describe("the session of a gateway's client", () => {
     who.type("early");
     await vi.waitFor(() => expect(server.calls[1]?.typed()).toBe("early"));
     expect(server.calls[1]?.frames).toEqual([
-      identity,
       { type: "resume", token: "t1", player_id: 7 },
       { type: "hello", v: 1, features: ["supports_redirect"] },
     ]);
