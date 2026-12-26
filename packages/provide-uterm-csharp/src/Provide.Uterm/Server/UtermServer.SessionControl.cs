@@ -188,7 +188,7 @@ public sealed partial class UtermServer
         }
 
         var analysis = _liveConnectors.TryGetValue(sessionId, out var connector)
-            ? connector.Analysis()
+            ? connector.GetAnalysis()
             : ConnectorOffline;
         return Results.Json(new { session_id = sessionId, analysis }, JsonOpts);
     }

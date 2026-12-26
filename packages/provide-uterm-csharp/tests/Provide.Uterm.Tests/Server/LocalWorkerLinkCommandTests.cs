@@ -115,6 +115,51 @@ public class LocalWorkerLinkCommandTests
         await link.DetachAsync();
     }
 
+    /// <summary>A page that takes one frame only when it is let to, and any other at once.</summary>
+    private sealed class SlowViewer(string slowOn) : IWorkerWs
+    {
+        private readonly ConcurrentQueue<string> _taken = new();
+
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Go { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public string Taken => string.Concat(_taken);
+
+        public async Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
+        {
+            if (payload.Contains(slowOn, StringComparison.Ordinal))
+            {
+                Reached.TrySetResult();
+                await Go.Task.WaitAsync(cancellationToken);
+            }
+
+            _taken.Enqueue(payload);
+        }
+    }
+
+    [Fact]
+    public async Task What_two_commands_answer_is_shown_in_their_order()
+    {
+        var hub = new TermHub(new TermHubConfig { BrowserSendTimeout = Soon });
+        var connector = new UshellConnector(WorkerId, new UshellConnectorConfig { PollDelay = TimeSpan.FromMilliseconds(1) });
+        connector.Start();
+        var link = new LocalWorkerLink(hub, WorkerId, connector);
+        Assert.True(await link.AttachAsync(InputModes.Open));
+        var viewer = new SlowViewer("first_thing");
+        hub.Conn.RegisterBrowser(WorkerId, viewer, "viewer");
+
+        await link.SendTextAsync("first_thing\r");
+        await viewer.Reached.Task.WaitAsync(Soon);
+        await link.SendTextAsync("second_thing\r");
+
+        Assert.DoesNotContain(
+            hub.Router.GetRecentEvents(WorkerId, 100),
+            kept => kept["data"] is Dictionary<string, object?> data && data.GetValueOrDefault("data") is string text && text.Contains("second_thing", StringComparison.Ordinal));
+        viewer.Go.SetResult();
+        await SeenAsync(() => viewer.Taken.Contains("second_thing", StringComparison.Ordinal));
+        Assert.InRange(viewer.Taken.IndexOf("first_thing", StringComparison.Ordinal), 0, viewer.Taken.IndexOf("second_thing", StringComparison.Ordinal));
+        await link.DetachAsync();
+    }
+
     [Fact]
     public async Task A_command_ends_with_its_session()
     {

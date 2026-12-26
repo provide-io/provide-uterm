@@ -32,7 +32,7 @@ public sealed class UshellConnectorConfig
 /// HandleControl, GetSnapshot, GetAnalysis, Clear, SetMode.
 /// Also implements <see cref="IConnector"/> for registry/session wiring.
 /// </summary>
-public sealed class UshellConnector : IConnector
+public sealed class UshellConnector : IConnector, IHostedConnector
 {
     private readonly object _gate = new();
     private readonly string _sessionId;
@@ -51,7 +51,14 @@ public sealed class UshellConnector : IConnector
     /// Where the frames of an animation go, for a session that nobody polls. It answers
     /// whether the session still has a use for them.
     /// </summary>
-    internal Func<Dictionary<string, object?>, Task<bool>>? Show { get; set; }
+    public Func<Dictionary<string, object?>, Task<bool>>? Show { get; set; }
+
+    /// <summary>Start, and return the welcome.</summary>
+    public IReadOnlyList<Dictionary<string, object?>> Open()
+    {
+        Start();
+        return PollMessages();
+    }
 
     private bool _connected;
     private bool _welcomed;
@@ -149,7 +156,7 @@ public sealed class UshellConnector : IConnector
     /// Take what was typed and do the lines it completes, one after the other. A line may
     /// ask the web, which takes its time: <paramref name="ct"/> ends the wait.
     /// </summary>
-    internal async Task<IReadOnlyList<Dictionary<string, object?>>> AnswerInputAsync(string data, CancellationToken ct)
+    public async Task<IReadOnlyList<Dictionary<string, object?>>> AnswerInputAsync(string data, CancellationToken ct)
     {
         string echo;
         IReadOnlyList<string> completed;

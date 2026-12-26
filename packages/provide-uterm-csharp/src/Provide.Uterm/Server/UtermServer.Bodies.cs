@@ -187,6 +187,32 @@ public sealed partial class UtermServer
         return number is { } n && double.IsFinite(n) ? (n, null) : (null, DetailError(422, key + " must be a finite number"));
     }
 
+    private static readonly string[] LifecycleStates =
+    [
+        SessionLifecycleState.Error, SessionLifecycleState.Running, SessionLifecycleState.Starting, SessionLifecycleState.Stopped,
+    ];
+
+    /// <summary>
+    /// Read the filter of a bulk delete. One that is not all understood is refused: passing
+    /// over a field would delete more than was asked for. An empty one is every session.
+    /// </summary>
+    private static (Dictionary<string, JsonElement> Filter, IResult? Refusal) BulkDeleteFilter(Dictionary<string, JsonElement> body)
+    {
+        if (!body.TryGetValue("filter", out var el) || el.ValueKind != JsonValueKind.Object)
+        {
+            return ([], DetailError(422, "filter must be an object"));
+        }
+
+        var filter = Fields(el);
+        var refusal = body.Count > 1 ? "nothing but filter may be given"
+            : filter.Keys.Any(key => key is not ("state" or "older_than_s")) ? "sessions can only be filtered by state and older_than_s"
+            : filter.TryGetValue("state", out var state) && !(state.ValueKind == JsonValueKind.String && LifecycleStates.Contains(state.GetString()))
+                ? "state must be one of " + string.Join(", ", LifecycleStates)
+            : filter.TryGetValue("older_than_s", out var age) && age.ValueKind == JsonValueKind.Null ? "older_than_s must be a finite number"
+            : null;
+        return (filter, refusal is null ? null : DetailError(422, refusal));
+    }
+
     /// <summary>Text as <c>float()</c> reads it: digits of any script, single underscores between them.</summary>
     private static string FloatText(string text) => string.Concat(
         UnderscoreInNumber().Replace(text.Trim(), "").EnumerateRunes().Select(rune =>
