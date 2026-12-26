@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
+use axum::http::Extensions;
 use serde_json::{json, Value};
 
 use super::auth::Peer;
@@ -26,15 +27,22 @@ use crate::redaction::redact_credentials;
 #[derive(Debug, Clone)]
 pub(super) struct SourceIp(pub(super) String);
 
+impl SourceIp {
+    /// The address of a request with these extensions.
+    pub(super) fn of(extensions: &Extensions) -> Self {
+        let peer = extensions.get::<Peer>();
+        Self(peer.map_or_else(
+            || "unknown".to_owned(),
+            |Peer(address)| address.ip().to_canonical().to_string(),
+        ))
+    }
+}
+
 impl<S: Send + Sync> FromRequestParts<S> for SourceIp {
     type Rejection = Infallible;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Infallible> {
-        let peer = parts.extensions.get::<Peer>();
-        Ok(Self(peer.map_or_else(
-            || "unknown".to_owned(),
-            |Peer(address)| address.ip().to_canonical().to_string(),
-        )))
+        Ok(Self::of(&parts.extensions))
     }
 }
 

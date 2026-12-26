@@ -42,6 +42,8 @@ pub struct Principal {
     /// it and, for a control link, driving it. Everything else is judged by who
     /// the caller is, so whatever does not ask about a link honours none.
     pub link: Option<Arc<Principal>>,
+    /// The SSH gateway that vouched for the key they came with.
+    pub gateway: Option<String>,
 }
 
 impl Principal {
@@ -57,6 +59,7 @@ impl Principal {
             admin_session_scope: None,
             tunnel_share: false,
             link: None,
+            gateway: None,
         }
     }
 
@@ -111,6 +114,7 @@ impl fmt::Debug for Principal {
             .field("admin_session_scope", &self.admin_session_scope)
             .field("tunnel_share", &self.tunnel_share)
             .field("link", &self.link)
+            .field("gateway", &self.gateway)
             .finish()
     }
 }

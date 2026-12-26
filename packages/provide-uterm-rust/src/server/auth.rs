@@ -18,12 +18,13 @@ use percent_encoding::percent_decode_str;
 use serde_json::{json, Map, Value};
 
 use super::error::ApiError;
+use super::gateways::{GatewayLogins, Knock, ThroughGateway};
 use super::pathvalidate::{invalid_worker_params, path_params};
 use super::routes_tunnels::{resolve_share_principal, resolve_tunnel_worker};
 use super::state::AppState;
 use super::testmode;
 use crate::serverauth::{
-    extract_bearer_token, AuthRequest, Capability, Principal, Role, ANONYMOUS,
+    extract_bearer_token, AuthRequest, Capability, Principal, Role, ANONYMOUS, API_KEY_HEADER,
 };
 
 /// The address of the client's end of the connection, set by
@@ -132,14 +133,30 @@ fn decoded_path(request: &Request) -> String {
     path.decode_utf8().unwrap_or_default().into_owned()
 }
 
-/// The configured identity provider's answer. A failure is nobody.
+/// The gateways, and the pass of one that the request carries. Whoever brings a
+/// pass is judged by it alone, before and instead of any other way in.
+fn knocks(state: &AppState, request: &Request) -> Option<(Arc<GatewayLogins>, Knock)> {
+    let gateways = state.gateways.as_ref()?;
+    let knock = Knock::of(request, &decoded_path(request))?;
+    Some((Arc::clone(gateways), knock))
+}
+
+/// The configured identity provider's answer. A failure is nobody. The SSH keys
+/// of whoever signs in follow them.
 async fn configured(state: &AppState, request: &AuthRequest) -> Option<Principal> {
     let answer = state.identity.authenticate(request).await;
     let principal = answer.unwrap_or_else(|error| {
         super::log_error(&format!("identity_provider_failed error={error}"));
         None
     });
-    principal.filter(|principal| principal.subject_id != ANONYMOUS)
+    let principal = principal.filter(|principal| principal.subject_id != ANONYMOUS)?;
+    // An API key is no sign-in, whatever name an identity provider gives its
+    // holder.
+    let gateways = state.gateways.as_ref();
+    if let Some(gateways) = gateways.filter(|_| request.header(API_KEY_HEADER).is_none()) {
+        gateways.follow_sign_in(&principal).await;
+    }
+    Some(principal)
 }
 
 /// The worker the hub admits with this request's bearer token.
@@ -159,6 +176,23 @@ pub(super) async fn require_http(
     mut request: Request,
     next: Next,
 ) -> Response {
+    if let Some((gateways, knock)) = knocks(&state, &request) {
+        let login = match gateways.admit(&state, knock).await {
+            Ok(login) => login,
+            Err(refusal) => {
+                if refusal.status().is_client_error() {
+                    state.metrics.inc("auth_failures_http_total", 1);
+                }
+                return refusal.into_response();
+            }
+        };
+        if let Some(login) = &login {
+            let principal = AuthPrincipal(Arc::new(login.principal()));
+            request.extensions_mut().insert(principal);
+        }
+        request.extensions_mut().insert(ThroughGateway(login));
+        return next.run(request).await;
+    }
     let credentials = auth_request(&request);
     let share = resolve_share_principal(&state, &decoded_path(&request), &credentials);
     let mut principal = configured(&state, &credentials).await;
@@ -187,6 +221,29 @@ pub(super) async fn require_websocket(
 ) -> Response {
     if !is_websocket(request.headers()) {
         return ApiError::not_found("Not Found").into_response();
+    }
+    if let Some((gateways, knock)) = knocks(&state, &request) {
+        // At this door a key that opens nothing is an error, never nobody.
+        let login = gateways.admit(&state, knock).await;
+        let login = login.and_then(|login| login.ok_or_else(ApiError::unauthenticated));
+        let login = match login {
+            Ok(login) => login,
+            Err(refusal) => {
+                if refusal.status().is_client_error() {
+                    state.metrics.inc("auth_failures_ws_total", 1);
+                }
+                if refusal.status() == StatusCode::UNAUTHORIZED {
+                    return ApiError::unauthenticated_websocket().into_response();
+                }
+                return refusal.into_response();
+            }
+        };
+        let principal = AuthPrincipal(Arc::new(login.principal()));
+        request.extensions_mut().insert(principal);
+        request
+            .extensions_mut()
+            .insert(Arc::new(gateways.opened(login)));
+        return next.run(request).await;
     }
     let credentials = auth_request(&request);
     let path = decoded_path(&request);

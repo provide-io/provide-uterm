@@ -63,7 +63,9 @@ impl Browser {
     pub(super) async fn fan_out(&self, frame: &Event) -> Result<(), Gone> {
         let state = &self.state;
         let principal = &self.principal;
-        if principal.subject_id == ANONYMOUS || !state.authz.is_admin(principal).await {
+        // The pass of a gateway is good for the session it names, not for a group.
+        let is_nobody = principal.subject_id == ANONYMOUS || principal.gateway.is_some();
+        if is_nobody || !state.authz.is_admin(principal).await {
             return self.tell("global admin role required").await;
         }
         let mut texts = [("group_id", ""), ("data", "")];

@@ -32,6 +32,7 @@ use super::auth::AuthPrincipal;
 use super::core::Admitted;
 use super::encode_message;
 use super::error::ApiError;
+use super::gateways::{GatewayLogin, Visit, KEY_ENDED_CLOSE_CODE};
 use super::serve::Slot;
 use super::state::AppState;
 use super::ws_browser::{Attended, Outbox, Screens};
@@ -65,6 +66,8 @@ pub struct WsUpgrade {
     accept: HeaderValue,
     config: WebSocketConfig,
     slot: Option<Slot>,
+    /// What it counts as while the key of an SSH gateway holds it open.
+    visit: Option<Arc<Visit>>,
     stop: watch::Receiver<bool>,
 }
 
@@ -79,6 +82,7 @@ impl FromRequestParts<AppState> for WsUpgrade {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let slot = parts.extensions.get::<Slot>().cloned();
+        let visit = parts.extensions.remove::<Arc<Visit>>();
         let refuse = |message: &str| ApiError::detail(StatusCode::BAD_REQUEST, message);
         let connection = parts.headers.get_all(CONNECTION).iter();
         let upgrades = connection
@@ -115,6 +119,7 @@ impl FromRequestParts<AppState> for WsUpgrade {
             accept,
             config,
             slot,
+            visit,
             stop: state.stop_signal(),
         })
     }
@@ -133,6 +138,7 @@ impl WsUpgrade {
             accept,
             config,
             slot,
+            visit,
             stop,
         } = self;
         tokio::spawn(async move {
@@ -144,7 +150,8 @@ impl WsUpgrade {
             };
             let io = TokioIo::new(upgraded);
             let socket = Socket::from_raw_socket(io, Role::Server, Some(config)).await;
-            let (sender, reader) = split(socket, stop);
+            let login = visit.as_ref().map(|visit| Arc::clone(&visit.login));
+            let (sender, reader) = split(socket, stop, login);
             let end = EndOnDrop(sender.clone());
             run(sender, reader).await;
             drop(end);
@@ -183,9 +190,15 @@ struct Shared {
     ended: watch::Sender<bool>,
     /// Tells the reader to stop waiting for the peer.
     give_up: watch::Sender<bool>,
+    /// Who opened it through an SSH gateway.
+    login: Option<Arc<GatewayLogin>>,
 }
 
-fn split(socket: Socket, stop: watch::Receiver<bool>) -> (WsSender, WsReader) {
+fn split(
+    socket: Socket,
+    stop: watch::Receiver<bool>,
+    login: Option<Arc<GatewayLogin>>,
+) -> (WsSender, WsReader) {
     let (sink, stream) = socket.split();
     let shared = Arc::new(Shared {
         sink: Mutex::new(Some(sink)),
@@ -193,6 +206,7 @@ fn split(socket: Socket, stop: watch::Receiver<bool>) -> (WsSender, WsReader) {
         gone: AtomicBool::new(false),
         ended: watch::Sender::new(false),
         give_up: watch::Sender::new(false),
+        login,
     });
     let reader = WsReader {
         stream,
@@ -225,11 +239,26 @@ impl WsSender {
         let Some(sink) = guard.as_mut() else {
             return Err(SocketError("the connection is closed".to_owned()));
         };
+        // The key that opened it opens it no more: nothing but the close goes.
+        let login = self.0.login.as_ref();
+        let is_over = login.is_some_and(|login| login.ended().is_some());
+        if is_over && !matches!(message, Message::Close(_)) {
+            return Err(SocketError("the SSH key has ended".to_owned()));
+        }
         let sent = sink.send(message).await;
         if self.0.gone.load(Ordering::SeqCst) {
             guard.take();
         }
         sent.map_err(|error| SocketError(error.to_string()))
+    }
+
+    /// Waits until the SSH key that opened the connection opens it no more, and
+    /// says with what to close it then. For any other connection that is never.
+    pub(super) async fn key_ended(&self) -> (u16, &'static str) {
+        match &self.0.login {
+            Some(login) => (KEY_ENDED_CLOSE_CODE, login.end().await.close_reason()),
+            None => std::future::pending().await,
+        }
     }
 
     /// Sends a text message: an encoded frame.

@@ -26,7 +26,8 @@ use crate::hub::SharedClock;
 use crate::pycompat::{str_repr, str_value, strip, words};
 use crate::serverconfig::AuthConfig;
 
-const API_KEY_HEADER: &str = "x-api-key";
+/// The header that carries an API key.
+pub(crate) const API_KEY_HEADER: &str = "x-api-key";
 
 /// Where Cloudflare Access puts its JWT. It is checked like any other token;
 /// the plain-text headers it also sends are not looked at.
@@ -171,6 +172,7 @@ impl LocalIdentityProvider {
             admin_session_scope,
             tunnel_share: false,
             link: None,
+            gateway: None,
         })
     }
 

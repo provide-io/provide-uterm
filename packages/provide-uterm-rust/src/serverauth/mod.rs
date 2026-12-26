@@ -39,6 +39,7 @@ mod route;
 mod security_headers;
 mod signing;
 pub mod ssh_key_text;
+pub(crate) use local::API_KEY_HEADER;
 mod trace;
 mod validate;
 mod webhook_authz;
