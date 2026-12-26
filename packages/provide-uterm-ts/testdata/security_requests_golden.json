@@ -18,10 +18,10 @@
     },
     {
       "body": "{",
-      "error": null,
+      "error": "request body must be a JSON object",
       "name": "not JSON",
-      "status": 200,
-      "tags": []
+      "status": 422,
+      "tags": null
     },
     {
       "body": "[]",
