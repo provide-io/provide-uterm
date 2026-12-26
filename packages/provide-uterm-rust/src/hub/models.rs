@@ -183,6 +183,7 @@ pub struct WorkerTermState {
     /// Browsers waiting for the current worker's screen.
     pub(super) awaiting_screen: HashSet<BrowserConn>,
     pub(super) screen_asked_at: Option<f64>,
+    pub(super) screen_timer: Option<tokio_util::sync::CancellationToken>,
     /// The newest screen, unredacted.
     pub last_snapshot: Option<Arc<Event>>,
     /// Recent events, redacted, oldest first.
@@ -235,6 +236,7 @@ impl WorkerTermState {
             hello_applied: false,
             awaiting_screen: HashSet::new(),
             screen_asked_at: None,
+            screen_timer: None,
             last_snapshot: None,
             events: VecDeque::new(),
             event_seq: 0,
@@ -317,12 +319,29 @@ impl WorkerTermState {
         self.bump_generation();
     }
 
+    pub(super) fn cancel_screen_timer(&mut self) {
+        if let Some(timer) = self.screen_timer.take() {
+            timer.cancel();
+        }
+    }
+
+    pub(super) fn stop_waiting(&mut self, ws: &BrowserConn) {
+        if self.awaiting_screen.remove(ws)
+            && self.awaiting_screen.is_empty()
+            && self.screen_timer.is_some()
+        {
+            self.cancel_screen_timer();
+            self.screen_asked_at = None;
+        }
+    }
+
     /// Detaches `worker` if it is still the current socket.
     pub(super) fn detach_worker(&mut self, worker: &WorkerConn) {
         if self.worker_ws.as_ref() == Some(worker) {
             if self.is_tunnel_worker {
                 self.last_snapshot = None;
             }
+            self.cancel_screen_timer();
             self.worker_ws = None;
             self.bump_generation();
         }
@@ -335,6 +354,7 @@ impl WorkerTermState {
         arrival: Arrival,
         is_tunnel: bool,
     ) -> Option<WorkerConn> {
+        self.cancel_screen_timer();
         self.awaiting_screen.clear();
         self.screen_asked_at = None;
         let before = self.worker_ws.replace(ws.clone());
