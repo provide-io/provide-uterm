@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from provide.uterm.cloudflare._json_nesting import loads
+from provide.uterm.json_nesting import loads
 
 from . import _row_utils
 
