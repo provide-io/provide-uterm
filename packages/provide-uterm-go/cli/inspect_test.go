@@ -277,12 +277,6 @@ func getWithRetry(t *testing.T, port int, path string) httpResult {
 }
 
 func TestInspectHelpers(t *testing.T) {
-	if round1(42.049) != 42.0 {
-		t.Fatalf("round1 = %v", round1(42.049))
-	}
-	if round1(42.06) != 42.1 {
-		t.Fatalf("round1 = %v", round1(42.06))
-	}
 	if boolOf(nil, true) != true || boolOf(false, true) != false || boolOf(true, false) != true {
 		t.Fatal("boolOf coercion wrong")
 	}

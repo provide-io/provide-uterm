@@ -36,9 +36,7 @@ public static class SessionLifecycleState
     /// A failed run attempt, between retries. The reference assigns this in
     /// <c>server/runtime.py: _run</c> and then leaves it again on the next pass
     /// — <c>starting</c> when it retries, <c>stopped</c> when it gives up — so
-    /// no session comes to rest here. It is listed because it is the
-    /// reference's vocabulary and a client may be handed it by a reference
-    /// server; this port, having no retry loop, never assigns it.
+    /// no session comes to rest here.
     /// </summary>
     public const string Error = "error";
 
@@ -167,11 +165,10 @@ public interface ISessionRegistry
     IReadOnlyList<SessionItem> ListWithDefinitions();
     SessionDefinition Upsert(SessionDefinition def);
     bool Delete(string sessionId);
-    /// <summary>Lifecycle: stopped → running.</summary>
-    SessionStatus? StartSession(string sessionId);
+    /// <summary>Change what a session's status says of how it runs.</summary>
+    SessionStatus? Report(string sessionId, Action<SessionStatus> change);
     /// <summary>Lifecycle: running → stopped.</summary>
     SessionStatus? StopSession(string sessionId);
-    SessionStatus? RestartSession(string sessionId);
     SessionStatus? ClearSession(string sessionId);
     SessionStatus? SetMode(string sessionId, string inputMode);
     /// <summary>Change the definition of a session, and what its status says of it.</summary>
@@ -245,16 +242,12 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
         }
     }
 
-    public SessionStatus? StartSession(string sessionId)
+    public SessionStatus? Report(string sessionId, Action<SessionStatus> change)
     {
         lock (_gate)
         {
             if (!_status.TryGetValue(sessionId, out var st)) return null;
-            st.LifecycleState = SessionLifecycleState.Running;
-            st.Connected = true;
-            st.ConfigPendingRestart = false;
-            st.StoppedAt = null;
-            st.LastError = null;
+            change(st);
             return st.Clone();
         }
     }
@@ -269,20 +262,6 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             st.ConfigPendingRestart = false; // The next connector is built from the stored definition.
             st.IsHijacked = false;
             st.StoppedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
-            return st.Clone();
-        }
-    }
-
-    public SessionStatus? RestartSession(string sessionId)
-    {
-        lock (_gate)
-        {
-            if (!_status.TryGetValue(sessionId, out var st)) return null;
-            st.LifecycleState = SessionLifecycleState.Running;
-            st.Connected = true;
-            st.ConfigPendingRestart = false;
-            st.IsHijacked = false;
-            st.StoppedAt = null;
             return st.Clone();
         }
     }

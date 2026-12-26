@@ -100,6 +100,7 @@ class RecordingRuntime:
         self.store = _Store(self.actions)
         self.hijack = _Hijack(HIJACK_ID if case.get("held_hijack") else None)
         self._ushell = None
+        self._worker_generation = None
         self._ended_sockets: set[str] = set()
 
     # ── the accessors the mixin calls ────────────────────────────────────
@@ -291,12 +292,15 @@ async def _run(case: dict[str, Any], event: str) -> dict[str, Any]:
         kv_calls.append({"worker_id": worker_id, **{key: value for key, value in kwargs.items() if key != "meta"}})
         runtime.actions.append({"kind": "update_kv", "connected": kwargs.get("connected")})
 
-    async def fake_on_browser_connected(_runtime: Any) -> None:
-        runtime.actions.append({"kind": "on_browser_connected"})
+    class _Shell:
+        """The session's own, which greets whoever came once the server has."""
+
+        async def start(self) -> None:
+            runtime.actions.append({"kind": "on_browser_connected"})
 
     with (
         patch.object(session_io, "update_kv_session", fake_update_kv),
-        patch.object(lifecycle, "on_browser_connected", fake_on_browser_connected),
+        patch.object(lifecycle, "open_shell", lambda _runtime: _Shell()),
         patch.object(lifecycle, "resume_token_for", lambda _visitor: RESUME_TOKEN),
         patch.object(lifecycle.time, "time", lambda: FIXED_TS),
     ):

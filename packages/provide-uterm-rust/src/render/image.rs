@@ -7,12 +7,14 @@ use std::io::Cursor;
 
 use image::codecs::png::PngDecoder;
 use image::codecs::webp::WebPDecoder;
-use image::imageops::{resize, FilterType};
 use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
 use image::{Rgba, RgbaImage};
 
+use super::bmp::read_bmp;
 use super::gif::each_screen;
+use super::resample::resample;
 use super::sgr::ColorMode;
+use super::tiff::{each_page, is_packed_otherwise};
 use crate::ansi::Rgb;
 
 /// The reference's default width.
@@ -54,6 +56,9 @@ pub enum ImageError {
     /// The file ends before the picture does.
     #[error("image is cut off")]
     CutOff,
+    /// The file is not one of its kind, or of a kind that is not read.
+    #[error("image is damaged")]
+    Damaged,
     /// An animation without a frame.
     #[error("image has no frames")]
     NoFrames,
@@ -101,32 +106,6 @@ pub fn render_frame(pixels: &RgbaImage, mode: ColorMode) -> String {
         }
         out.push_str("\x1b[0m\r\n");
     }
-    out
-}
-
-/// Runs `f` over each pixel's color channels and alpha.
-fn map_alpha(pixels: &mut RgbaImage, f: impl Fn(u32, u32) -> u32) {
-    for Rgba([r, g, b, a]) in pixels.pixels_mut() {
-        for channel in [r, g, b] {
-            let value = f(u32::from(*channel), u32::from(*a));
-            *channel = u8::try_from(value).unwrap_or(u8::MAX);
-        }
-    }
-}
-
-/// Lanczos resampling over premultiplied colors, as Pillow's `resize` does, so
-/// that a transparent pixel's color does not bleed into its neighbours.
-pub(super) fn resample(source: &RgbaImage, width: u32, height: u32) -> RgbaImage {
-    if source.dimensions() == (width, height) {
-        return source.clone();
-    }
-    if source.pixels().all(|p| p.0[3] == u8::MAX) {
-        return resize(source, width, height, FilterType::Lanczos3);
-    }
-    let mut premultiplied = source.clone();
-    map_alpha(&mut premultiplied, |c, a| (c * a + 127) / 255);
-    let mut out = resize(&premultiplied, width, height, FilterType::Lanczos3);
-    map_alpha(&mut out, |c, a| (c * 255).checked_div(a).unwrap_or(0));
     out
 }
 
@@ -206,8 +185,8 @@ impl Renderer {
         })
     }
 
-    fn still(mut self, image: &DynamicImage) -> Result<AnsiFrames, ImageError> {
-        self.push(&image.to_rgba8())?;
+    fn still(mut self, image: &RgbaImage) -> Result<AnsiFrames, ImageError> {
+        self.push(image)?;
         Ok(AnsiFrames {
             frames: self.frames,
             fps: 0.0,
@@ -221,6 +200,24 @@ fn limits() -> Limits {
     limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
     limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
     limits
+}
+
+/// Whether an animated PNG has a picture for whoever shows no animation. The
+/// reference takes it for the first frame.
+fn has_picture_of_its_own(data: &[u8]) -> bool {
+    const SIGNATURE: usize = 8;
+    const AROUND: usize = 12; // length, name and checksum
+    let mut rest = data.get(SIGNATURE..).unwrap_or_default();
+    while let [a, b, c, d, name @ ..] = rest {
+        if name.starts_with(b"IDAT") || name.starts_with(b"fcTL") {
+            return name.starts_with(b"I");
+        }
+        let length = usize::try_from(u32::from_be_bytes([*a, *b, *c, *d])).unwrap_or(usize::MAX);
+        rest = rest
+            .get(length.saturating_add(AROUND)..)
+            .unwrap_or_default();
+    }
+    false
 }
 
 /// Whether the scans of a JPEG end where it says so. The decoder fills up what is
@@ -257,8 +254,9 @@ fn is_whole_webp(data: &[u8]) -> bool {
 /// `cols` by `rows` terminal cells, two pixel rows to a cell. An animation
 /// yields one frame per image frame.
 ///
-/// The pixels are not byte-identical to the reference's, whose resampling is
-/// Pillow's.
+/// PNG, GIF, BMP and TIFF come out as the reference has them, but for a TIFF in YCbCr
+/// or Lab colors, which is refused. JPEG and WebP may differ by a rounding of their
+/// decoders.
 ///
 /// # Errors
 ///
@@ -277,7 +275,7 @@ pub fn image_to_ansi_frames(
     else {
         return Err(ImageError::InvalidSize { cols, rows });
     };
-    let renderer = Renderer::new(width, height, mode);
+    let mut renderer = Renderer::new(width, height, mode);
 
     let mut reader = ImageReader::new(Cursor::new(data))
         .with_guessed_format()
@@ -286,12 +284,21 @@ pub fn image_to_ansi_frames(
     match reader.format() {
         Some(ImageFormat::Gif) => renderer.gif(data),
         Some(ImageFormat::Png) => {
-            let decoder = PngDecoder::with_limits(Cursor::new(data), limits())?;
+            let png = || PngDecoder::with_limits(Cursor::new(data), limits());
+            let decoder = png()?;
             if decoder.is_apng()? {
+                if has_picture_of_its_own(data) {
+                    renderer.push(&DynamicImage::from_decoder(png()?)?.into_rgba8())?;
+                }
                 renderer.animation(decoder.apng()?)
             } else {
-                renderer.still(&DynamicImage::from_decoder(decoder)?)
+                renderer.still(&DynamicImage::from_decoder(decoder)?.into_rgba8())
             }
+        }
+        Some(ImageFormat::Bmp) => renderer.still(&read_bmp(data)?),
+        Some(ImageFormat::Tiff) if !is_packed_otherwise(data) => {
+            each_page(data, |page| renderer.push(page))?;
+            renderer.finished(0.0)
         }
         Some(ImageFormat::Jpeg) if !is_whole_jpeg(data) => Err(ImageError::CutOff),
         Some(ImageFormat::WebP) if !is_whole_webp(data) => Err(ImageError::CutOff),
@@ -301,9 +308,9 @@ pub fn image_to_ansi_frames(
             if decoder.has_animation() {
                 renderer.animation(decoder)
             } else {
-                renderer.still(&DynamicImage::from_decoder(decoder)?)
+                renderer.still(&DynamicImage::from_decoder(decoder)?.into_rgba8())
             }
         }
-        _ => renderer.still(&reader.decode()?),
+        _ => renderer.still(&reader.decode()?.into_rgba8()),
     }
 }

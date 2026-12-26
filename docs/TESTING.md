@@ -244,6 +244,11 @@ uv run playwright install chromium
 uv run pytest -m playwright
 ```
 
+A Mac whose display is asleep draws no frames in a headless Chromium either, and
+Playwright waits for them before it clicks. Its tests then end with `Timeout ...
+exceeded` at "waiting for element to be visible, enabled and stable". Wake the
+display, or run them in a Linux container.
+
 ## Troubleshooting
 
 ### Memray Tests Fail: "Could not parse allocations"

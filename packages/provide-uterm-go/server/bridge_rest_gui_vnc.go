@@ -90,10 +90,11 @@ func (s *Server) handleHumanVnc(w http.ResponseWriter, r *http.Request) {
 	visit := s.visits.Open(workerID, withdrawal.Console)
 	defer visit.Close()
 	// Without other options it takes the pages of its own origin only.
-	viewer, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	viewer, handled, err := s.sockets.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		return // it has answered
 	}
+	defer handled()
 	p := principalOf(r)
 	if reason := s.refusesVnc(r.Context(), p, workerID, hijackID); reason != "" {
 		s.logger.Info("gui_vnc_denied", "worker_id", workerID, "hijack_id", hijackID, "reason", reason)

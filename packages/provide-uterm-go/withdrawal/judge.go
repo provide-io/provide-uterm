@@ -133,10 +133,7 @@ func left(p *serverauth.Principal, linkGone, keyGone bool) *serverauth.Principal
 	case keyGone && (linkGone || p.Link == nil), linkGone && p.IsOnlyALink():
 		return nil
 	case keyGone:
-		// Somebody who only has a link, with what it is good for.
-		alone := *p.Link
-		alone.Link = p.Link
-		return &alone
+		return serverauth.WithOnly(p.Link)
 	case linkGone:
 		alone := *p
 		alone.Link = nil

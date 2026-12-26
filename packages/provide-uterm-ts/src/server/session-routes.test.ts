@@ -424,6 +424,28 @@ describe("removing many", () => {
     expect(answer.body).toEqual(status === 200 ? { deleted } : { detail: detail ?? expect.any(String) });
     expect((await ids(server)).toSorted()).toEqual(left.toSorted());
   });
+
+  it("takes one that stopped just as long ago as was said", async () => {
+    const server = serve([{ session_id: "s1" }, { session_id: "s2" }]);
+    server.registry.setState("s1", { lifecycle_state: "stopped", stopped_at: NOW - 60 });
+    server.registry.setState("s2", { lifecycle_state: "stopped", stopped_at: NOW - 59 });
+    const answer = await ask(server, "DELETE", "/api/sessions", { filter: { older_than_s: 60 } });
+    expect([answer.body, await ids(server)]).toEqual([{ deleted: 1 }, ["s2"]]);
+  });
+});
+
+describe("the mode of a session", () => {
+  it.each([[{}], [{ input_mode: null }], [{ input_mode: 5 }], [{ input_mode: "shared" }]])(
+    "is not %j",
+    async (body) => {
+      const server = serve();
+      expect(await ask(server, "POST", `${S1}/mode`, body)).toEqual({
+        status: 422,
+        body: { detail: "input_mode must be 'open' or 'hijack'" },
+      });
+      expect(server.registry.status("s1")?.input_mode).toBe("open");
+    },
+  );
 });
 
 describe("a note about a session", () => {

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://provide.io/schemas/uterm-live-hosting.json",
+  "title": "Uterm live harness hosting contract",
+  "description": "What a server shows of a session of each connector type. Every server hosts every type, except where the type names the server and says why.",
+  "type": "object",
+  "required": ["shell", "ushell", "telnet", "telnet_late", "ssh", "ssh_revoked", "websocket", "pty", "pty_capture"],
+  "additionalProperties": false,
+  "patternProperties": {
+    "^(shell|ushell|telnet|telnet_late|ssh|ssh_revoked|websocket|pty|pty_capture)$": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "connector_type": {
+          "type": "string",
+          "enum": ["shell", "ushell", "telnet", "ssh", "websocket", "pty", "pty_capture"],
+          "description": "The connector type, where the entry is not called by it."
+        },
+        "refuses": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The other side is not to be trusted, and no session comes of it: what its last_error says, as a regular expression."
+        },
+        "greets_with": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What a browser sees before anything is typed, as a regular expression. What the harness's own other side says, unless given."
+        },
+        "answers_with": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What it sees after 'ping' was typed, likewise."
+        },
+        "ends": {
+          "type": "string",
+          "enum": ["stopped", "running"],
+          "description": "The state of the session once its other side has ended. Left out where there is none that could end."
+        },
+        "not_hosted": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The servers that do not host the type, each with the reason.",
+          "properties": {
+            "go": { "type": "string", "minLength": 1 },
+            "csharp": { "type": "string", "minLength": 1 },
+            "typescript": { "type": "string", "minLength": 1 },
+            "rust": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    }
+  }
+}

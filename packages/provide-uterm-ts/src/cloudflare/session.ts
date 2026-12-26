@@ -47,7 +47,7 @@ import {
   onSocketError,
   onSocketOpen,
 } from "./session-lifecycle.ts";
-import { SessionShell } from "./session-shell.ts";
+import { SessionShell, SHELL_GENERATION } from "./session-shell.ts";
 import { randomId, SessionState } from "./session-state.ts";
 import { SocketRegistry, wsKey } from "./socket-registry.ts";
 import type { SessionEvent } from "./store-records.ts";
@@ -76,9 +76,6 @@ export const BROWSER_IDLE_S = 14_400;
 /** Tells a worker not to come back: the two would go on throwing each other out. */
 const TAKEN_OVER = 4409;
 
-/** What is put away in the place of a worker's generation while a shell runs. No worker has it. */
-const SHELL_GENERATION = "ushell";
-
 /** What a browser is counted against. */
 interface BrowserLimits {
   input: TokenBucket;
@@ -99,7 +96,7 @@ export class Session {
   readonly #gone = new WeakSet<RuntimeSocket>();
   readonly #limits = new WeakMap<RuntimeSocket, BrowserLimits>();
   /** What stands in the place of a worker in a session that is a shell. */
-  #shell: SessionShell | undefined;
+  shell: SessionShell | undefined;
   /** Whether somebody looks after a worker that waits. */
   #watching = false;
   #turn: Promise<unknown> = Promise.resolve();
@@ -125,8 +122,9 @@ export class Session {
       this.#recall(socket);
     }
     if (this.state.workerGeneration === SHELL_GENERATION && sockets.length > 0) {
-      this.#shell = new SessionShell(this, ctx.storage, true);
+      this.shell = new SessionShell(this, ctx.storage);
       this.state.lifecycle = "running";
+      this.shell.goOn(this.state);
     }
   }
 
@@ -170,7 +168,7 @@ export class Session {
 
   /** Whether there is something behind the session: a worker, or its own shell. */
   get online(): boolean {
-    return this.worker !== undefined || this.#shell !== undefined;
+    return this.worker !== undefined || this.shell !== undefined;
   }
 
   /** The browsers that are still there. */
@@ -270,7 +268,7 @@ export class Session {
       resumeEnabled,
       resumeTtlS,
       resumeToken: resumeToken ?? "",
-      lastSnapshot: this.state.snapshot,
+      lastSnapshot: starts ? undefined : this.state.snapshot,
       now: wallNow(),
     });
     if (kind === "worker") {
@@ -290,8 +288,9 @@ export class Session {
     }
     this.state.lifecycle = "running";
     this.publish({ type: "worker_connected", worker_id: this.state.workerId, ts: wallNow() });
-    this.#shell = new SessionShell(this, this.#ctx.storage, false);
+    this.shell = new SessionShell(this, this.#ctx.storage);
     this.state.workerGeneration = SHELL_GENERATION;
+    this.later(this.shell.start());
     this.state.wakeAt(wallNow() + KV_REFRESH_S);
     await this.updateRegistry(true);
   }
@@ -299,7 +298,7 @@ export class Session {
   /** End the shell, and whatever it is doing. */
   async #endShell(shell: SessionShell): Promise<void> {
     shell.stop();
-    this.#shell = undefined;
+    this.shell = undefined;
     this.state.workerGeneration = undefined;
     this.state.lifecycle = "stopped";
     this.publish({ type: "worker_disconnected", worker_id: this.state.workerId, ts: wallNow() });
@@ -329,16 +328,16 @@ export class Session {
     }
     this.state.lifecycle = lifecycleStateAfter(event, departure) ?? this.state.lifecycle;
     await this.#carryOut(socket, event === "close" ? onSocketClose(departure) : onSocketError(departure));
-    if (this.#shell !== undefined && this.browsers.length === 0) {
+    if (this.shell !== undefined && this.browsers.length === 0) {
       // Something that repeats would keep the object awake for nobody.
-      await this.#endShell(this.#shell);
+      await this.#endShell(this.shell);
     }
   }
 
   /** Send the worker away, or end the shell. @returns Whether there was one. */
   async dropWorker(reason: string): Promise<boolean> {
-    if (this.#shell !== undefined) {
-      await this.#endShell(this.#shell);
+    if (this.shell !== undefined) {
+      await this.#endShell(this.shell);
       return true;
     }
     const { worker } = this;
@@ -359,8 +358,8 @@ export class Session {
 
   /** Hang up on everybody, whose session is no more. */
   sendAway(): void {
-    this.#shell?.stop();
-    this.#shell = undefined;
+    this.shell?.stop();
+    this.shell = undefined;
     for (const socket of this.#ctx.getWebSockets()) {
       this.#gone.add(socket);
       this.registry.remove(socket);
@@ -465,7 +464,6 @@ export class Session {
     this.registry.register(socket, "worker");
     this.state.workerGeneration = generation;
     if (before !== undefined) {
-      finishTunnel(this, before);
       this.refuseWorker(before);
     }
     return true;
@@ -614,7 +612,7 @@ export class Session {
         this.send(socket, snapshot as Record<string, unknown>);
       }
     }
-    if (this.#shell === undefined) {
+    if (this.shell === undefined) {
       this.requestSnapshot();
     }
   }
@@ -660,8 +658,8 @@ export class Session {
 
   /** Send the worker a frame, if there is one that takes it. */
   sendWorker(frame: Record<string, unknown>): boolean {
-    if (this.#shell !== undefined) {
-      this.later(this.#shell.take(frame));
+    if (this.shell !== undefined) {
+      this.later(this.shell.take(frame));
       return true;
     }
     const worker = this.worker;

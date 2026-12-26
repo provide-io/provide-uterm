@@ -141,7 +141,7 @@ internal sealed class SessionJudge(
         var linkGone = LinkEnd(sessionId, grounds) <= now;
         var keyGone = KeyEnd(grounds) <= now;
         var link = linkGone ? null : principal.Link;
-        var left = keyGone ? link?.With(link)
+        var left = keyGone ? (link is null ? null : Principal.WithOnly(link))
             : linkGone && principal.IsOnlyALink ? null
             : principal.With(link);
         return new Left(left, linkGone, keyGone);

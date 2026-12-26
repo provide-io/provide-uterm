@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import threading
 import time
 import tomllib
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from secrets import token_hex
 from typing import TYPE_CHECKING, Any
 from unittest import mock
@@ -126,6 +128,40 @@ def test_run_says_which_package_is_missing(tmp_path: Path, capsys: pytest.Captur
     with mock.patch.dict(sys.modules, {"provide.uterm.gateway.server_client": None}):
         said = _failed(capsys, "gateway", "run", "--server", "https://h", "--id", "office", "--keys", str(tmp_path))
     assert "pip install 'provide-uterm-server[gateway]'" in said
+
+
+def test_run_says_that_the_server_has_no_ssh_login_and_does_not_begin(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    keys, asked = create_keys(tmp_path), []
+
+    class Edge(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            asked.append((self.path, self.headers["Authorization"].split(" ")))
+            self.send_response(404)
+            self.send_header("Content-Length", "9")
+            self.end_headers()
+            self.wfile.write(b"not found")
+
+        def log_message(self, *_said: object) -> None:
+            pass
+
+    edge = HTTPServer(("127.0.0.1", 0), Edge)
+    threading.Thread(target=edge.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{edge.server_port}/x"
+    begin = mock.Mock(side_effect=AssertionError("it began"))
+    try:
+        with mock.patch.object(ssh_server, "listen", begin):
+            said = _failed(capsys, "gateway", "run", "--server", f"{url}/", "--id", "office", "--keys", str(tmp_path))
+    finally:
+        edge.shutdown()
+        edge.server_close()
+    assert said.splitlines()[-1] == f"error: {url} has no SSH login"
+    [(path, (scheme, token))] = asked
+    assert (path, scheme) == ("/x/api/gateway/key", "UtermGateway")
+    # It asks about a key that nobody has registered: that of the gateway itself.
+    claims = jwt.decode(token, options={"verify_signature": False})
+    assert (claims["act"], claims["fp"]) == ("key", keys.host_key_fingerprint)
 
 
 def test_run_lets_people_in_until_it_is_told_to_stop(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -76,14 +76,30 @@ def _cmd_run(args: argparse.Namespace) -> None:
 async def _serve(server: ServerClient, keys: GatewayKeys, bind: str, port: int) -> None:
     from provide.uterm.gateway.ssh_server import listen
 
-    acceptor = await listen(server, keys, bind, port)
-    print(f"uterm gateway  ssh://{bind}:{acceptor.get_port()}  ->  {server.url}", flush=True)
-    print(f"host key  {keys.host_key_fingerprint}", flush=True)
     try:
-        await acceptor.wait_closed()
+        await _need_ssh_login(server, keys)
+        acceptor = await listen(server, keys, bind, port)
+        print(f"uterm gateway  ssh://{bind}:{acceptor.get_port()}  ->  {server.url}", flush=True)
+        print(f"host key  {keys.host_key_fingerprint}", flush=True)
+        try:
+            await acceptor.wait_closed()
+        finally:
+            acceptor.close()
     finally:
-        acceptor.close()
         await server.aclose()
+
+
+async def _need_ssh_login(server: ServerClient, keys: GatewayKeys) -> None:
+    """Ask the server once about a key that nobody has registered, to learn whether it has the doors."""
+    from provide.uterm.gateway.server_client import NoAnswerError, NoSshLoginError, Visitor
+
+    try:
+        await server.is_known(Visitor(keys.host_key_fingerprint, TerminalDefaults.SERVER_HOST))
+    except NoSshLoginError:
+        raise ValueError(f"{server.url} has no SSH login") from None
+    except NoAnswerError:
+        # It may answer later: the gateway may well be up before its server.
+        pass
 
 
 def add_gateway_subcommand(sub: Any) -> None:

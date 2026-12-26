@@ -133,9 +133,10 @@ async def test_handle_control_returns_empty():
 async def test_get_snapshot_structure():
     conn = UshellConnector("my-session")
     await conn.start()
+    await conn.poll_messages()
     snap = await conn.get_snapshot()
     assert snap["type"] == "snapshot"
-    assert "my-session" in snap["screen"]
+    assert snap["screen"] == BANNER + PROMPT
     assert isinstance(snap["cursor"], dict)
     assert snap["cols"] == 80
     assert snap["rows"] == 24
@@ -156,24 +157,13 @@ async def test_get_snapshot_cursor_updates_with_input():
 
 
 async def test_get_snapshot_reflects_last_command_output():
-    # After a command runs, the snapshot must show that output (the last
-    # full-screen frame), not the bare prompt — otherwise a browser/RFB viewer
-    # connecting after a `render` scene sees only `ushell …>` (the hub caches
-    # this snapshot as last_snapshot for late joiners).
+    # After a command runs, the snapshot must show its output: the hub keeps
+    # it as last_snapshot for whoever joins late.
     conn = UshellConnector("s1")
     await conn.start()
     await conn.handle_input("help\r")
     snap = await conn.get_snapshot()
     assert "ushell commands" in snap["screen"]
-
-
-async def test_get_snapshot_falls_back_to_prompt_before_any_output():
-    # A fresh session that has produced no full-screen frame shows the prompt.
-    conn = UshellConnector("fresh-session")
-    await conn.start()
-    snap = await conn.get_snapshot()
-    assert "fresh-session" in snap["screen"]
-    assert snap["screen"].endswith(PROMPT)
 
 
 # ---------------------------------------------------------------------------
@@ -295,16 +285,19 @@ async def test_get_snapshot_cursor_y_is_one():
     # Kills mutmut_14 ("XXyXX"), mutmut_15 ("Y"), mutmut_16 (y=2)
     conn = UshellConnector("s1")
     await conn.start()
+    await conn.poll_messages()
     snap = await conn.get_snapshot()
     assert snap["cursor"]["y"] == 1
 
 
 async def test_get_snapshot_screen_hash_matches_content():
     # Kills mutmut_25 (hash(None)→str(None)), mutmut_26 (hash(None))
-    conn1 = UshellConnector("aaa-session")
-    conn2 = UshellConnector("bbb-session")
+    conn1 = UshellConnector("s1")
+    conn2 = UshellConnector("s1")
     await conn1.start()
     await conn2.start()
+    await conn1.handle_input("a")
+    await conn2.handle_input("b")
     snap1 = await conn1.get_snapshot()
     snap2 = await conn2.get_snapshot()
     assert snap1["screen_hash"] != snap2["screen_hash"]
@@ -314,6 +307,7 @@ async def test_get_snapshot_screen_hash_derived_from_screen():
     # Kills mutmut_25,26,27 by verifying hash is computed from screen
     conn = UshellConnector("s1")
     await conn.start()
+    await conn.poll_messages()
     snap = await conn.get_snapshot()
     screen = snap["screen"]
     assert snap["screen_hash"] == str(hash(screen))[:16]
@@ -484,7 +478,7 @@ async def test_ctrl_c_ends_an_animation(loop: bool) -> None:
     await asyncio.wait({task}, timeout=10.0)
     assert task.cancelled()
     assert await conn.poll_messages() == []
-    assert (await conn.get_snapshot())["screen"] == PROMPT
+    assert (await conn.get_snapshot())["screen"].endswith("^C\r\n" + PROMPT)
 
 
 async def test_an_animation_goes_on_while_somebody_types() -> None:

@@ -20,6 +20,8 @@ import { ShellSessionConnector } from "../connectors/index.ts";
 import { ControlFrameDecoder, encodeControlFrame, encodeTerminalData } from "../control-channel/index.ts";
 import { InMemoryRecordingStore, type RecordingEvent } from "../recording/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
+import { UshellConnector } from "../shell/connector.ts";
+import { BANNER, PROMPT } from "../shell/output.ts";
 import { SessionHub } from "./session-hub.ts";
 import { recordingSettingsFrom, SessionRecording } from "./session-recording.ts";
 import { attachConnector, POLL_ERROR_BACKOFF_MS, POLL_IDLE_MS } from "./worker-attach.ts";
@@ -592,6 +594,41 @@ describe("output a connector produces on its own", () => {
     ]);
     const [annotation] = await store.getEntries("w1", { event: "annotation" });
     expect(annotation?.data).toMatchObject({ description: "SQL DROP statement detected: DROP TABLE" });
+  });
+
+  it("shows a browser that comes later what a shell said at its start", async () => {
+    const hub = new SessionHub();
+    const shell = new UshellConnector("w1");
+    await shell.start();
+    const attachment = await attachConnector(hub, "w1", shell, "open");
+    await vi.waitFor(async () => {
+      expect((await hub.getLastSnapshot("w1"))?.screen).toBe(BANNER + PROMPT);
+    });
+    await attachment.detach();
+  });
+
+  it("asks for the screen again after the first output only, and not if one came with it", async () => {
+    const connector = new EmittingConnector();
+    let asked = 0;
+    connector.getSnapshot = async () => {
+      asked += 1;
+      return { type: "snapshot", screen: `screen ${asked}`, ts: asked };
+    };
+    connector.pending.push(
+      [{ type: "worker_hello", input_mode: "open" }],
+      [
+        { type: "term", data: "a" },
+        { type: "snapshot", screen: "its own", ts: 1 },
+      ],
+      [{ type: "term", data: "b" }],
+      [{ type: "term", data: "c" }],
+    );
+    const { done, sleep } = countingSleep(() => true);
+    const attachment = await attachConnector(new SessionHub(), "w1", connector, "open", { now: () => 5, sleep });
+    await done;
+    await attachment.detach();
+    // As it was attached, and after "b".
+    expect(asked).toBe(2);
   });
 
   it("waits the reference's 50 ms between polls that found nothing", async () => {

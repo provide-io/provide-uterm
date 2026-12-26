@@ -191,6 +191,11 @@ class Edge:
         """Have the other end of a socket send a control frame."""
         await self.runtime.webSocketMessage(socket, encode_control_frame(frame))
 
+    async def hang_up(self, socket: Socket, code: int = 1000) -> None:
+        """Have the other end of a socket close it."""
+        socket.close(code, "")
+        await self.runtime.webSocketClose(socket, code, "")
+
     async def worker(self) -> Socket:
         """A worker that was told what every worker is, that it may go on printing."""
         worker = await self.arriving_worker()

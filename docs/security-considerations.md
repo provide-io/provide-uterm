@@ -142,6 +142,9 @@ of a tunnel's agent.
   more is sent or read. Whoever is only just being let in when something changes
   gets nothing before they are judged by it. SSH keys are looked up every second
   (`docs/ard-ssh-gateway-login.md`).
+- Each kind of thing that is open is judged by its own door. Whoever came with an
+  API key and a control link keeps the terminal by the link when the key ends, but
+  not a graphical console, which nobody opens with a link alone.
 - Whoever has no right left is closed: with **4410** `viewer access revoked` if
   it was a link that gave it, after which a browser does not come back, else
   with **4403**. Whoever has less than before, a lower role or only the sight of

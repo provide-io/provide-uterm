@@ -7,9 +7,9 @@ package server
 
 import (
 	"cmp"
-	"math"
 	"net/http"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -103,7 +103,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	uptime := 0.0
 	if s.startTime > 0 {
-		uptime = math.Round((s.clock.Wall()-s.startTime)*100) / 100
+		uptime = pynumber.Round(s.clock.Wall()-s.startTime, 2)
 	}
 	active := len(s.deps.Registry.ListWithDefinitions(r.Context()))
 	writeJSON(w, http.StatusOK, map[string]any{

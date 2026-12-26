@@ -95,6 +95,14 @@ public sealed class UshellConnector : IConnector, IHostedConnector
         }
     }
 
+    Task<IReadOnlyList<Dictionary<string, object?>>> IHostedConnector.OpenAsync(CancellationToken ct) => Task.FromResult(Open());
+
+    Task IHostedConnector.EndAsync()
+    {
+        Stop();
+        return Task.CompletedTask;
+    }
+
     public void Stop()
     {
         CancellationTokenSource? cts;

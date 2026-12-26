@@ -160,6 +160,19 @@ describe("the server's own rules", () => {
     expect(await may(known("guest", ["admin"], "s1"), "private")).toEqual([false, false]);
   });
 
+  it("let nobody read the recording of a session that they may not read", async () => {
+    const may = (caller: Caller, visibility: string) =>
+      LOCAL_AUTHORIZATION.canReadRecording(caller, { ...SESSION, visibility });
+    const [ada, bob] = [known("ada", ["viewer"]), known("bob", ["viewer"])];
+    expect([await may(bob, "public"), await may(bob, "private"), await may(ada, "private")]).toEqual([
+      true,
+      false,
+      true,
+    ]);
+    // Hers may be read, but her token is for no recordings.
+    expect(await may(ADA, "public")).toBe(false);
+  });
+
   it("know what a role may do", async () => {
     expect(await LOCAL_AUTHORIZATION.hasCapability(ADA, "session.read")).toBe(true);
     expect(await LOCAL_AUTHORIZATION.hasCapability(ADA, "graphical.target.manage")).toBe(false);
