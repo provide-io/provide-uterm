@@ -12,7 +12,7 @@ human-relay, and fan-out authorization/governance**.
 and the `Y`/`N` qualifiers are defined once in
 [`docs/parity-labels.md`](./parity-labels.md). The served server backends are
 Python (FastAPI), Go, C#, Rust, and Cloudflare; the TypeScript server is
-`partial` (no PAM, no state kept across a restart, no manager), and is named
+`partial` (no PAM, no state kept across a restart), and is named
 below where it serves a control.
 
 | Surface | Python FastAPI | Cloudflare Worker | Go | C# | Rust | Notes |

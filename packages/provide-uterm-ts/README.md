@@ -90,10 +90,32 @@ It does **not** serve:
 - litevirt consoles;
 - PAM logins and their capture;
 - previous sessions, or any state that outlives the process except the
-  recordings, the audit log and the connection profiles;
-- a fleet of agents: there is no counterpart of `uterm-manager`.
+  recordings, the audit log and the connection profiles.
 
 Some of these exist here as tested libraries.
+
+### The manager
+
+`uterm-ts manager [--host HOST] [--port PORT]` starts agents, watches them,
+starts them again and ends them, and serves the REST API, the WebSockets and the
+environment variables of the reference's `uterm-manager`. By itself it knows no
+kind of worker, so it only watches the agents that register with it. Whoever has
+workers builds it instead with `createManagerApp` and `serveManager` of
+`provide-uterm-ts/manager`, which take them, the settings and the hooks; the
+manager's MCP tools are there as `callManagerTool`.
+
+It differs from the reference where that would lose an agent or start one that
+nobody wants:
+
+- ending or forgetting the whole fleet asks for none, so that the next round does
+  not start all of them again;
+- there are never more than `max_agents`, however they are started;
+- the agents end with the manager, and a restarted one starts with a clean record;
+- a command has a number of its own that is not used again;
+- an option it does not know is an error, and there is no `--log-level`: that is
+  the level of the web server the reference runs on;
+- without a token, it answers only what is asked for under a name of this machine,
+  and no web page that is not in `cors_origins`.
 
 ### The other commands
 
