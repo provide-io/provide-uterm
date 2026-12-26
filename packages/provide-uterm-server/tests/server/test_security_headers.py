@@ -171,8 +171,8 @@ class TestFieldToHeaderMapping:
 
         Behavioral flags (``mode``, ``dev_mode_acknowledged``,
         ``block_private_connector_targets``, ``metrics_require_auth``,
-        ``default_session_visibility``, ``egress_proxy_url``) are excluded
-        because they control connector egress, mode selection, metrics access,
+        ``default_session_visibility``, ``ushell_block_private_addresses``,
+        ``egress_proxy_url``) are excluded because they control egress, mode selection, metrics access,
         session default visibility, or outbound requests — not HTTP response
         headers.
         """
@@ -182,6 +182,7 @@ class TestFieldToHeaderMapping:
             "block_private_connector_targets",
             "metrics_require_auth",
             "default_session_visibility",
+            "ushell_block_private_addresses",
             "egress_proxy_url",
         }
         config_fields = {f for f in SecurityConfig.model_fields if f not in _NON_HEADER_FIELDS}
