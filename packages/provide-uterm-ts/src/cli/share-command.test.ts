@@ -94,6 +94,13 @@ describe("uterm-ts share", () => {
     expect(command.said).toEqual(["uterm-ts share: the server has ended the tunnel"]);
   });
 
+  it("passes on why the server has ended it, without what a terminal would act on", async () => {
+    const { server, command } = await share(["cat"]);
+    (await server.tunnel()).ws.close(4410, " the token\x1b[2J is no good ");
+    expect(await command.code).toBe(1);
+    expect(command.said).toEqual(["uterm-ts share: the server has ended the tunnel: the token[2J is no good"]);
+  });
+
   it("shares this terminal, until Ctrl-C", async () => {
     const { terminal, typed, output, modes } = started();
     const { server, command } = await share(["--attach"], terminal);

@@ -7,7 +7,7 @@
 
 import type { AddressInfo } from "node:net";
 import { parseArgs } from "node:util";
-import { InspectProxy, InterceptGate, shownOnTerminal } from "../tunnelclient/index.ts";
+import { InspectProxy, InterceptGate, type NodeTunnelSocket, shownOnTerminal } from "../tunnelclient/index.ts";
 import { type Command, parsed, portOf, type Surroundings, UsageError } from "./command.ts";
 import {
   DEFAULT_INTERCEPT_TIMEOUT_ACTION,
@@ -19,7 +19,7 @@ import {
 import { listenLocally } from "./tunnel-command.ts";
 import {
   planned,
-  SERVER_ENDED,
+  serverEnded,
   serverOf,
   stopSignal,
   TUNNEL_OPTIONS,
@@ -84,7 +84,7 @@ async function runInspect(argv: readonly string[], { env, print, say, until }: S
   const args = optionsOf(argv);
   const { port, server } = args;
   const stopped = stopSignal(until);
-  let lost = false;
+  let lost: NodeTunnelSocket | undefined;
   await withTunnel(
     {
       ...args,
@@ -114,15 +114,15 @@ async function runInspect(argv: readonly string[], { env, print, say, until }: S
         say(`proxy listening on http://localhost:${(local.address() as AddressInfo).port}`);
         whenStopped(stopped, () => void tunnel.close());
         await proxy.receive();
-        lost = !stopped.aborted;
+        lost = stopped.aborted ? undefined : tunnel;
       } finally {
         local.close();
         local.closeAllConnections();
       }
     },
   );
-  if (lost) {
-    throw new Error(SERVER_ENDED);
+  if (lost !== undefined) {
+    throw serverEnded(lost);
   }
   return 0;
 }
