@@ -27,24 +27,18 @@ const OTHER_ACCOUNT = "this server runs a session as its own account and no othe
 
 /** The one account a session can be: the server's own. */
 function ownAccount(): UidMap {
-  const own = userInfo();
-  const entry: PasswdEntry = {
-    uid: own.uid,
-    gid: own.gid,
-    home: own.homedir,
-    shell: String(own.shell),
-    name: own.username,
-  };
-  const only = (is: boolean): PasswdEntry => {
-    if (!is) {
+  // A session without a requested account needs no access to the user database.
+  const only = (key: "username" | "uid", requested: string | number): PasswdEntry => {
+    const own = userInfo();
+    if (own[key] !== requested) {
       throw new ConnectorRefusedError(OTHER_ACCOUNT);
     }
-    return entry;
+    return { uid: own.uid, gid: own.gid, home: own.homedir, shell: String(own.shell), name: own.username };
   };
   // Running as itself is no privilege it gives away, whoever it is.
   return new UidMap({
     allowRoot: true,
-    passwd: { byName: (name) => only(name === own.username), byUid: (uid) => only(uid === own.uid) },
+    passwd: { byName: (name) => only("username", name), byUid: (uid) => only("uid", uid) },
   });
 }
 
