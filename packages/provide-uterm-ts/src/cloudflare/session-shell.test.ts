@@ -340,10 +340,11 @@ describe("a session that is a shell", () => {
 
 describe("a shell whose object was asleep", () => {
   it("goes on at the prompt without a word", async () => {
-    const { app } = await shell();
+    const { app, admin: before } = await shell();
+    before.take();
     const [admin] = app.evict() as [FakeSocket];
     await app.quiet();
-    admin.take();
+    expect(admin.take()).toEqual([]);
     expect(await app.told("GET")).toMatchObject({ connected: true, lifecycle_state: "running" });
     await app.say(admin, "clear\r");
     await app.quiet();
