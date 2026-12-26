@@ -99,6 +99,7 @@ class RecordingRuntime:
         self.config = _Config(case.get("resume_on", True))
         self.store = _Store(self.actions)
         self.hijack = _Hijack(HIJACK_ID if case.get("held_hijack") else None)
+        self._ushell = None
         self._worker_generation = None
         self._ended_sockets: set[str] = set()
 
