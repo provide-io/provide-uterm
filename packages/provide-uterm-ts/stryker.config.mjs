@@ -151,7 +151,8 @@ export default {
   ],
 
   vitest: {
-    configFile: "vitest.config.ts",
+    // Without the few tests that cannot run in a thread.
+    configFile: "vitest.mutation.config.ts",
   },
 
   // NOTE on the typescript-checker plugin: intentionally NOT enabled here.
