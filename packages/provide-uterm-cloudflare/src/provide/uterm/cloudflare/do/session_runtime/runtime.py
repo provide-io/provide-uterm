@@ -82,7 +82,10 @@ class SessionRuntime(
 
     def __init__(self, ctx: Any, env: Any):
         super().__init__(ctx, env)
+        from provide.uterm.cloudflare.turns import Turns
+
         self.config = CloudflareConfig.from_env(env)
+        self.turns = Turns(self)
         sql_exec = getattr(getattr(ctx, "storage", object()), "sql", None)
         if sql_exec is None or not hasattr(sql_exec, "exec"):
             raise RuntimeError("Durable Object sqlite storage is required")
@@ -211,17 +214,25 @@ class SessionRuntime(
             return
         self._entry_due_at = now + _ENTRY_TTL_S
         self._learn_credentials(entry)
-        # Kept nowhere else, and so read with the tokens each time.
-        self.meta["presence"] = bool(entry.get("presence"))
-        if is_described(self.meta):
+        if not is_described(self.meta) and is_described(entry):
+            self._learn_what_it_is(entry)
             return
-        if not is_described(entry):
+        self._learn_turn_settings(entry)
+        if not is_described(self.meta):
             # What a worker's connection left there says nothing of the session.
             self._entry_due_at = now + _ENTRY_RETRY_S
-            return
-        self._learn_what_it_is(entry)
+
+    def _learn_turn_settings(self, entry: dict[str, Any]) -> None:
+        # Kept nowhere else, and so read with the tokens each time.
+        from provide.uterm.cloudflare.turns import FIELDS, problem
+
+        self.meta["presence"] = entry.get("presence") is True and problem(entry) is None
+        self.turns.overrides = {k: entry[k] for k in FIELDS[1:] if k in entry}
+        if not self.meta["presence"]:
+            self.turns.reset()
 
     def _learn_what_it_is(self, entry: dict[str, Any]) -> None:
+        self._learn_turn_settings(entry)
         if is_a_shell(self.worker_id):
             self.input_mode = "open" if entry.get("input_mode", "open") == "open" else "hijack"
         self.meta = {
@@ -232,7 +243,7 @@ class SessionRuntime(
             "visibility": entry["visibility"],
             "owner": entry.get("owner"),
             "tenant_id": entry.get("tenant_id"),
-            "presence": bool(entry.get("presence")),
+            "presence": self.meta["presence"],
         }
 
     def _learn_credentials(self, entry: dict[str, Any]) -> None:

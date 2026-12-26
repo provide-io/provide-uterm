@@ -191,6 +191,7 @@ class CloudflareConfig:
     security_ushell_block_private_addresses: bool = False
     deckmux_auto_transfer_idle_s: int = 30
     deckmux_keystroke_queue: str = "display"
+    deckmux_keystroke_replay_confirm: bool = True
     # Browser WS resume-token TTL (seconds). Consumed by create_resume_token /
     # _handle_resume via getattr(config, "resume_ttl_s", 300).
     resume_ttl_s: int = 300
@@ -268,6 +269,9 @@ class CloudflareConfig:
                     _log.warning("JWT_ROLE_MAP is valid JSON but not an object — ignored: %s", type(parsed).__name__)
             except (ValueError, TypeError):
                 _log.warning("JWT_ROLE_MAP contains invalid JSON — ignored: %r", role_map_raw[:200])
+        queue = _get("DECKMUX_KEYSTROKE_QUEUE", "display") or "display"
+        if queue not in ("display", "replay"):
+            raise ValueError("DECKMUX_KEYSTROKE_QUEUE must be 'display' or 'replay'")
         retention = _get("SESSION_RETENTION_S", "86400")
         if not re.fullmatch(r"[0-9]{1,10}", retention) or not 1 <= int(retention) <= 2147483647:
             raise ValueError("SESSION_RETENTION_S must be a whole number between 1 and 2147483647")
@@ -322,8 +326,9 @@ class CloudflareConfig:
             security_referrer_policy=_get_optional("SECURITY_REFERRER_POLICY"),
             security_permissions_policy=_get_optional("SECURITY_PERMISSIONS_POLICY"),
             security_ushell_block_private_addresses=_get_bool("SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES", default=False),
-            deckmux_auto_transfer_idle_s=max(1, int(_get("DECKMUX_AUTO_TRANSFER_IDLE_S", "30"))),
-            deckmux_keystroke_queue=_get("DECKMUX_KEYSTROKE_QUEUE", "display") or "display",
+            deckmux_auto_transfer_idle_s=max(0, int(_get("DECKMUX_AUTO_TRANSFER_IDLE_S", "30"))),
+            deckmux_keystroke_queue=queue,
+            deckmux_keystroke_replay_confirm=_get_bool("DECKMUX_KEYSTROKE_REPLAY_CONFIRM", True),
             resume_ttl_s=max(30, int(_get("RESUME_TTL_S", "300"))),
             hijack_lease_s=max(1, min(3600, int(_get("HIJACK_LEASE_S", "60")))),
             resume_enabled=_get_bool("RESUME_ENABLED", default=True),

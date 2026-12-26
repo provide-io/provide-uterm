@@ -228,6 +228,8 @@ async def _end(runtime: RuntimeProtocol, forget: Callable[[], None], *, due: flo
                         return
         # First: a session that cannot be erased would be back after a while.
         forget()
+        if turns := getattr(runtime, "turns", None):
+            turns.reset()
         sockets = [
             runtime.worker_ws,
             *getattr(runtime, "browser_sockets", {}).values(),

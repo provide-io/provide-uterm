@@ -140,6 +140,8 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
             async with runtime.input_delivery_guard():
                 refusal = _refusal_to_drive(runtime, ws)
                 if refusal is None:
+                    if turns := getattr(runtime, "turns", None):
+                        turns.activity(ws)
                     await runtime.push_worker_input(str(frame.get("data", "")))
             if refusal is not None:
                 await runtime.send_ws(ws, {"type": "error", "message": refusal})
@@ -303,7 +305,14 @@ async def _handle_presence_message(runtime: RuntimeProtocol, ws: CFWebSocket, fr
     frame_type = frame.get("type")
     sender_key = runtime.ws_key(ws)
 
-    # control_request: relay only to the current hijack owner (if any).
+    turns = getattr(runtime, "turns", None)
+    if frame_type == "queued_input" or (frame_type == "control_request" and runtime.hijack.session is None and turns):
+        if turns:
+            await turns.handle(ws, frame)
+        return
+    if turns and frame.get("typing") is True:
+        turns.activity(ws)
+    # Preserve requests to the real lease holder. Never send somebody's keys along.
     if frame_type == "control_request":
         owner_key = None
         active = runtime.hijack.session
@@ -315,12 +324,14 @@ async def _handle_presence_message(runtime: RuntimeProtocol, ws: CFWebSocket, fr
                     break
         if owner_key is not None and owner_key != sender_key:
             try:
-                await runtime.send_ws(target_ws, frame)
+                await runtime.send_ws(target_ws, {"type": "control_request"})
             except Exception:
                 await runtime.remove_browser_socket(target_ws)
         return
 
-    # presence_update / queued_input: relay to all other browsers.
+    # A browser cannot impersonate another participant or supply a queue here.
+    frame = {k: v for k, v in frame.items() if k not in {"keys", "queued_keys", "is_owner"}}
+    frame["user_id"] = sender_key
     all_ws = runtime._all_live_sockets()  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
     for other_ws in all_ws:
         if runtime._socket_role(other_ws) != "browser":  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
