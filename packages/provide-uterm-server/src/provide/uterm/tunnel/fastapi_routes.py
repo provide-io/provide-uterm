@@ -106,6 +106,7 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
         output = _TerminalText()
         cleanup_task: asyncio.Task[None] | None = None
         try:
+            await hub.touch_activity(worker_id)
             if registry is not None:
                 await registry.set_tunnel_connected(worker_id, True)
             logger.info("tunnel_worker_connected worker_id=%s", worker_id)
@@ -140,6 +141,7 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
                     except ValueError as exc:
                         logger.warning("tunnel_bad_http_frame worker_id=%s error=%s", worker_id, exc)
                         continue
+                    await hub.touch_activity(worker_id)
                     await hub.broadcast(worker_id, http_msg)
                     await hub.append_event(worker_id, http_msg.get("type", "http"), http_msg)
                 else:
@@ -154,8 +156,11 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
 
 
 async def _show(hub: TermHub, worker_id: str, text: str) -> None:
+    """It is the session's output as any worker's is: activity, for its viewers, and one of its events."""
     if text:
+        await hub.touch_activity(worker_id)
         await hub.broadcast(worker_id, cast("dict[str, Any]", make_term_frame(text, ts=time.time())))
+        await hub.append_event(worker_id, "term", {"data": text})
 
 
 def _is_the_tunnels_agent(websocket: WebSocket, provided: str, tokens: dict[str, object]) -> bool:
