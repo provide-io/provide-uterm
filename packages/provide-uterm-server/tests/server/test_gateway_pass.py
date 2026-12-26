@@ -58,6 +58,7 @@ def ask(judge: gp.PassVerifier, request: dict[str, Any]) -> dict[str, Any]:
             now=request["now"],
         )
     except gp.PassRefusedError as exc:
+        assert str(exc) == exc.reason
         return {"refused": exc.reason, "proved": exc.refused is not None}
     return {"pass": asdict(said)}
 
@@ -108,6 +109,10 @@ def test_the_origin_of_a_server(row: dict[str, Any]) -> None:
     assert gp.is_safe_origin(row["audience"]) is row["safe"]
 
 
+def test_what_ends_in_the_name_of_this_machine_is_not_this_machine() -> None:
+    assert not gp.is_safe_origin("http://example.com://localhost")
+
+
 @pytest.mark.parametrize("row", CORPUS["gateway_ids"], ids=lambda row: repr(row["id"]))
 def test_what_may_name_a_gateway(row: dict[str, Any]) -> None:
     assert gp.is_gateway_id(row["id"]) is row["valid"]
@@ -120,6 +125,7 @@ def test_what_may_be_the_key_of_a_gateway(row: dict[str, Any]) -> None:
         return
     with pytest.raises(ValueError, match=row["error"]) as refused:
         gp.load_gateway_key(row["pem"])
+    assert str(refused.value) == row["error"]
     # A private key pasted by mistake is not repeated by whatever prints the error.
     assert refused.value.__cause__ is None
     assert refused.value.__context__ is None or refused.value.__suppress_context__
@@ -137,6 +143,14 @@ def test_a_gateway_makes_what_a_server_takes(row: dict[str, Any]) -> None:
     assert claims == row["claims"]
     request = {"authorization": [made], "other_credentials": False, **row}
     assert ask(verifier(), request)["pass"]["act"] == row["act"]
+
+
+def test_a_pass_is_as_short_as_json_can_be() -> None:
+    header, claims = (
+        base64.urlsafe_b64decode(part + "==").decode() for part in make().removeprefix("UtermGateway ").split(".")[:2]
+    )
+    assert header == json.dumps(json.loads(header), separators=(",", ":"))
+    assert claims == json.dumps(json.loads(claims), separators=(",", ":"))
 
 
 def test_every_pass_is_another() -> None:

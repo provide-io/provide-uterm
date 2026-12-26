@@ -329,8 +329,8 @@ def _decode(text: str) -> bytes:
 def _object(data: bytes) -> dict[str, Any]:
     """The JSON object *data* is; a name that comes twice, or what is no JSON, is refused.
 
-    A number that is not written in digits alone becomes ``None``, which no
-    claim may be.
+    A number that is not written in digits alone becomes ``None`` or a float,
+    neither of which a claim may be.
     """
 
     def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -347,7 +347,6 @@ def _object(data: bytes) -> dict[str, Any]:
             data.decode(),
             object_pairs_hook=_pairs,
             parse_int=_digits,
-            parse_float=lambda _text: None,
             parse_constant=lambda _text: _malformed(),
         )
         # Half of a surrogate pair is no character: this raises for one, in any text.

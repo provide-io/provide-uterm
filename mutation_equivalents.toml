@@ -1925,3 +1925,7 @@ afterwards, so None and False are indistinguishable."""
 mutant = "provide.uterm.server.public_key_text.x_algorithms_for_key__mutmut_9"
 reason = """Codec-name case flip: `key.decode("latin-1")` -> `"LATIN-1"`. The codec registry looks
 names up without regard to case, so both decode alike."""
+# --- server/gateway_pass.py ---
+[[equivalent]]
+mutant = "provide.uterm.server.gateway_pass.x__object__mutmut_18"
+reason = "json.dumps(value, ensure_ascii=False->None); json only asks whether ensure_ascii is true, so None and False choose the same encoder and write the same text. Unobservable."

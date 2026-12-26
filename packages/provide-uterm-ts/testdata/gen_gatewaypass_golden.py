@@ -175,6 +175,8 @@ def rows() -> list[dict[str, Any]]:
         # The clock, at its edges.
         row("the longest lifetime", None, bearing(token(claims(exp=NOW + 60)))),
         spoiled("a second longer than that", "lifetime", exp=NOW + 61),
+        row("the shortest lifetime", None, bearing(token(claims(exp=NOW + 1)))),
+        spoiled("the last moment that every port reads exactly", "lifetime", exp=2**53 - 1),
         spoiled("no lifetime at all", "lifetime", exp=NOW),
         spoiled("over before it began", "lifetime", exp=NOW - 1),
         row("the last moment, skew included", None, bearing(GOOD), now=NOW + 44.999),
@@ -295,6 +297,7 @@ def rows() -> list[dict[str, Any]]:
         row("a signature spelt another way", "malformed", bearing(GOOD[:-1] + chr(ord(GOOD[-1]) + 1))),
         row("a part no bytes spell", "malformed", bearing(f"{GOOD}A" + "AA")),
         row("a signature a byte short", "signature", bearing(token(claims(), signature=RAW_SIGNATURE[:-1]))),
+        row("a signature two bytes long that ends in X", "signature", bearing(token(claims(), signature=RAW_SIGNATURE + b"\0W"))),
         row("a signature a byte long", "signature", bearing(token(claims(), signature=RAW_SIGNATURE + b"\0"))),
         row("a signature in DER", "signature", bearing(token(claims(), signature=b"\x30\x44\x02\x20" + RAW_SIGNATURE[:32] + b"\x02\x20" + RAW_SIGNATURE[32:]))),
         row("a signature of zeros", "signature", bearing(token(claims(), signature=bytes(64)))),

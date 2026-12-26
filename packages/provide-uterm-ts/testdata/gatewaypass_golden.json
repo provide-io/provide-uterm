@@ -309,6 +309,41 @@
    "proved": true
   },
   {
+   "name": "the shortest lifetime",
+   "authorization": [
+    "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMDEsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.e-Iv05Am3voRuLy4AXbV6F0FRIQdnTqXGz_gVJQFE86F_idgi2-Kdb_mnSi7UhMdHfWQgaUifMKPafKK6hh-Uw"
+   ],
+   "other_credentials": false,
+   "act": "key",
+   "session_id": null,
+   "now": 1800000000,
+   "server": {},
+   "pass": {
+    "gateway": "office",
+    "audience": "https://uterm.example.com",
+    "issued_at": 1800000000,
+    "expires_at": 1800000001,
+    "pass_id": "d74ff0ee8da3b9806b18c877dbf29bbd",
+    "act": "key",
+    "fingerprint": "SHA256:N10r7Ux2f+reltADXOWzELOqpn0JJ0C29NU/W/GhqSE",
+    "address": "192.0.2.7",
+    "session_id": null
+   }
+  },
+  {
+   "name": "the last moment that every port reads exactly",
+   "authorization": [
+    "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjkwMDcxOTkyNTQ3NDA5OTEsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.R2zCUkoFDAy6zjLqxBz8IdBbHYoVGsYvDU6C_qlO940g065oOrs54_NyaRBMAMjt2WZPm-36ULTiWHwBjFaxtA"
+   ],
+   "other_credentials": false,
+   "act": "key",
+   "session_id": null,
+   "now": 1800000000,
+   "server": {},
+   "refused": "lifetime",
+   "proved": true
+  },
+  {
    "name": "no lifetime at all",
    "authorization": [
     "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMDAsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.ZIQr6tp0Sg6xQaNmi9MZCfA5PQRAnd6lpn2D7oEDi6aCR5LBWvYNGiutZGjzI-E2c_No-qrIXhDAkrnO6A8pfw"
@@ -1792,6 +1827,19 @@
    "name": "a signature a byte short",
    "authorization": [
     "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.s62-YKnKvo4OkVFre0eCIt2pVRGIm1nmcI1zvIaf4zJrTeFmaSkyz8PMcnjvhFCHAG-3IMBENPVzPBUaREjp"
+   ],
+   "other_credentials": false,
+   "act": "key",
+   "session_id": null,
+   "now": 1800000000,
+   "server": {},
+   "refused": "signature",
+   "proved": false
+  },
+  {
+   "name": "a signature two bytes long that ends in X",
+   "authorization": [
+    "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.s62-YKnKvo4OkVFre0eCIt2pVRGIm1nmcI1zvIaf4zJrTeFmaSkyz8PMcnjvhFCHAG-3IMBENPVzPBUaREjpvABX"
    ],
    "other_credentials": false,
    "act": "key",
