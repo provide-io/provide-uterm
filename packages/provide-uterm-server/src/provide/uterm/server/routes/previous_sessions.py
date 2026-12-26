@@ -35,7 +35,6 @@ neither of.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -46,6 +45,7 @@ from provide.uterm.server.audit import audit_event
 from provide.uterm.server.bridge.hub.refusals import refusals_answered
 from provide.uterm.server.capture_record import RecordError
 from provide.uterm.server.config_schema_session import SessionDefinition
+from provide.uterm.server.json_bodies import NoJsonObjectError, json_object
 from provide.uterm.server.models import validation_error_message
 from provide.uterm.server.routes._helpers import SessionId, authz, principal, source_ip
 
@@ -203,13 +203,9 @@ async def may_update_previous(p: Principal, az: AuthorizationService, record: Ca
 async def _body_object(request: Request) -> dict[str, Any]:
     """The request body as a JSON object, or 422: read here, after the caller and the session are known."""
     try:
-        payload = json.loads(await request.body())
-    except ValueError:
-        # Malformed JSON, bytes that are not UTF-8, and no body at all.
+        return await json_object(request)
+    except NoJsonObjectError:
         raise _invalid_body() from None
-    if not isinstance(payload, dict):
-        raise _invalid_body()
-    return payload
 
 
 async def update_previous_session(request: Request, session_id: SessionId) -> dict[str, Any]:

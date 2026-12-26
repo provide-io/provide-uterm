@@ -49,8 +49,11 @@ export function jsonText(headers: Headers, sent: Uint8Array): string | Response 
   }
 }
 
-/** What a request carries as JSON, `unreadable` for what is none, undefined without a body, or the refusal. */
-async function carried(request: Request, unreadable: () => Response | undefined): Promise<unknown> {
+/**
+ * What a request carries as JSON: undefined without a body, and the refusal for
+ * one that is of another type, or of none, or cannot be read.
+ */
+export async function sentJson(request: Request): Promise<unknown> {
   const text = jsonText(request.headers, await request.bytes());
   if (text instanceof Response || text === "") {
     return text || undefined;
@@ -58,33 +61,26 @@ async function carried(request: Request, unreadable: () => Response | undefined)
   try {
     return readJson(text.replace(BYTE_ORDER_MARK, ""));
   } catch {
-    return unreadable();
+    return refusal(422, NO_OBJECT);
   }
 }
 
 /**
- * What a request carries as JSON: undefined without a body, and the refusal for
- * one that is of another type, or of none, or cannot be read.
- */
-export const sentJson = (request: Request): Promise<unknown> => carried(request, () => refusal(422, NO_OBJECT));
-
-/** The same for a door with its own words for what cannot be read: that is undefined, like no body. */
-export const readableJson = (request: Request): Promise<unknown> => carried(request, () => undefined);
-
-/**
- * The JSON object in a request, or the refusal when there is none.
+ * The JSON object in a request, or the refusal when there is none, for which a
+ * route may have words of its own.
  *
  * `NaN` and `Infinity` are taken, as Python's reader takes them, and are both
  * a number that is not finite. A field that wants one that is can say so then.
  */
-export async function jsonObject(request: Request): Promise<Record<string, unknown> | Response> {
+export async function jsonObject(
+  request: Request,
+  none = () => refusal(422, NO_OBJECT),
+): Promise<Record<string, unknown> | Response> {
   const body = await sentJson(request);
   if (body instanceof Response) {
-    return body;
+    return body.status === 422 ? none() : body;
   }
-  return typeof body === "object" && body !== null && !Array.isArray(body)
-    ? (body as Record<string, unknown>)
-    : refusal(422, NO_OBJECT);
+  return typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : none();
 }
 
 /** An optional number, which may be written as text, or the refusal when it is not one or not finite. */

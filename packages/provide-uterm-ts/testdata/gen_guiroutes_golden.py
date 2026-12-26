@@ -16,8 +16,9 @@ recorded is every refusal as well as every success:
   whoever holds the hijack id. Possession of an unguessable string is not the
   same as being the one who asked for it.
 * **What a body may say.** An integer field written as a string is taken, a
-  boolean is not, and an unreadable body is an empty one rather than an
-  error — so the coercion is recorded field by field.
+  boolean is not, and a body that is no object is an error rather than an
+  empty one, which would click at the corner of the screen — so the coercion
+  is recorded field by field.
 
 * **When a console ends.** ``ends`` has the console that was attached for the
   REST routes and an open VNC page of the same session, and what is left of
@@ -50,7 +51,7 @@ from typing import Any
 from unittest import mock
 from unittest.mock import AsyncMock
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
 from provide.uterm.server.bridge.hub import TermHub
@@ -84,12 +85,10 @@ class _Request:
         self.scope: dict[str, Any] = {}
         self.state = SimpleNamespace(uterm_principal=principal)
         self.app = SimpleNamespace(state=SimpleNamespace(uterm_authz=authz, uterm_graphical_targets=targets))
-        self._body = body
-        self._bad_json = bad_json
+        self.headers = {"content-type": "application/json"}
+        self._body = b"{" if bad_json else json.dumps(body).encode()
 
-    async def json(self) -> Any:
-        if self._bad_json:
-            raise ValueError("not json")
+    async def body(self) -> bytes:
         return self._body
 
 
@@ -339,10 +338,11 @@ async def _run(case: dict[str, Any]) -> dict[str, Any]:
     )
 
     handler = _endpoint(hub, case["path"])
-    if case["path"] == ATTACH:
-        answer = _answer(await handler(request, worker_id=WORKER))
-    else:
-        answer = _answer(await handler(request, worker_id=WORKER, hijack_id=HIJACK))
+    of = {"worker_id": WORKER} if case["path"] == ATTACH else {"worker_id": WORKER, "hijack_id": HIJACK}
+    try:
+        answer = _answer(await handler(request, **of))
+    except HTTPException as refused:
+        answer = {"status": refused.status_code, "response": {"detail": refused.detail}}
 
     # A screenshot carries a lease expiry read off two clocks, so it says only
     # that there was one; what the conversion does is recorded separately.

@@ -332,11 +332,6 @@ public sealed partial class UtermServer
         {
             _deps.Hub.Registry.Get(workerId)!.InputMode = tdef.InputMode;
         }
-        var st = _deps.Hub.Registry.Get(workerId);
-        if (st is not null)
-        {
-            st.IsTunnelWorker = true;
-        }
 
         if (_deps.Registry is InMemorySessionRegistry mem)
         {
@@ -407,9 +402,7 @@ public sealed partial class UtermServer
                     .ConfigureAwait(false);
             }
 
-            await WebSocketCloseHandler.CloseAndTerminateAsync(
-                    ws, WebSocketCloseStatus.NormalClosure, "bye")
-                .ConfigureAwait(false);
+            await CloseWorkerAsync(workerId, ws).ConfigureAwait(false);
         }
     }
 

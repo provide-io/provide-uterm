@@ -49,6 +49,38 @@ public sealed class WorkerArrivalTests
         }
     }
 
+    [Fact]
+    public async Task A_lease_outlives_the_connection_of_its_worker()
+    {
+        foreach (var row in Rows("hub_connection_golden.json", "registers", 8))
+        {
+            var clock = new ManualClock(0);
+            clock.SetMonotonic(1000);
+            var ended = 0;
+            var hub = new TermHub(new TermHubConfig { Clock = clock, OnHijackChanged = (_, enabled, _) => ended += enabled ? 0 : 1 });
+            var owner = new object();
+            if (row.GetProperty("has_state").GetBoolean())
+            {
+                Assert.True(await hub.Conn.RegisterWorkerAsync("w", new RecordingWorker()));
+                var before = hub.Registry.Get("w")!;
+                if (row.GetProperty("rest_expiry") is { ValueKind: System.Text.Json.JsonValueKind.Number } expiry)
+                {
+                    before.HijackSession = new HijackSession { HijackId = "h", Owner = "me", LeaseExpiresAt = expiry.GetDouble() };
+                }
+
+                if (row.GetProperty("has_owner").GetBoolean()) (before.HijackOwner, before.HijackOwnerExpiresAt) = (owner, 1060);
+            }
+
+            var worker = new RecordingWorker();
+            Assert.True(await hub.Conn.RegisterWorkerAsync("w", worker));
+            var state = hub.Registry.Get("w")!;
+            Assert.Equal(row.GetProperty("prev_was_hijacked").GetBoolean(), ended == 1);
+            Assert.Equal(row.GetProperty("session_cleared").GetBoolean(), state.HijackSession is null);
+            Assert.Equal(row.GetProperty("owner_cleared").GetBoolean(), state.HijackOwner is null);
+            Assert.Same(worker, state.WorkerWs);
+        }
+    }
+
     [Theory]
     [InlineData("/ws/worker/w/term")]
     [InlineData("/tunnel/w")]
@@ -61,7 +93,8 @@ public sealed class WorkerArrivalTests
         older.Options.SetRequestHeader("Authorization", "Bearer " + s.Config.Auth.WorkerBearerToken);
         await older.ConnectAsync(new Uri($"ws{s.BaseUrl[4..]}{path}"), CancellationToken.None);
         Assert.Null(await C100Server.NextMessageAsync(older));
-        Assert.Equal(WebSocketCloseStatus.NormalClosure, older.CloseStatus);
+        Assert.Equal((WebSocketCloseStatus)4409, older.CloseStatus);
+        Assert.Equal("another connection of this worker took over", older.CloseStatusDescription);
         Assert.Same(newer, s.Hub.Registry.Get("w")!.WorkerWs);
     }
 }

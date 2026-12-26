@@ -560,11 +560,11 @@ public sealed partial class ResumeLifecycleIntegrationTests
         var result = await acquire;
         Assert.True(await replacementTransition.WaitAsync(TimeSpan.FromSeconds(1)));
 
-        await WaitUntilAsync(() => fixture.Worker.Actions.Count == 2);
+        // The lease was taken while the worker changed: it holds for the one that stands now.
         Assert.True(result.Ok);
-        Assert.Null(fixture.Hub.Registry.Get("resume-worker")!.HijackSession);
+        Assert.Equal("replace-worker", fixture.Hub.Registry.Get("resume-worker")!.HijackSession!.HijackId);
         Assert.Same(replacement, fixture.Hub.Registry.Get("resume-worker")!.WorkerWs);
-        Assert.Equal(["pause", "resume"], fixture.Worker.Actions);
-        Assert.Empty(replacement.Actions);
+        Assert.Equal(["pause"], fixture.Worker.Actions);
+        Assert.Equal(["pause"], replacement.Actions);
     }
 }

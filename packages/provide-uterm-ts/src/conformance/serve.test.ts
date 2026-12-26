@@ -45,7 +45,7 @@ describe("announcing", () => {
   it("serves the fan-out it claims, and lets nobody who is not there into a group", async () => {
     const { line, stop, finished } = await started();
     const headers = { Authorization: `Bearer ${String(line.token)}`, "Content-Type": "application/json" };
-    const body = JSON.stringify({ worker_ids: ["nobody"] });
+    const body = JSON.stringify({ name: "g", worker_ids: ["nobody"] });
     const answer = await fetch(`${line.base_url}/api/fanout/groups`, { method: "POST", headers, body });
     expect([answer.status, SERVER_CAPABILITIES.includes("fanout.rest.strict")]).toEqual([400, true]);
     stop();

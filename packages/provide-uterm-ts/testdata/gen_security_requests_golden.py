@@ -147,9 +147,15 @@ def _shown(value: Any) -> str:
     return f"{len(value)} characters" if isinstance(value, str) and len(value) > 20 else json.dumps(value)
 
 
+def _group(field: str, value: str) -> str:
+    """A new group with *field* as *value*, which is JSON; the others are good."""
+    named = {"worker_ids": '["s1"]', "name": '"g"', field: value}
+    return "{" + ", ".join(f'"{key}": {of}' for key, of in named.items()) + "}"
+
+
 FANOUT_FIELDS: list[tuple[str, str, str, str | None]] = [
     *(
-        (f"a fan-out {field} that is {kind}", "POST", FANOUT, f'{{"worker_ids": ["s1"], "{field}": {value}}}')
+        (f"a fan-out {field} that is {kind}", "POST", FANOUT, _group(field, value))
         for field, values in {
             "name": _NOT_TEXT,
             "mode": {**_NOT_TEXT, "no mode": '"both"'},
@@ -171,7 +177,7 @@ FANOUT_FIELDS: list[tuple[str, str, str, str | None]] = [
         for kind, value in _NOT_TEXT.items()
     ),
     *(
-        (f"a fan-out {field} of {_shown(value)}", "POST", FANOUT, json.dumps({"worker_ids": ["s1"], field: value}))
+        (f"a fan-out {field} of {_shown(value)}", "POST", FANOUT, _group(field, json.dumps(value)))
         for field, value in (
             *((field, value) for field in ("quiesce_ms", "max_response_ms") for value in (-1, 0, 600_000, 600_001)),
             *(("divergence_threshold", value) for value in (-0.01, 0, 1, 1.01)),
@@ -202,7 +208,7 @@ FANOUT_FIELDS: list[tuple[str, str, str, str | None]] = [
         "POST",
         FANOUT,
         (
-            '{"worker_ids": ["s1"], "error_pattern": null, "quiesce_ms": null, "max_response_ms": null, '
+            '{"name": "g", "worker_ids": ["s1"], "error_pattern": null, "quiesce_ms": null, "max_response_ms": null, '
             '"divergence_threshold": null}'
         ),
     ),
@@ -210,7 +216,7 @@ FANOUT_FIELDS: list[tuple[str, str, str, str | None]] = [
         "a fan-out group with numbers as text",
         "POST",
         FANOUT,
-        '{"worker_ids": ["s1"], "quiesce_ms": "1", "max_response_ms": "2", "divergence_threshold": "0.5"}',
+        '{"name": "g", "worker_ids": ["s1"], "quiesce_ms": "1", "max_response_ms": "2", "divergence_threshold": "0.5"}',
     ),
 ]
 
@@ -645,7 +651,7 @@ USHELL_REQUESTS: list[tuple[str, str, Any]] = [
     ("POST", "/worker/s1/hijack/{lease}/step", {}),
     ("POST", "/worker/s1/hijack/{lease}/heartbeat", {}),
     ("POST", "/worker/s1/input_mode", {"input_mode": "open"}),
-    ("POST", FANOUT, {"worker_ids": ["s1"]}),
+    ("POST", FANOUT, {"name": "g", "worker_ids": ["s1"]}),
     ("POST", "/api/sessions", {"session_id": "s3", "connector_type": "ushell"}),
     ("POST", "/api/connect", {"connector_type": "ushell"}),
     ("POST", "/api/connect", {"connector_type": " ushell "}),
@@ -766,7 +772,7 @@ def _corpus(home: str) -> dict[str, Any]:
         assert client.post("/api/sessions", json={"session_id": "s1"}, headers=ADMIN).status_code == 200
         # It stopped long ago, so an age filter that lets everything through deletes it.
         client.app.state.uterm_registry._runtimes["s1"]._stopped_at = 1.0  # type: ignore[attr-defined]
-        group = client.post(FANOUT, json={"worker_ids": ["s1"]}, headers=ADMIN).json()["group_id"]
+        group = client.post(FANOUT, json={"name": "g", "worker_ids": ["s1"]}, headers=ADMIN).json()["group_id"]
         return {
             "hijack_send_policy": [asyncio.run(_hijack_send_case(*case)) for case in HIJACK_SENDS],
             "cloudflare_tunnel": [asyncio.run(_cloudflare_tunnel_case(*case)) for case in CLOUDFLARE_TUNNELS],

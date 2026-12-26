@@ -296,12 +296,17 @@ def test_a_body_that_is_not_an_owner_or_visibility_is_422(
 
 
 def _raw_patch(client: TestClient, session_id: str, content: bytes | None, headers: dict[str, str]) -> Any:
-    return client.request("PATCH", f"/api/previous-sessions/{session_id}", content=content, headers=headers)
+    return client.request(
+        "PATCH",
+        f"/api/previous-sessions/{session_id}",
+        content=content,
+        headers={**headers, "content-type": "application/json"},
+    )
 
 
-# Bodies no object can be read from: none at all, malformed JSON, bytes that
-# are not UTF-8, and JSON that is not an object.
-_UNREADABLE = [None, b"", b"{not json", b"\xff\xfe", b"[1]", b'"owner"', b"null", b"7"]
+# Bodies no object can be read from: none at all, malformed JSON, and JSON that
+# is not an object.
+_UNREADABLE = [None, b"", b"{not json", b"[1]", b'"owner"', b"null", b"7"]
 
 
 @pytest.mark.parametrize("content", _UNREADABLE)
@@ -314,7 +319,7 @@ def test_a_body_that_is_not_an_object_is_422(client: TestClient, tmp_path: Path,
 
 # 401, then 404, then 403, then 422, whatever the body: a caller learns
 # nothing about the body's handling it could not learn without one.
-@pytest.mark.parametrize("content", [*_UNREADABLE, b'{"colour": "red"}'])
+@pytest.mark.parametrize("content", [*_UNREADABLE, b"\xff\xfe", b'{"colour": "red"}'])
 def test_a_body_is_judged_only_after_the_caller_and_the_session(client: TestClient, content: bytes | None) -> None:
     assert _raw_patch(client, PRIVATE, content, {}).status_code == 401
     unknown = _raw_patch(client, "pam-alice-capture-9-9", content, as_caller("root", "admin"))
