@@ -59,8 +59,8 @@ export async function handleMessage(
     }
     if (from === "browser") {
       await handleBrowserFrame(session, socket, frame);
-    } else if (!handleWorkerFrame(session, socket, frame)) {
-      return;
+    } else {
+      handleWorkerFrame(session, socket, frame);
     }
   }
 }
@@ -74,30 +74,29 @@ function refuse(session: Session, socket: RuntimeSocket, message: string): void 
 // The worker
 // ---------------------------------------------------------------------------
 
-/** @returns Whether the worker is still one to listen to. */
-function handleWorkerFrame(session: Session, socket: RuntimeSocket, frame: SessionFrame): boolean {
+function handleWorkerFrame(session: Session, socket: RuntimeSocket, frame: SessionFrame): void {
   switch (frame.type) {
     case "snapshot": {
       const screen = session.questions.take(frame);
       if (screen !== undefined) {
         session.publish(screen);
       }
-      return true;
+      return;
     }
     case "analysis":
       session.state.analysis = String(frame.formatted) || session.state.analysis;
       break;
     case "worker_hello":
       if (!greet(session, socket, frame)) {
-        return false;
+        // It was hung up on.
+        return;
       }
       break;
   }
   session.publish(frame);
-  return true;
 }
 
-/** Agree on a version with a worker, and take its mode over. */
+/** Agree on a version with a worker, and take its mode over. @returns Whether there is one, or it is hung up on. */
 function greet(session: Session, socket: RuntimeSocket, frame: SessionFrame): boolean {
   const range = (frame.protocol ?? {}) as { min?: number; max?: number };
   const legacy = Math.max(1, Number(frame.protocol_version ?? 1));
@@ -161,12 +160,13 @@ async function handleBrowserFrame(session: Session, socket: RuntimeSocket, frame
       break;
     case "presence_update":
     case "queued_input":
+      await session.learnEntry();
       if (session.meets(socket)) {
         session.broadcast(frame, (other) => other !== socket);
       }
       break;
     case "control_request":
-      askDriver(session, socket, frame);
+      await askDriver(session, socket, frame);
       break;
     case "http_action":
     case "http_intercept_toggle":
@@ -323,7 +323,8 @@ async function keepHijack(session: Session, socket: RuntimeSocket): Promise<void
 }
 
 /** Ask whoever drives to hand over. */
-function askDriver(session: Session, socket: RuntimeSocket, frame: SessionFrame): void {
+async function askDriver(session: Session, socket: RuntimeSocket, frame: SessionFrame): Promise<void> {
+  await session.learnEntry();
   if (!session.meets(socket)) {
     return;
   }
@@ -389,6 +390,7 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
   if (resumed.driving) {
     await session.broadcastHijackState();
   }
+  await session.learnEntry();
   session.send(socket, helloAgain(session, resumed.role, resumed.token, session.meets(socket)));
   session.send(socket, { ...session.hijackState(socket) });
 }

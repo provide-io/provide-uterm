@@ -175,13 +175,13 @@ describe("who is let in", () => {
     });
     const headers = { Cookie: `uterm_tunnel_s1=${link}` };
     const ask = async (who: string, method: string, path = "", body?: unknown): Promise<number> =>
-      (await app.ask(`/api/sessions/s1${path}`, { method, body, headers, token: await tokenFor(who, ["viewer"]) }))
+      (await app.ask(`/api/sessions/s1${path}`, { method, body, headers, token: await tokenFor(who, ["operator"]) }))
         .status;
     expect(await ask("carl", "PATCH", "", { visibility: "public" })).toBe(403);
     expect(await ask("carl", "POST", "/webhooks", { url: "https://hooks.example.com/" })).toBe(403);
     expect(await ask("carl", "DELETE")).toBe(403);
     expect(app.kv.session("s1")).toMatchObject({ visibility: "private" });
-    // Whose it is does not lose it by opening the link.
+    // Whose it is loses nothing by opening the link.
     expect(await ask("ann", "PATCH", "", { visibility: "operator" })).toBe(200);
   });
 

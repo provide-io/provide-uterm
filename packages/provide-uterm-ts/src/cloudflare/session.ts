@@ -46,6 +46,7 @@ import {
   onSocketClose,
   onSocketError,
   onSocketOpen,
+  presenceSync,
 } from "./session-lifecycle.ts";
 import { SessionQuestions } from "./session-questions.ts";
 import { SessionShell, SHELL_GENERATION } from "./session-shell.ts";
@@ -206,7 +207,12 @@ export class Session {
     return this.leaseOf(socket) !== undefined;
   }
 
-  /** Whether this browser and the others learn of each other. */
+  /** Have what the registry says of the session, which after a sleep nobody else knows. */
+  async learnEntry(): Promise<void> {
+    await this.entry.refresh(this.state.workerId, this.state.credentialsAt);
+  }
+
+  /** Whether this browser and the others learn of each other, as far as the entry was read. */
   meets(socket: RuntimeSocket): boolean {
     return this.entry.presence && !isOutsider(socket);
   }
@@ -315,6 +321,9 @@ export class Session {
     }
     this.#gone.add(socket);
     const role = socketKind(socket);
+    if (role === "browser" && !this.state.deleted) {
+      await this.learnEntry();
+    }
     const departure = {
       role,
       deleted: this.state.deleted,
@@ -719,15 +728,7 @@ export class Session {
     }
     const people = this.browsers.filter((other) => !isOutsider(other));
     const ids = this.registry.presenceIds({ exclude: socket, liveSockets: () => people });
-    this.send(socket, {
-      type: "presence_sync",
-      users: ids.map((id) => ({ user_id: id })),
-      config: {
-        auto_transfer_idle_s: this.config.deckmux_auto_transfer_idle_s,
-        keystroke_queue: this.config.deckmux_keystroke_queue,
-      },
-      ts: wallNow(),
-    });
+    this.send(socket, presenceSync(ids, this.config, wallNow()));
   }
 
   /**

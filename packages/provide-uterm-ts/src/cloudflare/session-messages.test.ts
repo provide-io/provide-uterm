@@ -307,6 +307,17 @@ describe("who else is there", () => {
     worker.take();
   });
 
+  it("is known after a sleep to whoever says something first, and by who leaves", async () => {
+    const { app, second: before } = await together();
+    before.take();
+    let [, first, second] = app.evict() as [FakeSocket, FakeSocket, FakeSocket];
+    await app.say(first, { type: "presence_update", typing: true });
+    expect(second.take()).toMatchObject([{ type: "presence_update", typing: true }]);
+    [, first, second] = app.evict() as [FakeSocket, FakeSocket, FakeSocket];
+    await app.hangUp(first);
+    expect(second.take()).toMatchObject([{ type: "presence_leave" }]);
+  });
+
   it("is nobody's business where that is switched off", async () => {
     const { app, admin } = await hijacked();
     const second = await app.browser("viewer");

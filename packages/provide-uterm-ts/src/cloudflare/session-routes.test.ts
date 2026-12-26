@@ -77,7 +77,7 @@ function session(entry: Record<string, unknown> = {}): Deployment {
   return app;
 }
 
-const ANN = "ann/viewer";
+const ANN = "ann/operator";
 
 /** The same with a worker and somebody who looks on. */
 async function running(): Promise<{ app: Deployment; worker: FakeSocket; browser: FakeSocket }> {
@@ -148,6 +148,8 @@ describe("who may ask", () => {
     const app = session({ visibility: "public" });
     const refusal = [403, { error: "owner or admin role required" }];
     expect(await as(app, "bob/operator", method, path)).toEqual(refusal);
+    // Whoever is a viewer now only watches what is theirs.
+    expect(await as(app, "ann/viewer", method, path)).toEqual(refusal);
     expect((await as(app, ANN, method, path))[0]).not.toBe(403);
     expect((await as(session(), "root/admin", method, path))[0]).not.toBe(403);
     expect(await as(session(), "bob/operator", method, path)).toEqual([403, { error: "forbidden" }]);
@@ -468,13 +470,9 @@ describe("the worker's coming and going", () => {
 });
 
 describe("the mode", () => {
-  it("is for admins to set", async () => {
+  it("is set for everybody", async () => {
     const app = session();
     expect(await as(app, ANN, "POST", "/mode", { input_mode: "open" })).toEqual([
-      403,
-      { error: "admin role required" },
-    ]);
-    expect(await as(app, "root/admin", "POST", "/mode", { input_mode: "open" })).toEqual([
       200,
       { ok: true, input_mode: "open", worker_id: "s1" },
     ]);
