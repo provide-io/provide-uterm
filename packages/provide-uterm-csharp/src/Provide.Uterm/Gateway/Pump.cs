@@ -128,18 +128,20 @@ public static class GatewayBindPolicy
 {
     public static bool IsLoopbackBindHost(string host)
     {
-        if (string.IsNullOrEmpty(host))
-        {
-            return false;
-        }
+        return host == "localhost" || (ParseLiteral(host) is { } ip && System.Net.IPAddress.IsLoopback(ip));
+    }
 
-        if (host is "127.0.0.1" or "::1" or "localhost" or "0.0.0.0" or "::")
-        {
-            // 0.0.0.0 / :: are not loopback — reject (fail-closed).
-            return host is "127.0.0.1" or "::1" or "localhost";
-        }
-
-        return System.Net.IPAddress.TryParse(host, out var ip) && System.Net.IPAddress.IsLoopback(ip);
+    // TryParse also accepts legacy numeric forms and bracketed URI hosts.
+    // Only an unambiguous address literal may authorize a local-only bind.
+    internal static System.Net.IPAddress? ParseLiteral(string host)
+    {
+        if (string.IsNullOrEmpty(host) || host[0] == '[') return null;
+        var zone = host.IndexOf('%');
+        if (zone >= 0 && (zone == host.Length - 1 || host.LastIndexOf('%') != zone)) return null;
+        if (!System.Net.IPAddress.TryParse(host, out var ip)) return null;
+        if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && ip.ToString() != host)
+            return null;
+        return ip;
     }
 
     /// <summary>
