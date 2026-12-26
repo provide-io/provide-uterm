@@ -55,8 +55,14 @@ func sendToBrowser(ctx context.Context, ws BrowserConn, payload string) error {
 // sequence already carries the same information.
 //
 // A term chunk is covered by the initial_snapshot the hello hands over, so
-// replaying it would print the screen twice, and hijack_state is sent to the
-// browser directly during startup. Those are correctly dropped.
+// replaying it would print the screen twice. It is correctly dropped.
+//
+// hijack_state is sent to the browser directly during startup too, and so are the
+// worker's presence and the input mode, in the hello. But each says how things were
+// when it was sent: a hijack that began between that and the activation was unknown
+// to the browser until the next change. What is held for a hijack_state is only that
+// there is one, because its owner is "me" for one browser and "other" for the rest;
+// it is made when it is delivered.
 //
 // snapshot was dropped on the reasoning that "a newer one supersedes it" —
 // which assumes there IS a newer one. A terminal that emits one burst and then
@@ -94,7 +100,8 @@ func survivesStartupWindow(msg map[string]any) bool {
 		return true
 	}
 	switch str(msg["type"]) {
-	case deckmux.MsgPresenceSync, deckmux.MsgPresenceLeave, deckmux.MsgControlTransfer, snapshotFrameType:
+	case deckmux.MsgPresenceSync, deckmux.MsgPresenceLeave, deckmux.MsgControlTransfer, snapshotFrameType,
+		"worker_connected", "worker_disconnected", "input_mode_changed":
 		return true
 	default:
 		return false
@@ -110,17 +117,21 @@ const startupBufferMaxFrames = 256
 // snapshotFrameType is held and coalesced rather than dropped — see above.
 const snapshotFrameType = "snapshot"
 
+// hijackStateFrameType says, like a snapshot, all there is to say, so only the newest
+// is worth keeping.
+const hijackStateFrameType = "hijack_state"
+
 // bufferStartupFrame holds msg for a browser still inside its startup window.
 // Caller holds hub.lock.
 func (h *TermHub) bufferStartupFrame(ws BrowserConn, msg map[string]any, workerID string) {
 	queued := h.startupPendingFrames[ws]
-	if str(msg["type"]) == snapshotFrameType {
-		// Absolute screen state: keep the newest and drop the one it replaces,
+	if kind := str(msg["type"]); kind == snapshotFrameType || kind == hijackStateFrameType {
+		// Absolute state: keep the newest and drop the one it replaces,
 		// so a terminal busy through the whole window cannot spend the cap on
 		// screens nobody will ever see.
 		kept := queued[:0]
 		for _, frame := range queued {
-			if str(frame["type"]) != snapshotFrameType {
+			if str(frame["type"]) != kind {
 				kept = append(kept, frame)
 			}
 		}
@@ -317,14 +328,18 @@ func (r *MessageRouter) viewFor(st *WorkerTermState) hijackStateView {
 	}
 }
 
-// browsersFor returns the non-startup-pending browsers for st (caller holds lock).
-func (r *MessageRouter) browsersFor(st *WorkerTermState) []BrowserConn {
+// whoHearsOfAHijack returns the browsers of st to tell now; those still in their
+// startup window are told when it ends. The caller holds the lock. Port of
+// _who_hears_of_a_hijack.
+func (r *MessageRouter) whoHearsOfAHijack(st *WorkerTermState, workerID string) []BrowserConn {
 	hub := r.hub
 	var out []BrowserConn
 	for ws := range st.Browsers {
-		if !hub.startupPendingBrowsers[ws] {
-			out = append(out, ws)
+		if hub.startupPendingBrowsers[ws] {
+			hub.bufferStartupFrame(ws, map[string]any{"type": hijackStateFrameType}, workerID)
+			continue
 		}
+		out = append(out, ws)
 	}
 	return out
 }
@@ -340,7 +355,7 @@ func (r *MessageRouter) BroadcastHijackState(ctx context.Context, workerID strin
 		hub.lock.Unlock()
 		return nil
 	}
-	browsers := r.browsersFor(st)
+	browsers := r.whoHearsOfAHijack(st, workerID)
 	v := r.viewFor(st)
 	hub.lock.Unlock()
 
@@ -360,7 +375,7 @@ func (r *MessageRouter) BroadcastHijackState(ctx context.Context, workerID strin
 		hub.lock.Unlock()
 		return nil
 	}
-	survivors := r.browsersFor(st2)
+	survivors := r.whoHearsOfAHijack(st2, workerID)
 	v2 := r.viewFor(st2)
 	hub.lock.Unlock()
 	_, err = r.sendHijackStateTo(ctx, workerID, survivors, v2, true)

@@ -326,7 +326,14 @@ func (c *ConnectionManager) ActivateBrowserBroadcasts(ctx context.Context, worke
 
 		for _, buffered := range batch {
 			frame := buffered
-			if str(buffered["type"]) == snapshotFrameType {
+			switch str(buffered["type"]) {
+			case hijackStateFrameType:
+				state, err := frameToMap(hub.HijackStateMsgFor(ctx, workerID, ws))
+				if err != nil {
+					return err
+				}
+				frame = state
+			case snapshotFrameType:
 				redacted, err := hub.Router.RedactSnapshotForRecipient(ctx, workerID, buffered, ws)
 				if err != nil {
 					return err
