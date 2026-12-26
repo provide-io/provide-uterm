@@ -675,3 +675,36 @@ reason = """\
 The check of a signature in the form ieee-p1363 refuses every other length by \
 itself.\
 """
+
+[[equivalent]]
+file = "src/server/gateways.ts"
+mutator = "StringLiteral"
+code = '(app.logger ?? getLogger("provide.uterm.server.auth")).info({ status, surface }, "gateway_login_refused");'
+original = '"provide.uterm.server.auth"'
+replacement = '""'
+reason = """\
+The name only labels the lines of the log, and no line says which logger wrote \
+it to whoever is served.\
+"""
+
+[[equivalent]]
+file = "src/server/gateways.ts"
+mutator = "EqualityOperator"
+code = "sessions: open.sort((left, right) => (left.session_id < right.session_id ? -1 : 1)),"
+original = "left.session_id < right.session_id"
+replacement = "left.session_id <= right.session_id"
+reason = """\
+They are ids of different sessions of one registry, so no two of them are the \
+same.\
+"""
+
+[[equivalent]]
+file = "src/server/ssh-keys.ts"
+mutator = "EqualityOperator"
+code = "return ROLES.indexOf(one) < ROLES.indexOf(other) ? one : other;"
+original = "ROLES.indexOf(one) < ROLES.indexOf(other)"
+replacement = "ROLES.indexOf(one) <= ROLES.indexOf(other)"
+reason = """\
+Where the two are equal they are the same role, and either of them is the \
+answer.\
+"""
