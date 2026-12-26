@@ -119,7 +119,10 @@ function paintByMasks(view: DataView, bits: number, count: number): Paint {
 /** What a file holds, without decoding its picture. */
 export function readBmp(file: Uint8Array): Bitmap {
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
-  const size = file.length < FILE_HEADER + 4 ? 0 : view.getUint32(FILE_HEADER, true);
+  if (file.length < FILE_HEADER + CORE_HEADER) {
+    throw new Error(DAMAGED);
+  }
+  const size = view.getUint32(FILE_HEADER, true);
   const isCore = size === CORE_HEADER;
   let at = FILE_HEADER + size;
   if (!HEADERS.includes(size) || file.length < at + (isCore ? 0 : 12)) {

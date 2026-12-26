@@ -22,11 +22,11 @@ export class Unpacked {
     let filled = 0;
     while (filled < length) {
       if (this.#part.length === 0) {
-        const { value } = await this.#reader.read().catch(() => ({ value: undefined }));
-        if (value === undefined) {
+        const part = await this.#reader.read().catch(() => undefined);
+        if (part?.value === undefined) {
           throw new Error(this.#truncated);
         }
-        this.#part = new Uint8Array(value);
+        this.#part = new Uint8Array(part.value);
       }
       const some = this.#part.subarray(0, length - filled);
       row.set(some, filled);

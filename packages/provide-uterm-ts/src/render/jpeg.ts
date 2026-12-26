@@ -36,8 +36,8 @@ export function isJpeg(data: Uint8Array): boolean {
 
 /** Where the next marker is: 0xFF and neither 0, which stands for that byte itself, nor a restart, nor more 0xFF. */
 function markerFrom(data: Uint8Array, from: number): number {
-  for (let at = data.indexOf(0xff, from); at !== -1 && at + 1 < data.length; at = data.indexOf(0xff, at + 1)) {
-    const kind = data[at + 1] as number;
+  for (let at = data.indexOf(0xff, from); at !== -1; at = data.indexOf(0xff, at + 1)) {
+    const kind = data[at + 1] ?? 0;
     if (kind !== 0 && kind !== 0xff && !(kind >= 0xd0 && kind <= 0xd7)) {
       return at;
     }
@@ -47,15 +47,11 @@ function markerFrom(data: Uint8Array, from: number): number {
 
 /** What a file says of itself, without decoding it. */
 export function readJpeg(data: Uint8Array): Jpeg {
-  const two = (at: number) => (data[at] as number) * 256 + (data[at + 1] as number);
+  const two = (at: number) => (data[at] ?? 0) * 256 + (data[at + 1] ?? 0);
   let size: { width: number; height: number } | undefined;
   let scans = 0;
   for (let at = markerFrom(data, 2); data[at + 1] !== END; ) {
     const kind = data[at + 1] as number;
-    // What follows has a length, which counts itself.
-    if (at + 4 > data.length || at + 2 + two(at + 2) > data.length) {
-      throw new Error(TRUNCATED);
-    }
     if (kind === START_OF_SCAN) {
       scans += 1;
     } else if (kind >= 0xc0 && kind <= 0xcf && !OTHER.includes(kind)) {
@@ -67,6 +63,7 @@ export function readJpeg(data: Uint8Array): Jpeg {
       }
       size = { height: two(at + 5), width: two(at + 7) };
     }
+    // What follows has a length, which counts itself. Behind the end there is no marker.
     at = markerFrom(data, at + 2 + Math.max(two(at + 2), 2));
   }
   if (size === undefined || scans === 0) {

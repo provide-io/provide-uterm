@@ -52,21 +52,17 @@ export interface AnsiFrames {
   fps: number;
 }
 
-/** Something that covers a part of the screen. */
-interface Placed {
-  left: number;
-  top: number;
+/** A screen, and the pictures that are laid on it one after the other. */
+interface Screen {
   width: number;
   height: number;
+  pictures: readonly { left: number; top: number; width: number; height: number }[];
 }
 
 /** What there is to draw, as far as it is known before it is decoded. */
 interface Source {
-  width: number;
-  height: number;
-  pictures: readonly Placed[];
-  /** What each frame takes, in pixels, where that is not the size of the screen. */
-  costs?: readonly number[];
+  /** What each frame takes, in pixels. */
+  costs: readonly number[];
   /** Seconds between the first frame and the next. */
   delay: number;
   screens(pause: Pause): AsyncGenerator<Pixels>;
@@ -74,62 +70,71 @@ interface Source {
 
 const TOO_LARGE = "image is too large";
 
+/** What each frame of a screen takes: nothing without a pixel, and too much with one that lies outside. */
+function costsOf({ width, height, pictures }: Screen): number[] {
+  const all = width * height;
+  return pictures.map((placed) => {
+    if (Math.min(all, placed.width * placed.height) === 0) {
+      return 0;
+    }
+    const isOutside = placed.left + placed.width > width || placed.top + placed.height > height;
+    return isOutside ? Number.POSITIVE_INFINITY : all;
+  });
+}
+
 function sourceOf(data: Uint8Array, codec: LoadCodec | undefined): Source {
   // The parts of a file go to the platform, which takes no memory that is shared.
   const own = data as Uint8Array<ArrayBuffer>;
   if (isGif(own)) {
     const gif = readGif(own, MAX_FRAMES);
-    return { ...gif, delay: (gif.pictures[0]?.delay ?? 0) / 100, screens: (pause) => gifScreens(gif, pause) };
+    const delay = (gif.pictures[0]?.delay ?? 0) / 100;
+    return { costs: costsOf(gif), delay, screens: (pause) => gifScreens(gif, pause) };
   }
   if (isPng(own)) {
     const png = readPng(own);
-    return { ...png, delay: (png.pictures[0] as PngPicture).delay, screens: (pause) => pngScreens(png, pause) };
+    const { delay } = png.pictures[0] as PngPicture;
+    return { costs: costsOf(png), delay, screens: (pause) => pngScreens(png, pause) };
   }
   if (isBmp(own)) {
     const bitmap = readBmp(own);
-    const { width, height } = bitmap;
-    const pictures = [{ left: 0, top: 0, width, height }];
-    return { width, height, pictures, delay: 0, screens: (pause) => bmpScreens(bitmap, pause) };
+    return { costs: [bitmap.width * bitmap.height], delay: 0, screens: (pause) => bmpScreens(bitmap, pause) };
   }
   if (isJpeg(own)) {
     const jpeg = readJpeg(own);
     const { width, height, scans } = jpeg;
     return {
-      ...{ width, height, pictures: [{ left: 0, top: 0, width, height }] },
       // The decoder does not let others in between, and a scan of no more than a few bytes takes it over all pixels.
       costs: [width * height * Math.max(1, scans / USUAL_SCANS)],
-      ...{ delay: 0, screens: () => jpegScreens(own, jpeg, codec) },
+      delay: 0,
+      screens: () => jpegScreens(own, jpeg, codec),
     };
   }
   if (isWebp(own)) {
     const webp = readWebp(own, MAX_FRAMES);
-    return { ...webp, delay: webp.pictures[0]?.delay ?? 0, screens: (pause) => webpScreens(webp, codec, pause) };
+    const delay = webp.pictures[0]?.delay ?? 0;
+    return { costs: costsOf(webp), delay, screens: (pause) => webpScreens(webp, codec, pause) };
   }
   if (isTiff(own)) {
     // Every page has a size of its own.
     const pages = readTiff(own, MAX_FRAMES);
     return {
-      ...{ width: Math.max(...pages.map((page) => page.width)), height: Math.max(...pages.map((page) => page.height)) },
-      pictures: pages.map(({ width, height }) => ({ left: 0, top: 0, width, height })),
       costs: pages.map((page) => Math.max(page.cost, page.width * page.height)),
-      ...{ delay: 0, screens: (pause) => tiffScreens(own, pages, pause) },
+      delay: 0,
+      screens: (pause) => tiffScreens(own, pages, pause),
     };
   }
   throw new Error("it is no PNG, GIF, JPEG, WebP, BMP or TIFF");
 }
 
 /** Refuse what is not to be decoded. A file of a few bytes can say that it has more pixels than memory holds. */
-function check({ width, height, pictures, costs }: Source): void {
-  const pixels = width * height;
-  if (pixels === 0 || pictures.length === 0 || pictures.some((placed) => placed.width * placed.height === 0)) {
+function check({ costs }: Source): void {
+  if (costs.length === 0 || costs.includes(0)) {
     throw new Error("there is nothing in it");
   }
-  const isOutside = (placed: Placed) => placed.left + placed.width > width || placed.top + placed.height > height;
   if (
-    pictures.length > MAX_FRAMES ||
-    (costs ?? [pixels]).some((cost) => cost > MAX_FRAME_PIXELS) ||
-    (costs?.reduce((sum, cost) => sum + cost, 0) ?? pixels * pictures.length) > MAX_PIXELS ||
-    pictures.some(isOutside)
+    costs.length > MAX_FRAMES ||
+    costs.some((cost) => cost > MAX_FRAME_PIXELS) ||
+    costs.reduce((sum, cost) => sum + cost, 0) > MAX_PIXELS
   ) {
     throw new Error(TOO_LARGE);
   }

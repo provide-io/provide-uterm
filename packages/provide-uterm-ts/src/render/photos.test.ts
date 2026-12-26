@@ -181,6 +181,99 @@ describe("what a file says of itself", () => {
   });
 });
 
+describe("the markers of a JPEG", () => {
+  const read = (...bytes: number[]) =>
+    said(Promise.resolve().then(() => readJpeg(Uint8Array.from([0xff, 0xd8, ...bytes]))));
+  const START = [0xff, 0xc0, 0, 8, 8, 0, 2, 0, 1, 0];
+  const SCAN = [0xff, 0xda, 0, 2];
+  const END = [0xff, 0xd9];
+
+  it("say its size and its scans", () => {
+    const all = (...bytes: number[]) => readJpeg(Uint8Array.from([0xff, 0xd8, ...bytes]));
+    const size = { width: 1, height: 2 };
+    expect(all(...START, ...SCAN, ...END)).toEqual({ ...size, scans: 1 });
+    // A 0 stands for the byte before it, and a restart or one more 0xFF for nothing.
+    const between = [7, 0xff, 0, 7, 0xff, 0xd0, 7, 0xff, 0xd7, 7, 0xff];
+    expect(all(...START, ...SCAN, ...between, ...SCAN, ...END)).toEqual({ ...size, scans: 2 });
+    // The last kind that says a size, and one below all of them that looks like it.
+    expect(all(...START.with(1, 0xcf), ...SCAN, ...END)).toEqual({ ...size, scans: 1 });
+    expect(all(...START.with(1, 0x02).with(8, 9), ...START, ...SCAN, ...END)).toEqual({ ...size, scans: 1 });
+  });
+
+  it("have to be there", async () => {
+    await expect(read(...SCAN, ...END)).resolves.toBe("damaged JPEG");
+    await expect(read(...START, ...END)).resolves.toBe("damaged JPEG");
+    await expect(read(...START, ...SCAN)).resolves.toBe("truncated JPEG");
+    await expect(read(...START, ...SCAN, 0xff)).resolves.toBe("truncated JPEG");
+    await expect(read(...START, 0xff)).resolves.toBe("truncated JPEG");
+    await expect(read(0, 2, 0, 1, 1)).resolves.toBe("truncated JPEG");
+  });
+});
+
+/** A WebP of these parts. */
+const webp = (...parts: [name: string, body: readonly number[]][]) => {
+  const bytes = parts.flatMap(([name, body]) => [
+    ...Buffer.from(name),
+    ...[body.length, 0, 0, 0],
+    ...body,
+    ...(body.length % 2 === 1 ? [0] : []),
+  ]);
+  return Uint8Array.from([...Buffer.from("RIFF"), bytes.length + 4, 0, 0, 0, ...Buffer.from("WEBP"), ...bytes]);
+};
+
+describe("the parts of a WebP", () => {
+  const LOSSY = [0, 0, 0, 0x9d, 0x01, 0x2a, 3, 0, 2, 0];
+  /** 414 by 5, by the bits after the first byte, with the same bytes at the same place as the other. */
+  const LOSSLESS = [0x2f, 0x9d, 0x01, 0x9d, 0x01, 0x2a, 0, 0, 0, 0];
+  const SCREEN = [0, 0, 0, 0, 2, 0, 0, 1, 0, 0];
+  const ALONE = { left: 0, top: 0, delay: 0, isBlended: false, isCleared: false };
+
+  it("say how large the picture is, and whether it can be seen through", () => {
+    const lossy = readWebp(webp(["VP8 ", LOSSY]), 1);
+    expect(lossy).toMatchObject({ width: 3, height: 2, pictures: [{ ...ALONE, hasOpacity: false }] });
+    const small = LOSSLESS.slice(0, 5).with(3, 0).with(4, 0);
+    const lossless = readWebp(webp(["VP8L", small]), 1);
+    expect(lossless).toMatchObject({ width: 414, height: 1, pictures: [{ ...ALONE, hasOpacity: false }] });
+    const thin = readWebp(webp(["VP8L", small.with(4, 0x10)]), 1);
+    expect(thin.pictures[0]?.hasOpacity).toBe(true);
+    expect(readWebp(webp(["VP8L", LOSSLESS.with(3, 0x9d).with(4, 0x01)]), 1).width).toBe(414);
+  });
+
+  it("are given to the decoder with an opacity of their own, but only where it counts", () => {
+    const opacity: [string, number[]] = ["ALPH", [0, 1]]; // codespell:ignore alph
+    const screen: [string, number[]] = ["VP8X", SCREEN];
+    const own = readWebp(webp(screen, opacity, ["VP8 ", LOSSY]), 1).pictures[0];
+    expect(own?.hasOpacity).toBe(true);
+    expect(own?.file).toEqual(webp(["VP8X", SCREEN.with(0, 0x10)], opacity, ["VP8 ", LOSSY]));
+    const other = readWebp(
+      webp(["VP8X", [...SCREEN.slice(0, 4), 157, 1, 0, 0, 0, 0]], opacity, ["VP8L", [0x2f, 157, 1, 0, 0]]),
+      1,
+    );
+    expect(other.pictures[0]?.hasOpacity).toBe(false);
+    expect(other.pictures[0]?.file).toEqual(webp(["VP8L", [0x2f, 157, 1, 0, 0]]));
+  });
+
+  it("may be empty, and last", () => {
+    const moving = file(MOVING);
+    const more = Uint8Array.from([...moving, ...Buffer.from("NONE"), 0, 0, 0, 0]);
+    new DataView(more.buffer).setUint32(4, more.length - 8, true);
+    expect(readWebp(more, 9)).toEqual(readWebp(moving, 9));
+  });
+
+  it.each<[string, Uint8Array, string]>([
+    ["pixels that end before their size", webp(["VP8 ", LOSSY.slice(0, 9)]), "damaged WebP"],
+    ["packed pixels that end before their size", webp(["VP8L", LOSSLESS.slice(0, 4)]), "damaged WebP"],
+    ["pixels that begin like packed ones", webp(["VP8 ", LOSSLESS.slice(0, 5)]), "damaged WebP"],
+    ["packed pixels that begin like others", webp(["VP8L", LOSSY]), "damaged WebP"],
+    ["less than it says", webp(["VP8 ", LOSSY]).with(4, 24), "truncated WebP"],
+    ["a screen that ends before its height", webp(["VP8X", SCREEN.slice(0, 9)], ["VP8 ", LOSSY]), "damaged WebP"],
+    ["another width than its screen's", webp(["VP8X", SCREEN.with(4, 3)], ["VP8 ", LOSSY]), "damaged WebP"],
+    ["another height than its screen's", webp(["VP8X", SCREEN.with(7, 2)], ["VP8 ", LOSSY]), "damaged WebP"],
+  ])("are refused with %s", (_name, data, message) => {
+    expect(() => readWebp(data, 1)).toThrow(message);
+  });
+});
+
 /** The size of a JPEG a second time. */
 function twice(data: Uint8Array): Uint8Array {
   const at = placeOf(data, 0xff, 0xc0);
@@ -215,21 +308,4 @@ describe("a decoder", () => {
       expect([log.mock.calls, warn.mock.calls]).toEqual([[], []]);
     },
   );
-
-  it.each([
-    [JPEG, "jpeg"],
-    [WEBP, "webp"],
-  ] as const)("that makes a picture of another size is not believed: %s", async (name, format) => {
-    const small = format === "jpeg" ? { width, height: height - 1 } : { width: width - 1, height };
-    const start = () => Promise.resolve({ decode: () => ({ ...small, data: new Uint8Array(4) }) });
-    vi.doMock("@jsquash/jpeg/codec/dec/mozjpeg_dec.js", () => ({ default: start }));
-    vi.doMock("@jsquash/webp/codec/dec/webp_dec.js", () => ({ default: start }));
-    vi.resetModules();
-    const { imageToAnsiFrames: again } = await import("./index.ts");
-    const drawing = again(file(name), { cols: 2, rows: 1, mode: "16", codec: loadCodec });
-    expect(await said(drawing)).toBe(format === "jpeg" ? "damaged JPEG" : "damaged WebP");
-    vi.doUnmock("@jsquash/jpeg/codec/dec/mozjpeg_dec.js");
-    vi.doUnmock("@jsquash/webp/codec/dec/webp_dec.js");
-    vi.resetModules();
-  });
 });

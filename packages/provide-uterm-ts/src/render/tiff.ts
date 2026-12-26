@@ -96,7 +96,9 @@ export interface TiffPage {
   littleEndian: boolean;
   /** Whether each number of the pixels has parts of its own. */
   planes: boolean;
-  /** How large a part is: a strip, or a tile. */
+  /** Whether the parts are tiles, and not strips. */
+  tiled: boolean;
+  /** How large a part is. */
   partWidth: number;
   partHeight: number;
   /** Where each part begins in the file, and how many bytes it has. */
@@ -209,7 +211,8 @@ function pageOf(fields: Fields, littleEndian: boolean): TiffPage {
   const planes = one(PLANES, 1) === 2;
   const count = Math.ceil(across / partWidth) * Math.ceil(down / partHeight);
   const places = tiles ?? read(STRIPS) ?? [];
-  if (!(partWidth > 0 && partHeight > 0) || places.length < count * (planes ? channels : 1)) {
+  // Parts of no size are endlessly many, or no number at all.
+  if (!(places.length >= count * (planes ? channels : 1))) {
     throw new Error(DAMAGED);
   }
   const orientation = one(ORIENTATION, 1);
@@ -217,6 +220,7 @@ function pageOf(fields: Fields, littleEndian: boolean): TiffPage {
   return {
     ...{ width: isTurned ? down : across, height: isTurned ? across : down, across, down, orientation },
     ...{ depth, channels, kind, compression, littleEndian, partWidth, partHeight, places, planes },
+    tiled: tiles !== undefined,
     lengths: read(tiles === undefined ? STRIP_LENGTHS : TILE_LENGTHS) ?? [],
     cost: count * partWidth * partHeight * Math.max(1, (channels * depth) / 32),
     extra,
@@ -276,8 +280,9 @@ async function unpackBits(packed: Uint8Array, length: number, pause: Pause): Pro
       if (same === undefined) {
         throw new Error(TRUNCATED);
       }
-      out.fill(same, written, written + 257 - head);
-      written += 257 - head;
+      const end = written + 257 - head;
+      out.fill(same, written, end);
+      written = end;
       at += 1;
     }
   }
@@ -330,11 +335,11 @@ async function unpackLzw(packed: Uint8Array, length: number, pause: Pause): Prom
       }
       const from = isNewest ? previous.start : (starts[code] as number);
       piece.length = isNewest ? previous.length + 1 : (lengths[code] as number);
-      for (let i = 0; i < piece.length && written + i < length; i += 1) {
+      for (let i = 0; i < piece.length; i += 1) {
         out[written + i] = out[from + i] as number;
       }
     }
-    if (previous !== undefined && known < 2 ** LZW_MAX_BITS) {
+    if (previous !== undefined) {
       starts[known] = previous.start;
       lengths[known] = previous.length + 1;
       known += 1;
@@ -378,7 +383,7 @@ async function unpack(page: TiffPage, part: Bytes, length: number, pause: Pause)
 function restore(row: Uint8Array, { depth, littleEndian, differences }: TiffPage, step: number): void {
   const isWide = depth === 16;
   if (isWide && littleEndian) {
-    for (let i = 0; i + 1 < row.length; i += 2) {
+    for (let i = row.length - 2; i >= 0; i -= 2) {
       [row[i], row[i + 1]] = [row[i + 1] as number, row[i] as number];
     }
   }
@@ -426,7 +431,7 @@ function painter(page: TiffPage): Paint {
     }
     const opacity = extra === undefined || extra === NOTHING ? 255 : eight(at(rows, first, count));
     out[to + 3] = opacity;
-    if (extra === MULTIPLIED && opacity !== 0 && opacity !== 255) {
+    if (extra === MULTIPLIED && opacity !== 0) {
       for (let i = to; i < to + 3; i += 1) {
         out[i] = Math.min(255, Math.trunc((255 * (out[i] as number)) / opacity));
       }
@@ -467,8 +472,9 @@ async function decode(file: Bytes, page: TiffPage, pause: Pause): Promise<Pixels
   const paint = painter(page);
   for (let part = 0; part < columns * lines; part += 1) {
     const [left, top] = [(part % columns) * partWidth, Math.floor(part / columns) * partHeight];
-    // The last strip has only the rows that are left. A tile is always whole.
-    const rows = partWidth === across ? Math.min(partHeight, down - top) : partHeight;
+    // The last strip has only the rows that are left. A tile that is packed is always whole.
+    const isWhole = page.tiled && page.compression !== AS_IT_IS;
+    const rows = isWhole ? partHeight : Math.min(partHeight, down - top);
     const unpacked: Uint8Array[] = [];
     for (let layer = 0; layer < layers; layer += 1) {
       const number = layer * columns * lines + part;

@@ -24,7 +24,6 @@ export type Decode = (file: Uint8Array) => Pixels;
 
 /** What the makers of the decoders hand out: a function that starts one. */
 type Start = (options: {
-  noInitialRun: boolean;
   print: (line: string) => void;
   printErr: (line: string) => void;
   instantiateWasm: (imports: WebAssembly.Imports, done: (instance: WebAssembly.Instance) => void) => object;
@@ -51,7 +50,6 @@ export async function startCodec(format: CodecFormat, load: LoadCodec | undefine
   }
   const [module, start] = await Promise.all([load(format), STARTS[format]()]);
   const codec = await (start.default as Start)({
-    noInitialRun: true,
     print: silent,
     printErr: silent,
     instantiateWasm: (imports, done) => {

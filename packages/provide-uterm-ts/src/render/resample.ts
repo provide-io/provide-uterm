@@ -30,8 +30,9 @@ function sinc(x: number): number {
   return x === 0 ? 1 : Math.sin(x * Math.PI) / (x * Math.PI);
 }
 
+/** The filter, up to {@link REACH}. Nobody asks for what is beyond, where it is nothing. */
 function lanczos(x: number): number {
-  return x >= -REACH && x < REACH ? sinc(x) * sinc(x / REACH) : 0;
+  return sinc(x) * sinc(x / REACH);
 }
 
 /** Which pixels a new one is made of, and how much of each. */
@@ -52,7 +53,7 @@ function mixes(from: number, to: number): Mix[] {
     const whole = parts.reduce((sum, part) => sum + part, 0);
     const weights = parts.map((part) => {
       const weight = (part / whole) * PRECISION;
-      return Math.trunc(weight < 0 ? weight - 0.5 : weight + 0.5);
+      return Math.trunc(weight + Math.sign(weight) / 2);
     });
     return { first, weights };
   });
@@ -120,7 +121,7 @@ function weakened(value: number, opacity: number): number {
 }
 
 function restored(value: number, opacity: number): number {
-  return opacity === 0 || opacity === 255 ? value : Math.min(Math.trunc((255 * value) / opacity), 255);
+  return opacity === 0 ? value : Math.min(Math.trunc((255 * value) / opacity), 255);
 }
 
 /** Scale a picture to another size. */
@@ -137,7 +138,7 @@ export async function resample(picture: Pixels, width: number, height: number, p
   };
   // The colours in between are whole numbers, so the order is seen in what comes out.
   const lost = picture.height - height;
-  const isHighFirst = lost > 0 && lost > (picture.width - width) * 2;
+  const isHighFirst = lost > Math.max(0, (picture.width - width) * 2);
   for (const scale of isHighFirst ? [high, wide] : [wide, high]) {
     await scale();
   }

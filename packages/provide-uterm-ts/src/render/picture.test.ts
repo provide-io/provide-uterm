@@ -54,6 +54,8 @@ const gif = (...blocks: number[]) =>
     new Uint8Array(blocks),
   );
 const PICTURE_OF = (width: number, height: number) => [0x2c, 0, 0, 0, 0, width, 0, height, 0, 0];
+/** A picture of one pixel. */
+const DOT = [...PICTURE_OF(1, 1), 2, 1, 0x44, 0];
 
 const damagedPng = "damaged PNG";
 
@@ -61,6 +63,15 @@ describe("what is not drawn", () => {
   it.each<[string, Uint8Array, string]>([
     ["nothing", new Uint8Array(0), "it is no PNG, GIF, JPEG, WebP, BMP or TIFF"],
     ["text", joined("<html>"), "it is no PNG, GIF, JPEG, WebP, BMP or TIFF"],
+    ...[
+      ...["\xff\xd8\x00", "\xff\x00\xff", "\x00\xd8\xff"],
+      ...["RIFF\x04\x00\x00\x00WAVE", "RIFX\x04\x00\x00\x00WEBP"],
+      "Bm".padEnd(66, "\0"),
+    ].map((text): [string, Uint8Array, string] => [
+      `what begins almost like a picture, ${JSON.stringify(text.slice(0, 12))}`,
+      joined(text),
+      "it is no PNG, GIF, JPEG, WebP, BMP or TIFF",
+    ]),
     ["a PNG without a header", joined(PNG.subarray(0, 8), PNG.subarray(33)), damagedPng],
     ["a PNG of a kind there is not", changed(PNG, partAt(PNG, "IHDR") + 9, 5), damagedPng],
     ["a PNG of a depth its kind has not", changed(PNG, partAt(PNG, "IHDR") + 8, 4), damagedPng],
@@ -73,6 +84,11 @@ describe("what is not drawn", () => {
     ["a part outside its APNG", changed(APNG, partAt(APNG, "fcTL") + 15, 1), "image is too large"],
     ["a GIF without a picture", gif(0x3b), "there is nothing in it"],
     ["a GIF whose picture has no width", gif(...PICTURE_OF(0, 4), 2, 0), "there is nothing in it"],
+    ["a GIF whose picture has no height", gif(...PICTURE_OF(4, 0), 2, 0), "there is nothing in it"],
+    ["a GIF of which one picture has no width", gif(...DOT, ...PICTURE_OF(0, 4), 2, 0), "there is nothing in it"],
+    ["a GIF whose screen has no width", changed(gif(...DOT), 6, 0), "there is nothing in it"],
+    ["a GIF whose picture lies below its screen", gif(0x2c, 0, 0, 1, 0, 4, 0, 4, 0, 0, 2, 0), "image is too large"],
+    ["a GIF whose picture lies beside its screen", gif(0x2c, 1, 0, 0, 0, 4, 0, 4, 0, 0, 2, 0), "image is too large"],
     ["a GIF with codes of no bits", gif(...PICTURE_OF(4, 4), 0, 1, 0, 0), "damaged GIF"],
     ["a GIF with codes that are too long", gif(...PICTURE_OF(4, 4), 12, 1, 0, 0), "damaged GIF"],
     ["a GIF whose codes end early", gif(...PICTURE_OF(4, 4), 2, 1, 0x04, 0), "truncated GIF"],
@@ -101,6 +117,11 @@ describe("what is not drawn", () => {
     await expect(imageToAnsiFrames(PNG, { ...SMALL, cols, rows })).rejects.toThrow(
       `size ${cols}x${rows} is outside 1x1 to 1000x500`,
     );
+  });
+
+  it("but at the largest size that a frame has, it is", async () => {
+    const { frames } = await imageToAnsiFrames(gif(...DOT), { cols: 1000, rows: 500, mode: "16" });
+    expect(frames[0]?.split("\r\n")).toHaveLength(501);
   });
 
   it("more frames than there may be, without looking at the rest", async () => {
@@ -187,6 +208,11 @@ describe("a file with something odd in it", () => {
     const codes = [2, 2, 0b10_000_100, 0b0101_0001, 0];
     const one = (width: number) => changed(gif(...PICTURE_OF(width, 1), ...codes), 6, width, 0, 1, 0);
     expect(await drawn(one(2))).toEqual(await drawn(changed(one(2), one(2).length - 2, 0b0101_0001)));
+  });
+
+  it("moves as fast as a GIF's first picture says, in hundredths of a second", async () => {
+    const shown = (delay: number) => [0x21, 0xf9, 4, 0, delay, 0, 0, 0, ...DOT];
+    expect((await imageToAnsiFrames(gif(...shown(20), ...shown(50)), SMALL)).fps).toBe(5);
   });
 
   it("has a delay of 1/100 s for one that is divided by nothing", async () => {

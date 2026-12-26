@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadGolden, must } from "../testing/golden.ts";
 import { imageToAnsiFrames } from "./index.ts";
 import { MAX_FRAMES } from "./picture.ts";
@@ -74,6 +74,27 @@ function page(tags: Tags, strips: readonly number[] = [], next = 0): Uint8Array 
   return data;
 }
 
+/** The same file with one more page: another file of one, laid behind it. */
+function followed(first: Uint8Array, second: Uint8Array, at = first.length): Uint8Array {
+  const data = new Uint8Array(at + second.length);
+  data.set(first);
+  data.set(second, at);
+  const view = new DataView(data.buffer);
+  const endOf = (begin: number) => begin + 2 + 12 * view.getUint16(begin, true);
+  let last = 8;
+  while (view.getUint32(endOf(last), true) !== 0) {
+    last = view.getUint32(endOf(last), true);
+  }
+  view.setUint32(endOf(last), at + 8, true);
+  for (let entry = at + 10; entry < endOf(at + 8); entry += 12) {
+    const isFar = view.getUint32(entry + 4, true) * (view.getUint16(entry + 2, true) === LONG ? 4 : 2) > 4;
+    if (isFar || view.getUint16(entry, true) === 273) {
+      view.setUint32(entry + 8, view.getUint32(entry + 8, true) + at, true);
+    }
+  }
+  return data;
+}
+
 /** A page of grey pixels with a byte each, in one strip. */
 const GREY: Tags = {
   256: [SHORT, 2],
@@ -84,6 +105,8 @@ const GREY: Tags = {
   278: [SHORT, 2],
   279: [LONG, 4],
 };
+/** Three numbers for a pixel, each in a strip of its own. */
+const PLANES = { 262: [SHORT, 2], 277: [SHORT, 3], 284: [SHORT, 2] } as const;
 const pixels = async (data: Uint8Array) => {
   const own = data as Uint8Array<ArrayBuffer>;
   const out: number[][] = [];
@@ -147,6 +170,10 @@ describe("what a page says of itself", () => {
     ["a strip too few", { ...GREY, 278: [SHORT, 1] }, "damaged TIFF"],
     ["tiles without a width", { ...GREY, 323: [SHORT, 2], 324: [LONG, 0], 325: [LONG, 4] }, "damaged TIFF"],
     ["tiles without a height", { ...GREY, 322: [SHORT, 2], 324: [LONG, 0], 325: [LONG, 4] }, "damaged TIFF"],
+    ["a strip too few for its planes", { ...GREY, 258: [SHORT, 8, 8, 8], ...PLANES }, "damaged TIFF"],
+    ["numbers of different sizes", { ...GREY, 258: [SHORT, 8, 8, 4], ...PLANES }, "a TIFF of this kind is not read"],
+    ["four numbers of a grey pixel, unsaid", { ...GREY, 277: [SHORT, 4] }, "a TIFF of this kind is not read"],
+    ["no width", { ...GREY, 256: [SHORT, 0] }, "damaged TIFF"],
     ["no strips", { 256: [SHORT, 2], 257: [SHORT, 2], 258: [SHORT, 8], 262: [SHORT, 1] }, "damaged TIFF"],
     ["a width of an unknown type", { ...GREY, 256: [12, 2] }, "damaged TIFF"],
     ["a strip past the end", { ...GREY, 273: [LONG, 1] }, "truncated TIFF"],
@@ -161,6 +188,42 @@ describe("what a page says of itself", () => {
     await expect(refused(tags, [0x80, 0, 0, 0, 0, 0, 0, 0].slice(0, tags[259]?.[1] === 5 ? 8 : 4))).rejects.toThrow(
       said,
     );
+  });
+
+  it("has a size for each number of a pixel, and what is said beyond them counts for nothing", async () => {
+    expect(await refused({ ...GREY, 258: [SHORT, 8, 1] })).toEqual([grey(1, 2, 3, 4)]);
+  });
+
+  it("is what it is without a word on it", () => {
+    const { 259: _a, 317: _b, ...tags } = { ...GREY, 259: [SHORT, 1], 317: [SHORT, 1] } as Tags;
+    const [read] = readTiff(page(tags, [1, 2, 3, 4]) as Uint8Array<ArrayBuffer>, 1);
+    expect(read).toMatchObject({ colors: [], lengths: [4], orientation: 1, extra: undefined, differences: false });
+    const tile = { ...GREY, 279: [LONG, 9], 322: [SHORT, 2], 323: [SHORT, 2], 324: [LONG, 0], 325: [LONG, 4] } as const;
+    const [tiled] = readTiff(page(tile, [1, 2, 3, 4]) as Uint8Array<ArrayBuffer>, 1);
+    expect(tiled?.lengths).toEqual([4]);
+  });
+
+  it("is differences only when it is packed", async () => {
+    expect(await refused({ ...GREY, 317: [SHORT, 2] })).toEqual([grey(1, 2, 3, 4)]);
+    const packed = { ...GREY, 259: [SHORT, 32773], 279: [LONG, 5], 317: [SHORT, 2] } as const;
+    expect(await refused(packed, [3, 1, 2, 3, 4])).toEqual([grey(1, 2, 3, 4)]);
+  });
+
+  it("is only of its own page", async () => {
+    const turned = page({ ...GREY, 274: [SHORT, 3] }, [1, 2, 3, 4]);
+    expect(await pixels(followed(turned, page(GREY, [1, 2, 3, 4])))).toEqual([grey(4, 3, 2, 1), grey(1, 2, 3, 4)]);
+    // Where the next page is stands behind what is said of this one, and might be taken for a width.
+    const far = followed(page(GREY, [1, 2, 3, 4]), page(GREY, [1, 2, 3, 4]), 248);
+    expect(await pixels(far)).toEqual([grey(1, 2, 3, 4), grey(1, 2, 3, 4)]);
+  });
+
+  it("may be of numbers that two pages share", async () => {
+    const wide = { ...GREY, 256: [SHORT, 1], 257: [SHORT, 1], 258: [SHORT, 16], 279: [LONG, 2] } as const;
+    const first = page(wide, [0, 9]);
+    const both = followed(first, page(wide));
+    const strips = 10 + 12 * Object.keys(wide).indexOf("273") + 8;
+    both.set(first.subarray(strips, strips + 4), first.length + strips);
+    expect(await pixels(both)).toEqual([grey(9), grey(9)]);
   });
 
   it("may be in single bytes", async () => {
@@ -204,6 +267,23 @@ describe("what a page says of itself", () => {
     expect(() => readTiff(shared as Uint8Array<ArrayBuffer>, MAX_FRAMES)).toThrow("damaged TIFF");
   });
 
+  it.each([
+    ["bytes", BYTE, 1],
+    ["numbers of two bytes", SHORT, 2],
+  ] as const)("takes no more than the file has: %s", (_name, type, size) => {
+    const tags = { ...GREY, 320: [type, 0] } as const;
+    const file = page(tags, [1, 2, 3, 4]) as Uint8Array<ArrayBuffer>;
+    const view = new DataView(file.buffer);
+    const entry = 10 + 12 * Object.keys(GREY).length;
+    // They may be anywhere, also where something else is.
+    const left = (file.length - 12 * Object.keys(tags).length) / size;
+    view.setUint32(entry + 8, 0, true);
+    view.setUint32(entry + 4, left, true);
+    expect(readTiff(file, 1)[0]?.colors).toHaveLength(left);
+    view.setUint32(entry + 4, left + 1, true);
+    expect(() => readTiff(file, 1)).toThrow("damaged TIFF");
+  });
+
   it("ends where a page comes a second time", () => {
     const again = page(GREY, [1, 2, 3, 4], 8) as Uint8Array<ArrayBuffer>;
     expect(readTiff(again, MAX_FRAMES)).toHaveLength(1);
@@ -239,6 +319,60 @@ describe("what a page takes", () => {
   });
 });
 
+describe("a page in tiles", () => {
+  it("of several planes has all tiles of the first one before those of the next", async () => {
+    const tags = {
+      ...GREY,
+      ...PLANES,
+      257: [SHORT, 1],
+      258: [SHORT, 8, 8, 8],
+      322: [SHORT, 1],
+      323: [SHORT, 1],
+    } as const;
+    const tiles = { 324: [LONG, 0, 1, 2, 3, 4, 5], 325: [LONG, 1, 1, 1, 1, 1, 1] } as const;
+    expect(await pixels(page({ ...tags, ...tiles }, [1, 2, 3, 4, 5, 6]))).toEqual([[1, 3, 5, 255, 2, 4, 6, 255]]);
+  });
+
+  it("may be turned, though a tile is higher than the page", async () => {
+    const tile = { 322: [SHORT, 2], 323: [SHORT, 3], 324: [LONG, 0], 325: [LONG, 6] } as const;
+    const tags = { ...GREY, ...tile, 274: [SHORT, 5] } as const;
+    expect(await pixels(page(tags, [1, 2, 3, 4, 5, 6]))).toEqual([grey(1, 3, 2, 4)]);
+  });
+});
+
+describe("a tile that ends early", () => {
+  it.each([2, 3])("is read as far as it is seen, unless it is packed: %i pixels wide", async (across) => {
+    const tags = { ...GREY, 322: [SHORT, across], 323: [SHORT, 3], 324: [LONG, 0] } as const;
+    const seen = Array.from({ length: across * 2 }, (_value, i) => i + 1);
+    const expected = [grey(1, 2, across + 1, across + 2)];
+    expect(await pixels(page(tags, seen))).toEqual(expected);
+    await expect(pixels(page(tags, seen.slice(1)))).rejects.toThrow("truncated TIFF");
+    const packed = (bytes: number[]) =>
+      page({ ...tags, 259: [SHORT, 32773], 325: [LONG, bytes.length + 1] }, [bytes.length - 1, ...bytes]);
+    expect(await pixels(packed([...seen, ...seen.slice(0, across)]))).toEqual(expected);
+    await expect(pixels(packed(seen))).rejects.toThrow("truncated TIFF");
+  });
+});
+
+describe("the pages of a TIFF", () => {
+  const drawn = (data: Uint8Array) =>
+    imageToAnsiFrames(data, { cols: 1, rows: 1, mode: "16" }).then(
+      () => "drawn",
+      (error: Error) => error.message,
+    );
+  const LARGE = { ...GREY, 256: [LONG, 2 ** 13], 257: [LONG, 2 ** 13], 278: [LONG, 2 ** 13] } as const;
+  const pages = (...all: Tags[]) =>
+    all.map((tags) => page(tags, [1, 2, 3, 4])).reduce((file, one) => followed(file, one));
+
+  it("may each be as large as one is, and four of them so large", async () => {
+    // Then it is decoded, and there is less in it than it says.
+    expect(await drawn(pages(LARGE))).toBe("truncated TIFF");
+    expect(await drawn(pages(GREY, { ...LARGE, 256: [LONG, 2 ** 13 + 1] }))).toBe("image is too large");
+    expect(await drawn(pages(LARGE, LARGE, LARGE, LARGE))).toBe("truncated TIFF");
+    expect(await drawn(pages(LARGE, LARGE, LARGE, LARGE, GREY))).toBe("image is too large");
+  });
+});
+
 describe("what is packed", () => {
   /** A page of 100 x 100 bytes, all of them the same. */
   const tags = { ...GREY, 256: [SHORT, 100], 257: [SHORT, 100], 278: [SHORT, 100] } as const;
@@ -267,6 +401,52 @@ describe("what is packed", () => {
     expect(await unpacked(5, bytes)).toBe(2);
   });
 
+  it("is let go of when it was unpacked, or could not be", async () => {
+    const cancel = vi.spyOn(ReadableStreamDefaultReader.prototype, "cancel");
+    await expect(unpacked(8, [1, 2, 3])).rejects.toThrow("truncated TIFF");
+    expect(cancel).toHaveBeenCalledOnce();
+    cancel.mockRestore();
+  });
+
+  /** Codes of LZW, each as long as it is at its place. */
+  const lzw = (...codes: number[]): number[] => {
+    let [bits, known, size] = ["", 257, 9];
+    for (const code of codes) {
+      bits += code.toString(2).padStart(size, "0");
+      [known, size] = code === 256 ? [257, 9] : [known + 1, size];
+      size = known >= 2 ** size - 1 && size < 12 ? size + 1 : size;
+    }
+    return (bits.match(/.{1,8}/g) ?? []).map((byte) => Number.parseInt(byte.padEnd(8, "0"), 2));
+  };
+  const row = (compression: number, size: number, packed: readonly number[]) =>
+    pixels(
+      page(
+        {
+          ...{ ...GREY, 256: [SHORT, size], 257: [SHORT, 1], 259: [SHORT, compression], 278: [SHORT, 1] },
+          279: [LONG, packed.length],
+        },
+        packed,
+      ),
+    );
+
+  it("is as much as is asked for, though there is more in it", async () => {
+    await expect(row(32773, 4, [1, 5, 6, 5, 1, 2, 3, 4, 5, 6])).resolves.toEqual([grey(5, 6, 1, 2)]);
+    await expect(row(32773, 4, [1, 5, 6, 251, 9])).resolves.toEqual([grey(5, 6, 9, 9)]);
+    await expect(row(5, 4, lzw(256, 1, 2, 258, 260))).resolves.toEqual([grey(1, 2, 1, 2)]);
+    await expect(row(5, 5, lzw(256, 1, 258, 259))).resolves.toEqual([grey(1, 1, 1, 1, 1)]);
+  });
+
+  it("is LZW without a word at its beginning, whose last code ends with its last byte", async () => {
+    await expect(row(5, 4, lzw(7, 8, 258))).resolves.toEqual([grey(7, 8, 7, 8)]);
+    const eight = lzw(256, 1, 2, 3, 4, 5, 6, 7);
+    expect(eight).toHaveLength(9);
+    await expect(row(5, 7, eight)).resolves.toEqual([grey(1, 2, 3, 4, 5, 6, 7)]);
+  });
+
+  it("is LZW of codes that become no longer than twelve bits", async () => {
+    await expect(unpacked(5, lzw(256, ...Array.from({ length: 10_000 }, () => 7)))).resolves.toBe(2);
+  });
+
   it.each([
     ["PackBits, before the byte that is repeated", 32773, [129]],
     ["PackBits, among single bytes", 32773, [9, 1, 2]],
@@ -277,10 +457,14 @@ describe("what is packed", () => {
   });
 
   it.each([
-    ["a code before any other", [0x80, 0x60, 0x40]],
+    ["a code before any other", [0x80, 0x40, 0x80]],
     ["a code that is not known yet", [0x80, 0x00, 0x60, 0x60]],
   ])("is refused when it is not LZW: %s", async (_name, packed) => {
     await expect(unpacked(5, packed)).rejects.toThrow("damaged TIFF");
+  });
+
+  it("has a byte for what it repeats", async () => {
+    await expect(row(32773, 4, [253])).rejects.toThrow("truncated TIFF");
   });
 });
 

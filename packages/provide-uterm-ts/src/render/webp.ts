@@ -134,11 +134,8 @@ function pictureOf(parts: Iterable<Part>): Pick<WebpPicture, "width" | "height" 
 
 /** One frame of a moving picture. */
 function frameOf(body: Uint8Array): WebpPicture {
-  if (body.length < 16) {
-    throw new Error(DAMAGED);
-  }
-  const flags = body[15] as number;
   const picture = pictureOf(partsOf(body.subarray(16)));
+  const flags = body[15] as number;
   if (three(body, 6) + 1 !== picture.width || three(body, 9) + 1 !== picture.height) {
     throw new Error(DAMAGED);
   }
@@ -165,8 +162,11 @@ export function readWebp(data: Uint8Array, most: number): Webp {
   const inside = data.subarray(HEAD + 4, length);
   const alone = { left: 0, top: 0, delay: 0, isBlended: false, isCleared: false };
   const { value: first } = partsOf(inside).next();
-  if (first?.name !== "VP8X") {
-    const picture = pictureOf(first === undefined ? [] : [first]);
+  if (first === undefined) {
+    throw new Error(DAMAGED);
+  }
+  if (first.name !== "VP8X") {
+    const picture = pictureOf([first]);
     return { width: picture.width, height: picture.height, pictures: [{ ...picture, ...alone }] };
   }
   if (first.body.length < 10) {
@@ -222,33 +222,28 @@ export async function* webpScreens(
 ): AsyncGenerator<Pixels> {
   const decode = await startCodec("webp", load, DAMAGED);
   const screen: Pixels = { width, height, data: new Uint8Array(width * height * 4) };
-  const isWhole = (picture: WebpPicture) => picture.width === width && picture.height === height;
-  let before: WebpPicture | undefined;
-  /** Whether nothing of what was there before the last picture was left. */
+  /** The last picture, if its place is emptied after it. */
+  let cleared: WebpPicture | undefined;
+  /** Whether there is nothing on the screen yet, or again. */
   let isFresh = true;
   for (const picture of pictures) {
     await pause();
     const { left, top } = picture;
     const { data } = decoded(decode, picture);
-    if (before?.isCleared) {
-      for (let y = before.top; y < before.top + before.height; y += 1) {
-        screen.data.fill(0, (y * width + before.left) * 4, (y * width + before.left + before.width) * 4);
+    const emptied = cleared;
+    if (emptied !== undefined) {
+      for (let y = emptied.top; y < emptied.top + emptied.height; y += 1) {
+        screen.data.fill(0, (y * width + emptied.left) * 4, (y * width + emptied.left + emptied.width) * 4);
       }
-    }
-    isFresh =
-      before === undefined ||
-      ((!picture.hasOpacity || !picture.isBlended) && isWhole(picture)) ||
-      (before.isCleared && (isWhole(before) || isFresh));
-    if (isFresh) {
-      screen.data.fill(0);
+      isFresh ||= emptied.width === width && emptied.height === height;
     }
     /** Where it lies on what was just emptied there is nothing to blend with. */
     const isEmptied = (x: number, y: number) =>
-      before?.isCleared === true &&
-      x >= before.left &&
-      x < before.left + before.width &&
-      y >= before.top &&
-      y < before.top + before.height;
+      emptied !== undefined &&
+      x >= emptied.left &&
+      x < emptied.left + emptied.width &&
+      y >= emptied.top &&
+      y < emptied.top + emptied.height;
     for (let y = 0; y < picture.height; y += 1) {
       await pause();
       const row = data.subarray(y * picture.width * 4, (y + 1) * picture.width * 4);
@@ -267,6 +262,7 @@ export async function* webpScreens(
       }
     }
     yield screen;
-    before = picture;
+    cleared = picture.isCleared ? picture : undefined;
+    isFresh &&= picture.isCleared;
   }
 }
