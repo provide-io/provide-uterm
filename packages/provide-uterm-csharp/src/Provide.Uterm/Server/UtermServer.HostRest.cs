@@ -485,14 +485,9 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!_deps.Authz.IsAdmin(p)) return DetailError(403, "insufficient privileges");
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
-        var filter = new Dictionary<string, JsonElement>();
-        if (body.TryGetValue("filter", out var filterEl))
-        {
-            if (filterEl.ValueKind != JsonValueKind.Object) return DetailError(422, "filter must be an object");
-            filter = Fields(filterEl);
-        }
-
-        var state = NullIfEmpty(Str(filter, "state").Trim());
+        var (filter, refusal) = BulkDeleteFilter(body);
+        if (refusal is not null) return refusal;
+        var state = filter.TryGetValue("state", out var named) ? named.GetString() : null;
         var (olderThanS, badAge) = FiniteNumber(filter, "older_than_s");
         if (badAge is not null) return badAge;
         var now = _clock.Wall();

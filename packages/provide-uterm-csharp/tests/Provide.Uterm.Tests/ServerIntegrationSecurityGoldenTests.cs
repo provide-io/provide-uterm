@@ -263,7 +263,7 @@ public sealed class ServerIntegrationSecurityGoldenTests
         Assert.Equal((200, 1), await DeleteAsync("""{"filter": {"older_than_s": 0, "state": "stopped", "state": "stopped"}}"""));
         Assert.False(s.Deps.Registry.TryGetDefinition("stopped", out _));
         Assert.True(s.Deps.Registry.TryGetDefinition("running", out _));
-        Assert.Equal((200, s.Deps.Registry.ListWithDefinitions().Count), await DeleteAsync("{}"));
+        Assert.Equal((200, s.Deps.Registry.ListWithDefinitions().Count), await DeleteAsync("""{"filter": {}}"""));
         Assert.Empty(s.Deps.Registry.ListWithDefinitions());
     }
 
