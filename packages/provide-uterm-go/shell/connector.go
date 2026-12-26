@@ -6,6 +6,7 @@
 package shell
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"hash/fnv"
@@ -26,6 +27,8 @@ import (
 type ConnectorConfig struct {
 	// DisplayName is a human-readable name (defaults to the session id).
 	DisplayName string
+	// InputMode is advertised at welcome unless SetMode changes it first. Defaults to open.
+	InputMode string
 	// ExtraCtx seeds the dispatcher context Values (Python extra_ctx). Ignored
 	// when Context is set.
 	ExtraCtx map[string]any
@@ -57,6 +60,7 @@ type UshellConnector struct {
 	mu         sync.Mutex
 	connected  bool
 	welcomed   bool
+	inputMode  string
 	flowPaused bool
 	buf        *LineBuffer
 	// shown is what was handed out so far, for whoever comes late. Not what still waits:
@@ -96,6 +100,7 @@ func NewUshellConnector(sessionID string, cfg ConnectorConfig) *UshellConnector 
 	}
 	return &UshellConnector{
 		sessionID:   sessionID,
+		inputMode:   cmp.Or(cfg.InputMode, "open"),
 		displayName: display,
 		buf:         NewLineBuffer(),
 		dispatcher:  dispatcher,
@@ -138,7 +143,7 @@ func (c *UshellConnector) PollMessages() []Frame {
 	var frames []Frame
 	if !c.welcomed {
 		c.welcomed = true
-		frames = []Frame{WorkerHello("open"), c.handOut(Banner + Prompt)}
+		frames = []Frame{WorkerHello(c.inputMode), c.handOut(Banner + Prompt)}
 	}
 	for _, waiting := range c.pending {
 		frames = append(frames, c.handOut(waiting.text))
@@ -348,9 +353,11 @@ func (c *UshellConnector) Clear() []Frame {
 	return []Frame{c.handOut(ClearScreen + Prompt)}
 }
 
-// SetMode accepts a mode change; ushell is always open, so it just re-advertises
-// the mode. Port of set_mode.
+// SetMode advertises the new mode and keeps it for the welcome.
 func (c *UshellConnector) SetMode(mode string) []Frame {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.inputMode = mode
 	return []Frame{WorkerHello(mode)}
 }
 

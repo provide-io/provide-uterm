@@ -191,3 +191,24 @@ func TestAUshellSession(t *testing.T) {
 		return nil
 	}}.answer(t, document{})
 }
+
+func TestUshellKeepsHijackAfterWelcome(t *testing.T) {
+	proof{ask: func(s *provenServer) any {
+		made := s.do(ask{path: sessionsPath, body: document{"session_id": "locked", "connector_type": "ushell", "auto_start": true, "input_mode": "hijack"}})
+		if made.status != http.StatusOK {
+			t.Fatalf("create: %d %s", made.status, made.body)
+		}
+		// The banner follows the connector's welcome, so a new browser now
+		// sees the mode after every startup frame has reached the hub.
+		if !s.eventually(func() bool {
+			screen, _ := s.do(ask{path: "/api/sessions/locked/snapshot?wait_ms=500"}).object["screen"].(string)
+			return strings.Contains(screen, shell.Prompt)
+		}) {
+			t.Fatal("no shell prompt")
+		}
+		if hello := s.page("locked").last("hello"); hello["input_mode"] != "hijack" {
+			t.Errorf("input mode after welcome: %v", hello["input_mode"])
+		}
+		return nil
+	}}.answer(t, document{})
+}
