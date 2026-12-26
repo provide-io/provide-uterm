@@ -185,7 +185,14 @@ What the corpus `gatewaypass` holds every port to, in this order:
 - Nothing that an unverified pass says is written to a log or the audit trail.
 
 Every refusal gives the same answer, 401 `{"detail":"authentication required"}`,
-and says why only in the log and the audit trail.
+and says why only in the log and the audit trail. There are two exceptions, for a
+pass that a configured gateway has signed. One that comes too often is answered
+with 429. One that is refused as `before_start` is answered with 503
+`{"detail":"the server has just started: try again in a moment"}`: to a gateway,
+401 means that the person is not let in, and it would end the visits that it
+wants to go on with after a restart. After any other refusal it tries again, or
+says that the server cannot be asked at the moment. Neither says anything about
+the key.
 
 ## The three doors
 
@@ -217,8 +224,8 @@ What the corpus `gatewaylogin` holds every port to, step by step:
   the same way, as they do for anybody who is signed in.
 - The socket is good for the session in `sid` and nothing beside it: `fanout_send`,
   which types into a group of sessions, is refused there to an admin as well.
-- 429 has the body `{"detail":"too many requests"}`; on the socket it comes before
-  the upgrade, like 401.
+- 429 has the body `{"detail":"too many requests"}`; on the socket it and 503 come
+  before the upgrade, like 401.
 
 ## Who a key stands for
 
