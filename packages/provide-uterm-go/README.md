@@ -99,6 +99,13 @@ e2e test running a real Go worker ↔ hub ↔ browser).
 > Go operators use `uterm proxy` for the browser WS → telnet/SSH wire path;
 > `--frontend-dir` names a built frontend to serve the terminal page from.
 
+### Pictures
+
+`render` in a `ushell` session, and the `render` package, read PNG, APNG, GIF and
+JPEG. PNG and GIF come out as Pillow draws them, pixel for pixel; a JPEG comes out
+close to it, since the decoder of the standard library does not smooth colours that
+the file has fewer of than pixels. WebP, BMP and TIFF are refused by name.
+
 ### Settings
 
 The configuration document is the one every backend reads, and
