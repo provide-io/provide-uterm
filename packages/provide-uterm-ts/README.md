@@ -119,8 +119,8 @@ somebody has, is noticed before there is a tunnel.
 `uterm-ts watch TUNNEL` shows the HTTP traffic of a tunnel in a terminal, given
 its ID and `--server`, or a link to it. A link may be anybody's, so unless it is
 of this machine the user's own token goes to its server only with `--server`,
-`--token` or `--token-file`; the reference sends it to whatever a link names. The
-latest 5,000 requests are kept, and at most 64 MiB of them.
+`--token` or `--token-file`. The latest 5,000 requests are kept, and at most
+64 MiB of them.
 
 `uterm-ts audit verify PATH` checks an audit log against its hash chain, and with
 `--expected-seq` and `--expected-hash` that it ends where it should.

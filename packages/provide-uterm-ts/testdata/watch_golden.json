@@ -120,5 +120,293 @@
       "value": "s/t-abc123",
       "id": "s/t-abc123"
     }
+  ],
+  "files": {
+    "default": "from-default",
+    "other": "from-other"
+  },
+  "tokens": [
+    {
+      "name": "a link",
+      "argv": [
+        "https://warp.example/s/t1"
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link over cleartext",
+      "argv": [
+        "http://warp.example/s/t1"
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link with a port",
+      "argv": [
+        "https://warp.example:8443/s/t1"
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link to an address of a private network",
+      "argv": [
+        "http://10.0.0.1:8080/s/t1"
+      ],
+      "host": "10.0.0.1",
+      "token": null
+    },
+    {
+      "name": "a link to the address of every interface",
+      "argv": [
+        "http://0.0.0.0:8080/s/t1"
+      ],
+      "host": "0.0.0.0",
+      "token": null
+    },
+    {
+      "name": "a link to another IPv6 address",
+      "argv": [
+        "http://[::2]:8080/s/t1"
+      ],
+      "host": "::2",
+      "token": null
+    },
+    {
+      "name": "a link to a mapped loopback address",
+      "argv": [
+        "http://[::ffff:7f00:1]:8080/s/t1"
+      ],
+      "host": "::ffff:7f00:1",
+      "token": null
+    },
+    {
+      "name": "a link to a name that begins like this machine",
+      "argv": [
+        "https://localhost.warp.example/s/t1"
+      ],
+      "host": "localhost.warp.example",
+      "token": null
+    },
+    {
+      "name": "a link to a name that ends like this machine",
+      "argv": [
+        "https://notlocalhost/s/t1"
+      ],
+      "host": "notlocalhost",
+      "token": null
+    },
+    {
+      "name": "a link to a name that begins like an address of this machine",
+      "argv": [
+        "https://127.0.0.1.warp.example/s/t1"
+      ],
+      "host": "127.0.0.1.warp.example",
+      "token": null
+    },
+    {
+      "name": "a link whose user is called like this machine",
+      "argv": [
+        "https://localhost@warp.example/s/t1"
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link whose query names this machine",
+      "argv": [
+        "https://warp.example/s/t1?host=localhost"
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link to this machine by name",
+      "argv": [
+        "http://localhost:8080/s/t1"
+      ],
+      "host": "localhost",
+      "token": "from-default"
+    },
+    {
+      "name": "a link to this machine by name, in capitals",
+      "argv": [
+        "http://LOCALHOST:8080/s/t1"
+      ],
+      "host": "localhost",
+      "token": "from-default"
+    },
+    {
+      "name": "a link to this machine by address",
+      "argv": [
+        "http://127.0.0.1:8080/s/t1"
+      ],
+      "host": "127.0.0.1",
+      "token": "from-default"
+    },
+    {
+      "name": "a link to this machine by another address",
+      "argv": [
+        "http://127.8.9.10:8080/s/t1"
+      ],
+      "host": "127.8.9.10",
+      "token": "from-default"
+    },
+    {
+      "name": "a link to this machine by its IPv6 address",
+      "argv": [
+        "http://[::1]:8080/s/t1"
+      ],
+      "host": "::1",
+      "token": "from-default"
+    },
+    {
+      "name": "a link and a token",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token",
+        "typed"
+      ],
+      "host": "warp.example",
+      "token": "typed"
+    },
+    {
+      "name": "a link and an empty token",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token",
+        ""
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link and a token file",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token-file",
+        "{other}"
+      ],
+      "host": "warp.example",
+      "token": "from-other"
+    },
+    {
+      "name": "a link and the default file, by name",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token-file",
+        "{default}"
+      ],
+      "host": "warp.example",
+      "token": "from-default"
+    },
+    {
+      "name": "a link and a token file that does not exist",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token-file",
+        "{other}.none"
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link and an empty name of a token file",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token-file",
+        ""
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link, a token and a token file",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--token",
+        "typed",
+        "--token-file",
+        "{other}"
+      ],
+      "host": "warp.example",
+      "token": "typed"
+    },
+    {
+      "name": "a link and another server",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--server",
+        "https://mine.example"
+      ],
+      "host": "mine.example",
+      "token": "from-default"
+    },
+    {
+      "name": "a link and its own server",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--server",
+        "https://warp.example"
+      ],
+      "host": "warp.example",
+      "token": "from-default"
+    },
+    {
+      "name": "a link to this machine and another server",
+      "argv": [
+        "http://localhost:8080/s/t1",
+        "--server",
+        "https://mine.example"
+      ],
+      "host": "mine.example",
+      "token": "from-default"
+    },
+    {
+      "name": "a link and an empty name of a server",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--server",
+        ""
+      ],
+      "host": "warp.example",
+      "token": null
+    },
+    {
+      "name": "a link, a server and a token",
+      "argv": [
+        "https://warp.example/s/t1",
+        "--server",
+        "https://mine.example",
+        "--token",
+        "typed"
+      ],
+      "host": "mine.example",
+      "token": "typed"
+    },
+    {
+      "name": "an identifier and a server",
+      "argv": [
+        "t1",
+        "--server",
+        "https://mine.example"
+      ],
+      "host": "mine.example",
+      "token": "from-default"
+    },
+    {
+      "name": "an identifier, a server and a token",
+      "argv": [
+        "t1",
+        "--server",
+        "https://mine.example",
+        "--token",
+        "typed"
+      ],
+      "host": "mine.example",
+      "token": "typed"
+    }
   ]
 }
