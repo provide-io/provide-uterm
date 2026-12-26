@@ -12,6 +12,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { SCREEN_QUESTION_PREFIX } from "../../bridge/contracts.ts";
 import { ORIGIN, tokenFor, WORKER_TOKEN } from "../cf-callers.ts";
 import { LocalWorkerd, type Peer } from "./local-workerd.ts";
 
@@ -234,16 +235,28 @@ describe("a session", () => {
     worker.say({ type: "snapshot", screen: "$ ", ts: 1 });
     const before = await browserOf("w3", await admin());
     const { resume_token: token } = await before.next("hello");
+    // It was asked for a screen for everybody when it arrived, which is another question.
+    const answer = async (screen: string) => {
+      let id: unknown;
+      while (!String(id).startsWith(SCREEN_QUESTION_PREFIX)) {
+        id = (await worker.next("snapshot_req")).req_id;
+      }
+      worker.say({ type: "snapshot", screen, ts: 2, req_id: id });
+    };
+    await answer("$ ");
     before.say({ type: "hijack_request" });
     await worker.next("control");
     before.drop();
     expect(await worker.next("control")).toMatchObject({ action: "resume" });
     const after = await browserOf("w3", await admin());
     await after.next("hello");
+    // The last screen at once, and then the one that the worker is asked for.
+    expect(await after.next("snapshot")).toMatchObject({ screen: "$ " });
+    await answer("$ ls");
+    expect(await after.next("snapshot")).toMatchObject({ screen: "$ ls" });
     after.say({ type: "resume", token });
     expect(await after.next("hello")).toMatchObject({ resumed: true, can_hijack: true });
     expect(await after.next("hijack_state")).toMatchObject({ hijacked: true, owner: "me" });
-    expect(await after.next("snapshot")).toMatchObject({ screen: "$ " });
     expect(await worker.next("control")).toMatchObject({ action: "pause" });
   });
 
