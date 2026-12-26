@@ -310,7 +310,7 @@ public sealed class ServerIntegrationSecurityGoldenTests
         Assert.Equal((status, detail), (created, Detail(profile)));
         if (created == 200)
         {
-            Assert.False(profile.TryGetProperty("port", out _));
+            Assert.Equal(JsonValueKind.Null, profile.GetProperty("port").ValueKind);
         }
     }
 
@@ -328,25 +328,29 @@ public sealed class ServerIntegrationSecurityGoldenTests
         var path = "/api/profiles/" + profile.GetProperty("profile_id").GetString();
         Assert.Equal(status, (await SendAsync(http, "PUT", path, body)).Status);
         var (_, stored) = await SendAsync(http, "GET", path);
-        Assert.Equal(port, stored.TryGetProperty("port", out var kept) ? kept.GetInt32() : null);
+        Assert.Equal(port, stored.GetProperty("port") is { ValueKind: JsonValueKind.Number } kept ? kept.GetInt32() : null);
     }
 
     [Fact]
     public async Task Nobody_decides_their_own_command_either_way()
     {
-        foreach (var row in Rows("approvals_golden.json", "decisions", 4))
+        foreach (var row in Rows("approvals_golden.json", "decisions", 16))
         {
-            await using var s = await C100Server.StartAsync();
+            var (from, by) = (Text(row, "submitter_tenant"), Text(row, "decider_tenant"));
+            await using var s = await C100Server.StartAsync(new() { Configure = config => config.Sessions[^1].TenantId = (from ?? by) is null ? null : "acme" });
             s.Hub.Conn.RegisterWorker("demo", new RecordingWorker());
-            var browser = new RecordingBrowser();
-            s.Hub.Conn.RegisterBrowser("demo", browser, "admin", principalSubjectId: Text(row, "submitter"));
+            var browser = new BrowserOf(Text(row, "submitter")!, from);
+            s.Hub.Conn.RegisterBrowser("demo", browser, "admin", principal: browser.SubjectId);
             await s.Hub.Conn.ActivateBrowserBroadcastsAsync("demo", browser);
             s.Hub.Router.SetInputMode("demo", "hijack");
             Assert.True(s.Hub.Lease.TryAcquireWs("demo", browser).Ok);
             var parked = await s.Hub.ParkBrowserForApprovalAsync(
                 "demo", browser, "ls", new PolicyDecision { Action = PolicyActions.Hold, TimeoutS = 60 });
             var id = parked.RequestId!;
-            using var http = s.Http(s.Token(Text(row, "decider")!, "admin"));
+            using var system = s.Http(s.AdminToken);
+            var listed = Assert.Single((await SendAsync(system, "GET", "/api/approvals")).Body.EnumerateArray());
+            Assert.Equal((Text(row, "submitter"), from), (Text(listed, "submitter_id"), Text(listed, "submitter_tenant_id")));
+            using var http = s.Http(s.TokenFor(Text(row, "decider")!, by, "admin"));
             var (status, body) = await SendAsync(http, "POST", $"/api/approvals/{id}/{Text(row, "decision")}");
             Assert.Equal((row.GetRawText(), row.GetProperty("http_status").GetInt32()), (row.GetRawText(), status));
             Assert.True(JsonElement.DeepEquals(row.GetProperty("body"), body), body.GetRawText());
@@ -354,11 +358,21 @@ public sealed class ServerIntegrationSecurityGoldenTests
         }
     }
 
+    private sealed class BrowserOf(string subject, string? tenant) : RecordingBrowser, IPolicySubject
+    {
+        public string SubjectId => subject;
+        public string? TenantId => tenant;
+        public IReadOnlyList<string> Roles => ["admin"];
+        public bool OnlyWatches => false;
+    }
+
     /// <summary>Lets everybody hijack, as an authorization webhook can, so that only the lease decides.</summary>
     private sealed class MayHijack : IAuthorizationProvider
     {
         private readonly LocalAuthorizationProvider _local = new();
 
+        public bool CanReadProfile(Principal p, ConnectionProfile profile) => _local.CanReadProfile(p, profile);
+        public bool CanMutateProfile(Principal p, ConnectionProfile profile) => _local.CanMutateProfile(p, profile);
         public StringSet CapabilitiesFor(Principal p) => _local.CapabilitiesFor(p);
 
         public bool HasCapability(Principal p, string capability) => _local.HasCapability(p, capability);
@@ -381,14 +395,14 @@ public sealed class ServerIntegrationSecurityGoldenTests
     [Fact]
     public async Task A_lease_is_released_by_its_holder_the_sessions_owner_or_an_admin()
     {
-        foreach (var row in Rows("security_identity_golden.json", "hijack_lease", 5))
+        foreach (var row in Rows("security_identity_golden.json", "hijack_lease", 10))
         {
             var name = Text(row, "name");
             await using var s = await C100Server.StartAsync(new C100Server.Options
             {
                 Configure = cfg => cfg.Sessions =
                 [
-                    new SessionDefinition { SessionId = "s1", Visibility = "public", Owner = Text(row, "session_owner") },
+                    new SessionDefinition { SessionId = "s1", Visibility = "public", Owner = Text(row, "session_owner"), TenantId = Text(row, "tenant") },
                 ],
                 Deps = (cfg, hub) => C100Server.Default(cfg, hub, authz: new AuthorizationService(new MayHijack())),
             });
@@ -403,17 +417,18 @@ public sealed class ServerIntegrationSecurityGoldenTests
             }
             else
             {
-                using var holder = s.Http(s.Token(acquirer, "operator"));
+                using var holder = s.Http(s.TokenFor(acquirer, Text(row, "tenant"), "operator"));
                 var (_, lease) = await SendAsync(holder, "POST", "/worker/s1/hijack/acquire", "{}");
                 hijackId = lease.GetProperty("hijack_id").GetString()!;
             }
 
-            using var http = s.Http(s.Token(Text(row, "requester")!, row.GetProperty("admin").GetBoolean() ? "admin" : "operator"));
+            using var http = s.Http(s.TokenFor(Text(row, "requester")!, Text(row, "requester_tenant"), row.GetProperty("admin").GetBoolean() ? "admin" : "operator"));
             var (status, body) = await SendAsync(http, "POST", $"/worker/s1/hijack/{hijackId}/release");
             Assert.Equal((name, row.GetProperty("status").GetInt32()), (name, status));
             if (status == 403)
             {
-                Assert.Equal("Not the lease owner.", body.GetProperty("error").GetString());
+                // Whoever is of another tenant does not get as far as the lease.
+                if (Text(row, "requester_tenant") == "acme") Assert.Equal("Not the lease owner.", body.GetProperty("error").GetString());
                 Assert.NotNull(s.Hub.GetRestSession("s1", hijackId));
             }
         }
@@ -447,6 +462,6 @@ public sealed class ServerIntegrationSecurityGoldenTests
         using var http = s.Http(s.AdminToken);
         Assert.Equal(200, (await SendAsync(http, "POST", "/worker/demo/hijack/acquire", "{}")).Status);
         Assert.NotEmpty(watcher.Holders);
-        Assert.All(watcher.Holders, holder => Assert.Equal("admin", holder));
+        Assert.All(watcher.Holders, holder => Assert.Equal("/admin", holder));
     }
 }

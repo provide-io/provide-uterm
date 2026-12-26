@@ -155,9 +155,12 @@ of a tunnel's agent.
   then. When it is refused it stops and says that the sign-in has ended. The
   hijack of a terminal is kept for it like any that lost its connection, a lease
   taken over HTTP is given back. Such a lease lasts as long as the newest sign-in of
-  the same person that used it, by a heartbeat or by sending something: the same
-  `iss`, tenant and `sub`, and an `exp` that is later. It is held with what that request
-  came with from then on, so a link that only the sign-in before had counts no more.
+  the same person that used it, by a heartbeat, a step, something sent, or the
+  console's click, type, key and drag. Reading does not count, nor does a request that is
+  refused. The same person has the same `iss`, tenant and `sub`, and the newer sign-in
+  is the one whose `exp` is later. From then on the lease is held with what that request
+  came with, its roles included, so a link that only the sign-in before
+  had counts no more. An older sign-in changes nothing.
   Somebody else who uses the lease carries nothing over, and a program that never
   brings a newer sign-in loses it with the first. A viewer whose tokens were revoked gets 4410
   all the same. With an identity webhook the server knows of no end, for the

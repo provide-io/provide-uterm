@@ -44,7 +44,8 @@ internal sealed class AuditChainFile(string path, long seq = 0, string lastHash 
 
     /// <summary>Write a record behind the last one. It is on disk when this returns.</summary>
     internal void Append(
-        string action, string principal = "", string sessionId = "", string sourceIp = "", IReadOnlyDictionary<string, object?>? detail = null)
+        string action, string principal = "", string sessionId = "", string sourceIp = "", IReadOnlyDictionary<string, object?>? detail = null,
+        string? tenantId = null, string? sessionTenantId = null)
     {
         lock (_gate)
         {
@@ -55,7 +56,9 @@ internal sealed class AuditChainFile(string path, long seq = 0, string lastHash 
                 ["mono_ns"] = MonotonicNs(),
                 ["action"] = action,
                 ["principal"] = principal,
+                ["tenant_id"] = tenantId,
                 ["session_id"] = sessionId,
+                ["session_tenant_id"] = sessionTenantId,
                 ["source_ip"] = sourceIp,
                 ["detail"] = detail ?? new Dictionary<string, object?>(),
                 ["prev_hash"] = _head.Hash,

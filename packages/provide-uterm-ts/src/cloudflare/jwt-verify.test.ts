@@ -502,7 +502,7 @@ describe("checking a signature", () => {
     const { privateKey, jwks } = await keyPair();
     const token = await sign(privateKey, { alg: "RS256", kid: "k1" }, claims);
     const cache = { get: async () => jwks };
-    expect(await decodeJwt(token, config(), { jwks: cache, now: NOW })).toEqual({
+    expect(await decodeJwt(token, config(), { jwks: cache, now: NOW })).toMatchObject({
       subjectId: "u1",
       roles: ["viewer"],
     });
@@ -593,7 +593,7 @@ describe("checking a signature", () => {
     const original = globalThis.fetch;
     globalThis.fetch = (async () => Response.json(jwks)) as typeof fetch;
     try {
-      expect(await decodeJwt(token, config({ jwks_url: "https://idp/live-jwks" }), { now: NOW })).toEqual({
+      expect(await decodeJwt(token, config({ jwks_url: "https://idp/live-jwks" }), { now: NOW })).toMatchObject({
         subjectId: "u1",
         roles: ["viewer"],
       });

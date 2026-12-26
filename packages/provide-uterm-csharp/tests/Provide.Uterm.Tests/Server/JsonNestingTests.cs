@@ -15,6 +15,7 @@ using Provide.Uterm.Hub;
 using Provide.Uterm.Recording;
 using Provide.Uterm.Tests.Coverage100;
 using Provide.Uterm.TunnelClient;
+using Provide.Uterm.Tunnel;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -201,7 +202,7 @@ public sealed class JsonNestingTests
             foreach (var channel in new[] { TunnelProtocol.ChannelControl, TunnelProtocol.ChannelHttp })
             {
                 var payload = Encoding.UTF8.GetBytes(Object(levels, fields: """ "type":"http_req", """));
-                Assert.True(await server.Server.ProcessTunnelFrameAsync("tw", worker, new TunnelFrame { Channel = channel, Payload = payload }));
+                Assert.True(await server.Server.ProcessTunnelFrameAsync("tw", worker, new TunnelFrame { Channel = channel, Payload = payload }, new TunnelText()));
                 Assert.ThrowsAny<JsonException>(() => TunnelCodec.DecodeControl(payload));
             }
         }

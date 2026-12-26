@@ -86,13 +86,10 @@ public sealed partial class UtermServer
             return accessError!;
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
-        foreach (var key in body.Keys)
+        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body
+            || !body.Keys.All(GraphicalTargetModels.GraphicalTargetPayloadKeys.Contains))
         {
-            if (!GraphicalTargetModels.GraphicalTargetPayloadKeys.Contains(key))
-            {
-                return GraphicalError(422, GraphicalTargetConstants.ErrorInvalidPayload, "invalid request body");
-            }
+            return GraphicalError(422, GraphicalTargetConstants.ErrorInvalidPayload, "invalid request body");
         }
 
         if (!TryParseGraphicalTargetBody(body, out var payload, out var hasTargetId, out var hasTenant, out var parseError))
@@ -138,13 +135,10 @@ public sealed partial class UtermServer
             return accessError!;
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
-        foreach (var key in body.Keys)
+        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body
+            || !body.Keys.All(GraphicalTargetModels.GraphicalTargetPayloadKeys.Contains))
         {
-            if (!GraphicalTargetModels.GraphicalTargetPayloadKeys.Contains(key))
-            {
-                return GraphicalError(422, GraphicalTargetConstants.ErrorInvalidPayload, "invalid request body");
-            }
+            return GraphicalError(422, GraphicalTargetConstants.ErrorInvalidPayload, "invalid request body");
         }
 
         if (!TryParseGraphicalTargetBody(body, out var payload, out var hasTargetId, out var hasTenant, out var parseError))

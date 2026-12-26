@@ -8,12 +8,16 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { registerConnector, ShellSessionConnector } from "../connectors/index.ts";
-import { ADMIN, ask, bearer, OPERATOR, serve } from "../testing/served.ts";
-import { as, CAROL, sharing } from "../testing/sharing.ts";
-import { LOCAL_AUTHORIZATION } from "./authorization-provider.ts";
+import { encodeJwt } from "../serverauth/index.ts";
+import { loadGolden } from "../testing/golden.ts";
+import { JWT_SECRET } from "../testing/jwt-auth.ts";
+import { ADMIN, ask, bearer, NOW, OPERATOR, serve } from "../testing/served.ts";
+import { as, built, CAROL, follow, sharing } from "../testing/sharing.ts";
+import { type AuthorizationProvider, LOCAL_AUTHORIZATION } from "./authorization-provider.ts";
 import { Authorization } from "./authorization-service.ts";
+import { tunnelsOf } from "./tunnels.ts";
 
 const REFUSED = { status: 403, body: { detail: "only an admin of the server may run programs on it" } };
 const OTHERS = {
@@ -114,5 +118,78 @@ describe.each(KINDS)("a session of the kind %s", (connector_type) => {
     expect(await judged(true)(person("admin", { link: person("admin") }))).toBe(false);
     expect(await judged(false)(person("admin"))).toBe(false);
     expect(await judged(false)(person("viewer"), "shell")).toBe(true);
+  });
+});
+
+interface Door {
+  method: string;
+  path: string;
+  body: Record<string, unknown> | null;
+  answers: Answers;
+  engine_says_yes: Answers;
+}
+
+/** By kind and person. */
+type Answers = Record<string, Record<string, { status: number; detail?: string }>>;
+
+const {
+  kinds: SHOWN,
+  configs: CONFIGS,
+  people: PEOPLE,
+  doors: DOORS,
+} = loadGolden<{
+  kinds: string[];
+  configs: Record<string, Record<string, unknown>>;
+  people: Record<string, { claims: Record<string, unknown> | null; link: boolean }>;
+  doors: Door[];
+}>("hostprograms_golden.json");
+
+/** A policy engine to which everybody may do everything. */
+const YES = new Proxy({} as AuthorizationProvider, {
+  get: (_all, name) => async () => (name === "browserRole" ? "admin" : true),
+});
+
+describe.each([
+  ["the local rules", "answers"],
+  ["an engine that says yes", "engine_says_yes"],
+] as const)("what everybody is answered under %s", (_rules, answers) => {
+  const everybody = SHOWN.flatMap((kind) => Object.keys(PEOPLE).map((who) => [kind, who] as const));
+
+  it.each(everybody)("about a session of the kind %s: %s", async (kind, who) => {
+    const theirs = `their-${kind}`;
+    const filled = (value: unknown): unknown =>
+      value === "{config}" ? CONFIGS[kind] : typeof value === "string" ? value.replace("{kind}", kind) : value;
+    const { claims, link } = PEOPLE[who] as (typeof PEOPLE)[string];
+    const { server, app } = built(() =>
+      build([
+        {
+          session_id: theirs,
+          connector_type: kind,
+          connector_config: CONFIGS[kind],
+          owner: "alice",
+          tenant_id: "acme",
+          visibility: "public",
+        },
+      ]),
+    );
+    onTestFinished(() => server.runtimes.stopAll());
+    if (answers === "engine_says_yes") {
+      vi.spyOn(server.hub, "authorization", "get").mockReturnValue(new Authorization(YES));
+    }
+    const { controlInvite } = tunnelsOf(app).open(theirs, { type: "terminal", ttlS: 600, clientAddress: undefined });
+    const { held } = await follow(server, `/s/${theirs}?invite=${controlInvite}`);
+    const headers: Record<string, string> = link ? { ...held } : {};
+    if (claims !== null) {
+      const named = Object.entries(claims).map(([name, value]) => [name, value === "{the session}" ? theirs : value]);
+      const rest = { iss: "provide-uterm", aud: "provide-uterm-server", iat: NOW, exp: NOW + 600 };
+      headers.authorization = `Bearer ${encodeJwt({ ...rest, ...Object.fromEntries(named) }, JWT_SECRET)}`;
+    }
+    for (const { method, path, body, [answers]: wanted } of DOORS) {
+      const sent = body && Object.fromEntries(Object.entries(body).map(([name, value]) => [name, filled(value)]));
+      const answer = await ask(server, method, path.replace("{kind}", kind), sent ?? undefined, headers);
+      const refused = answer.status === 401 || answer.status === 403 ? { detail: answer.body.detail } : {};
+      const about = `${method} ${path} ${JSON.stringify(body)}`;
+      expect({ status: answer.status, ...refused }, about).toEqual(wanted[kind]?.[who]);
+    }
   });
 });

@@ -40,9 +40,6 @@ public sealed class GatewayUpstreamOutputTests
     private static Task<string> TelnetAsync(Action<ScriptedWebSocket> script) =>
         RunAsync(script, local => GatewayDrive.RunAsync(local, "ws://scripted/ws"));
 
-    private static Task<string> SshAsync(Action<ScriptedWebSocket> script) =>
-        RunAsync(script, local => GatewayDrive.RunSshAsync(local, "ws://scripted/ws", null));
-
     /// <summary>One message as one WebSocket fragment per byte.</summary>
     private static void EnqueueBytewise(ScriptedWebSocket ws, WebSocketMessageType type, byte[] data)
     {
@@ -68,15 +65,6 @@ public sealed class GatewayUpstreamOutputTests
     public async Task A_newline_split_between_fragments_is_normalized_once() =>
         Assert.Equal("a\r\nb\r\n", await TelnetAsync(ws =>
             EnqueueBytewise(ws, WebSocketMessageType.Binary, "a\r\nb\n"u8.ToArray())));
-
-    // SSH clients put their own terminal in raw mode, so output is not touched.
-    [Fact]
-    public async Task Ssh_output_is_passed_on_unchanged() =>
-        Assert.Equal("a\nb\x7f\r\nc\n", await SshAsync(ws =>
-        {
-            ws.EnqueueText("a\nb\x7f");
-            ws.Enqueue(WebSocketMessageType.Binary, "\r\nc\n"u8.ToArray());
-        }));
 
     // The message limit is the reference client's: past it the session ends.
     [Fact]

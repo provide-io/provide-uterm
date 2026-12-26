@@ -9,8 +9,9 @@
  * Port of `_handle_resume` of the Python module
  * `provide.uterm.server.bridge.routes.browser_handlers`. It gets back the role
  * it had, never a higher one than it has now, and the hijack if it held it and
- * nobody has taken it since. A token is used up only when all of that worked, so
- * that nobody can spoil one by presenting it in the wrong place.
+ * nobody has taken it since. A token is good only for whom it was given to:
+ * shown by anybody else it is used up. Otherwise it is only when all of that
+ * worked, so that nobody spoils their own by presenting it in the wrong place.
  */
 
 import { makeHelloFrame } from "../../frames/index.ts";
@@ -67,6 +68,11 @@ export async function resumeBrowser(session: BrowserSession, message: Record<str
     hub.logger.warn({ worker_id: workerId }, "ws_browser_resume_detach_wait_timeout");
   }
   const kept = await hub.resume.store.get(token);
+  if (kept !== undefined && kept.holder !== peer.holder) {
+    await hub.resume.store.revoke(token);
+    refused("another_holder");
+    return;
+  }
   const state = hub.registry.get(workerId);
   const role = state?.browsers.get(peer);
   if (kept?.workerId !== workerId || role === undefined) {
@@ -123,7 +129,7 @@ async function exchange(
   let newToken: string | undefined;
   let done = false;
   try {
-    newToken = await store.create(session.workerId, role);
+    newToken = await store.create(session.workerId, role, kept.holder);
     done = (await store.consume(kept.token)) !== undefined;
     return done ? newToken : undefined;
   } finally {

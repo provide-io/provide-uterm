@@ -105,8 +105,8 @@ public sealed partial class UtermServer : IAsyncDisposable
         _deckMux = new DeckMuxPresence(new HubDeckMuxBroadcaster(_deps.Hub));
         _ushellWeb = UshellWebGuard.ClientFor(deps.Config.Security);
 
-        // An admin of the one session, by a share link say, may not decide.
-        deps.Hub.DecidesApprovals = (browser, role) => role == "admin" && browser is BrowserWsConn { Principal: var who } && deps.Authz.IsAdmin(who);
+        deps.Hub.DecidesApproval = DecidesApproval;
+        deps.Hub.TenantOf = TenantOf;
         if (deps.WebSocketFragmentObserved is { } fragmentObserved)
         {
             _browserFragmentObserved = (count, final) => fragmentObserved("browser", count, final);
@@ -204,7 +204,7 @@ public sealed partial class UtermServer : IAsyncDisposable
             var p = await Authenticate(ctx).ConfigureAwait(false);
             var items = _deps.Registry.ListWithDefinitions()
                 .Where(it => it.Definition is not null && it.Status is not null && _deps.Authz.CanReadSession(p, it.Definition!))
-                .Select(it => EnrichStatus(it.Status!))
+                .Select(it => RecordFor(p, it.Definition!, it.Status!))
                 .ToList();
             return Results.Json(items, JsonOpts);
         });
@@ -212,10 +212,7 @@ public sealed partial class UtermServer : IAsyncDisposable
         app.MapGet("/api/sessions/{sessionId}", async (HttpContext ctx, string sessionId) =>
         {
             var p = await Authenticate(ctx).ConfigureAwait(false);
-            if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-            {
-                return DetailError(404, "unknown session: " + sessionId);
-            }
+            if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
             if (!_deps.Authz.CanReadSession(p, def))
             {
@@ -223,13 +220,14 @@ public sealed partial class UtermServer : IAsyncDisposable
             }
 
             var item = _deps.Registry.ListWithDefinitions().FirstOrDefault(i => i.Definition?.SessionId == sessionId);
-            return Results.Json(EnrichStatus(item?.Status ?? new SessionStatus
+            return Results.Json(RecordFor(p, def, item?.Status ?? new SessionStatus
             {
                 SessionId = def.SessionId,
                 DisplayName = def.DisplayName,
                 ConnectorType = def.ConnectorType,
                 Visibility = def.Visibility,
                 Owner = def.Owner,
+                TenantId = def.TenantId,
             }), JsonOpts);
         });
 
@@ -238,10 +236,7 @@ public sealed partial class UtermServer : IAsyncDisposable
         app.MapDelete("/api/sessions/{sessionId}", async (HttpContext ctx, string sessionId) =>
         {
             var p = await Authenticate(ctx).ConfigureAwait(false);
-            if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-            {
-                return DetailError(404, "unknown session: " + sessionId);
-            }
+            if (!TryKnownSession(p, sessionId, out var def)) return UnknownSession(sessionId);
 
             if (!_deps.Authz.CanMutateSession(p, def, "session.control.delete"))
             {
@@ -249,7 +244,7 @@ public sealed partial class UtermServer : IAsyncDisposable
             }
 
             await DeleteSessionAsync(sessionId).ConfigureAwait(false);
-            Audit(ctx, "session.delete", p, sessionId);
+            Audit(ctx, "session.delete", p, sessionId, def.TenantId);
             return Results.Json(new { ok = true }, JsonOpts);
         });
 

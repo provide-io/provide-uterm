@@ -18,9 +18,9 @@ public sealed partial class TermHub
 {
     /// <summary>
     /// Whether the approval routes would let whoever opened this browser, which has this
-    /// role in its session, decide. Nobody can where no server says who may.
+    /// role in its session, decide about a request. Nobody can where no server says who may.
     /// </summary>
-    public Func<object, string, bool> DecidesApprovals { get; set; } = (_, _) => false;
+    public Func<object, string, ApprovalRequest, bool> DecidesApproval { get; set; } = (_, _, _) => false;
 
     /// <summary>
     /// <paramref name="text"/> as somebody may read it who is not to know the secrets in it.
@@ -40,6 +40,7 @@ public sealed partial class TermHub
     /// <summary>Tell everybody in the session of <paramref name="request"/> that it waits.</summary>
     internal Task AnnounceHoldAsync(ApprovalRequest request, CancellationToken cancellationToken) =>
         TellBrowsersAsync(
+            request,
             request.WorkerId,
             PendingFrame(request, request.Command),
             PendingFrame(request, WithoutSecrets(request.Command)),
@@ -50,7 +51,7 @@ public sealed partial class TermHub
     {
         foreach (var workerId in request.WorkerIds)
         {
-            await TellBrowsersAsync(workerId, PendingFrame(request, request.Command), null, cancellationToken).ConfigureAwait(false);
+            await TellBrowsersAsync(request, workerId, PendingFrame(request, request.Command), null, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -66,7 +67,7 @@ public sealed partial class TermHub
         IReadOnlyList<string> sessions = request.IsFanout ? request.WorkerIds : [request.WorkerId];
         foreach (var workerId in sessions)
         {
-            await TellBrowsersAsync(workerId, frame, request.IsFanout ? null : frame, cancellationToken).ConfigureAwait(false);
+            await TellBrowsersAsync(request, workerId, frame, request.IsFanout ? null : frame, cancellationToken).ConfigureAwait(false);
             Router.AppendEvent(workerId, "approval_resolved", new(result));
         }
     }
@@ -74,8 +75,9 @@ public sealed partial class TermHub
     /// <summary>Show a browser that just connected what waits in its session, if it can decide about it.</summary>
     internal async Task ShowPendingApprovalsAsync(string workerId, IWorkerWs browser, string role, CancellationToken cancellationToken)
     {
-        if (!DecidesApprovals(browser, role)) return;
-        foreach (var listed in Approvals.PendingApprovals().Where(one => one.WorkerId == workerId || one.WorkerIds.Contains(workerId)))
+        foreach (var listed in Approvals.PendingApprovals()
+            .Where(one => one.WorkerId == workerId || one.WorkerIds.Contains(workerId))
+            .Where(one => DecidesApproval(browser, role, one)))
         {
             // It may have been decided while the one before it was sent, and the browser was told so then.
             if (Approvals.Get(listed.Id) is { Status: ApprovalStatus.Pending } request)
@@ -86,14 +88,18 @@ public sealed partial class TermHub
         }
     }
 
-    /// <summary>Send each browser of a session one of two frames, by whether it can decide; null is none.</summary>
+    /// <summary>
+    /// Send each browser of a session one of two frames, by whether it can decide about the
+    /// request; null is none. Whoever only watches gets neither.
+    /// </summary>
     private Task TellBrowsersAsync(
-        string workerId, Dictionary<string, object?> deciders, Dictionary<string, object?>? others, CancellationToken cancellationToken)
+        ApprovalRequest request, string workerId, Dictionary<string, object?> deciders, Dictionary<string, object?>? others, CancellationToken cancellationToken)
     {
         List<(object Ws, string Role)> browsers;
         lock (SharedLock)
         {
-            browsers = Registry.Get(workerId)?.Browsers.Where(one => !StartupPendingBrowsers.Contains(one.Key))
+            browsers = Registry.Get(workerId)?.Browsers
+                .Where(one => !StartupPendingBrowsers.Contains(one.Key) && IsFor(one.Key, forPeople: true))
                 .Select(one => (one.Key, one.Value)).ToList() ?? [];
         }
 
@@ -101,7 +107,7 @@ public sealed partial class TermHub
         var rest = others is null ? null : ControlChannelCodec.EncodeControlFrame(others);
         return Conn.DeliverToBrowsersAsync(
             workerId,
-            browsers.Select(one => (one.Ws, Frame: DecidesApprovals(one.Ws, one.Role) ? whole : rest))
+            browsers.Select(one => (one.Ws, Frame: DecidesApproval(one.Ws, one.Role, request) ? whole : rest))
                 .Where(one => one.Frame is not null).Select(one => (one.Ws, one.Frame!)),
             cancellationToken);
     }

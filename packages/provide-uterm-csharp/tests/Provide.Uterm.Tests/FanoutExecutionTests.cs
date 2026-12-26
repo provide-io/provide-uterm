@@ -233,7 +233,7 @@ public sealed partial class FanoutExecutionTests
     {
         var hub = new EventHub(new Dictionary<string, string> { ["w1"] = "unexpected" });
         var withoutAuthorizer = new Controller(hub, new ControllerConfig { IdGen = () => "send" });
-        withoutAuthorizer.CreateGroup(new Group { GroupId = "g", WorkerIds = ["w1"] }, "alice");
+        withoutAuthorizer.CreateGroup(new Group { GroupId = "g", WorkerIds = ["w1"] }, Admin("alice").Identity);
         await Assert.ThrowsAsync<FanoutAuthorizationException>(() =>
             withoutAuthorizer.SendAsync("g", "id", Admin("alice"), 5, 100));
 
@@ -391,7 +391,7 @@ public sealed partial class FanoutExecutionTests
         var hub = new EventHub(new Dictionary<string, string> { ["w1"] = "unexpected" });
         var authorizer = new TestAuthorizer { DeniedMembers = ["w1"] };
         var controller = NewController(hub, "parallel", ["w1"], authorizer: authorizer);
-        controller.GrantAccess("g", "bob", "alice");
+        controller.GrantAccess("g", Admin("bob").Identity, Admin("alice").Identity);
 
         var result = await controller.SendAsync("g", "id", Admin("bob"), 5, 100);
 

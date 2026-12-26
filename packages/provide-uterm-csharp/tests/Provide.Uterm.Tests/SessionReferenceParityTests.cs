@@ -42,6 +42,7 @@ public sealed class SessionReferenceParityTests
         "recording_enabled",
         "recording_available",
         "owner",
+        "tenant_id",
         "visibility",
         "stopped_at",
         "last_error",

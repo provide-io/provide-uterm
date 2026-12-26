@@ -40,7 +40,7 @@ public sealed partial class UtermServer
             hasPartialLine = lease.InputLine.Length > 0;
         }
 
-        var context = PolicyContext.Of(workerId, principal.SubjectId, principal.Roles.ToList(), "input");
+        var context = ContextOf(_deps.Hub, workerId, principal, "input");
         if (!hasPartialLine && !TermHub.EndsALine(keys)
             && await JudgeRestInputAsync(context, hijackId, keys, keys, ct).ConfigureAwait(false) is { } alone)
         {
@@ -113,6 +113,7 @@ public sealed partial class UtermServer
             Id = string.IsNullOrEmpty(decision.RequestId) ? Guid.NewGuid().ToString() : decision.RequestId,
             WorkerId = context.WorkerId,
             SubmitterId = context.ClientId,
+            SubmitterTenantId = context.TenantId,
             Command = command,
             CreatedAt = now,
             ExpiresAt = now + decision.TimeoutS,

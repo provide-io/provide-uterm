@@ -84,16 +84,6 @@ public static class FrameBuilders
         VncSupported = true,
     };
 
-    public static IdentityFrame NewIdentityFrame(string subject) =>
-        new()
-        {
-            Type = FrameTypeNames.Identity,
-            Version = FrameTypeNames.IdentityDefaultVersion,
-            Subject = subject,
-            Fingerprint = FrameTypeNames.IdentityDefaultFingerprint,
-            Transport = FrameTypeNames.IdentityDefaultTransport,
-        };
-
     public static StatusFrame CoerceWorkerStatusFrame(IReadOnlyDictionary<string, object?> payload)
     {
         var f = new StatusFrame { Type = FrameTypeNames.Status };

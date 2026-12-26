@@ -436,3 +436,27 @@ async def test_edge_refuses_a_terminal_before_it_opens() -> None:
     for tenant, status in (("globex", 404), ("acme", 403)):
         assert (await edge.knock("/ws/browser/s1/term", signed_in("viewer", "bob", tenant)))[0] == status
     assert edge.sockets == []
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/api/gateway/key"),
+        ("GET", "/api/gateway/sessions"),
+        ("GET", "/api/ssh-keys"),
+        ("POST", "/api/ssh-keys"),
+        ("DELETE", "/api/ssh-keys/SHA256:abc"),
+        ("GET", "/app/ssh-keys"),
+    ],
+)
+async def test_edge_has_no_login_through_an_ssh_gateway(method: str, path: str) -> None:
+    """Matrix row 24: whatever the caller shows, it is a path that there is not."""
+    nowhere = "/app/no-such-page" if path.startswith("/app/") else "/api/no-such-thing"
+    for who in ({}, signed_in("admin"), {"Authorization": "UtermGateway x.y.z"}):
+        fleet = Fleet()
+        body = {} if method == "POST" else None
+        answers = [await fleet.ask(asked, who, method, body) for asked in (path, nowhere)]
+        assert [(answer.status, _body(answer)) for answer in answers] == [
+            (404, {"error": "not_found", "path": asked}) for asked in (path, nowhere)
+        ]
+        assert fleet.objects == {}

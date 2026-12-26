@@ -41,6 +41,7 @@ export const ANSWER = {
   control_url: "https://uterm.example/s/control",
   ws_endpoint: "/tunnel/t1",
   worker_token: "worker-token",
+  expires_at: 1_800_000_000.5,
 };
 
 export type Answer = { status?: number; headers?: Record<string, string>; body: string | Record<string, unknown> };

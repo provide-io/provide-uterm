@@ -113,23 +113,31 @@ const takesTokensFrom = (
   now <= (expiresAt ?? Number.POSITIVE_INFINITY) &&
   (!(ipBinding && issuedIp) || request.headers.get("CF-Connecting-IP") === issuedIp);
 
-/** Whether a request carries the deployment's worker token, or that of this session's tunnel. */
-export function hasWorkerToken(
+/**
+ * What a worker came with: the deployment's worker token, or that of this session's tunnel.
+ *
+ * Only the latter is written down, for only that can be taken back.
+ *
+ * @returns Nothing for whoever has neither.
+ */
+export function workerOf(
   request: AuthRequest,
   config: CloudflareConfig,
   { workerTokenHash, expiresAt, issuedIp }: SessionEntry,
   now: number,
-): boolean {
+): Visitor | undefined {
   const token = extractBearerOrCookie(request);
   if (token === undefined) {
-    return false;
+    return undefined;
   }
-  return (
-    digestsMatch(token, config.worker_bearer_token as string) ||
-    (workerTokenHash !== undefined &&
-      verifyToken(token, workerTokenHash) &&
-      takesTokensFrom(request, { expiresAt, issuedIp, ipBinding: config.tunnel_ip_binding }, now))
-  );
+  if (digestsMatch(token, config.worker_bearer_token as string)) {
+    return {};
+  }
+  const isTunnels =
+    workerTokenHash !== undefined &&
+    verifyToken(token, workerTokenHash) &&
+    takesTokensFrom(request, { expiresAt, issuedIp, ipBinding: config.tunnel_ip_binding }, now);
+  return isTunnels ? { tunnel: workerTokenHash } : undefined;
 }
 
 /**
@@ -234,6 +242,8 @@ export interface Link {
 export interface Visitor {
   principal?: Principal | undefined;
   link?: Link | undefined;
+  /** The digest of the tunnel's own token, for a worker that came with that. */
+  tunnel?: string | undefined;
 }
 
 /**

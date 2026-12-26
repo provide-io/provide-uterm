@@ -97,6 +97,8 @@ describe("a captured login", () => {
     const server = await up({ tenant_id: "acme" });
     await notify(notifySocket(), captured());
     await told("pam_session_created");
+    // It is told of before its connector runs.
+    await vi.waitFor(async () => expect(await session(server)).toMatchObject({ lifecycle_state: "running" }));
     expect(await session(server)).toMatchObject({
       session_id: ID,
       display_name: "ada (pts/3) [live]",

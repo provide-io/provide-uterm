@@ -68,7 +68,7 @@ public sealed partial class AuditChainFileTests : IDisposable
     [Fact]
     public void What_is_written_can_be_verified()
     {
-        foreach (var row in Rows(Corpus, "written", 7))
+        foreach (var row in Rows(Corpus, "written", 10))
         {
             var path = Path.Combine(_directory, Guid.NewGuid().ToString("N"));
             var chain = new AuditChainFile(path)
@@ -78,7 +78,9 @@ public sealed partial class AuditChainFileTests : IDisposable
             chain.Append(
                 Text(row, "action")!,
                 principal: (string)Value(Text(row, "principal_json")!)!,
-                detail: (Dictionary<string, object?>)Value(Text(row, "detail_json")!)!);
+                detail: (Dictionary<string, object?>)Value(Text(row, "detail_json")!)!,
+                tenantId: Text(row, "tenant_id"),
+                sessionTenantId: Text(row, "session_tenant_id"));
             var (expected, line) = (JsonElement.Parse(Text(row, "line")!), JsonElement.Parse(File.ReadAllText(path)));
             Assert.True(JsonElement.DeepEquals(expected, line), $"{Text(row, "name")}: {line}");
             Assert.True(AuditChain.VerifyAuditLog(path, chain.Head).Ok);

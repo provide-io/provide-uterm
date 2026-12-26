@@ -277,7 +277,7 @@ describe("coming back", () => {
     const { app, worker, admin, token } = await hijacked();
     await app.hangUp(admin);
     worker.take();
-    const after = await app.browser("viewer");
+    const after = await app.browser("viewer", "admin-1");
     after.take();
     await app.say(after, { type: "resume", token });
     expect(after.take()[0]).toMatchObject({ type: "hello", role: "viewer", can_hijack: false });
@@ -286,7 +286,7 @@ describe("coming back", () => {
 
   it("gives no more than the token was for", async () => {
     const { app } = await hosted();
-    const viewer = await app.browser("viewer");
+    const viewer = await app.browser("viewer", "admin-1");
     const token = String(viewer.take()[0]?.resume_token);
     const admin = await app.browser();
     admin.take();

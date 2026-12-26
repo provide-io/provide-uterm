@@ -60,7 +60,6 @@ public sealed partial class UtermServer
             return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
         }
 
-        // Raw terminal bytes → term control frames for every browser (Python/Go).
         if (!_deps.Hub.Conn.TryAppendWorkerEvent(
                 workerId,
                 worker,

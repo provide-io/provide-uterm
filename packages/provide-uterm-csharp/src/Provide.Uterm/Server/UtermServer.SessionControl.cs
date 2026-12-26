@@ -37,10 +37,7 @@ public sealed partial class UtermServer
         }
 
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return (null, null, DetailError(404, "unknown session: " + sessionId));
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return (null, null, UnknownSession(sessionId));
 
         if (!(atTerminal ? _deps.Authz.CanDriveSession(p, def, cap) : _deps.Authz.CanMutateSession(p, def, cap)))
         {
@@ -55,8 +52,7 @@ public sealed partial class UtermServer
     private void TellDenied(Principal p, string sessionId, int status, string reason) => _deps.Hub.EmitTelemetry(
         "auth.denied", sessionId, principal: p.SubjectId, metadata: new() { ["status"] = status, ["reason"] = reason });
 
-    private async Task<(Principal? P, IResult? Error)> TryReadableSession(
-        HttpContext ctx, string sessionId, bool byLink = true)
+    private async Task<(Principal? P, IResult? Error)> TryReadableSession(HttpContext ctx, string sessionId, bool toAnalyze = false)
     {
         if (!SafeId.IsMatch(sessionId))
         {
@@ -64,12 +60,10 @@ public sealed partial class UtermServer
         }
 
         var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return (null, DetailError(404, "unknown session: " + sessionId));
-        }
+        if (!TryKnownSession(p, sessionId, out var def)) return (null, UnknownSession(sessionId));
 
-        if (!_deps.Authz.CanReadSession(p, def, byLink))
+        // To watch a session is not to put its program to work: neither a link nor its being public is enough for that.
+        if (!_deps.Authz.CanReadSession(p, def, byLink: !toAnalyze) || (toAnalyze && !_deps.Authz.Belongs(p, def)))
         {
             TellDenied(p, sessionId, 403, "read_denied");
             return (null, DetailError(403, "insufficient privileges"));
@@ -79,7 +73,7 @@ public sealed partial class UtermServer
     }
 
     private IResult StatusOrNotFound(string id, SessionStatus? st) =>
-        st is null ? DetailError(404, "unknown session: " + id) : Results.Json(EnrichStatus(st), JsonOpts);
+        st is null ? UnknownSession(id) : Results.Json(EnrichStatus(st), JsonOpts);
 
     private async Task<IResult> HandleConnectSession(HttpContext ctx, string sessionId)
     {
@@ -132,7 +126,8 @@ public sealed partial class UtermServer
     {
         var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.mode", atTerminal: true).ConfigureAwait(false);
         if (err is not null) return err;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         var mode = Str(body, "input_mode").Trim();
         if (mode is not ("open" or "hijack"))
         {
@@ -180,12 +175,9 @@ public sealed partial class UtermServer
     /// </summary>
     private async Task<IResult> HandleAnalyzeSession(HttpContext ctx, string sessionId)
     {
-        var (_, err) = await TryReadableSession(ctx, sessionId, byLink: false).ConfigureAwait(false);
+        var (_, err) = await TryReadableSession(ctx, sessionId, toAnalyze: true).ConfigureAwait(false);
         if (err is not null) return err;
-        if (!_deps.Registry.TryGetStatus(sessionId, out _))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
+        if (!_deps.Registry.TryGetStatus(sessionId, out _)) return UnknownSession(sessionId);
 
         var analysis = _liveConnectors.TryGetValue(sessionId, out var connector)
             ? connector.GetAnalysis()
@@ -197,8 +189,14 @@ public sealed partial class UtermServer
     internal const string ConnectorOffline = "connector offline";
 
     /// <summary>A principal that reads what a session's terminal showed, for the output policy.</summary>
-    private static PolicyContext ReadsOutput(string sessionId, Principal p) =>
-        PolicyContext.Of(sessionId, p.SubjectId, p.Roles.ToList(), "output");
+    private PolicyContext ReadsOutput(string sessionId, Principal p) => ContextOf(_deps.Hub, sessionId, p, "output");
+
+    private static PolicyContext ContextOf(TermHub hub, string sessionId, Principal p, string action) =>
+        PolicyContext.Of(sessionId, p.SubjectId, p.Roles.ToList(), action, p.TenantId, hub.TenantOf(sessionId));
+
+    /// <summary>Whether <paramref name="p"/> has no part in the session, which is public.</summary>
+    private bool OnlyWatches(string sessionId, Principal p) =>
+        _deps.Registry.TryGetDefinition(sessionId, out var def) && !_deps.Authz.Reaches(p, def);
 
     private async Task<IResult> HandleSessionSnapshot(HttpContext ctx, string sessionId)
     {
@@ -221,7 +219,7 @@ public sealed partial class UtermServer
         }
 
         var events = await _deps.Hub.GetRecentEventsForAsync(
-            ReadsOutput(sessionId, p!), limit, cancellationToken: ctx.RequestAborted).ConfigureAwait(false);
+            ReadsOutput(sessionId, p!), limit, onlyWatches: OnlyWatches(sessionId, p!), cancellationToken: ctx.RequestAborted).ConfigureAwait(false);
         return Results.Json(events, JsonOpts);
     }
 }

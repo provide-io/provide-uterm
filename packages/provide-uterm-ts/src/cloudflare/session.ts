@@ -35,6 +35,7 @@ import type { CloudflareConfig } from "./config.ts";
 import { FlowController, type FlowDecision, PAUSE, RESUME } from "./flow-control.ts";
 import { seenFromOutside } from "./outsiders.ts";
 import { KV_REFRESH_S, updateKvSession } from "./registry.ts";
+import { resumeTokenFor } from "./resume-token.ts";
 import { SessionEntry } from "./session-entry.ts";
 import { isAShell } from "./session-id.ts";
 import { broadcastHijackState, type HijackStateInput, hijackStateFrame } from "./session-io.ts";
@@ -61,9 +62,6 @@ import {
   wallNow,
 } from "./workerd.ts";
 import { frameForWire } from "./ws-send.ts";
-
-/** How many random bytes a resume token is made of. */
-export const RESUME_TOKEN_BYTES = 32;
 
 /**
  * How many frames a browser may send in a second: that much input, and as much
@@ -247,7 +245,7 @@ export class Session {
   ): Promise<boolean> {
     this.#ctx.acceptWebSocket(socket);
     const { resume_enabled: resumeEnabled, resume_ttl_s: resumeTtlS } = this.config;
-    const resumeToken = kind === "browser" && resumeEnabled ? randomId(RESUME_TOKEN_BYTES) : undefined;
+    const resumeToken = kind === "browser" && resumeEnabled ? resumeTokenFor(as.visitor) : undefined;
     this.attach(socket, kind, role, randomId(), { resumeToken, ...as });
     if (kind === "worker" && !this.#installWorker(socket, as)) {
       return false;

@@ -293,13 +293,13 @@ public sealed class SecurityIdentityGoldenTests
         using var webhook = new OperatorWebhook("http://192.0.2.1/", httpClient: http);
         var context = new PolicyContext
         {
-            WorkerId = "w", ClientId = "alice", Role = "admin", Action = "input",
+            WorkerId = "w", ClientId = "alice", TenantId = "acme", Role = "admin", Action = "input",
             Metadata = new Dictionary<string, object?> { ["principal"] = new { subject_id = "alice" } },
         };
         await new WebhookPolicyGate(webhook).InterceptInputAsync("echo " + key, context);
         await new WebhookFanoutPolicyGate(webhook).InterceptFanoutAsync("echo " + key, context, "g");
         await new WebhookOutputPolicyGate(webhook).GetRedactionRulesAsync(context);
-        const string who = "{\"worker_id\":\"w\",\"client_id\":\"alice\",\"role\":\"admin\",\"metadata\":{\"principal\":{\"subject_id\":\"alice\"}},";
+        const string who = "{\"worker_id\":\"w\",\"client_id\":\"alice\",\"tenant_id\":\"acme\",\"session_tenant_id\":null,\"role\":\"admin\",\"metadata\":{\"principal\":{\"subject_id\":\"alice\"}},";
         Assert.Equal(
             [
                 who + "\"action\":\"input\",\"data\":\"echo [AWS_ACCESS_KEY_REDACTED]\"}",

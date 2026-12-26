@@ -42,6 +42,9 @@ export type Snapshot = Record<string, unknown>;
 /** Where the store keeps when the tokens of the tunnel were changed. */
 export const CREDENTIALS_AT = "_credentials_at";
 
+/** The latest moment that an alarm is set to, far in the future: the runtime counts no further than to 2262. */
+const LAST_ALARM_MS = Date.UTC(2200, 0);
+
 /** How many random bytes name an incarnation, a socket and a worker's generation. */
 const ID_ENTROPY_BYTES = 18;
 
@@ -289,7 +292,7 @@ export class SessionState {
    * ever moved forward. Whoever is woken too early asks again.
    */
   wakeAt(wallSeconds: number): void {
-    const at = Math.trunc(wallSeconds * 1000);
+    const at = Math.min(Math.trunc(wallSeconds * 1000), LAST_ALARM_MS);
     this.#alarm = this.#alarm.then(async () => {
       const set = await this.#ctx.storage.getAlarm();
       if (set === null || at < set) {

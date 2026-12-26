@@ -11,6 +11,7 @@ using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
+using Provide.Uterm.Tests.Coverage100;
 using Xunit;
 
 namespace Provide.Uterm.Tests;
@@ -51,6 +52,7 @@ public sealed class ServerIntegrationHostRestTests
         cfg.Sessions.Add(new SessionDefinition
         {
             SessionId = "demo",
+            TenantId = "acme",
             DisplayName = "Demo",
             ConnectorType = "shell",
             Visibility = "public",
@@ -129,7 +131,7 @@ public sealed class ServerIntegrationHostRestTests
             put.EnsureSuccessStatusCode();
             Assert.Equal("bbs2", (await put.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("name").GetString());
 
-            var conn = await http.PostAsync($"/api/profiles/{pid}/connect", null);
+            var conn = await http.PostAsync($"/api/profiles/{pid}/connect", C100Server.Json(new { }));
             conn.EnsureSuccessStatusCode();
             var connBody = await conn.Content.ReadFromJsonAsync<JsonElement>();
             var connSid = connBody.GetProperty("session_id").GetString()!;
@@ -183,7 +185,7 @@ public sealed class ServerIntegrationHostRestTests
             var worker = new CapturingWorkerWs();
             Assert.True(hub.Conn.RegisterWorker("demo", worker));
             var owner = new CapturingWorkerWs();
-            hub.Conn.RegisterBrowser("demo", owner, "admin", principalSubjectId: "other-user");
+            hub.Conn.RegisterBrowser("demo", owner, "admin", principal: "other-user");
             await hub.Conn.ActivateBrowserBroadcastsAsync("demo", owner);
             Assert.True(hub.Router.SetInputMode("demo", InputModes.Hijack).Ok);
             var (acquired, why) = hub.Lease.TryAcquireWs("demo", owner);
@@ -531,6 +533,7 @@ public sealed class ServerIntegrationHostRestTests
                 Id = "self",
                 WorkerId = "demo",
                 SubmitterId = "admin",
+                SubmitterTenantId = "acme",
                 Command = "x",
                 CreatedAt = 1,
                 ExpiresAt = 9e9,

@@ -31,10 +31,7 @@ public class LocalWorkerLinkCommandTests
         {
             lock (_decoder)
             {
-                foreach (var frame in _decoder.Feed(payload).OfType<ControlChunk>())
-                {
-                    if (frame.Control["type"] is "term") _shown.Enqueue((string)frame.Control["data"]!);
-                }
+                foreach (var output in _decoder.Feed(payload).OfType<DataChunk>()) _shown.Enqueue(output.Data);
             }
 
             return Task.CompletedTask;
