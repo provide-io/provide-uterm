@@ -212,14 +212,14 @@ fn supplementary_groups(user: &ResolvedUser) -> Vec<rustix::process::Gid> {
     groups
 }
 
-/// How to end a child: the terminal to hang up, and how long it then has.
+/// How to end a child: hold the terminal open until the hangup handler finishes.
 pub(super) struct Stop {
     pub(super) terminal: Option<OwnedWritePty>,
     pub(super) grace: Duration,
 }
 
-/// Owns the child until it is reaped. On a stop request it gets a hangup, the
-/// loss of its terminal and a grace period to act on them, then SIGKILL. If
+/// Owns the child until it is reaped. On a stop request it gets a hangup and
+/// a grace period to act on it before losing its terminal, then SIGKILL. If
 /// the requester vanishes without asking, it is killed at once.
 pub(super) async fn supervise(mut child: Child, far_end: FarEnd, stop: oneshot::Receiver<Stop>) {
     let stop = tokio::select! {
@@ -236,8 +236,20 @@ pub(super) async fn supervise(mut child: Child, far_end: FarEnd, stop: oneshot::
             // Failing means it has already exited; the wait below reaps it.
             let _ = kill_process(pid, Signal::HUP);
         }
+        // Closing the master now can interrupt the handler with another HUP.
+        // The reader has stopped. Discard pending output periodically so a
+        // final write cannot hold up exit on macOS.
+        let wait = async {
+            loop {
+                tokio::select! {
+                    result = child.wait() => return result,
+                    () = tokio::time::sleep(Duration::from_millis(25)) => far_end.discard_unread(),
+                }
+            }
+        };
+        let exited = tokio::time::timeout(grace, wait).await;
         drop(terminal);
-        if tokio::time::timeout(grace, child.wait()).await.is_ok() {
+        if matches!(exited, Ok(Ok(_))) {
             return;
         }
     }

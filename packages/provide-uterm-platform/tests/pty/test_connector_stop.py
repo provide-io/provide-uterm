@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 import signal as _signal
 import tempfile
@@ -15,6 +17,21 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from ._connector_helpers import make_connector
+
+
+async def test_stop_allows_the_hangup_handler_to_finish(tmp_path: Path) -> None:
+    case = json.loads((Path(__file__).resolve().parents[4] / "spec" / "pty_shutdown.json").read_text())
+    saved = tmp_path / "saved"
+    conn = make_connector("/bin/sh", ["-c", case["script"], str(saved)])
+    await conn.start()
+    try:
+        async with asyncio.timeout(5):
+            while case["ready"] not in conn._buffer:
+                await conn.poll_messages()
+                await asyncio.sleep(0.01)
+    finally:
+        await conn.stop()
+    assert saved.read_text() == case["saved"]
 
 
 async def test_stop_without_start_is_safe() -> None:

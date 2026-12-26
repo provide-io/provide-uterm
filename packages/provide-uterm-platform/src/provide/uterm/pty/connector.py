@@ -56,7 +56,7 @@ _VALID_CONFIG_KEYS = frozenset(
 
 _VALID_MODES = frozenset({"open", "hijack"})
 
-# Grace window granted in stop() to a child that outlived SIGHUP + PTY EOF before
+# Grace window granted in stop() to a child that outlived SIGHUP before
 # escalating to SIGKILL: poll up to ``_STOP_GRACE_POLLS`` times, sleeping
 # ``_STOP_GRACE_POLL_S`` between non-blocking reaps (≈1s total). Lets the child run
 # its hangup path — flush shell history, remove editor swap files — instead of
@@ -327,28 +327,19 @@ class PTYConnector:
             except (ProcessLookupError, PermissionError):
                 # The child already exited (or is not ours to signal); the reaping below handles it.
                 pass
-            # Close master fd first so the slave side receives HUP, then wait
-            # with WNOHANG. If the child hasn't exited yet escalate to SIGKILL
-            # and do a final blocking wait so no zombie is left behind. A zombie
-            # child of the mutmut stats/clean-run phase would be caught by the
-            # mutmut fork loop's os.wait() as an unregistered PID → KeyError.
-            # The slave last: a program that has ended may still wait for its
-            # output to be read, and closing the master ends that.
-            self._close_master()
-            self._close_slave()
+            # Closing the master can deliver another hangup in the middle of
+            # the child's handler. Keep the terminal until the handler exits
+            # or the grace period expires.
             try:
                 pid_reaped, _ = os.waitpid(self._child_pid, os.WNOHANG)
             except ChildProcessError:
                 pid_reaped = self._child_pid  # already gone  # pragma: no mutate
             if pid_reaped == 0:
-                # Child outlived SIGHUP + PTY EOF. Grant a grace window for it to
-                # run its hangup path (flush shell history, clean editor swap
-                # files) before force-killing. The fast WNOHANG above keeps an
-                # already-exited child (the common user-initiated exit) at zero
-                # added latency; only a still-live child pays the grace.
                 pid_reaped = await self._reap_within_grace(self._child_pid)
             if pid_reaped == 0:
-                # Still alive after the grace window — escalate to SIGKILL then block-wait
+                # Release any blocked terminal writes before the final wait.
+                self._close_master()
+                self._close_slave()
                 try:
                     os.kill(self._child_pid, signal.SIGKILL)
                 except (ProcessLookupError, PermissionError):
@@ -383,13 +374,16 @@ class PTYConnector:
 
         Sleeps ``_STOP_GRACE_POLL_S`` between non-blocking ``waitpid`` checks, up
         to ``_STOP_GRACE_POLLS`` times, so a child that voluntarily exits after
-        SIGHUP/EOF is reaped without SIGKILL and the caller escalates the instant
+        SIGHUP is reaped without SIGKILL and the caller escalates the instant
         the budget is exhausted. Returns the child's pid if it exits (or was
         already reaped) and ``0`` if it is still alive after the window — matching
         ``waitpid(WNOHANG)``'s convention so the caller's ``== 0`` check is uniform.
         """
         for _ in range(_STOP_GRACE_POLLS):
             await asyncio.sleep(_STOP_GRACE_POLL_S)
+            # An unread final write can hold up exit on macOS. Read a bounded
+            # chunk per poll so a noisy child cannot extend the deadline.
+            self._read_available()
             try:
                 reaped, _ = os.waitpid(pid, os.WNOHANG)
             except ChildProcessError:
