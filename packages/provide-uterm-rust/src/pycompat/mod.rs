@@ -21,9 +21,12 @@ mod tests;
 
 pub use json::{
     dumps, dumps_bounded, dumps_map, dumps_map_bounded, json_float, loads, DumpsLimits,
-    DumpsOptions,
+    DumpsOptions, MAX_NESTING,
 };
-pub(crate) use json::{json_number, replace_lone_surrogates, spelled_out};
+pub(crate) use json::{
+    has_lone_surrogate, json_number, loads_deep, loads_strict, nesting, replace_lone_surrogates,
+    spelled_out, PARSER_MAX_NESTING,
+};
 pub use repr::{float_repr, str_repr};
 pub use rounding::{round, round_to};
 pub(crate) use text::{is_py_space, split_word, strip, words};

@@ -7,7 +7,8 @@ package hub
 
 import (
 	"encoding/json"
-	"strings"
+	"errors"
+	"os"
 	"testing"
 )
 
@@ -21,25 +22,68 @@ func TestExtractPromptID(t *testing.T) {
 	mustEqual(t, extractPromptID(map[string]any{"prompt_detected": map[string]any{"prompt_id": "menu"}}), "menu", "valid")
 }
 
-func TestCompileExpectRegex(t *testing.T) {
-	re, err := compileExpectRegex("")
-	mustTrue(t, re == nil && err == nil, "empty -> nil")
+// TestRestHelpersCorpus replays rest_helpers_golden: what a snapshot says about the
+// prompt, which guards it satisfies, and which patterns are refused with what words.
+func TestRestHelpersCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/rest_helpers_golden.json")
+	mustTrue(t, err == nil, "the corpus is there")
+	var golden struct {
+		MaxLen    int `json:"max_expect_regex_len"`
+		PromptIDs []struct {
+			Name     string
+			Snapshot map[string]any
+			PromptID string `json:"prompt_id"`
+		} `json:"prompt_ids"`
+		Matches []struct {
+			Name           string
+			Snapshot       map[string]any
+			ExpectPromptID string `json:"expect_prompt_id"`
+			ExpectRegex    string `json:"expect_regex"`
+			Matched        bool
+		}
+		Compiles []struct {
+			Name, Pattern, Kind, Message string
+			OK                           bool
+			IsNone                       bool `json:"is_none"`
+		}
+	}
+	mustTrue(t, json.Unmarshal(raw, &golden) == nil, "the corpus is JSON")
+	mustTrue(t, len(golden.PromptIDs) > 0 && len(golden.Matches) > 0 && len(golden.Compiles) > 0, "rows")
+	mustEqual(t, maxExpectRegexLen, golden.MaxLen, "how long a pattern may be")
+	for _, row := range golden.PromptIDs {
+		mustEqual(t, extractPromptID(row.Snapshot), row.PromptID, row.Name)
+	}
+	for _, row := range golden.Matches {
+		guard, err := compileExpectRegex(row.ExpectRegex)
+		if row.ExpectRegex == `^\.{8192}` {
+			// The engine repeats nothing so often. TestAGuardLooksAtTheEndOfTheScreen
+			// in patterns has the same with another pattern.
+			mustTrue(t, err != nil, row.Name)
+			continue
+		}
+		mustTrue(t, err == nil, row.Name)
+		mustEqual(t, snapshotMatches(row.Snapshot, row.ExpectPromptID, guard), row.Matched, row.Name)
+	}
+	for _, row := range golden.Compiles {
+		guard, err := compileExpectRegex(row.Pattern)
+		if row.OK {
+			mustTrue(t, err == nil && (guard == nil) == row.IsNone, row.Name)
+			continue
+		}
+		var refused *PromptRegexError
+		mustTrue(t, errors.As(err, &refused), row.Name)
+		mustEqual(t, refused.Kind+": "+refused.Message, row.Kind+": "+row.Message, row.Name)
+	}
+}
 
-	_, err = compileExpectRegex(strings.Repeat("a", maxExpectRegexLen+1))
-	var pre *PromptRegexError
-	mustTrue(t, asError(err, &pre) && pre.Kind == "too_long", "too long")
-
-	_, err = compileExpectRegex("(a+)+$")
-	mustTrue(t, asError(err, &pre) && pre.Kind == "unsafe", "unsafe")
-	mustTrue(t, strings.Contains(err.Error(), "unsafe expect_regex"), "unsafe message")
-
-	_, err = compileExpectRegex("(unclosed")
-	mustTrue(t, asError(err, &pre) && pre.Kind == "invalid", "invalid")
-	mustTrue(t, strings.Contains(err.Error(), "invalid expect_regex"), "invalid message")
-
-	re, err = compileExpectRegex("^ab+c")
-	mustTrue(t, err == nil && re != nil, "valid")
-	mustTrue(t, re.MatchString("XX\nABBBC"), "ignorecase + multiline")
+// The pattern of a fan-out group is bounded like a guard, but is case-sensitive.
+func TestErrorPatternsAreBoundedLikeGuards(t *testing.T) {
+	none, err := CompileErrorPattern("")
+	mustTrue(t, none == nil && err == nil, "no pattern")
+	found, err := CompileErrorPattern("ERROR")
+	mustTrue(t, err == nil && found.MatchString("an ERROR") && !found.MatchString("an error"), "a pattern")
+	_, err = CompileErrorPattern("(?a)(?u)a")
+	mustTrue(t, err != nil && err.Error() == "invalid expect_regex: ASCII and UNICODE flags are incompatible", "refused")
 }
 
 func TestSnapshotMatches(t *testing.T) {

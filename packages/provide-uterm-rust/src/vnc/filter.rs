@@ -9,6 +9,7 @@
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::error::{Step, VncError};
+use super::pressed::Pressed;
 use super::rfb::{
     CLIENT_CUT_TEXT, CLIENT_KEY_EVENT, CLIENT_POINTER_EVENT, CLIENT_SET_ENCODINGS,
     CLIENT_SET_PIXEL_FORMAT, CLIENT_UPDATE_REQUEST, SECURITY_NONE,
@@ -44,6 +45,11 @@ pub struct RelayPrincipal<'a> {
 /// silently, because the protocol has no room for an error; so is a clipboard
 /// write over [`MAX_CUT_TEXT`], since failing would black the screen for
 /// everyone watching. Every message reaches `writer` in one write.
+///
+/// `policy` is asked about each key, click and paste. `pressed` has what the
+/// client holds down: the first one refused lets go of it. The caller does so
+/// when it hears of a lost lease before the client says anything, and when the
+/// client is gone.
 /// `on_ready` runs once the client's first update request has gone out.
 ///
 /// Returns when the client hangs up between messages.
@@ -57,6 +63,7 @@ pub async fn filter_rfb_input<R, W, F>(
     reader: R,
     policy: Option<&(dyn PolicyEngine + Sync)>,
     who: &RelayPrincipal<'_>,
+    pressed: &Pressed,
     on_ready: F,
 ) -> Result<(), VncError>
 where
@@ -64,7 +71,6 @@ where
     W: AsyncWrite + Unpin,
     F: FnOnce(),
 {
-    // Asked per message, so losing the lease takes effect at once.
     let allowed = || {
         policy.is_some_and(|policy| {
             policy
@@ -136,7 +142,8 @@ where
             }
             other => return Err(VncError::ClientMessage(other)),
         };
-        if gated && !allowed() {
+        if gated {
+            pressed.pass(writer, &message, allowed, STEP).await?;
             continue;
         }
         wire::send(writer, &message, STEP).await?;

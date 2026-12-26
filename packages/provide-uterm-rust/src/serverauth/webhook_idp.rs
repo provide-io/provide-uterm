@@ -18,7 +18,7 @@ use super::outbound::{
 };
 use super::principal::{AuditEvent, AuditHook, AuthError, IdentityProvider, Principal};
 use super::request::AuthRequest;
-use super::roles::{roles_from_value, Role};
+use super::roles::{filter_known_roles, Role};
 use super::route::Egress;
 use super::signing::{verify_webhook_signature, ReplayCache, REPLAY_CACHE_MAX_ENTRIES};
 use super::{object, warn};
@@ -161,6 +161,11 @@ impl WebhookIdentityProvider {
     }
 }
 
+/// The items of a list of strings, and of nothing else.
+fn strings(value: &Value) -> Option<Vec<&str>> {
+    value.as_array()?.iter().map(Value::as_str).collect()
+}
+
 /// Reads the principal in an answer. What is not as described is refused, not
 /// guessed at: a scope that went missing would widen the grant.
 pub(super) fn principal_from_answer(
@@ -191,19 +196,21 @@ pub(super) fn principal_from_answer(
     };
     let roles = match data.get("roles") {
         None => BTreeSet::from([Role::Viewer]),
-        Some(roles) => roles_from_value(roles)
-            .map_err(|_| WebhookError::Response("webhook IdP response roles must be a list"))?,
+        Some(roles) => {
+            let Some(names) = strings(roles) else {
+                return refuse("webhook IdP response roles must be a list of strings");
+            };
+            filter_known_roles(names)
+        }
     };
     let scopes = match data.get("scopes") {
-        None => Some(BTreeSet::new()),
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|item| item.as_str().map(str::to_owned))
-            .collect(),
-        Some(_) => None,
-    };
-    let Some(scopes) = scopes else {
-        return refuse("webhook IdP response scopes must be a list of strings");
+        None => BTreeSet::new(),
+        Some(scopes) => {
+            let Some(names) = strings(scopes) else {
+                return refuse("webhook IdP response scopes must be a list of strings");
+            };
+            names.into_iter().map(str::to_owned).collect()
+        }
     };
     let claims = match data.remove("claims") {
         None => Map::new(),

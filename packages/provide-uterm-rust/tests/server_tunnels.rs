@@ -462,13 +462,16 @@ mod probe {
 
     async fn who(principal: AuthPrincipal) -> String {
         let principal = &*principal;
+        let link = principal.link.as_ref().unwrap();
         format!(
-            "{} {:?} {:?} {:?} {}",
+            "{} {:?} {}: {:?} {:?} {:?} {}",
             principal.subject_id,
             principal.roles,
-            principal.scopes,
-            principal.admin_session_scope,
-            principal.tunnel_share
+            link.subject_id,
+            link.roles,
+            link.scopes,
+            link.admin_session_scope,
+            link.tunnel_share
         )
     }
 }
@@ -483,10 +486,12 @@ async fn a_share_cookie_opens_its_own_session_only() {
     let operator = redeem(&server, &id, &invite(&made["control_url"])).await;
     let path = format!("/api/sessions/{id}/probe");
     let reply = with_cookie(&server, "GET", &path, &viewer).await;
-    let expected = format!("share:{id}:viewer {{Viewer}} {{\"session.read\"}} None true");
+    let link = format!("share:{id}:viewer");
+    let expected = format!("{link} {{}} {link}: {{Viewer}} {{\"session.read\"}} None true");
     assert_eq!(reply.body, expected);
     let reply = with_cookie(&server, "GET", &path, &operator).await;
-    let expected = format!("share:{id}:operator {{Admin}} {{\"*\"}} Some(\"{id}\") false");
+    let link = format!("share:{id}:operator");
+    let expected = format!("{link} {{}} {link}: {{Admin}} {{\"*\"}} Some(\"{id}\") false");
     assert_eq!(reply.body, expected);
 
     let token = viewer.split_once('=').unwrap().1;

@@ -63,7 +63,7 @@ pub use sections::{
 pub(crate) use session::session_id_fault;
 pub use session::{
     ConnectorTypes, KeystrokeQueue, SessionDefinition, SessionInputMode, Visibility,
-    BUILTIN_CONNECTOR_TYPES, MAX_SESSION_ID_BYTES,
+    ADMIN_ONLY_CONNECTOR_TYPES, BUILTIN_CONNECTOR_TYPES, MAX_SESSION_ID_BYTES,
 };
 pub use url::{is_loopback_host, mount_prefix, require_secure_url};
 pub use value::{ConfigValue, ConnectorConfig, Table};

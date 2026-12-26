@@ -71,9 +71,8 @@ func (s *Server) tunnelTokensLive(r *http.Request, sessionID string, entry tunne
 	return true
 }
 
-// resolveShareprincipal resolves a viewer/operator tunnel-share principal from
-// the per-session cookie, or nil when the request is not an authenticated
-// share. Port of resolve_tunnel_share_principal (app/factory_tunnel_auth.py):
+// resolveShareprincipal is the principal of the tunnel link in the session's
+// cookie, what it is good for at the terminal, or nil when there is none. Port of resolve_tunnel_share_principal (app/factory_tunnel_auth.py):
 // share auth is cookie-only after the one-time ?invite= bootstrap — a raw token
 // in the query string is never accepted (URLs leak into proxy/browser logs).
 // The returned principal's subject id encodes the role (share:{id}:operator |
@@ -128,26 +127,13 @@ func (s *Server) resolveShareprincipal(r *http.Request) *serverauth.Principal {
 	return nil
 }
 
-// shareRoleOf returns the tunnel-share role ("operator" or "viewer") a share
-// principal carries in its subject id (share:{session_id}:{role}), or "" for any
-// non-share principal. It is the page-bootstrap analogue of Python's
-// request.state.uterm_share_role.
-func shareRoleOf(p *serverauth.Principal) string {
-	if p == nil || !strings.HasPrefix(p.SubjectID, "share:") {
-		return ""
-	}
-	if i := strings.LastIndex(p.SubjectID, ":"); i >= 0 && i+1 < len(p.SubjectID) {
-		return p.SubjectID[i+1:]
-	}
-	return ""
-}
-
-// sharePageRole returns the share role for a page bootstrap as an any: a
-// non-empty role string, or nil so the "share_role" key serializes to JSON null
-// (matching Python's None default for non-share principals).
+// sharePageRole is the role ("operator" or "viewer") that the tunnel link of the
+// caller has in its subject id (share:{session_id}:{role}), for a page's
+// bootstrap. Without a link it is nil, which is null there. It is the analogue of
+// Python's request.state.uterm_share_role.
 func sharePageRole(p *serverauth.Principal) any {
-	if role := shareRoleOf(p); role != "" {
-		return role
+	if p.Link == nil {
+		return nil
 	}
-	return nil
+	return p.Link.SubjectID[strings.LastIndex(p.Link.SubjectID, ":")+1:]
 }

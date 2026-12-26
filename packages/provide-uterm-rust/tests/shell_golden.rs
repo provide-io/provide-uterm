@@ -88,13 +88,13 @@ async fn dispatcher() {
     )
     .await;
     let commands = golden["command_help"].as_object().unwrap();
-    assert_eq!(commands.len(), 12);
+    assert_eq!(commands.len(), 11);
     for (command, help) in commands {
         let want = vec![format!("{}{PROMPT}", help.as_str().unwrap())];
         dispatch(&dispatcher, &format!("help {command}"), &want.into(), help).await;
     }
     let lines = list(&golden, "lines");
-    assert_eq!(lines.len(), 18);
+    assert_eq!(lines.len(), 20);
     for case in lines {
         dispatch(
             &dispatcher,

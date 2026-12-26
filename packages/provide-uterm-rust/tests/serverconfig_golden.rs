@@ -194,7 +194,7 @@ fn documents() {
 fn field_values() {
     let golden = golden("configloader");
     let cases = cases(&golden, "field_values");
-    assert_eq!(cases.len(), 302);
+    assert_eq!(cases.len(), 321);
     let mut differ = Vec::new();
     for case in cases {
         let (section, field) = (case["section"].as_str().unwrap(), &case["field"]);

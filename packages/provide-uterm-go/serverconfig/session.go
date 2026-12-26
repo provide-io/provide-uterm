@@ -10,7 +10,9 @@ import (
 	"maps"
 	"reflect"
 	"regexp"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
@@ -24,8 +26,14 @@ const MaxSessionIDBytes = 200
 // sessionIDPattern mirrors ^[\w\-]+$ from config_schema_session.py.
 var sessionIDPattern = regexp.MustCompile(`^[` + screen.PyWord + `\-]+$`)
 
-// IsSessionID reports whether a session may have that id, its length aside.
-func IsSessionID(id string) bool { return sessionIDPattern.MatchString(id) }
+// IsSessionID reports whether a session may have that id, its length aside: letters,
+// digits, "_" and "-" of any script. Python counts a number that is no digit (²) among
+// its word characters. The matcher of its routes does not, so a session of that name
+// could be created and then not be addressed. Port of is_session_id_text.
+func IsSessionID(id string) bool {
+	return sessionIDPattern.MatchString(id) &&
+		!strings.ContainsFunc(id, func(one rune) bool { return unicode.Is(unicode.No, one) })
+}
 
 // SessionDefinition ports config_schema_session.SessionDefinition — the
 // config-backed definition for a named hosted terminal session.

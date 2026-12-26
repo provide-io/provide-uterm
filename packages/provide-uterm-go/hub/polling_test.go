@@ -58,7 +58,7 @@ func TestCompileGuardRegex(t *testing.T) {
 
 	re, err = compileGuardRegex("^ab+c")
 	mustTrue(t, err == "" && re != nil, "valid compiles")
-	mustTrue(t, re.MatchString("XX\nABBBC"), "ignorecase + multiline applied")
+	mustTrue(t, re.IsOn("XX\nABBBC"), "ignorecase + multiline applied")
 
 	re, err = compileGuardRegex("(unclosed")
 	mustTrue(t, re == nil && err != "", "invalid errors")

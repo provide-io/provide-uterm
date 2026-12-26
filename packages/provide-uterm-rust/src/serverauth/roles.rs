@@ -6,9 +6,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use serde_json::Value;
-
-use crate::pycompat::{str_value, strip};
+use crate::pycompat::strip;
 
 /// What a principal is trusted with. Ordered: a later role can do everything
 /// an earlier one can.
@@ -50,11 +48,6 @@ impl fmt::Display for Role {
     }
 }
 
-/// A roles claim that is not a list of any kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("roles must be a list")]
-pub struct RoleError;
-
 /// The known roles among `roles`, or `viewer` when there are none.
 pub fn filter_known_roles<S: AsRef<str>>(roles: impl IntoIterator<Item = S>) -> BTreeSet<Role> {
     let known: BTreeSet<Role> = roles
@@ -65,22 +58,5 @@ pub fn filter_known_roles<S: AsRef<str>>(roles: impl IntoIterator<Item = S>) -> 
         BTreeSet::from([Role::Viewer])
     } else {
         known
-    }
-}
-
-/// [`filter_known_roles`] over a JSON value. As in the reference, a string is
-/// read as its characters and an object as its keys, so neither names a role
-/// by accident.
-///
-/// # Errors
-///
-/// The value is a number, a boolean or null.
-pub fn roles_from_value(value: &Value) -> Result<BTreeSet<Role>, RoleError> {
-    match value {
-        Value::Array(items) => Ok(filter_known_roles(items.iter().map(str_value))),
-        Value::Object(map) => Ok(filter_known_roles(map.keys())),
-        // No role is one character long.
-        Value::String(_) => Ok(filter_known_roles::<&str>([])),
-        _ => Err(RoleError),
     }
 }

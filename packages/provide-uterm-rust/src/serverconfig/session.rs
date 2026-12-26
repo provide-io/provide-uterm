@@ -23,6 +23,10 @@ pub const MAX_SESSION_ID_BYTES: usize = 200;
 /// The connector types every server has.
 pub const BUILTIN_CONNECTOR_TYPES: [&str; 5] = ["shell", "ssh", "telnet", "ushell", "websocket"];
 
+/// Those only an admin has to do with. Their commands work with the server's own
+/// rights: they fetch whatever address they are told.
+pub const ADMIN_ONLY_CONNECTOR_TYPES: [&str; 1] = ["ushell"];
+
 /// Python's `\w` and `-`: letters, digits and numerals of any script, but no
 /// combining mark.
 static SESSION_ID: LazyLock<Option<Regex>> =

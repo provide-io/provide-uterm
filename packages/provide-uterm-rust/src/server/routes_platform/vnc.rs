@@ -90,14 +90,19 @@ pub(super) async fn connect(
     })
 }
 
-/// Who may look: an operator who holds the session's lease and may take the
-/// session over.
+/// Who may look: an operator who holds the session's lease, and of whom
+/// `POST gui/attach` would take a console for this session.
 async fn authorize(
     state: &AppState,
     principal: &Principal,
     worker_id: &str,
     hijack_id: &str,
 ) -> Result<Viewer, &'static str> {
+    let attach = Capability::GraphicalAttach;
+    let session = state.drivable_session(principal, worker_id, Capability::SessionHijack);
+    if !state.authz.has_capability(principal, attach).await || session.await.is_err() {
+        return Err(INSUFFICIENT);
+    }
     let role = if principal.roles.contains(&Role::Admin) {
         "admin"
     } else if principal.roles.contains(&Role::Operator) {
@@ -110,10 +115,6 @@ async fn authorize(
     let subject = principal.subject_id.as_str();
     if lease.acquired_by.is_some_and(|holder| holder != subject) {
         return Err("hijack lease not owned by caller");
-    }
-    let session = state.mutable_session(principal, worker_id, Capability::GraphicalAttach);
-    if session.await.is_err() {
-        return Err(INSUFFICIENT);
     }
     Ok(Viewer {
         worker_id: worker_id.to_owned(),

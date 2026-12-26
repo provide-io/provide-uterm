@@ -197,7 +197,8 @@ impl Connection<'_> {
                         self.output(data).await;
                         None
                     }
-                    Chunk::Control(control) => self.control(control).await,
+                    Chunk::Control(control) => self.control(control, false).await,
+                    Chunk::Garbled(control) => self.control(control, true).await,
                 };
                 if ending.is_some() {
                     return ending;
@@ -221,12 +222,12 @@ impl Connection<'_> {
         hub.append_event(self.worker_id, "term", event);
     }
 
-    async fn control(&self, control: Event) -> Option<Ending> {
+    async fn control(&self, control: Event, garbled: bool) -> Option<Ending> {
         let hub = &self.state.hub;
         if control.get("type").and_then(Value::as_str) == Some("worker_hello") {
             return self.hello(&control).await;
         }
-        match build(control, hub.clock().wall()) {
+        match build(control, hub.clock().wall(), garbled) {
             Ok(Some(frame)) => {
                 self.pass_on(frame).await;
                 None

@@ -7,9 +7,12 @@ package hub
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"unicode/utf8"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/patterns"
 )
 
 // maxExpectRegexLen is the maximum allowed prompt-guard regex length. Port of
@@ -43,36 +46,58 @@ func extractPromptID(snapshot map[string]any) string {
 	return ""
 }
 
-// compileExpectRegex compiles a prompt guard regex (with the IGNORECASE +
-// MULTILINE flags applied via the (?im) prefix) or returns a *PromptRegexError.
-// Port of rest_helpers.compile_expect_regex. An empty regex returns (nil, nil).
-func compileExpectRegex(expectRegex string) (*regexp.Regexp, error) {
+// compileExpectRegex compiles what a guarded send waits for on the screen, or returns a
+// *PromptRegexError. Port of rest_helpers.compile_expect_regex, with the flags that
+// _compile_guard_regex gives it. An empty regex returns (nil, nil).
+func compileExpectRegex(expectRegex string) (*patterns.Guard, error) {
 	if expectRegex == "" {
 		return nil, nil
 	}
-	if utf8.RuneCountInString(expectRegex) > maxExpectRegexLen {
-		return nil, &PromptRegexError{Message: "expect_regex too long", Kind: "too_long"}
-	}
-	if err := validatePatternSafety(expectRegex); err != nil {
-		return nil, &PromptRegexError{Message: fmt.Sprintf("unsafe expect_regex: %s", err.Error()), Kind: "unsafe"}
-	}
-	re, err := regexp.Compile("(?im)" + expectRegex)
+	guard, err := patterns.CompileGuard(expectRegex, maxExpectRegexLen)
 	if err != nil {
-		return nil, &PromptRegexError{Message: fmt.Sprintf("invalid expect_regex: %s", err.Error()), Kind: "invalid"}
+		return nil, newPromptRegexError(expectRegex, err)
 	}
-	return re, nil
+	return guard, nil
+}
+
+// CompileErrorPattern compiles the error_pattern of a fan-out group, which is bounded
+// like what a guarded send waits for, or returns a *PromptRegexError.
+func CompileErrorPattern(pattern string) (*regexp.Regexp, error) {
+	if pattern == "" {
+		return nil, nil
+	}
+	compiled, err := patterns.Compile(pattern, maxExpectRegexLen)
+	if err != nil {
+		return nil, newPromptRegexError(pattern, err)
+	}
+	return compiled, nil
+}
+
+// newPromptRegexError puts the refusal of a pattern in the reference's words, with what
+// the parser said, which is where the mistake is.
+func newPromptRegexError(pattern string, err error) *PromptRegexError {
+	if utf8.RuneCountInString(pattern) > maxExpectRegexLen {
+		return &PromptRegexError{Message: "expect_regex too long", Kind: "too_long"}
+	}
+	if errors.Is(err, patterns.ErrCostly) {
+		return &PromptRegexError{Message: "unsafe expect_regex: " + err.Error(), Kind: "unsafe"}
+	}
+	if said := errors.Unwrap(err); said != nil {
+		err = said
+	}
+	return &PromptRegexError{Message: "invalid expect_regex: " + err.Error(), Kind: "invalid"}
 }
 
 // snapshotMatches reports whether snapshot satisfies the prompt-id and/or regex
 // guard. Port of rest_helpers.snapshot_matches.
-func snapshotMatches(snapshot map[string]any, expectPromptID string, expectRegex *regexp.Regexp) bool {
+func snapshotMatches(snapshot map[string]any, expectPromptID string, expectRegex *patterns.Guard) bool {
 	if snapshot == nil {
 		return false
 	}
 	if expectPromptID != "" && extractPromptID(snapshot) != expectPromptID {
 		return false
 	}
-	return expectRegex == nil || expectRegex.MatchString(toStr(snapshot["screen"]))
+	return expectRegex == nil || expectRegex.IsOn(toStr(snapshot["screen"]))
 }
 
 // toStr coerces a value to the string form Python's str() would produce for the

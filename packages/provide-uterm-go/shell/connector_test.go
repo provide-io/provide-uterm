@@ -225,27 +225,13 @@ func TestConnectorSnapshotHashDiffers(t *testing.T) {
 
 func TestConnectorAnalysis(t *testing.T) {
 	c := newTestConnector("s1", ConnectorConfig{ExtraCtx: map[string]any{"k": 1}})
+	if got := c.GetAnalysis(); got != "[ushell analysis — session: s1]\nconnected: False\ncurrent_line: ''" {
+		t.Errorf("%q", got)
+	}
 	c.Start()
-	analysis := c.GetAnalysis()
-	lines := strings.Split(analysis, "\n")
-	if !strings.HasPrefix(lines[0], "[ushell analysis") {
-		t.Fatalf("line0 = %q", lines[0])
-	}
-	if lines[1] != "connected: true" {
-		t.Fatalf("line1 = %q", lines[1])
-	}
-	if !strings.HasPrefix(lines[2], "current_line:") || !strings.HasPrefix(lines[3], "context_names:") {
-		t.Fatalf("lines = %v", lines)
-	}
-	if !strings.Contains(lines[3], "k") {
-		t.Fatalf("context_names = %q", lines[3])
-	}
-}
-
-func TestConnectorAnalysisNotConnected(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
-	if !strings.Contains(c.GetAnalysis(), "connected: false") {
-		t.Fatalf("= %q", c.GetAnalysis())
+	c.HandleInput(t.Context(), "it's")
+	if got := c.GetAnalysis(); got != "[ushell analysis — session: s1]\nconnected: True\ncurrent_line: \"it's\"" {
+		t.Errorf("%q", got)
 	}
 }
 

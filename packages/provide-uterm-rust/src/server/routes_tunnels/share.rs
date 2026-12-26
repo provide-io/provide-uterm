@@ -109,13 +109,13 @@ pub(in crate::server) struct ShareLink {
     pub(in crate::server) token: String,
 }
 
-/// Who a tunnel share cookie makes the caller, on the paths a share opens.
-/// Asked before the identity provider, for every authenticated route and
-/// WebSocket; `path` is decoded.
+/// The principal of the tunnel link in a share cookie, on the paths a share
+/// opens: what it is good for at the terminal, beside whoever its holder is.
+/// Asked for every authenticated route and WebSocket; `path` is decoded.
 ///
 /// The cookie is the only way in: a token in a URL would end up in logs.
-/// Whoever holds the control token is an admin of that one session, whoever
-/// holds the share token may read it.
+/// Whoever holds the control token drives the terminal of that one session,
+/// whoever holds the share token may read it.
 pub(in crate::server) fn resolve_share_principal(
     state: &AppState,
     path: &str,

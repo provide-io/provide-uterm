@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The loop behind `uterm share`: PTY output to the tunnel as data frames,
-//! inbound messages to the PTY as they are (the server sends input unframed).
+//! The loop behind `uterm share`: PTY output to the tunnel as data frames, and
+//! what comes back on the same channel to the PTY.
 
 use std::future::Future;
 use std::io::{self, Read, Write};
@@ -10,7 +10,7 @@ use std::io::{self, Read, Write};
 use tokio::sync::mpsc;
 
 use super::client::{Client, ClientError};
-use super::protocol::CHANNEL_DATA;
+use super::protocol::{decode_frame, CHANNEL_DATA};
 use super::ptycapture::{PtyError, PtySource};
 
 /// Chunks queued in each direction before the faster side waits.
@@ -96,8 +96,19 @@ pub async fn bridge_share(
         let _ = client.send_eof(CHANNEL_DATA).await;
     };
     let from_tunnel = async {
-        while let Ok(data) = client.recv_raw().await {
-            if data.is_empty() || in_tx.send(data).await.is_err() {
+        while let Ok(message) = client.recv_raw().await {
+            if message.is_empty() {
+                break;
+            }
+            // Only what somebody typed is for the terminal: no header, and
+            // nothing of another channel, such as a control for HTTP.
+            let Ok(frame) = decode_frame(&message) else {
+                continue;
+            };
+            if frame.channel != CHANNEL_DATA || frame.payload.is_empty() {
+                continue;
+            }
+            if in_tx.send(frame.payload).await.is_err() {
                 break;
             }
         }

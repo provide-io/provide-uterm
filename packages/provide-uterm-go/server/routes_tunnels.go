@@ -40,6 +40,10 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	connectorType := strDefault(strings.TrimSpace(stringField(body, "connector_type")), "ssh")
+	if !s.deps.Authz.CanUseConnector(p, connectorType) {
+		detailError(w, http.StatusForbidden, "insufficient privileges")
+		return
+	}
 	displayName := strDefault(stringField(body, "display_name"), connectorType)
 	inputMode := strDefault(stringField(body, "input_mode"), "open")
 	connectorConfig := map[string]any{}

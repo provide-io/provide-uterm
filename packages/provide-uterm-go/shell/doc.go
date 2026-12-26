@@ -35,20 +35,12 @@
 //
 // Not ported (deliberate):
 //
-//   - commands/py.py and _sandbox.py implement a restricted *Python* eval/exec
-//     sandbox. Executing user Python is not semantically portable to Go, so
-//     the "py" command is registered as a stub that returns the dispatcher's
-//     standard error frame ("py: unavailable in the Go build ..."). The
-//     sandbox's only non-exec safety behaviour is an output-size intent; it
-//     imposes no timeout or byte cap that the dispatcher must inherit, so no
-//     constant is carried over. See cmd_py.go.
 //   - The render palette / SGR / RenderFrame internals that _render.py merely
 //     re-exports from provide.uterm.render are already ported in the sibling
 //     render package; the render command here consumes render.ImageToANSIFrames
 //     rather than re-porting them.
 //
 // Deviations from the Python are documented at each call site and summarised
-// in the porting report; the notable ones are: CF-binding duck typing is
-// replaced by the Go interfaces in context.go; and the connector's analysis "context_names" line
-// replaces the sandbox-namespace line.
+// in the porting report; the notable one is: CF-binding duck typing is
+// replaced by the Go interfaces in context.go.
 package shell

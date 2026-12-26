@@ -318,7 +318,7 @@ func TestWebhookIDPForwardFilters(t *testing.T) {
 		ForwardCookies:        NewSet("session"),
 	}, 1e6)
 	_, err := idp.Authenticate(context.Background(), &Request{
-		Headers: map[string]string{"authorization": "Bearer tok", "x-secret": "leak"},
+		Headers: map[string]string{"Authorization": "Bearer tok", "X-Secret": "leak"}, // as net/http names them
 		Cookies: map[string]string{"session": "abc", "other": "leak"},
 	})
 	if err != nil {
@@ -328,7 +328,7 @@ func TestWebhookIDPForwardFilters(t *testing.T) {
 	if err := json.Unmarshal(gotBody, &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.Headers["authorization"] != "Bearer tok" || payload.Headers["x-secret"] != "" {
+	if payload.Headers["authorization"] != "Bearer tok" || len(payload.Headers) != 1 {
 		t.Errorf("header forward filter wrong: %+v", payload.Headers)
 	}
 	if payload.Cookies["session"] != "abc" || payload.Cookies["other"] != "" {

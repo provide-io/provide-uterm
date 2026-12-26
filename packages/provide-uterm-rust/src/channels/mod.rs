@@ -178,7 +178,9 @@ pub fn parse_channel_hello(raw: &str) -> Option<Hello> {
         .ok()?
         .into_iter()
         .find_map(|chunk| match chunk {
-            Chunk::Control(control) if control.get("type").is_some_and(|t| t == "hello") => {
+            Chunk::Control(control) | Chunk::Garbled(control)
+                if control.get("type").is_some_and(|t| t == "hello") =>
+            {
                 Some(control)
             }
             _ => None,

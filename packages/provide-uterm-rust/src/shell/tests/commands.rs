@@ -99,7 +99,8 @@ async fn lines_do_as_in_the_reference() {
         ("fetch", 28),
         ("flags", 45),
         ("cast", 25),
-        ("render", 5),
+        ("unknown", 2),
+        ("render", 26),
     ] {
         let rows = golden[section].as_array().unwrap();
         assert_eq!(rows.len(), count, "{section}");

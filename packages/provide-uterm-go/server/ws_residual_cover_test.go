@@ -265,7 +265,7 @@ func TestBrowserFanoutSendAnonymousIsRefused(t *testing.T) {
 	ts := fanoutWSServer(t, nil)
 	bc, client := wsPair(t, nil)
 	ts.srv.browserFanoutSend(context.Background(), bc, map[string]any{"group_id": "g1", "data": "ls"})
-	expectErrorFrame(t, client, "admin role required")
+	expectErrorFrame(t, client, "global admin role required")
 }
 
 func TestBrowserFanoutSendAsksThePolicyWebhook(t *testing.T) {

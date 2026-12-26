@@ -10,6 +10,8 @@ import (
 	"crypto/subtle"
 	"errors"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 )
 
 // ConnectionManager owns the worker/browser connection-churn surface: the REST
@@ -76,7 +78,9 @@ func (c *ConnectionManager) hasWorkerToken() bool {
 // -- Worker connection lifecycle ---------------------------------------------
 
 // RegisterWorker registers ws as the active worker for workerID, clearing stale
-// (expired) hijack state from a prior session. Port of register_worker. Returns
+// (expired) hijack state from a prior session. A REST lease that has not expired
+// stays: a worker's connection drops now and then, and the lease's holder is not to
+// lose it, nor the worker its place, by that. Port of register_worker. Returns
 // (prevWasHijacked, error); a full worker map for a brand-new worker id yields a
 // [WebSocketRejection] with code 1008.
 func (c *ConnectionManager) RegisterWorker(ctx context.Context, workerID string, ws WorkerWS) (bool, error) {
@@ -86,6 +90,14 @@ func (c *ConnectionManager) RegisterWorker(ctx context.Context, workerID string,
 // ErrWorkerReplaced reports that a newer connection of the worker stands, which an
 // older one is not to displace. Port of WorkerReplacedError.
 var ErrWorkerReplaced = errors.New("a newer connection of the worker stands")
+
+// CloseReplaced tells a worker that a later connection of its id stands. It may be
+// gone already. Port of close_replaced.
+func CloseReplaced(ctx context.Context, ws WorkerWS) {
+	if closer, ok := ws.(WorkerCloser); ok {
+		_ = closer.Close(ctx, bridge.WorkerReplacedCloseCode, bridge.WorkerReplacedReason) //nolint:errcheck // see above
+	}
+}
 
 // NextArrival numbers the connections of workers in the order they arrive. A route
 // takes a number before it answers the upgrade, for the answer may take longer than
@@ -119,10 +131,6 @@ func (c *ConnectionManager) RegisterWorkerWithTransport(
 			hub.lock.Unlock()
 			return false, ErrWorkerReplaced
 		}
-		if hub.State.HasValidRESTLease(st) {
-			hub.lock.Unlock()
-			return false, &WebSocketRejection{Code: 1008, Reason: "worker has active REST hijack"}
-		}
 		if len(st.Events) > hub.eventDequeMaxlen {
 			st.Events = st.Events[len(st.Events)-hub.eventDequeMaxlen:]
 		}
@@ -135,6 +143,7 @@ func (c *ConnectionManager) RegisterWorkerWithTransport(
 		if prevWasHijacked {
 			st.clearDashboardOwner()
 		}
+		replaced := st.WorkerWS
 		st.WorkerWS = ws
 		st.WorkerArrival = arrival
 		st.IsTunnelWorker = isTunnel
@@ -143,6 +152,10 @@ func (c *ConnectionManager) RegisterWorkerWithTransport(
 		st.HelloApplied = false
 		st.WorkerGeneration++
 		hub.lock.Unlock()
+		if replaced != nil && replaced != ws {
+			// Not waited for: a peer that is gone answers no close.
+			go CloseReplaced(context.WithoutCancel(ctx), replaced)
+		}
 		hub.logger.Info(eventSessionRegistered, "worker_id", workerID, "session_type", "worker")
 		return prevWasHijacked, nil
 	}
@@ -313,7 +326,14 @@ func (c *ConnectionManager) ActivateBrowserBroadcasts(ctx context.Context, worke
 
 		for _, buffered := range batch {
 			frame := buffered
-			if str(buffered["type"]) == snapshotFrameType {
+			switch str(buffered["type"]) {
+			case hijackStateFrameType:
+				state, err := frameToMap(hub.HijackStateMsgFor(ctx, workerID, ws))
+				if err != nil {
+					return err
+				}
+				frame = state
+			case snapshotFrameType:
 				redacted, err := hub.Router.RedactSnapshotForRecipient(ctx, workerID, buffered, ws)
 				if err != nil {
 					return err

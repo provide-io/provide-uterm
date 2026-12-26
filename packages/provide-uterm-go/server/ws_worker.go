@@ -106,7 +106,7 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 func (s *Server) refuseWorker(conn *websocket.Conn, workerID string, why error) {
 	if errors.Is(why, hub.ErrWorkerReplaced) {
 		s.logger.Info("worker_replaced_before_registration", "worker_id", workerID)
-		_ = conn.Close(websocket.StatusNormalClosure, "")
+		_ = conn.Close(bridge.WorkerReplacedCloseCode, bridge.WorkerReplacedReason)
 		return
 	}
 	_ = conn.Close(websocket.StatusPolicyViolation, "worker registration rejected")
@@ -123,7 +123,7 @@ func (s *Server) workerRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 			return
 		}
 		if !s.deps.Hub.IsActiveWorker(bg, workerID, wc) {
-			_ = conn.Close(websocket.StatusNormalClosure, "")
+			hub.CloseReplaced(bg, wc)
 			return
 		}
 		var chunk string
