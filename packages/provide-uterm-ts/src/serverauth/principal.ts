@@ -18,7 +18,7 @@
  */
 
 import { canonicalTenantId } from "../auth/tenancy.ts";
-import { PY_SPACE_CLASS, pyStr, pyStrip } from "../pycompat/index.ts";
+import { PY_SPACE_CLASS, pyInt, pyStr, pyStrip } from "../pycompat/index.ts";
 import { decodeJwt, type JwtClaims, JwtError } from "./jwt.ts";
 import { HMAC_ALGORITHMS, isPublicKeyText } from "./public-key.ts";
 import { filterKnownRoles, KNOWN_ROLES } from "./roles.ts";
@@ -85,6 +85,11 @@ export interface ServerPrincipal {
   link?: ServerPrincipal | undefined;
   /** The SSH gateway this person came through, by its configured id. */
   gateway?: string | undefined;
+  /**
+   * When the sign-in runs out that this came with, in seconds since 1970, and
+   * opens nothing more. Not there where the server knows of no end.
+   */
+  signed_in_until?: number | undefined;
 }
 
 /**
@@ -138,6 +143,24 @@ function listed(claim: unknown, separators: RegExp): string[] {
 }
 
 /**
+ * The claim of that `name`, which may be the path to one below others, as `custom.roles`.
+ *
+ * Cloudflare Access puts what an identity provider says below `custom`. A name
+ * may have dots of its own, as that of `https://example.com/roles`: a claim
+ * whose name is all that is left of the path comes first.
+ */
+function claimAt(claims: unknown, name: string): unknown {
+  if (typeof claims !== "object" || claims === null || Array.isArray(claims)) {
+    return undefined;
+  }
+  if (Object.hasOwn(claims, name)) {
+    return (claims as JwtClaims)[name];
+  }
+  const dot = name.indexOf(".");
+  return dot < 0 ? undefined : claimAt((claims as JwtClaims)[name.slice(0, dot)], name.slice(dot + 1));
+}
+
+/**
  * The roles a claim set is allowed to hold, after the allow-list.
  *
  * A claim that is neither a text nor a list says nothing about roles. That is no
@@ -146,14 +169,14 @@ function listed(claim: unknown, separators: RegExp): string[] {
  * may do least.
  */
 export function rolesFromClaims(claims: JwtClaims, settings: AuthSettings): ReadonlySet<string> {
-  const claimed = listed(claims[settings.jwt_roles_claim], ROLE_SEPARATORS).map((role) => role.toLowerCase());
+  const claimed = listed(claimAt(claims, settings.jwt_roles_claim), ROLE_SEPARATORS).map((role) => role.toLowerCase());
   const known = claimed.filter((role) => KNOWN_ROLE_SET.has(role));
   return known.length > 0 ? new Set(known) : filterKnownRoles([settings.jwt_default_role]);
 }
 
 /** The scopes a claim set holds. Unlike roles, these are not filtered. */
 export function scopesFromClaims(claims: JwtClaims, settings: AuthSettings): ReadonlySet<string> {
-  return new Set(listed(claims[settings.jwt_scopes_claim], SPACES).filter((scope) => scope !== ""));
+  return new Set(listed(claimAt(claims, settings.jwt_scopes_claim), SPACES).filter((scope) => scope !== ""));
 }
 
 /** The claim an issuer confines an admin to one session with. */
@@ -197,6 +220,9 @@ export function principalFromJwtToken(
   if (key === null || (typeof key === "string" && pyStrip(key) === "")) {
     throw new JwtError("ValueError", "jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode");
   }
+  // The reference floors a negative skew at zero rather than letting it
+  // shorten a token's life.
+  const leeway = Math.max(0, Math.trunc(settings.clock_skew_seconds));
   const claims = decodeJwt(token, {
     key,
     // A public key's text signs nothing: whoever has read it could sign with it.
@@ -208,9 +234,7 @@ export function principalFromJwtToken(
     // deployment cannot switch either check off by leaving one unset.
     issuer: settings.jwt_issuer,
     audience: settings.jwt_audience,
-    // The reference floors a negative skew at zero rather than letting it
-    // shorten a token's life.
-    leeway: Math.max(0, Math.trunc(settings.clock_skew_seconds)),
+    leeway,
     require: REQUIRED_JWT_CLAIMS,
     now,
   });
@@ -220,7 +244,7 @@ export function principalFromJwtToken(
   if (subject === "") {
     throw new JwtError("ValueError", "sub claim is required");
   }
-  const claimed = claims[settings.jwt_tenant_claim];
+  const claimed = claimAt(claims, settings.jwt_tenant_claim);
   const rawTenant = pyStrip(pyStr(claimed ?? ""));
   const tenant = canonicalTenantId(rawTenant);
   if (rawTenant !== "" && tenant === undefined) {
@@ -233,6 +257,8 @@ export function principalFromJwtToken(
     scopes: scopesFromClaims(claims, settings),
     claims,
     admin_session_scope: adminSessionScope(claims),
+    // To the moment when it is taken no more. A number: that was checked.
+    signed_in_until: (pyInt(claims.exp) as number) + leeway,
   };
 }
 

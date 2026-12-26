@@ -5,11 +5,13 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   closeSync,
   constants,
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -21,7 +23,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_PALETTE, upgradeTo256 } from "../ansi/index.ts";
 import { loadGolden } from "../testing/golden.ts";
-import { loadAns, loadPalette, loadTxt, secureCreate, secureOpenAppend } from "./index.ts";
+import { keepPrivate, loadAns, loadPalette, loadTxt, secureCreate, secureOpenAppend } from "./index.ts";
 
 let workDir: string;
 
@@ -154,6 +156,27 @@ describe("secureOpenAppend", () => {
     const target = join(workDir, "sink.log");
     secureOpenAppend(target).close();
     expect(mode(target)).toBe(0o600);
+  });
+});
+
+describe("keepPrivate", () => {
+  it.each([
+    [0o644, 0o600],
+    [0o620, 0o600],
+    [0o601, 0o600],
+    [0o600, 0o600],
+    [0o400, 0o400],
+  ])("makes of %o a %o", (before, after) => {
+    const target = join(workDir, "tokens");
+    writeFileSync(target, "");
+    chmodSync(target, before);
+    keepPrivate(target);
+    expect(mode(target)).toBe(after);
+  });
+
+  it("has nothing to do where there is no file", () => {
+    keepPrivate(join(workDir, "none"));
+    expect(readdirSync(workDir)).toEqual([]);
   });
 });
 

@@ -15,7 +15,6 @@ import { describe, expect, it } from "vitest";
 import { API_ROUTE_REGISTRY, API_ROUTES } from "../api-routes/index.ts";
 import { ENV, request } from "../testing/cf-session.ts";
 import {
-  browserSubjectForRequest,
   DO_ROUTE_PATTERNS,
   defaultConfig,
   dispatchApiRoute,
@@ -25,6 +24,7 @@ import {
   publicRoute,
   resolveSpaRoute,
   shareRoleForRequest,
+  whoSignedIn,
 } from "./index.ts";
 
 /** Open to anyone: what each matches, and a path that it does. */
@@ -140,6 +140,6 @@ describe("the Worker's routes", () => {
     const nobody = { headers: new Headers() };
     const decode = () => Promise.reject(new Error("there is no token to read"));
     expect(shareRoleForRequest(nobody, context, 0)).toBeUndefined();
-    expect(await browserSubjectForRequest(nobody, context, decode)).toBeUndefined();
+    expect(await whoSignedIn(nobody, context, decode)).toBeUndefined();
   });
 });

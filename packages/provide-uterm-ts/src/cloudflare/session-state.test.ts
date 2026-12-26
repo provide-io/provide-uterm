@@ -37,6 +37,7 @@ describe("whose session it is", () => {
       created_at: 0,
       tags: [],
       owner: null,
+      tenant_id: null,
     });
     expect(subject.described).toBe(false);
     expect(subject).toMatchObject({ lifecycle: "stopped", inputMode: "hijack", deleted: false, activationSeq: 0 });
@@ -93,6 +94,7 @@ describe("what a session says about itself", () => {
     tags: ["a"],
     visibility: "private",
     owner: "user-1",
+    tenant_id: "acme",
   };
 
   it("is taken from the registry once, and kept", async () => {
@@ -118,6 +120,7 @@ describe("what a session says about itself", () => {
       tags: [],
       visibility: "operator",
       owner: null,
+      tenant_id: null,
     });
   });
 

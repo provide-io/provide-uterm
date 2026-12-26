@@ -85,6 +85,7 @@ describe("the server's own", () => {
       id: "a",
       workerId: "s",
       submitterId: "alice",
+      submitterTenantId: null,
       command: "ls\n",
       status: "pending",
       createdAt: clock,

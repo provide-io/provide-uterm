@@ -48,7 +48,6 @@ const URL_FORM = new RegExp(
   `^(https?)://(\\[[0-9a-f:.]+\\]|[a-z0-9._-]+)(?::([0-9]{1,5}))?(?:/(?:(?!${PY_SPACE_CLASS})[^?#\\\\])*)?$`,
   "i",
 );
-const DEFAULT_PORTS: Readonly<Record<string, number>> = { http: 80, https: 443 };
 const LOOPBACK: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
 
 /**
@@ -61,10 +60,12 @@ const LOOPBACK: readonly string[] = ["localhost", "127.0.0.1", "[::1]"];
  *   fragment. It is not quoted.
  */
 export function passAudience(url: string): string {
-  const [, scheme, host, written] = URL_FORM.exec(url)?.map((part) => part?.toLowerCase()) ?? [];
-  if (scheme === undefined || host === undefined) {
+  const match = URL_FORM.exec(url);
+  if (match === null) {
     throw new Error("must be an http(s) URL without a user, a query or a fragment");
   }
+  // The port alone may be missing.
+  const [, scheme, host, written] = match.map((part) => part?.toLowerCase()) as [string, string, string, string?];
   let name = host;
   if (host.startsWith("[")) {
     const address = ipAddress(host.slice(1, -1));
@@ -73,16 +74,20 @@ export function passAudience(url: string): string {
     }
     name = `[${ipToString(address)}]`;
   }
-  const port = written === undefined ? DEFAULT_PORTS[scheme] : Number(written);
-  if (port === undefined || port < 1 || port > 65535) {
+  const usual = scheme === "http" ? 80 : 443;
+  const port = written === undefined ? usual : Number(written);
+  if (port < 1 || port > 65535) {
     throw new Error("holds a port that is none");
   }
-  return port === DEFAULT_PORTS[scheme] ? `${scheme}://${name}` : `${scheme}://${name}:${port}`;
+  return port === usual ? `${scheme}://${name}` : `${scheme}://${name}:${port}`;
 }
 
 /** Whether a pass may travel to `origin`: over TLS, or not leave this machine. */
 export function isSafeOrigin(origin: string): boolean {
-  return origin.startsWith("https://") || LOOPBACK.includes(origin.replace(/^http:\/\//, "").replace(/:[0-9]+$/, ""));
+  return (
+    origin.startsWith("https://") ||
+    LOOPBACK.some((host) => origin === `http://${host}` || origin.startsWith(`http://${host}:`))
+  );
 }
 
 /** What a gateway asks for with a pass. */

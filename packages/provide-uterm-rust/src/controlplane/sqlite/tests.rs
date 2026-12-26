@@ -363,3 +363,33 @@ fn a_second_transaction_waits_and_then_gives_up() {
     drop(tx);
     engine.begin().unwrap().rollback().unwrap();
 }
+
+/// It holds leases and keys, whatever the umask lets others do.
+#[cfg(unix)]
+#[test]
+fn the_database_is_for_its_owner_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (dir, path) = scratch();
+    let files = || {
+        let modes = std::fs::read_dir(dir.path()).unwrap().map(|entry| {
+            let entry = entry.unwrap();
+            let mode = entry.metadata().unwrap().permissions().mode() & 0o777;
+            (entry.file_name().into_string().unwrap(), mode)
+        });
+        modes.collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let private = ["cp.db", "cp.db-shm", "cp.db-wal"].map(|name| (name.to_owned(), 0o600));
+    let new = engine(&path);
+    new.migrate().unwrap();
+    assert_eq!(files(), private.clone().into());
+    // One of before is put right, with what a server that died left beside it.
+    for (name, _) in &private {
+        let loose = std::fs::Permissions::from_mode(0o644);
+        std::fs::set_permissions(dir.path().join(name), loose).unwrap();
+    }
+    let next = engine(&path);
+    next.migrate().unwrap();
+    assert_eq!(files(), private.into());
+    assert_eq!(versions(&path).last(), Some(&LATEST_VERSION));
+}

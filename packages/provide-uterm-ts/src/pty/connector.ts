@@ -327,7 +327,7 @@ export class PtyConnector {
   }
 
   /** The frame describing the session. */
-  private snapshot(): ConnectorMessage {
+  protected snapshot(): ConnectorMessage {
     const screen = this.buffer;
     return {
       type: "snapshot",
@@ -339,7 +339,7 @@ export class PtyConnector {
       screen_hash: createHash("md5").update(screen, "utf8").digest("hex"),
       cursor_at_end: true,
       has_trailing_space: false,
-      prompt_detected: false,
+      prompt_detected: null,
     };
   }
 

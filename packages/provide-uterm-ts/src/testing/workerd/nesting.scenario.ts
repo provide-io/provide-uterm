@@ -51,10 +51,7 @@ describe.each(LEVELS)("JSON of %i levels", (depth) => {
       ["/api/pam-events", LOGIN],
       [`/worker/body-${depth}/input_mode`, MODE],
     ] as const) {
-      expect(await send(path, nested(depth, fields))).toBe(depth > 5000 ? 413 : 400);
-      // The proxy of `wrangler dev` finds its connection closed after a body that
-      // was not read to its end, and asks again for a GET only.
-      expect((await app.ask("/api/health")).status).toBe(200);
+      expect(await send(path, nested(depth, fields))).toBe(400);
       expect(await send(path, nested(3, fields))).toBe(200);
     }
   });

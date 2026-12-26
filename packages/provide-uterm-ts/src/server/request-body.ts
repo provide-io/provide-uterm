@@ -10,7 +10,7 @@ import { pyFloat, pyInt } from "../pycompat/index.ts";
 import { refusal } from "./feature.ts";
 
 /** A JSON string, which stays as it is, or a number that Python writes and JSON does not have. */
-const STRING_OR_WORD = /"(?:[^"\\]|\\.)*"|\bNaN\b|\bInfinity\b/g;
+const STRING_OR_WORD = /("(?:[^"\\]|\\.)*")|\bNaN\b|\bInfinity\b/g;
 
 /** What JSON reads as a number past the largest there is. */
 const NOT_FINITE = "1e999";
@@ -19,7 +19,7 @@ const NOT_FINITE = "1e999";
 export async function jsonBody(request: Request): Promise<unknown> {
   try {
     const text = await request.text();
-    return parseJson(text.replace(STRING_OR_WORD, (found) => (found.startsWith('"') ? found : NOT_FINITE)));
+    return parseJson(text.replace(STRING_OR_WORD, (_found, text) => text ?? NOT_FINITE));
   } catch {
     return undefined;
   }
@@ -45,7 +45,7 @@ export function finiteNumber(payload: Readonly<Record<string, unknown>>, key: st
     return undefined;
   }
   const value = typeof raw === "string" ? pyFloat(raw) : raw;
-  return typeof value === "number" && Number.isFinite(value) ? value : refusal(422, `${key} must be a finite number`);
+  return Number.isFinite(value) ? (value as number) : refusal(422, `${key} must be a finite number`);
 }
 
 /** An optional whole number, as Python's `int()` reads it, or the refusal. A flag is none anybody meant. */

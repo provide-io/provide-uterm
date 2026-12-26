@@ -31,11 +31,21 @@ interface Row {
 const {
   tunnel_http: HTTP,
   tunnel_control: CONTROL,
+  tunnel_data: DATA,
   still_here: STILL_HERE,
   now: NOW,
-} = loadGolden<{ tunnel_http: Row[]; tunnel_control: Row[]; still_here: string; now: number }>(
-  "workerframes_golden.json",
-);
+} = loadGolden<{
+  tunnel_http: Row[];
+  tunnel_control: Row[];
+  tunnel_data: {
+    name: string;
+    ends: boolean;
+    frames: { channel: number; flags: number; hex: string }[];
+    shown: string;
+  }[];
+  still_here: string;
+  now: number;
+}>("workerframes_golden.json");
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 const output = (text: string) => encodeFrame(CHANNEL_DATA, bytes(text));
@@ -156,6 +166,23 @@ describe("what the program sends", () => {
 
   it.each(HTTP)("of an exchange: $name", replay(CHANNEL_HTTP));
   it.each(CONTROL)("of itself: $name", replay(CHANNEL_CONTROL));
+
+  it.each(DATA)("as output, in pieces of UTF-8: $name", async ({ ends, frames, shown }) => {
+    const { browser, agent } = await build();
+    for (const { channel, flags, hex } of frames) {
+      await agent.type(encodeFrame(channel, Buffer.from(hex, "hex"), flags));
+    }
+    if (ends) {
+      await agent.leave();
+    }
+    const seen = browser.news();
+    expect(seen.map(({ type }) => type)).toEqual([
+      ...seen.slice(ends ? 1 : 0).map(() => "data"),
+      ...(ends ? ["worker_disconnected"] : []),
+    ]);
+    expect(seen.map(({ data }) => data ?? "").join("")).toBe(shown);
+    await agent.leave();
+  });
 
   it("is output of the terminal on whatever other channel, also when a character is split", async () => {
     const { hub, browser, agent } = await build();

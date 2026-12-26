@@ -63,21 +63,23 @@ def owns(principal: Principal, thing: Thing) -> bool:
 
 
 def role_on(principal: Principal, session: Thing, session_id: str) -> str:
-    """What somebody is on a session by who they are. Whoever is not of its tenant can at most watch."""
+    """What somebody is on a session by who they are.
+
+    Whoever may not read it, or is not of its tenant, can at most watch: that is
+    all that a link to watch gives them.
+    """
     if not belongs(principal, session, session_id):
         return "viewer"
     if is_admin_of(principal, session_id):
         return "admin"
-    return "operator" if owns(principal, session) else resolve_role(principal)
+    if owns(principal, session):
+        return "operator"
+    return resolve_role(principal) if session.get("visibility") in {"public", "operator"} else "viewer"
 
 
 def may_read(principal: Principal, session: Thing, session_id: str) -> bool:
     """Everybody may read a public session; otherwise its admins and owner, and operators where it is open to them."""
-    visibility = session.get("visibility")
-    if visibility == "public":
-        return True
-    role = role_on(principal, session, session_id)
-    return role == "admin" or owns(principal, session) or (visibility == "operator" and role == "operator")
+    return session.get("visibility") == "public" or role_on(principal, session, session_id) != "viewer"
 
 
 def may_manage(principal: Principal, session: Thing, session_id: str) -> bool:

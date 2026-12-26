@@ -42,9 +42,9 @@ const VITE_MANIFESTS = ["vite-manifest.json", join(".vite", "manifest.json")];
 const VANILLA_MANIFESTS = [join(".vite", "vanilla-manifest.json"), "vanilla-manifest.json"];
 
 /** The manifests of the build in `directory`. One that cannot be read is as good as none. */
-export function readBuild(directory: string, logger: Logger): FrontendBuild {
+export function readBuild(directory: string | undefined, logger: Logger): FrontendBuild {
   const read = (names: readonly string[]): unknown => {
-    const path = names.map((name) => join(directory, name)).find((one) => existsSync(one));
+    const path = names.map((name) => directory && join(directory, name)).find((one) => one && existsSync(one));
     try {
       return path === undefined ? undefined : JSON.parse(readFileSync(path, "utf8"));
     } catch (error) {

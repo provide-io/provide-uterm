@@ -47,17 +47,15 @@ export class Waiting<Frame> {
     if (this.#chars <= MAX_WAITING_CHARS) {
       return true;
     }
-    this.missed ||= this.forget(({ output }) => output);
+    this.missed = true;
+    this.forget(({ output }) => output);
     return this.#chars <= MAX_WAITING_CHARS;
   }
 
-  /** Let these frames wait no longer. Whether there were any. */
-  forget(which: (held: Held<Frame>) => boolean): boolean {
-    const others = this.#frames.filter((held) => !which(held));
-    const wereAny = others.length < this.#frames.length;
-    this.#frames = others;
-    this.#chars = others.reduce((sum, { chars }) => sum + chars, 0);
-    return wereAny;
+  /** Let these frames wait no longer. */
+  forget(which: (held: Held<Frame>) => boolean): void {
+    this.#frames = this.#frames.filter((held) => !which(held));
+    this.#chars = this.#frames.reduce((sum, { chars }) => sum + chars, 0);
   }
 
   /** The frame that has waited longest, or nothing when none does. */

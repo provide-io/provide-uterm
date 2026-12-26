@@ -20,12 +20,32 @@ expires, and by the clock. The rules are in ``docs/security-considerations.md``.
   ``role`` at a terminal and whether they ``only_watch``, which is what they are judged by.
 * ``judged``: who of them has to go after one of the ``changes``; whoever is not listed in
   ``ended`` stays. ``as`` is one of the ``ends``, and ``status`` and ``detail`` are what a
-  request gets that is still waiting. The links and the API key have an expiry of their own
-  that is still to come unless the change says otherwise.
+  request gets that is still waiting. The links, the API key and the sign-in of everybody who
+  has a name have an expiry of their own that is still to come unless the change says otherwise.
+* ``sign_ins``: until when the sign-in with a JWT is good that has this ``exp``, on a server
+  with this ``clock_skew_seconds``, in seconds since 1970: at ``good_until`` it is over, both
+  for whoever comes and for what is open. Null is never.
 * ``engine``: the same with a policy engine, which says yes to everything when somebody is
   let in and then gives these ``answers`` by action, and ``otherwise`` to the rest. Null is
   no answer. ``end`` is null if it stays, and ``no answer`` if it has to be asked again.
   The session is the one ``of the operators``.
+* ``agents``: what becomes of the socket of a tunnel's agent. ``came_with`` is the token it
+  opened ``/tunnel/{id}`` with: that of the ``tunnel``, or the one of ``every worker``, which
+  nothing here ends. ``tokens`` is what the tunnel has then, with the seconds until they end;
+  null is a tunnel whose tokens were revoked. ``let_in`` is whether the same token opens
+  another socket at that moment, and ``as`` how the open one ends, null if it stays: that a
+  token expires ends no agent. A token may be ``issued_to`` one address; the agent comes
+  from ``192.0.2.7``.
+* ``forgotten``: whether the server may forget the tokens of a tunnel that expire in so many
+  seconds, with an agent there that came with the ``tunnel``'s own token, with that of
+  ``every worker``, or none. Those that a connected agent came with are kept, for it ends
+  when they are revoked, however late.
+* ``newer_sign_ins``: whether a lease that was taken over HTTP with the sign-in ``before`` is
+  carried over by a ``newer`` one that uses it. ``good_until`` null is an end nobody knows.
+* ``leases``: what that comes to on a server that takes JWTs: one lease, step after step, on
+  the session s1 of alice in the tenant acme. ``ends_in_s`` is the end of the sign-in ``by``
+  which it is used, counted from the beginning, and ``lasts_s`` when the lease ends after
+  that if nothing uses it with a newer one; null is a lease that has ended.
 * ``scenarios``: what one server does, step after step, with the ``sessions`` of ``wire``.
   A step is a request by a ``person`` with a ``link``, and has the ``status`` of its answer.
   What is named by ``keep`` stays open or waits. ``ended`` is what ended after the step, by
@@ -45,11 +65,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 
+import jwt
+from _withdrawn_sign_ins import JWT_KEY, NOW, forgotten, leases, newer_sign_ins
 from starlette.testclient import TestClient
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, encode_control_frame
@@ -58,25 +83,45 @@ from provide.uterm.server.api_keys import ApiKeyStore
 from provide.uterm.server.app import create_server_app
 from provide.uterm.server.app.factory_tunnel_auth import with_link
 from provide.uterm.server.app.open_doors import last_event
+from provide.uterm.server.auth import LocalIdentityProvider
 from provide.uterm.server.authorization import AuthorizationService
 from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.config import config_from_mapping
 from provide.uterm.server.models import AuthConfig, SessionDefinition
 from provide.uterm.server.policy import SessionPolicyResolver
-from provide.uterm.server.withdrawal import CHANGED, LINK_ENDED, UNANSWERED, End, NoAnswerError, Patience, Visit
-from provide.uterm.server.withdrawal_judge import SessionJudge
+from provide.uterm.server.withdrawal import (
+    CHANGED,
+    LINK_ENDED,
+    SIGNED_OUT,
+    TUNNEL_ENDED,
+    UNANSWERED,
+    End,
+    NoAnswerError,
+    Patience,
+    Visit,
+)
+from provide.uterm.server.withdrawal_judge import AGENT, AGENT_TOKEN, SessionJudge
+from provide.uterm.tunnel.fastapi_routes import _is_the_tunnels_agent
 from provide.uterm.tunnel.token_hash import hash_token
 
 OUT = Path(__file__).resolve().parent / "withdrawn_golden.json"
 
-NAMES = {LINK_ENDED.reason: "link", CHANGED.reason: "changed", UNANSWERED.reason: "unanswered"}
+NAMES = {
+    LINK_ENDED.reason: "link",
+    CHANGED.reason: "changed",
+    UNANSWERED.reason: "unanswered",
+    SIGNED_OUT.reason: "signed out",
+    TUNNEL_ENDED.reason: "tunnel",
+}
 
 
 def ends() -> dict[str, Any]:
+    # An agent has no event stream.
     return {
-        NAMES[end.reason]: {"code": end.code, "reason": end.reason, "event": json.loads(last_event(end)[6:])}
-        for end in (LINK_ENDED, CHANGED, UNANSWERED)
+        NAMES[end.reason]: {"code": end.code, "reason": end.reason}
+        | ({} if end is TUNNEL_ENDED else {"event": json.loads(last_event(end)[6:])})
+        for end in (LINK_ENDED, CHANGED, UNANSWERED, SIGNED_OUT, TUNNEL_ENDED)
     }
 
 
@@ -111,7 +156,8 @@ def patience() -> list[dict[str, Any]]:
 
 # -- judging ---------------------------------------------------------------------------
 
-NOW = 1_800_000_000.0
+#: What refuses a token that has ended: here it is asked about long after.
+NO_EXPIRY = "jwt.PyJWT._validate_exp"
 
 
 def person(subject: str, role: str = "operator", tenant: str | None = "acme") -> dict[str, Any]:
@@ -153,6 +199,10 @@ CHANGES: dict[str, dict[str, Any]] = {
     "the viewers are revoked": {"viewers": "revoked"},
     "the session is deleted": {"deleted": True},
     "deleted with its links": {"deleted": True, "links": "revoked"},
+    "the sign-in ends": {"sign_in": "expired"},
+    "the sign-in and the links end": {"sign_in": "expired", "links": "expired"},
+    "the sign-in ends after the viewers are revoked": {"viewers": "revoked", "sign_in": "expired"},
+    "the sign-in ends after the session is deleted": {"deleted": True, "sign_in": "expired"},
 }
 LINKS = {
     "watch": Principal(
@@ -178,6 +228,7 @@ class World:
         self.authz = AuthorizationService(provider) if provider else AuthorizationService()
         self.policy = SessionPolicyResolver(AuthConfig(), self.authz)
         self.now = NOW
+        self.sign_in: Principal | None = None
         self.judge = SessionJudge(
             self.policy,
             definition=lambda _session_id: self.session,
@@ -195,6 +246,7 @@ class World:
             roles=frozenset({said["role"]}),
             scopes=frozenset({"*"}),
             claims={"iat": said["iat"]} if "iat" in said else {},
+            signed_in_until=None if said["subject"] in ("anonymous", "apikey") else NOW + 60,
         )
 
     async def let_in(self, door: str, who: str, link: str | None) -> Visit | None:
@@ -216,6 +268,7 @@ class World:
             state["uterm_only_watches"] = may.only_watches
         elif door == "reader":
             state["uterm_only_watches"] = not await self.authz.reaches(principal, self.session)
+        self.sign_in = principal
         visit = Visit("s1", door, state)
         return visit if await self.judge.judge(visit) is None else None
 
@@ -231,6 +284,8 @@ class World:
             self.keys.revoke(self.key.key_id)
         elif change.get("api_key") == "expired":
             self.key.expires_at = self.now
+        if "sign_in" in change and self.sign_in is not None and self.sign_in.signed_in_until is not None:
+            self.sign_in.signed_in_until = self.now
         if "viewers" in change:
             self.authz.revoke_share_viewers("s1", now=self.now)
         if change.get("deleted"):
@@ -243,7 +298,7 @@ def said(end: End | None) -> dict[str, Any] | None:
     if end is None:
         return None
     name = NAMES[end.reason]
-    assert end.code == (4410 if name == "link" else 4403)
+    assert end.code == {"link": 4410, "signed out": 4401}.get(name, 4403)
     return {"as": name, "status": end.status, "detail": end.detail}
 
 
@@ -288,6 +343,65 @@ async def judged(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return every
 
 
+def sign_ins() -> list[dict[str, Any]]:
+    rows = []
+    for exp, skew in ((NOW, 0), (NOW, 15), (NOW, 300), (NOW, -5), (NOW + 0.9, 15), (2**53, 0), (2**63, 15)):
+        auth = AuthConfig(
+            mode="jwt",
+            jwt_public_key_pem=JWT_KEY,
+            jwt_algorithms=["HS256"],
+            jwt_issuer="i",
+            jwt_audience="a",
+            clock_skew_seconds=skew,
+        )
+        token = jwt.encode({"sub": "alice", "iss": "i", "aud": "a", "exp": exp}, JWT_KEY, algorithm="HS256")
+        with mock.patch(NO_EXPIRY):
+            until = LocalIdentityProvider(auth)._principal_from_jwt_token(token).signed_in_until
+        assert until is not None
+        # Anything as far off as this is never; no two languages agree on what comes after it.
+        rows.append({"exp": exp, "clock_skew_seconds": skew, "good_until": None if until >= 2**53 else until})
+    return rows
+
+
+async def agents() -> list[dict[str, Any]]:
+    changes: tuple[tuple[str, dict[str, Any] | None], ...] = (
+        ("nothing", {"worker": "run"}),
+        ("it has an end", {"worker": "run", "expires_in_s": 60}),
+        ("it ends", {"worker": "run", "expires_in_s": 0}),
+        ("it ended a while ago", {"worker": "run", "expires_in_s": -60}),
+        ("the tokens are revoked", None),
+        ("the tokens are rotated", {"worker": "another", "expires_in_s": 60}),
+        ("it was bound to the agent's address", {"worker": "run", "issued_to": "192.0.2.7"}),
+        ("it was bound to another address", {"worker": "run", "issued_to": "192.0.2.8"}),
+    )
+    rows = []
+    for came_with, own in (("tunnel", True), ("every worker", False)):
+        for name, tokens in changes:
+            world, kept = World("private"), tokens or {}
+            world.tokens["s1"] = {"worker_token_hash": hash_token(kept.get("worker", "none"))}
+            if "expires_in_s" in kept:
+                world.tokens["s1"]["expires_at"] = NOW + kept["expires_in_s"]
+            if "issued_to" in kept:
+                world.tokens["s1"]["issued_ip"] = kept["issued_to"]
+            state: dict[str, Any] = {"uterm_principal": Principal("worker")} | ({AGENT_TOKEN: "run"} if own else {})
+            agent = Visit("s1", AGENT, state)
+            assert world.judge.let_in(agent) is own
+            end = await world.judge.judge(agent) if own else None
+            socket: Any = SimpleNamespace(client=SimpleNamespace(host="192.0.2.7"))
+            with mock.patch("provide.uterm.tunnel.fastapi_routes.time.time", return_value=NOW):
+                let_in = not own or _is_the_tunnels_agent(socket, "run", world.tokens["s1"])
+            row = {
+                "came_with": came_with,
+                "change": name,
+                "tokens": tokens,
+                "let_in": let_in,
+                "as": None if end is None else NAMES[end.reason],
+            }
+            assert not own or world.judge.good_for_s(agent) == math.inf
+            rows.append(row)
+    return rows
+
+
 class Engine(WebhookAuthorizationProvider):
     """Says yes to everything until told otherwise."""
 
@@ -326,7 +440,7 @@ async def engine() -> list[dict[str, Any]]:
         ({"admin": None}, yes),
     ]
     rows = []
-    for change in ("nothing", "the links are revoked", "the API key is revoked"):
+    for change in ("nothing", "the links are revoked", "the API key is revoked", "the sign-in ends"):
         for answers, otherwise in everything:
             for door in ("terminal", "console", "reader", "lease"):
                 for who, link in (("bob", None), ("bob", "drive"), ("nobody", "watch"), ("an API key", "drive")):
@@ -627,7 +741,12 @@ def main() -> None:
         "changes": CHANGES,
         "opened": who_is_in,
         "judged": asyncio.run(judged(who_is_in)),
+        "sign_ins": sign_ins(),
         "engine": asyncio.run(engine()),
+        "agents": asyncio.run(agents()),
+        "forgotten": forgotten(),
+        "newer_sign_ins": newer_sign_ins(),
+        "leases": leases(),
         "wire": WIRE,
         "scenarios": scenarios(),
     }

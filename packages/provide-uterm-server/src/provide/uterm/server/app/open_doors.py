@@ -20,24 +20,36 @@ import json
 import re
 from typing import TYPE_CHECKING, Any
 
-from provide.uterm.server.withdrawal import LINK_ENDED_CLOSE_CODE
-from provide.uterm.server.withdrawal_judge import CONSOLE, READER, TERMINAL
+from starlette.requests import HTTPConnection  # noqa: TC002 -- FastAPI reads the annotation
+
+from provide.uterm.server.withdrawal import CHANGED_CLOSE_CODE, LINK_ENDED_CLOSE_CODE, SIGNED_OUT_CLOSE_CODE, VISIT
+from provide.uterm.server.withdrawal_judge import AGENT, CONSOLE, READER, TERMINAL
 
 if TYPE_CHECKING:
     from provide.uterm.server.withdrawal import End, Visit, Visits
 
-#: Where the visit is kept that a connection is.
-VISIT = "uterm_visit"
-
 _SOCKETS = (
     (re.compile(r"/ws/browser/([\w\-]+)/term"), TERMINAL),
     (re.compile(r"/worker/([\w\-]+)/hijack/[0-9a-f\-]+/gui/vnc"), CONSOLE),
+    (re.compile(r"/tunnel/([\w\-]+)"), AGENT),
 )
+_LAST_EVENTS = {
+    LINK_ENDED_CLOSE_CODE: "viewer_access_revoked",
+    CHANGED_CLOSE_CODE: "access_changed",
+    SIGNED_OUT_CLOSE_CODE: "sign_in_ended",
+}
 # What is answered bit by bit, or only once something happens.
 _REQUESTS = (
     (re.compile(r"/api/sessions/([\w\-]+)/(?:events/stream|events/watch|snapshot)"), READER),
     (re.compile(r"/worker/([\w\-]+)/hijack/[0-9a-f\-]+/snapshot"), READER),
 )
+
+
+async def somebody_came(connection: HTTPConnection) -> None:
+    """A dependency behind the one that finds out who it is."""
+    visit = getattr(connection.state, VISIT, None)
+    if visit is not None and connection.scope["type"] == "http":
+        connection.app.state.uterm_visits.look_again_in_time(visit)
 
 
 def route_path(scope: Any) -> str:
@@ -54,6 +66,7 @@ def route_path(scope: Any) -> str:
 
 def _door(scope: Any) -> tuple[str, str] | None:
     """The session and the kind of door that a connection is at."""
+    doors: tuple[tuple[re.Pattern[str], str], ...]
     if scope["type"] == "websocket":
         doors = _SOCKETS
     elif scope["type"] == "http" and scope["method"] == "GET":
@@ -201,8 +214,7 @@ class _Answer:
 
 def last_event(end: End) -> bytes:
     """What an event stream says before it stops."""
-    revoked = end.code == LINK_ENDED_CLOSE_CODE
-    event = {"type": "viewer_access_revoked" if revoked else "access_changed", "reason": end.reason}
+    event = {"type": _LAST_EVENTS[end.code], "reason": end.reason}
     return f"data: {json.dumps(event)}\n\n".encode()
 
 

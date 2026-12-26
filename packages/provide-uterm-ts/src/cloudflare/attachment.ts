@@ -42,6 +42,14 @@ export const ATTACHMENT_PREFIX = "uterm-v2:";
 /** What the attachment of a tunnel's agent says that it speaks. */
 const TUNNEL = "tunnel";
 
+/** What the attachment of a browser says that is there to watch only. */
+const ONLY_WATCHES = "yes";
+
+/** Whether this is a browser that is there to watch only. */
+export function isOutsider(socket: AttachedSocket): boolean {
+  return attachmentFields(socket).only_watches === ONLY_WATCHES;
+}
+
 /** Whether this is the agent of a tunnel. */
 export function isTunnel(socket: AttachedSocket): boolean {
   return attachmentFields(socket).transport === TUNNEL;
@@ -62,6 +70,10 @@ export interface SocketIdentity {
   hijackId?: string | undefined;
   /** Whether this worker is the agent of a tunnel, which speaks in bytes. */
   tunnel?: boolean;
+  /** Whether this browser is there to watch only, and neither meets the people in the session nor learns of them. */
+  outsider?: boolean;
+  /** Who opened this, as the next runtime has to know them to judge them again. */
+  visitor?: string | undefined;
 }
 
 /** The three kinds of connection. */
@@ -236,6 +248,17 @@ export function encodeAttachment(identity: SocketIdentity): string {
     worker_generation: identity.workerGeneration ?? null,
     hijack_id: identity.hijackId ?? null,
     transport: identity.tunnel ? TUNNEL : null,
+    only_watches: identity.outsider ? ONLY_WATCHES : null,
+    ...(identity.visitor !== undefined && { visitor: identity.visitor }),
   };
   return ATTACHMENT_PREFIX + pyJsonDumps(value);
+}
+
+/** Have the attachment of a connection say one thing more or otherwise, or not any more. */
+export function attachNote(
+  socket: AttachedSocket & { serializeAttachment(attachment: unknown): void },
+  name: string,
+  value: string | null,
+): void {
+  socket.serializeAttachment(ATTACHMENT_PREFIX + pyJsonDumps({ ...attachmentFields(socket), [name]: value }));
 }

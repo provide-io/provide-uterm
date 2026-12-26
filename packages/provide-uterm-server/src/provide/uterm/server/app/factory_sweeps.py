@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 
 from provide.telemetry import get_logger
 from provide.uterm.server.tunnel_invites import sweep_expired_tunnel_invites
+from provide.uterm.server.withdrawal_judge import AGENT
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     from provide.uterm.server.capture_state import CaptureStateStore
     from provide.uterm.server.models import ServerConfig
     from provide.uterm.server.registry import SessionRegistry
+    from provide.uterm.server.withdrawal import Visits
 
 logger = get_logger(__name__)
 
@@ -189,24 +191,33 @@ async def sweep_previous_sessions(*, store: CaptureStateStore | None) -> None:
             store.prune()
 
 
+def sweep_tunnel_tokens(tunnel_tokens: dict[str, dict[str, object]], visits: Visits, *, now: float) -> None:
+    """Remove the tokens that expired, but not those of a tunnel whose agent is there.
+
+    It stays until its token is taken back, and that is seen by the token being gone.
+    """
+    for sid, state in list(tunnel_tokens.items()):
+        expires_at = state.get("expires_at")
+        if not isinstance(expires_at, (int, float)) or now <= float(expires_at):
+            continue
+        if any(visit.door == AGENT for visit in visits.of(sid)):
+            continue
+        del tunnel_tokens[sid]
+        logger.info("tunnel_token_expired session_id=%s swept=true", sid)
+
+
 async def sweep_expired_tunnel_tokens(
     *,
     tunnel_tokens: dict[str, dict[str, object]],
     tunnel_invites: dict[str, dict[str, object]],
+    visits: Visits,
 ) -> None:
     """Periodically remove expired tunnel tokens and pending invites."""
     while True:
         await asyncio.sleep(60)
         now = time.time()
         sweep_expired_tunnel_invites(tunnel_invites, now=now)
-        expired: list[str] = []
-        for sid, state in tunnel_tokens.items():
-            expires_at = state.get("expires_at")
-            if isinstance(expires_at, (int, float)) and now > float(expires_at):
-                expired.append(sid)
-        for sid in expired:
-            tunnel_tokens.pop(sid, None)
-            logger.info("tunnel_token_expired session_id=%s swept=true", sid)
+        sweep_tunnel_tokens(tunnel_tokens, visits, now=now)
 
 
 async def sweep_expired_approvals(*, hub: TermHub) -> None:

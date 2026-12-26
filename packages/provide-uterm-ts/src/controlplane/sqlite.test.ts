@@ -5,13 +5,19 @@
 
 /** What the SQLite backend does with a file, which the one in memory does not have. */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { ControlPlaneConnectionError, databasePath, SqliteControlPlane, transact } from "./index.ts";
+import {
+  ControlPlaneConnectionError,
+  DEFAULT_CAPABILITIES,
+  databasePath,
+  SqliteControlPlane,
+  transact,
+} from "./index.ts";
 
 vi.mock("node:os", async (original) => {
   const os = await original<typeof import("node:os")>();
@@ -72,7 +78,7 @@ function peek(statement: string): Record<string, unknown>[] {
 
 /** Do something to the file as another program. */
 function meddle(statements: string): void {
-  const database = new DatabaseSync(path);
+  const database = new DatabaseSync(path, { defensive: false });
   database.exec(statements);
   database.close();
 }
@@ -109,12 +115,34 @@ describe("opening", () => {
     vi.mocked(homedir).mockReturnValue(dir);
     await planeAt("~/cp.db").migrate();
     expect(existsSync(path)).toBe(true);
+    await expect(planeAt("~").migrate()).rejects.toThrow("EISDIR");
+    await planeAt(join(dir, "cp~")).migrate();
+    expect(existsSync(join(dir, "cp~"))).toBe(true);
   });
 
-  it("leaves the mode of a file that is there", async () => {
-    writeFileSync(path, "", { mode: 0o640 });
+  it("has what it can do and the time of the clock from nobody else", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(5000);
+    const plane = new SqliteControlPlane({ databaseUrl: path });
+    planes.push(plane);
+    expect(plane.capabilities).toBe(DEFAULT_CAPABILITIES);
+    await plane.setAuditHead(1, "h").catch(() => undefined);
+    await plane.migrate();
+    vi.mocked(Date.now).mockRestore();
+    expect(peek("SELECT DISTINCT applied_at FROM cp_schema_version")).toEqual([{ applied_at: 5 }]);
+    const capabilities = { ...DEFAULT_CAPABILITIES };
+    expect(new SqliteControlPlane({ capabilities }).capabilities).toBe(capabilities);
+  });
+
+  it("takes a file that others may read away from them, and those beside it", async () => {
+    const first = planeAt();
+    await first.migrate();
+    const files = ["", "-wal", "-shm"].map((beside) => `${path}${beside}`);
+    for (const file of files) {
+      chmodSync(file, 0o644);
+    }
+    // The first is still open, so that none of them goes.
     await planeAt().migrate();
-    expect(statSync(path).mode & 0o777).toBe(0o640);
+    expect(files.map((file) => statSync(file).mode & 0o777)).toEqual([0o600, 0o600, 0o600]);
   });
 
   it("does not name a file that does not open", async () => {
@@ -140,12 +168,16 @@ describe("opening", () => {
     await expect(plane.migrate()).resolves.toBeUndefined();
   });
 
-  it("does not run what a schema calls", async () => {
+  it.each([
+    ["runs what does more than compute", "SELECT load_extension('x')", "unsafe use of load_extension()"],
+    ["runs what only a schema is not trusted with", "SELECT rtreedepth(x'0000')", "unsafe use of rtreedepth()"],
+    ["writes what an index is made of", "DELETE FROM v_data", "table v_data may not be modified"],
+  ])("refuses a file whose schema %s", async (_name, action, message) => {
     const plane = planeAt();
     await plane.migrate();
-    // A function that does more than compute.
-    meddle("CREATE TRIGGER t AFTER INSERT ON cp_leases BEGIN SELECT load_extension('x'); END");
-    await expect(transact(plane, (tx) => tx.leases.putLease(LEASE))).rejects.toThrow("unsafe use of load_extension()");
+    meddle(`CREATE VIRTUAL TABLE v USING fts5(a);
+      CREATE TRIGGER t AFTER INSERT ON cp_leases BEGIN ${action}; END`);
+    await expect(transact(plane, (tx) => tx.leases.putLease(LEASE))).rejects.toThrow(message);
   });
 
   it("refuses a value of more than 16 MiB", async () => {
@@ -171,6 +203,7 @@ describe("opening", () => {
       expect(await transact(next, (tx) => tx.leases.getLease("s"))).toEqual(left);
       expect(await next.getAuditHead()).toEqual(left && [3, "hash"]);
     }
+    expect(existsSync(":memory:")).toBe(false);
   });
 });
 
@@ -216,6 +249,8 @@ describe("the schema", () => {
       throw new Error("disk I/O error");
     });
     await expect(plane.migrate()).rejects.toThrow("failed to apply control-plane migration: disk I/O error");
+    // It does not wait for what is not going to end.
+    expect(ended).toHaveBeenCalledTimes(1);
     ended.mockRestore();
     await expect(plane.migrate()).resolves.toBeUndefined();
   });

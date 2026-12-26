@@ -1,273 +1,174 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! `pty_test.go`, `pty_failure_test.go` and `shell_test.go`, with real
-//! children. None may outlive its test.
+//! The demonstration, as the connector of the reference answers it.
 
-use rustix::process::{test_kill_process, Pid};
 use serde_json::json;
 
-use super::super::{build, PtyTransport};
+use super::super::{build, Notice};
+use super::golden::corpus;
 use super::*;
-use crate::processgroup::{
-    self,
-    tests::{forking, nobody_is_left},
-};
-use crate::transports::CloseInitiator;
 
-fn argv(command: &[&str]) -> Vec<String> {
-    command.iter().map(|&arg| arg.to_owned()).collect()
+/// The demonstration of the corpus.
+fn shell(corpus: &Value, settings: &Value) -> Box<dyn Connector> {
+    let text = |key: &str| corpus[key].as_str().expect("text");
+    let (id, name) = (text("session_id"), text("display_name"));
+    build(id, name, "shell", &config(settings)).expect("built")
 }
 
-async fn running(command: &[&str]) -> PtyTransport {
-    let transport = PtyTransport::new(argv(command));
-    connect(&transport).await.expect("connect");
-    transport
+/// What a connector told whoever watches it, as the reference answers it.
+type Told = Arc<Mutex<Vec<&'static str>>>;
+
+fn watched(connector: &dyn Connector) -> Told {
+    let told = Told::default();
+    let telling = Arc::clone(&told);
+    connector.add_watch(Box::new(move |notice| {
+        lock(&telling).push(match notice {
+            Notice::Output(_) => "output",
+            Notice::Repaint => "snapshot",
+            Notice::Mode(InputMode::Open) => "open",
+            Notice::Mode(InputMode::Hijack) => "hijack",
+        });
+    }));
+    told
 }
 
-async fn connect(transport: &PtyTransport) -> Result<(), TransportError> {
-    transport.connect("", 0, &ConnectOptions::default()).await
+/// The screen as the frame that the reference makes of it.
+fn frame(connector: &dyn Connector) -> Value {
+    let mut screen = serde_json::to_value(connector.snapshot()).expect("json");
+    let entries = screen.as_object_mut().expect("an object");
+    for gone in ["term", "raw_tail", "captured_at"] {
+        entries.remove(gone).expect(gone);
+    }
+    entries.insert("type".to_owned(), "snapshot".into());
+    entries.insert("ts".to_owned(), "<ts>".into());
+    screen
 }
 
-async fn read_until(transport: &PtyTransport, text: &str, max_bytes: usize) -> String {
-    let mut got = String::new();
-    let reading = async {
-        while !got.contains(text) {
-            let data = transport.receive(max_bytes, SOON).await.expect("output");
-            assert!(data.len() <= max_bytes);
-            got.push_str(&String::from_utf8_lossy(&data));
+/// The names [`watched`] has for the messages of the reference.
+fn names(messages: &Value) -> Vec<&str> {
+    let name = |message: &Value| match message["input_mode"].as_str() {
+        Some("open") => "open",
+        Some("hijack") => "hijack",
+        _ => "snapshot",
+    };
+    messages
+        .as_array()
+        .expect("messages")
+        .iter()
+        .map(name)
+        .collect()
+}
+
+fn last(messages: &Value) -> &Value {
+    messages.as_array().and_then(|all| all.last()).expect("one")
+}
+
+#[tokio::test]
+async fn a_whole_conversation_replays() {
+    let corpus = corpus("connectors_golden.json");
+    let connector = shell(&corpus, &json!({}));
+    connector.start().await.expect("start");
+    let told = watched(&*connector);
+    let script = corpus["script"].as_array().expect("a script");
+    assert_eq!(script.len(), 22);
+    for step in script {
+        let name = step["name"].as_str().expect("a name");
+        let payload = step["payload"].as_str().expect("a payload");
+        lock(&told).clear();
+        match step["kind"].as_str().expect("a kind") {
+            "input" => connector.handle_input(payload).await.expect("input"),
+            "control" => connector.handle_control(payload),
+            other => panic!("{name}: {other}"),
         }
-    };
-    let read = tokio::time::timeout(SOON, reading).await;
-    read.unwrap_or_else(|_| panic!("never {text:?}"));
-    got
-}
-
-fn pid(transport: &PtyTransport) -> Pid {
-    let pid = transport.child_pid().expect("a child");
-    Pid::from_raw(i32::try_from(pid).expect("a pid")).expect("a pid")
+        assert_eq!(*lock(&told), names(&step["messages"]), "{name}");
+        assert_eq!(frame(&*connector), *last(&step["messages"]), "{name}");
+        assert_eq!(connector.analysis(), step["analysis"], "{name}");
+        assert_eq!(connector.is_connected(), step["connected"], "{name}");
+    }
 }
 
 #[tokio::test]
-async fn a_command_is_talked_to() {
-    let transport = PtyTransport::new(argv(&["cat"]));
-    assert!(!transport.is_connected());
-    assert!(matches!(
-        transport.send(b"x").await,
-        Err(TransportError::NotConnected)
-    ));
-    assert!(matches!(
-        transport.receive(1, SOON).await,
-        Err(TransportError::NotConnected)
-    ));
-    connect(&transport).await.expect("connect");
-    assert!(transport.is_connected());
-    transport.send(b"ping-pty\n").await.expect("send");
-    // A byte at a time: the rest stays in the terminal.
-    read_until(&transport, "ping-pty", 1).await;
-    let child = pid(&transport);
-    transport.disconnect().await.expect("disconnect");
-    test_kill_process(child).expect_err("reaped");
-    transport.disconnect().await.expect("disconnect again");
-    assert!(!transport.is_connected());
-}
+async fn it_starts_and_stops_as_in_the_reference() {
+    let corpus = corpus("connectors_golden.json");
+    let life = &corpus["lifecycle"];
+    let connector = shell(&corpus, &json!({}));
+    assert_eq!(connector.is_connected(), life["connected_before_start"]);
+    assert!(!connector.has_screen());
+    connector.start().await.expect("start");
+    assert_eq!(connector.is_connected(), life["connected_after_start"]);
+    assert!(connector.has_screen());
+    assert_eq!(frame(&*connector), life["initial_snapshot"]);
+    assert_eq!(connector.analysis(), life["initial_analysis"]);
+    assert_eq!(connector.events().is_empty(), life["poll_is_empty"]);
 
-#[tokio::test]
-async fn a_terminal_has_the_size_asked_for() {
-    let transport = PtyTransport::new(argv(&["/bin/sh", "-c", "stty size; exec cat"]));
-    let options = ConnectOptions {
-        cols: 100,
-        rows: 40,
-        ..ConnectOptions::default()
-    };
-    transport.connect("", 0, &options).await.expect("connect");
-    read_until(&transport, "40 100", 64).await;
-    let none = ConnectOptions { cols: 0, ..options };
-    transport.connect("", 0, &none).await.expect_err("no size");
-    transport.disconnect().await.expect("disconnect");
+    let told = watched(&*connector);
+    // Whoever begins to watch has not seen the screen yet.
+    assert_eq!(std::mem::take(&mut *lock(&told)), ["snapshot"]);
+    connector.clear();
+    assert_eq!(std::mem::take(&mut *lock(&told)), names(&life["cleared"]));
+    assert_eq!(frame(&*connector), *last(&life["cleared"]));
+    connector.set_mode("hijack").expect("a mode");
+    // Whoever sets the mode knows of it, and tells the hub.
+    assert_eq!(*lock(&told), ["snapshot"]);
+    assert_eq!(frame(&*connector), *last(&life["set_mode_hijack"]));
+    let error = connector.set_mode("sideways").expect_err("no such mode");
+    assert_eq!(error.to_string(), life["set_mode_invalid"]);
+
+    connector.stop().await.expect("stop");
+    assert_eq!(connector.is_connected(), life["connected_after_stop"]);
+    assert!(!connector.has_screen());
+    let registry = &corpus["registry"];
+    assert_eq!(registry["shell_builds"], "ShellSessionConnector");
 }
 
 #[test]
-fn the_shell_is_the_default() {
-    let default = PtyTransport::new(Vec::new());
-    assert_eq!(default.argv_with(Some("/usr/bin/fish")), ["/usr/bin/fish"]);
-    assert_eq!(default.argv_with(Some("")), ["/bin/sh"]);
-    assert_eq!(default.argv_with(None), ["/bin/sh"]);
-    let explicit = PtyTransport::new(argv(&["cat", "-u"]));
-    assert_eq!(explicit.argv_with(Some("/bin/zsh")), ["cat", "-u"]);
-}
-
-#[tokio::test]
-async fn a_command_that_cannot_run_is_an_error() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let missing = dir.path().join("definitely-not-a-binary");
-    let missing = missing.to_str().expect("a path");
-    let long = "x".repeat(1 << 20);
-    for command in [&[missing][..], &[""], &["cat", "a\0b"], &["cat", &long]] {
-        let transport = PtyTransport::new(argv(command));
-        connect(&transport).await.expect_err("not a command");
-        assert!(!transport.is_connected());
+fn it_takes_no_program_and_no_size() {
+    let corpus = corpus("connectors_golden.json");
+    let config = &corpus["config"];
+    assert_eq!(config["valid_keys"], json!(["input_mode"]));
+    for (settings, mode) in [
+        (json!({}), "input_mode_default"),
+        (json!({"input_mode": "hijack"}), "input_mode_hijack"),
+    ] {
+        let wanted = config[mode].as_str().expect("a mode");
+        let analysis = shell(&corpus, &settings).analysis();
+        assert!(analysis.contains(&format!("\ninput_mode: {wanted}\n")));
+    }
+    for key in ["command", "args", "cwd", "env", "cols", "rows", "run_as"] {
+        let settings = self::config(&json!({ key: "x" }));
+        let refused = build("s", "S", "shell", &settings).err().expect(key);
+        let wanted = format!("unknown shell connector_config keys: ['{key}']");
+        assert_eq!(refused.to_string(), wanted);
     }
 }
 
+/// Nothing runs for it: there is no terminal behind it that could end or say
+/// anything.
 #[tokio::test]
-async fn a_quiet_terminal_is_no_error() {
-    let transport = running(&["cat"]).await;
-    let brief = Duration::from_millis(20);
-    assert_eq!(transport.receive(64, brief).await.expect("none"), b"");
-    transport.receive(0, brief).await.expect_err("no size");
-    transport.disconnect().await.expect("disconnect");
-}
-
-#[tokio::test]
-async fn an_exit_is_the_far_ends_close() {
-    let transport = running(&["true"]).await;
-    let error = loop {
-        match transport.receive(64, SOON).await {
-            Ok(_) => {}
-            Err(error) => break error,
-        }
-    };
-    let TransportError::Closed(closed) = error else {
-        panic!("want a close, got {error:?}");
-    };
-    assert_eq!(closed.close.summary(), "remote close child exited");
-    assert!(!transport.is_connected());
-}
-
-/// macOS drops it 0.6 s after the end, unless somebody has the terminal open.
-#[tokio::test]
-async fn the_last_output_waits_for_its_reader() {
-    let transport = running(&["echo", "bye"]).await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    read_until(&transport, "bye\r\n", 64).await;
-    let ended = transport.receive(64, SOON).await;
-    assert!(matches!(ended, Err(TransportError::Closed(_))), "{ended:?}");
-}
-
-#[tokio::test]
-async fn disconnecting_wakes_whoever_waits() {
-    let transport = running(&["cat"]).await;
-    let (received, disconnected) =
-        tokio::join!(transport.receive(64, SOON), transport.disconnect());
-    disconnected.expect("disconnect");
-    let Err(TransportError::Closed(closed)) = received else {
-        panic!("want a close, got {received:?}");
-    };
-    assert_eq!(closed.close.initiator, CloseInitiator::Local);
-}
-
-/// `sleep` never reads, so its terminal fills up.
-#[tokio::test]
-async fn a_child_that_stops_reading_is_given_up_on() {
-    let transport = PtyTransport::new(argv(&["/bin/sh", "-c", "stty raw; echo up; sleep 60"]));
-    let options = ConnectOptions {
-        write_timeout: Duration::from_millis(100),
-        ..ConnectOptions::default()
-    };
-    transport.connect("", 0, &options).await.expect("connect");
-    read_until(&transport, "up", 64).await;
-    let group = pid(&transport);
-    let flood = vec![b'x'; 1 << 20];
-    let error = transport.send(&flood).await.expect_err("full");
-    assert!(matches!(error, TransportError::Closed(_)), "{error:?}");
-    assert!(!transport.is_connected());
-    // The `sleep` as well as the shell that ran it.
-    eventually("the group is gone", || {
-        !processgroup::is_alive(group.as_raw_pid())
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn a_dropped_transport_takes_its_children_along() {
-    let transport = running(&["/bin/sh", "-c", "sleep 60 & echo up; wait"]).await;
-    read_until(&transport, "up", 64).await;
-    let group = pid(&transport);
-    drop(transport);
-    eventually("the group is gone", || {
-        !processgroup::is_alive(group.as_raw_pid())
-    })
-    .await;
-}
-
-/// On macOS a program is not gone before its output is read.
-#[tokio::test]
-async fn whoever_has_unread_output_goes_too() {
-    for script in ["echo unread; exec cat", "echo unread"] {
-        let transport = running(&["/bin/sh", "-c", script]).await;
-        let group = pid(&transport);
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        drop(transport);
-        eventually("the child is reaped", || test_kill_process(group).is_err()).await;
-    }
-}
-
-#[tokio::test]
-async fn whoever_is_forked_during_the_kill_is_killed_too() {
-    for round in 0..6 {
-        let transport = running(&["/bin/sh", "-c", &forking()]).await;
-        read_until(&transport, "up", 64).await;
-        let group = pid(&transport);
-        if round % 2 == 0 {
-            transport.disconnect().await.expect("disconnect");
-        }
-        drop(transport);
-        nobody_is_left(group.as_raw_pid()).await;
-    }
-}
-
-fn shell(value: &Value) -> Box<dyn Connector> {
-    build("sh", "Shell", "shell", &config(value)).expect("built")
-}
-
-#[tokio::test]
-async fn a_shell_runs_what_is_typed() {
-    let connector = shell(&json!({"command": ["/bin/sh"], "cols": 100, "rows": 30}));
+async fn it_leads_to_nothing() {
+    let connector = shell(&corpus("connectors_golden.json"), &json!({}));
     connector.start().await.expect("start");
-    // Spelt so that the echo of the input does not count as its output.
-    let typed = "echo uterm-$((40+2)) $(stty size)\n";
-    connector.handle_input(typed).await.expect("input");
-    shows(&*connector, "uterm-42 30 100").await;
-    let snapshot = connector.snapshot();
-    assert_eq!((snapshot.cols, snapshot.rows), (100, 30));
-    assert!(connector.analysis().contains("\nupstream: local shell\n"));
     connector.handle_input("exit\n").await.expect("input");
-    eventually("the exit", || !connector.is_connected()).await;
-    let session = connector.session().expect("a session");
-    let close = session.close_info().expect("a close");
-    assert_eq!(close.summary(), "remote close child exited");
-    connector.stop().await.expect("stop");
+    connector
+        .handle_input("touch x; id\n")
+        .await
+        .expect("input");
+    assert!(connector.session().is_none() && connector.is_connected());
+    let screen = connector.snapshot().screen;
+    assert!(screen.contains("session: session: received \"touch x; id\""));
 }
 
+/// A name may have line breaks of Python's in it.
 #[tokio::test]
-async fn a_shell_writes_utf_8() {
-    let print = r"printf '\344\270\255\303\251!'; exec cat";
-    let connector = shell(&json!({"command": ["/bin/sh", "-c", print]}));
+async fn the_cursor_is_behind_the_last_line() {
+    let connector = shell(&corpus("connectors_golden.json"), &json!({}));
     connector.start().await.expect("start");
-    shows(&*connector, "中é!").await;
-    connector.stop().await.expect("stop");
-}
-
-#[tokio::test]
-async fn the_default_shell_starts_and_stops() {
-    let connector = shell(&json!({}));
-    connector.start().await.expect("start");
-    assert!(connector.is_connected());
-    connector.stop().await.expect("stop");
-}
-
-/// Whoever may type in the session can print it all.
-#[tokio::test]
-async fn the_servers_own_environment_stays_with_the_server() {
-    // Cargo sets this one for every test, as an operator sets a secret.
-    const OF_THE_SERVER: &str = "CARGO_MANIFEST_DIR";
-    assert!(std::env::var_os(OF_THE_SERVER).is_some());
-    // Names only, so that a failure prints nobody's secrets.
-    let script = "env | sed 's/=.*//'; echo over";
-    let transport = running(&["/bin/sh", "-c", script]).await;
-    let printed = read_until(&transport, "over", 4096).await;
-    let names: Vec<_> = printed.lines().collect();
-    assert!(!names.contains(&OF_THE_SERVER));
-    assert!(names.contains(&"PATH"));
+    connector
+        .handle_input("/nick a\u{2028}bc")
+        .await
+        .expect("input");
+    let cursor = connector.snapshot().cursor;
+    // Thirteen lines, three of them broken in two.
+    assert_eq!((cursor.x, cursor.y), (4, 15));
 }

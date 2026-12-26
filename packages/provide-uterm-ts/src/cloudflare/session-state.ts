@@ -58,6 +58,7 @@ function defaultMeta(workerId: string): SessionMeta {
     created_at: 0,
     tags: [],
     owner: null,
+    tenant_id: null,
   };
 }
 
@@ -171,7 +172,7 @@ export class SessionState {
    * As long as nobody said, it is an admin's only. That is not put away, and
    * the registry is asked again: it shows a new session late.
    */
-  describe({ meta: said }: SessionEntry): void {
+  describe({ meta: said }: Pick<SessionEntry, "meta">): void {
     if (this.described || said === undefined) {
       return;
     }
@@ -182,6 +183,7 @@ export class SessionState {
       tags: said.tags || [],
       visibility: said.visibility as string,
       owner: said.owner ?? null,
+      tenant_id: said.tenant_id ?? null,
     };
   }
 
@@ -229,6 +231,21 @@ export class SessionState {
   markDeleted(): void {
     this.lifecycle = "deleted";
     this.store.erase(this.workerId);
+    this.#clear();
+  }
+
+  /** Forget the session. Another is about to have its id. */
+  forget(): void {
+    this.lifecycle = "stopped";
+    this.store.forget();
+    this.meta = defaultMeta(this.workerId);
+    this.credentialsAt = 0;
+    this.#inputMode = "hijack";
+    this.#clear();
+  }
+
+  #clear(): void {
+    this.analysis = undefined;
     this.#snapshot = undefined;
     this.#workerGeneration = undefined;
     const lease = this.hijack.session;

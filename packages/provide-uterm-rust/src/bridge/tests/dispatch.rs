@@ -88,6 +88,27 @@ fn a_resize_note_is_due_a_snapshot_but_is_not_a_screen() {
 }
 
 #[test]
+fn a_mode_chosen_in_the_session_is_announced() {
+    let (worker, session) = FakeWorker::with(FakeSession::default());
+    let bridge = bridge(&worker);
+    bridge.attach_session();
+    let hello = |bridge: &TermBridge| bridge.inner.greeting().remove(0).into_frame();
+    let mut wanted = hello(&bridge);
+    assert_eq!(wanted["input_mode"], "open");
+    wanted.insert("input_mode".into(), "hijack".into());
+    session.fire(json!({"input_mode": "hijack"}), b"");
+    let mut told = queued_control(&bridge);
+    for frame in [&mut told, &mut wanted] {
+        assert!(frame.remove("ts").is_some());
+    }
+    assert_eq!(told, wanted);
+    // It is no screen, and what every connection opens with stays.
+    assert!(!changed(&bridge));
+    assert_eq!(bridge.inner.snapshot().unwrap()["cols"], 80);
+    assert_eq!(hello(&bridge)["input_mode"], "open");
+}
+
+#[test]
 fn output_past_a_full_queue_is_dropped() {
     let (worker, session) = FakeWorker::with(FakeSession::default());
     let bridge = bridge(&worker);

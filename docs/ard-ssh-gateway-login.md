@@ -300,9 +300,17 @@ no longer the person's to see (`docs/security-considerations.md`).
   connections at a time that are not logged in yet per address (an IPv6 address
   counts by its /64), and 1,000 connections in all. A connection has 10 shells at
   most.
+- The TypeScript gateway offers no key exchange that withstands a quantum
+  computer, since its SSH library has none.
 - A terminal is taken to have at most 1,000 columns and 1,000 rows, whatever its
   client says when it asks for one or when its window changes. The number of
   pixels is not used.
+- Nothing is compressed: one packet of a compressed stream can be a thousand times
+  as long as it came. A client that insists on compression does not get in.
+- A connection sends at most 32 variables of its environment and 1,024 bytes of
+  their names and values, in all its shells together and whenever it sends them;
+  a name that comes again counts again. More ends the connection.
+- A log line has no whole fingerprint, only its first 32 characters.
 - The server allows each gateway 100 key lookups a second and answers 429 beyond
   that. The gateway treats 429 and an unreachable server as "cannot check at the
   moment", never as a known key.

@@ -51,6 +51,9 @@ pub enum ImageError {
     /// The data is no supported image, is damaged, or is too large.
     #[error(transparent)]
     Decode(#[from] image::ImageError),
+    /// The file ends before the picture does.
+    #[error("image is cut off")]
+    CutOff,
     /// An animation without a frame.
     #[error("image has no frames")]
     NoFrames,
@@ -114,6 +117,9 @@ fn map_alpha(pixels: &mut RgbaImage, f: impl Fn(u32, u32) -> u32) {
 /// Lanczos resampling over premultiplied colors, as Pillow's `resize` does, so
 /// that a transparent pixel's color does not bleed into its neighbours.
 pub(super) fn resample(source: &RgbaImage, width: u32, height: u32) -> RgbaImage {
+    if source.dimensions() == (width, height) {
+        return source.clone();
+    }
     if source.pixels().all(|p| p.0[3] == u8::MAX) {
         return resize(source, width, height, FilterType::Lanczos3);
     }
@@ -190,13 +196,10 @@ impl Renderer {
         self.finished(fps)
     }
 
-    /// One frame is a still, whatever its delay.
     fn finished(self, fps: f64) -> Result<AnsiFrames, ImageError> {
-        let fps = match self.frames.len() {
-            0 => return Err(ImageError::NoFrames),
-            1 => 0.0,
-            _ => fps,
-        };
+        if self.frames.is_empty() {
+            return Err(ImageError::NoFrames);
+        }
         Ok(AnsiFrames {
             frames: self.frames,
             fps,
@@ -218,6 +221,36 @@ fn limits() -> Limits {
     limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
     limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
     limits
+}
+
+/// Whether the scans of a JPEG end where it says so. The decoder fills up what is
+/// missing with grey.
+fn is_whole_jpeg(data: &[u8]) -> bool {
+    const START_OF_SCAN: u8 = 0xda;
+    const END: [u8; 2] = [0xff, 0xd9];
+    let mut rest = data.get(2..).unwrap_or_default();
+    // Past what comes before the first scan: a small picture in it has an end too.
+    while let [0xff, marker, after @ ..] = rest {
+        rest = match (marker, after) {
+            (0xff, _) => rest.get(1..).unwrap_or_default(),
+            (&START_OF_SCAN, _) => return after.windows(END.len()).any(|pair| pair == END),
+            (_, [high, low, ..]) => {
+                let length = usize::from(u16::from_be_bytes([*high, *low]));
+                after.get(length.max(2)..).unwrap_or_default()
+            }
+            _ => return false,
+        };
+    }
+    // Nothing that is known here: the decoder has the word.
+    true
+}
+
+/// Whether a WebP is as long as it says.
+fn is_whole_webp(data: &[u8]) -> bool {
+    const HEAD: usize = 8;
+    let said = data.get(4..HEAD).and_then(|bytes| bytes.try_into().ok());
+    let said = said.map(u32::from_le_bytes).map(usize::try_from);
+    said.is_some_and(|said| said.is_ok_and(|said| data.len().saturating_sub(HEAD) >= said))
 }
 
 /// Converts PNG, APNG, JPEG, GIF, WebP, BMP or TIFF bytes to ANSI frames of
@@ -260,6 +293,8 @@ pub fn image_to_ansi_frames(
                 renderer.still(&DynamicImage::from_decoder(decoder)?)
             }
         }
+        Some(ImageFormat::Jpeg) if !is_whole_jpeg(data) => Err(ImageError::CutOff),
+        Some(ImageFormat::WebP) if !is_whole_webp(data) => Err(ImageError::CutOff),
         Some(ImageFormat::WebP) => {
             let mut decoder = WebPDecoder::new(Cursor::new(data))?;
             decoder.set_limits(limits())?;

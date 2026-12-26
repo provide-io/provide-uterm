@@ -8,7 +8,13 @@
 import { readFileSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
 import { tokenFile } from "../defaults/index.ts";
-import { connectTunnelSocket, createTunnel, type TunnelRequest, type TunnelSocket } from "../tunnelclient/index.ts";
+import {
+  connectTunnelSocket,
+  createTunnel,
+  type NodeTunnelSocket,
+  shownOnTerminal,
+  type TunnelRequest,
+} from "../tunnelclient/index.ts";
 import { type Surroundings, UsageError } from "./command.ts";
 import { resolveToken, type ShareEnvironment } from "./share.ts";
 
@@ -89,11 +95,11 @@ export function planned<T extends { ok: true } | { ok: false; error: string }>(p
 export async function withTunnel<T extends TunnelPlan>(
   work: TunnelWork,
   planOf: (info: Record<string, unknown>) => T,
-  use: (tunnel: TunnelSocket, plan: T) => Promise<void>,
+  use: (tunnel: NodeTunnelSocket, plan: T) => Promise<void>,
 ): Promise<void> {
   const { request, stopped, token, tokenFile: file, env } = work;
   let plan: T;
-  let tunnel: TunnelSocket;
+  let tunnel: NodeTunnelSocket;
   try {
     const bearer = resolveToken({ server: request.server, token, tokenFile: file }, shareEnvironment(env));
     plan = planOf(await createTunnel({ ...request, token: bearer }, stopped));
@@ -133,5 +139,11 @@ export function whenStopped(stopped: AbortSignal, act: () => void): () => void {
   return () => stopped.removeEventListener("abort", act);
 }
 
-/** Said when a tunnel ends that nobody here ended. */
-export const SERVER_ENDED = "the server has ended the tunnel";
+/** What the server said when it ended `tunnel`, as it can be shown: it is not this program that has written it. */
+export const whyEnded = (tunnel: NodeTunnelSocket): string => shownOnTerminal(tunnel.whyEnded()).trim();
+
+/** What is said of a tunnel that nobody here has ended. */
+export function serverEnded(tunnel: NodeTunnelSocket): Error {
+  const why = whyEnded(tunnel);
+  return new Error(`the server has ended the tunnel${why === "" ? "" : `: ${why}`}`);
+}

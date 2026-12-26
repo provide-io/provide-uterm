@@ -8,11 +8,12 @@ mod base;
 mod config;
 mod egress;
 mod golden;
+mod shell;
 
 #[cfg(unix)]
 mod capture;
 #[cfg(unix)]
-mod shell;
+mod ptytransport;
 
 use std::collections::VecDeque;
 use std::net::IpAddr;

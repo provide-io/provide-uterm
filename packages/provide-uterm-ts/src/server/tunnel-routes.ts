@@ -25,13 +25,15 @@ import {
   settingsOf,
   sharedRoute,
 } from "./feature.ts";
+import { visitsOf } from "./open-doors.ts";
 import { mountPrefix } from "./page-html.ts";
 import { publicBaseUrl } from "./public-url.ts";
 import { jsonObject, wholeNumber } from "./request-body.ts";
-import { answered, INSUFFICIENT_PRIVILEGES, tenantNamed } from "./session-access.ts";
+import { answered, INSUFFICIENT_PRIVILEGES, programsRefused, tenantNamed } from "./session-access.ts";
 import type { SessionDefinition } from "./session-status.ts";
 import { linkCookie } from "./share-link.ts";
 import { type TunnelGrant, type TunnelSettings, tunnelsOf } from "./tunnels.ts";
+import type { Visit } from "./withdrawal.ts";
 import type { SocketHandler } from "./ws/connection.ts";
 import { serveTunnel } from "./ws/tunnel-socket.ts";
 import { presentedWorkerToken } from "./ws/worker-socket.ts";
@@ -78,9 +80,9 @@ async function quickConnect(app: AppServices, call: RouteCall): Promise<Response
   if (!(await app.hub.authorization.canUseConnector(call.principal, connectorType))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
-  const named = tenantNamed(body);
-  if (named !== undefined) {
-    return named;
+  const refused = (await programsRefused(app, call.principal, connectorType)) ?? tenantNamed(body);
+  if (refused !== undefined) {
+    return refused;
   }
   const sessionId = newId("connect");
   const session = {
@@ -109,7 +111,7 @@ async function quickConnect(app: AppServices, call: RouteCall): Promise<Response
 function links(app: AppServices, call: RouteCall, tunnelId: string, grant: TunnelGrant) {
   const base = publicBaseUrl(app, call);
   return {
-    ws_endpoint: `${base.replace(/^http/, "ws")}/tunnel/${tunnelId}`,
+    ws_endpoint: `${base.replace("http", "ws")}/tunnel/${tunnelId}`,
     worker_token: grant.workerToken,
     share_url: `${base}/s/${tunnelId}?invite=${grant.shareInvite}`,
     control_url: `${base}/s/${tunnelId}?invite=${grant.controlInvite}`,
@@ -242,26 +244,40 @@ async function shortLink(app: AppServices, { params, url }: RouteCall): Promise<
 }
 
 /** `/tunnel/{worker_id}`: where the program that shares a session connects. */
-function openTunnel(app: AppServices, { params, request, clientAddress }: RouteCall): SocketHandler | Response {
+function openTunnel(app: AppServices, call: RouteCall): SocketHandler | Response {
+  const { params, request, clientAddress } = call;
   const workerId = params.worker_id as string;
   const { hub, sessions } = app;
   const token = presentedWorkerToken(request.headers.get("authorization"));
   const tunnels = tunnelsOf(app);
+  // Present, because the socket names a door.
+  const visit = call.visit as Visit;
   // Whoever else may connect, a session that is shared takes nobody without a token of the two.
-  const admitted =
-    tunnels.typeOf(workerId) === undefined
-      ? hub.admitsWorker(token)
-      : hub.isWorkerToken(token) || tunnels.holderOf(workerId, token, clientAddress) === "worker";
+  const isShared = tunnels.typeOf(workerId) !== undefined;
+  const isForAll = isShared ? hub.isWorkerToken(token) : hub.admitsWorker(token);
+  const isAgent = !isForAll && isShared && tunnels.admitsAgent(workerId, token, clientAddress);
   const arrival = workerArrival();
   const onConnected = (connected: boolean) => sessions.setTunnelConnected(workerId, connected);
   return (
     malformedId(workerId) ??
-    ((connection) => serveTunnel(hub, connection, { workerId, admitted, arrival, onConnected }))
+    (async (connection) => {
+      if (isAgent) {
+        visit.agentToken = token;
+        await visitsOf(app).settle(visit);
+      } else {
+        // Nothing that becomes of the tunnel's token is about this one.
+        visitsOf(app).close(visit);
+      }
+      // One whose token was changed meanwhile is closed by now.
+      if (visit.end === undefined) {
+        await serveTunnel(hub, connection, { workerId, admitted: isForAll || isAgent, arrival, onConnected });
+      }
+    })
   );
 }
 
 export const TUNNELS: ServerFeature = {
-  sockets: [{ template: "/tunnel/{worker_id}", open: openTunnel }],
+  sockets: [{ template: "/tunnel/{worker_id}", door: "agent", open: openTunnel }],
   routes: [
     sharedRoute("tunnels.connect", quickConnect),
     sharedRoute("tunnels.create", createTunnel),

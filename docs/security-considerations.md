@@ -70,6 +70,7 @@ The columns map to:
 | Webhook-IdP response replay protection | ✅ | Always-on bounded per-instance replay cache, plus optional per-request nonce binding (`auth.webhook_idp_require_response_nonce`, default off). |
 | Sessions belong to a tenant | ✅ | Whoever is of a tenant reaches the sessions, connection profiles, ended sessions, held commands and fan-out groups of that tenant alone, the admins of it included; see [below](#sessions-belong-to-a-tenant). Asked ahead of the authorization provider, so none can let anybody else in (`AuthorizationService.belongs`). |
 | Admin-only connector | ✅ | Whatever `ushell` fetches, it fetches with the server's own reach. Only an admin makes, sees, watches or drives such a session, whoever owns it and whatever its visibility; a tunnel link never opens one (`AuthorizationService.can_use_connector`). |
+| Programs on the server | ✅ | A `pty` session runs a program with the server's own account, and a `pty_capture` session reads a socket with it. Only an admin of the server, who is of no tenant and not limited to one session, makes such a session or changes its `connector_config`: over `POST /api/sessions`, `POST /api/connect`, `PATCH /api/sessions/{id}` and the connection profiles, so also through MCP and the CLI, which use these. Everybody else gets a 403 before the configuration is looked at, a tenant's admin and the owner included; a link does not help, and a policy engine can refuse an admin but let nobody else in. To give people a terminal on the server, an admin makes the session, or the configuration does: watching, typing, restarting and sharing are as for every other session. **Whoever may type into a `pty` session, its owner or the holder of a control link, runs what they like there as the server's account** (or as the user that the session names with `username` or `run_as`), so give nobody that right whom you would not give a shell on the server (`AuthorizationService.can_run_programs`, corpus `hostprograms`). |
 | `ushell` egress / SSRF filtering | Optional | `security.ushell_block_private_addresses` (default off: an admin reaches whatever the server does) keeps `fetch`, `render` and `cast` to the internet: loopback, private, link-local and metadata addresses are refused, for every address a name resolves to and for each redirect, and the requests leave through `security.egress_proxy_url` if it is set. In a cloud the metadata address (`169.254.169.254`) hands out the credentials of the machine to whoever asks from it, so switch the setting on there. See `conformance/EGRESS_GUARD.md` §8. |
 
 ### Sessions belong to a tenant
@@ -129,12 +130,13 @@ person gets at every door; every implementation is held to it.
 
 A right is checked at the door, and again for as long as something is open that
 came through it: a terminal, a graphical console, an event stream, a request
-that waits for events or for the screen, and a lease taken over HTTP.
+that waits for events or for the screen, a lease taken over HTTP, and the socket
+of a tunnel's agent.
 
 - It is judged at once when a share or control link is revoked or rotated, when
   the owner or the visibility of the session changes, and when an API key is
-  revoked; at the moment when the link or the API key expires; and every 60
-  seconds, which is how a policy engine that has changed its mind is heard.
+  revoked; at the moment when the link, the API key or the sign-in expires; and
+  every 60 seconds, which is how a policy engine that has changed its mind is heard.
   What is open goes on until there is a verdict, which is at once unless a policy
   engine has to be asked, and then when it answers. After the verdict nothing
   more is sent or read. Whoever is only just being let in when something changes
@@ -145,8 +147,23 @@ that waits for events or for the screen, and a lease taken over HTTP.
   with **4403**. Whoever has less than before, a lower role or only the sight of
   a public session, is closed with 4403 too, and gets what is left on coming
   back. Whoever has more keeps what they have until they come again.
-- An event stream says why in a last event, `viewer_access_revoked` or
-  `access_changed`. A request that waits is answered 401, 403 or 404, as the
+- The end of a **sign-in** with a JWT, its `exp` and the allowed clock skew, ends
+  whatever it opened, also what a link or a policy engine would still allow, with
+  **4401** `your sign-in has ended`. Nobody is asked. From that moment the token
+  opens nothing more, so whoever comes back needs a new one or comes in with what
+  is left, such as a link. A browser comes back by itself with the cookies it has
+  then. When it is refused it stops and says that the sign-in has ended. The
+  hijack of a terminal is kept for it like any that lost its connection, a lease
+  taken over HTTP is given back. Such a lease lasts as long as the newest sign-in of
+  the same person that used it, by a heartbeat or by sending something: the same
+  `iss`, tenant and `sub`, and an `exp` that is later. It is held with what that request
+  came with from then on, so a link that only the sign-in before had counts no more.
+  Somebody else who uses the lease carries nothing over, and a program that never
+  brings a newer sign-in loses it with the first. A viewer whose tokens were revoked gets 4410
+  all the same. With an identity webhook the server knows of no end, for the
+  webhook is asked at the door only.
+- An event stream says why in a last event, `viewer_access_revoked`,
+  `access_changed` or `sign_in_ended`. A request that waits is answered 401, 403 or 404, as the
   next one will be. A lease is given back, and the worker goes on.
 - A link that is gone takes nothing from whoever needs none, and an API key that
   is gone takes nothing that a link gave.
@@ -161,9 +178,17 @@ that waits for events or for the screen, and a lease taken over HTTP.
   closed. The terminals of other people stay open, and nothing more comes of
   them. When a session is made under the same id, they are closed: it is another
   session.
-- The end of a sign-in with a JWT closes nothing by itself, and an agent's own
-  tunnel socket is not covered: `DELETE /api/tunnels/{id}/tokens` keeps it from
-  coming back.
+- The **agent of a tunnel** (`/tunnel/{id}`) has one right, the tunnel's own token.
+  When that is revoked or rotated the socket ends at once with **4410** `the token of
+  this tunnel is no longer valid`, also long after the token has expired. Nobody is
+  asked, and the viewers are told `worker_disconnected`. That the token expires
+  (`tunnel.token_ttl_s`, an hour unless set) ends no agent that is there: a program
+  that is being shared does not die with it. It lets no other agent in, this one
+  neither if it has to connect again, and the links end at that time. `uterm share`
+  says at the start until when they let somebody stay. At the door a token that has
+  expired, or that is bound to another address, is refused also when a proxy has
+  a name for whoever brings it. An agent that came with the token for every
+  worker (`auth.worker_bearer_token`) is not ended by any of this.
 
 `packages/provide-uterm-ts/testdata/withdrawn_golden.json` has who has to go
 after which change, and how; every implementation is held to it.
@@ -256,6 +281,7 @@ after which change, and how; every implementation is held to it.
 | Item | Current | Note |
 |---|:---:|---|
 | Secrets in environment, not on disk | ✅ | Tunnel tokens are in-memory only. |
+| Files with tokens or logins | ✅ | The control-plane database (with its `-wal` and `-shm`), the dev token, the telnet gateway's token and the connection profiles are mode `0600`. One that others may use is put right when the server starts; one of another user is left as it is and named in the log. Windows has no such mode. |
 | Secret rotation hooks | ✅ | Token rotation per-session. |
 | Encryption in transit | ⚠ | Depends on deployment-time TLS; document. |
 | Encryption at rest for recordings | 📋 spec'd | Enterprise tier; see §6 and the referenced monetization spec. |

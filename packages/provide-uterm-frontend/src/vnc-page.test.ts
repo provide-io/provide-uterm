@@ -64,6 +64,9 @@ describe("vnc-page helpers", () => {
     expect(statusFromCloseCode(1008).state).toBe("denied");
     expect(statusFromCloseCode(1013).state).toBe("unavailable");
     expect(statusFromCloseCode(1000).state).toBe("disconnected");
+    expect(statusFromCloseCode(4401)).toEqual({ state: "denied", message: "Your sign-in has ended. Sign in again." });
+    expect(statusFromCloseCode(4403)).toEqual({ state: "denied", message: "Your access has changed" });
+    expect(statusFromCloseCode(4410)).toEqual({ state: "denied", message: "Access revoked" });
   });
 });
 

@@ -99,7 +99,7 @@ async def test_snapshot_full_structure() -> None:
         "screen_hash": hashlib.md5(b"hello").hexdigest(),  # noqa: S324
         "cursor_at_end": True,
         "has_trailing_space": False,
-        "prompt_detected": False,
+        "prompt_detected": None,
         "ts": snap["ts"],
     }
     assert isinstance(snap["ts"], float)

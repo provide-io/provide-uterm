@@ -13,10 +13,21 @@ import { join } from "node:path";
 import ssh2 from "ssh2";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { encodeControlFrame } from "../control-channel/index.ts";
+import type { BrowserPeer } from "../server/ws/browser-peer.ts";
+import { getLogger } from "../telemetry/index.ts";
+import { loadGolden } from "../testing/golden.ts";
 import { ALICE, call, type Key, live, newKey, ROOT, Shell, scratch } from "../testing/live-gateway.ts";
+import { recording } from "../testing/recording-logger.ts";
 import { ask } from "../testing/served.ts";
 import { NoAnswerError, type SocketEnd, type TerminalSocket, type Visitor } from "./server-client.ts";
 import { CANNOT_ASK, LOST, NOT_LET_IN, VISIT_TIMES } from "./ssh-visit.ts";
+
+vi.mock("../telemetry/index.ts", { spy: true });
+
+const { terminals: TERMINALS, environments: ENVIRONMENTS } = loadGolden<{
+  terminals: { columns: number; rows: number; scrolled: number }[];
+  environments: { name: string; variables: { name: string; value_bytes: number }[]; taken: number; ends: boolean }[];
+}>("gatewaylogin_golden.json");
 
 const GREETING = "Signed in as alice (operator)\r\n";
 const PROMPT = "user> ";
@@ -49,7 +60,77 @@ async function readAll(port: number): Promise<string> {
   return read;
 }
 
+describe("a connection", () => {
+  it("is not compressed", async () => {
+    const { gateway, key } = await withAlice();
+    const packed = await call(gateway.port, { ...with_(key), algorithms: { compress: ["zlib", "zlib@openssh.com"] } });
+    expect(String(packed.refused)).toContain("no matching C->S compression");
+    const { refused } = await call(gateway.port, { ...with_(key), algorithms: { compress: ["zlib", "none"] } });
+    expect(refused).toBeUndefined();
+  });
+
+  /** So many variables with names of 4 bytes, and `extra` bytes more. */
+  const variables = (count: number, bytes: number) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, at) => [
+        `V${100 + at}`,
+        "x".repeat(Math.floor(bytes / count) - 4 + (at < bytes % count ? 1 : 0)),
+      ]),
+    );
+
+  it.each([
+    [32, 1024, true],
+    [33, 1000, false],
+    [32, 1025, false],
+    [1, 1025, false],
+  ])("may say %i things of its environment in %i bytes: %s", async (count, bytes, stays) => {
+    const { gateway, key } = await withAlice();
+    const { client } = await call(gateway.port, with_(key));
+    const isClosed = once(client, "close").then(() => "closed");
+    const shell = Shell.open(client, {}, variables(count, bytes)).then((one) => one.until(PROMPT));
+    expect(await Promise.race([shell.then(() => "open"), isClosed])).toBe(stays ? "open" : "closed");
+  });
+
+  it.each(ENVIRONMENTS)("says of its environment at any time: $name", async ({ variables: said, ends }) => {
+    const { gateway, key } = await withAlice();
+    const { client } = await call(gateway.port, with_(key));
+    const isClosed = once(client, "close").then(() => "closed");
+    const shell = await Shell.open(client);
+    await shell.until(PROMPT);
+    // What a client may send, though this one offers no way to do it once the shell is there.
+    const { outgoing, _client: sender } = shell.channel as unknown as {
+      outgoing: { id: number };
+      _client: { _protocol: { env(channel: number, name: string, value: string, wantReply: boolean): void } };
+    };
+    for (const { name, value_bytes: length } of said) {
+      sender._protocol.env(outgoing.id, name, "x".repeat(length), false);
+    }
+    shell.channel.write("echo there\r");
+    expect(await Promise.race([shell.until("there").then(() => "open"), isClosed])).toBe(ends ? "closed" : "open");
+  });
+
+  it("may say no more in several shells than in one", async () => {
+    const { gateway, key } = await withAlice();
+    const { client } = await call(gateway.port, with_(key));
+    const isClosed = once(client, "close");
+    const shell = await Shell.open(client, {}, variables(20, 200));
+    await shell.until(PROMPT);
+    void Shell.open(client, {}, variables(13, 130)).catch(() => undefined);
+    await isClosed;
+  });
+});
+
 describe("a known key", () => {
+  it("is a part of its fingerprint in the log", async () => {
+    const log = recording();
+    vi.mocked(getLogger).mockReturnValue(log.logger);
+    onTestFinished(() => void vi.mocked(getLogger).mockRestore());
+    const { gateway, key, fingerprint } = await withAlice();
+    await call(gateway.port, with_(key));
+    const shown = `${fingerprint.slice(0, "SHA256:".length + 32)}...`;
+    expect(log.events("gateway_logged_in")).toEqual([{ fingerprint: shown, address: "127.0.0.1" }]);
+  });
+
   it("opens the session that the user name says", async () => {
     const { gateway, key } = await withAlice();
     const { client, banners } = await call(gateway.port, with_(key));
@@ -174,7 +255,9 @@ describe("a known key", () => {
     const { gateway, key, server } = await withAlice({ times: { ...VISIT_TIMES, reconnectDelayMs: 20 } });
     const shell = await Shell.open((await call(gateway.port, with_(key))).client);
     await shell.until(PROMPT);
-    server.hub.closeBrowsers("lobby", () => true, 1012, "restart");
+    for (const browser of server.hub.registry.get("lobby")?.browsers.keys() ?? []) {
+      (browser as BrowserPeer).close(1012, "restart");
+    }
     await shell.until(LOST);
     await shell.until(PROMPT);
   });
@@ -259,6 +342,17 @@ describe("the terminal that somebody brings", () => {
       }
       shell.channel.write("1\r");
       expect(await shell.until("\x1b[Ha")).toBe(`1\r\n${"\r\n".repeat(rows)}\x1b[!p\x1b[2J\x1b[Ha`);
+    }
+  });
+
+  it("is no larger than the reference takes it to be", async () => {
+    const { gateway, key, client } = await withAlice();
+    const frame = encodeControlFrame({ type: "snapshot", screen: "a" });
+    vi.spyOn(client, "terminal").mockImplementation(async () => socketWith(frame));
+    for (const { columns, rows, scrolled } of TERMINALS) {
+      const shell = await Shell.open((await call(gateway.port, with_(key))).client, { cols: columns, rows });
+      const shown = await shell.until("\x1b[Ha");
+      expect(shown.slice(GREETING.length).split("\r\n").length - 1, `${columns} x ${rows}`).toBe(scrolled);
     }
   });
 

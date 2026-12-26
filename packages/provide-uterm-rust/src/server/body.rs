@@ -5,20 +5,24 @@
 
 use std::time::Duration;
 
-use axum::body::Body;
+use axum::body::{Body, HttpBody as _};
 use axum::extract::{FromRequest, Request};
-use axum::http::header::CONTENT_TYPE;
-use axum::http::StatusCode;
+use axum::http::header::{CONNECTION, CONTENT_TYPE};
+use axum::http::{HeaderValue, StatusCode};
 use http_body_util::{BodyExt as _, LengthLimitError, Limited};
 use serde_json::{json, Map, Value};
 
 use super::error::{ApiError, Invalid};
 use crate::pycompat::{loads, spelled_out, strip};
 
-/// Largest request body read, in bytes.
-pub const MAX_BODY_BYTES: usize = 1024 * 1024;
+/// The longest body of a request, in bytes, to the server and to the manager.
+/// No route takes more; one that has to is let through by its name.
+pub const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 /// How long a client has to send its body.
 pub const BODY_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long whoever sends a longer one may go on. A connection that is closed
+/// with something unread in it may take the answer with it.
+const LINGER: Duration = Duration::from_secs(1);
 
 /// Which of the reference's two ways of taking a body a route uses. They
 /// answer a body that is not an object differently.
@@ -95,14 +99,44 @@ impl JsonBody {
 ///
 /// 413 when it is longer than `limit`, 408 when it takes longer than
 /// [`BODY_TIMEOUT`], 400 when the connection breaks.
-pub async fn read_body(body: Body, limit: usize) -> Result<Vec<u8>, ApiError> {
+pub async fn read_body(mut body: Body, limit: usize) -> Result<Vec<u8>, ApiError> {
+    read_from(&mut body, limit).await
+}
+
+/// Waits for the whole body of a request before anything else looks at it: one
+/// that is longer than [`MAX_BODY_BYTES`] is refused whatever it is sent to,
+/// also when its length is not said.
+pub(crate) async fn with_whole_body(request: Request) -> Result<Request, ApiError> {
+    if request.body().is_end_stream() {
+        return Ok(request);
+    }
+    let (parts, mut body) = request.into_parts();
+    // What it is said to be, if anything.
+    let is_declared_longer = body.size_hint().lower() > MAX_BODY_BYTES as u64;
+    let read = if is_declared_longer {
+        Err(too_large())
+    } else {
+        read_from(&mut body, MAX_BODY_BYTES).await
+    };
+    match read {
+        Ok(whole) => Ok(Request::from_parts(parts, whole.into())),
+        Err(error) => {
+            let rest = async { while let Some(Ok(_)) = body.frame().await {} };
+            let _ = tokio::time::timeout(LINGER, rest).await;
+            Err(error.with_header(CONNECTION, HeaderValue::from_static("close")))
+        }
+    }
+}
+
+fn too_large() -> ApiError {
+    ApiError::detail(StatusCode::PAYLOAD_TOO_LARGE, "request body too large")
+}
+
+async fn read_from(body: &mut Body, limit: usize) -> Result<Vec<u8>, ApiError> {
     let read = Limited::new(body, limit).collect();
     match tokio::time::timeout(BODY_TIMEOUT, read).await {
         Ok(Ok(body)) => Ok(body.to_bytes().into()),
-        Ok(Err(error)) if error.is::<LengthLimitError>() => Err(ApiError::detail(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "request body too large",
-        )),
+        Ok(Err(error)) if error.is::<LengthLimitError>() => Err(too_large()),
         Ok(Err(_)) => Err(ApiError::detail(
             StatusCode::BAD_REQUEST,
             "request body could not be read",

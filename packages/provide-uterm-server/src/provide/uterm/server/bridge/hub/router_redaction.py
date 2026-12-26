@@ -97,8 +97,8 @@ def redact_event(event: dict[str, Any], redactor: StreamRedactor) -> dict[str, A
 # What waits for somebody's decision, and what became of it: for the people of
 # the session, as the frames that say so are.
 _EVENTS_OF_THE_PEOPLE = frozenset({"terminal.fanout.hold", "approval_resolved"})
-# Where an event says who did it.
-_WHO = frozenset({"owner", "principal"})
+# Where an event says who did it, and of which tenant.
+_WHO = frozenset({"owner", "principal", "tenant_id"})
 
 
 def without_people(event: dict[str, Any]) -> dict[str, Any] | None:

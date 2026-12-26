@@ -26,6 +26,7 @@ mod auth;
 mod commands;
 mod config;
 mod core;
+mod foreign_pages;
 mod gate;
 mod handle;
 mod http;
@@ -37,6 +38,7 @@ mod routes_agent;
 mod routes_fleet;
 mod sandbox;
 mod server;
+mod sockets;
 mod swarm;
 mod timeseries;
 mod tools;
@@ -54,7 +56,7 @@ pub use config::{ConfigError, Environment, ManagerConfig, MAX_AGENTS_LIMIT, MAX_
 pub use core::{AgentManager, Clock, ManagerOptions, SinkError, SinkId, StatusSink};
 pub use gate::{AgentSpawnPolicyGate, GateError, NoOpSpawnPolicyGate, WebhookSpawnPolicyGate};
 pub use handle::{GroupSignal, ManagedProcess, ProcessHandle, WaitTimeout};
-pub use http::{decode_json_map, MAX_BODY_BYTES};
+pub use http::decode_json_map;
 pub use models::{AgentStatus, InvalidBatch, SpawnBatchRequest, SwarmStatus};
 pub use process::{
     default_spawn_command, parse_agent_index, parse_worker_config, SpawnCommand, SpawnError,
@@ -62,7 +64,6 @@ pub use process::{
 };
 pub use sandbox::{validate_config_path, ConfigPathRejected, CONFIG_DIR_ENV_VAR};
 pub use server::{run, run_until, serve, RunError};
-pub use swarm::SwarmOutcome;
 pub use timeseries::{trim_to_latest_epoch, TimeseriesManager, TimeseriesPlugin};
 pub use tools::{ManagerTools, TOOL_COUNT};
 

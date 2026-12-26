@@ -35,8 +35,11 @@ function envWith(overrides: Record<string, string>): Record<string, string> {
   return { WORKER_BEARER_TOKEN: golden.good_token, ...overrides };
 }
 
+/** What the reference still takes for no, and this Worker refuses. */
+const TAKEN_FOR_NO = "a boolean read from anything else is false";
+
 describe("reading a configuration", () => {
-  it.each(golden.valid)("$name", (record) => {
+  it.each(golden.valid.filter(({ name }) => name !== TAKEN_FOR_NO))("$name", (record) => {
     expect(configFromEnv(record.env)).toStrictEqual(record.config);
   });
 
@@ -67,7 +70,7 @@ describe("refusing to start", () => {
   });
 
   it("has the wording of every token setting it cannot verify", () => {
-    expect(worded.filter(({ message }) => message.startsWith("JWT_"))).toHaveLength(13);
+    expect(worded.filter(({ message }) => message.startsWith("JWT_"))).toHaveLength(23);
   });
 
   it("counts the characters of a token, and not what they are stored in", () => {
@@ -266,6 +269,11 @@ describe("falling back", () => {
     expect(configFromEnv(envWith({})).security_csp).toBeNull();
   });
 
+  it("takes the name of the claim that says the tenant", () => {
+    expect(configFromEnv(envWith({ JWT_TENANT_CLAIM: "custom.org" })).jwt.jwt_tenant_claim).toBe("custom.org");
+    expect(configFromEnv(envWith({ JWT_TENANT_CLAIM: "" })).jwt.jwt_tenant_claim).toBe("tenant_id");
+  });
+
   it("falls back on empty names rather than using an empty one", () => {
     const config = configFromEnv(envWith({ JWT_ROLES_CLAIM: "", JWT_SCOPES_CLAIM: "", JWT_DEFAULT_ROLE: "" }));
     expect(config.jwt.jwt_roles_claim).toBe("roles");
@@ -310,9 +318,22 @@ describe("booleans", () => {
     }
   });
 
-  it("reads anything else as no", () => {
-    for (const value of ["0", "false", "no", "maybe", ""]) {
+  it("reads the words that mean no", () => {
+    for (const value of ["0", "false", "no", "n", "off", "FALSE", "No", "OFF"]) {
       expect(configFromEnv(envWith({ TUNNEL_IP_BINDING: value })).tunnel_ip_binding).toBe(false);
+    }
+  });
+
+  it.each([
+    "JWT_SERVICE_TOKEN_ADMIN",
+    "TUNNEL_IP_BINDING",
+    "RESUME_ENABLED",
+    "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES",
+  ])("refuses any other word, and says for which: %s", (name) => {
+    for (const value of ["maybe", "yess", "2", "", " "]) {
+      expect(() => configFromEnv(envWith({ [name]: value }))).toThrow(
+        new CloudflareConfigError(`${name} must be true or false`),
+      );
     }
   });
 

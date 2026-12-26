@@ -309,7 +309,13 @@ impl HijackClient {
                 context.iter().cloned().chain([error]),
             );
         })?;
-        let decoded = decode_body(&response.body);
+        let decoded = if (300..400).contains(&response.status) {
+            // Not followed, and what it says is not handed on: it names where to
+            // go instead, and that is not the server's to choose.
+            json!({"error": format!("redirect refused: HTTP {}", response.status)})
+        } else {
+            decode_body(&response.body)
+        };
         if (200..300).contains(&response.status) {
             return Ok(decoded);
         }

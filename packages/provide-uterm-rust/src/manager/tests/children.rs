@@ -68,6 +68,12 @@ impl Fixture {
         Arc::clone(&lock(&self.fleet).processes[id])
     }
 
+    /// Waits for every launch in the background that was asked for so far.
+    pub(super) async fn wait_for_launches(&self) {
+        let mut launches = std::mem::take(&mut *lock(&self.supervisor.launches));
+        while launches.join_next().await.is_some() {}
+    }
+
     /// Workers that would outlive the test.
     pub(super) fn sleeping() -> Self {
         Self::running(command(&["sleep", "30"]))

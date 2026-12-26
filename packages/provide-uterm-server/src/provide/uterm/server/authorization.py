@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
-from provide.uterm.server.config_schema_base import ADMIN_ONLY_CONNECTOR_TYPES
+from provide.uterm.server.config_schema_base import ADMIN_ONLY_CONNECTOR_TYPES, HOST_CONNECTOR_TYPES
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -475,6 +475,23 @@ class AuthorizationService:
         if connector_type.strip() not in ADMIN_ONLY_CONNECTOR_TYPES:
             return True
         return not principal.is_only_a_link and await self.is_admin(principal)
+
+    async def can_run_programs(self, principal: Principal, connector_type: str) -> bool:
+        """Whether *principal* may make a session of this kind, or change the configuration of one.
+
+        Some run on the server's own machine. That is for its admins, who are of
+        no tenant, not limited to one session and there by more than a link. A
+        policy engine can refuse them too, and lets nobody else in. Such a
+        session is one like any other for whoever watches it or types into it.
+        """
+        if connector_type.strip() not in HOST_CONNECTOR_TYPES:
+            return True
+        return (
+            principal.tenant_id is None
+            and not principal.is_only_a_link
+            and await LocalAuthorizationProvider().is_admin(principal)
+            and await self.is_admin(principal)
+        )
 
     async def belongs(self, principal: Principal, thing: SessionDefinition | ConnectionProfile) -> bool:
         """Whether a session or a profile is of the tenant of *principal*, who reaches nothing of another.

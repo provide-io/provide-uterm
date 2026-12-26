@@ -99,10 +99,10 @@ function field(body: Body, name: string): string | null {
 function pixels(body: Body, name: string, fallback: number): number {
   const value = body[name] ?? fallback;
   const whole = typeof value === "string" ? pyInt(value) : value;
-  if (typeof whole !== "number" || !Number.isInteger(whole)) {
+  if (!Number.isInteger(whole)) {
     throw new Refused(422, INVALID, `${name} must be an integer`);
   }
-  return whole;
+  return whole as number;
 }
 
 /** The target a request describes. Whether there can be one like it is the registry's to say. */
@@ -129,7 +129,7 @@ async function described(request: Request): Promise<{ target: GraphicalTarget; g
     clientKeySecretRef: field(given, "client_key_secret_ref"),
     width: pixels(given, "width", 640),
     height: pixels(given, "height", 480),
-    config: typeof config === "object" && config !== null && !Array.isArray(config) ? { ...config } : {},
+    config: typeof config === "object" && !Array.isArray(config) ? { ...config } : {},
   });
   if ("tenant_id" in given) {
     throw new Refused(422, "tenant_managed", "tenant_id is assigned from authenticated identity");

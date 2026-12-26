@@ -12,13 +12,18 @@
 
 import type { FeatureRoute, ServerFeature } from "./feature.ts";
 import { handleHijackRequest } from "./hijack-routes.ts";
+import { carryOver, endWithTheRight } from "./lease-end.ts";
+import type { Door } from "./withdrawal.ts";
 
 /** One of them, answered to whoever the server knows. */
-function route(method: FeatureRoute["method"], path: string): FeatureRoute {
+function route(method: FeatureRoute["method"], path: string, door?: Door): FeatureRoute {
   return {
     method,
     template: `/worker/{worker_id}/${path}`,
-    async handle({ hub, registry }, { request, principal, clientAddress }) {
+    ...(door && { door }),
+    async handle(app, call) {
+      const { hub, registry } = app;
+      const { request, principal, clientAddress } = call;
       // Present, because the path is one of these.
       return (await handleHijackRequest(request, {
         hub,
@@ -26,6 +31,8 @@ function route(method: FeatureRoute["method"], path: string): FeatureRoute {
         principal,
         authenticated: true,
         clientAddress,
+        taken: (workerId, hijackId) => endWithTheRight(app, call, workerId, hijackId),
+        used: (hijackId) => carryOver(app, call, hijackId),
       })) as Response;
     },
   };
@@ -36,7 +43,7 @@ export const LEASES: ServerFeature = {
     route("POST", "hijack/acquire"),
     route("GET", "hijack/{hijack_id}/events"),
     route("POST", "hijack/{hijack_id}/heartbeat"),
-    route("GET", "hijack/{hijack_id}/snapshot"),
+    route("GET", "hijack/{hijack_id}/snapshot", "reader"),
     route("POST", "hijack/{hijack_id}/send"),
     route("POST", "hijack/{hijack_id}/step"),
     route("POST", "hijack/{hijack_id}/release"),

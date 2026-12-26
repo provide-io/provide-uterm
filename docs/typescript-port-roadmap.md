@@ -5,16 +5,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # TypeScript port roadmap
 
-Tracks `packages/provide-uterm-ts`, a high-coverage `partial` runtime port of
-the platform, towards feature parity with the Python reference and the Go and
-C# ports. A completed library is not automatically an integrated server
-surface, and this port is **not** one of the served server backends — those are
-Python (FastAPI), Go, C#, Rust, and Cloudflare.
+Tracks `packages/provide-uterm-ts`, the port of the platform to TypeScript on
+Node, against the Python reference. Its server is one of the `served` backends.
 
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
 are defined once in [`docs/parity-labels.md`](./parity-labels.md).
 
-Last updated: 2026-12-25.
+Last updated: 2026-12-26.
 
 ## Contract
 
@@ -33,17 +30,22 @@ Definition of done for a module:
 
 ## Integrated runtime status
 
-`uterm-ts server` serves what the reference serves, but for the list below;
+`uterm-ts server` serves what the reference serves, but for what the runtime
+cannot do, which is below;
 [`protocol-matrix.md`](./protocol-matrix.md#typescript-runtime-status) enumerates
 its routes and sockets, and the package README says how to run it. `uterm-ts` has
 every command of `uterm`. Every setting of the shared configuration is applied,
 refused at startup, or warned about there (`src/server/setting-support-table.ts`);
 the package README lists the refused ones.
 
-Not served, whether or not a library for it is listed below:
+Node says neither who is at the other end of a Unix socket nor starts a terminal
+as another account. Therefore
 
-- PAM logins and their capture;
-- session persistence and previous sessions.
+- `pam.require_peer_uids` is refused at startup;
+- a capture library that names a socket of its own for keystrokes (channel
+  `0x06`) is not believed;
+- a session runs as the server's own account, and so does the shell that
+  `pam.auto_session` opens beside a login: other people's logins get none.
 
 ## Runtime dependencies
 
@@ -89,9 +91,9 @@ is pinned against CPython for eighteen inputs, including either side of the
 
 **`node-pty` is approved and working** (2026-07-29). npm extracts its
 prebuilt `spawn-helper` without the execute bit, so every spawn failed with
-`posix_spawnp failed` — a message that names nothing. `packages/provide-uterm-ts/scripts/ensure-pty-helper.mjs` restores it; it runs
-as `pretest` and can be run directly with `npm run ensure:pty`. It is
-idempotent and silent when there is nothing to do.
+`posix_spawnp failed` — a message that names nothing. `src/pty/spawn-helper.ts`
+restores it before a terminal is started, as npm runs no install scripts by
+default.
 
 **React.** There is no React anywhere in the reference: the Python frontend
 is vanilla TypeScript with xterm.js, and neither the Go nor the C# port has a
@@ -160,8 +162,8 @@ module; the Go column names the sibling package for cross-checking.
 | Module | Python | Go | Status |
 |---|---|---|---|
 | `auth` | `auth` | `auth` | **done** — OpenSSH fingerprints |
-| `serverauth` | server `auth*`, `webhook*`, `api_keys`, `dev_idp` | `serverauth` | **partial** — webhook signing, the RBAC allow-list, the API-key store, the tunnel token hash, and now the whole `jwt`-mode identity path: the HS256 verifier written out rather than taken from a library (because the *refusals* are the contract — expired, signed by somebody else, minted for another audience, carrying an algorithm the deployment did not allow, and each of the ways a segment can be malformed, in the order PyJWT reaches them), the bearer-header grammar, roles and scopes read off a claim set through the allow-list, and the `dev_token` stub IdP — which mints an HS256 secret and a real JWT and then rewrites the config to `jwt`, so a port cannot pass the live matrix by recognising its own token instead of verifying it. The other modes and their key sets are in `src/server` |
-| `serverconfig` | server `config*`, `profiles` | `serverconfig` | **partial** — the outbound-URL guard, mount-path normalisation, every cross-field validator, TOML loading with its structural pass and relative-path resolution, the whole default configuration, the security-posture report, the security response headers, the saved connection profiles with their mutable-field allow-list, every field's own type, choice set and refusal of names nobody defined, and the session definitions with their identifier pattern, connector-type registry and connector-config fold — **complete** apart from date-time parsing (see the divergences below) |
+| `serverauth` | server `auth*`, `webhook*`, `api_keys`, `dev_idp` | `serverauth` | **done** — webhook signing, the role table, the API-key store, the tunnel token hash, the passes of a gateway, the bearer-header grammar, the roles and scopes of a claim set, and JWT verification, whose refusals are the contract: expired, signed by somebody else, for another audience, with an algorithm that is not allowed, or malformed, in the order PyJWT reaches them. The `dev_token` stub IdP mints a real JWT and rewrites the configuration to `jwt`. The modes that ask somebody else, and key sets, are in `src/server` |
+| `serverconfig` | server `config*`, `profiles` | `serverconfig` | **done** — the outbound-URL guard, mount-path normalisation, every cross-field validator, TOML loading with its structural pass and relative-path resolution, the whole default configuration, the security-posture report, the security response headers, the saved connection profiles with their mutable-field allow-list, every field's own type, choice set and refusal of names nobody defined, and the session definitions with their identifier pattern, connector-type registry and connector-config fold; date-times are checked for their shape (see the divergences below) |
 | `controlplane` | `control/plane` (+ memory/sqlite/bootstrap) | `controlplane` | **done** — the record types, the in-memory backend with its optimistic concurrency, the SQLite backend with the tables of the reference, the reaper, the audit head and the bootstrap |
 | `hub` | server `bridge/hub` (nine services) | `hub` | **done** — all nine services, plus the state model, frame encoders and builders, float coercion, prompt guards and the regex-safety validator |
 | `bridge` | `bridge` worker side | `bridge` | **done** — authorization matrix, hijack coordinator, protocol contract, hijackable primitives, the worker link and the hello protocol-range reader |
@@ -174,10 +176,10 @@ module; the Go column names the sibling package for cross-checking.
 | Module | Python | Go | Status |
 |---|---|---|---|
 | `api-routes` | `api_routes` (the shared HTTP contract) | — | **done** — the whole table, template validation, shadowing detection, matching and the capability check |
-| `server` | server `routes/*`, `app/*`, `runtime`, `bridge/routes/rest`, `app/hub_authz` | `server` | **partial** — binding the shared contract to a backend's handlers, with its capability and role-guard validation and a framework-neutral dispatcher; and a **runnable server**: the health, liveness and readiness endpoints with their two 503s and CPython's own rounding of the uptime, the RBAC decisions (`ROLE_CAPABILITIES`, the scope narrowing, the session-scoped admin grant that is deliberately not a global one, `can_read_session` and `can_mutate_session` — which is deliberately *not* symmetric with the read, because visibility says who may watch and never who may change), the session store with its list narrowing, ordering and paging, the session status object field for field, the bootstrap that stands the stub IdP up and refuses `dev_token` on anything but loopback, and the whole request path — route before authenticate, authenticate before existence, one refusal for both ways of failing to authenticate. Held to `serverhttp_golden`, which is what the reference FastAPI server answered on a real socket. **The hub is now composed** (`session-hub.ts`: all nine services wired to each other, plus the `append_event` / `send_worker` / `set_input_mode` / `update_last_snapshot` / `prune_if_idle` / `force_release_hijack` methods the reference keeps on the composed hub) and **a started session attaches to it as a real worker** (`worker-attach.ts`: the ported `WorkerLink` on one side, a `ControlFrameDecoder` on the other, joined in-process where the reference loops back over its own WebSocket) — so `connected` now means what it means there. On top of that: `GET /api/sessions/{id}/snapshot`, `POST /api/sessions/{id}/mode`, and the whole REST lease family — `acquire`, `heartbeat`, `snapshot`, `send`, `step`, `release` — behind the `hub_authz` gate, with **both** refusal envelopes kept apart (`detail` from the gate, `error` from the lease). Held to `serverhijack_golden`, a 29-probe *sequence* recorded in order off the running reference with its worker attached. Everything else it serves is a feature of its own in `src/server/features.ts` |
+| `server` | server `routes/*`, `app/*`, `runtime`, `bridge/routes/rest`, `app/hub_authz` | `server` | **done** — every route and socket of the shared contract and of the reference's web server, each group a feature of its own in `src/server/features.ts`: a route is found before its caller is authenticated, the caller before the session exists, and both ways of failing to authenticate read alike. `session-hub.ts` wires the nine hub services to each other, and `worker-attach.ts` joins a started session to them as a real worker, in-process where the reference loops back over its own WebSocket. One guard (`withdrawal.ts`) ends what somebody opened once they may no longer have it. Held to corpora recorded off the running reference, to the live matrix and to the browser suites |
 | `client` | client `hijack`, `control_ws` | `client` | **done** — the control-channel socket (which of terminal bytes and control frames a payload becomes, the name bytes get back depending on which end is listening, the refusal of a bare JSON object, of a binary payload, and of a truncated frame) and the hijack client: its two guards — an identifier is one safe path segment or it is refused, and nothing whose key looks like a secret is ever written to a log — and its whole request surface, every method, path and body driven against the reference with the transport replaced by a recorder |
 | `gateway` | server `gateway` | `gateway` | **done** — the SSH server's security policy (loopback bind test, host-key permissions, per-IP limits, permissive-auth refusal), the host-key store (including an OpenSSH ed25519 encoder written from the format, because Node emits only PKCS#8), the SSH server, the WebSocket server, the telnet gateway's IAC negotiation, and the telnet listener itself with its refusal to bind anywhere but loopback without an explicit opt-in; and the SSH gateway that `uterm-ts gateway` runs, with its keys, its doorway and its visits, whose login is [its own document](./ard-ssh-gateway-login.md). All of these servers are stood up on an ephemeral port and connected to for real |
-| `tunnel` | `tunnel`, `tunnel_invites`, `pam_tunnel` | `tunnel` | **partial** — the one-time invite bootstrap (a store keyed by digests, an invite spent whether or not redeeming it worked, a life of five minutes or the tunnel's own, and the session checked against the caller's) and the BLAKE2b-256 token hashing under it, plus the wire format — two header bytes and a payload, with control messages on channel zero as compact ASCII-escaped JSON that must name a type. The server's end is `src/server/ws/tunnel-socket.ts`, the agent's `tunnelclient`; `pam_tunnel` outstanding |
+| `tunnel` | `tunnel`, `tunnel_invites`, `pam_tunnel` | `tunnel` | **done** — the one-time invite bootstrap (a store keyed by digests, an invite spent whether or not redeeming it worked, a life of five minutes or the tunnel's own, and the session checked against the caller's) and the BLAKE2b-256 token hashing under it, plus the wire format — two header bytes and a payload, with control messages on channel zero as compact ASCII-escaped JSON that must name a type. The server's end is `src/server/ws/tunnel-socket.ts`, the agent's `tunnelclient`, and `pam_tunnel` is `src/server/pam/relay.ts` |
 | `tunnelclient` | share/inspect client | `tunnelclient` | **done** — HTTP request interception: the denylist that stops an operator's rewrite touching hop-by-hop, framing or identity headers (matched without regard to case), the decision parser with its fall back to forwarding and its refusal of a body it would have to guess at, and the gate — a paused request released the configured way rather than left hanging, the first decision standing against a second, and everything released at once on shutdown. The proxy's reporting: a body carried only when it is worth reading — something binary reported by size alone, since a megabyte of base64 nobody can read is a megabyte spent, and something too large marked truncated — with the content type read as the type alone, and the one-line log with its direction, its round-to-even duration and its mark on a failure at the far end. and the tunnel transport itself: the frames a worker puts on the wire — an `open` naming the terminal's size, data on a channel, a resize, an end-of-file — the token carried as a bearer header rather than in the address, a refusal to send anything before there is a connection, and a reconnect that waits before each attempt on a schedule that saturates; and the Node side: registering a tunnel, its WebSocket, the forwarding of a TCP port and the inspecting proxy |
 | `vnc` | `vnc` | `vnc` | **done** — the RFB client-input filter, which is the boundary that stops a viewer typing into a session it may only watch, and the human relay with its four orderings: the update driver waits for the client's first request, every write upstream is serialised, teardown stops the driver first, and a shutdown race is reported rather than raised. A live session supplies an asynchronous input filter (and writes through the relay's own `write`); the bundled filter is synchronous and suits a buffered source |
 | `shell` | `shell` | `shell` | **done** — the terminal output formatting, the line buffer, the command dispatcher, the commands `fetch`, `render` and `cast`, and the `ushell` connector that the server runs them in. Their requests go through a sender that the host hands in, which is how `security.ushell_block_private_addresses` holds them to the internet; without one it is the platform's `fetch`. A command runs beside the input, so that what is typed meanwhile is echoed. `kv`, `sessions` and `storage` are about what only a Worker has: its host supplies them, and elsewhere they say that they are not available. No command evaluates code |
@@ -367,14 +369,14 @@ empty, and the injected message.
 ## Cross-language obligations
 
 Landing the port is not only new files. These existing artefacts have to
-learn about a fourth implementation:
+learn about another implementation:
 
 | Artefact | Change needed | Status |
 |---|---|---|
 | `spec/behavior_vectors.json` | `policy_cases` consumed directly by the TS suite | **done** |
 | `spec/behavior.json` | add a `typescript` entry to `hello_defaults` | **done** |
-| `docs/security-language-parity.md` | add a TypeScript column | **partial** — the fan-out and session-lifecycle tables carry one; the top security-controls table says in words what the server has of it |
-| `docs/protocol-matrix.md` | add a TypeScript column | **partial** — the fan-out table carries one and a section enumerates what the server mounts |
+| `docs/security-language-parity.md` | add a TypeScript column | **done** |
+| `docs/protocol-matrix.md` | add a TypeScript column | **done** — the fan-out table carries one, and a section enumerates what the server mounts |
 | `conformance/live` | run the live scenarios against the TS server | **done** — a leg of the `live-matrix` CI job |
 | `scripts/check_max_loc.py` | 777-line cap covers `.ts` | **done** |
 | `ci/quality_checks.sh` | golden-corpus drift gate | **done** |
@@ -454,7 +456,6 @@ in a test so it cannot drift silently.
 | `render` | a JPEG or TIFF with CMYK colours, a TIFF with YCbCr or Lab colours, with a JPEG in it or packed as a fax is refused by name, where the reference draws it | Those are the pictures of presses and fax machines, and each needs a decoder of its own |
 | `render` | grey TIFFs of 16 bits are drawn by their upper byte; those of 12 and 32 bits are refused | Pillow takes all of them for numbers that are no colours, and makes everything from 255 up white |
 | `render` | a TIFF that lacks a part of its pixels is refused, where the reference draws the rest black when nothing is packed | A cut file is refused in every other format, by both |
-| `render` | a moving WebP moves as fast as its first frame says, where the reference shows only the first frame unless `--fps` is given | Pillow knows how long a frame of a WebP is shown only once it is decoded, and is asked before that |
 | `colors` | `rewriteParams` passes a non-digit SGR component through where CPython raises | Unreachable from the SGR scanner; passing through is the safer of the two |
 | `emulator` | `resize` clips at the top deterministically, where the reference varies by whether the screen was read first | The reference buffer materialises rows on read, so a shrink behaves differently; deterministic clipping is what it documents |
 | `vt` | An unhandled C0 control is drawn, where pyte stalls its parser and swallows the rest of the stream | Matches the Go port; a stray byte freezing the display permanently is a bug, not a contract |
@@ -477,11 +478,8 @@ in a test so it cannot drift silently.
 | `pty` | a PAM notify line that is valid JSON but not an *object* returns nothing, where the reference raises | `_parse_event` documents itself as returning `None` on any error, but calls `.get` on a list, a string or a null and raises `AttributeError`. The exception leaves the connection handler, so one such line from any sender past the socket's 0600/peer-uid gate ends that connection and logs a traceback. The port does what the docstring says. **Worth fixing in the reference** |
 | `serverconfig` | `created_at` on a session definition is checked for shape, not parsed | The reference uses Pydantic's own date-time grammar; reproducing its error taxonomy is a unit of its own, so the port checks the field is a string, a number or a TOML time and leaves the instant to whoever reads it |
 | `serverconfig` | a name nobody defined in a `[[sessions]]` entry becomes a connector setting rather than a startup failure | The reference's own before-validator folds unrecognised keys into `connector_config`, which defeats `extra="forbid"` for that one section: a mistyped `recording_enabled` configures nothing and recording stays off. Carried over rather than corrected — a connector's options are open-ended and have to reach it somehow |
-| `server` | a 405 names only the verbs this port binds, where the reference names the whole session family | The reference binds all nineteen session capabilities, so `PUT /api/sessions/{id}` answers `Allow: DELETE, GET, PATCH`; this port binds the read half and answers `Allow: GET`. Advertising operations it cannot serve would send a client to a verb that 404s, so the header shrinks with the binding. Recorded as an assertion in `server/app.test.ts` against the reference's own recorded header |
-| `server` | an invalid `?limit=` or `?q=`, or a malformed `worker_id`/`hijack_id` in a lease path, is a 422 carrying one `detail` string, where the reference carries its framework's validation envelope | Same status, different body: reproducing FastAPI's per-field error list (`type`, `loc`, `msg`, `input`, `ctx`) is a unit of its own and no scenario reads it. The refusal itself is exact — the same bounds, refused rather than clamped |
-| `server` | `/api/security-posture` is not served | The reference's one authenticated endpoint outside the shared contract. Its body would diverge anyway until the declared auth mode is carried past `setup_dev_idp`'s rewrite, which the reference does with a private attribute |
+| `server` | a malformed `worker_id` or `hijack_id` in a lease path is a 422 carrying one `detail` string, where the reference carries its framework's list of errors | The same is refused with the same status; no client reads the list |
 | `serverauth` | the one refusal whose text is CPython's codec message is worded differently | `Invalid header string: 'utf-8' codec can't decode byte 0x9e in position 0: invalid start byte` — PyJWT hands `json.loads` raw bytes, so the message is CPython's UTF-8 error taxonomy. The refusal *kind* (`DecodeError`) matches, which is what anything downstream reads; the text is logged and never served. Asserted as a divergence rather than left as a comment |
-| `serverauth` | an asymmetric algorithm is refused even against a real PEM key | Only HS256 is implemented. Against a shared secret — what a `dev_token` deployment has — the reference refuses identically (`InvalidKeyError`, "Could not parse the provided public key."), and this matches it. Against a genuine RS256 deployment the reference would verify and this port fails closed |
 | `serverconfig` | `security.mode` is compared verbatim for headers and normalised for the posture report | The reference's own inconsistency, carried over: a config writing `STRICT` reports as strict and serves the relaxed headers |
 | `cloudflare/sse` | An event field holding a whole-valued float renders as `1700000000`, not `1700000000.0` | The `pycompat` number divergence reaching a wire format: both ends read the field as JSON, so the value survives — only the bytes differ |
 | `cloudflare/sse` | An `after_seq` beyond 2^53−1 is rounded to the nearest double | Both then ask for events after a sequence larger than any that exists, so the answer is the same; the number asked for is not |

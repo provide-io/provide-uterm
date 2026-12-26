@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Why a read of a session is refused though the request is in order, and what its caller is told."""
+"""Why something is refused though the request is in order, and what its caller is told."""
 
 from __future__ import annotations
 
@@ -13,6 +13,9 @@ from fastapi import HTTPException
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+
+#: A step is for the agent of a worker, and a tunnel has none.
+TUNNEL_NOT_STEPPED = "a tunnel cannot be stepped"
 
 
 class OutputPolicyUnavailableError(Exception):

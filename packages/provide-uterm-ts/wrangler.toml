@@ -24,6 +24,9 @@ compatibility_flags = ["nodejs_compat"]
 #   WORKER_BEARER_TOKEN  what workers show; at least 32 characters. Required.
 #   WEBHOOK_SECRET_KEY   32 bytes in base64, to encrypt with what webhooks are
 #                        signed with. Without it that is stored as it is.
+#   JWT_ADMIN_EMAILS     who is an admin by the verified address in their token,
+#                        with commas between them. See "somebody has to be an
+#                        admin" in docs/cloudflare-security.md.
 
 [vars]
 ENVIRONMENT = "production"

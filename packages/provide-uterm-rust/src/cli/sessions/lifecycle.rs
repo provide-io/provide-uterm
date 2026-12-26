@@ -448,6 +448,11 @@ impl Watched {
         let (Some(inner), Some(entry)) = (self.inner.upgrade(), self.entry.upgrade()) else {
             return;
         };
+        if end.is_none() {
+            if let Some(worker) = self.worker.upgrade() {
+                worker.begin(self.mode.as_str());
+            }
+        }
         let error = end.and_then(|end| end.0);
         let replaced = matches!(error, Some(LinkError::Replaced));
         let away = error.map(|error| presentable(&error.to_string()));

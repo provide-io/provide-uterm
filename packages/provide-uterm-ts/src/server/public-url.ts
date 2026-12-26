@@ -41,7 +41,7 @@ export function publicBaseUrl(app: AppServices, { request, url }: Pick<RouteCall
     return known.replace(/\/+$/, "");
   }
   // The client writes this header, and what is made of it goes only back to it.
-  const host = request.headers.get("host");
-  const named = host === null ? null : URL.parse(`http://${host}`);
-  return named !== null && named.host === host?.toLowerCase() ? named.origin : url.origin;
+  const host = request.headers.get("host")?.toLowerCase();
+  const named = URL.parse(`http://${host}`);
+  return named !== null && named.host === host ? named.origin : url.origin;
 }

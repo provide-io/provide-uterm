@@ -28,6 +28,9 @@ interface Step {
   reads?: string;
   frames?: number | null;
   silent?: true;
+  /** One from each of as many senders at the same moment, and who reads them all then. */
+  at_once?: [Kind, number][];
+  then_reads?: string;
   idle?: true;
 }
 const { limits, rows } = loadGolden<{
@@ -139,8 +142,14 @@ describe("a browser that reads slowly", () => {
     };
     let count = 0;
     let sending = Promise.resolve();
-    for (const { send, held_up, reads, frames, silent } of steps) {
-      if (send !== undefined) {
+    for (const { send, held_up, reads, frames, silent, at_once, then_reads } of steps) {
+      if (at_once !== undefined) {
+        const senders = at_once.map(([kind, characters], at) => toAll([frame(count + at, kind, characters)]));
+        count += at_once.length;
+        must(there.get(then_reads as string), "who reads").reads(null);
+        await Promise.all(senders);
+        await settled();
+      } else if (send !== undefined) {
         await sending;
         let isDone = false;
         sending = toAll(send.map(([kind, characters], at) => frame(count + at, kind, characters))).then(() => {

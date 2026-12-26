@@ -15,27 +15,33 @@ import { pyStr } from "../pycompat/index.ts";
 import type { BrowserRole } from "./attachment.ts";
 import { readText } from "./body.ts";
 import { jsonResponse } from "./http.ts";
+import { isOwnerOf, isThereFor, nameOf, reaches } from "./jwt.ts";
 import { decodeJwt } from "./jwt-verify.ts";
-import type { SessionMeta } from "./registry.ts";
 import type { Session } from "./session.ts";
-import {
-  browserRoleForRequest,
-  browserSubjectForRequest,
-  type SessionAuthContext,
-  shareRoleForRequest,
-} from "./session-auth.ts";
+import { isLinkGood, roleOf, type SessionAuthContext, sessionOf, type Visitor, visitorOf } from "./session-auth.ts";
 import { requestJson } from "./session-io.ts";
 import { wallNow } from "./workerd.ts";
 
 /** Somebody who was let in. */
 export interface Caller {
   role: BrowserRole;
-  /** Who it is, if they signed in. */
-  subject: string | undefined;
+  /** Who it is among the people of every tenant, if they signed in. */
+  name: string | undefined;
+  /** Whether the session is their own. */
+  owner: boolean;
   /** Whether the role is that of a link to this session, and not their own. */
   guest: boolean;
   /** Whether they signed in as an admin of the session, whatever link they hold. */
   admin: boolean;
+  /** Whether the session is there for them. If not they are answered as for one that nobody has. */
+  there: boolean;
+  /**
+   * Whether they are there to watch only: a session for everybody, of a tenant
+   * that is not theirs. They neither meet the people in it nor learn of them.
+   */
+  outsider: boolean;
+  /** What they came with, to be judged by again. */
+  visitor: Visitor;
 }
 
 /** What a session's routes have to go by. */
@@ -53,35 +59,41 @@ export type SessionHandler = (
   asked: SessionRequest & { params: Readonly<Record<string, string>> },
 ) => Promise<Response>;
 
-/** Who sent a request that was let in. */
-export async function callerOf(request: Request, context: SessionAuthContext): Promise<Caller> {
-  const now = wallNow();
-  const guest = shareRoleForRequest(request, context, now) !== undefined;
-  const role = (await browserRoleForRequest(request, context, decodeJwt, now)) as BrowserRole;
-  const withoutLinks = { ...context, controlTokenHash: undefined, shareTokenHash: undefined };
+/** What somebody may have of a session as it is now, with what they came with. */
+export function rightsOf({ principal, link: shown }: Visitor, context: SessionAuthContext, now: number): Caller {
+  const link = shown && isLinkGood(shown, context, now) ? shown : undefined;
+  const guest = link !== undefined;
+  const session = sessionOf(context);
   return {
     guest,
-    role,
-    subject: await browserSubjectForRequest(request, context, decodeJwt),
-    admin: (await browserRoleForRequest(request, withoutLinks, decodeJwt, now)) === "admin",
+    role: roleOf({ principal, link }, context),
+    name: principal && nameOf(principal),
+    owner: principal !== undefined && isOwnerOf(principal, session),
+    outsider: !(guest || (principal !== undefined && reaches(principal, session))),
+    there: guest || (principal !== undefined && isThereFor(principal, session)),
+    admin: roleOf({ principal }, context) === "admin",
+    visitor: { principal, link },
   };
 }
 
-/** Whether a session is somebody's own. */
-function owns({ subject }: Caller, { owner }: SessionMeta): boolean {
-  return subject !== undefined && subject === owner;
+/**
+ * Who sent a request that was let in.
+ *
+ * @param context What there is to go by. It is asked for again once it is known
+ *   who they are, for it may have changed meanwhile.
+ */
+export async function callerOf(request: Request, context: () => SessionAuthContext): Promise<Caller> {
+  const visitor = await visitorOf(request, context(), decodeJwt, wallNow());
+  return rightsOf(visitor, context(), wallNow());
 }
 
-/** Whether somebody may see what is in a session, over a socket or by asking. */
-export function mayRead(caller: Caller, meta: SessionMeta): boolean {
-  const { visibility } = meta;
-  return (
-    visibility === "public" ||
-    caller.guest ||
-    caller.role === "admin" ||
-    (visibility === "operator" && caller.role === "operator") ||
-    owns(caller, meta)
-  );
+/**
+ * Whether somebody may see what is in a session, over a socket or by asking.
+ *
+ * Nobody has a role in it whom it is not shown to, see `roleOf`.
+ */
+export function mayRead({ guest, role }: Caller, { visibility }: { visibility?: string | undefined }): boolean {
+  return visibility === "public" || guest || role !== "viewer";
 }
 
 /**
@@ -91,8 +103,8 @@ export function mayRead(caller: Caller, meta: SessionMeta): boolean {
  * for nothing here, neither for its holder nor against them: a control link is
  * for typing in the session, not for giving it away.
  */
-export function mayChange(caller: Caller, meta: SessionMeta): boolean {
-  return caller.admin || owns(caller, meta);
+export function mayChange({ admin, owner }: Caller): boolean {
+  return admin || owner;
 }
 
 /** That something is not done, as the caller is told. */
@@ -119,9 +131,16 @@ export function requireAdmin({ role }: Caller): void {
   }
 }
 
+/** Turn away whoever is there to watch only, and has no part in what was. */
+export function requirePart({ outsider }: Caller): void {
+  if (outsider) {
+    throw new Refusal(403, "forbidden");
+  }
+}
+
 /** Turn away whoever may only look on. */
-export function requireChange({ session, caller }: SessionRequest, error = "owner or admin role required"): void {
-  if (!mayChange(caller, session.state.meta)) {
+export function requireChange({ caller }: SessionRequest, error = "owner or admin role required"): void {
+  if (!mayChange(caller)) {
     throw new Refusal(403, error);
   }
 }

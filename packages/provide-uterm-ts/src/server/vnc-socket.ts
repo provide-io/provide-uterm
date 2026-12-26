@@ -14,7 +14,7 @@
 
 import type { Duplex } from "node:stream";
 import { identityOf } from "../auth/tenancy.ts";
-import { CAP_GRAPHICAL_ATTACH, dialConsole } from "../gui/index.ts";
+import { dialConsole } from "../gui/index.ts";
 import { canInject } from "../policy/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { type ByteSource, DEFAULT_UPDATE_DRIVE_INTERVAL_S, runHumanRelay } from "../vnc/index.ts";
@@ -24,6 +24,7 @@ import { graphicalTargetsOf } from "./graphical-target-routes.ts";
 import { blocksPrivate } from "./gui-routes.ts";
 import { lastQueryValue } from "./query-params.ts";
 import { HIJACK_IN_PATH, SESSION_IN_PATH } from "./route-binding.ts";
+import { INSUFFICIENT_PRIVILEGES, mayAttachConsole } from "./session-access.ts";
 import { type SocketConnection, type SocketHandler, WS_IDLE_TIMEOUT_S } from "./ws/connection.ts";
 
 /** A policy decision, and come back later. */
@@ -42,22 +43,6 @@ const NO_BYTE = /[^\0-\xff]/;
 /** The open pages, each with its session. */
 const pagesOf = perApp(() => new Map<SocketConnection, string>());
 
-const INSUFFICIENT = "insufficient privileges";
-
-/**
- * Whether `principal` may attach a console to the session: what `POST gui/attach`
- * asks. The right to consoles is the caller's own; the terminal, which a console
- * is part of, a control link drives too.
- */
-async function mayAttach({ hub, registry }: AppServices, principal: ServerPrincipal, workerId: string) {
-  const session = registry.definition(workerId);
-  return (
-    session !== undefined &&
-    (await hub.authorization.hasCapability(principal, CAP_GRAPHICAL_ATTACH)) &&
-    (await hub.authorization.canDriveSession(principal, session, "session.control.hijack"))
-  );
-}
-
 /** Why `principal` may not have the console, or nothing. */
 async function refused(
   app: AppServices,
@@ -66,7 +51,7 @@ async function refused(
   hijackId: string,
 ): Promise<string | undefined> {
   if (highestRole(principal) === "viewer") {
-    return INSUFFICIENT;
+    return INSUFFICIENT_PRIVILEGES;
   }
   const lease = app.hub.liveLease(workerId, hijackId);
   if (lease === undefined) {
@@ -76,7 +61,10 @@ async function refused(
     return "hijack lease not owned by caller";
   }
   // The lease does not stand for the rights: it outlives the one that it was taken by.
-  return (await mayAttach(app, principal, workerId)) ? undefined : INSUFFICIENT;
+  const session = app.registry.definition(workerId);
+  return session !== undefined && (await mayAttachConsole(app.hub.authorization, principal, session))
+    ? undefined
+    : INSUFFICIENT_PRIVILEGES;
 }
 
 /** What a browser sends, as the bytes they are and however it cut them up. */
@@ -222,7 +210,7 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
 }
 
 export const CONSOLE_RELAY: ServerFeature = {
-  sockets: [{ template: "/worker/{worker_id}/hijack/{hijack_id}/gui/vnc", open: openRelay }],
+  sockets: [{ template: "/worker/{worker_id}/hijack/{hijack_id}/gui/vnc", door: "console", open: openRelay }],
   install(app) {
     // The relay ends with the page it is for.
     app.sessions.onRemoved.push((removed) => {

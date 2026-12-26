@@ -25,9 +25,9 @@ fn refusal(kind: &str, value: &Value) -> String {
 
 #[test]
 fn every_type_is_built_by_name() {
-    let mut want = vec!["ssh", "telnet", "websocket"];
+    let mut want = vec!["shell", "ssh", "telnet", "websocket"];
     if cfg!(unix) {
-        want.extend(["pty_capture", "shell"]);
+        want.push("pty_capture");
     }
     let types = registered_types();
     assert!(types.is_sorted());
@@ -39,7 +39,6 @@ fn every_type_is_built_by_name() {
         ("websocket", json!({"url": "ws://127.0.0.1:8/x"})),
     ];
     if cfg!(unix) {
-        configs.push(("shell", json!({})));
         configs.push(("pty_capture", json!({"socket_path": "/tmp/x.sock"})));
     }
     for (kind, value) in configs {
@@ -82,15 +81,10 @@ fn values_of_the_wrong_type_are_refused() {
         ("ssh", "known_hosts", json!(false)),
         ("ssh", "username", json!("x".repeat(70_000))),
         ("websocket", "url", json!(7)),
-        ("shell", "command", json!([1, 2])),
-        ("shell", "command", json!({"a": 1})),
-        ("shell", "cols", json!(2049)),
-        ("shell", "rows", json!(0)),
-        ("shell", "cols", json!("wide")),
+        ("shell", "command", json!(["sh"])),
+        ("shell", "cols", json!(80)),
+        ("shell", "input_mode", json!("shared")),
     ] {
-        if kind == "shell" && !cfg!(unix) {
-            continue;
-        }
         let mut value = json!({ key: value });
         if kind == "ssh" {
             let known = known.as_object().expect("an object").clone();
@@ -159,18 +153,6 @@ fn known_hosts_are_used_whatever_else_is_said() {
         let options = ssh_options("s", "h", &config).expect("options");
         assert_eq!(options.insecure_skip_host_key_verify, unchecked);
         assert_eq!(options.known_hosts_files.is_empty(), unchecked);
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn arguments_are_a_list_or_one_string() {
-    let value = config(&json!({"list": ["a", "b"], "one": "solo", "empty": "", "none": null}));
-    let config = Config::new("t", &value, &["list", "one", "empty", "none"]).expect("keys");
-    assert_eq!(config.argv("list").expect("argv"), ["a", "b"]);
-    assert_eq!(config.argv("one").expect("argv"), ["solo"]);
-    for key in ["empty", "none", "absent"] {
-        assert!(config.argv(key).expect("argv").is_empty());
     }
 }
 

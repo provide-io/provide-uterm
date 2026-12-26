@@ -6,6 +6,7 @@
 /** The WebSocket under a tunnel, from the end that has something to share. */
 
 import { once } from "node:events";
+import type { Duplex } from "node:stream";
 import { WebSocket } from "ws";
 import { WS_OPEN_TIMEOUT } from "../defaults/index.ts";
 import { decodeFrame, type TunnelFrame } from "../tunnel/index.ts";
@@ -35,6 +36,12 @@ export function frameOf(message: Uint8Array | string): TunnelFrame | undefined {
   return bytes.length < 2 ? undefined : decodeFrame(bytes);
 }
 
+/** The connection of a tunnel over the network. */
+export interface NodeTunnelSocket extends TunnelSocket {
+  /** What the server said when it closed the connection, just as it was sent: often nothing. */
+  whyEnded(): string;
+}
+
 /** What a read or a write says once the tunnel has ended. An end, and no fault. */
 export class TunnelEnded extends Error {
   constructor() {
@@ -46,13 +53,15 @@ export class TunnelEnded extends Error {
 /**
  * Open the WebSocket at `url`.
  *
+ * @param over The connection to its server, when there is one already.
  * @throws {Error} When the server does not take it, or `signal` aborts first.
  */
 export async function connectTunnelSocket(
   url: string,
   headers: Record<string, string>,
   signal: AbortSignal,
-): Promise<TunnelSocket> {
+  over?: Duplex,
+): Promise<NodeTunnelSocket> {
   if (!/^wss?:\/\//.test(url)) {
     throw new Error("the server names no WebSocket for the tunnel");
   }
@@ -64,9 +73,14 @@ export async function connectTunnelSocket(
     perMessageDeflate: false,
     // Said out loud, since the environment can lower the default.
     rejectUnauthorized: true,
+    ...(over && { createConnection: () => over }),
   });
+  let whyEnded = "";
   const closed = new Promise<void>((resolve) => {
-    ws.once("close", () => resolve());
+    ws.once("close", (_code, reason) => {
+      whyEnded = reason.toString("utf8");
+      resolve();
+    });
   });
   const waiting: (Uint8Array | string)[] = [];
   let wake: () => void = () => undefined;
@@ -106,6 +120,7 @@ export async function connectTunnelSocket(
 
   return {
     isOpen: () => ws.readyState === WebSocket.OPEN,
+    whyEnded: () => whyEnded,
     async send(data) {
       const late = setTimeout(() => ws.terminate(), SEND_TIMEOUT_MS);
       try {

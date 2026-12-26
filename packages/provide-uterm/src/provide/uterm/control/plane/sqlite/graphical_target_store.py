@@ -5,12 +5,14 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from provide.uterm.control.plane.graphical_target import GraphicalTargetRecord
 
 if TYPE_CHECKING:
     import aiosqlite
+
+    from provide.uterm.control.plane.sqlite.transaction import SqliteTransaction
 
 # The column list is spelled out in each statement rather than interpolated from
 # a shared constant: an f-string here reads as a SQL-injection vector to both
@@ -75,17 +77,12 @@ def _to_record(data: dict[str, Any]) -> GraphicalTargetRecord:
 
 
 class SqliteGraphicalTargetStore:
-    def __init__(self, tx: Any) -> None:
+    def __init__(self, tx: SqliteTransaction) -> None:
         self._tx = tx
 
     @property
     def _conn(self) -> aiosqlite.Connection:
-        conn = getattr(self._tx, "conn", None)
-        if conn is None:
-            conn = getattr(self._tx, "_conn", None)
-        if conn is None:  # pragma: no cover - defensive guard for bad adapters
-            raise AttributeError("transaction has no sqlite connection")
-        return cast("aiosqlite.Connection", conn)
+        return self._tx.conn
 
     async def put_graphical_target(self, record: GraphicalTargetRecord) -> None:
         await self._conn.execute(

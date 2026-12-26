@@ -27,10 +27,25 @@ const RFB_FAILED: &str = "rfb connect failed: the console did not accept a sessi
 const LITEVIRT_FAILED: &str = "litevirt connect failed: the console did not accept a session";
 const HANDSHAKE_FAILED: &str = "gui handshake failed: the console did not complete the handshake";
 
-const LITEVIRT_READY: Duration = Duration::from_secs(15);
+/// How long attaching to a console may take from looking up its host until it
+/// shows a screen, over all addresses of the host.
+const ATTACH_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Connects to `target`, whose host `resolver` finds.
 pub(super) async fn open(
+    target: &Definition,
+    block_private: bool,
+    resolver: &dyn Resolver,
+) -> Result<Arc<dyn GraphicalSession>, ApiError> {
+    let connecting = connect(target, block_private, resolver);
+    let opened = tokio::time::timeout(ATTACH_TIMEOUT, connecting).await;
+    opened.unwrap_or_else(|_| {
+        log_info(&format!("gui_attach_timed_out target={}", target.target_id));
+        Err(ApiError::error(StatusCode::BAD_GATEWAY, HANDSHAKE_FAILED))
+    })
+}
+
+async fn connect(
     target: &Definition,
     block_private: bool,
     resolver: &dyn Resolver,
@@ -150,17 +165,30 @@ async fn litevirt(
         .await
         .map_err(|error| failed(StatusCode::INTERNAL_SERVER_ERROR, LITEVIRT_FAILED, &error))?;
     let client = Arc::new(client);
+    let mut unready = Unready(Some(Arc::clone(&client)));
     let running = Arc::clone(&client);
     // Ends when the console does or the session is closed.
     tokio::spawn(async move {
         let error = running.run_handshake_and_loop().await;
         log_info(&format!("gui_litevirt_ended reason={error}"));
     });
-    if let Err(error) = client.wait_ready(LITEVIRT_READY).await {
-        let _ = client.close();
+    if let Err(error) = client.wait_ready(ATTACH_TIMEOUT).await {
         return Err(failed(StatusCode::BAD_GATEWAY, HANDSHAKE_FAILED, &error));
     }
+    unready.0 = None;
     Ok(client)
+}
+
+/// A console that shows nothing yet. It is closed if nobody waits for it any
+/// more, as what drives it runs on its own.
+struct Unready(Option<Arc<LitevirtAiClient>>);
+
+impl Drop for Unready {
+    fn drop(&mut self) {
+        if let Some(client) = &self.0 {
+            let _ = client.close();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -294,6 +322,45 @@ mod tests {
         };
         let (opened, ()) = tokio::join!(open(&target, false, &resolver), console);
         assert!(opened.is_err());
+    }
+
+    /// Every step has a limit of its own; this one is for all of them.
+    #[tokio::test(start_paused = true)]
+    async fn attaching_to_a_console_ends_in_time_as_a_whole() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let resolver = Recorded(
+            json!({"console.invalid": ["127.0.0.1", "127.0.0.1", "127.0.0.1"]}),
+            Mutex::default(),
+        );
+        for protocol in ["rfb", "litevirt"] {
+            let config = json!({"vm_name": "vm", "insecure_no_tls": true});
+            let target = Definition {
+                protocol: protocol.to_owned(),
+                endpoint: Some(format!("console.invalid:{port}")),
+                config: config.as_object().unwrap().clone(),
+                ..Definition::default()
+            };
+            // It takes everybody in and never says a word.
+            let taking = async {
+                let mut taken = Vec::new();
+                loop {
+                    taken.push(listener.accept().await.unwrap());
+                }
+            };
+            let begun = tokio::time::Instant::now();
+            let refused: Result<_, ()> = tokio::select! {
+                opened = open(&target, false, &resolver) => Ok(opened.err().unwrap()),
+                () = taking => Err(()),
+            };
+            // The clock of the test may be ahead of the connection: then it is
+            // the step of connecting that ends.
+            let status = refused.unwrap().into_response().status();
+            assert!(status.is_server_error(), "{protocol} {status}");
+            let took = begun.elapsed();
+            let late = ATTACH_TIMEOUT + Duration::from_millis(100);
+            assert!(took <= late, "{protocol} {took:?}");
+        }
     }
 
     #[tokio::test]

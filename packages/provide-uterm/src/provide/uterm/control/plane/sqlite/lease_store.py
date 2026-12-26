@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import time
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from provide.uterm.control.plane.lease import LeaseRecord
 
 if TYPE_CHECKING:
     import aiosqlite
+
+    from provide.uterm.control.plane.sqlite.transaction import SqliteTransaction
 
 
 def _row_data(row: Any) -> dict[str, Any]:
@@ -19,17 +21,12 @@ def _row_data(row: Any) -> dict[str, Any]:
 
 
 class SqliteLeaseStore:
-    def __init__(self, tx: Any) -> None:
+    def __init__(self, tx: SqliteTransaction) -> None:
         self._tx = tx
 
     @property
     def _conn(self) -> aiosqlite.Connection:
-        conn = getattr(self._tx, "conn", None)
-        if conn is None:
-            conn = getattr(self._tx, "_conn", None)
-        if conn is None:  # pragma: no cover - defensive guard for bad adapters
-            raise AttributeError("transaction has no sqlite connection")
-        return cast("aiosqlite.Connection", conn)
+        return self._tx.conn
 
     async def put_lease(self, record: LeaseRecord) -> None:
         data = asdict(record)

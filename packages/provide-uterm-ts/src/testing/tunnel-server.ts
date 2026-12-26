@@ -28,7 +28,7 @@ export interface ServedTunnel {
 export interface TunnelServer {
   url: string;
   /** What was asked for, and how. */
-  asked: { body: Record<string, unknown>; headers: IncomingHttpHeaders }[];
+  asked: { path: string; body: Record<string, unknown>; headers: IncomingHttpHeaders }[];
   tunnels: ServedTunnel[];
   /** The first tunnel, once it is there. */
   tunnel(): Promise<ServedTunnel>;
@@ -54,7 +54,7 @@ export async function tunnelServer(answer: Answer | "nothing" = { body: ANSWER }
     for await (const chunk of request) {
       body += chunk;
     }
-    asked.push({ body: JSON.parse(body), headers: request.headers });
+    asked.push({ path: request.url as string, body: JSON.parse(body), headers: request.headers });
     if (answer !== "nothing") {
       response
         .writeHead(answer.status ?? 200, answer.headers)

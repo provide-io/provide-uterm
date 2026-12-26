@@ -16,6 +16,7 @@
  * is neither served the old one's recording nor written into by it.
  */
 
+import type { CaptureRecord, CaptureStateStore } from "../capturestate/index.ts";
 import type { EgressBlockedError, Resolver } from "../egress/index.ts";
 import type { InputMode } from "../hub/index.ts";
 import { retireRecording } from "../recording/index.ts";
@@ -59,6 +60,8 @@ export interface SessionLifecycleOptions {
   /** `security.block_private_connector_targets`. */
   blockPrivateConnectorTargets?: boolean | undefined;
   resolve?: Resolver | undefined;
+  /** Where captured sessions are kept over a restart, if they are. */
+  captureState?: CaptureStateStore | undefined;
   /** Wall seconds. */
   now?: (() => number) | undefined;
   logger?: Logger | undefined;
@@ -70,6 +73,10 @@ export interface SessionLifecycleOptions {
 export class SessionLifecycle {
   /** Told as a session goes, in the same step: no other can have its id yet. */
   readonly onRemoved: ((sessionId: string) => void)[] = [];
+  /** Told in the same step as a session is there. */
+  readonly onCreated: ((sessionId: string) => void)[] = [];
+  /** Told in the same step as a session is somebody else's, or is seen by others. */
+  readonly onChanged: ((sessionId: string) => void)[] = [];
   readonly #options: SessionLifecycleOptions;
   readonly #registry: SessionRegistry;
   readonly #hub: SessionHub;
@@ -180,14 +187,48 @@ export class SessionLifecycle {
       // is not this one's: put aside before anybody can ask for it.
       await retireRecording(this.#runtimes.recordingStore, sessionId);
       this.#hasRoom();
-      this.#registry.add(definition);
+      this.#add(definition);
     } finally {
       release();
     }
+    // Kept from here on, though not written yet: a removal meanwhile ends it.
+    const written = this.#options.captureState?.begin(definition);
     if (definition.auto_start) {
       void this.#runtimes.start(sessionId);
     }
+    await written;
     return this.#status(sessionId);
+  }
+
+  #add(definition: SessionDefinition): void {
+    this.#registry.add(definition);
+    for (const told of this.onCreated) {
+      told(definition.session_id);
+    }
+  }
+
+  /**
+   * Take a captured session up again after a restart, as its file has it.
+   *
+   * Its recording is its own, and goes on. It is started with those of the
+   * configuration.
+   *
+   * @returns False when there is one of its name or no room: its file is left for the next start.
+   */
+  adopt(record: CaptureRecord): boolean {
+    const { definition } = record;
+    const { captureState, maxSessions } = this.#options;
+    const { session_id: sessionId } = definition;
+    if (captureState === undefined || this.#registry.definition(sessionId) !== undefined) {
+      return false;
+    }
+    if (maxSessions !== undefined && this.#registry.size >= maxSessions) {
+      this.#logger.warn({ session_id: sessionId, reason: "session_limit" }, "capture_state_restore_skipped");
+      return false;
+    }
+    captureState.adopt(record);
+    this.#add(definition);
+    return true;
   }
 
   /**
@@ -218,6 +259,12 @@ export class SessionLifecycle {
       }
     }
     this.#registry.replace(changed);
+    if (change.owner !== undefined || change.visibility !== undefined) {
+      for (const told of this.onChanged) {
+        told(sessionId);
+      }
+    }
+    await this.#options.captureState?.saveDefinition(changed);
     return mode === undefined ? this.#status(sessionId) : this.setMode(sessionId, mode);
   }
 
@@ -237,6 +284,7 @@ export class SessionLifecycle {
     await this.#runtimes.setMode(sessionId, mode);
     this.#registry.setInputMode(sessionId, mode);
     await this.#hub.setInputMode(sessionId, mode);
+    await this.#options.captureState?.saveDefinition(this.#definition(sessionId));
     return this.#status(sessionId);
   }
 
@@ -264,6 +312,8 @@ export class SessionLifecycle {
     } finally {
       this.#runtimes.forget(sessionId);
       try {
+        // After the stop, whose last screen this keeps.
+        await this.#options.captureState?.end(sessionId);
         await retireRecording(this.#runtimes.recordingStore, sessionId);
       } finally {
         release();

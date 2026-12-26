@@ -20,8 +20,6 @@ afterAll(() => rmSync(HOME, { recursive: true }));
 
 const IDS = SESSIONS.map(({ session_id }) => session_id);
 const TOKENS = "/api/tunnels/{tunnel_id}/tokens";
-/** The routes of what this server does not serve yet. */
-const PAM = "/api/pam-events";
 
 let homes = 0;
 
@@ -125,7 +123,7 @@ describe("what a list and a bulk delete reach", () => {
 describe("what a person makes", () => {
   const PROFILE = { name: "p", connector_type: "ssh", host: "192.0.2.1" };
 
-  it.each(makes.filter(({ path }) => path !== PAM))("$method $path is of their tenant", async (row) => {
+  it.each(makes)("$method $path is of their tenant", async (row) => {
     const { method, path, body, refused, tenant_id } = row;
     for (const [who, tenant] of Object.entries(tenant_id ?? { "alice of acme": undefined })) {
       const headers = asPerson(who);

@@ -19,7 +19,7 @@
 import { belongsTo, type OfATenant } from "../auth/tenancy.ts";
 import type { BrowserRole } from "../hub/index.ts";
 import { pyStrip } from "../pycompat/index.ts";
-import { ADMIN_ONLY_CONNECTOR_TYPES } from "../serverconfig/index.ts";
+import { ADMIN_ONLY_CONNECTOR_TYPES, HOST_CONNECTOR_TYPES } from "../serverconfig/index.ts";
 import type { AuthorizableSession, Capability } from "./authorization.ts";
 import {
   type AuthorizableProfile,
@@ -32,7 +32,7 @@ import { ShareViewerRevocations } from "./viewer-revocation.ts";
 const BROWSER_ROLES: readonly BrowserRole[] = ["viewer", "operator", "admin"];
 
 /** Whether a caller holds a tunnel link and did not sign in: they go by the link's name. */
-function isOnlyALink({ link, subject_id }: Caller): boolean {
+export function isOnlyALink({ link, subject_id }: Caller): boolean {
   return link !== undefined && link.subject_id === subject_id;
 }
 
@@ -58,11 +58,21 @@ async function anyOf(callers: readonly Caller[], may: (caller: Caller) => Promis
 /** Decides for the server, by the rules of `provider`. */
 export class Authorization implements AuthorizationProvider {
   /** The share viewers whose access was taken back. */
-  readonly revocations = new ShareViewerRevocations();
+  readonly revocations: ShareViewerRevocations;
   readonly #provider: AuthorizationProvider;
 
-  constructor(provider: AuthorizationProvider = LOCAL_AUTHORIZATION) {
+  constructor(provider: AuthorizationProvider = LOCAL_AUTHORIZATION, revocations = new ShareViewerRevocations()) {
     this.#provider = provider;
+    this.revocations = revocations;
+  }
+
+  /**
+   * The same decisions, for somebody who has to know a no from no answer.
+   *
+   * @param silence Told of each question that nobody answered.
+   */
+  listening(silence: (question: string) => void): Authorization {
+    return new Authorization(this.#provider.listening?.(silence) ?? this.#provider, this.revocations);
   }
 
   /**
@@ -93,6 +103,23 @@ export class Authorization implements AuthorizationProvider {
   async canUseConnector(caller: Caller, connectorType: string): Promise<boolean> {
     return (
       !ADMIN_ONLY_CONNECTOR_TYPES.has(pyStrip(connectorType)) || (!isOnlyALink(caller) && (await this.isAdmin(caller)))
+    );
+  }
+
+  /**
+   * Whether a caller may say what a session of this kind runs.
+   *
+   * Some run programs on the server's own machine, where the files of every
+   * tenant are. So neither the admin of a tenant nor that of one session may, and
+   * no link; and whoever judges the rest can refuse it, but lets nobody else in.
+   */
+  async canRunPrograms(caller: Caller, connectorType: string): Promise<boolean> {
+    return (
+      !HOST_CONNECTOR_TYPES.has(pyStrip(connectorType)) ||
+      (!isOnlyALink(caller) &&
+        !caller.tenant_id &&
+        (await LOCAL_AUTHORIZATION.isAdmin(caller)) &&
+        (await this.isAdmin(caller)))
     );
   }
 
