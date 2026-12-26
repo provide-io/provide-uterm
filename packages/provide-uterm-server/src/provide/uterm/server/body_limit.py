@@ -39,7 +39,7 @@ class RequestBodyLimit:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
-        whole = None if _declared(scope) > MAX_BODY_BYTES else await _read(receive)
+        whole = None if _says_too_long(scope) else await _read(receive)
         if whole is None:
             await _refuse(receive, send)
             return
@@ -61,15 +61,16 @@ async def _refuse(receive: Receive, send: Send) -> None:
     await send({"type": "http.response.body", "body": _REFUSAL, "more_body": True})
     with contextlib.suppress(TimeoutError):
         async with asyncio.timeout(LINGER_S):
-            while (await receive()).get("more_body", False):
+            while (await receive()).get("more_body"):
                 pass
     await send({"type": "http.response.body"})
 
 
-def _declared(scope: Scope) -> int:
-    """How long the request says its body is, or 0."""
-    lengths = [int(value) for name, value in scope["headers"] if name == b"content-length" and value.isdigit()]
-    return max(lengths, default=0)
+def _says_too_long(scope: Scope) -> bool:
+    return any(
+        name == b"content-length" and value.isdigit() and int(value) > MAX_BODY_BYTES
+        for name, value in scope["headers"]
+    )
 
 
 async def _read(receive: Receive) -> Message | None:
@@ -82,5 +83,5 @@ async def _read(receive: Receive) -> Message | None:
         body += message.get("body", b"")
         if len(body) > MAX_BODY_BYTES:
             return None
-        if not message.get("more_body", False):
+        if not message.get("more_body"):
             return {"type": "http.request", "body": bytes(body), "more_body": False}
