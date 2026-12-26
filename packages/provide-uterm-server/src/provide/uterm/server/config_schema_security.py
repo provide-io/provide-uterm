@@ -49,12 +49,6 @@ class SecurityConfig(ServerBaseModel):
     # does. Switch it on in a cloud, where the metadata address hands out the
     # server's own credentials.
     ushell_block_private_addresses: bool = False
-    # When True, /metrics and /metrics/prometheus require an authenticated
-    # (non-anonymous) principal. Default False keeps them open for the usual
-    # Prometheus scraping convention (protect at the network/proxy layer);
-    # enable it to require auth when the endpoints are reachable from untrusted
-    # networks.
-    metrics_require_auth: bool = False
     # Visibility applied to a session created WITHOUT an explicit ``visibility``.
     # ``public`` (default, back-compat) means any authenticated viewer can list,
     # read, and subscribe to it; ``operator`` restricts it to the operator role

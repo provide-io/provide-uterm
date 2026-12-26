@@ -37,6 +37,7 @@ from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
     FLAG_EOF,
+    decode_frame,
     encode_frame,
 )
 
@@ -131,7 +132,8 @@ async def _bridge_loop(
     Args:
         pty_source: Object with async ``read()`` and ``write()``/``write_local()`` methods.
         ws_send: Coroutine to send bytes to the WebSocket.
-        ws_recv: Coroutine to receive bytes from the WebSocket.
+        ws_recv: Coroutine to receive a tunnel frame, as its bytes, from the WebSocket;
+            none at all is the end. Only the terminal's own channel is for the PTY.
         is_attach: If True, also write received data to local stdout via ``write_local``.
     """
 
@@ -150,13 +152,18 @@ async def _bridge_loop(
     async def ws_to_pty() -> None:
         try:
             while True:
-                data = await ws_recv()
-                if not data:
+                message = await ws_recv()
+                if not message:
                     break
+                if len(message) < 2:
+                    continue
+                frame = decode_frame(message)
+                if frame.channel != CHANNEL_DATA or not frame.payload:
+                    continue
                 if is_attach:
-                    await pty_source.write_local(data)
+                    await pty_source.write_local(frame.payload)
                 else:
-                    await pty_source.write(data)
+                    await pty_source.write(frame.payload)
         except (OSError, EOFError):
             # The PTY closed (child exited); stop relaying WebSocket input into it.
             pass

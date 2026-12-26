@@ -122,7 +122,6 @@
       "dev_mode_acknowledged": false,
       "egress_proxy_url": null,
       "hsts": null,
-      "metrics_require_auth": false,
       "mode": "strict",
       "permissions_policy": null,
       "referrer_policy": null,

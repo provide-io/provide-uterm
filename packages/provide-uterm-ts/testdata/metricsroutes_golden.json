@@ -1,0 +1,844 @@
+{
+  "rows": [
+    {
+      "mode": "jwt",
+      "api_keys": true,
+      "caller": "nobody",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": true,
+      "caller": "nobody",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": true,
+      "caller": "a made-up token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": true,
+      "caller": "a made-up token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": true,
+      "caller": "a made-up key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": true,
+      "caller": "a made-up key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": true,
+      "caller": "a login",
+      "path": "/api/metrics",
+      "status": 200
+    },
+    {
+      "mode": "jwt",
+      "api_keys": true,
+      "caller": "a login",
+      "path": "/api/metrics/prometheus",
+      "status": 200
+    },
+    {
+      "mode": "jwt",
+      "api_keys": true,
+      "caller": "a viewer's key",
+      "path": "/api/metrics",
+      "status": 200
+    },
+    {
+      "mode": "jwt",
+      "api_keys": true,
+      "caller": "a viewer's key",
+      "path": "/api/metrics/prometheus",
+      "status": 200
+    },
+    {
+      "mode": "jwt",
+      "api_keys": true,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": true,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": false,
+      "caller": "nobody",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": false,
+      "caller": "nobody",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": false,
+      "caller": "a made-up token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": false,
+      "caller": "a made-up token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": false,
+      "caller": "a made-up key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": false,
+      "caller": "a made-up key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": false,
+      "caller": "a login",
+      "path": "/api/metrics",
+      "status": 200
+    },
+    {
+      "mode": "jwt",
+      "api_keys": false,
+      "caller": "a login",
+      "path": "/api/metrics/prometheus",
+      "status": 200
+    },
+    {
+      "mode": "jwt",
+      "api_keys": false,
+      "caller": "a viewer's key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": false,
+      "caller": "a viewer's key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": false,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "jwt",
+      "api_keys": false,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": true,
+      "caller": "nobody",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": true,
+      "caller": "nobody",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": true,
+      "caller": "a made-up token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": true,
+      "caller": "a made-up token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": true,
+      "caller": "a made-up key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": true,
+      "caller": "a made-up key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": true,
+      "caller": "a login",
+      "path": "/api/metrics",
+      "status": 200
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": true,
+      "caller": "a login",
+      "path": "/api/metrics/prometheus",
+      "status": 200
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": true,
+      "caller": "a viewer's key",
+      "path": "/api/metrics",
+      "status": 200
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": true,
+      "caller": "a viewer's key",
+      "path": "/api/metrics/prometheus",
+      "status": 200
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": true,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": true,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": false,
+      "caller": "nobody",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": false,
+      "caller": "nobody",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": false,
+      "caller": "a made-up token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": false,
+      "caller": "a made-up token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": false,
+      "caller": "a made-up key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": false,
+      "caller": "a made-up key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": false,
+      "caller": "a login",
+      "path": "/api/metrics",
+      "status": 200
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": false,
+      "caller": "a login",
+      "path": "/api/metrics/prometheus",
+      "status": 200
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": false,
+      "caller": "a viewer's key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": false,
+      "caller": "a viewer's key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": false,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "dev_token",
+      "api_keys": false,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": true,
+      "caller": "nobody",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": true,
+      "caller": "nobody",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": true,
+      "caller": "a made-up token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": true,
+      "caller": "a made-up token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": true,
+      "caller": "a made-up key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": true,
+      "caller": "a made-up key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": true,
+      "caller": "a login",
+      "path": "/api/metrics",
+      "status": 200
+    },
+    {
+      "mode": "header",
+      "api_keys": true,
+      "caller": "a login",
+      "path": "/api/metrics/prometheus",
+      "status": 200
+    },
+    {
+      "mode": "header",
+      "api_keys": true,
+      "caller": "a viewer's key",
+      "path": "/api/metrics",
+      "status": 200
+    },
+    {
+      "mode": "header",
+      "api_keys": true,
+      "caller": "a viewer's key",
+      "path": "/api/metrics/prometheus",
+      "status": 200
+    },
+    {
+      "mode": "header",
+      "api_keys": true,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": true,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": false,
+      "caller": "nobody",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": false,
+      "caller": "nobody",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": false,
+      "caller": "a made-up token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": false,
+      "caller": "a made-up token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": false,
+      "caller": "a made-up key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": false,
+      "caller": "a made-up key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": false,
+      "caller": "a login",
+      "path": "/api/metrics",
+      "status": 200
+    },
+    {
+      "mode": "header",
+      "api_keys": false,
+      "caller": "a login",
+      "path": "/api/metrics/prometheus",
+      "status": 200
+    },
+    {
+      "mode": "header",
+      "api_keys": false,
+      "caller": "a viewer's key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": false,
+      "caller": "a viewer's key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": false,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "header",
+      "api_keys": false,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": true,
+      "caller": "nobody",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": true,
+      "caller": "nobody",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": true,
+      "caller": "a made-up token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": true,
+      "caller": "a made-up token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": true,
+      "caller": "a made-up key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": true,
+      "caller": "a made-up key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": true,
+      "caller": "a login",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": true,
+      "caller": "a login",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": true,
+      "caller": "a viewer's key",
+      "path": "/api/metrics",
+      "status": 200
+    },
+    {
+      "mode": "api_key",
+      "api_keys": true,
+      "caller": "a viewer's key",
+      "path": "/api/metrics/prometheus",
+      "status": 200
+    },
+    {
+      "mode": "api_key",
+      "api_keys": true,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": true,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": false,
+      "caller": "nobody",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": false,
+      "caller": "nobody",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": false,
+      "caller": "a made-up token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": false,
+      "caller": "a made-up token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": false,
+      "caller": "a made-up key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": false,
+      "caller": "a made-up key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": false,
+      "caller": "a login",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": false,
+      "caller": "a login",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": false,
+      "caller": "a viewer's key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": false,
+      "caller": "a viewer's key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": false,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "api_key",
+      "api_keys": false,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": true,
+      "caller": "nobody",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": true,
+      "caller": "nobody",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": true,
+      "caller": "a made-up token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": true,
+      "caller": "a made-up token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": true,
+      "caller": "a made-up key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": true,
+      "caller": "a made-up key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": true,
+      "caller": "a login",
+      "path": "/api/metrics",
+      "status": 200
+    },
+    {
+      "mode": "webhook",
+      "api_keys": true,
+      "caller": "a login",
+      "path": "/api/metrics/prometheus",
+      "status": 200
+    },
+    {
+      "mode": "webhook",
+      "api_keys": true,
+      "caller": "a viewer's key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": true,
+      "caller": "a viewer's key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": true,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": true,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": false,
+      "caller": "nobody",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": false,
+      "caller": "nobody",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": false,
+      "caller": "a made-up token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": false,
+      "caller": "a made-up token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": false,
+      "caller": "a made-up key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": false,
+      "caller": "a made-up key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": false,
+      "caller": "a login",
+      "path": "/api/metrics",
+      "status": 200
+    },
+    {
+      "mode": "webhook",
+      "api_keys": false,
+      "caller": "a login",
+      "path": "/api/metrics/prometheus",
+      "status": 200
+    },
+    {
+      "mode": "webhook",
+      "api_keys": false,
+      "caller": "a viewer's key",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": false,
+      "caller": "a viewer's key",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": false,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics",
+      "status": 401
+    },
+    {
+      "mode": "webhook",
+      "api_keys": false,
+      "caller": "a viewer's key as a bearer token",
+      "path": "/api/metrics/prometheus",
+      "status": 401
+    }
+  ]
+}
