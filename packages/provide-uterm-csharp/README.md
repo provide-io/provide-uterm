@@ -107,6 +107,14 @@ is reused. `capture_owner` accepts `pam_user` or `none`. Live notifications,
 relay forwarding, account switching, owner hooks, and persistent capture
 restore still need implementation.
 
+### LiteVirt consoles
+
+Both GUI attach and the browser VNC relay support `protocol = "litevirt"`.
+Set the target address to the gRPC host and port and `vm_name` to the
+machine. The client uses system TLS trust and dials only addresses approved
+by the connector egress guard. Plaintext requires `config.insecure_no_tls = true`
+and every resolved address must be loopback.
+
 ## Settings
 
 `join_screen_timeout` applies when a browser waits five seconds for a worker
