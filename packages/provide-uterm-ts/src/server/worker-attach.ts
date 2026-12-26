@@ -122,6 +122,12 @@ export interface AttachedWorker {
   readonly dropped: Promise<Dropped>;
 }
 
+/** What is told of a connector's output, and asked now and then whether to keep its screen. */
+export interface AttachedKeeper {
+  noteOutput(): void;
+  saveIfDue(): void;
+}
+
 /** Options for {@link attachConnector}. Defaults are the real clock. */
 export interface AttachOptions {
   /** Wall seconds, as every timestamp on this wire is in. */
@@ -135,6 +141,8 @@ export interface AttachOptions {
    * handed one that is not open, or none.
    */
   recording?: SessionRecording | undefined;
+  /** What keeps the screen of a captured session, whether or not it is recorded. */
+  keeper?: AttachedKeeper | undefined;
   /** How the poll loop waits. A real, unreferenced timer unless a test says otherwise. */
   sleep?: ((ms: number) => Promise<void>) | undefined;
   /**
@@ -183,8 +191,8 @@ export async function attachConnector(
   const dropped = new Promise<Dropped>((resolve) => {
     drop = resolve;
   });
-  /** The last screen the connector produced, for the link's synchronous read. */
-  let lastSnapshot: WorkerMessage | undefined;
+  /** What the connector shows as it is asked to, for the link's synchronous read. */
+  let screen: WorkerMessage | undefined;
 
   /**
    * Hand everything a connector produced to the hub, then to the recording.
@@ -206,11 +214,9 @@ export async function attachConnector(
     for (const message of messages) {
       const source = { hub, workerId: sessionId, socket, now: now() };
       if (message.type === "term") {
+        options.keeper?.noteOutput();
         await acceptWorkerOutput(source, String(message.data));
       } else {
-        if (message.type === "snapshot") {
-          lastSnapshot = message;
-        }
         await acceptWorkerFrame(source, message);
       }
       // The worker's message, not the hub's frame.
@@ -240,7 +246,7 @@ export async function attachConnector(
     requestStep: async () => {
       await inbound(await connector.handleControl("step"));
     },
-    getSnapshot: () => lastSnapshot as Record<string, unknown> | undefined,
+    getSnapshot: () => screen as Record<string, unknown> | undefined,
   };
 
   /**
@@ -325,6 +331,9 @@ export async function attachConnector(
           await link.handleData(chunk.data);
         } else {
           await record(() => recording?.logControlRecv(chunk.control));
+          if (chunk.control.type === "snapshot_req" && !detached) {
+            screen = await connector.getSnapshot();
+          }
           await link.handleControl(chunk.control);
         }
       }
@@ -415,6 +424,7 @@ export async function attachConnector(
         if (messages.length > 0) {
           await inbound(messages);
         }
+        options.keeper?.saveIfDue();
         await record(() => recording?.logSettledScreen(() => connector.getSnapshot()));
         if (failures > 0) {
           failures = 0;
