@@ -10,11 +10,12 @@ import { must } from "../testing/golden.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { ask, converse, serve } from "../testing/served.ts";
 import { built, follow } from "../testing/sharing.ts";
-import { type FakeSocket, joinWorker, settled, WORKER_TOKEN } from "../testing/socket-harness.ts";
+import { FakeSocket, joinWorker, known, settled, WORKER_TOKEN } from "../testing/socket-harness.ts";
 import { type Ended, type Person, WITHDRAWN } from "../testing/withdrawn.ts";
 import type { BootstrapOptions } from "./bootstrap.ts";
-import { visitsOf } from "./open-doors.ts";
+import { guardedAnswer, guardedSocket, visitAt, visitsOf } from "./open-doors.ts";
 import { tunnelsOf } from "./tunnels.ts";
+import { CHANGED } from "./withdrawal.ts";
 import { SessionJudge } from "./withdrawal-judge.ts";
 
 const { wire, scenarios } = WITHDRAWN;
@@ -278,7 +279,62 @@ it("whatever nobody can judge is asked about again, by a clock that nobody sets"
   await socket.leave();
 });
 
+describe("an answer", () => {
+  /** What is made of what `answer` answers bob, who has asked in a scenario of its own. */
+  async function answered(answer: (there: Awaited<ReturnType<typeof scenario>>) => Promise<Response>) {
+    const there = await scenario();
+    const principal = known("bob", ["operator"]);
+    const visit = visitAt("reader", { params: { session_id: "s1" }, principal: { ...principal, tenant_id: "acme" } });
+    const response = await guardedAnswer(there.app, visit, get("/"), () => answer(there));
+    return { ...there, visit, response };
+  }
+
+  it("without a body is refused as well", async () => {
+    const { response } = await answered(async ({ server }) => {
+      await ask(server, "PATCH", "/api/sessions/s1", hide, ALICE);
+      return new Response(null, { status: 204 });
+    });
+    expect(response.status).toBe(403);
+  });
+
+  it("waits for the verdict that is still to come, unless it is a refusal itself", async () => {
+    const slowly = async ({ app }: Awaited<ReturnType<typeof scenario>>, status: number) => {
+      const reads = vi.spyOn(SessionJudge.prototype, "judge").mockImplementationOnce(async () => {
+        await settled();
+        return CHANGED;
+      });
+      onTestFinished(() => reads.mockRestore());
+      visitsOf(app).sessionChanged("s1");
+      return new Response("{}", { status });
+    };
+    expect((await answered((there) => slowly(there, 200))).response.status).toBe(403);
+    expect((await answered((there) => slowly(there, 404))).response.status).toBe(404);
+  });
+
+  it.each([null, "text"])("that is no stream is over once it is there: %j", async (body) => {
+    const { app, response } = await answered(async () => new Response(body));
+    expect(visitsOf(app).all()).toEqual([]);
+    expect(await response.text()).toBe(body ?? "");
+  });
+});
+
 describe("a socket", () => {
+  it("that has ended may fail, and nobody is told", async () => {
+    const { app } = await scenario();
+    const talk = async (end: boolean) => {
+      const visit = visitAt("terminal", { params: { worker_id: "s1" }, principal: known("bob", ["operator"]) });
+      const handler = guardedSocket(app, visit, async () => {
+        if (end) {
+          visit.finish(CHANGED);
+        }
+        throw new Error("in the middle of something");
+      });
+      await handler(new FakeSocket(), new AbortController().signal);
+    };
+    await expect(talk(true)).resolves.toBeUndefined();
+    await expect(talk(false)).rejects.toThrow("in the middle of something");
+  });
+
   it("is told on by the server when it fails, as long as nobody has ended it", async () => {
     const { server, app } = await scenario();
     vi.spyOn(server.hub.resume.store, "create").mockRejectedValueOnce(new Error("store is down"));

@@ -563,3 +563,49 @@ replacement = "left <= right"
 reason = """\
 The names are the keys of an object, so no two of them are the same.\
 """
+
+[[equivalent]]
+file = "src/controlplane/sqlite-stores.ts"
+mutator = "StringLiteral"
+code = 'revokedAt: "number",'
+original = '"number"'
+replacement = '""'
+occurrence = 2
+reason = """\
+A resume token is read only while this column is empty, and what is empty is of \
+no kind.\
+"""
+
+[[equivalent]]
+file = "src/controlplane/sqlite-stores.ts"
+mutator = "StringLiteral"
+code = 'deletedAt: "number",'
+original = '"number"'
+replacement = '""'
+occurrence = 2
+reason = """\
+A lease is read only while this column is empty, and what is empty is of no \
+kind.\
+"""
+
+[[equivalent]]
+file = "src/controlplane/sqlite-url.ts"
+mutator = "StringLiteral"
+code = 'const [sqlite, host = "", rawPath = ""] = SQLITE_URL.exec(url) ?? [];'
+original = '""'
+replacement = '"Stryker was here!"'
+occurrence = 2
+reason = """\
+The group for the path takes part in every match, and may be empty in it. When \
+nothing matches the path is not looked at.\
+"""
+
+[[equivalent]]
+file = "src/controlplane/memory.ts"
+mutator = "EqualityOperator"
+code = "return left < right ? -1 : 1;"
+original = "left < right"
+replacement = "left <= right"
+reason = """\
+They are ids of different records of one table, so no two of them are the same.\
+"""

@@ -41,7 +41,7 @@ function openWorker(app: AppServices, { params, request }: RouteCall): SocketHan
 const TEST_STANDING: TerminalStanding = { role: "admin", onlyWatches: false };
 
 function openBrowser(app: AppServices, call: RouteCall): SocketHandler | Response {
-  const { params, principal, clientAddress } = call;
+  const { params, principal, share, clientAddress } = call;
   const workerId = params.worker_id as string;
   // Present, because the socket names a door.
   const visit = call.visit as Visit;
@@ -76,7 +76,7 @@ function openBrowser(app: AppServices, call: RouteCall): SocketHandler | Respons
       Object.assign(visit, { role, onlyWatches, isAdhoc: session === undefined });
       await visitsOf(app).settle(visit);
       if (visit.end === undefined) {
-        await serveBrowser(app.hub, workerId, connection, principal, role, clientAddress, onlyWatches);
+        await serveBrowser(app.hub, workerId, connection, { principal, share }, role, clientAddress, onlyWatches);
       }
     })
   );

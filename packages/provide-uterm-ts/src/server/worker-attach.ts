@@ -346,10 +346,10 @@ export async function attachConnector(
 
   // An attachment stopped before it began registers nothing.
   options.signal?.throwIfAborted();
-  const wasHijacked = hub.registerWorker(sessionId, socket, mode);
+  const leaseEnded = hub.registerWorker(sessionId, socket, mode);
   const stopWatching = watchLeases(hub, sessionId);
   try {
-    await untilAborted(workerJoined(hub, sessionId, wasHijacked), options.signal);
+    await untilAborted(workerJoined(hub, sessionId, leaseEnded), options.signal);
     // The reference's `runtime_started`, written as its worker connects and
     // before the first screen it sends. A recording that cannot take it is
     // reported, as it would be later: the session still comes up.

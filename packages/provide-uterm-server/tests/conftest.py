@@ -4,6 +4,7 @@
 #
 from __future__ import annotations
 
+import importlib
 import importlib.util
 import os
 import runpy
@@ -24,6 +25,10 @@ default_dev_token_untouched = pytest.fixture(autouse=True, scope="session")(_iso
 one_loop_per_app = runpy.run_path(
     str(next(p for d in Path(__file__).resolve().parents if (p := d / "scripts" / "one_loop_per_app.py").is_file()))
 )["one_loop_per_app"]
+
+# Several tests put a stand-in in place of the module ``websockets``. What is made from its
+# classes has to be read before that, or such a test passes only behind another that did.
+importlib.import_module("provide.uterm.transports.ws_dial")
 
 _HERE = Path(__file__).resolve().parent
 

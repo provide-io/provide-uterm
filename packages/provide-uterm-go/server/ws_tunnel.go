@@ -17,6 +17,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
@@ -79,24 +80,26 @@ func (s *Server) handleTunnelWS(w http.ResponseWriter, r *http.Request) {
 	cleanupCtx, cancelCleanup := context.WithCancel(bg)
 	go s.periodicHijackCleanup(cleanupCtx, workerID)
 
-	s.tunnelRecvLoop(r.Context(), conn, workerID, wc)
+	output := terminalText{}
+	s.tunnelRecvLoop(r.Context(), conn, workerID, wc, output)
 
 	cancelCleanup()
 	shouldBroadcast, wasHijacked := s.deps.Hub.DeregisterWorker(bg, workerID, wc)
 	if shouldBroadcast {
 		s.deps.Hub.Metric("ws_disconnect_total", 1)
 		s.deps.Hub.Metric("ws_disconnect_worker_total", 1)
-		_ = s.deps.Hub.Broadcast(bg, workerID, workerPresenceFrame("worker_disconnected", workerID, s.clock.Wall()))
 		if wasHijacked {
 			s.deps.Hub.NotifyHijackChanged(workerID, false, nil)
 			_ = s.deps.Hub.BroadcastHijackState(bg, workerID)
 		}
+		s.showTunnelOutput(bg, workerID, output.endAll())
+		_ = s.deps.Hub.Broadcast(bg, workerID, workerPresenceFrame("worker_disconnected", workerID, s.clock.Wall()))
 	}
 	_ = s.deps.Hub.PruneIfIdle(bg, workerID)
 }
 
 // tunnelRecvLoop reads binary tunnel frames until the socket closes.
-func (s *Server) tunnelRecvLoop(ctx context.Context, conn *websocket.Conn, workerID string, wc *tunnelWorkerConn) {
+func (s *Server) tunnelRecvLoop(ctx context.Context, conn *websocket.Conn, workerID string, wc *tunnelWorkerConn, output terminalText) {
 	bg := context.Background()
 	max := s.deps.Hub.MaxWSMessageBytes()
 	for {
@@ -115,11 +118,12 @@ func (s *Server) tunnelRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 		}
 		// DecodeFrame fails only below two bytes, which was skipped above.
 		frame, _ := tunnelclient.DecodeFrame(raw)
-		if frame.IsEOF() {
-			continue
-		}
 		if frame.IsControl() {
 			s.handleTunnelControl(bg, workerID, wc, frame.Payload)
+			continue
+		}
+		if frame.IsEOF() {
+			s.showTunnelOutput(bg, workerID, output.end(frame.Channel))
 			continue
 		}
 		if frame.Channel == tunnelclient.ChannelHTTP {
@@ -137,15 +141,50 @@ func (s *Server) tunnelRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 			s.deps.Hub.State.TouchActivity(workerID)
 			continue
 		}
-		if frame.Channel >= tunnelclient.ChannelData && len(frame.Payload) > 0 {
-			text := string(frame.Payload)
-			s.deps.Hub.State.TouchActivity(workerID)
-			_ = s.deps.Hub.Broadcast(bg, workerID, map[string]any{
-				"type": "term", "data": text, "ts": s.clock.Wall(),
-			})
-			_, _ = s.deps.Hub.AppendEventData(bg, workerID, "term", map[string]any{"data": text})
-		}
+		s.showTunnelOutput(bg, workerID, output.more(frame.Channel, frame.Payload))
 	}
+}
+
+// showTunnelOutput shows the browsers what a tunnel's terminal printed.
+func (s *Server) showTunnelOutput(ctx context.Context, workerID, text string) {
+	if text == "" {
+		return
+	}
+	s.deps.Hub.State.TouchActivity(workerID)
+	_ = s.deps.Hub.Broadcast(ctx, workerID, map[string]any{"type": "term", "data": text, "ts": s.clock.Wall()})
+	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "term", map[string]any{"data": text})
+}
+
+// terminalText is the text of a tunnel's channels, whose bytes are cut into frames
+// anywhere. The bytes of a character that is not whole yet wait for the next frame of
+// their channel. What is no UTF-8 becomes a replacement character. Port of
+// _TerminalText.
+type terminalText map[byte]*screen.UTF8Decoder
+
+func (t terminalText) more(channel byte, payload []byte) string {
+	decoder := t[channel]
+	if decoder == nil {
+		decoder = &screen.UTF8Decoder{}
+		t[channel] = decoder
+	}
+	return decoder.Decode(payload)
+}
+
+// end is what is left of channel, which begins anew if it goes on.
+func (t terminalText) end(channel byte) string {
+	decoder := t[channel]
+	if decoder == nil {
+		return ""
+	}
+	return decoder.End()
+}
+
+func (t terminalText) endAll() string {
+	text := ""
+	for _, decoder := range t {
+		text += decoder.End()
+	}
+	return text
 }
 
 // httpMessage is the message of an HTTP frame, as it goes to the viewers. One that
@@ -182,9 +221,14 @@ func (s *Server) handleTunnelControl(ctx context.Context, workerID string, wc *t
 	msgType, _ := msg["type"].(string)
 	switch msgType {
 	case "open":
-		mode, _ := msg["input_mode"].(string)
-		if mode == "hijack" || mode == "open" {
-			_, _ = s.deps.Hub.SetWorkerHello(ctx, workerID, mode, nil)
+		mode, given := msg["input_mode"]
+		if !given {
+			mode = hub.InputModeOpen
+		}
+		if mode, _ := mode.(string); mode == hub.InputModeHijack || mode == hub.InputModeOpen {
+			if applied, _ := s.deps.Hub.SetWorkerHello(ctx, workerID, mode, nil); applied {
+				_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
+			}
 		}
 	case "snapshot":
 		snapshot, err := buildWorkerFrame(msg, string(payload), s.clock.Wall())

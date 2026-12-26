@@ -36,6 +36,7 @@ import {
   settingsOf,
 } from "./feature.ts";
 import { graphicalTargetsOf } from "./graphical-target-routes.ts";
+import { carryOver } from "./lease-end.ts";
 import { jsonBody } from "./request-body.ts";
 import { HIJACK_IN_PATH, SESSION_IN_PATH } from "./route-binding.ts";
 import { INSUFFICIENT_PRIVILEGES, mayRead } from "./session-access.ts";
@@ -109,6 +110,9 @@ function route(method: FeatureRoute["method"], path: string, answer: Answer): Fe
       const { tenant_id: tenantId, subject_id: subjectId } = call.principal;
       const request = { principal: { ...call.principal, tenantId, subjectId }, body: await jsonBody(call.request) };
       const { status, body } = await answer(depsOf(app), request, workerId, hijackId);
+      if (method === "POST" && status === 200) {
+        carryOver(app, call);
+      }
       return Response.json(body, { status });
     },
   };

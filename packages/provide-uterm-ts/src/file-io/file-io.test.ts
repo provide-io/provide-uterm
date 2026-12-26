@@ -20,10 +20,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PALETTE, upgradeTo256 } from "../ansi/index.ts";
 import { loadGolden } from "../testing/golden.ts";
+import { recording } from "../testing/recording-logger.ts";
 import { keepPrivate, loadAns, loadPalette, loadTxt, secureCreate, secureOpenAppend } from "./index.ts";
+
+/** What a file's mode is changed with, which for the file of another user fails. */
+const chmod = vi.hoisted(() => vi.fn());
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, chmodSync: chmod.mockImplementation(fs.chmodSync) };
+});
 
 let workDir: string;
 
@@ -177,6 +185,23 @@ describe("keepPrivate", () => {
   it("has nothing to do where there is no file", () => {
     keepPrivate(join(workDir, "none"));
     expect(readdirSync(workDir)).toEqual([]);
+  });
+});
+
+describe("a file of somebody else that others may use", () => {
+  it("stays as it is, and the log says so", () => {
+    const { logger, events } = recording();
+    const target = join(workDir, "tokens");
+    writeFileSync(target, "");
+    chmodSync(target, 0o644);
+    const refused = () => {
+      throw new Error("EPERM: operation not permitted");
+    };
+    chmod.mockImplementationOnce(refused).mockImplementationOnce(refused);
+    keepPrivate(target, logger);
+    expect(events("others_may_use_private_file")).toEqual([{ path: target, error: "EPERM: operation not permitted" }]);
+    expect(() => keepPrivate(target)).not.toThrow();
+    expect(mode(target)).toBe(0o644);
   });
 });
 

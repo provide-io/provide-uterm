@@ -29,7 +29,7 @@
  */
 
 import { encodeWorkerFrame } from "./frames.ts";
-import type { Connection, HijackSession, WorkerTermState } from "./models.ts";
+import type { Connection, HijackLease, HijackSession, WorkerSocket, WorkerTermState } from "./models.ts";
 import { type OutputRecipient, type OutputRules, redactEventsForRecipient } from "./output-redaction.ts";
 import type { WorkerRegistry } from "./registry.ts";
 import { WORKER_SEND_TIMEOUT_S, withTimeout } from "./router.ts";
@@ -45,6 +45,29 @@ export const DASHBOARD_LEASE_MIN_SECONDS = 1;
  * lapsed.
  */
 export const DASHBOARD_LEASE_MAX_SECONDS = 600;
+
+/** Why a tunnel is not stepped: it has no agent that could be. */
+export const TUNNEL_NOT_STEPPED = "a tunnel cannot be stepped";
+
+/** How a worker is told whose `lease` is. */
+export function heldBy({ session }: HijackLease): Record<string, unknown> {
+  return session === undefined
+    ? { owner: "dashboard", lease_s: 0 }
+    : { owner: session.owner, hijack_id: session.hijackId };
+}
+
+/**
+ * Tell a worker to pause, because somebody has it.
+ *
+ * A tunnel has no agent that could, and is told nothing: there a lease says
+ * only who alone may type.
+ */
+export async function tellToPause(ws: WorkerSocket, holder: Record<string, unknown>, ts: number): Promise<void> {
+  if (!ws.isTunnel) {
+    const pause = encodeWorkerFrame({ type: "control", action: "pause", ...holder, ts });
+    await withTimeout(ws.sendText(pause), WORKER_SEND_TIMEOUT_S);
+  }
+}
 
 /** The hub surface the lease manager calls back into. */
 export interface LeaseHubCallbacks {
@@ -221,14 +244,7 @@ export class HijackLeaseManager {
     try {
       // Phase 2 — pause the worker, outside the reservation's critical section.
       try {
-        const pause = encodeWorkerFrame({
-          type: "control",
-          action: "pause",
-          owner: options.owner,
-          hijack_id: options.hijackId,
-          ts: this.#wallNow(),
-        });
-        await withTimeout(workerWs.sendText(pause), WORKER_SEND_TIMEOUT_S);
+        await tellToPause(workerWs, { owner: options.owner, hijack_id: options.hijackId }, this.#wallNow());
       } catch {
         // A worker that cannot be paused is gone. Clearing the socket stops
         // the next acquire believing there is still a worker there.
@@ -241,7 +257,7 @@ export class HijackLeaseManager {
 
       // Phase 3 — finalise, unless something superseded this reservation.
       const current = this.#registry.get(workerId);
-      if (current === undefined || current.hijackPending !== options.hijackId) {
+      if (current?.workerWs === undefined || current.hijackPending !== options.hijackId) {
         return { ok: false, reason: "no_worker" };
       }
       current.hijackSession = {
@@ -253,6 +269,7 @@ export class HijackLeaseManager {
         acquiredBy: options.acquiredBy,
       };
       current.hijackPending = undefined;
+      await this.pauseSuccessor(workerId, workerWs);
     } finally {
       // Roll back a reservation that is still this acquire's own. On success
       // phase 3 already cleared it; a competing acquire's reservation carries
@@ -287,6 +304,21 @@ export class HijackLeaseManager {
     state.hijackOwner = ws;
     state.hijackOwnerExpiresAt = this.#now() + this.#dashboardLeaseSeconds;
     return { ok: true };
+  }
+
+  /**
+   * Tell the worker that has taken the place of `told` to pause.
+   *
+   * For whoever has just taken a lease: one that came while `told` was told to
+   * pause came before there was a lease. One that comes later is told when it
+   * registers.
+   */
+  async pauseSuccessor(workerId: string, told: WorkerSocket): Promise<void> {
+    const state = this.#registry.get(workerId);
+    if (state?.workerWs !== undefined && state.workerWs !== told) {
+      // One that cannot be told is gone already, and will be taken off.
+      await tellToPause(state.workerWs, heldBy(state.lease), this.#wallNow()).catch(() => undefined);
+    }
   }
 
   /** Extend whoever holds the dashboard lease; returns the new expiry. */
