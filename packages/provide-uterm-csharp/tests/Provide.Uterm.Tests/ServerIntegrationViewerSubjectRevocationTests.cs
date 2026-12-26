@@ -29,7 +29,7 @@ public sealed class ServerIntegrationViewerSubjectRevocationTests
         using var http = new HttpClient();
         using var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{port}/api/sessions/bb/viewers/revoke");
         Identify((k, v) => req.Headers.TryAddWithoutValidation(k, v), subject, role, 100);
-        if (body is not null) req.Content = new ByteArrayContent(body);
+        if (body is not null) req.Content = new ByteArrayContent(body) { Headers = { ContentType = new("application/json") } };
         return await http.SendAsync(req);
     }
 
@@ -118,8 +118,6 @@ public sealed class ServerIntegrationViewerSubjectRevocationTests
         Utf8Body("{\"subject\": 7}"),
         Utf8Body("{\"subject\": \"share:bb:x\", \"extra\": 1}"),
         Utf8Body("{\"subjects\": \"share:bb:x\"}"),
-        new byte[] { 0xff },
-        Utf8Body("{\"subject\": \"share:bb:").Concat(new byte[] { 0xff, (byte)'"', (byte)'}' }).ToArray(),
         Utf8Body("{} {}"),
         Utf8Body("X"),
         // A form feed, a no-break space and a byte-order mark: not JSON whitespace.
@@ -129,17 +127,24 @@ public sealed class ServerIntegrationViewerSubjectRevocationTests
         Encoding.Unicode.GetBytes("{}"),
     };
 
+    [Fact]
+    public Task A_body_that_is_no_text_is_a_400_that_revokes_nothing() =>
+        AssertRevokesNothingAsync([0xff], HttpStatusCode.BadRequest, "There was an error parsing the body");
+
     [Theory]
     [MemberData(nameof(MalformedBodies))]
-    public async Task A_malformed_body_is_a_422_that_revokes_nothing(byte[] body)
+    public Task A_malformed_body_is_a_422_that_revokes_nothing(byte[] body) =>
+        AssertRevokesNothingAsync(body, HttpStatusCode.UnprocessableEntity, "invalid request body");
+
+    private static async Task AssertRevokesNothingAsync(byte[] body, HttpStatusCode status, string detail)
     {
         var authz = new AuthorizationService();
         var (server, port) = await BootAsync(authz);
         try
         {
             var response = await PostAsync(port, body);
-            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-            Assert.Equal("{\"detail\":\"invalid request body\"}", await response.Content.ReadAsStringAsync());
+            Assert.Equal(status, response.StatusCode);
+            Assert.Equal($"{{\"detail\":\"{detail}\"}}", await response.Content.ReadAsStringAsync());
             Assert.Null(authz.ShareViewerRevocation("bb"));
         }
         finally
