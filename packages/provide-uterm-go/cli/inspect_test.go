@@ -13,6 +13,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -21,6 +23,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
@@ -300,7 +303,34 @@ func TestInspectHelpers(t *testing.T) {
 	}
 }
 
+func TestInspectActionCorpus(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(sharedcorpus.RepoRoot(t), "spec", "inspect_actions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Text   string
+		Accept bool
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil || len(cases) != 15 {
+		t.Fatalf("inspect actions: %d rows, %v", len(cases), err)
+	}
+	for _, row := range cases {
+		text := []byte(row.Text)
+		for isText, data := range map[bool][]byte{true: text, false: tunnelclient.EncodeFrame(tunnelclient.ChannelHTTP, text, 0)} {
+			if _, ok := decodeActionMessage(isText, data); ok != row.Accept {
+				t.Errorf("text=%v, %q accepted=%v", isText, row.Text, ok)
+			}
+		}
+	}
+}
+
 func TestDecodeActionMessage(t *testing.T) {
+	invalid := []byte("{\"type\":\"http_intercept_toggle\",\"id\":\"\xff\"}")
+	if _, ok := decodeActionMessage(false, tunnelclient.EncodeFrame(tunnelclient.ChannelHTTP, invalid, 0)); ok {
+		t.Fatal("accepted malformed UTF-8 in an action")
+	}
+
 	// text path: only known types accepted
 	if _, ok := decodeActionMessage(true, []byte(`{"type":"nonsense"}`)); ok {
 		t.Fatal("unknown text type should be rejected")

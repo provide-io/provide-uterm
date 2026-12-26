@@ -1,0 +1,62 @@
+[
+  {
+    "text": "",
+    "accept": false
+  },
+  {
+    "text": "{",
+    "accept": false
+  },
+  {
+    "text": "[]",
+    "accept": false
+  },
+  {
+    "text": "[1]",
+    "accept": false
+  },
+  {
+    "text": "null",
+    "accept": false
+  },
+  {
+    "text": "0",
+    "accept": false
+  },
+  {
+    "text": "\"text\"",
+    "accept": false
+  },
+  {
+    "text": "{}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":[]}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"other\"}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_inspect_toggle\",\"enabled\":false,\"pad\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+    "accept": false
+  },
+  {
+    "text": "{\"type\":\"http_inspect_toggle\",\"enabled\":false,\"pad\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+    "accept": true
+  },
+  {
+    "text": "{\"type\":\"http_action\",\"id\":\"r1\",\"action\":\"forward\"}",
+    "accept": true
+  },
+  {
+    "text": "  {\"type\":\"http_intercept_toggle\",\"enabled\":false}",
+    "accept": true
+  },
+  {
+    "text": "{\"type\":\"http_inspect_toggle\",\"enabled\":true}",
+    "accept": true
+  }
+]

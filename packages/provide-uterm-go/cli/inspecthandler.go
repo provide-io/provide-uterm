@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
@@ -211,33 +212,25 @@ func (s *inspectSession) receiveActions(ctx context.Context) error {
 	}
 }
 
-// decodeActionMessage parses one inbound message into a JSON object, applying
-// the same binary/text rules as inspect.py (text frames must be one of the
-// known action types).
+// decodeActionMessage accepts the same actions as text or on the HTTP channel.
 func decodeActionMessage(isText bool, data []byte) (map[string]any, bool) {
+	if !isText {
+		frame, err := tunnelclient.DecodeFrame(data)
+		if err != nil || frame.Channel != tunnelclient.ChannelHTTP {
+			return nil, false
+		}
+		data = frame.Payload
+	}
 	var msg map[string]any
-	if isText {
-		if boundedjson.Unmarshal(data, &msg) != nil {
-			return nil, false
-		}
-		switch typeOf(msg) {
-		case "http_action", "http_intercept_toggle", "http_inspect_toggle":
-			return msg, true
-		default:
-			return nil, false
-		}
-	}
-	if len(data) <= 2 {
+	if !utf8.Valid(data) || boundedjson.Unmarshal(data, &msg) != nil {
 		return nil, false
 	}
-	frame, derr := tunnelclient.DecodeFrame(data)
-	if derr != nil || frame.Channel != tunnelclient.ChannelHTTP {
+	switch typeOf(msg) {
+	case "http_action", "http_intercept_toggle", "http_inspect_toggle":
+		return msg, true
+	default:
 		return nil, false
 	}
-	if boundedjson.Unmarshal(frame.Payload, &msg) != nil {
-		return nil, false
-	}
-	return msg, true
 }
 
 // actionRID coerces an http_action id from JSON (string or number) to the

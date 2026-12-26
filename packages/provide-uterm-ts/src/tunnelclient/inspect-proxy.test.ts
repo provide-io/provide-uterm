@@ -6,6 +6,7 @@
 /** The proxy whose traffic is seen through a tunnel: what goes where, and who decides. */
 
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, request, type ServerResponse } from "node:http";
 import { type AddressInfo, connect } from "node:net";
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync, zstdCompressSync } from "node:zlib";
@@ -313,21 +314,18 @@ describe("who decides on a request", () => {
 });
 
 describe("what viewers ask for", () => {
-  it.each([
-    ['{"type":"http_action"}', true],
-    ['{"type":"other"}', false],
-    ["[]", false],
-    ["null", false],
-    ["{", false],
-    ["", false],
-  ])("is an action or nothing: %j", (text, is) => {
-    expect(actionOf(text) !== undefined).toBe(is);
-    expect(actionOf(Buffer.from([CHANNEL_HTTP, 0, ...Buffer.from(text)])) !== undefined).toBe(is);
+  const corpus = new URL("../../../../spec/inspect_actions.json", import.meta.url);
+  const rows: { text: string; accept: boolean }[] = JSON.parse(readFileSync(corpus, "utf8"));
+  it("checks every shared action", () => expect(rows).toHaveLength(15));
+  it.each(rows)("is an action or nothing: $text", ({ text, accept }) => {
+    expect(actionOf(text) !== undefined).toBe(accept);
+    expect(actionOf(Buffer.from([CHANNEL_HTTP, 0, ...Buffer.from(text)])) !== undefined).toBe(accept);
     expect(actionOf(Buffer.from([CHANNEL_TCP, 0, ...Buffer.from(text)]))).toBeUndefined();
   });
 
   it("is text", () => {
-    expect(actionOf(Buffer.from([CHANNEL_HTTP, 0, 0xff]))).toBeUndefined();
+    const invalid = Buffer.from('{"type":"http_action","id":"\xff"}', "latin1");
+    expect(actionOf(Buffer.from([CHANNEL_HTTP, 0, ...invalid]))).toBeUndefined();
     expect(actionOf(new Uint8Array([1]))).toBeUndefined();
   });
 });

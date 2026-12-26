@@ -55,16 +55,16 @@ class TestInspectArgParsing:
 class TestCreateTunnel:
     def test_success(self):
         resp = json.dumps({"tunnel_id": "t", "ws_endpoint": "ws://x", "worker_token": "w", "share_url": ""}).encode()
-        with patch("provide.uterm.cli.inspect.open_named") as mock_open:
-            mock_open.return_value.__enter__ = lambda s: MagicMock(read=lambda: resp)
+        with patch("provide.uterm.cli._opener.open_named") as mock_open:
+            mock_open.return_value.__enter__ = lambda s: MagicMock(read=lambda n: resp[:n])
             mock_open.return_value.__exit__ = MagicMock(return_value=False)
             result = _create_tunnel("https://example.com", "test", None, 3000)
         assert result["tunnel_id"] == "t"
 
     def test_with_token(self):
         resp = json.dumps({"tunnel_id": "t", "ws_endpoint": "ws://x", "worker_token": "w", "share_url": ""}).encode()
-        with patch("provide.uterm.cli.inspect.open_named") as mock_open:
-            mock_open.return_value.__enter__ = lambda s: MagicMock(read=lambda: resp)
+        with patch("provide.uterm.cli._opener.open_named") as mock_open:
+            mock_open.return_value.__enter__ = lambda s: MagicMock(read=lambda n: resp[:n])
             mock_open.return_value.__exit__ = MagicMock(return_value=False)
             _create_tunnel("https://example.com", "test", "my-token", 3000)
         req_obj = mock_open.call_args[0][0]
@@ -73,14 +73,14 @@ class TestCreateTunnel:
     def test_http_error(self):
         import urllib.error
 
-        with patch("provide.uterm.cli.inspect.open_named") as mock_open, pytest.raises(SystemExit):
+        with patch("provide.uterm.cli._opener.open_named") as mock_open, pytest.raises(SystemExit):
             mock_open.side_effect = urllib.error.HTTPError("http://x", 500, "fail", {}, None)
             _create_tunnel("https://example.com", "test", None, 3000)
 
     def test_url_error(self):
         import urllib.error
 
-        with patch("provide.uterm.cli.inspect.open_named") as mock_open, pytest.raises(SystemExit):
+        with patch("provide.uterm.cli._opener.open_named") as mock_open, pytest.raises(SystemExit):
             mock_open.side_effect = urllib.error.URLError("no host")
             _create_tunnel("https://example.com", "test", None, 3000)
 

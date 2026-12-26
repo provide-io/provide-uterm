@@ -22,6 +22,7 @@ import {
 } from "node:http";
 import { promisify } from "node:util";
 import { brotliDecompress, gunzip, inflate, inflateRaw, zstdDecompress } from "node:zlib";
+import { parseJson } from "../control-channel/index.ts";
 import { LOOPBACK } from "../defaults/index.ts";
 import { pyStr } from "../pycompat/index.ts";
 import { pyRoundTo } from "../pycompat/rounding.ts";
@@ -420,9 +421,7 @@ export function actionOf(message: Uint8Array | string): Record<string, unknown> 
     return undefined;
   }
   try {
-    const action: unknown = JSON.parse(
-      typeof text === "string" ? text : new TextDecoder("utf-8", { fatal: true }).decode(text),
-    );
+    const action = parseJson(typeof text === "string" ? text : new TextDecoder("utf-8", { fatal: true }).decode(text));
     return typeof action === "object" && action !== null && ACTIONS.has((action as Record<string, unknown>).type)
       ? (action as Record<string, unknown>)
       : undefined;

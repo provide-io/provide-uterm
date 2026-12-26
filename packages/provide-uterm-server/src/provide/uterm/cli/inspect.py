@@ -19,7 +19,6 @@ import asyncio
 import json
 import logging
 import sys
-import urllib.error
 import urllib.request
 from contextlib import suppress
 from pathlib import Path
@@ -28,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import argparse
 
-from provide.uterm.cli._opener import open_named
+from provide.uterm.cli._opener import register_tunnel
 from provide.uterm.cli._tunnel_socket import say_ended, say_how_long, say_refused, why_ended
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.json_nesting import loads
@@ -43,6 +42,7 @@ from provide.uterm.tunnel.http_proxy import (
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
     CHANNEL_HTTP,
+    decode_frame,
     encode_control,
     encode_frame,
 )
@@ -79,18 +79,7 @@ def _create_tunnel(server: str, display_name: str, token: str | None, target_por
     if token:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")  # noqa: S310
-    try:
-        with open_named(req) as resp:
-            return json.loads(resp.read())  # type: ignore[no-any-return]
-    except urllib.error.HTTPError as exc:
-        detail = ""
-        with suppress(Exception):
-            detail = exc.read().decode(errors="replace")
-        print(f"error: tunnel creation failed (HTTP {exc.code}): {detail}", file=sys.stderr)
-        raise SystemExit(1) from exc
-    except urllib.error.URLError as exc:
-        print(f"error: cannot reach server: {exc.reason}", file=sys.stderr)
-        raise SystemExit(1) from exc
+    return register_tunnel(req)
 
 
 # ---------------------------------------------------------------------------
@@ -149,6 +138,28 @@ def _cmd_inspect(args: argparse.Namespace) -> None:
         )
         if lost is not None:
             say_ended(lost)
+
+
+def _decode_action_message(raw: str | bytes) -> dict[str, Any] | None:
+    """Read the same actions from text and binary HTTP-channel messages."""
+    if isinstance(raw, bytes):
+        if len(raw) <= 2:
+            return None
+        frame = decode_frame(raw)
+        if frame.channel != CHANNEL_HTTP:
+            return None
+        raw = frame.payload
+    try:
+        msg = loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
+    except ValueError:
+        return None
+    if not isinstance(msg, dict) or msg.get("type") not in (
+        "http_action",
+        "http_intercept_toggle",
+        "http_inspect_toggle",
+    ):
+        return None
+    return msg
 
 
 async def _run_inspect(
@@ -344,30 +355,12 @@ async def _run_inspect(
 
     async def _ws_action_receiver() -> None:
         """Read http_action/toggle messages from the tunnel WS."""
-        from provide.uterm.tunnel.protocol import decode_frame
-
         try:
             async for raw in ws:
-                # Binary frames: tunnel protocol (CHANNEL_HTTP)
-                if isinstance(raw, bytes) and len(raw) > 2:
-                    frame = decode_frame(raw)
-                    if frame.channel != CHANNEL_HTTP:
-                        continue
-                    try:
-                        msg = loads(frame.payload)
-                    except (json.JSONDecodeError, UnicodeDecodeError):
-                        continue
-                elif isinstance(raw, str):
-                    # Text frames: direct JSON (FastAPI relay path)
-                    try:
-                        msg = loads(raw)
-                    except json.JSONDecodeError:
-                        continue
-                    if msg.get("type") not in ("http_action", "http_intercept_toggle", "http_inspect_toggle"):
-                        continue
-                else:
+                msg = _decode_action_message(raw)
+                if msg is None:
                     continue
-                msg_type = msg.get("type")
+                msg_type = msg["type"]
                 if msg_type == "http_action":
                     decision = parse_action_message(msg)
                     rid = str(msg.get("id", ""))
@@ -378,7 +371,7 @@ async def _run_inspect(
                     if not gate.enabled:
                         gate.cancel_all("forward")
                     _broadcast_state()
-                elif msg_type == "http_inspect_toggle":  # pragma: no branch — other types ignored
+                else:  # http_inspect_toggle
                     gate.inspect_enabled = bool(msg.get("enabled", True))
                     if not gate.inspect_enabled:
                         gate.cancel_all("forward")

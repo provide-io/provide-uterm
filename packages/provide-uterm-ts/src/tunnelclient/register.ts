@@ -10,6 +10,8 @@
  * `.tunnel` and `.inspect`.
  */
 
+import { parseJson } from "../control-channel/index.ts";
+
 /** What is asked for. */
 export interface TunnelRequest {
   /** The server's own URL. */
@@ -58,7 +60,7 @@ async function textOf(body: AsyncIterable<Uint8Array>): Promise<string | undefin
 /** `text` as an object, or nothing. */
 function objectOf(text: string): Record<string, unknown> | undefined {
   try {
-    const parsed: unknown = JSON.parse(text);
+    const parsed = parseJson(text);
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : undefined;
@@ -120,7 +122,8 @@ export async function createTunnel(request: TunnelRequest, signal: AbortSignal):
     throw new Error(`tunnel creation failed (HTTP ${status}): ${detail}`);
   }
   const answer = objectOf(text ?? "");
-  if (answer === undefined) {
+  const fields = ["tunnel_id", "session_id", "ws_endpoint", "share_url", "control_url", "worker_token"];
+  if (answer === undefined || fields.some((key) => answer[key] != null && typeof answer[key] !== "string")) {
     throw new Error("invalid tunnel response");
   }
   return answer;
