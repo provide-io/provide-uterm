@@ -39,6 +39,15 @@ pub struct Utf8Decoder {
 }
 
 impl Utf8Decoder {
+    /// Ends the stream, replacing an incomplete final character once.
+    pub(crate) fn finish(&mut self) -> &'static str {
+        if self.held.is_empty() {
+            return "";
+        }
+        self.held.clear();
+        "�"
+    }
+
     /// Returns the text decodable now, retaining any incomplete tail.
     pub fn decode(&mut self, data: &[u8]) -> String {
         let joined;

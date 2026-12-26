@@ -196,7 +196,7 @@ public sealed class ServerConfigUnknownKeyTests
         Assert.Equal("dev", cfg.Environment);
         Assert.Equal(50, cfg.BrowserRateLimitPerSec);
         Assert.Equal(99, cfg.MaxWorkers);
-        Assert.Equal(["pam.mode", "session_idle_timeout_s", "session_retention_s"], cfg.Unserved.Select(one => one.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["session_idle_timeout_s", "session_retention_s"], cfg.Unserved.Select(one => one.Name).Order(StringComparer.Ordinal));
         Assert.Equal("s1", Assert.Single(cfg.Sessions).SessionId);
         Assert.Equal("g1", Assert.Single(cfg.GraphicalTargets).TargetId);
     }

@@ -481,7 +481,7 @@ async def send_worker(
         async with hub._lock:
             st2 = hub.registry.get(worker_id)
             if st2 is not None and st2.worker_ws is ws:  # pragma: no branch
-                st2.worker_ws = None
+                st2.detach_worker()
         if isinstance(exc, Exception):
             return False
         raise

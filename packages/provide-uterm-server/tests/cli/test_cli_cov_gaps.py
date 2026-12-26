@@ -91,8 +91,8 @@ def test_cmd_inspect_prints_without_intercept_flag() -> None:
         contextlib.redirect_stdout(io.StringIO()) as out,
     ):
         arun.side_effect = KeyboardInterrupt
-        with contextlib.suppress(KeyboardInterrupt):
-            _cmd_inspect(args)
+        _cmd_inspect(args)
+        arun.call_args.args[0].close()
     text = out.getvalue()
     assert "Inspecting HTTP" in text
     assert "Intercept: ON" not in text

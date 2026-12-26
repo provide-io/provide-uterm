@@ -415,6 +415,24 @@ describe("ssh", () => {
     expect(ended).toBe(true);
   });
 
+  it.each([
+    { settings: {}, text: "é界🙂", bytes: Buffer.from("é界🙂") },
+    { settings: { encoding: "cp437" }, text: "é╔", bytes: Buffer.from([130, 201]) },
+  ])("uses the same encoding in both directions with $settings", async ({ settings, text, bytes }) => {
+    const typed: Buffer[] = [];
+    const { port } = await host(anybody, (channel) => {
+      channel.on("data", (data: Buffer) => {
+        typed.push(data);
+        channel.write(data);
+      });
+    });
+    const connector = made("ssh", { host: HERE, port, known_hosts: knownHosts(port, HOST.public), ...settings });
+    await connector.start();
+    await connector.handleInput(text);
+    await printed(connector, text);
+    expect(Buffer.concat(typed)).toEqual(bytes);
+  });
+
   it("hears nothing more from a shell that has ended", async () => {
     const { port } = await host(anybody, (channel) => {
       channel.end("bye");

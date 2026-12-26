@@ -22,9 +22,10 @@ internal sealed class SshSessionConnector : UpstreamConnector
 {
     private static readonly string[] Keys =
     [
-        "host", "port", "username", "password", "client_keys", "client_key_path", "client_key", "client_key_data", "known_hosts", "insecure_no_host_check",
+        "host", "port", "encoding", "username", "password", "client_keys", "client_key_path", "client_key", "client_key_data", "known_hosts", "insecure_no_host_check",
     ];
 
+    private readonly Decoder? _decoder;
     private readonly string _host;
     private readonly int _port;
     private readonly string _user;
@@ -41,6 +42,12 @@ internal sealed class SshSessionConnector : UpstreamConnector
         : base("ssh", sessionId, displayName, config, blocksPrivate => wire ?? new SshWire(place.Host, place.Port, place.Options, blocksPrivate), log)
     {
         (_host, _port, Options) = place;
+        _decoder = config.GetValueOrDefault("encoding", "utf-8") switch
+        {
+            "utf-8" => Encoding.UTF8.GetDecoder(),
+            "cp437" => null,
+            _ => throw new ArgumentException("ssh connector_config.encoding must be 'utf-8' or 'cp437'"),
+        };
         _user = Options.User;
         Announce($"Connected to {Upstream}");
         if (Options.InsecureSkipHostKeyVerify)
@@ -113,7 +120,17 @@ internal sealed class SshSessionConnector : UpstreamConnector
         throw new ArgumentException($"ssh connector_config.{name} must be private key material");
     }
 
-    private protected override byte[] Encode(string typed) => Utf8.GetBytes(typed);
+    private protected override byte[] Encode(string typed) => _decoder is null ? Cp437.Encode(typed) : Utf8.GetBytes(typed);
+
+    private protected override (string? Text, int Size) Decode(UpstreamData? data)
+    {
+        var bytes = data is { IsText: true } ? Encode(Utf8.GetString(data.Bytes)) : data?.Bytes ?? [];
+        if (_decoder is null) return (bytes.Length == 0 ? null : Cp437.Decode(bytes), bytes.Length);
+        var flush = data is null;
+        var chars = new char[_decoder.GetCharCount(bytes, flush)];
+        var count = _decoder.GetChars(bytes, chars, flush);
+        return (count == 0 ? null : new string(chars, 0, count), bytes.Length);
+    }
 }
 
 /// <summary>A shell on a host that a session may go to.</summary>

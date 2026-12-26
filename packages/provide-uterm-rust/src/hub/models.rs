@@ -320,6 +320,9 @@ impl WorkerTermState {
     /// Detaches `worker` if it is still the current socket.
     pub(super) fn detach_worker(&mut self, worker: &WorkerConn) {
         if self.worker_ws.as_ref() == Some(worker) {
+            if self.is_tunnel_worker {
+                self.last_snapshot = None;
+            }
             self.worker_ws = None;
             self.bump_generation();
         }
@@ -336,6 +339,9 @@ impl WorkerTermState {
         self.screen_asked_at = None;
         let before = self.worker_ws.replace(ws.clone());
         if before.as_ref() != Some(ws) {
+            if self.is_tunnel_worker || is_tunnel {
+                self.last_snapshot = None;
+            }
             self.bump_generation();
         }
         self.worker_arrival = arrival;

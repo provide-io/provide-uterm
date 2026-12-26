@@ -66,6 +66,7 @@ class TunnelAgent implements WorkerSocket {
 export interface TunnelArrival {
   workerId: string;
   arrival: number;
+  terminal?: boolean;
   /** Told when the program is there, and when none is any more. */
   onConnected: (connected: boolean) => void;
 }
@@ -74,7 +75,7 @@ export interface TunnelArrival {
 export async function serveTunnel(
   hub: SessionHub,
   connection: SocketConnection,
-  { workerId, arrival, onConnected }: TunnelArrival,
+  { workerId, arrival, onConnected, terminal = true }: TunnelArrival,
 ): Promise<void> {
   const agent = new TunnelAgent(connection);
   let joined = false;
@@ -82,7 +83,7 @@ export async function serveTunnel(
     await attachWorker(hub, workerId, agent, arrival, async () => {
       joined = true;
       onConnected(true);
-      await converse(hub, workerId, connection, agent);
+      await converse(hub, workerId, connection, agent, terminal);
     });
   } finally {
     // Not when this one gave way: the later one is connected.
@@ -92,22 +93,41 @@ export async function serveTunnel(
   }
 }
 
+/** Unicode code points, as in the reference. */
+export const SHARE_SCREEN_CHARS = 32_768;
+
+function sharedScreen(before: string, data: string): string {
+  const text = before + data;
+  if (text.length <= SHARE_SCREEN_CHARS) return text;
+  // Even a non-BMP character uses at most two UTF-16 units. Limit
+  // temporary storage and avoid keeping a slice of a large source buffer.
+  return [...text.slice(-2 * SHARE_SCREEN_CHARS)].slice(-SHARE_SCREEN_CHARS).join("");
+}
+
 /** Take what the program sends until it leaves, or another has its place. */
 async function converse(
   hub: SessionHub,
   workerId: string,
   connection: SocketConnection,
   agent: TunnelAgent,
+  terminal: boolean,
 ): Promise<void> {
   // One for each channel: a character may be split between two messages.
   const decoders = new Map<number, TextDecoder>();
-  const show = async (data: string) => {
+  const show = async (channel: number, data: string) => {
     if (data !== "") {
-      await acceptWorkerOutput({ hub, workerId, socket: agent, now: hub.wallNow() }, data);
+      const now = hub.wallNow();
+      if (terminal && channel === CHANNEL_DATA) {
+        const state = hub.registry.get(workerId);
+        if (state?.workerWs !== agent) return;
+        const screen = sharedScreen(String(state.lastSnapshot?.screen ?? ""), data);
+        state.lastSnapshot = { type: "snapshot", screen, ts: now };
+      }
+      await acceptWorkerOutput({ hub, workerId, socket: agent, now }, data);
     }
   };
   /** Give out what a channel has begun and will not end. */
-  const finish = async (channel: number) => show(decoders.get(channel)?.decode() ?? "");
+  const finish = async (channel: number) => show(channel, decoders.get(channel)?.decode() ?? "");
   for (;;) {
     const raw = await connection.receiveMessage(WS_IDLE_TIMEOUT_S);
     if (hub.registry.get(workerId)?.workerWs !== agent) {
@@ -138,7 +158,7 @@ async function converse(
     } else {
       const decoder = decoders.get(frame.channel) ?? new TextDecoder("utf-8", { ignoreBOM: true });
       decoders.set(frame.channel, decoder);
-      await show(decoder.decode(frame.payload, { stream: true }));
+      await show(frame.channel, decoder.decode(frame.payload, { stream: true }));
     }
   }
 }

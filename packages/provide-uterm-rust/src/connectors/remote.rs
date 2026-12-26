@@ -177,7 +177,8 @@ pub(super) fn telnet(session_id: &str, config: &Map<String, Value>) -> Built {
     ))
 }
 
-pub(super) const SSH_KEYS: [&str; 10] = [
+pub(super) const SSH_KEYS: [&str; 11] = [
+    "encoding",
     "host",
     "port",
     "username",
@@ -261,9 +262,24 @@ pub(super) fn ssh_options(
     })
 }
 
+pub(super) fn ssh_encoding(
+    value: Option<&Value>,
+) -> Result<(SendEncoding, Encoding), ConnectorError> {
+    match value {
+        None => Ok((SendEncoding::Utf8, Encoding::Utf8)),
+        Some(Value::String(name)) if name == "utf-8" => Ok((SendEncoding::Utf8, Encoding::Utf8)),
+        Some(Value::String(name)) if name == "cp437" => Ok((SendEncoding::Cp437, Encoding::Cp437)),
+        _ => Err(invalid(
+            "ssh connector_config.encoding must be 'utf-8' or 'cp437'",
+        )),
+    }
+}
+
 pub(super) fn ssh(session_id: &str, config: &Map<String, Value>) -> Built {
+    let encoding = config.get("encoding");
     let config = Config::new("ssh", config, &with_common(&SSH_KEYS))?;
     let host = config.text("host")?.unwrap_or(TELNET_HOST);
+    let (send, receive) = ssh_encoding(encoding)?;
     let ssh = ssh_options(session_id, host, &config)?;
     let user = ssh.user.clone();
     let port = config.number("port", SSH_REMOTE_PORT, u16::MAX)?;
@@ -286,14 +302,7 @@ pub(super) fn ssh(session_id: &str, config: &Map<String, Value>) -> Built {
             ("user", user),
         ],
     };
-    let build = move || {
-        session_with(
-            SshTransport::new(),
-            Arc::clone(&target),
-            SendEncoding::Utf8,
-            Encoding::Cp437,
-        )
-    };
+    let build = move || session_with(SshTransport::new(), Arc::clone(&target), send, receive);
     Ok(TransportConnector::new(
         label,
         config.input_mode()?,

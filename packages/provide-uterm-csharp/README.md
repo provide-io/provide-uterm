@@ -32,6 +32,11 @@ After a missed pong, .NET aborts the socket. The C# transport reports code
 1011 and `keepalive ping timeout` locally. The peer can see a dropped
 connection without a close frame.
 
+On Linux and macOS, a server administrator can host a `pty` session with an
+absolute `command`, a list of `args`, and optional `env`, `cols`, and `rows`.
+Programs run under the server account with a restricted environment. C#
+refuses account switching, PAM credentials, and capture library injection.
+
 ## Package map (mirrors Go)
 
 Portable surfaces live as namespaces under `src/Provide.Uterm/`:
@@ -83,14 +88,24 @@ what each command takes.
 
 ## Sessions
 
-The server runs sessions of the types `shell`, `ushell`, `telnet`, `ssh` and
+The server runs sessions of the types `shell`, `ushell`, `pty`, `pty_capture`, `telnet`, `ssh` and
 `websocket`. A session that cannot reach its other side tries again, up to five
 seconds apart; one whose other side has ended, or refuses it for good, stops and
 says why in `last_error`. An `ssh` session trusts the host keys of the
 `known_hosts` file it names, and refuses a key that is marked `@revoked` there.
 
-A session of the type `pty` or `pty_capture` can be made, but stops when it is
-started: this port starts no program for a session yet.
+On Unix, `pty_capture` receives framed output and terminal sizes from local
+producers on an absolute `socket_path` in a trusted directory. The socket mode
+defaults to 0600 and also accepts 0660. Input requires a `stdin_socket_path`
+or, on Linux, an announcement from the capture login or its descendants.
+Producer disconnects leave the terminal available for reconnection.
+
+On Linux, `[pam]` with `mode = "capture"` and an absolute `capture_socket_dir`
+adopts root-owned login records on startup. The server checks each process
+start time and retires the session when the process disappears or its PID
+is reused. `capture_owner` accepts `pam_user` or `none`. Live notifications,
+relay forwarding, account switching, owner hooks, and persistent capture
+restore still need implementation.
 
 ## Settings
 
@@ -104,7 +119,7 @@ says of each setting in it what this server does:
   `auth.delegate_roles` off,
   the recording store `webhook`,
   `recording.screen_interval_s`, the persistence of PAM capture sessions,
-  `pam.notify_socket`, the registry, behavioral audit and telemetry webhooks and
+  `pam.notify_socket`, `pam.capture_owner = "hook"`, the registry, behavioral audit and telemetry webhooks and
   `external_connectors` of `governance`,
   and `session_idle_timeout_s`;
 - **warned**: ignoring it is harmless, and the server logs `setting_without_effect`

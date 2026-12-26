@@ -351,3 +351,65 @@ describe("what the program is told", () => {
     await agent.leave();
   });
 });
+
+interface ShareStep {
+  output?: string;
+  repeat?: number;
+  snapshot?: string;
+  replace?: true;
+  close?: true;
+  screen: string | null;
+}
+const shares = loadGolden<{ limit: number; cases: { name: string; steps: ShareStep[] }[] }>("sharescreen_golden.json");
+
+describe("a late browser on a terminal share", () => {
+  it.each(shares.cases)("$name", async ({ steps }) => {
+    const { hub, browser, agent } = await build();
+    let active = agent;
+    for (const step of steps) {
+      if (step.output !== undefined) await active.type(output(step.output.repeat(step.repeat ?? 1)));
+      else if (step.snapshot !== undefined)
+        await active.type(encodeControl({ type: "snapshot", screen: step.snapshot }));
+      else if (step.replace) {
+        const old = active;
+        active = (await share(hub)).agent;
+        await old.leave();
+      } else await active.leave();
+      const late = await joinBrowser(hub);
+      const screens = late.of("snapshot").map((frame) => frame.screen);
+      expect(screens).toEqual(step.screen === null ? [] : [step.screen]);
+      await late.leave();
+    }
+    await browser.leave();
+  });
+
+  it("shows split UTF-8 with each viewer's own redaction and no extra events", async () => {
+    const { hub, agent } = await build({
+      outputPolicy: async ({ role }) => (role === "viewer" ? [{ pattern: "hidden", replacement: "***" }] : []),
+    });
+    const data = bytes("hidden é界🙂");
+    for (const part of [data.slice(0, -2), data.slice(-2)]) await agent.type(encodeFrame(CHANNEL_DATA, part));
+    expect((await joinBrowser(hub, { role: "viewer" })).of("snapshot")).toMatchObject([{ screen: "*** é界🙂" }]);
+    expect((await joinBrowser(hub)).of("snapshot")).toMatchObject([{ screen: "hidden é界🙂" }]);
+    expect([...must(hub.registry.get("w1"), "session").events].map((e) => e.type)).not.toContain("snapshot");
+    await agent.leave();
+  });
+});
+
+it("keeps the last bytes of a departing channel out of the replacement's screen", async () => {
+  const { hub, agent } = await build();
+  for (const channel of [CHANNEL_TCP, CHANNEL_DATA]) {
+    await agent.type(encodeFrame(channel, Uint8Array.of(0xc3)));
+  }
+  const later = new FakeSocket();
+  vi.spyOn(hub.router, "broadcast").mockImplementationOnce(async () => {
+    later.serve((connection) =>
+      serveTunnel(hub, connection, { workerId: "w1", arrival: workerArrival(), onConnected: () => undefined }),
+    );
+    await settled();
+    await later.type(output("next"));
+  });
+  await agent.leave();
+  expect(hub.registry.get("w1")?.lastSnapshot?.screen).toBe("next");
+  await later.leave();
+});

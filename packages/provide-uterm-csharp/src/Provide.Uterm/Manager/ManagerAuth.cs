@@ -4,15 +4,13 @@
 //
 
 using System.Security.Cryptography;
+using System.Text;
 using Provide.Uterm.Screen;
 using Provide.Uterm.Server;
 
 namespace Provide.Uterm.Manager;
 
-/// <summary>
-/// Who may ask the manager for something (Python <c>manager.auth</c>). It knows one token,
-/// the operator's: it has no routes for the reports of workers, so none for their tokens.
-/// </summary>
+/// <summary>Operator and scoped worker credentials for manager routes.</summary>
 internal static class ManagerAuth
 {
     /// <summary>The token a request presents: a bearer, or without one the <c>X-Api-Token</c>; no text for none.</summary>
@@ -26,11 +24,28 @@ internal static class ManagerAuth
         CryptographicOperations.FixedTimeEquals(
             WorkerBearerAuthentication.DigestToken(presented), WorkerBearerAuthentication.DigestToken(token));
 
+    internal static string Derive(string secret, string id) =>
+        "sha256=" + Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(id)));
+
+    internal static string? ReportingAgent(string? method, string path) =>
+        method == "POST" && path.Split('/') is ["", "agent", { Length: > 0 } id, "register" or "status"] ? id : null;
+
+    internal static bool Allows(string presented, string token, string? method, string path, string? fleet, string? secret, bool strict)
+    {
+        if (IsOperator(presented, token)) return true;
+        if (ReportingAgent(method, path) is not { } id) return false;
+        return (!string.IsNullOrEmpty(secret) && IsOperator(presented, Derive(secret, id)))
+            || (!strict && !string.IsNullOrEmpty(fleet) && IsOperator(presented, fleet));
+    }
+
     /// <summary>The environment variable of the operator's token.</summary>
     internal const string TokenEnvVar = "UTERM_MANAGER_API_TOKEN";
 
     /// <summary>Lets a manager run without a token on any address.</summary>
     private const string AllowUnauthenticatedEnvVar = "UTERM_MANAGER_ALLOW_UNAUTHENTICATED";
+
+    internal static bool OptedOut(Func<string, string?> getenv) =>
+        getenv(AllowUnauthenticatedEnvVar)?.Trim().ToLowerInvariant() is "1" or "true" or "yes";
 
     /// <summary>
     /// The token to ask for, or null where the manager may do without: on an address only this
@@ -39,12 +54,12 @@ internal static class ManagerAuth
     /// </summary>
     internal static string? TokenFor(ManagerConfig config, Func<string, string?> getenv, Action<string> unprotected)
     {
-        foreach (var token in new[] { config.AuthToken, getenv(TokenEnvVar) })
+        foreach (var token in new[] { config.AuthToken, getenv(config.AuthTokenEnvVar) })
         {
             if (!string.IsNullOrWhiteSpace(token)) return token.Trim();
         }
 
-        if (getenv(AllowUnauthenticatedEnvVar)?.Trim().ToLowerInvariant() is "1" or "true" or "yes")
+        if (OptedOut(getenv))
         {
             unprotected("explicit_opt_out");
             return null;

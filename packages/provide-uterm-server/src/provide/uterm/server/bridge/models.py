@@ -206,6 +206,12 @@ class WorkerTermState:
     # ``WorkerTermState.GraphicalSession``.
     graphical_session: GraphicalSession | None = None
 
+    def detach_worker(self) -> None:
+        """A tunnel's screen belongs only to its current connection."""
+        if self.is_tunnel_worker:
+            self.last_snapshot = None
+        self.worker_ws = None
+
     @property
     def lease(self) -> HijackLease:
         """Construct a :class:`HijackLease` view over this state's hijack fields.
