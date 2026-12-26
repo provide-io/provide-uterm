@@ -23,6 +23,7 @@ func (s *Server) dispatchBrowserMessage(ctx context.Context, conn *websocket.Con
 	mtype, _ := msg["type"].(string)
 	switch mtype {
 	case "input":
+		s.deckTurn(workerID, bc, msg)
 		s.browserInput(ctx, workerID, bc, msg)
 	case "hijack_request":
 		return s.browserHijackRequest(ctx, conn, workerID, bc, role, owned)
