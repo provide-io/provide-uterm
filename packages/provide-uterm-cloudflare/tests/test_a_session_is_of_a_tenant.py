@@ -90,7 +90,9 @@ async def _answer(door: dict[str, Any], session_id: str, person: str) -> tuple[i
     if body is not None and "url" in body:
         body = {"url": "https://hooks.example.com/hook"}  # The corpus' own is one that no Worker may send to.
     answer = await fleet_of_all().ask(_path(door["path"], session_id), WHO[person], door["method"], body)
-    return answer.status, str(answer.body).replace(session_id, "*")
+    # A recording is a stream, which is read to its end.
+    text = answer.body.text() if hasattr(answer.body, "text") else str(answer.body)
+    return answer.status, text.replace(session_id, "*")
 
 
 @pytest.mark.parametrize("door", DOORS)
