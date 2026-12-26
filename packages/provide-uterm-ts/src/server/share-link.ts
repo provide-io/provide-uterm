@@ -29,7 +29,8 @@ export const linkCookie = (sessionId: string): string => `uterm_tunnel_${session
 /** The session whose link counts at `path`, with the pages mounted at `appPath`. */
 export function sharedSession(path: string, appPath: string): string | undefined {
   const pages = `${mountPrefix(appPath)}/`;
-  const page = path.startsWith(pages) ? path.slice(pages.length) : "";
+  // What is not below them begins with a slash, and is none of them.
+  const page = path.startsWith(pages) ? path.slice(pages.length) : path;
   return (
     new RegExp(`^/api/sessions/(${ID})(?:/.*)?$`, "u").exec(path)?.[1] ??
     new RegExp(`^/ws/browser/(${ID})/term$`, "u").exec(path)?.[1] ??
@@ -77,8 +78,8 @@ export function withLink(
 ): Known {
   const { app_path: appPath } = settingsOf<{ app_path: string }>(app, "ui");
   const sessionId = sharedSession(decodedPath(path), appPath);
-  const token = sessionId === undefined ? undefined : cookiesOf(headers).get(linkCookie(sessionId));
-  if (sessionId === undefined || token === undefined) {
+  const token = sessionId && cookiesOf(headers).get(linkCookie(sessionId));
+  if (!sessionId || !token) {
     return { principal: own };
   }
   const which = tunnelsOf(app).holderOf(sessionId, token, clientAddress);

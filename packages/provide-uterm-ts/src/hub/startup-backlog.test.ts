@@ -221,6 +221,24 @@ describe("a browser that is being greeted", () => {
     expect([browser.got, other.got]).toEqual([["ab"], ["b"]]);
   });
 
+  it("misses nothing that is not for it, and nobody else misses anything", async () => {
+    await register();
+    const [watcher, greetedOne] = [Object.assign(new FakeBrowser(), { onlyWatches: true }), new FakeBrowser()];
+    await connections.registerBrowser(WORKER, watcher, "viewer", { deferBroadcast: true });
+    await connections.registerBrowser(WORKER, greetedOne, "viewer", { deferBroadcast: true });
+    await connections.activateBrowserBroadcasts(WORKER, greetedOne);
+    await router.broadcast(WORKER, { type: "fanout_input", data: "ls" });
+    expect([...hub.startupPendingFrames.keys()]).toEqual([browser]);
+  });
+
+  it("is told a frame as it is when no rule is for it", async () => {
+    hub.outputRules = async () => [];
+    await register();
+    await router.broadcast(WORKER, { type: "analysis", raw: "x" });
+    await greeted();
+    expect(browser.got).toEqual([{ type: "analysis", raw: "x" }]);
+  });
+
   it("leaves nothing when it disconnects", async () => {
     await register();
     await print("a");

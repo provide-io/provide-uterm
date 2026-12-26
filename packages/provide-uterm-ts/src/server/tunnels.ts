@@ -153,7 +153,7 @@ export class Tunnels {
       logger.info(about, "tunnel_token_expired");
       return undefined;
     }
-    if (this.#settings.ip_binding && tunnel.issuedIp !== null && tunnel.issuedIp !== about.source_ip) {
+    if (tunnel.issuedIp !== null && tunnel.issuedIp !== about.source_ip) {
       logger.info(about, "tunnel_token_ip_mismatch");
       return undefined;
     }
