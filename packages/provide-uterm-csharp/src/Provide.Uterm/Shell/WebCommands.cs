@@ -96,7 +96,7 @@ internal static partial class WebCommands
             return Error(ex.Message);
         }
 
-        if (renderImage is null) return Error("cannot decode image: no renderer configured");
+        renderImage ??= Render.PictureReader.Decode;
         IReadOnlyList<string> frames;
         double fps;
         try
