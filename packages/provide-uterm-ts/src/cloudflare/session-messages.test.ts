@@ -395,13 +395,15 @@ describe("what else a browser says", () => {
 
 describe("a browser that does not keep up", () => {
   /** With 2 KiB on their way at most, and somebody 2 KiB behind. */
-  async function behind() {
+  async function behind(screen = true) {
     const { app, worker } = await hosted({
       BACKPRESSURE_HIGH_WATER_BYTES: "2048",
       BACKPRESSURE_LOW_WATER_BYTES: "1024",
       BACKPRESSURE_ACK_GRACE_S: "30",
     });
-    await app.say(worker, { type: "snapshot", screen: "$ ", cols: 80, ts: 1 });
+    if (screen) {
+      await app.say(worker, { type: "snapshot", screen: "$ ", cols: 80, ts: 1 });
+    }
     const slow = await app.browser("viewer");
     await app.say(slow, { type: "ack", bytes: 0 });
     await app.say(worker, "x".repeat(2048));
@@ -443,6 +445,23 @@ describe("a browser that does not keep up", () => {
     later(31);
     await app.say(worker, "next");
     expect(slow.take()).toEqual([{ type: "snapshot", screen: "$ ", cols: 80, ts: 1 }, typed("next")]);
+  });
+
+  it("is shown the screen once it has caught up, and nobody else is", async () => {
+    const { app, slow } = await behind();
+    const quick = await app.browser("viewer", "viewer-2");
+    quick.take();
+    await app.say(slow, { type: "ack", bytes: 2048 });
+    expect(slow.take()).toEqual([{ type: "snapshot", screen: "$ ", cols: 80, ts: 1 }]);
+    expect(quick.take()).toEqual([]);
+  });
+
+  it("is shown a screen as soon as there is one", async () => {
+    const { app, worker, slow } = await behind(false);
+    worker.take();
+    await app.say(slow, { type: "ack", bytes: 2048 });
+    expect(slow.take()).toEqual([]);
+    expect(worker.take()).toEqual([flow("flow_resume"), expect.objectContaining({ type: "snapshot_req" })]);
   });
 
   it("is waited for no longer when it leaves", async () => {

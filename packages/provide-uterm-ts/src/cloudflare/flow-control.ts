@@ -114,7 +114,8 @@ export class FlowController {
 
   /** What one browser has outstanding. */
   #inflight(wsId: string): number {
-    return (this.#sent.get(wsId) ?? 0) - (this.#acked.get(wsId) ?? 0);
+    // Whoever is asked about has acknowledged something, which so was sent.
+    return (this.#sent.get(wsId) as number) - (this.#acked.get(wsId) as number);
   }
 
   /**
