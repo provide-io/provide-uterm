@@ -28,6 +28,7 @@
  *   message for either is an oracle for whether a guess was well-formed.
  */
 
+import { type ControlPlane, MemoryControlPlane } from "../controlplane/index.ts";
 import type { OutboundWay } from "../egress/index.ts";
 import { ANONYMOUS_SUBJECT, ApiKeyStore, anonymousPrincipal } from "../serverauth/index.ts";
 import { coerceServerConfig, SERVER_CONFIG_DEFAULTS, type SecurityPosture } from "../serverconfig/index.ts";
@@ -65,8 +66,8 @@ export interface ServerAppOptions {
   recordings: RecordingAccess;
   /** The version health reports. */
   version: string;
-  /** Which store is behind the control plane, as health reports it. */
-  controlPlaneBackend: string;
+  /** Where state is kept, across a restart if it is on disk. In memory unless given. Closed by the application. */
+  controlPlane?: ControlPlane | undefined;
   /** When the process started, in seconds. */
   startupTime: number;
   /** How services the operator configured are reached. The platform's own way unless a test says otherwise. */
@@ -137,6 +138,7 @@ export interface ServerApp {
 /** The parts of the app an operational handler reads. */
 interface BuiltApp {
   options: ServerAppOptions;
+  controlPlane: ControlPlane;
   ready: boolean;
 }
 
@@ -154,7 +156,7 @@ const PROBES = new Map<string, Probe>([
         startupTime: app.options.startupTime,
         version: app.options.version,
         activeSessions: app.options.registry.size,
-        controlPlaneBackend: app.options.controlPlaneBackend,
+        controlPlaneBackend: app.controlPlane.backend,
         now: (app.options.now ?? (() => Date.now() / 1000))(),
       }),
   ],
@@ -166,11 +168,13 @@ const FEATURE_SOCKETS = FEATURES.flatMap(({ sockets = [] }) => sockets);
 
 /** Build the application. */
 export function createServerApp(options: ServerAppOptions): ServerApp {
-  const app: BuiltApp = { options, ready: true };
+  const controlPlane = options.controlPlane ?? new MemoryControlPlane();
+  const app: BuiltApp = { options, controlPlane, ready: true };
   const { revocations } = options.hub.authorization;
   const clock = options.now ?? (() => Date.now() / 1000);
   const parts: Omit<AppServices, "identity"> = {
     ...options,
+    controlPlane,
     audit: new AuditLog(options.logger, options.now),
     revocations,
     streams: new EventStreams(options.hub.maxConnectionsPerPrincipal),
@@ -287,8 +291,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     const stop = async () => {
       app.ready = false;
       await Promise.all(stops.map((one) => one()));
+      // The last thing: what ends may still have something to write down.
+      await controlPlane.close();
     };
     try {
+      await controlPlane.migrate();
       for (const begin of FEATURES.flatMap(({ services: all = [] }) => all)) {
         stops.push(await begin(services));
       }

@@ -103,10 +103,10 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "auth.gateways": refused("it lets nobody in through an SSH gateway"),
   "auth.ssh_key_max_idle_days": warned("it lets nobody in through an SSH gateway"),
 
-  "control_plane.backend": refused("it keeps its state in memory only, so nothing would be stored"),
-  "control_plane.database_url": warned("it keeps its state in memory only"),
-  "control_plane.reap_interval_s": warned("it keeps nothing that has to be reaped"),
-  "control_plane.reap_retention_s": warned("it keeps nothing that has to be reaped"),
+  "control_plane.backend": applied("whether resume tokens are there after a restart"),
+  "control_plane.database_url": applied("the file they are in"),
+  "control_plane.reap_interval_s": applied("how often what is out of date is dropped from it"),
+  "control_plane.reap_retention_s": applied("how long it is kept before"),
 
   "ui.app_path": applied("where the pages are"),
   "ui.assets_path": applied("where the frontend's files are"),

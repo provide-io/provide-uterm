@@ -23,6 +23,7 @@ import { encodeJwt } from "../serverauth/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { noopLogger } from "../telemetry/index.ts";
 import { authProbes, idpAnswer } from "../testing/auth-setting-probes.ts";
+import { controlPlaneProbes } from "../testing/control-plane-probes.ts";
 import { must } from "../testing/golden.ts";
 import { governanceAnswer, governanceProbes } from "../testing/governance-setting-probes.ts";
 import { Issuer } from "../testing/issuer.ts";
@@ -203,6 +204,7 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
   ...pageProbes(JWT, bearer),
   ...recordingProbes(directories),
   ...sweepProbes(directories[0]),
+  ...controlPlaneProbes(directories[0]),
   ...governanceProbes(() => engineUrl),
   ...authProbes(
     () => engineUrl,

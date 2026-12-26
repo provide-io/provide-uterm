@@ -19,7 +19,7 @@
  */
 
 import { PatternDetector } from "../annotation/index.ts";
-import { type ControlPlane, MemoryControlPlane } from "../controlplane/index.ts";
+import { bootstrapControlPlane, type ControlPlane, databasePath } from "../controlplane/index.ts";
 import { effectiveAllowLoopbackDestinations, type WebhookEgressConfig } from "../egress/index.ts";
 import { pyStrip } from "../pycompat/index.ts";
 import { type AuthSettings, applyCfAccessTeamDomain, type DevIdpAuthConfig, setupDevIdp } from "../serverauth/index.ts";
@@ -51,6 +51,7 @@ import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts"
 import { INITIAL_METRICS } from "./operations.ts";
 import type { OutputPolicy } from "./output-policy.ts";
 import { policyWebhookOf } from "./policy-webhook.ts";
+import { ControlPlaneResumeStore } from "./resume-store.ts";
 import { SessionHub } from "./session-hub.ts";
 import { SessionLifecycle } from "./session-lifecycle.ts";
 import { buildRecordingStore, recordingSettingsFrom } from "./session-recording.ts";
@@ -225,6 +226,22 @@ function checkedConfig(options: BootstrapOptions): Record<string, unknown> {
   return coerceServerConfig(merged);
 }
 
+/** Where state is kept. A database is opened when the server starts. */
+function controlPlaneOf(config: Readonly<Record<string, unknown>>): ControlPlane {
+  const { backend, database_url: url } = section(config, "control_plane");
+  if (backend === "memory") {
+    return bootstrapControlPlane({ backend });
+  }
+  // The schema has seen to it that there is one.
+  const databaseUrl = url as string;
+  try {
+    databasePath(databaseUrl);
+  } catch (error) {
+    refuse(`control_plane.database_url: ${(error as Error).message}`);
+  }
+  return bootstrapControlPlane({ backend: "sqlite", databaseUrl });
+}
+
 /** How the audit chain is kept, if one is. The schema has seen to the file's name. */
 function auditChainSettings(
   config: Readonly<Record<string, unknown>>,
@@ -303,8 +320,11 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   const fleet = governanceWebhook({ config, outbound: options.outbound, clock }, "telemetry_webhook");
   registerHostedConnectors(options.logger ?? getLogger("provide.uterm.server.connectors"));
   const policyWebhook = policyWebhookOf(config, options.now);
+  const controlPlane = controlPlaneOf(config);
   const hub = new SessionHub({
     wallNow: options.now,
+    // One in memory is no use for tokens: it would copy them all for each.
+    resumeStore: controlPlane.backend === "sqlite" ? new ControlPlaneResumeStore(controlPlane, clock) : undefined,
     inputPolicy: options.inputPolicy ?? (policyWebhook && new WebhookInputPolicyGate(policyWebhook)),
     outputPolicy: options.outputPolicy,
     restAcquireRate: config.rest_acquire_rate_limit_per_sec as number,
@@ -369,11 +389,11 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     sessions,
     recordings: runtimes,
     version: SERVER_VERSION,
-    controlPlaneBackend: String(section(config, "control_plane").backend),
+    controlPlane,
     startupTime: (options.now ?? (() => Date.now() / 1000))(),
     now: options.now,
     logger: options.logger,
-    auditChain: auditChainSettings(config, new MemoryControlPlane()),
+    auditChain: auditChainSettings(config, controlPlane),
     securityHeaders: resolveSecurityHeaders(security),
     frontendDir: options.frontendDir,
     allowedOrigins: section(config, "server").allowed_origins as string[],

@@ -150,7 +150,7 @@ describe("a setting that must not be ignored", () => {
     const document = {
       server: { title: "x" },
       recording: { screen_interval_s: 60 },
-      control_plane: { backend: "sqlite", database_url: "sqlite:///x" },
+      pam: { notify_socket: "/run/x" },
     };
     let message = "";
     try {
@@ -159,7 +159,7 @@ describe("a setting that must not be ignored", () => {
       ({ message } = error as Error);
     }
     expect(message.split("\n").map((line) => line.split(":")[0])).toEqual([
-      "control_plane.backend",
+      "pam.notify_socket",
       "recording.screen_interval_s",
     ]);
     expect(warn).not.toHaveBeenCalled();

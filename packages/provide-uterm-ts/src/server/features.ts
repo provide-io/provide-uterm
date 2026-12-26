@@ -10,6 +10,7 @@ import { APPROVALS } from "./approval-routes.ts";
 import { APPROVALS_SWEEP } from "./approvals-sweep.ts";
 import { AUDIT_CHAIN } from "./audit-log.ts";
 import { BEHAVIORAL_AUDIT } from "./behavioral-audit.ts";
+import { CONTROL_PLANE } from "./control-plane.ts";
 import { SESSION_EVENTS } from "./event-routes.ts";
 import { FANOUT } from "./fanout.ts";
 import type { ServerFeature } from "./feature.ts";
@@ -46,6 +47,7 @@ export const FEATURES: readonly ServerFeature[] = [
   APPROVALS,
   APPROVALS_SWEEP,
   AUDIT_CHAIN,
+  CONTROL_PLANE,
   TUNNEL_TOKENS,
   TUNNELS,
   API_KEYS,

@@ -33,8 +33,7 @@ const JWKS = { ...JWT_AUTH, jwt_public_key_pem: null, jwt_algorithms: ["RS256"] 
 
 describe("a URL with credentials in it", () => {
   it.each([
-    ["control_plane.database_url", { control_plane: { database_url: at("postgresql") } }],
-    ["control_plane.backend", { control_plane: { backend: "sqlite", database_url: at("postgresql") } }],
+    ["control_plane.database_url", { control_plane: { backend: "sqlite", database_url: at("postgresql") } }],
     ["control_plane.database_url", { control_plane: { database_url: [at("postgresql")] } }],
     ["auth.webhook_idp_url", { auth: { webhook_idp_url: at("http") } }],
     ["auth.jwt_jwks_url", { auth: { ...JWKS, jwt_jwks_url: at("http") } }],

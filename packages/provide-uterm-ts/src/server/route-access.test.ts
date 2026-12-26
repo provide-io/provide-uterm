@@ -41,6 +41,7 @@ const GUARDED = [
   "DELETE /api/sessions/{session_id}/webhooks/{webhook_id}",
   "DELETE /api/tunnels/{tunnel_id}/tokens",
   "GET /api/approvals",
+  "GET /api/durability/capabilities",
   "GET /api/fanout/groups",
   "GET /api/graphical-targets",
   "GET /api/graphical-targets/{target_id}",

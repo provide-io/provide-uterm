@@ -75,9 +75,13 @@ What they may do its own rules decide, or the policy engine of
 `governance.authz_webhook_url`.
 
 With `audit.chain_enabled` it writes down who did what in `audit.chain_file`, each
-record chained to the one before, and checks that file at every start. It keeps
-its state in memory, so it cannot tell that the last records were cut off while
-it was not running.
+record chained to the one before, and checks that file at every start.
+
+With `control_plane.backend = "sqlite"` it keeps its resume tokens and how far that
+audit chain goes in the database of `control_plane.database_url`, so that it notices
+if the last records were cut off while it was not running. With the default,
+`memory`, neither is there after a restart. The rest of its state never is, and
+`GET /api/durability/capabilities` says so.
 
 A session runs on the `shell`, `telnet`, `ssh`, `websocket`, `pty` or `ushell`
 connector, and reaches only the hosts the egress rules of `[security]` allow.
@@ -160,7 +164,6 @@ refused:
 | Setting | Because the server |
 |---|---|
 | `auth.gateways` | lets nobody in through an SSH gateway |
-| `control_plane.backend` | keeps its state in memory only |
 | `recording.store_type` other than `local`, `memory` and `null` | delivers no recording to a webhook |
 | `recording.screen_interval_s` | samples no screens between those a session sends |
 | `session_persistence.persist_capture`, `session_persistence.previous_keep_days` | keeps no captured sessions |
