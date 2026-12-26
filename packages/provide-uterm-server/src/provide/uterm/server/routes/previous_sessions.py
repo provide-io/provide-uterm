@@ -109,6 +109,11 @@ async def caller_standing(p: Principal, az: AuthorizationService) -> Standing:
     )
 
 
+async def _was_theirs(p: Principal, az: AuthorizationService, record: CaptureRecord) -> bool:
+    """Whether the session was of the caller's tenant. That it was public then is for those who watched."""
+    return await az.belongs(p, record.definition)
+
+
 async def may_read_previous(p: Principal, az: AuthorizationService, standing: Standing, record: CaptureRecord) -> bool:
     """Whether *p* may read an ended session: its owner, its admin, or an operator of one not private.
 
@@ -118,7 +123,9 @@ async def may_read_previous(p: Principal, az: AuthorizationService, standing: St
     *standing* (:func:`caller_standing`).
     """
     definition = record.definition
-    if p.subject_id.startswith("share:") or not await az.can_read_session(p, definition):
+    if p.subject_id.startswith("share:") or not await _was_theirs(p, az, record):
+        return False
+    if not await az.can_read_session(p, definition):
         return False
     if await az.is_owner(p, definition):
         return True
@@ -143,7 +150,7 @@ async def get_previous_session(request: Request, session_id: SessionId) -> dict[
     az = authz(request)
     store = _store(request)
     kept = store.previous_summary(session_id) if store is not None else None
-    if store is None or kept is None:
+    if store is None or kept is None or not await _was_theirs(p, az, kept):
         raise _unknown(session_id)
     # Decided on the listing's copy, before the file with the screen is read.
     if not await may_read_previous(p, az, await caller_standing(p, az), kept):
@@ -213,7 +220,7 @@ async def update_previous_session(request: Request, session_id: SessionId) -> di
     az = authz(request)
     store = _store(request)
     kept = store.previous_summary(session_id) if store is not None else None
-    if store is None or kept is None:
+    if store is None or kept is None or not await _was_theirs(p, az, kept):
         raise _unknown(session_id)
     if not await may_update_previous(p, az, kept):
         raise HTTPException(status_code=403, detail="admin privileges required")

@@ -123,7 +123,7 @@ async def test_in_memory_approval_store_awaits_async_on_expired() -> None:
 
 async def test_approvals_router_error_paths() -> None:
     import time as _time
-    from unittest.mock import MagicMock
+    from unittest.mock import AsyncMock, MagicMock
 
     from fastapi import HTTPException
 
@@ -157,7 +157,8 @@ async def test_approvals_router_error_paths() -> None:
     authz.is_admin = _is_admin
 
     req_admin = MagicMock()
-    req_admin.state.uterm_principal = MagicMock()
+    req_admin.state.uterm_principal = MagicMock(tenant_id=None)
+    req_admin.app.state.uterm_registry.get_definition = AsyncMock(return_value=None)
     req_admin.app.state.uterm_hub = hub
     req_admin.app.state.uterm_authz = authz
 

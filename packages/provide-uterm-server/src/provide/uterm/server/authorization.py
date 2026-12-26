@@ -222,7 +222,7 @@ class LocalAuthorizationProvider:
         return scope is None or scope == session.session_id
 
     async def is_owner(self, principal: Principal, session: SessionDefinition) -> bool:
-        return session.owner is not None and session.owner == principal.subject_id
+        return (session.owner, session.tenant_id) == (principal.subject_id, principal.tenant_id)
 
     async def can_read_session(self, principal: Principal, session: SessionDefinition) -> bool:
         if not await self.has_capability(principal, "session.read"):
@@ -327,6 +327,7 @@ class WebhookAuthorizationProvider:
         payload = {
             "principal": {
                 "subject_id": principal.subject_id,
+                "tenant_id": principal.tenant_id,
                 "roles": list(principal.roles),
                 "scopes": list(principal.scopes),
                 "claims": principal.claims,
@@ -348,7 +349,11 @@ class WebhookAuthorizationProvider:
     async def capabilities_for(self, principal: Principal) -> frozenset[Capability]:
         # Webhooks usually return specific booleans, but for full cap sets we might need a separate endpoint.
         # Fallback to empty if not implemented or error.
-        payload = {"subject_id": principal.subject_id, "action": "capabilities"}
+        payload = {
+            "subject_id": principal.subject_id,
+            "tenant_id": principal.tenant_id,
+            "action": "capabilities",
+        }
         body = json.dumps(payload, separators=(",", ":")).encode()
         try:
             resp = await self._post(body)
@@ -364,16 +369,7 @@ class WebhookAuthorizationProvider:
         return await self._check(principal, capability)
 
     async def is_admin(self, principal: Principal) -> bool:
-        """Finding #8: delegate admin-check to the webhook.
-
-        Without this method, ``AuthorizationService.is_admin`` falls back to
-        ``LocalAuthorizationProvider().is_admin`` and consults
-        ``principal.roles`` directly — bypassing the webhook policy.  A
-        webhook-driven deployment that revoked a user's admin role at the
-        policy engine would still have callers pass admin checks because the
-        ``admin`` role string is still in their JWT.  Delegating to the
-        webhook keeps a single source of truth.
-        """
+        """Ask the policy: the role in a token says nothing about one that it has taken away."""
         return await self._check(principal, "admin")
 
     async def is_owner(self, principal: Principal, session: SessionDefinition) -> bool:
@@ -402,6 +398,7 @@ class WebhookAuthorizationProvider:
         payload = {
             "principal": {
                 "subject_id": principal.subject_id,
+                "tenant_id": principal.tenant_id,
                 "roles": list(principal.roles),
             },
             "session_id": session.session_id,
@@ -638,8 +635,34 @@ class AuthorizationService:
             return True
         return not principal.is_only_a_link and await self.is_admin(principal)
 
+    async def belongs(self, principal: Principal, thing: SessionDefinition | ConnectionProfile) -> bool:
+        """Whether a session or a profile is of the tenant of *principal*, who reaches nothing of another.
+
+        Asked ahead of the provider, so none can let anybody else in. Without a
+        tenant, an admin is one of the whole server, and a grant that names one
+        session is good for it, whichever tenant that is of.
+        """
+        if principal.tenant_id is not None or thing.tenant_id is None:
+            return principal.tenant_id == thing.tenant_id
+        session_id = getattr(thing, "session_id", None)
+        return (session_id is not None and principal.names_session(session_id)) or await self.is_admin(principal)
+
+    async def reaches(self, principal: Principal, session: SessionDefinition) -> bool:
+        """Whether *principal* is in the session's tenant, or holds a link to the session."""
+        for one in self._identities(principal):
+            if await self.belongs(one, session):
+                return True
+        return False
+
+    async def can_know_of(self, principal: Principal, session: SessionDefinition) -> bool:
+        """Whether the session is there for *principal*, who is told otherwise that there is none of that id."""
+        return session.visibility == "public" or await self.reaches(principal, session)
+
+    async def _may_deal_with(self, principal: Principal, thing: SessionDefinition | ConnectionProfile) -> bool:
+        return await self.can_use_connector(principal, thing.connector_type) and await self.belongs(principal, thing)
+
     async def is_owner(self, principal: Principal, session: SessionDefinition) -> bool:
-        if not await self.can_use_connector(principal, session.connector_type):
+        if not await self._may_deal_with(principal, session):
             return False
         provider: Any = self._judge_of(principal)
         method = getattr(provider, "is_owner", None)
@@ -669,6 +692,10 @@ class AuthorizationService:
         # webhook, a visibility of "public" -- can readmit a revoked viewer.
         if self.share_viewer_revoked(principal, session.session_id):
             return False
+        # Whoever is not of its tenant may watch a public session, and has no part in its past.
+        watching = what == "can_read_session" and session.visibility == "public"
+        if not watching and not await self.belongs(principal, session):
+            return False
         method = getattr(self._provider, what, None)
         if not callable(method):
             method = getattr(LocalAuthorizationProvider(), what)
@@ -686,7 +713,7 @@ class AuthorizationService:
 
         A tunnel link counts for nothing here; see :meth:`can_drive_session`.
         """
-        if not await self.can_use_connector(principal, session.connector_type):
+        if not await self._may_deal_with(principal, session):
             return False
         provider: Any = self._judge_of(principal)
         method = getattr(provider, "can_mutate_session", None)
@@ -708,7 +735,7 @@ class AuthorizationService:
         return False
 
     async def can_read_profile(self, principal: Principal, profile: ConnectionProfile) -> bool:
-        if not await self.can_use_connector(principal, profile.connector_type):
+        if not await self._may_deal_with(principal, profile):
             return False
         provider: Any = self._judge_of(principal)
         method = getattr(provider, "can_read_profile", None)
@@ -717,7 +744,7 @@ class AuthorizationService:
         return await LocalAuthorizationProvider().can_read_profile(principal, profile)
 
     async def can_mutate_profile(self, principal: Principal, profile: ConnectionProfile) -> bool:
-        if not await self.can_use_connector(principal, profile.connector_type):
+        if not await self._may_deal_with(principal, profile):
             return False
         provider: Any = self._judge_of(principal)
         method = getattr(provider, "can_mutate_profile", None)
@@ -731,7 +758,10 @@ class AuthorizationService:
         provider = self._provider
         if not hasattr(provider, "resolve_browser_role"):
             provider = LocalAuthorizationProvider()
-        roles = [await provider.resolve_browser_role(one, session) for one in self._identities(principal)]
+        roles = [
+            await provider.resolve_browser_role(one, session) if await self.belongs(one, session) else "viewer"
+            for one in self._identities(principal)
+        ]
         return max(roles, key=_BROWSER_ROLES.index)
 
     async def aclose(self) -> None:

@@ -41,6 +41,7 @@ import asyncio
 import time
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import WebSocketDisconnect
@@ -631,7 +632,12 @@ async def test_only_an_admin_is_shown_the_command_that_waits(monkeypatch: Any, r
         ApprovalRequest("r1", WORKER_ID, "bob", "waits-here\n", ApprovalStatus.PENDING, now, now + 60)
     )
     ws = _FakeWebSocket(principal=Principal("alice", roles=frozenset({"admin"})))
-    ws.app = SimpleNamespace(state=SimpleNamespace(uterm_authz=AuthorizationService()))
+    ws.app = SimpleNamespace(
+        state=SimpleNamespace(
+            uterm_authz=AuthorizationService(),
+            uterm_registry=SimpleNamespace(get_definition=AsyncMock(return_value=None)),
+        )
+    )
     await _run(hub, ws)
     assert hub.activate_broadcasts_calls == [(WORKER_ID, ws)]
     assert ["waits-here" in str(text) for text in ws.sent_texts].count(True) == shown

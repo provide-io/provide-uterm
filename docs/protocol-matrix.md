@@ -441,9 +441,10 @@ and refuse the same files.
   `input_mode` `open`, `auto_start` true, `tags` `[]`, `recording_enabled`
   null, `created_at` now, `ephemeral` and `presence` false,
   `auto_transfer_idle_s` 30, `keystroke_queue` `display`). `session_id`,
-  `connector_type`, `connector_config`, `owner` and `visibility` are never
-  defaulted, since a default would change what the session connects to or who
-  reads it: without one, `bad session: <key>`.
+  `connector_type`, `connector_config`, `owner`, `tenant_id` and `visibility`
+  are never defaulted, since a default would change what the session connects to
+  or who reads it: without one, `bad session: <key>`. A `tenant_id` is null or
+  the id of a tenant as it is written.
 - Every key present is of its JSON type (`bad session: <key>`); `login` and
   `screen` have exactly their keys, with int64 numbers; `scrollback` is a list
   of strings; `saved_at` and `ended_at` are finite and not negative.
@@ -479,7 +480,7 @@ waited on.
   that scrolled off the top of the main screen (none from the alternate
   screen, or from a region that starts lower down). One that ended longer ago
   than its days (a login gone during a long downtime) is not written. Pruned
-  past its days at startup and hourly, and past 20 per owner, the newest kept;
+  past its days at startup and hourly, and past 20 per owner of a tenant, the newest kept;
   a definition with no owner counts against the PAM user its id names. With 0
   the file is deleted.
 - An admin can change a previous session's `owner` and `visibility` with

@@ -297,7 +297,7 @@ async def _quota_record() -> list[dict[str, Any]]:
     for name, current, cap in QUOTA_CASES:
         hub = _FakeHub(max_connections_per_principal=cap)
         manager = ConnectionManager(hub)  # type: ignore[arg-type]
-        hub._principal_browser_counts["alice"] = current
+        hub._principal_browser_counts["/alice"] = current
         ws = _WS("browser", _Principal("alice"))
         with mock.patch("time.monotonic", return_value=NOW):
             try:
@@ -313,7 +313,7 @@ async def _quota_record() -> list[dict[str, Any]]:
                 "admitted": admitted,
                 "reason": reason,
                 "code": code,
-                "after": hub._principal_browser_counts.get("alice", 0),
+                "after": hub._principal_browser_counts.get("/alice", 0),
             }
         )
     return records
@@ -360,7 +360,7 @@ async def _rollback_record() -> dict[str, Any]:
             raised = True
     return {
         "raised": raised,
-        "count_after": hub._principal_browser_counts.get("alice", 0),
+        "count_after": hub._principal_browser_counts.get("/alice", 0),
         "principal_tracked": ws in hub._ws_principal,
         "resume_token_tracked": ws in hub._ws_to_resume_token,
     }
@@ -396,7 +396,7 @@ async def _disconnect_record() -> list[dict[str, Any]]:
                 "rest_expiry": rest_expiry,
                 "owned_hijack": owned_hijack,
                 **outcome,
-                "count_after": hub._principal_browser_counts.get("alice", 0),
+                "count_after": hub._principal_browser_counts.get("/alice", 0),
                 "browsers_left": len(hub.registry._workers["w1"].browsers),
             }
         )

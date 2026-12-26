@@ -39,7 +39,7 @@ class FanOutGroup:
     group_id: str
     name: str
     worker_ids: list[str]  # target sessions
-    created_by: str  # principal subject_id
+    created_by: str  # who made it: "{tenant}/{subject}", the tenant empty for none
     created_at: float
     mode: str  # "parallel" | "sequential"
     stop_on_first_error: bool  # sequential only: halt if a session returns non-zero exit code
@@ -146,7 +146,11 @@ POST /api/fanout/groups/{group_id}/grants
 Create, list, delete, send, and grant all require an authenticated **global
 administrator**. A session-scoped admin is not a global administrator and is
 rejected before request parsing or group lookup. `created_by` is set from the
-resolved `Principal`.
+resolved `Principal`, as its tenant and its subject.
+
+Sessions belong to a tenant, and so do groups: an admin with a tenant puts only
+sessions of it into a group (one of another tenant is answered as an unknown
+one), and a grant is to somebody of the creator's own tenant.
 
 > **As-built (2026-06):** the shipped routes
 > (`server/bridge/fanout/_routes.py`) are `POST/GET /api/fanout/groups`,

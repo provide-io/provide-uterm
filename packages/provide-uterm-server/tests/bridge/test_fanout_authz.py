@@ -405,7 +405,7 @@ async def test_direct_send_fails_member_when_session_resolution_raises() -> None
     hub.approval_store = None
     controller = _authorized_controller(hub, resolve_session=AsyncMock(side_effect=RuntimeError("registry down")))
     await controller._store.save(
-        FanOutGroup(group_id="g", name="G", worker_ids=["w1"], created_by="admin", created_at=0.0)
+        FanOutGroup(group_id="g", name="G", worker_ids=["w1"], created_by="/admin", created_at=0.0)
     )
 
     result = await controller.send("g", "id", principal=ADMIN)
@@ -429,7 +429,7 @@ class TestFanOutObserverTransparency:
         hub.send_worker = AsyncMock(return_value=False)  # no workers connected
         hub.approval_store = None
         ctrl = _authorized_controller(hub, fanout_policy_gate=None)
-        group = FanOutGroup(group_id="g1", name="g", worker_ids=["wa", "wb"], created_by="alice", created_at=0.0)
+        group = FanOutGroup(group_id="g1", name="g", worker_ids=["wa", "wb"], created_by="/alice", created_at=0.0)
         await ctrl._store.save(group)
 
         await ctrl.send(
@@ -469,8 +469,8 @@ async def test_send_rechecks_current_session_authorization() -> None:
         resolve_session=resolve_session,
         can_read_session=can_read_session,
     )
-    group = FanOutGroup(group_id="g1", name="g", worker_ids=["w1"], created_by="alice", created_at=0.0)
-    await ctrl.create_group(group, principal="alice")
+    group = FanOutGroup(group_id="g1", name="g", worker_ids=["w1"], created_by="/alice", created_at=0.0)
+    await ctrl.create_group(group, principal="/alice")
 
     readable = False
     result = await ctrl.send(
@@ -503,11 +503,11 @@ async def test_group_grant_does_not_bypass_session_authorization() -> None:
         group_id="g1",
         name="g",
         worker_ids=["w1"],
-        created_by="alice",
+        created_by="/alice",
         created_at=0.0,
-        grants=["bob"],
+        grants=["/bob"],
     )
-    await ctrl.create_group(group, principal="alice")
+    await ctrl.create_group(group, principal="/alice")
 
     result = await ctrl.send(
         "g1",
@@ -528,7 +528,7 @@ async def test_direct_admin_cannot_send_to_a_guessed_group_without_group_acl() -
     hub.approval_store = None
     ctrl = _authorized_controller(hub)
     await ctrl._store.save(
-        FanOutGroup(group_id="other-group", name="G", worker_ids=["w1"], created_by="alice", created_at=0.0)
+        FanOutGroup(group_id="other-group", name="G", worker_ids=["w1"], created_by="/alice", created_at=0.0)
     )
 
     result = await ctrl.send(
@@ -552,7 +552,7 @@ async def test_direct_send_rejects_missing_string_and_non_admin_principals(princ
     hub.send_worker = AsyncMock(return_value=True)
     hub.approval_store = None
     ctrl = _authorized_controller(hub)
-    await ctrl._store.save(FanOutGroup(group_id="g", name="G", worker_ids=["w1"], created_by="admin", created_at=0.0))
+    await ctrl._store.save(FanOutGroup(group_id="g", name="G", worker_ids=["w1"], created_by="/admin", created_at=0.0))
 
     result = await ctrl.send("g", "id\n", principal=principal)
 
@@ -574,7 +574,7 @@ async def test_direct_send_fails_closed_when_authorizer_dependency_is_missing(mi
     }
     kwargs[{"admin": "is_global_admin", "resolve": "resolve_session", "read": "can_read_session"}[missing]] = None
     ctrl = FanOutController(hub, **kwargs)
-    await ctrl._store.save(FanOutGroup(group_id="g", name="G", worker_ids=["w1"], created_by="admin", created_at=0.0))
+    await ctrl._store.save(FanOutGroup(group_id="g", name="G", worker_ids=["w1"], created_by="/admin", created_at=0.0))
 
     result = await ctrl.send("g", "id\n", principal=ADMIN)
 
@@ -592,7 +592,7 @@ async def test_policy_context_uses_actual_strongest_role() -> None:
     gate.intercept_fanout = AsyncMock(return_value=MagicMock(action="deny", reason="blocked"))
     ctrl = _authorized_controller(hub, fanout_policy_gate=gate, is_global_admin=AsyncMock(return_value=True))
     await ctrl._store.save(
-        FanOutGroup(group_id="g", name="G", worker_ids=["w1"], created_by="operator", created_at=0.0)
+        FanOutGroup(group_id="g", name="G", worker_ids=["w1"], created_by="/operator", created_at=0.0)
     )
     principal = Principal(subject_id="operator", roles=frozenset({"operator", "viewer"}))
 

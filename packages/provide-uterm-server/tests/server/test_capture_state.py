@@ -202,6 +202,7 @@ async def test_an_ended_session_becomes_a_previous_session(tmp_path: Path) -> No
             "id": SID,
             "display_name": "suokki (pts/3) [live]",
             "owner": "alice",
+            "tenant_id": None,
             "ended_at": clock.now,
             "cols": 80,
             "rows": 24,

@@ -8,7 +8,7 @@ Targets in ``provide.uterm.server.bridge.hub.connection``:
 
 * :meth:`ConnectionManager.register_browser` (64 mutants)
 * :meth:`ConnectionManager._rollback_browser_quota` (6 mutants)
-* :meth:`ConnectionManager._browser_principal_subject_id`
+* :meth:`ConnectionManager._counted_person`
 * :meth:`ConnectionManager.activate_browser_broadcasts` (7 mutants)
 
 Every observable is pinned: the full returned dict (all six keys and their
@@ -88,7 +88,7 @@ class _FakeResumeStore:
 
 
 # ===========================================================================
-# _browser_principal_subject_id
+# _counted_person
 # ===========================================================================
 
 
@@ -96,33 +96,33 @@ class TestBrowserPrincipalSubjectId:
     def test_no_state_returns_none(self) -> None:
         """No ``state`` attribute at all -> None (exempt)."""
         ws = object()  # bare object: getattr(ws, "state", None) is None
-        assert TermHub().connection_mgr._browser_principal_subject_id(ws) is None
+        assert TermHub().connection_mgr._counted_person(ws) is None
 
     def test_no_uterm_principal_returns_none(self) -> None:
         """state present but no uterm_principal -> None."""
         ws = _ws_no_principal()
-        assert TermHub().connection_mgr._browser_principal_subject_id(ws) is None
+        assert TermHub().connection_mgr._counted_person(ws) is None
 
     def test_anonymous_subject_returns_none(self) -> None:
         """subject_id == 'anonymous' is exempt -> None."""
         ws = _ws_with_principal("anonymous")
-        assert TermHub().connection_mgr._browser_principal_subject_id(ws) is None
+        assert TermHub().connection_mgr._counted_person(ws) is None
 
     def test_empty_subject_returns_none(self) -> None:
         """Empty subject_id is exempt -> None."""
         ws = _ws_with_principal("")
-        assert TermHub().connection_mgr._browser_principal_subject_id(ws) is None
+        assert TermHub().connection_mgr._counted_person(ws) is None
 
     def test_concrete_subject_returns_id(self) -> None:
         """A concrete, non-anonymous subject_id is returned verbatim."""
         ws = _ws_with_principal("alice")
-        assert TermHub().connection_mgr._browser_principal_subject_id(ws) == "alice"
+        assert TermHub().connection_mgr._counted_person(ws) == "/alice"
 
     def test_principal_missing_subject_id_attr_returns_none(self) -> None:
         """Principal object without subject_id attr -> '' -> None."""
         ws = _make_ws()
         ws.state = types.SimpleNamespace(uterm_principal=object())
-        assert TermHub().connection_mgr._browser_principal_subject_id(ws) is None
+        assert TermHub().connection_mgr._counted_person(ws) is None
 
 
 # ===========================================================================
@@ -303,8 +303,8 @@ class TestRegisterBrowserQuota:
         ws = _ws_with_principal("alice")
 
         await hub.register_browser("w1", ws, "viewer")
-        assert hub._principal_browser_counts["alice"] == 1
-        assert hub._ws_principal[ws] == "alice"
+        assert hub._principal_browser_counts["/alice"] == 1
+        assert hub._ws_principal[ws] == "/alice"
 
     async def test_second_connection_increments_to_two(self) -> None:
         """A second connection for the same principal increments to 2 (current+1)."""
@@ -315,16 +315,16 @@ class TestRegisterBrowserQuota:
 
         await hub.register_browser("w1", ws1, "viewer")
         await hub.register_browser("w1", ws2, "viewer")
-        assert hub._principal_browser_counts["alice"] == 2
-        assert hub._ws_principal[ws1] == "alice"
-        assert hub._ws_principal[ws2] == "alice"
+        assert hub._principal_browser_counts["/alice"] == 2
+        assert hub._ws_principal[ws1] == "/alice"
+        assert hub._ws_principal[ws2] == "/alice"
 
     async def test_at_limit_raises_1008_and_does_not_increment(self) -> None:
         """At the limit: WebSocketException(1008), count unchanged, ws unmapped."""
         hub = TermHub(max_connections_per_principal=1)
         await _seed_worker(hub, "w1", WorkerTermState())
         # Pre-seed the principal at exactly the limit.
-        hub._principal_browser_counts["alice"] = 1
+        hub._principal_browser_counts["/alice"] = 1
         ws = _ws_with_principal("alice")
 
         with pytest.raises(WebSocketException) as ei:
@@ -332,7 +332,7 @@ class TestRegisterBrowserQuota:
         assert ei.value.code == 1008
         assert ei.value.reason == "too many connections"
         # No increment past the cap, and the rejected ws is not recorded.
-        assert hub._principal_browser_counts["alice"] == 1
+        assert hub._principal_browser_counts["/alice"] == 1
         assert ws not in hub._ws_principal
         # Rejected ws never landed in the browsers map.
         assert ws not in hub.registry._workers["w1"].browsers
@@ -341,24 +341,24 @@ class TestRegisterBrowserQuota:
         """current > limit also triggers 1008 (>= comparison, not ==)."""
         hub = TermHub(max_connections_per_principal=2)
         await _seed_worker(hub, "w1", WorkerTermState())
-        hub._principal_browser_counts["alice"] = 3  # already over
+        hub._principal_browser_counts["/alice"] = 3  # already over
         ws = _ws_with_principal("alice")
 
         with pytest.raises(WebSocketException) as ei:
             await hub.register_browser("w1", ws, "viewer")
         assert ei.value.code == 1008
-        assert hub._principal_browser_counts["alice"] == 3
+        assert hub._principal_browser_counts["/alice"] == 3
 
     async def test_just_under_limit_allowed(self) -> None:
         """current == limit-1 is allowed and increments to limit."""
         hub = TermHub(max_connections_per_principal=3)
         await _seed_worker(hub, "w1", WorkerTermState())
-        hub._principal_browser_counts["alice"] = 2  # one below cap of 3
+        hub._principal_browser_counts["/alice"] = 2  # one below cap of 3
         ws = _ws_with_principal("alice")
 
         await hub.register_browser("w1", ws, "viewer")
-        assert hub._principal_browser_counts["alice"] == 3
-        assert hub._ws_principal[ws] == "alice"
+        assert hub._principal_browser_counts["/alice"] == 3
+        assert hub._ws_principal[ws] == "/alice"
 
 
 # ===========================================================================
@@ -518,7 +518,7 @@ class TestRegisterBrowserRollback:
         with pytest.raises(RuntimeError, match="sqlite IO error"):
             await hub.register_browser("w1", ws, "viewer")
         # Increment rolled back to nothing (popped to zero).
-        assert "alice" not in hub._principal_browser_counts
+        assert "/alice" not in hub._principal_browser_counts
         assert ws not in hub._ws_principal
         assert ws not in hub._ws_to_resume_token
         # The browser was never recorded in state.
@@ -557,7 +557,7 @@ class TestRegisterBrowserRollback:
 
         ws_ok = _ws_with_principal("alice")
         await hub.register_browser("w1", ws_ok, "viewer")
-        assert hub._principal_browser_counts["alice"] == 1
+        assert hub._principal_browser_counts["/alice"] == 1
 
         # Now a second connect raises mid-setup; only it should roll back.
         async def _boom(*_a: Any, **_k: Any) -> str:
@@ -569,8 +569,8 @@ class TestRegisterBrowserRollback:
             await hub.register_browser("w1", ws_bad, "viewer")
 
         # First connection's slot survives; the failed one's increment is undone.
-        assert hub._principal_browser_counts["alice"] == 1
-        assert hub._ws_principal[ws_ok] == "alice"
+        assert hub._principal_browser_counts["/alice"] == 1
+        assert hub._ws_principal[ws_ok] == "/alice"
         assert ws_bad not in hub._ws_principal
 
 
@@ -585,13 +585,13 @@ class TestRollbackBrowserQuota:
         hub = TermHub()
         ws = _make_ws()
         hub._ws_to_resume_token[ws] = "TOK"
-        hub._ws_principal[ws] = "alice"
-        hub._principal_browser_counts["alice"] = 1
+        hub._ws_principal[ws] = "/alice"
+        hub._principal_browser_counts["/alice"] = 1
 
         hub.connection_mgr._rollback_browser_quota(ws)
         assert ws not in hub._ws_to_resume_token
         assert ws not in hub._ws_principal
-        assert "alice" not in hub._principal_browser_counts
+        assert "/alice" not in hub._principal_browser_counts
 
     def test_pops_the_popped_tokens_latch_and_releases_waiters(self) -> None:
         """The popped token is the one detached — pinned by releasing its latch.
@@ -628,11 +628,11 @@ class TestRollbackBrowserQuota:
         """Multi-connection principal: rollback decrements but keeps the entry."""
         hub = TermHub()
         ws = _make_ws()
-        hub._ws_principal[ws] = "alice"
-        hub._principal_browser_counts["alice"] = 3
+        hub._ws_principal[ws] = "/alice"
+        hub._principal_browser_counts["/alice"] = 3
 
         hub.connection_mgr._rollback_browser_quota(ws)
-        assert hub._principal_browser_counts["alice"] == 2
+        assert hub._principal_browser_counts["/alice"] == 2
         assert ws not in hub._ws_principal
 
     def test_no_principal_mapping_only_pops_token(self) -> None:
@@ -649,11 +649,11 @@ class TestRollbackBrowserQuota:
         """When count was 1, remaining==0 -> entry popped (<= 0 boundary)."""
         hub = TermHub()
         ws = _make_ws()
-        hub._ws_principal[ws] = "bob"
-        hub._principal_browser_counts["bob"] = 1
+        hub._ws_principal[ws] = "/bob"
+        hub._principal_browser_counts["/bob"] = 1
 
         hub.connection_mgr._rollback_browser_quota(ws)
-        assert "bob" not in hub._principal_browser_counts
+        assert "/bob" not in hub._principal_browser_counts
 
     def test_no_token_no_principal_is_noop(self) -> None:
         """Nothing mapped -> no error, maps remain empty."""
@@ -747,7 +747,7 @@ class TestRegisterBrowserObservability:
         """A 1008 rejection short-circuits before the registered log line."""
         hub = TermHub(max_connections_per_principal=1)
         await _seed_worker(hub, "w1", WorkerTermState())
-        hub._principal_browser_counts["alice"] = 1
+        hub._principal_browser_counts["/alice"] = 1
         ws = _ws_with_principal("alice")
 
         with (

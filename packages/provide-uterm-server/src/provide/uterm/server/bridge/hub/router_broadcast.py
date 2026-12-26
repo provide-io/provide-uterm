@@ -33,11 +33,12 @@ import json
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_logger
-from provide.uterm.deckmux import MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC
+from provide.uterm.deckmux import MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC, MSG_PRESENCE_UPDATE
 from provide.uterm.server.bridge.frames import make_hijack_state_frame
 from provide.uterm.server.bridge.hub import snapshot_metrics
 from provide.uterm.server.bridge.hub.redaction import StreamRedactor
 from provide.uterm.server.bridge.hub.router_redaction import _redact_frame_fields
+from provide.uterm.server.bridge.identity import only_watches
 from provide.uterm.tunnel.protocol import CHANNEL_DATA, CHANNEL_HTTP, encode_frame
 
 if TYPE_CHECKING:
@@ -54,6 +55,10 @@ logger = get_logger(__name__)
 #: activity) that the next one supersedes, and it is frequent enough to crowd
 #: out the buffer's cap.
 _DECKMUX_STATE_FRAME_TYPES = frozenset({MSG_PRESENCE_SYNC, MSG_PRESENCE_LEAVE, MSG_CONTROL_TRANSFER})
+
+#: All that says who is in the session: for the people of its tenant, and not
+#: for whoever only watches it.
+_DECKMUX_FRAME_TYPES = _DECKMUX_STATE_FRAME_TYPES | {MSG_PRESENCE_UPDATE}
 
 #: What the hello says as well, as of the browser's registration.
 _SESSION_STATE_FRAME_TYPES = frozenset({"worker_connected", "worker_disconnected", "input_mode_changed"})
@@ -125,13 +130,18 @@ def _survives_startup_window(msg: dict[str, Any]) -> bool:
 _STARTUP_BUFFER_MAX_FRAMES = 256
 
 
+def _is_for(ws: Any, msg: dict[str, Any]) -> bool:
+    """Whether the browser is one that *msg* is for."""
+    return msg.get("type") not in _DECKMUX_FRAME_TYPES or not only_watches(ws)
+
+
 def _buffer_for_startup_browsers(hub: Any, st: Any, msg: dict[str, Any], worker_id: str) -> None:
     """Hold *msg* for every browser of *st* still inside its startup window.
 
     Caller must hold ``hub._lock``.
     """
     for ws in st.browsers:
-        if ws not in hub._startup_pending_browsers:
+        if ws not in hub._startup_pending_browsers or not _is_for(ws, msg):
             continue
         queued = hub._startup_pending_frames.setdefault(ws, [])
         if msg.get("type") in _WHOLE_STATE_FRAME_TYPES:
@@ -352,7 +362,9 @@ async def _broadcast_to_current_browsers(
         ):
             return
         browsers_with_roles = [
-            (ws, role) for ws, role in st.browsers.items() if ws not in hub._startup_pending_browsers
+            (ws, role)
+            for ws, role in st.browsers.items()
+            if ws not in hub._startup_pending_browsers and _is_for(ws, msg)
         ]
         if _survives_startup_window(msg):
             _buffer_for_startup_browsers(hub, st, msg, worker_id)

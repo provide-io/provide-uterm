@@ -713,7 +713,7 @@ class TermHub:
         self.max_connections_per_principal = max(1, int(max_connections_per_principal))
         self.max_workers = max(1, int(max_workers))
         self._principal_browser_counts: dict[str, int] = {}
-        self._ws_principal: dict[Any, str] = {}  # WebSocket → principal subject_id (disconnect decrement)
+        self._ws_principal: dict[Any, str] = {}  # WebSocket → whom it counts for (disconnect decrement)
         self.router = MessageRouter(self)  # built first: state/polling/connection reuse it
         self.state = StateStore(self)
         self.polling = PollingCoordinator(self)

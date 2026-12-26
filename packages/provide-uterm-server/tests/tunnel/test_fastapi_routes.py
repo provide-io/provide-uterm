@@ -15,7 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from provide.uterm.control_channel import ControlFrameDecoder
+from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
 from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.tunnel.fastapi_routes import (
     _handle_control,
@@ -64,14 +64,13 @@ def _decode_browser_msg(raw: str) -> dict[str, Any]:
 
 
 def _drain_until_hello(ws: Any) -> dict[str, Any]:
-    """Read messages until we get a hello frame."""
-    for _ in range(10):
-        raw = ws.receive_text()
-        msg = _decode_browser_msg(raw)
-        if msg.get("type") == "hello":
-            return msg
-    msg_err = "never received hello"
-    raise AssertionError(msg_err)
+    """The hello frame, once the greeting is over: what is printed before that is only in the screen."""
+    ws.send_text(encode_control_frame({"type": "ping"}))
+    greeting: dict[str, dict[str, Any]] = {}
+    while "pong" not in greeting:
+        msg = _decode_browser_msg(ws.receive_text())
+        greeting[msg.get("type", "")] = msg
+    return greeting["hello"]
 
 
 def _snapshot_frames(websocket: AsyncMock) -> list[dict[str, Any]]:

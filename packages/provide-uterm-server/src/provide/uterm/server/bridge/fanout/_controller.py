@@ -19,6 +19,7 @@ from provide.uterm.server.bridge.fanout._divergence import compute_divergence
 from provide.uterm.server.bridge.fanout._models import FanOutResult, SessionFanOutResult
 from provide.uterm.server.bridge.fanout._store import InMemoryFanOutStore
 from provide.uterm.server.bridge.hub.ext import FanOutPolicyGate, PolicyContext, PolicyDecision, without_secrets
+from provide.uterm.server.bridge.identity import identity_in
 from provide.uterm.server.bridge.rest_helpers import compile_expect_regex
 
 if TYPE_CHECKING:
@@ -139,7 +140,7 @@ class FanOutController:
 
     @staticmethod
     def _principal_id(principal: str | Principal) -> str:
-        return principal if isinstance(principal, str) else principal.subject_id
+        return principal if isinstance(principal, str) else identity_in(principal.tenant_id, principal.subject_id)
 
     async def _authorized_group(self, group_id: str, principal: str | Principal) -> FanOutGroup | None:
         """Return group if *principal* is the creator or a grantee, else None."""

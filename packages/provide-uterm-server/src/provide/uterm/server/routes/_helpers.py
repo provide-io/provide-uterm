@@ -67,10 +67,17 @@ def source_ip(request: Request) -> str:
 
 
 async def session_definition(request: Request, session_id: str) -> SessionDefinition:
+    """The session of that id. One that is not there for the caller is answered as one that is not there."""
     session = await registry(request).get_definition(session_id)
-    if session is None:
-        raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+    if session is None or not await authz(request).can_know_of(principal(request), session):
+        raise sid_not_found(session_id)
     return session
+
+
+def refuse_tenant(payload: dict[str, Any]) -> None:
+    """Whose something is, the server says, by who makes it."""
+    if "tenant_id" in payload:
+        raise HTTPException(status_code=422, detail="tenant_id is server-assigned and cannot be supplied")
 
 
 def sid_not_found(session_id: str) -> HTTPException:

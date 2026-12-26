@@ -36,6 +36,8 @@ from pydantic import ValidationError
 from provide.uterm.server.profiles import ConnectionProfile
 from provide.uterm.server.registry import SessionValidationError
 
+from .tenant_helpers import authz_in_tenant
+
 MODULE = "provide.uterm.server.routes.profiles"
 _PID = "profile-1"
 _FIXED_UUID = uuid_mod.UUID("0123456789abcdef0123456789abcdef")
@@ -70,7 +72,7 @@ def _profile(**overrides: Any) -> ConnectionProfile:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id=None, subject_id=subject_id, roles=set())
 
 
 def _authz(
@@ -80,7 +82,7 @@ def _authz(
     can_mutate_profile: bool = True,
     can_create: bool = True,
 ) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.is_admin = AsyncMock(return_value=admin)
     az.can_read_profile = AsyncMock(return_value=can_read_profile)
     az.can_mutate_profile = AsyncMock(return_value=can_mutate_profile)
@@ -136,7 +138,7 @@ class TestListProfiles:
 
         await _handler("profiles.list")(req)
 
-        store.list_profiles.assert_awaited_once_with()
+        store.list_profiles.assert_awaited_once_with(owner=None)
 
     async def test_everybody_else_sees_only_their_own(self) -> None:
         """Saved targets name real hosts and usernames; the unscoped call would

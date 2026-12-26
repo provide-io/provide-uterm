@@ -603,23 +603,27 @@
     {
      "session_id": "public",
      "display_name": "Public",
-     "visibility": "public"
+     "visibility": "public",
+     "tenant_id": "acme"
     },
     {
      "session_id": "operators",
      "display_name": "Operators",
-     "visibility": "operator"
+     "visibility": "operator",
+     "tenant_id": "acme"
     },
     {
      "session_id": "alices",
      "display_name": "Alice's",
      "visibility": "private",
-     "owner": "alice"
+     "owner": "alice",
+     "tenant_id": "acme"
     },
     {
      "session_id": "nobodys",
      "display_name": "Nobody's",
-     "visibility": "private"
+     "visibility": "private",
+     "tenant_id": "acme"
     }
    ],
    "steps": [
@@ -1216,23 +1220,27 @@
     {
      "session_id": "public",
      "display_name": "Public",
-     "visibility": "public"
+     "visibility": "public",
+     "tenant_id": "acme"
     },
     {
      "session_id": "operators",
      "display_name": "Operators",
-     "visibility": "operator"
+     "visibility": "operator",
+     "tenant_id": "acme"
     },
     {
      "session_id": "alices",
      "display_name": "Alice's",
      "visibility": "private",
-     "owner": "alice"
+     "owner": "alice",
+     "tenant_id": "acme"
     },
     {
      "session_id": "nobodys",
      "display_name": "Nobody's",
-     "visibility": "private"
+     "visibility": "private",
+     "tenant_id": "acme"
     }
    ],
    "steps": [
@@ -2122,6 +2130,1450 @@
    ]
   },
   {
+   "name": "a key reaches the sessions of its person's tenant",
+   "started_at": 1800000000,
+   "auth": {
+    "gateways": [
+     {
+      "id": "office",
+      "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+     },
+     {
+      "id": "branch",
+      "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZnNQy3y4+27RnPMZy8ScU3udV9Hf\njUoPvLiRd+OI2/g78LQtJ7ZH7SYM6cRjJv4/RoteN/trnkAqOslfYCeE8Q==\n-----END PUBLIC KEY-----\n",
+      "allow_admin": true
+     }
+    ],
+    "ssh_key_max_idle_days": 30
+   },
+   "sessions": [
+    {
+     "session_id": "public",
+     "display_name": "Public",
+     "visibility": "public",
+     "tenant_id": "acme"
+    },
+    {
+     "session_id": "operators",
+     "display_name": "Operators",
+     "visibility": "operator",
+     "tenant_id": "acme"
+    },
+    {
+     "session_id": "alices",
+     "display_name": "Alice's",
+     "visibility": "private",
+     "owner": "alice",
+     "tenant_id": "acme"
+    },
+    {
+     "session_id": "nobodys",
+     "display_name": "Nobody's",
+     "visibility": "private",
+     "tenant_id": "acme"
+    }
+   ],
+   "steps": [
+    {
+     "what": "alice adds the key alice of acme",
+     "at": 1800000000,
+     "person": {
+      "subject": "alice",
+      "role": "operator",
+      "tenant": "acme"
+     },
+     "method": "POST",
+     "path": "/api/ssh-keys",
+     "body": {
+      "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKodltSXBsLIVbZ93kOx7bUT5ZodsgBCqhO9K5IpSWY6 alice of acme@example",
+      "name": "alice of acme"
+     },
+     "answer": {
+      "status": 200,
+      "body": {
+       "fingerprint": "SHA256:yH7TQKR5nlBdE4SxQNpsSy+6dTAqCVEYLVqSJmKZu7c",
+       "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKodltSXBsLIVbZ93kOx7bUT5ZodsgBCqhO9K5IpSWY6",
+       "key_type": "ssh-ed25519",
+       "name": "alice of acme",
+       "subject_id": "alice",
+       "tenant_id": "acme",
+       "role": "operator",
+       "created_at": 1800000000.0,
+       "created_by": "alice",
+       "last_seen_at": 1800000000.0,
+       "last_used_at": null,
+       "expires_at": null,
+       "refused": null
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "ssh_key.add",
+       "session_id": "",
+       "principal": "alice",
+       "detail": {
+        "fingerprint": "SHA256:yH7TQKR5nlBdE4SxQNpsSy+6dTAqCVEYLVqSJmKZu7c",
+        "subject": "alice",
+        "name": "alice of acme",
+        "role": "operator",
+        "expires_at": null
+       }
+      }
+     ]
+    },
+    {
+     "what": "the sessions for alice of acme through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjMwNDk5NDAzMTNhOTg2OWNmZmM5MzFhZDc3YjlhMWFkIiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1Njp5SDdUUUtSNW5sQmRFNFN4UU5wc1N5KzZkVEFxQ1ZFWUxWcVNKbUtadTdjIiwiaXAiOiIxOTIuMC4yLjcifQ.Q61lY0XDId_kAY0eoDb8KgMVmMImis16uL5kSffnlRZMpdd25aWlzRR8Q9nAvI82nmi9DxwmdZq-MEEjflW6PA"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 200,
+      "body": {
+       "subject": "alice",
+       "role": "operator",
+       "sessions": [
+        {
+         "session_id": "alices",
+         "display_name": "Alice's"
+        },
+        {
+         "session_id": "operators",
+         "display_name": "Operators"
+        },
+        {
+         "session_id": "public",
+         "display_name": "Public"
+        }
+       ]
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:yH7TQKR5nlBdE4SxQNpsSy+6dTAqCVEYLVqSJmKZu7c",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of acme opens public through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImE3ODBjZTQ3MDE5YjJlYTA1OTUxMDUyOWU5ODcyOWFhIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OnlIN1RRS1I1bmxCZEU0U3hRTnBzU3krNmRUQXFDVkVZTFZxU0ptS1p1N2MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6InB1YmxpYyJ9.9Yhg9fOn9SVTpafEYI75zottCc5EFs6S5ovJnaVgETWGbUoSjOmVKxSd8zS5ZiI3XyBinBhPY88ckzpjL6RypQ"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/public/term",
+     "answer": {
+      "role": "operator"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "public",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:yH7TQKR5nlBdE4SxQNpsSy+6dTAqCVEYLVqSJmKZu7c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of acme opens operators through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImNhOWE2M2RkZTBiMGVjNjg2MGZjZmI4YWU3MTM3ODIzIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OnlIN1RRS1I1bmxCZEU0U3hRTnBzU3krNmRUQXFDVkVZTFZxU0ptS1p1N2MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im9wZXJhdG9ycyJ9.6_4aPzDQGePAit8YKcDVr3g7kJvm-Z0VCenbUAy-ur8rHOrR_Dl6Q5GMa_efEmTgZZHQgKa65wTh-BL3Uk9zUw"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/operators/term",
+     "answer": {
+      "role": "operator"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "operators",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:yH7TQKR5nlBdE4SxQNpsSy+6dTAqCVEYLVqSJmKZu7c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of acme opens alices through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjU4NTY3NDJhYWIwMGFiM2NjYjNmY2IzMGY3YTUxZWNiIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OnlIN1RRS1I1bmxCZEU0U3hRTnBzU3krNmRUQXFDVkVZTFZxU0ptS1p1N2MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6ImFsaWNlcyJ9.hbyZUKUeUxjyPL-lxuSmXLVeXTOQyEfI_4hJlKyr-4DUuJZCgqCVMWh2TwUfvMqyxexZ1kGMsAtJaaWxNNtN8Q"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/alices/term",
+     "answer": {
+      "role": "operator"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "alices",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:yH7TQKR5nlBdE4SxQNpsSy+6dTAqCVEYLVqSJmKZu7c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of acme opens nosuch through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjBkODdkN2JlMmVlZTdhZjI2OGFiZjM3ZDg0MzNmNTBmIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OnlIN1RRS1I1bmxCZEU0U3hRTnBzU3krNmRUQXFDVkVZTFZxU0ptS1p1N2MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im5vc3VjaCJ9.AD9t7DQJXmgk9ptYYJjdaBGc8Aj_MS9GOeas5JHSQHEvS0zKOfcecuj31pHXXh204ff5vjKoolzomR9Py6uTAA"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/nosuch/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "nosuch",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:yH7TQKR5nlBdE4SxQNpsSy+6dTAqCVEYLVqSJmKZu7c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "the sessions for alice of acme through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjgyYjU3MjQ2NGJiODM0MDE4NjRmYmY3YWI3YzU0NjAxIiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1Njp5SDdUUUtSNW5sQmRFNFN4UU5wc1N5KzZkVEFxQ1ZFWUxWcVNKbUtadTdjIiwiaXAiOiIxOTIuMC4yLjcifQ.QvVuk_s9vS9Vn7kPrm4vI0gZwX5TQeD9Fbjx2FanHCwuMdlyVaGrI4Tc4dgKK7y5I9D2Xtt-UgYkHUS1UStjbQ"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 200,
+      "body": {
+       "subject": "alice",
+       "role": "operator",
+       "sessions": [
+        {
+         "session_id": "alices",
+         "display_name": "Alice's"
+        },
+        {
+         "session_id": "operators",
+         "display_name": "Operators"
+        },
+        {
+         "session_id": "public",
+         "display_name": "Public"
+        }
+       ]
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:yH7TQKR5nlBdE4SxQNpsSy+6dTAqCVEYLVqSJmKZu7c",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of acme opens public through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImM3Yjc5NmUwNDQ1ZDczYjMzMWRlZjNlNDcyODA4YzJlIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OnlIN1RRS1I1bmxCZEU0U3hRTnBzU3krNmRUQXFDVkVZTFZxU0ptS1p1N2MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6InB1YmxpYyJ9.ASKpkWpnbsregZtclmak7hHSiWYcADP46fDWMzx5Hmbla1Y7IEMjgmwhMW5-wggh3tSClD3hMG75Imk67oWvvQ"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/public/term",
+     "answer": {
+      "role": "operator"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "public",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:yH7TQKR5nlBdE4SxQNpsSy+6dTAqCVEYLVqSJmKZu7c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of acme opens operators through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImY4ZjNkZTM1YTgxMjEyMTNmMjU2OTFkMzY2ODI4MTQ2IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OnlIN1RRS1I1bmxCZEU0U3hRTnBzU3krNmRUQXFDVkVZTFZxU0ptS1p1N2MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im9wZXJhdG9ycyJ9.k-ttwiSUk5q5ppXtr77IL7z-KQZxDQ4nHSKm7Rag6ySvoAeqtYDu44oXVq__jHIpOxz1lEfvQLUb7hyXXJBnBA"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/operators/term",
+     "answer": {
+      "role": "operator"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "operators",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:yH7TQKR5nlBdE4SxQNpsSy+6dTAqCVEYLVqSJmKZu7c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of acme opens alices through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjczNDU4NjRkZGJhMDQxMTQ5ZWNkNTU3NjZhNDBlYzNlIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OnlIN1RRS1I1bmxCZEU0U3hRTnBzU3krNmRUQXFDVkVZTFZxU0ptS1p1N2MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6ImFsaWNlcyJ9.gCeaDghrjj75D8mbf7438R1ayZgmvvIZ0xrgq0sQ4RQ2FHhKeKPbw_Gmg8aWtEiEaPrsHakaBPqgEr--ZnS1oA"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/alices/term",
+     "answer": {
+      "role": "operator"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "alices",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:yH7TQKR5nlBdE4SxQNpsSy+6dTAqCVEYLVqSJmKZu7c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of acme opens nosuch through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjRkZDJjOGRjNzkxMmQ5ZGQ4MmRiNjcyMmI2NjA3ZWFkIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OnlIN1RRS1I1bmxCZEU0U3hRTnBzU3krNmRUQXFDVkVZTFZxU0ptS1p1N2MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im5vc3VjaCJ9.LWiGPilkbELWbp0lmZY_ekkmNA0sDyfgtds2YILMe-Nw7CFBg22cIap1ZieG84MbIEQYkFyOis1-ZhdowdLrhg"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/nosuch/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "nosuch",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:yH7TQKR5nlBdE4SxQNpsSy+6dTAqCVEYLVqSJmKZu7c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice adds the key alice of globex",
+     "at": 1800000000,
+     "person": {
+      "subject": "alice",
+      "role": "operator",
+      "tenant": "globex"
+     },
+     "method": "POST",
+     "path": "/api/ssh-keys",
+     "body": {
+      "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICh23B5B6pNWOFm7ec7B1cHbzo6QQkX4yK8qbl9BlAIe alice of globex@example",
+      "name": "alice of globex"
+     },
+     "answer": {
+      "status": 200,
+      "body": {
+       "fingerprint": "SHA256:E2gsoAp96mPmCsG5dKNw3DHr9JDLnxsjdPDAvpJ656c",
+       "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICh23B5B6pNWOFm7ec7B1cHbzo6QQkX4yK8qbl9BlAIe",
+       "key_type": "ssh-ed25519",
+       "name": "alice of globex",
+       "subject_id": "alice",
+       "tenant_id": "globex",
+       "role": "operator",
+       "created_at": 1800000000.0,
+       "created_by": "alice",
+       "last_seen_at": 1800000000.0,
+       "last_used_at": null,
+       "expires_at": null,
+       "refused": null
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "ssh_key.add",
+       "session_id": "",
+       "principal": "alice",
+       "detail": {
+        "fingerprint": "SHA256:E2gsoAp96mPmCsG5dKNw3DHr9JDLnxsjdPDAvpJ656c",
+        "subject": "alice",
+        "name": "alice of globex",
+        "role": "operator",
+        "expires_at": null
+       }
+      }
+     ]
+    },
+    {
+     "what": "the sessions for alice of globex through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImNhOWE5MDY0NGM2MzYwYjBjMWJhMWM3MWM3NjFiZTU0IiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjpFMmdzb0FwOTZtUG1Dc0c1ZEtOdzNESHI5SkRMbnhzamRQREF2cEo2NTZjIiwiaXAiOiIxOTIuMC4yLjcifQ.G1T8-xhCkR1ruf7MiphwNmzXKkjQtPpdVBzomy-V3bOd0tDeAiQtdkR8-gujDPmlZHTRpAjY6Bas7dtYBlvfWQ"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 200,
+      "body": {
+       "subject": "alice",
+       "role": "operator",
+       "sessions": [
+        {
+         "session_id": "public",
+         "display_name": "Public"
+        }
+       ]
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:E2gsoAp96mPmCsG5dKNw3DHr9JDLnxsjdPDAvpJ656c",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of globex opens public through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjM1YmYyYTliMDk1NGRlNjg2NDE2ZTYzY2Y5NDNmZmZiIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkUyZ3NvQXA5Nm1QbUNzRzVkS053M0RIcjlKRExueHNqZFBEQXZwSjY1NmMiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6InB1YmxpYyJ9.K3Gq0uvXGg4HgYwV_g8dypD7gYyrRrRXQE8qN7UVgO0W9b61EMtUhGWQuYz_7XeDb2hz_Js-HO8E6qPevKeA6Q"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/public/term",
+     "answer": {
+      "role": "viewer"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "public",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:E2gsoAp96mPmCsG5dKNw3DHr9JDLnxsjdPDAvpJ656c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of globex opens operators through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImNmNDEzMTU4MmU4OWM3ZjA3Y2ZlM2I3MGE2OGE5YTM5IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkUyZ3NvQXA5Nm1QbUNzRzVkS053M0RIcjlKRExueHNqZFBEQXZwSjY1NmMiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im9wZXJhdG9ycyJ9.oGXnHzFo8b1kRBOxfPHhzxUHLu5cZbtCs0gu3V5QLzKHW_HBqcJNnSRd6BvPS9iJpvmWSn7MUt46tX2NBxKLWg"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/operators/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "operators",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:E2gsoAp96mPmCsG5dKNw3DHr9JDLnxsjdPDAvpJ656c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of globex opens alices through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImRlMjRhOWRhZDNkOGJlNWE4NWM3NTQ4YTFjYzA4NzlhIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkUyZ3NvQXA5Nm1QbUNzRzVkS053M0RIcjlKRExueHNqZFBEQXZwSjY1NmMiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6ImFsaWNlcyJ9.F9PhnZoSjn0_I0Kws49kV-7gn9M4LaFnQG4VPslIWfp0noAN-bpMzmHthEypIoFECmrLQmdbEl66W3iqqVCgmg"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/alices/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "alices",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:E2gsoAp96mPmCsG5dKNw3DHr9JDLnxsjdPDAvpJ656c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of globex opens nosuch through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImY0NzU5ODNiYmU5MWZhOWI1YjYxOGM1OWJmYzg4NWY3IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkUyZ3NvQXA5Nm1QbUNzRzVkS053M0RIcjlKRExueHNqZFBEQXZwSjY1NmMiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im5vc3VjaCJ9.6CE6n4ADmBbG1EhDOYLmkkMOOUcXAd4ws4WEdMhAqza_Bjc5O0SAcYvOnDZ6n0AFJXQl4Cc3HjZdY-CbI6g1kw"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/nosuch/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "nosuch",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:E2gsoAp96mPmCsG5dKNw3DHr9JDLnxsjdPDAvpJ656c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "the sessions for alice of globex through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjJhYjM0NjY2ZDAxYjUzMDEwZDU4NmM3ZmJjZGU4YjU0IiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjpFMmdzb0FwOTZtUG1Dc0c1ZEtOdzNESHI5SkRMbnhzamRQREF2cEo2NTZjIiwiaXAiOiIxOTIuMC4yLjcifQ.zJ3LZ5As0P6FKIUzr_X-nRUW63sPvSk6kYM-wN2f690bgmIx6ChWCZQHvrH6JaKBaw4iWia0igu60gX1v14NUA"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 200,
+      "body": {
+       "subject": "alice",
+       "role": "operator",
+       "sessions": [
+        {
+         "session_id": "public",
+         "display_name": "Public"
+        }
+       ]
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:E2gsoAp96mPmCsG5dKNw3DHr9JDLnxsjdPDAvpJ656c",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of globex opens public through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjEzMTYzNTU5NGZiNGY3YzQ4OGVmY2Q3MzExMTA2MDk0IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkUyZ3NvQXA5Nm1QbUNzRzVkS053M0RIcjlKRExueHNqZFBEQXZwSjY1NmMiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6InB1YmxpYyJ9.44HmKZS-5-W5h8sa2WcuRLKcvw91VOzdobF8oly3ykxhDvAsX5y-Bwc6PZ0j1a_pZvY612MssaAH020ciTo32w"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/public/term",
+     "answer": {
+      "role": "viewer"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "public",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:E2gsoAp96mPmCsG5dKNw3DHr9JDLnxsjdPDAvpJ656c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of globex opens operators through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImMzYTRlMTE5ZGU3ODhhZWI5ZGVkYzNiNWZjYzY3NmVkIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkUyZ3NvQXA5Nm1QbUNzRzVkS053M0RIcjlKRExueHNqZFBEQXZwSjY1NmMiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im9wZXJhdG9ycyJ9.PJKKzXcXL7HPO1fnCmz-9DBYZV7vLpEuUFRx-1TREm5N5dHmyDM8KhPAEAk4-92VuOJJnBul33xGCnebEU2VzA"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/operators/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "operators",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:E2gsoAp96mPmCsG5dKNw3DHr9JDLnxsjdPDAvpJ656c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of globex opens alices through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjA1OTJhMWZhODg2ZmQ5OWZhNTljNTBiMjQ3OThlODQ0IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkUyZ3NvQXA5Nm1QbUNzRzVkS053M0RIcjlKRExueHNqZFBEQXZwSjY1NmMiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6ImFsaWNlcyJ9.Tv7nJxMxzE9htXQLNT4_shjIuLIhJLCrX-JjGuRMReyIWIxR234HlFtcfZQxVpSkbfKhyDsOxc4U_X7JS-Nm1w"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/alices/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "alices",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:E2gsoAp96mPmCsG5dKNw3DHr9JDLnxsjdPDAvpJ656c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of globex opens nosuch through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImJiMTQ3ZWExNjE2MGMxODM4NDAzOTg2NDZhZmM5ODg4IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkUyZ3NvQXA5Nm1QbUNzRzVkS053M0RIcjlKRExueHNqZFBEQXZwSjY1NmMiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im5vc3VjaCJ9.mO0a48sm9jFV346wBwOsydy8-N7A6PTH5rkpHnvHOAtMUxRHKpdZRHXoe89F8BBJ5p0sD0MNVsVr21TpVtSKiQ"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/nosuch/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "nosuch",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:E2gsoAp96mPmCsG5dKNw3DHr9JDLnxsjdPDAvpJ656c",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice adds the key alice of None",
+     "at": 1800000000,
+     "person": {
+      "subject": "alice",
+      "role": "operator",
+      "tenant": null
+     },
+     "method": "POST",
+     "path": "/api/ssh-keys",
+     "body": {
+      "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKEeaTKTkhC3vpXZHp0XQqw+jh9SmTt3BRo+T4ywF2Dl alice of None@example",
+      "name": "alice of None"
+     },
+     "answer": {
+      "status": 200,
+      "body": {
+       "fingerprint": "SHA256:3carDGqhIR0ifr7VZAiCbRBUzJYKfGe5N0oOsXBwsgs",
+       "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKEeaTKTkhC3vpXZHp0XQqw+jh9SmTt3BRo+T4ywF2Dl",
+       "key_type": "ssh-ed25519",
+       "name": "alice of None",
+       "subject_id": "alice",
+       "tenant_id": null,
+       "role": "operator",
+       "created_at": 1800000000.0,
+       "created_by": "alice",
+       "last_seen_at": 1800000000.0,
+       "last_used_at": null,
+       "expires_at": null,
+       "refused": null
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "ssh_key.add",
+       "session_id": "",
+       "principal": "alice",
+       "detail": {
+        "fingerprint": "SHA256:3carDGqhIR0ifr7VZAiCbRBUzJYKfGe5N0oOsXBwsgs",
+        "subject": "alice",
+        "name": "alice of None",
+        "role": "operator",
+        "expires_at": null
+       }
+      }
+     ]
+    },
+    {
+     "what": "the sessions for alice of None through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjhhODMyMTM2N2Y1ZDI4ZDE4YmU2MzQwMjJhNjk4ZDZiIiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjozY2FyREdxaElSMGlmcjdWWkFpQ2JSQlV6SllLZkdlNU4wb09zWEJ3c2dzIiwiaXAiOiIxOTIuMC4yLjcifQ._S2VcuD2k3aXn7sxIIwivTh3lj71S1LvbZSB0c8S8FT9LcZ_r75V-yl2kZAP4cnQk7PNg-m9JbPbE2WD0LVk8g"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 200,
+      "body": {
+       "subject": "alice",
+       "role": "operator",
+       "sessions": [
+        {
+         "session_id": "public",
+         "display_name": "Public"
+        }
+       ]
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:3carDGqhIR0ifr7VZAiCbRBUzJYKfGe5N0oOsXBwsgs",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of None opens public through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImE4OTdhZTM3NTBmNGJlYjZjNDU5OWE2ZWYwNzIyODA1IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OjNjYXJER3FoSVIwaWZyN1ZaQWlDYlJCVXpKWUtmR2U1TjBvT3NYQndzZ3MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6InB1YmxpYyJ9.d5g4zQAPHxU9oElAM9EGA8pl0K880TY4jzDhxblw2V-q8oH6Wv9pupJZC4LwzJVLsARHEhbp0SkxgFMW6v1MGA"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/public/term",
+     "answer": {
+      "role": "viewer"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "public",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:3carDGqhIR0ifr7VZAiCbRBUzJYKfGe5N0oOsXBwsgs",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of None opens operators through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImU4ODhkMjViZjUzNzg2ZWM1OGFiNThjZGQwYjVmMGQxIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OjNjYXJER3FoSVIwaWZyN1ZaQWlDYlJCVXpKWUtmR2U1TjBvT3NYQndzZ3MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im9wZXJhdG9ycyJ9.O19G3B9pHx_JSbF5OjD4Bub1qzs4n_UG4INJHJrkBb6xe2R41Lhf6v2w0HkG6fes-bSsgKK8vtsUpIfP38f0-A"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/operators/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "operators",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:3carDGqhIR0ifr7VZAiCbRBUzJYKfGe5N0oOsXBwsgs",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of None opens alices through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjZlNjExMzc2OTU2MTAwMDU0NWM0Y2YxMWYwNzUyODZiIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OjNjYXJER3FoSVIwaWZyN1ZaQWlDYlJCVXpKWUtmR2U1TjBvT3NYQndzZ3MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6ImFsaWNlcyJ9.97w_7BvfJ7tAJyCbpx2vZjnLJYq0lpcXIkxhjlZ_XCyTSL9KEMeImUFILNzxIaOuZiaqlJnGbuZjjAWSa5V5vw"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/alices/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "alices",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:3carDGqhIR0ifr7VZAiCbRBUzJYKfGe5N0oOsXBwsgs",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of None opens nosuch through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjU2ZTYyZjZkNTkzZjI2ZWYwNjRhZDFjNWQ1NTAzNDI4IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OjNjYXJER3FoSVIwaWZyN1ZaQWlDYlJCVXpKWUtmR2U1TjBvT3NYQndzZ3MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im5vc3VjaCJ9.thwHsQtj9KgRpeMPT1E2GX_jNTrZdEoIPoBfUB99H4eRyp6t4gc596LsCpMung4XEuVQdevPeY-0Mo4rN-COhg"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/nosuch/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "nosuch",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:3carDGqhIR0ifr7VZAiCbRBUzJYKfGe5N0oOsXBwsgs",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "the sessions for alice of None through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImVhM2Q4ZjU3ZDkzNTc4ODcwN2JlZTc1ZDcwOWZhNjYwIiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjozY2FyREdxaElSMGlmcjdWWkFpQ2JSQlV6SllLZkdlNU4wb09zWEJ3c2dzIiwiaXAiOiIxOTIuMC4yLjcifQ.g2ByP2TytsC5ukEHbfu5Q9UPDZV4xFNB2TqaXDxqUG3XMrUeJ6MVWHdNAPiJbYZgd75NYYZeuYruvxDjwSHUvA"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 200,
+      "body": {
+       "subject": "alice",
+       "role": "operator",
+       "sessions": [
+        {
+         "session_id": "public",
+         "display_name": "Public"
+        }
+       ]
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:3carDGqhIR0ifr7VZAiCbRBUzJYKfGe5N0oOsXBwsgs",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of None opens public through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImRlODMzODU5NTQ4ZTZmYzcwMmViMzU1NGJiODVkYjFhIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OjNjYXJER3FoSVIwaWZyN1ZaQWlDYlJCVXpKWUtmR2U1TjBvT3NYQndzZ3MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6InB1YmxpYyJ9.XyQ_eCpe3T1X0ppWaaVJPiJQQ3tFyHDBrwT1spjXP3wyNi0tRi7jA9iSYnMMSLXC03z89XxKMS6aC3jzRfTWNA"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/public/term",
+     "answer": {
+      "role": "viewer"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "public",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:3carDGqhIR0ifr7VZAiCbRBUzJYKfGe5N0oOsXBwsgs",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of None opens operators through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjI4NjYyYjc2ZTYzZGI5ODQ1NzJhNzdmZjQ4YTlhNTJkIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OjNjYXJER3FoSVIwaWZyN1ZaQWlDYlJCVXpKWUtmR2U1TjBvT3NYQndzZ3MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im9wZXJhdG9ycyJ9.SBSbrtGXS8SVh5yjy6V1SeEwD0nA2ZK0D5QG04LEhvwII37c3Wa8l946pC5nwwSzkyBVUkXFS8QB0aZFevvBnQ"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/operators/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "operators",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:3carDGqhIR0ifr7VZAiCbRBUzJYKfGe5N0oOsXBwsgs",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of None opens alices through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImIwNGVjMDI5NDgzZWQ2MWU3NDM4OTk2MGViZjQxMjdlIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OjNjYXJER3FoSVIwaWZyN1ZaQWlDYlJCVXpKWUtmR2U1TjBvT3NYQndzZ3MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6ImFsaWNlcyJ9.0yyekgXsXjmk3Vk4PnGpZj2pPCmqB1vqpY_8yZEjuc6xVg8BM1PbuYgG9Eu7kY2JUYPuZva8UH-lPxg4yJpsfg"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/alices/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "alices",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:3carDGqhIR0ifr7VZAiCbRBUzJYKfGe5N0oOsXBwsgs",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "alice of None opens nosuch through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjFmNmJjZmNkOGJkYWY3YjhlMjcxMGU0YmJmNzIwYjc1IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OjNjYXJER3FoSVIwaWZyN1ZaQWlDYlJCVXpKWUtmR2U1TjBvT3NYQndzZ3MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im5vc3VjaCJ9.qUekMxTAAnd05c0iaUDvdmMRRJSkBEFA9ns5ZiSb1UPvYmfAypMPQxgzA2xXcFy2Q9bnzm-_VPxynxjUTZzAjw"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/nosuch/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "nosuch",
+       "principal": "alice",
+       "detail": {
+        "role": "operator",
+        "gateway": "branch",
+        "fingerprint": "SHA256:3carDGqhIR0ifr7VZAiCbRBUzJYKfGe5N0oOsXBwsgs",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "boss adds the key boss of None",
+     "at": 1800000000,
+     "person": {
+      "subject": "boss",
+      "role": "admin",
+      "tenant": null
+     },
+     "method": "POST",
+     "path": "/api/ssh-keys",
+     "body": {
+      "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICQ9MnrFrX9B1Wvwx2aJ6QRbxm4a+ThXtbysi8PhDj+N boss of None@example",
+      "name": "boss of None"
+     },
+     "answer": {
+      "status": 200,
+      "body": {
+       "fingerprint": "SHA256:LYZVRhg5eGqUmCtLJnN9zUCnh9o30EU7Cnk/iiDk1nE",
+       "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICQ9MnrFrX9B1Wvwx2aJ6QRbxm4a+ThXtbysi8PhDj+N",
+       "key_type": "ssh-ed25519",
+       "name": "boss of None",
+       "subject_id": "boss",
+       "tenant_id": null,
+       "role": "admin",
+       "created_at": 1800000000.0,
+       "created_by": "boss",
+       "last_seen_at": 1800000000.0,
+       "last_used_at": null,
+       "expires_at": null,
+       "refused": null
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "ssh_key.add",
+       "session_id": "",
+       "principal": "boss",
+       "detail": {
+        "fingerprint": "SHA256:LYZVRhg5eGqUmCtLJnN9zUCnh9o30EU7Cnk/iiDk1nE",
+        "subject": "boss",
+        "name": "boss of None",
+        "role": "admin",
+        "expires_at": null
+       }
+      }
+     ]
+    },
+    {
+     "what": "the sessions for boss of None through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjlmODNlYTZjNmIzOWU3ZDJiNjU3NmVmMzZmYmE2ZDJiIiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjpMWVpWUmhnNWVHcVVtQ3RMSm5OOXpVQ25oOW8zMEVVN0Nuay9paURrMW5FIiwiaXAiOiIxOTIuMC4yLjcifQ.QD26ThnYR72Z3oL76Hath5Jr7h7ce5lZDK4J75Hm3A5BSvXUawTgdklU0Uo8DSwD1cJpzYh5F4ck4PX8jOEABg"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 200,
+      "body": {
+       "subject": "boss",
+       "role": "operator",
+       "sessions": [
+        {
+         "session_id": "public",
+         "display_name": "Public"
+        }
+       ]
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "",
+       "principal": "boss",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:LYZVRhg5eGqUmCtLJnN9zUCnh9o30EU7Cnk/iiDk1nE",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "boss of None opens public through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjA3YjY1ZTZjMGFmMmQ5NGY2OTRiMTFiNzEyNzExNDU5IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkxZWlZSaGc1ZUdxVW1DdExKbk45elVDbmg5bzMwRVU3Q25rL2lpRGsxbkUiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6InB1YmxpYyJ9.GRr5NM7b1V9UEGJAJjv8LX7oKL0-hMEMfJd9eXkGEPKCWAlTk40A31utyzt-9UioQM5OjjVf8y_1aETYCmc06w"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/public/term",
+     "answer": {
+      "role": "viewer"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "public",
+       "principal": "boss",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:LYZVRhg5eGqUmCtLJnN9zUCnh9o30EU7Cnk/iiDk1nE",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "boss of None opens operators through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImMyMmQ5NjQxNDUzYjBlY2NmNDc3MGVkNDhkNjk4Mzk4IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkxZWlZSaGc1ZUdxVW1DdExKbk45elVDbmg5bzMwRVU3Q25rL2lpRGsxbkUiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im9wZXJhdG9ycyJ9.dOPuCcPTA77J6CTILPlNU9sFCsACboijbO_Vly36kcHjzdGeCf3VF6LPBzjYd_-BRrVt2nQX1kJftOOzlupRgQ"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/operators/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "operators",
+       "principal": "boss",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:LYZVRhg5eGqUmCtLJnN9zUCnh9o30EU7Cnk/iiDk1nE",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "boss of None opens alices through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjczOWQ3NzM3MGJjOTRlY2YyOWNmMDI5NjM4ODYyY2M0IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkxZWlZSaGc1ZUdxVW1DdExKbk45elVDbmg5bzMwRVU3Q25rL2lpRGsxbkUiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6ImFsaWNlcyJ9.W8yaRw_obkCIoWbn45Aj2Fs-LmVcCWKuvfaoA-p1zC-KT6UQeYL4QQPUXpLr-mUf8rja0UxA3wFeTB4RSVfdSA"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/alices/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "alices",
+       "principal": "boss",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:LYZVRhg5eGqUmCtLJnN9zUCnh9o30EU7Cnk/iiDk1nE",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "boss of None opens nosuch through office",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6Ijg2Y2M4MTBkMDIyOTE4MjdhNjFmYWYyNjAyNDEwNGNmIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkxZWlZSaGc1ZUdxVW1DdExKbk45elVDbmg5bzMwRVU3Q25rL2lpRGsxbkUiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im5vc3VjaCJ9.tmjcTwJKpTf0lb0Fb8AsDThKJU_CSk_HyNvx6sU_i4C_gdn2evuotVBixkeYloIV7aFLvOL71dUwkY1_P1RjWA"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/nosuch/term",
+     "answer": {
+      "code": 1008,
+      "reason": "insufficient privileges"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "nosuch",
+       "principal": "boss",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:LYZVRhg5eGqUmCtLJnN9zUCnh9o30EU7Cnk/iiDk1nE",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "the sessions for boss of None through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjU0Zjk4ODgwN2FjNTE1ZWZjZjVjNDQ0NTkyYjA1YjIzIiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjpMWVpWUmhnNWVHcVVtQ3RMSm5OOXpVQ25oOW8zMEVVN0Nuay9paURrMW5FIiwiaXAiOiIxOTIuMC4yLjcifQ.bMn6P1alOT5pYzvvveEW_qBrE1-45GJT6ga02Rom7fT77hrrmuzGDDDi-NKzrQkJn8kvnlZBSK5dFjJCsYtFmg"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 200,
+      "body": {
+       "subject": "boss",
+       "role": "admin",
+       "sessions": [
+        {
+         "session_id": "alices",
+         "display_name": "Alice's"
+        },
+        {
+         "session_id": "nobodys",
+         "display_name": "Nobody's"
+        },
+        {
+         "session_id": "operators",
+         "display_name": "Operators"
+        },
+        {
+         "session_id": "public",
+         "display_name": "Public"
+        }
+       ]
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "",
+       "principal": "boss",
+       "detail": {
+        "role": "admin",
+        "gateway": "branch",
+        "fingerprint": "SHA256:LYZVRhg5eGqUmCtLJnN9zUCnh9o30EU7Cnk/iiDk1nE",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "boss of None opens public through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjdmOTIxZWExMDY0YzM1NWJiY2M1NGI0NTU4MTk5YjY1IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkxZWlZSaGc1ZUdxVW1DdExKbk45elVDbmg5bzMwRVU3Q25rL2lpRGsxbkUiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6InB1YmxpYyJ9.K8jbZyVzFV9zAkZFJY7U-yZ94oftrdSffxkOaTuOlgMC2nFDqEWoDFAFogXR19bG5Ymhndi0PXH-gMKdlFqjJA"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/public/term",
+     "answer": {
+      "role": "admin"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "public",
+       "principal": "boss",
+       "detail": {
+        "role": "admin",
+        "gateway": "branch",
+        "fingerprint": "SHA256:LYZVRhg5eGqUmCtLJnN9zUCnh9o30EU7Cnk/iiDk1nE",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "boss of None opens operators through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjM5ZWE2MzY5OTdjZmRkOTlhM2E0OTdhYzA1NmFhNzEyIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkxZWlZSaGc1ZUdxVW1DdExKbk45elVDbmg5bzMwRVU3Q25rL2lpRGsxbkUiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im9wZXJhdG9ycyJ9.B8hvF9c2UwkGzxw6V7hR2A3PsOiBJmNtWlyE4R-VIy49gx9NsL2-Qqr_vxAk_DDAWW-0ArmvNc2UBK-mKAj8UA"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/operators/term",
+     "answer": {
+      "role": "admin"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "operators",
+       "principal": "boss",
+       "detail": {
+        "role": "admin",
+        "gateway": "branch",
+        "fingerprint": "SHA256:LYZVRhg5eGqUmCtLJnN9zUCnh9o30EU7Cnk/iiDk1nE",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "boss of None opens alices through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImQzMzI5OTFiMzQ3Nzc5NTEwMGYyZmQ4YTA1MzE2MjdmIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkxZWlZSaGc1ZUdxVW1DdExKbk45elVDbmg5bzMwRVU3Q25rL2lpRGsxbkUiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6ImFsaWNlcyJ9.i8Ra7sjO23rp0wLcmFOM35xqsrTZtGfVrMHBcAI7oupVJqecEdEAAgn_TxNi2ODQ2cZIbz0rO1oBVGGTu_Ye0g"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/alices/term",
+     "answer": {
+      "role": "admin"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "alices",
+       "principal": "boss",
+       "detail": {
+        "role": "admin",
+        "gateway": "branch",
+        "fingerprint": "SHA256:LYZVRhg5eGqUmCtLJnN9zUCnh9o30EU7Cnk/iiDk1nE",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "boss of None opens nosuch through branch",
+     "at": 1800000000,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJicmFuY2giLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6IjZiYTljMmVlZDU3NDIxNDkxYTI3Y2I4YjIyMmFmN2QxIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkxZWlZSaGc1ZUdxVW1DdExKbk45elVDbmg5bzMwRVU3Q25rL2lpRGsxbkUiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6Im5vc3VjaCJ9.dCaAE-UNEp9REOn5gpQDUGcrW53tMXUY3SHjl0YBhIEx9cg9CuTeRHctAc065dVaMk-ID6Jz5UBHppCGzmHhIQ"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/nosuch/term",
+     "answer": {
+      "role": "admin"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "nosuch",
+       "principal": "boss",
+       "detail": {
+        "role": "admin",
+        "gateway": "branch",
+        "fingerprint": "SHA256:LYZVRhg5eGqUmCtLJnN9zUCnh9o30EU7Cnk/iiDk1nE",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
    "name": "a person who stays away",
    "started_at": 1800000000,
    "auth": {
@@ -2142,23 +3594,27 @@
     {
      "session_id": "public",
      "display_name": "Public",
-     "visibility": "public"
+     "visibility": "public",
+     "tenant_id": "acme"
     },
     {
      "session_id": "operators",
      "display_name": "Operators",
-     "visibility": "operator"
+     "visibility": "operator",
+     "tenant_id": "acme"
     },
     {
      "session_id": "alices",
      "display_name": "Alice's",
      "visibility": "private",
-     "owner": "alice"
+     "owner": "alice",
+     "tenant_id": "acme"
     },
     {
      "session_id": "nobodys",
      "display_name": "Nobody's",
-     "visibility": "private"
+     "visibility": "private",
+     "tenant_id": "acme"
     }
    ],
    "steps": [
@@ -2697,23 +4153,27 @@
     {
      "session_id": "public",
      "display_name": "Public",
-     "visibility": "public"
+     "visibility": "public",
+     "tenant_id": "acme"
     },
     {
      "session_id": "operators",
      "display_name": "Operators",
-     "visibility": "operator"
+     "visibility": "operator",
+     "tenant_id": "acme"
     },
     {
      "session_id": "alices",
      "display_name": "Alice's",
      "visibility": "private",
-     "owner": "alice"
+     "owner": "alice",
+     "tenant_id": "acme"
     },
     {
      "session_id": "nobodys",
      "display_name": "Nobody's",
-     "visibility": "private"
+     "visibility": "private",
+     "tenant_id": "acme"
     }
    ],
    "steps": [
@@ -3027,23 +4487,27 @@
     {
      "session_id": "public",
      "display_name": "Public",
-     "visibility": "public"
+     "visibility": "public",
+     "tenant_id": "acme"
     },
     {
      "session_id": "operators",
      "display_name": "Operators",
-     "visibility": "operator"
+     "visibility": "operator",
+     "tenant_id": "acme"
     },
     {
      "session_id": "alices",
      "display_name": "Alice's",
      "visibility": "private",
-     "owner": "alice"
+     "owner": "alice",
+     "tenant_id": "acme"
     },
     {
      "session_id": "nobodys",
      "display_name": "Nobody's",
-     "visibility": "private"
+     "visibility": "private",
+     "tenant_id": "acme"
     }
    ],
    "steps": [
@@ -3796,23 +5260,27 @@
     {
      "session_id": "public",
      "display_name": "Public",
-     "visibility": "public"
+     "visibility": "public",
+     "tenant_id": "acme"
     },
     {
      "session_id": "operators",
      "display_name": "Operators",
-     "visibility": "operator"
+     "visibility": "operator",
+     "tenant_id": "acme"
     },
     {
      "session_id": "alices",
      "display_name": "Alice's",
      "visibility": "private",
-     "owner": "alice"
+     "owner": "alice",
+     "tenant_id": "acme"
     },
     {
      "session_id": "nobodys",
      "display_name": "Nobody's",
-     "visibility": "private"
+     "visibility": "private",
+     "tenant_id": "acme"
     }
    ],
    "steps": [
@@ -4619,23 +6087,27 @@
     {
      "session_id": "public",
      "display_name": "Public",
-     "visibility": "public"
+     "visibility": "public",
+     "tenant_id": "acme"
     },
     {
      "session_id": "operators",
      "display_name": "Operators",
-     "visibility": "operator"
+     "visibility": "operator",
+     "tenant_id": "acme"
     },
     {
      "session_id": "alices",
      "display_name": "Alice's",
      "visibility": "private",
-     "owner": "alice"
+     "owner": "alice",
+     "tenant_id": "acme"
     },
     {
      "session_id": "nobodys",
      "display_name": "Nobody's",
-     "visibility": "private"
+     "visibility": "private",
+     "tenant_id": "acme"
     }
    ],
    "steps": [
@@ -6833,23 +8305,27 @@
     {
      "session_id": "public",
      "display_name": "Public",
-     "visibility": "public"
+     "visibility": "public",
+     "tenant_id": "acme"
     },
     {
      "session_id": "operators",
      "display_name": "Operators",
-     "visibility": "operator"
+     "visibility": "operator",
+     "tenant_id": "acme"
     },
     {
      "session_id": "alices",
      "display_name": "Alice's",
      "visibility": "private",
-     "owner": "alice"
+     "owner": "alice",
+     "tenant_id": "acme"
     },
     {
      "session_id": "nobodys",
      "display_name": "Nobody's",
-     "visibility": "private"
+     "visibility": "private",
+     "tenant_id": "acme"
     }
    ],
    "steps": [
@@ -7468,23 +8944,27 @@
     {
      "session_id": "public",
      "display_name": "Public",
-     "visibility": "public"
+     "visibility": "public",
+     "tenant_id": "acme"
     },
     {
      "session_id": "operators",
      "display_name": "Operators",
-     "visibility": "operator"
+     "visibility": "operator",
+     "tenant_id": "acme"
     },
     {
      "session_id": "alices",
      "display_name": "Alice's",
      "visibility": "private",
-     "owner": "alice"
+     "owner": "alice",
+     "tenant_id": "acme"
     },
     {
      "session_id": "nobodys",
      "display_name": "Nobody's",
-     "visibility": "private"
+     "visibility": "private",
+     "tenant_id": "acme"
     }
    ],
    "steps": [
@@ -8097,23 +9577,27 @@
     {
      "session_id": "public",
      "display_name": "Public",
-     "visibility": "public"
+     "visibility": "public",
+     "tenant_id": "acme"
     },
     {
      "session_id": "operators",
      "display_name": "Operators",
-     "visibility": "operator"
+     "visibility": "operator",
+     "tenant_id": "acme"
     },
     {
      "session_id": "alices",
      "display_name": "Alice's",
      "visibility": "private",
-     "owner": "alice"
+     "owner": "alice",
+     "tenant_id": "acme"
     },
     {
      "session_id": "nobodys",
      "display_name": "Nobody's",
-     "visibility": "private"
+     "visibility": "private",
+     "tenant_id": "acme"
     }
    ],
    "steps": [

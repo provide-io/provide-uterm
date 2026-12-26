@@ -41,7 +41,7 @@ def _make_group(worker_ids: list[str], **kwargs: object) -> FanOutGroup:
         group_id="g1",
         name="test-group",
         worker_ids=worker_ids,
-        created_by="admin",
+        created_by="/admin",
         created_at=time.time(),
         quiesce_ms=300,
         max_response_ms=5_000,
@@ -59,7 +59,7 @@ async def test_parallel_send_all_connected() -> None:
     hub = await _make_hub_with_workers("w1", "w2", "w3")
     ctrl = FanOutController(hub)
     group = _make_group(["w1", "w2", "w3"])
-    await ctrl.create_group(group, principal="admin")
+    await ctrl.create_group(group, principal="/admin")
 
     async def _emit_output() -> None:
         await asyncio.sleep(0.02)
@@ -225,7 +225,7 @@ async def test_parallel_send_group_not_found() -> None:
     hub = TermHub(event_bus=EventBus())
     ctrl = FanOutController(hub)
 
-    result = await ctrl.send("nonexistent", "ls\n", principal="admin")
+    result = await ctrl.send("nonexistent", "ls\n", principal="/admin")
 
     assert result.group_id == "nonexistent"
     assert result.results == []
@@ -244,7 +244,7 @@ async def test_create_group_enforces_max_size() -> None:
     group = _make_group(["w1", "w2", "w3"])
 
     try:
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
         raise AssertionError("Expected ValueError")
     except ValueError as exc:
         assert "exceeds max" in str(exc)
@@ -260,10 +260,10 @@ async def test_create_group_and_list() -> None:
     hub = TermHub(event_bus=EventBus())
     ctrl = FanOutController(hub)
     group = _make_group(["w1"])
-    gid = await ctrl.create_group(group, principal="admin")
+    gid = await ctrl.create_group(group, principal="/admin")
 
     assert gid == "g1"
-    groups = await ctrl.list_groups("admin")
+    groups = await ctrl.list_groups("/admin")
     assert len(groups) == 1
     assert groups[0].group_id == "g1"
 
@@ -278,11 +278,11 @@ async def test_delete_group() -> None:
     hub = TermHub(event_bus=EventBus())
     ctrl = FanOutController(hub)
     group = _make_group(["w1"])
-    await ctrl.create_group(group, principal="admin")
+    await ctrl.create_group(group, principal="/admin")
 
-    await ctrl.delete_group("g1", principal="admin")
-    assert await ctrl.get_group("g1", principal="admin") is None
-    assert await ctrl.list_groups("admin") == []
+    await ctrl.delete_group("g1", principal="/admin")
+    assert await ctrl.get_group("g1", principal="/admin") is None
+    assert await ctrl.list_groups("/admin") == []
 
 
 # ---------------------------------------------------------------------------
@@ -295,16 +295,16 @@ async def test_grant_access() -> None:
     hub = TermHub(event_bus=EventBus())
     ctrl = FanOutController(hub)
     group = _make_group(["w1"])
-    await ctrl.create_group(group, principal="admin")
+    await ctrl.create_group(group, principal="/admin")
 
     # Before grant
-    assert await ctrl.list_groups("bob") == []
+    assert await ctrl.list_groups("/bob") == []
 
     # Grant
-    await ctrl.grant_access("g1", "bob", principal="admin")
+    await ctrl.grant_access("g1", "/bob", principal="/admin")
 
     # After grant
-    groups = await ctrl.list_groups("bob")
+    groups = await ctrl.list_groups("/bob")
     assert len(groups) == 1
     assert groups[0].group_id == "g1"
 

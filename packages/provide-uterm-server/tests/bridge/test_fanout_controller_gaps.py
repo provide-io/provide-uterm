@@ -47,7 +47,7 @@ async def _make_hub_with_workers(*worker_ids: str) -> TermHub:
 
 
 def _make_group(
-    worker_ids: list[str], mode: str = "parallel", created_by: str = "admin", **kwargs: object
+    worker_ids: list[str], mode: str = "parallel", created_by: str = "/admin", **kwargs: object
 ) -> FanOutGroup:
     """Build a minimal FanOutGroup for testing."""
     return FanOutGroup(
@@ -95,7 +95,7 @@ class TestErrorPatternRegexBound:
         ctrl = FanOutController(hub)
         group = _make_group(["w1"], error_pattern="a" * (MAX_EXPECT_REGEX_LEN + 1))
         with pytest.raises(PromptRegexError):
-            await ctrl.create_group(group, principal="admin")
+            await ctrl.create_group(group, principal="/admin")
 
     async def test_create_group_rejects_invalid_error_pattern(self) -> None:
         from provide.uterm.server.bridge.rest_helpers import PromptRegexError
@@ -104,13 +104,13 @@ class TestErrorPatternRegexBound:
         ctrl = FanOutController(hub)
         group = _make_group(["w1"], error_pattern="(unterminated")
         with pytest.raises(PromptRegexError):
-            await ctrl.create_group(group, principal="admin")
+            await ctrl.create_group(group, principal="/admin")
 
     async def test_create_group_accepts_bounded_error_pattern(self) -> None:
         hub = TermHub(event_bus=EventBus())
         ctrl = FanOutController(hub)
         group = _make_group(["w1"], error_pattern=r"ERROR:")
-        gid = await ctrl.create_group(group, principal="admin")
+        gid = await ctrl.create_group(group, principal="/admin")
         assert gid == "g1"
 
 
@@ -122,9 +122,9 @@ class TestDeleteGroupGroupNotFound:
         hub = TermHub(event_bus=EventBus())
         ctrl = FanOutController(hub)
         # No group created — delete on "nonexistent" is a no-op.
-        await ctrl.delete_group("nonexistent", principal="admin")
+        await ctrl.delete_group("nonexistent", principal="/admin")
         # No exception; store remains empty.
-        groups = await ctrl.list_groups("admin")
+        groups = await ctrl.list_groups("/admin")
         assert groups == []
 
 
@@ -140,22 +140,22 @@ class TestAuthorizedGroupUnauthorizedCaller:
         """A caller that is not the creator and not in grants gets None."""
         hub = TermHub(event_bus=EventBus())
         ctrl = FanOutController(hub)
-        group = _make_group(["w1"], created_by="alice")
-        await ctrl.create_group(group, principal="alice")
+        group = _make_group(["w1"], created_by="/alice")
+        await ctrl.create_group(group, principal="/alice")
 
         # Bob has no access.
-        result = await ctrl.get_group("g1", principal="bob")
+        result = await ctrl.get_group("g1", principal="/bob")
         assert result is None
 
     async def test_send_to_unauthorized_group_returns_empty_result(self) -> None:
         """send() with an unauthorized principal returns an empty FanOutResult."""
         hub = TermHub(event_bus=EventBus())
         ctrl = FanOutController(hub)
-        group = _make_group(["w1"], created_by="alice")
-        await ctrl.create_group(group, principal="alice")
+        group = _make_group(["w1"], created_by="/alice")
+        await ctrl.create_group(group, principal="/alice")
 
         # Bob can't send to alice's group.
-        result = await ctrl.send("g1", "cmd\n", principal="bob")
+        result = await ctrl.send("g1", "cmd\n", principal="/bob")
         assert result.results == []
         assert result.failed_sessions == []
         assert result.divergent_sessions == []
@@ -175,7 +175,7 @@ class TestParallelCollectTaskException:
         hub = await _make_hub_with_workers("w1", "w2")
         ctrl = FanOutController(hub)
         group = _make_group(["w1", "w2"])
-        await ctrl.create_group(group, principal="admin")
+        await ctrl.create_group(group, principal="/admin")
 
         # Patch OutputCapture.collect so it raises for w1 and succeeds for w2.
         from provide.uterm.server.bridge.fanout._collector import OutputCapture
@@ -246,6 +246,7 @@ class TestDeleteGroupForbidden:
 
         class _FakePrincipal:
             subject_id = "alice"
+            tenant_id = None
 
         class _SetPrincipal(BaseHTTPMiddleware):
             async def dispatch(self, request: StarletteRequest, call_next: object) -> object:
@@ -262,7 +263,7 @@ class TestDeleteGroupForbidden:
             group_id="gx",
             name="bob-group",
             worker_ids=[],
-            created_by="bob",
+            created_by="/bob",
             created_at=time.time(),
             mode="parallel",
             quiesce_ms=300,
@@ -270,7 +271,7 @@ class TestDeleteGroupForbidden:
         )
         asyncio.run(ctrl._store.save(group))
         # Also grant alice read access so get_group returns the group.
-        asyncio.run(ctrl.grant_access("gx", "alice", principal="bob"))
+        asyncio.run(ctrl.grant_access("gx", "/alice", principal="/bob"))
 
         with TestClient(app) as client:
             resp = client.delete("/api/fanout/groups/gx")
@@ -302,6 +303,7 @@ class TestGrantAccessForbidden:
 
         class _FakePrincipal:
             subject_id = "alice"
+            tenant_id = None
 
         class _SetPrincipal(BaseHTTPMiddleware):
             async def dispatch(self, request: StarletteRequest, call_next: object) -> object:
@@ -316,7 +318,7 @@ class TestGrantAccessForbidden:
             group_id="gy",
             name="bob-group",
             worker_ids=[],
-            created_by="bob",
+            created_by="/bob",
             created_at=time.time(),
             mode="parallel",
             quiesce_ms=300,
@@ -324,7 +326,7 @@ class TestGrantAccessForbidden:
         )
         asyncio.run(ctrl._store.save(group))
         # Grant alice read access so get_group returns the group.
-        asyncio.run(ctrl.grant_access("gy", "alice", principal="bob"))
+        asyncio.run(ctrl.grant_access("gy", "/alice", principal="/bob"))
 
         with TestClient(app) as client:
             resp = client.post("/api/fanout/groups/gy/grants", json={"grantee": "carol"})
