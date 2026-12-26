@@ -11,6 +11,7 @@
  * it, and nothing of it is stored.
  */
 
+import { parseJson } from "../control-channel/index.ts";
 import { jsonResponse } from "./http.ts";
 
 /** The most of a body that is read, in bytes. */
@@ -68,7 +69,7 @@ export async function readBody(request: Request, fields: BodyFields, said = "err
   }
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    body = parseJson(text);
   } catch {
     return { fields: {} };
   }

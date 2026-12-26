@@ -17,6 +17,7 @@
  * directly.
  */
 
+import { parseJson } from "../control-channel/index.ts";
 import type { JwtConfig } from "./config.ts";
 import { extractRoles, findJwk, JwtValidationError, type Principal, parseJwtParts, validateClaims } from "./jwt.ts";
 
@@ -231,7 +232,7 @@ export async function requestJwks(url: string): Promise<unknown> {
     if (response.status !== 200) {
       throw new JwtValidationError(`JWKS fetch failed: ${response.status}`);
     }
-    const answer: unknown = JSON.parse(await readAnswer(response));
+    const answer: unknown = parseJson(await readAnswer(response));
     // A key set is an object; anything else must not replace the one held.
     if (typeof answer !== "object" || answer === null || Array.isArray(answer)) {
       throw new JwtValidationError("JWKS fetch failed: the answer is no key set");

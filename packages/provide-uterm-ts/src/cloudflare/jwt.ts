@@ -17,6 +17,7 @@
  * allowed to say.
  */
 
+import { parseJson } from "../control-channel/index.ts";
 import { pyB64UrlDecode } from "../pycompat/base64.ts";
 import type { JwtConfig } from "./config.ts";
 import { readCookie } from "./http.ts";
@@ -73,8 +74,8 @@ export function parseJwtParts(token: string): JwtParts {
     // Not checked for being an object: nothing downstream does either, and a
     // header that is a list simply reads its fields as absent and fails the
     // algorithm check.
-    header: JSON.parse(Buffer.from(b64urlDecode(header)).toString("utf8")),
-    payload: JSON.parse(Buffer.from(b64urlDecode(payload)).toString("utf8")),
+    header: parseJson(Buffer.from(b64urlDecode(header)).toString("utf8")),
+    payload: parseJson(Buffer.from(b64urlDecode(payload)).toString("utf8")),
     signature: b64urlDecode(signature),
     // The bytes as they arrived. Re-encoding the header from the parsed
     // object would change them, and every signature would fail.

@@ -10,6 +10,7 @@
  * Whoever gets here has been let in; what they may see is decided here.
  */
 
+import { parseJson } from "../control-channel/index.ts";
 import { validateGlobalCapabilities } from "./api-dispatch.ts";
 import { bodyProblem, readBody, readText } from "./body.ts";
 import { createSession, type GlobalHandler, mayConnectBy, noRegistry } from "./global-access.ts";
@@ -63,7 +64,7 @@ async function chosenState(request: Request): Promise<string | Response> {
   }
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    body = parseJson(text);
   } catch {
     // Nor is it an object then.
   }
