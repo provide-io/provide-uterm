@@ -46,7 +46,7 @@ import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 from urllib.parse import quote
 
@@ -64,6 +64,9 @@ from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.config import config_from_mapping
 from provide.uterm.server.routes import ssh_keys as ssh_key_routes
 from provide.uterm.server.ssh_keys import is_ordinary_sign_in
+
+if TYPE_CHECKING:
+    from provide.uterm.server.withdrawal import Visit
 
 OUT = Path(__file__).resolve().parent / "gatewaylogin_golden.json"
 
@@ -166,8 +169,8 @@ class Scenario:
         self.now = NOW
         self.steps: list[dict[str, Any]] = []
         self._audit: list[dict[str, Any]] = []
-        self._opened: list[gateway_login.GatewayLogin] = []
-        self._kept: dict[str, tuple[Any, gateway_login.GatewayLogin]] = {}
+        self._opened: list[tuple[gateway_login.GatewayLogin, Visit]] = []
+        self._kept: dict[str, tuple[Any, tuple[gateway_login.GatewayLogin, Visit]]] = {}
         self._passes = 0
         auth = {"gateways": [OFFICE, BRANCH] if gateways is None else gateways, "ssh_key_max_idle_days": idle_days}
         self.said = {"name": name, "started_at": NOW, "auth": auth, "sessions": SESSIONS, "steps": self.steps}
@@ -203,7 +206,7 @@ class Scenario:
             patch.start()
         if self._logins is not None:
             opened = self._logins.opened
-            self._logins.opened = lambda login: (self._opened.append(login), opened(login))
+            self._logins.opened = lambda login, visit: (self._opened.append((login, visit)), opened(login, visit))
         self._client.__enter__()
         return self
 
@@ -287,7 +290,7 @@ class Scenario:
             return []
         self._client.portal.call(self._logins.recheck)
         closed = []
-        for name in [name for name, (_ws, login) in self._kept.items() if login.ended.is_set()]:
+        for name in [name for name, (_ws, (_login, visit)) in self._kept.items() if visit.ended.is_set()]:
             ws, _login = self._kept.pop(name)
             while (message := ws.receive())["type"] != "websocket.close":
                 pass

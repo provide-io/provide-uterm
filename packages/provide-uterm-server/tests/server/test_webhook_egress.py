@@ -16,7 +16,8 @@ from httpx2 import Response
 # Tests that need to exercise the real caching logic restore the module attribute to
 # this reference before running.
 import provide.uterm.server.egress as _egress_mod_for_capture
-from tests.helpers import http_mock
+
+from ..helpers import http_mock  # noqa: TID252
 
 _REAL_RESOLVE_CACHED = _egress_mod_for_capture._resolve_cached
 

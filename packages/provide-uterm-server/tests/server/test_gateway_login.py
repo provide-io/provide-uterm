@@ -22,7 +22,7 @@ from starlette.testclient import WebSocketDenialResponse
 from starlette.websockets import WebSocketDisconnect
 
 from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
-from provide.uterm.server import gateway_login
+from provide.uterm.server import gateway_login, withdrawal
 from provide.uterm.server.bridge.identity import Principal
 
 from .gateway_helpers import (
@@ -237,7 +237,7 @@ def test_a_person_is_one_of_their_own_tenant(server: Server) -> None:
 def _login_parts(server: Server) -> tuple[Any, Any, str]:
     seen: list[Any] = []
     opened = server.logins.opened
-    with mock.patch.object(server.logins, "opened", lambda login: (seen.append(login), opened(login))):
+    with mock.patch.object(server.logins, "opened", lambda login, visit: (seen.append(login), opened(login, visit))):
         try:
             with server.open("public") as ws:
                 hello(ws)
@@ -668,8 +668,59 @@ def test_a_fault_while_looking_again_is_not_the_end_of_it(server: Server) -> Non
             server.now = NOW + 30 * DAY
             while not logger.error.called:
                 time.sleep(0.01)
-        logger.error.assert_called_with("gateway_recheck_failed", exc_info=True)
+        logger.error.assert_called_with("gateway_recheck_failed again_in_s=%s", 1.0, exc_info=True)
         assert close_of(ws)[0] == 4403
+
+
+def test_keys_that_cannot_be_looked_up_have_not_ended_but_not_for_ever(server: Server) -> None:
+    server.add_key(ALICE)
+    with (
+        mock.patch.object(gateway_login, "RECHECK_EVERY_S", 0.01),
+        mock.patch.object(withdrawal, "FIRST_RETRY_S", 0.01),
+        mock.patch.object(withdrawal, "GIVE_UP_AFTER_S", 1.0),
+        server.open("public") as ws,
+    ):
+        hello(ws)
+        with mock.patch.object(server.logins.keys, "look_up_all", side_effect=RuntimeError("disk")) as asked:
+            while asked.call_count < 3:
+                time.sleep(0.01)
+            ws.send_text(encode_control_frame({"type": "ping"}))
+            while "pong" not in ws.receive_text():
+                pass
+            began = time.monotonic()
+            assert close_of(ws) == (4403, "this SSH key cannot be checked at the moment")
+            assert time.monotonic() - began > 0.5
+            calls = asked.call_count
+            time.sleep(0.05)
+            # With nothing open there is nothing to look up.
+            assert asked.call_count == calls
+    assert [event["detail"]["reason"] for event in server.events("gateway.closed")] == ["unchecked"]
+
+
+def test_an_outage_that_passes_closes_nothing(server: Server) -> None:
+    server.add_key(ALICE)
+    with (
+        mock.patch.object(gateway_login, "RECHECK_EVERY_S", 0.01),
+        mock.patch.object(withdrawal, "FIRST_RETRY_S", 0.01),
+        mock.patch.object(withdrawal, "GIVE_UP_AFTER_S", 0.5),
+        server.open("public") as ws,
+    ):
+        hello(ws)
+        for _ in range(3):
+            # Together longer than what is borne at once.
+            with mock.patch.object(server.logins.keys, "look_up_all", side_effect=RuntimeError("disk")) as asked:
+                while asked.call_count < 4:
+                    time.sleep(0.01)
+                time.sleep(0.2)
+            time.sleep(0.4)
+        ws.send_text(encode_control_frame({"type": "ping"}))
+        while "pong" not in ws.receive_text():
+            pass
+        # And a key that has ended meanwhile has ended.
+        with mock.patch.object(server.logins.keys, "look_up_all", side_effect=RuntimeError("disk")):
+            server.now = NOW + 30 * DAY
+            time.sleep(0.05)
+        assert close_of(ws) == (4403, "sign in to the web page to use this SSH key again")
 
 
 def test_a_person_who_is_gone_need_not_be_told(server: Server) -> None:

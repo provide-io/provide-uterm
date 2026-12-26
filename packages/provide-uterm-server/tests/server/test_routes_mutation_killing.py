@@ -2432,8 +2432,14 @@ class TestApiKeysRoutes:
             store=store,
             client_host="2.2.2.2",
         )
+        # What the key had opened is judged by a store that has it revoked.
+        judged: list[int] = []
+        req.app.state.uterm_visits = SimpleNamespace(
+            right_withdrawn=lambda: judged.append(store.revoke.call_count),
+        )
         with patch("provide.uterm.server.routes.api_keys.audit_event") as audit:
             out = await revoke(req, "kid-7")
+        assert judged == [1]
         assert out == {"ok": True, "key_id": "kid-7"}
         store.revoke.assert_called_once_with("kid-7")
         store.revoke_for_tenant.assert_not_called()

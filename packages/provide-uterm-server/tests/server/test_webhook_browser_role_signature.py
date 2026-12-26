@@ -14,7 +14,8 @@ from httpx2 import Response
 
 from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.webhook_signing import build_webhook_signature
-from tests.helpers import http_mock
+
+from ..helpers import http_mock  # noqa: TID252
 
 URL = "https://fleet.example.com/policy"
 SECRET = "shhh"  # pragma: allowlist secret
