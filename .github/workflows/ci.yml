@@ -881,8 +881,8 @@ jobs:
       # The Rust driver is only ever a built binary: registry.py has no
       # `cargo run` fallback, for the same handshake-window reason as above.
       # It is built in every leg, not just the rust one, because each leg also
-      # runs every *client* against its server and an unbuilt driver would
-      # drop the Rust client column without failing anything.
+      # runs every *client* against its server, and a run that lacks a driver
+      # fails.
       - name: Prebuild the Rust live driver
         run: make -C packages/provide-uterm-rust build-live-driver
       # The security contracts give an adapter two minutes, and Rust's are

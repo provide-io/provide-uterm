@@ -13,14 +13,18 @@ is caught even when its own expectations all held.
 from __future__ import annotations
 
 import json
+import runpy
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from harness.drivers import DriverError, DriverSpec
-from harness.matrix import run_matrix
-from harness.scenario import load_scenario
+from harness.matrix import Cell, MatrixReport, run_matrix
+from harness.registry import Available
+from harness.scenario import SCENARIO_DIR, load_scenario
+
+HARNESS = SCENARIO_DIR.parent / "harness"
 
 _SCENARIO = {
     "id": "001_example",
@@ -451,3 +455,35 @@ class TestIsolation:
             runner=runner,
         )
         assert [cell.status for cell in report.cells] == ["error", "pass"]
+
+
+class TestWhatWasNotAsked:
+    """A run that asked less than it says is no better than one that failed."""
+
+    @staticmethod
+    def _cell(server: str, client: str, status: str) -> Cell:
+        return Cell("001_example", server, client, status)
+
+    def test_is_a_scenario_that_no_client_could_run_on_a_server(self) -> None:
+        cells = (
+            self._cell("go", "python", "unsupported"),
+            self._cell("go", "rust", "unsupported"),
+            self._cell("rust", "python", "unsupported"),
+            self._cell("rust", "rust", "fail"),
+        )
+        assert MatrixReport(cells).unasked == (("001_example", "go"),)
+
+    @pytest.mark.parametrize(
+        ("status", "gaps", "code"),
+        [("pass", (), 0), ("pass", ("rust: not built",), 1), ("unsupported", (), 1), ("fail", (), 1)],
+    )
+    def test_fails_the_run(
+        self, monkeypatch: pytest.MonkeyPatch, status: str, gaps: tuple[str, ...], code: int
+    ) -> None:
+        main = runpy.run_path(str(HARNESS / "__main__.py"), run_name="harness_main")["main"]
+        found = Available((_spec("go"),), (_spec("python"),), gaps)
+        report = MatrixReport((self._cell("go", "python", status),))
+        monkeypatch.setitem(main.__globals__, "available", lambda *_args, **_kwargs: found)
+        monkeypatch.setitem(main.__globals__, "run_matrix", lambda *_args, **_kwargs: report)
+        monkeypatch.setitem(main.__globals__, "run_hosting", lambda *_args, **_kwargs: ())
+        assert main([]) == code

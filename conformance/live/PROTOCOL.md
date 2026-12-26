@@ -262,10 +262,12 @@ registered client has a static capability set, a server reports its set in the
 the static client set and announced server set before launching the client, then
 validates the returned client set again. When a required capability is missing,
 the harness records the cell as unsupported rather than failing it — and prints
-it, because a silently skipped cell is how a matrix comes to mean nothing.
+it, because a silently skipped cell is how a matrix comes to mean nothing. When
+that is so for every client, the server was asked nothing, and the run fails.
 
 ## Registration
 
 `harness/drivers.py` holds the table: language → how to start its driver. A
 language whose driver is not built yet is reported as such by
-`--list-drivers`, so an incomplete matrix is visible rather than implied.
+`--list-drivers`, and fails the run unless the language was left out by name, so
+an incomplete matrix is visible rather than implied.
