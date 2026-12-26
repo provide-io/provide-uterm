@@ -13,6 +13,7 @@
       "clock_skew_seconds": 30,
       "issuer": null,
       "jwks_url": null,
+      "jwt_admin_emails": [],
       "jwt_default_role": "viewer",
       "jwt_role_map": {},
       "jwt_roles_claim": "roles",
@@ -67,6 +68,7 @@
       "clock_skew_seconds": 30,
       "issuer": null,
       "jwks_url": null,
+      "jwt_admin_emails": [],
       "jwt_default_role": "viewer",
       "jwt_role_map": {},
       "jwt_roles_claim": "roles",
@@ -424,6 +426,96 @@
     },
     {
       "env": {
+        "JWT_ADMIN_EMAILS": "alice",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is a name",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "@example.com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is a domain",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "bob@example.com,*@example.com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 2 is none",
+      "name": "an admin by address, which is a wildcard",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "alice@*",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is a wildcard for a domain",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "alice@",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is cut off",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "alice@example.com bob@example.com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is two without a comma",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "Alice <alice@example.com>",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is written with a name",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "alice@@example.com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is one with two signs",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "alice@example..com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 1 is none",
+      "name": "an admin by address, which is one with an empty label",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ADMIN_EMAILS": "bob@example.com, ,Kim@example.com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ADMIN_EMAILS must be e-mail addresses with commas between them: number 3 is none",
+      "name": "an admin by address, which is in another script",
+      "type": "ValueError"
+    },
+    {
+      "env": {
         "BACKPRESSURE_ACK_GRACE_S": "soon",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
@@ -449,6 +541,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -510,6 +603,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -571,6 +665,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -632,6 +727,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -693,6 +789,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -756,6 +853,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -816,6 +914,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -876,6 +975,7 @@
           "clock_skew_seconds": 60,
           "issuer": "https://issuer.example",
           "jwks_url": "https://issuer.example/.well-known/jwks.json",
+          "jwt_admin_emails": [],
           "jwt_default_role": "operator",
           "jwt_role_map": {
             "engineering": "admin",
@@ -978,6 +1078,7 @@
           "clock_skew_seconds": 0,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1052,6 +1153,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1113,6 +1215,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1174,6 +1277,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1235,6 +1339,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1296,6 +1401,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1357,6 +1463,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1418,6 +1525,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1479,6 +1587,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1540,6 +1649,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": "https://x/jwks",
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1602,6 +1712,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1665,6 +1776,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1726,6 +1838,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1787,6 +1900,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1848,6 +1962,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -1909,6 +2024,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {
             "2": "admin",
@@ -1973,6 +2089,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2034,6 +2151,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2095,6 +2213,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2156,6 +2275,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2217,6 +2337,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2278,6 +2399,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2339,6 +2461,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2402,6 +2525,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2463,6 +2587,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2524,6 +2649,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2585,6 +2711,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2646,6 +2773,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2707,6 +2835,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2768,6 +2897,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2829,6 +2959,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2890,6 +3021,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -2951,6 +3083,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -3012,6 +3145,7 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",
@@ -3073,6 +3207,198 @@
           "clock_skew_seconds": 30,
           "issuer": null,
           "jwks_url": null,
+          "jwt_admin_emails": [
+            "alice@example.com"
+          ],
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "JWT_ADMIN_EMAILS": "alice@example.com",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "an admin by address"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [
+            "alice@example.com",
+            "o'neil+uterm@mail.example.com"
+          ],
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "JWT_ADMIN_EMAILS": " Alice@Example.COM ,,o'neil+uterm@mail.example.com, ",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "admins by address"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "jwt_tenant_claim": "tenant_id",
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "JWT_ADMIN_EMAILS": " ",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "an empty list of admins"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_admin_emails": [],
           "jwt_default_role": "viewer",
           "jwt_role_map": {},
           "jwt_roles_claim": "roles",

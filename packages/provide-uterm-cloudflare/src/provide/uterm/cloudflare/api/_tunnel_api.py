@@ -14,6 +14,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
+from provide.uterm.cloudflare._invitations import seal
 from provide.uterm.cloudflare._session_ids import is_a_shell
 from provide.uterm.cloudflare.api._ask_session import ask_the_session
 from provide.uterm.cloudflare.api._body import NAMES_A_TENANT, read_json_or_default
@@ -57,10 +58,10 @@ def _issue_tunnel_invites(
     entry.update(
         {
             "share_invite_hash": hash_token(share_invite),
-            "share_invite_token": share_token,
+            "share_invite_token": seal(share_token, share_invite),
             "share_invite_expires_at": expires_at,
             "control_invite_hash": hash_token(control_invite),
-            "control_invite_token": control_token,
+            "control_invite_token": seal(control_token, control_invite),
             "control_invite_expires_at": expires_at,
         }
     )
@@ -79,23 +80,22 @@ def _clear_tunnel_invites(entry: dict[str, Any]) -> None:
         entry.pop(key, None)
 
 
-def _clear_tunnel_invite(entry: dict[str, Any], role: str) -> None:
-    prefix = "control" if role == "operator" else "share"
-    for suffix in ("hash", "token", "expires_at"):
-        entry.pop(f"{prefix}_invite_{suffix}", None)
+def _lifetime(raw: Any, usual_ttl_s: int) -> int | None:
+    """How long a tunnel lasts whose create body asks for *raw*, or ``None`` when that cannot be read.
 
-
-def _requested_ttl(raw: Any) -> int | None:
-    """The lifetime a create body asks for, or ``None`` when it cannot be read."""
+    As on the hosted server a minute at least, and 24 times the usual at most.
+    """
     if raw is None:
-        return 3600
+        return usual_ttl_s
     try:
-        return None if isinstance(raw, bool) else int(raw)
+        return None if isinstance(raw, bool) else max(60, min(int(raw), usual_ttl_s * 24))
     except (TypeError, ValueError, OverflowError):
         return None
 
 
-async def handle_tunnels(request: object, env: object, principal: Principal | None = None) -> object:
+async def handle_tunnels(
+    request: object, env: object, principal: Principal | None = None, *, usual_ttl_s: int = 3600
+) -> object:
     """Handle POST /api/tunnels — create a tunnel session with share tokens.
 
     When ``principal`` is provided (JWT mode with authenticated caller),
@@ -118,8 +118,8 @@ async def handle_tunnels(request: object, env: object, principal: Principal | No
     tags = body.get("tags", [])
     if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
         return json_response({"error": "tags must be a list of strings"}, status=422)
-    requested_ttl = _requested_ttl(body.get("ttl_s"))
-    if requested_ttl is None:
+    ttl_s = _lifetime(body.get("ttl_s"), usual_ttl_s)
+    if ttl_s is None:
         return json_response({"error": "ttl_s must be a whole number"}, status=422)
     tunnel_type = str(body.get("tunnel_type", "terminal"))
     display_name = str(body.get("display_name") or "")
@@ -132,7 +132,6 @@ async def handle_tunnels(request: object, env: object, principal: Principal | No
     control_token = secrets.token_urlsafe(32)
 
     now = time.time()
-    ttl_s = max(60, min(requested_ttl, 86400))
     expires_at = now + ttl_s
 
     owner = getattr(principal, "subject_id", None) if principal is not None else None

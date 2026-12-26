@@ -206,7 +206,9 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
             # /s/{id}?invite=... consumes a one-time invite, stamps an HttpOnly
             # cookie, then redirects to a clean /app URL.
             sid = str(spa[1]["session_id"])
-            invite_context = await _consume_tunnel_invite(request, env, sid)
+            # Not for HEAD: who only looks whether a link is there does not take it from the guest.
+            follows = str(getattr(request, "method", "GET")).upper() == "GET"
+            invite_context = await _consume_tunnel_invite(request, env, sid) if follows else None
             if invite_context is not None:
                 page, _share_role, token = invite_context
                 target = f"/app/{page}/{quote(sid)}"
@@ -280,7 +282,7 @@ async def _api_tunnels(request: object, env: object, config: CloudflareConfig) -
             from api._tunnel_api import handle_tunnels
 
     principal = await _decode_jwt_principal(request, config)
-    return await handle_tunnels(request, env, principal)
+    return await handle_tunnels(request, env, principal, usual_ttl_s=config.tunnel_token_ttl_s)  # ty:ignore[unresolved-attribute]
 
 
 async def _api_tunnel_revoke(request: object, env: object, config: CloudflareConfig, tunnel_id: str) -> Response:

@@ -236,6 +236,9 @@ async def _end(runtime: RuntimeProtocol, forget: Callable[[], None]) -> None:
         with contextlib.suppress(Exception):
             await ushell.stop()
     runtime._ushell_started = False
+    # What is on its way to the registry arrives before the Worker deletes or replaces the entry.
+    async with runtime._entry_lock:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        pass
 
 
 async def _restart(
