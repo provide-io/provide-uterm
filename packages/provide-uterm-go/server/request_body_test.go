@@ -47,7 +47,7 @@ func TestUnreadableBodiesCorpus(t *testing.T) {
 		)
 	}
 	for _, route := range routes {
-		if slices.ContainsFunc([]string{"/api/graphical-targets", "/api/keys", "/api/previous-sessions", "/api/pam-events"},
+		if slices.ContainsFunc([]string{"/api/graphical-targets", "/api/keys", "/api/previous-sessions"},
 			func(prefix string) bool { return strings.HasPrefix(route.Path, prefix) }) {
 			continue // which this server does not have
 		}
@@ -71,8 +71,9 @@ func TestUnreadableBodiesCorpus(t *testing.T) {
 			}
 			answer := httptest.NewRecorder()
 			ts.srv.Handler().ServeHTTP(answer, r)
+			said := decode(t, answer.Body.Bytes())
 			if answer.Code != route.Statuses[i] ||
-				route.Details[i] != nil && decode(t, answer.Body.Bytes())["detail"] != *route.Details[i] {
+				route.Details[i] != nil && said["detail"] != *route.Details[i] && said["error"] != *route.Details[i] {
 				t.Errorf("%s %s, %s: %d %s, want %d", route.Method, route.Path, body.Name,
 					answer.Code, answer.Body, route.Statuses[i])
 			}

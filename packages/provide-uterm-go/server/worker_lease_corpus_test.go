@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"reflect"
@@ -32,6 +33,25 @@ const thatIsAll = "that is all"
 type laterClock struct {
 	hub.Clock
 	ahead atomic.Int64
+	held  atomic.Pointer[heldMoment]
+}
+
+// heldMoment is when somebody asks for the time, and what they wait for then.
+type heldMoment struct{ asked, goOn chan struct{} }
+
+// hold makes the next one who asks what time it is wait.
+func (c *laterClock) hold() *heldMoment {
+	moment := &heldMoment{make(chan struct{}), make(chan struct{})}
+	c.held.Store(moment)
+	return moment
+}
+
+func (c *laterClock) Wall() float64 {
+	if moment := c.held.Swap(nil); moment != nil {
+		close(moment.asked)
+		<-moment.goOn
+	}
+	return c.Clock.Wall()
 }
 
 func (c *laterClock) Monotonic() float64 { return c.Clock.Monotonic() + float64(c.ahead.Load()) }
@@ -242,9 +262,11 @@ func (p *leasePeer) hello(mode *string) {
 func (p *leasePeer) ended() any {
 	p.t.Helper()
 	for {
-		if _, _, err := p.conn.Read(p.ctx); err != nil {
+		kind, raw, err := p.conn.Read(p.ctx)
+		if err != nil {
 			return float64(websocket.CloseStatus(err))
 		}
+		p.unasked = append(p.unasked, p.items(kind, raw)...)
 	}
 }
 
@@ -313,18 +335,28 @@ func (row leaseRow) play(t *testing.T) leaseRow {
 	s.stands.got()
 
 	hijackID := ""
-	if row.Taken == "rest" {
+	between := row.How == "in between"
+	switch {
+	case row.Taken == "rest":
 		rec := s.do(http.MethodPost, "/worker/s1/hijack/acquire", `{"owner":"me","lease_s":60}`,
 			map[string]string{"X-Subject": "root", "X-Role": "admin"})
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%d: %s", rec.Code, rec.Body)
 		}
 		hijackID = decode(t, rec.Body.Bytes())["hijack_id"].(string)
-	} else {
+	case between && row.First == "worker":
+		// The first one is about to be told to pause.
+		pause := s.clock.hold()
+		s.browser.says(map[string]any{"type": "hijack_request"})
+		<-pause.asked
+		time.AfterFunc(20*time.Millisecond, func() { close(pause.goOn) })
+	default: // a tunnel is told nothing, so that there is no time in between
 		s.browser.says(map[string]any{"type": "hijack_request"})
 	}
-	s.browser.got()
-	here.FirstGot = s.stands.got()
+	if !between {
+		s.browser.got()
+		here.FirstGot = s.stands.got()
+	}
 
 	switch row.How {
 	case "expired":
@@ -340,6 +372,9 @@ func (row leaseRow) play(t *testing.T) leaseRow {
 		here.ThenGot = s.stands.got()
 		if row.How != "gone" {
 			here.FirstEnded = before.ended()
+		}
+		if between {
+			here.FirstGot = append([][]any{}, before.unasked...)
 		}
 		s.stands.hello(row.Says)
 		here.AfterHello = s.stands.got()
@@ -379,6 +414,11 @@ func (row leaseRow) play(t *testing.T) leaseRow {
 // TestWorkerLeaseCorpus replays workerlease_golden.json, recorded from the reference by
 // packages/provide-uterm-ts/testdata/gen_workerlease_golden.py: a lease, and the
 // connections that come and go under it.
+//
+// The rows "in between" are compared without the order in which the newcomer and the
+// browser are told. The reference puts the newcomer in its place and tells it to pause
+// once the lease is taken. Here it waits for the lease and is told before it has the
+// place (hub.ConnectionManager.RegisterWorker), so that nobody ever stands there untold.
 func TestWorkerLeaseCorpus(t *testing.T) {
 	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/workerlease_golden.json")
 	if err != nil {
@@ -398,7 +438,13 @@ func TestWorkerLeaseCorpus(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got, _ := json.Marshal(row.play(t))
+			played := row.play(t)
+			if row.How == "in between" {
+				for _, told := range [][][]any{played.ThenGot, played.WatcherGot, row.ThenGot, row.WatcherGot} {
+					slices.SortFunc(told, func(a, b []any) int { return strings.Compare(fmt.Sprint(a...), fmt.Sprint(b...)) })
+				}
+			}
+			got, _ := json.Marshal(played)
 			if want, _ := json.Marshal(row); string(got) != string(want) {
 				t.Errorf("got  %s\nwant %s", got, want)
 			}

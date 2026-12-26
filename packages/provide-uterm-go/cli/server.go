@@ -203,6 +203,7 @@ func buildServerFromConfig(
 		telemetry = telemetryWebhook
 	}
 	registry := NewSessionRegistry(cfg)
+	registry.SetUshellWeb(server.UshellWeb(cfg.Security, guard))
 	engine, err := bootstrap.New(controlPlaneConfig(cfg))
 	if err != nil {
 		return nil, err

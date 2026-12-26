@@ -228,11 +228,8 @@ func (m *WebhookRegistry) Register(
 
 // subscribe opens the bus subscription and starts the delivery loop.
 //
-// Deviation from the reference: the subscription is opened *synchronously*,
-// before Register returns, where the Python version opens it inside the
-// background task. An event published immediately after a successful
-// registration is therefore never missed here — the caller has been told the
-// webhook exists, so it has to be watching.
+// The subscription is opened before Register returns: whoever registers a webhook has
+// been told that it exists, so it hears every event from then on.
 func (m *WebhookRegistry) subscribe(e *webhookEntry) error {
 	if m.bus == nil {
 		// No bus: the webhook is registered and inert. Matches the reference's
