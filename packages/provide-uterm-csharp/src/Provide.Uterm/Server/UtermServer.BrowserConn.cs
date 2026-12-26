@@ -29,7 +29,7 @@ public sealed partial class UtermServer
                 LastScreen = () => ScreenForAsync(workerId, conn),
                 AskForScreen = () => _deps.Hub.Presence.RequestSnapshotAsync(workerId),
                 IdleLimit = _deps.Hub.WsIdleTimeout,
-                Log = said => _deps.Hub.Log("warning", $"{said} worker_id={workerId}"),
+                Log = said => _deps.Hub.Log("info", $"{said} worker_id={workerId}"),
             });
         }
 

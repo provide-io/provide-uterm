@@ -305,6 +305,7 @@ internal sealed class BrowserOutbox
     /// <summary>Send what waits, one after the other, until nothing does.</summary>
     private async Task WriteAsync(Task first)
     {
+        var why = "it was stopped";
         try
         {
             await InTimeAsync(first).ConfigureAwait(false);
@@ -316,13 +317,15 @@ internal sealed class BrowserOutbox
         catch (Exception error)
         {
             // It has gone, or read nothing for too long, or the screen may not be shown.
-            _options.Log($"browser_outbox_ended error={error.GetType().Name}");
+            why = error.GetType().Name;
             lock (_pace.Gate) DropAll();
         }
 
         bool ended;
         lock (_pace.Gate) ended = _ended;
-        if (ended) await _options.Close(TooSlow, TooSlowReason).ConfigureAwait(false);
+        if (!ended) return;
+        _options.Log($"browser_outbox_ended reason={why}");
+        await _options.Close(TooSlow, TooSlowReason).ConfigureAwait(false);
     }
 
     /// <summary>What to send next. When that is nothing, senders deliver for themselves again.</summary>

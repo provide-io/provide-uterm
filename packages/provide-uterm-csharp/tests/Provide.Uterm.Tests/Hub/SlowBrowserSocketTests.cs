@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.WebSockets;
 using Provide.Uterm.ControlChannel;
@@ -113,6 +114,23 @@ public sealed class SlowBrowserSocketTests
         using var answer = await http.PostAsync($"/api/sessions/{Session}/viewers/revoke", null).WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(1, (await C100Server.ReadJsonAsync(answer)).GetProperty("closed").GetInt32());
         Assert.True(SpinWait.SpinUntil(() => server.Hub.Conn.BrowsersOf(Session).Count == 1, TimeSpan.FromSeconds(10)));
+    }
+
+    [Fact]
+    public async Task One_that_goes_while_something_waits_for_it_is_put_away()
+    {
+        var said = new ConcurrentQueue<string>();
+        await using var server = await C100Server.StartAsync(new() { Hub = hub => hub.OnLog = (_, line) => said.Enqueue(line) });
+        server.Hub.Conn.RegisterWorker(Session, new RecordingWorker());
+        var slow = await server.BrowserAsync(server.AdminToken);
+        var reading = ReadToAsync(await server.BrowserAsync(server.AdminToken), message => message == "the end");
+        for (var i = 0; i < 200; i++) await server.Hub.Conn.BroadcastToBrowsersAsync(Session, Output(new string('.', 1 << 16)));
+        slow.Abort();
+        Assert.True(SpinWait.SpinUntil(
+            () => said.Any(line => line.StartsWith("browser_outbox_ended ", StringComparison.Ordinal)) && server.Hub.Conn.BrowsersOf(Session).Count == 1,
+            TimeSpan.FromSeconds(10)));
+        await server.Hub.Conn.BroadcastToBrowsersAsync(Session, Output("the end"));
+        await reading;
     }
 
     [Fact]
