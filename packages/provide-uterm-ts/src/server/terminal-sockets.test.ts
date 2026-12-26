@@ -7,7 +7,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { encodeJwt } from "../serverauth/index.ts";
-import { loadGolden } from "../testing/golden.ts";
+import { loadGolden, must } from "../testing/golden.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { FakeSocket, known, settled } from "../testing/socket-harness.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
@@ -220,7 +220,15 @@ describe("a resume token", () => {
   const kept = { token: "t", workerId: "s", role: "viewer" as const, expiresAt: 0, wasHijackOwner: false };
 
   it("is for the session it was made for, and not for one made since", () => {
+    // One of the configuration is there from before the server was started.
+    expect(resumesInto(registry, { ...kept, createdAt: NOW - 1 })).toBe(true);
+    const session = must(registry.definition("s"), "the session");
+    registry.replace({ ...session, display_name: "renamed" });
+    expect(resumesInto(registry, { ...kept, createdAt: NOW - 1 })).toBe(true);
+    registry.remove("s");
+    registry.add(session);
     expect(resumesInto(registry, { ...kept, createdAt: NOW + 1 })).toBe(true);
+    expect(resumesInto(registry, { ...kept, createdAt: NOW })).toBe(true);
     expect(resumesInto(registry, { ...kept, createdAt: NOW - 1 })).toBe(false);
     expect(resumesInto(registry, { ...kept, workerId: "gone", createdAt: NOW + 1 })).toBe(false);
   });

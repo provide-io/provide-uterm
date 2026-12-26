@@ -21,8 +21,11 @@ const ROLE_RESOLUTION_TIMEOUT_S = 5;
 /** Whether the session a resume token was made for is the one that is there now. */
 export function resumesInto(registry: SessionRegistry, { workerId, createdAt }: ResumeSession): boolean {
   const session = registry.definition(workerId);
-  // Deleted and made again it is another session, whoever had the old one.
-  return session !== undefined && Date.parse(session.created_at) / 1000 <= createdAt;
+  // Deleted and made again it is another session, whoever had the old one. One
+  // of the configuration is the same after every start, though it is made anew.
+  return (
+    session !== undefined && (registry.isConfigured(workerId) || Date.parse(session.created_at) / 1000 <= createdAt)
+  );
 }
 
 function openWorker(app: AppServices, { params, request }: RouteCall): SocketHandler | Response {
