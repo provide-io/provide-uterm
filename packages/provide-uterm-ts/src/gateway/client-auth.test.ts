@@ -57,6 +57,16 @@ describe("who the gateway takes a client to be", () => {
     expect(nameOf(authentication.client.key?.data)).toBe(owner);
   });
 
+  it.each([
+    ["nothing", {}, true],
+    ["passwords", { credentialsValidator: () => true }, false],
+    ["keys", { publicKeyValidator: () => true }, false],
+  ])("may be shown by other means where nothing is checked: %s is", (_checked, options, isIn) => {
+    const authentication = new ClientAuthentication(options);
+    expect(authentication.accepts(request("keyboard-interactive"))).toBe(isIn);
+    expect(authentication.client).toEqual({});
+  });
+
   it("is nobody after a signed key that the validator refuses", () => {
     const authentication = new ClientAuthentication({ publicKeyValidator: () => false });
     expect(authentication.accepts(request("signed:alice"))).toBe(false);

@@ -147,6 +147,17 @@ describe("what is broadcast while a browser is being greeted", () => {
     await done(browser, worker);
   });
 
+  it("is made up for by a screen when it is more output than waits for anybody", async () => {
+    const { browser, worker, orders } = await meanwhile(async (hub) => {
+      for (const data of ["x".repeat(MAX_WAITING_CHARS), "y", "end"]) {
+        await hub.tell("w1", { type: "term", data });
+      }
+    });
+    expect(browser.received.map(({ type }) => type)).toEqual(["hello", "hijack_state", "snapshot", "snapshot"]);
+    expect(orders().at(-1)).toBe("snapshot_req");
+    await done(browser, worker);
+  });
+
   it("is not told as it stands when the policy cannot be asked", async () => {
     let isDown = false;
     const { browser } = await meanwhile(
@@ -456,6 +467,20 @@ describe("a browser that reads slowly", () => {
     expect(orders()).toEqual(["snapshot_req"]);
     await worker.type("more");
     await vi.waitFor(() => expect(output(slow)).toMatchObject([{ data: "more" }]));
+    await done(slow, quick, worker);
+  });
+
+  it("has a screen asked for when there was none yet", async () => {
+    const { worker, orders, slow, quick, read } = await two();
+    for (let sent = 0; sent <= MAX_WAITING_CHARS; sent += 2 ** 18) {
+      await worker.type("x".repeat(2 ** 18));
+    }
+    await worker.type("end");
+    await vi.waitFor(() => expect(quick.received.at(-1)).toMatchObject({ data: "end" }));
+    orders();
+    read();
+    await vi.waitFor(() => expect(orders()).toEqual(["snapshot_req"]));
+    expect(slow.of("snapshot")).toEqual([]);
     await done(slow, quick, worker);
   });
 });
