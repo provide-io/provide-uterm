@@ -33,7 +33,7 @@ from harness import drivers
 from harness.drivers import DriverError, DriverSpec
 from harness.expectations import Expectation, check_all
 from harness.matrix import ERROR, FAIL, PASS, UNSUPPORTED, Cell
-from harness.otherside import ANSWER, GOODBYE, GREETING, LAST_WORDS, OTHER_SIDES, QUESTION
+from harness.otherside import ANSWER, GOODBYE, GREETING, LAST_WORDS, LOGGED_IN, OTHER_SIDES, QUESTION
 from harness.scenario import schema
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, encode_control_frame
@@ -51,10 +51,14 @@ SERVER_TIMEOUT_S: Final = 60.0
 PATIENCE_S: Final = 10.0
 #: How long a session that goes on without its other side is watched for that.
 GOES_ON_S: Final = 1.0
+#: How long the other side says nothing: ten times what a connector waits for one read.
+QUIET_S: Final = 1.0
 _ID_PREFIX: Final = "hosting_"
 _LOOKS_AGAIN_S: Final = 0.05
 _KEPT_OF_THE_SCREEN: Final = 300
 _ESCAPES: Final = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+#: The frame that tells a browser that there is nothing behind the session.
+_GONE: Final = "worker_disconnected"
 _ENDED: Final = "the session's program or peer ended"
 
 Steps = dict[str, dict[str, Any]]
@@ -70,17 +74,34 @@ class Hosting:
     #: The state of the session once its other side has ended, or ``None`` where none could end.
     ends: str | None
     not_hosted: Mapping[str, str]
+    #: What the session's error says when its other side is not to be trusted, or ``None`` where it is.
+    refuses: str | None = None
+    #: What the contract calls it, where that is not the type.
+    name: str | None = None
 
     @property
     def id(self) -> str:
-        return _ID_PREFIX + self.connector_type
+        return _ID_PREFIX + (self.name or self.connector_type)
 
     @property
     def expectations(self) -> tuple[Expectation, ...]:
         """What holds of every step, whichever server it is."""
+        created = ("created", "status", 200, "the type is hosted, or named in hosting.json with the reason")
+        if self.refuses is not None:
+            return _expected(
+                created,
+                ("refused", "why", True, "whoever looks at the session is told what is wrong with its other side"),
+                ("refused", "connected", False, "there is no session with an other side that is not trusted"),
+                ("refused", "logged_in", False, "it is told neither the name nor the password"),
+                ("deleted", "status", 200, "a session can be deleted, whatever became of it"),
+                ("gone", "status", 404, "a deleted session is not there"),
+            )
         steps = [
-            ("created", "status", 200, "the type is hosted, or named in hosting.json with the reason"),
+            created,
             ("greeted", "seen", True, "whoever opens the session sees what its other side said"),
+            ("quiet", "lifecycle_state", "running", "an other side that has nothing to say has not gone"),
+            ("quiet", "connected", True, "as its state says"),
+            ("quiet", "told", False, "no browser is told that it has"),
             ("answered", "seen", True, "what is typed reaches the other side, and its answer the browser"),
             ("late", "seen", True, "whoever comes later and asks for the screen sees what the others see"),
         ]
@@ -96,7 +117,11 @@ class Hosting:
             ("deleted", "told", True, "the browser is told that there is nothing behind the session any more"),
             ("gone", "status", 404, "a deleted session is not there"),
         ]
-        return tuple(Expectation(step, path, "equals", expected, why) for step, path, expected, why in steps)
+        return _expected(*steps)
+
+
+def _expected(*rows: tuple[str, str, Any, str]) -> tuple[Expectation, ...]:
+    return tuple(Expectation(step, path, "equals", expected, why) for step, path, expected, why in rows)
 
 
 def load_contract(path: Path = CONTRACT) -> tuple[Hosting, ...]:
@@ -108,13 +133,15 @@ def load_contract(path: Path = CONTRACT) -> tuple[Hosting, ...]:
         raise ValueError(f"{path.name} does not match the hosting schema: {error.message}") from error
     return tuple(
         Hosting(
-            connector_type=connector_type,
+            connector_type=entry.get("connector_type", name),
             greets_with=entry.get("greets_with", re.escape(GREETING)),
             answers_with=entry.get("answers_with", re.escape(ANSWER)),
             ends=entry.get("ends"),
             not_hosted=entry.get("not_hosted", {}),
+            refuses=entry.get("refuses"),
+            name=name,
         )
-        for connector_type, entry in raw.items()
+        for name, entry in raw.items()
     )
 
 
@@ -173,7 +200,7 @@ def judge(hosting: Hosting, server: str, steps: Steps, screen: str) -> Cell:
     failures = check_all(reached, steps) or check_all(hosting.expectations, steps)
     if not failures:
         return Cell(hosting.id, server, BROWSER, PASS)
-    detail = f"it was created as {steps['created']}, and the browser last saw {screen!r}"
+    detail = f"the server said {steps.get('refused', steps['created'])}, and the browser last saw {screen!r}"
     return Cell(hosting.id, server, BROWSER, FAIL, failures=failures, detail=detail)
 
 
@@ -274,6 +301,9 @@ class _Session:
         """Type, and look. No further than to the first thing that is not shown."""
         if not await self._shows("greeted", browser, self._hosting.greets_with):
             return
+        await asyncio.sleep(QUIET_S)
+        standing = _standing(await self._http.get(self._path))
+        self.steps["quiet"] = {**standing, "told": _GONE in browser.kinds}
         await browser.socket.send(f"{QUESTION}\r")
         if not await self._shows("answered", browser, self._hosting.answers_with):
             return
@@ -303,10 +333,22 @@ class _Session:
             await asyncio.sleep(_LOOKS_AGAIN_S)
         return standing
 
-    async def delete(self, browser: _Browser) -> None:
-        answer = await self._http.delete(self._path)
-        told = await browser.is_told("worker_disconnected")
-        self.steps["deleted"] = {"status": answer.status_code, "told": told}
+    async def is_refused(self, why: str, folder: Path) -> None:
+        """How the session stands once its other side turned out not to be trusted."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + PATIENCE_S
+        while True:
+            standing = _standing(await self._http.get(self._path))
+            told_why = re.search(why, str(standing["last_error"])) is not None
+            if told_why or loop.time() > deadline:
+                break
+            await asyncio.sleep(_LOOKS_AGAIN_S)
+        self.steps["refused"] = {**standing, "why": told_why, "logged_in": (folder / LOGGED_IN).exists()}
+
+    async def delete(self, browser: _Browser | None = None) -> None:
+        self.steps["deleted"] = {"status": (await self._http.delete(self._path)).status_code}
+        if browser is not None:
+            self.steps["deleted"]["told"] = await browser.is_told(_GONE)
         self.steps["gone"] = {"status": (await self._http.get(self._path)).status_code}
 
 
@@ -322,10 +364,15 @@ async def _use(hosting: Hosting, base_url: str, token: str) -> tuple[Steps, str]
     # Short, for the sockets in it: the name of one may have about a hundred characters.
     with tempfile.TemporaryDirectory(prefix="u-") as folder:
         async with (
-            OTHER_SIDES[hosting.connector_type](Path(folder)) as connector_config,
+            OTHER_SIDES[hosting.name or hosting.connector_type](Path(folder)) as connector_config,
             httpx2.AsyncClient(base_url=base_url, headers=headers, timeout=PATIENCE_S) as http,
         ):
             session = _Session(hosting, http, headers)
+            if hosting.refuses is not None:
+                await session.create(connector_config)
+                await session.is_refused(hosting.refuses, Path(folder))
+                await session.delete()
+                return session.steps, ""
             if not await session.create(connector_config):
                 return session.steps, ""
             async with session.opened() as browser:
