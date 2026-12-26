@@ -41,7 +41,7 @@ func (s *socket) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 }
 
 // Accept is [websocket.Accept] for a socket that ends with the server. Whoever handles it
-// calls handled when that is over.
+// calls handled when that is over, which closes it.
 func (s *Sockets) Accept(w http.ResponseWriter, r *http.Request, options *websocket.AcceptOptions) (conn *websocket.Conn, handled func(), err error) {
 	s.mu.Lock()
 	if s.ended {
@@ -67,6 +67,9 @@ func (s *Sockets) Accept(w http.ResponseWriter, r *http.Request, options *websoc
 		go one.goodbye()
 	}
 	return one.conn, sync.OnceFunc(func() {
+		// Nobody has closed it when the other end has hung up without a goodbye. One that
+		// is being said is waited for.
+		_ = one.conn.CloseNow()
 		s.mu.Lock()
 		delete(s.open, one)
 		s.mu.Unlock()
