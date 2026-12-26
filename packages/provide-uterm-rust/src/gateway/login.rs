@@ -31,11 +31,12 @@ use tokio::time::Instant;
 use super::doorway::{Caller, Doorway};
 use super::iac::derive_colormode;
 use super::pump::{ClientReader, ClientWriter};
-use super::server_client::{GatewayServerError, ServerClient, Visitor};
-use super::visit::{visit, Pace, Terminal, CANNOT_ASK};
+use super::server_client::{GatewayServerError, Refusal, ServerClient, Visitor};
+use super::visit::{visit, Pace, Terminal};
 use super::{bind, serve, GatewayError, GatewayKeys, LOGGER};
 use crate::audit::legible_fingerprints;
 use crate::colors::ColorMode;
+use crate::defaults::SERVER_HOST;
 use crate::hub::RealClock;
 use crate::serverauth::ssh_key_text::{fingerprint, parse_public_key};
 
@@ -80,6 +81,10 @@ impl Default for Rules {
             pace: Pace::default(),
         }
     }
+}
+
+fn fingerprint_of(key: &russh::keys::PrivateKey) -> String {
+    key.fingerprint(russh::keys::HashAlg::Sha256).to_string()
 }
 
 /// Lets people log in to a server with `ssh`: whoever holds a key that is
@@ -137,6 +142,19 @@ impl SshGateway {
     #[must_use]
     pub fn server_url(&self) -> &str {
         self.shared.server.url()
+    }
+
+    /// Whether the server has an SSH login, by asking it about a key that nobody
+    /// logs in with. One that does not answer may do so later, and counts as one
+    /// that has it.
+    pub async fn has_ssh_login(&self) -> bool {
+        // There is one: see `config`.
+        let host_key = self.shared.config.keys.first();
+        let itself = Visitor {
+            fingerprint: host_key.map(fingerprint_of).unwrap_or_default(),
+            address: SERVER_HOST.to_owned(),
+        };
+        self.shared.server.is_known(&itself).await != Err(Refusal::NoSshLogin)
     }
 
     /// Listens on `host` and `port`; port 0 picks a free one.
@@ -441,10 +459,13 @@ impl Handler {
             ));
             return false;
         }
-        let Ok(known) = self.shared.server.is_known(visitor).await else {
-            // No other key would be answered either.
-            self.farewell(CANNOT_ASK).await;
-            return false;
+        let known = match self.shared.server.is_known(visitor).await {
+            Ok(known) => known,
+            Err(refusal) => {
+                // No other key would be answered either.
+                self.farewell(refusal.text()).await;
+                return false;
+            }
         };
         if !known {
             log.info(&format!("gateway_key_not_known fingerprint={shown}"));

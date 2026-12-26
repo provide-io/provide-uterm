@@ -109,6 +109,9 @@ async fn run(
     let host_key = keys.host_key_fingerprint();
     let gateway = SshGateway::new(&args.server, &args.id, keys, args.ca.as_deref());
     let gateway = gateway.map_err(failed)?;
+    if !gateway.has_ssh_login().await {
+        return Err(failed(format!("{} has no SSH login", gateway.server_url())));
+    }
     let listener = gateway.listen(&args.bind, args.port).await?;
     console.line(&format!(
         "uterm gateway  ssh://{}:{}  ->  {}\nhost key  {host_key}",

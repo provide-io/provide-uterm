@@ -273,6 +273,7 @@ async fn who_opens_nothing_is_told_so() {
     let nothing = |subject, role| Ok(person(subject, role, &[]));
     for (answer, said) in [
         (Err(Refusal::NoAnswer), CANNOT_ASK.to_owned()),
+        (Err(Refusal::NoSshLogin), NO_SSH_LOGIN.to_owned()),
         (Err(Refusal::NotLetIn), NOT_LET_IN.to_owned()),
         (
             nothing("alice", "operator"),
