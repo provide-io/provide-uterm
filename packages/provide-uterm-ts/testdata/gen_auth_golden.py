@@ -46,6 +46,15 @@ BLOB_CASES: list[tuple[str, bytes]] = [
     ("ecdsa", f"ecdsa-sha2-nistp256 {PAYLOADS['ecdsa']}".encode()),
     ("security key", f"sk-ssh-ed25519@openssh.com {PAYLOADS['sk']}".encode()),
     ("binary wire format", base64.b64decode(PAYLOADS["ed25519"])),
+    # One Ed25519 key in 43 ends in a byte that reads as space. It is part of the key.
+    *(
+        (f"binary wire format that {how} in byte {space[0]:#04x}", blob)
+        for space in (b"\t", b"\n", b"\x0b", b"\x0c", b"\r", b" ")
+        for how, blob in (
+            ("ends", base64.b64decode(PAYLOADS["ed25519"])[:-1] + space),
+            ("begins", space + base64.b64decode(PAYLOADS["ed25519"])),
+        )
+    ),
     # Only the first token after the key type is the payload; anything after
     # it is a comment, even when it looks like more base64.
     ("a second base64 token is a comment", b"ssh-ed25519 AAAA BBBB"),

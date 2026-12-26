@@ -87,6 +87,9 @@ def taken() -> dict[str, str]:
         "with space before it": f"  \t\n{ED}",
         "with tabs between": ED.replace(" ", "\t\t") + "\tcomment",
         "a comment that names a type": f"{ED} ssh-rsa",
+        # One key in 43 ends in a byte that reads as space.
+        "Ed25519 that ends in a line break": line("ssh-ed25519", ED_KEY[:-1] + b"\n"),
+        "Ed25519 that ends in a space": line("ssh-ed25519", ED_KEY[:-1] + b" "),
         "Ed25519 in hardware": line(SK_ED, ED_KEY, APPLICATION),
         "Ed25519 in hardware, another application": line(SK_ED, ED_KEY, b"ssh:work"),
         "P-256": line("ecdsa-sha2-nistp256", b"nistp256", P256),

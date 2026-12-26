@@ -63,6 +63,20 @@
    "fingerprint": "SHA256:PWLU1QYAxh62btyrWazgZOa99cgpEyMnktcJ+DfW/yE"
   },
   {
+   "name": "Ed25519 that ends in a line break",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA38K",
+   "key_type": "ssh-ed25519",
+   "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA38K",
+   "fingerprint": "SHA256:OUokjjm1BkgryMeR2CjA/KgHeLE2e9Syvr4yqoPcC5Y"
+  },
+  {
+   "name": "Ed25519 that ends in a space",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA38g",
+   "key_type": "ssh-ed25519",
+   "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA38g",
+   "fingerprint": "SHA256:R1F4RrYtgov7Jv3bcSOE97AI71LcYowtVY2wN+kOYdA"
+  },
+  {
    "name": "Ed25519 in hardware",
    "line": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7AAAABHNzaDo=",
    "key_type": "sk-ssh-ed25519@openssh.com",

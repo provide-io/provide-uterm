@@ -48,5 +48,6 @@ def _coerce_to_binary_pubkey(blob: bytes) -> bytes:
             return base64.b64decode(parts[1], validate=True)
         except (ValueError, binascii.Error) as exc:
             raise ValueError(f"invalid base64 in public key: {exc}") from exc
-    # Assume it's already the binary wire format.
-    return stripped
+    # Assume it's already the binary wire format, in which every byte counts:
+    # one Ed25519 key in 43 ends in a byte that reads as space.
+    return blob

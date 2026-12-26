@@ -118,6 +118,15 @@ async def test_every_kind_of_key_that_is_taken_gets_in(tmp_path: Path, kind: str
             assert GREETING in await _until(shell.stdout, PROMPT)
 
 
+async def test_a_key_that_ends_in_what_reads_as_space_gets_in(tmp_path: Path) -> None:
+    """About one Ed25519 key in 43 does."""
+    key = next(key for key in iter(new_key, None) if key.public_data[-1:].isspace())
+    async with live(tmp_path) as at:
+        await at.add_key(key)
+        async with at.connect(key) as conn, conn.create_process() as shell:
+            assert GREETING in await _until(shell.stdout, PROMPT)
+
+
 async def test_an_admin_is_no_more_than_operator_here(tmp_path: Path) -> None:
     key = new_key()
     async with live(tmp_path) as at:
