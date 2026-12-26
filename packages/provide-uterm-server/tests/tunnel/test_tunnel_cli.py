@@ -84,7 +84,7 @@ class TestCreateTunnel:
                 "share_url": "http://x/s/tunnel-abc?token=st",
             }
         ).encode()
-        with patch("provide.uterm.cli.tunnel.urllib.request.urlopen") as mock_open:
+        with patch("provide.uterm.cli.tunnel.open_named") as mock_open:
             mock_open.return_value.__enter__ = lambda s: MagicMock(read=lambda: resp)
             mock_open.return_value.__exit__ = MagicMock(return_value=False)
             result = _create_tunnel("https://example.com", "test", None, 8080)
@@ -93,7 +93,7 @@ class TestCreateTunnel:
     def test_with_token(self) -> None:
         """Line 71: Authorization header set when token provided."""
         resp = json.dumps({"tunnel_id": "t", "ws_endpoint": "ws://x", "worker_token": "w", "share_url": ""}).encode()
-        with patch("provide.uterm.cli.tunnel.urllib.request.urlopen") as mock_open:
+        with patch("provide.uterm.cli.tunnel.open_named") as mock_open:
             mock_open.return_value.__enter__ = lambda s: MagicMock(read=lambda: resp)
             mock_open.return_value.__exit__ = MagicMock(return_value=False)
             _create_tunnel("https://example.com", "test", "my-bearer-token", 8080)
@@ -104,7 +104,7 @@ class TestCreateTunnel:
         import urllib.error
 
         with (
-            patch("provide.uterm.cli.tunnel.urllib.request.urlopen") as mock_open,
+            patch("provide.uterm.cli.tunnel.open_named") as mock_open,
             pytest.raises(SystemExit),
         ):
             mock_open.side_effect = urllib.error.HTTPError(
@@ -120,7 +120,7 @@ class TestCreateTunnel:
         import urllib.error
 
         with (
-            patch("provide.uterm.cli.tunnel.urllib.request.urlopen") as mock_open,
+            patch("provide.uterm.cli.tunnel.open_named") as mock_open,
             pytest.raises(SystemExit),
         ):
             mock_open.side_effect = urllib.error.URLError("no host")
