@@ -49,6 +49,7 @@ async def test_nothing_is_started_any_more(fleet: Any, monkeypatch: pytest.Monke
     await fleet.manager.spawn_agent(fleet.config(), "a")
     await fleet.ask("POST", "/agent/a/restart")
     await fleet.manager.start_spawn_swarm([fleet.config()] * 2, group_size=1, group_delay=0.01)
+    assert fleet.pm._closing is False
     await fleet.manager.close()
     before = list(fleet.started)
     await asyncio.sleep(0.05)
