@@ -9,7 +9,6 @@ namespace Provide.Uterm.ServerConfig;
 
 /// <summary>
 /// What the settings of <c>[pam]</c> have to agree on (Python <c>config_schema.PamConfig</c>).
-/// None has an effect here; a file the reference would not start with is refused all the same.
 /// </summary>
 internal static class PamRules
 {

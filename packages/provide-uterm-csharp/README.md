@@ -100,6 +100,13 @@ defaults to 0600 and also accepts 0660. Input requires a `stdin_socket_path`
 or, on Linux, an announcement from the capture login or its descendants.
 Producer disconnects leave the terminal available for reconnection.
 
+On Linux, `[pam]` with `mode = "capture"` and an absolute `capture_socket_dir`
+adopts root-owned login records on startup. The server checks each process
+start time and retires the session when the process disappears or its PID
+is reused. `capture_owner` accepts `pam_user` or `none`. Live notifications,
+relay forwarding, account switching, owner hooks, and persistent capture
+restore still need implementation.
+
 ## Settings
 
 The configuration document is the one every backend reads, and
@@ -112,7 +119,7 @@ says of each setting in it what this server does:
   `auth.delegate_roles` off,
   the recording store `webhook`,
   `recording.screen_interval_s`, the persistence of PAM capture sessions,
-  `pam.notify_socket`, the registry, behavioral audit and telemetry webhooks and
+  `pam.notify_socket`, `pam.capture_owner = "hook"`, the registry, behavioral audit and telemetry webhooks and
   `external_connectors` of `governance`,
   and `session_idle_timeout_s`;
 - **warned**: ignoring it is harmless, and the server logs `setting_without_effect`

@@ -364,7 +364,6 @@ public sealed class ServerConfigSettingTableTests
             (message, fields) => told.Add($"{message} {string.Join(' ', fields.Select(one => $"{one.Key}={one.Value}"))}"));
         Assert.Equal(
             [
-                "setting_without_effect name=pam.mode reason=it serves no PAM integration",
                 "setting_without_effect name=sessions.presence reason=presence is shown on every session session_id=s1",
             ],
             told.Order(StringComparer.Ordinal));

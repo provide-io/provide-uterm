@@ -35,7 +35,7 @@ internal static class SettingTable
     private const string NoAudit = "it audits nobody's behavior";
     private const string NoTelemetry = "it sends no telemetry to a webhook";
     private const string NoCapture = "it brings no captured session back";
-    private const string NoPam = "it serves no PAM integration";
+    private const string NoPam = "it only adopts capture records on startup";
     private const string NoWebhookStore = "it does not serve recording.store_type='webhook'";
     private const string WrittenAtOnce = "it writes every event at once";
 
@@ -173,19 +173,19 @@ internal static class SettingTable
         ["pam"] = new("PamConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
             ["notify_socket"] = Refused(Text, "it listens for no logins, so none would be captured"),
-            ["mode"] = Warned(Choice("notify", "capture"), NoPam, "notify"),
+            ["mode"] = Applied(Choice("notify", "capture")),
             ["auto_session"] = Warned(Flag, NoPam, false),
             ["auto_session_command"] = Warned(Text, NoPam, "/bin/bash"),
             ["relay_url"] = Warned(Text, NoPam),
             ["relay_token"] = Warned(Text, NoPam),
-            ["capture_socket_dir"] = Warned(Text, NoPam),
-            ["capture_owner"] = Warned(Choice("pam_user", "hook", "none"), NoPam, "pam_user"),
-            ["tenant_id"] = Warned(Text, NoPam),
+            ["capture_socket_dir"] = Applied(Text),
+            ["capture_owner"] = Refused(Choice("pam_user", "hook", "none"), "it makes no owner hook requests", "pam_user") with { Serves = ["pam_user", "none"] },
+            ["tenant_id"] = Applied(Text),
             ["capture_owner_hook_url"] = Warned(Text, NoPam),
             ["capture_owner_hook_secret"] = Warned(Text, NoPam),
             ["capture_owner_hook_timeout_s"] = Warned(Number, NoPam, 1.0),
             ["require_peer_uids"] = Warned(Wholes, NoPam),
-            ["capture_socket_mode"] = Warned(SocketMode, NoPam, 384L) with { Check = CaptureSocketMode },
+            ["capture_socket_mode"] = Applied(SocketMode) with { Check = CaptureSocketMode },
         }, Rule: PamRules.Require),
         ["governance"] = new("GovernanceConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
