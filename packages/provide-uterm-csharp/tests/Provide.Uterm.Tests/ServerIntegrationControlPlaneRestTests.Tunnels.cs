@@ -601,10 +601,10 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
         // Message content, not just the exception type: the two guards below
         // it (regex compile failure, and every ValidateUrl row above) also
         // throw plain ArgumentException, so only the text says which one fired.
-        var tooLong = Assert.Throws<ArgumentException>(() => mgr.ValidatePattern(new string('a', 201)));
-        Assert.Contains("max length 200", tooLong.Message, StringComparison.Ordinal);
+        var tooLong = Assert.Throws<ArgumentException>(() => mgr.ValidatePattern(new string('a', 257)));
+        Assert.Equal("invalid pattern: longer than 256 characters", tooLong.Message);
         var badRegex = Assert.Throws<ArgumentException>(() => mgr.ValidatePattern("["));
-        Assert.Contains("invalid pattern", badRegex.Message, StringComparison.Ordinal);
+        Assert.Equal("invalid pattern: not a valid regex", badRegex.Message);
         mgr.ValidatePattern("ok");
         mgr.ValidatePattern(null);
         mgr.ValidatePattern("");

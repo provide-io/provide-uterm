@@ -5,6 +5,7 @@
 
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
+using Provide.Uterm.Patterns;
 
 namespace Provide.Uterm.Hub;
 
@@ -14,8 +15,6 @@ namespace Provide.Uterm.Hub;
 /// </summary>
 public sealed class EventBus
 {
-    private const int DefaultMaxMatchInputChars = 8192;
-
     private readonly int _maxQueueDepth;
     private readonly int _maxSubscribersPerWorker;
     private readonly int _maxPatternLength;
@@ -28,8 +27,8 @@ public sealed class EventBus
     public EventBus(
         int maxQueueDepth = 500,
         int maxSubscribersPerWorker = 100,
-        int maxPatternLength = WatchPattern.DefaultMaxLength,
-        int maxMatchInputChars = DefaultMaxMatchInputChars,
+        int maxPatternLength = BoundedPattern.DefaultMaxLength,
+        int maxMatchInputChars = BoundedPattern.MaxSearchedChars,
         Action<string, int>? onMetric = null)
     {
         _maxQueueDepth = Math.Max(1, maxQueueDepth);
@@ -68,19 +67,26 @@ public sealed class EventBus
         }
     }
 
-    /// <summary>Signal end-of-stream to all watchers of <paramref name="workerId"/>.</summary>
+    /// <summary>
+    /// Signal end-of-stream to the watchers of <paramref name="workerId"/>, but for those
+    /// that stay for the next worker.
+    /// </summary>
     public void CloseWorker(string workerId)
     {
-        List<Subscription> list;
+        List<Subscription> ending;
         lock (_gate)
         {
-            if (!_subs.Remove(workerId, out list!))
+            if (!_subs.Remove(workerId, out var list))
             {
                 return;
             }
+
+            var staying = list.Where(sub => sub.BeyondWorker).ToList();
+            if (staying.Count > 0) _subs[workerId] = staying;
+            ending = list.Where(sub => !sub.BeyondWorker).ToList();
         }
 
-        foreach (var sub in list)
+        foreach (var sub in ending)
         {
             PutSentinel(sub);
         }
@@ -88,12 +94,14 @@ public sealed class EventBus
 
     /// <summary>
     /// Register a subscription. Returns the sub and an unsubscribe action.
-    /// A null event on the channel is the worker-disconnected sentinel.
+    /// A null event on the channel is the worker-disconnected sentinel, which one that
+    /// stays <paramref name="beyondWorker"/> never gets.
     /// </summary>
     public (Subscription Sub, Action Unsubscribe) Watch(
         string workerId,
         IReadOnlyCollection<string>? eventTypes = null,
-        string? pattern = null)
+        string? pattern = null,
+        bool beyondWorker = false)
     {
         lock (_gate)
         {
@@ -104,7 +112,7 @@ public sealed class EventBus
             }
         }
 
-        var compiled = WatchPattern.Compile(pattern, _maxPatternLength);
+        var compiled = pattern is null ? null : BoundedPattern.Compile(pattern, _maxPatternLength);
 
         HashSet<string>? typeSet = null;
         if (eventTypes is not null)
@@ -126,6 +134,7 @@ public sealed class EventBus
             Channel = channel,
             EventTypes = typeSet,
             Pattern = compiled,
+            BeyondWorker = beyondWorker,
         };
 
         lock (_gate)
@@ -284,11 +293,8 @@ public sealed class EventBus
 
     /// <summary>Whether the screen an event carries matches, looking at no more than the bounded start of it.</summary>
     internal static bool ScreenMatches(
-        Dictionary<string, object?> @event, Regex pattern, int maxMatchInputChars = DefaultMaxMatchInputChars)
-    {
-        var screen = ExtractScreen(@event);
-        return pattern.IsMatch(screen.Length > maxMatchInputChars ? screen[..maxMatchInputChars] : screen);
-    }
+        Dictionary<string, object?> @event, Regex pattern, int maxMatchInputChars = BoundedPattern.MaxSearchedChars) =>
+        BoundedPattern.IsAtTheBeginningOf(pattern, ExtractScreen(@event), maxMatchInputChars);
 
     private static string ExtractScreen(Dictionary<string, object?> @event)
     {
@@ -312,6 +318,7 @@ public sealed class EventBus
         public required Channel<Dictionary<string, object?>?> Channel { get; init; }
         public HashSet<string>? EventTypes { get; init; }
         public Regex? Pattern { get; init; }
+        public bool BeyondWorker { get; init; }
         public int Dropped;
     }
 

@@ -144,6 +144,11 @@ public sealed class WebhookIdentityProvider : IAuthenticator, IDisposable
     {
         using var document = JsonDocument.Parse(answer);
         var data = document.RootElement;
+        if (data.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidOperationException("webhook IdP response is not a JSON object");
+        }
+
         var echoed = Optional(data, "nonce");
         if (echoed is null
             ? _auth.WebhookIdpRequireResponseNonce
@@ -152,24 +157,40 @@ public sealed class WebhookIdentityProvider : IAuthenticator, IDisposable
             throw new InvalidOperationException("webhook IdP response nonce missing or mismatched");
         }
 
+        // What is not as described is refused, not guessed at: scopes that went missing would
+        // be a grant nobody meant.
+        var claims = data.TryGetProperty("claims", out var given) ? given : default;
+        if (claims.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Object))
+        {
+            throw new InvalidOperationException("webhook IdP response claims must be an object");
+        }
+
         return new Principal
         {
-            SubjectId = Optional(data, "subject_id")?.GetString()
-                ?? throw new InvalidOperationException("webhook IdP response names no subject_id"),
+            SubjectId = data.TryGetProperty("subject_id", out var subject) && subject.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(subject.GetString())
+                    ? subject.GetString()!
+                    : throw new InvalidOperationException("webhook IdP response subject_id must be a name"),
             // Only the roles there are: a service that was taken over mints no other.
-            Roles = AuthRoles.FilterKnownRoles(Names(data, "roles")),
-            Scopes = StringSet.Of(Names(data, "scopes")),
-            Claims = Optional(data, "claims")?.EnumerateObject()
-                .ToDictionary(claim => claim.Name, claim => Frames.FrameCodec.JsonToObject(claim.Value)) ?? [],
-            DisplayName = Optional(data, "display_name")?.GetString(),
+            Roles = AuthRoles.FilterKnownRoles(Strings(data, "roles")),
+            Scopes = StringSet.Of(Strings(data, "scopes")),
+            Claims = claims.ValueKind == JsonValueKind.Undefined
+                ? []
+                : claims.EnumerateObject().ToDictionary(claim => claim.Name, claim => Frames.FrameCodec.JsonToObject(claim.Value)),
+            DisplayName = Optional(data, "display_name") is not { } name ? null
+                : name.ValueKind == JsonValueKind.String ? name.GetString()
+                : throw new InvalidOperationException("webhook IdP response display_name must be a string"),
         };
     }
 
     private static JsonElement? Optional(JsonElement data, string name) =>
         data.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
 
-    private static string[] Names(JsonElement data, string name) =>
-        [.. Optional(data, name)?.EnumerateArray().Select(item => item.ToString()) ?? []];
+    private static string[] Strings(JsonElement data, string name) =>
+        !data.TryGetProperty(name, out var value) ? []
+        : value.ValueKind == JsonValueKind.Array && value.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String)
+            ? [.. value.EnumerateArray().Select(item => item.GetString()!)]
+            : throw new InvalidOperationException($"webhook IdP response {name} must be a list of strings");
 
     public void Dispose() => _http.Dispose();
 

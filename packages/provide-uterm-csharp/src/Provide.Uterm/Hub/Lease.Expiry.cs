@@ -19,7 +19,7 @@ public sealed partial class HijackLeaseManager
     {
         var pending = await ReserveBrowserInputAsync(workerId, browser, null, ct).ConfigureAwait(false);
         if (pending is null) return false;
-        return (await DeliverReservedInputsAsync(workerId, pending, new[] { text }.ToAsyncEnumerable(), ct).ConfigureAwait(false)).Sent;
+        return (await DeliverReservedInputsAsync(workerId, pending, AsTyped(new[] { text }.ToAsyncEnumerable()), ct).ConfigureAwait(false)).Sent;
     }
 
     /// <summary>
@@ -37,7 +37,7 @@ public sealed partial class HijackLeaseManager
     {
         var pending = await ReserveBrowserInputAsync(workerId, browser, generation, ct).ConfigureAwait(false);
         if (pending is null) return false;
-        return (await DeliverReservedInputsAsync(workerId, pending, new[] { text }.ToAsyncEnumerable(), ct).ConfigureAwait(false)).Sent;
+        return (await DeliverReservedInputsAsync(workerId, pending, AsTyped(new[] { text }.ToAsyncEnumerable()), ct).ConfigureAwait(false)).Sent;
     }
 
     /// <summary>
@@ -121,8 +121,15 @@ public sealed partial class HijackLeaseManager
         var pending = await ReserveBrowserInputAsync(workerId, browser, generation, ct).ConfigureAwait(false);
         return pending is null
             ? (0, false)
-            : await DeliverReservedInputsAsync(workerId, pending, texts, ct).ConfigureAwait(false);
+            : await DeliverReservedInputsAsync(workerId, pending, AsTyped(texts), ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// What to send a worker for texts that somebody typed: a worker reads one stream of
+    /// text and messages, and none of them may be taken for a message.
+    /// </summary>
+    private static IAsyncEnumerable<string> AsTyped(IAsyncEnumerable<string> texts) =>
+        texts.Select(ControlChannelCodec.EncodeTerminalData);
 
     private static PendingInputSend NewInputReservation(
         IWorkerWs worker,
@@ -142,14 +149,14 @@ public sealed partial class HijackLeaseManager
         };
 
     /// <summary>
-    /// Send every text of a reserved batch in order, stopping at the first
+    /// Send every payload of a reserved batch in order, stopping at the first
     /// failure. Delivered counts what actually reached the worker; Sent is true
     /// only when the whole batch did and the transport is still live.
     /// </summary>
     private async Task<(int Delivered, bool Sent)> DeliverReservedInputsAsync(
         string workerId,
         PendingInputSend pending,
-        IAsyncEnumerable<string> texts,
+        IAsyncEnumerable<string> payloads,
         CancellationToken ct)
     {
         var sent = false;
@@ -161,11 +168,11 @@ public sealed partial class HijackLeaseManager
             if (pending.Worker is not IAbortableBrowserWs { IsActive: false })
             {
                 sent = true;
-                await foreach (var text in texts.ConfigureAwait(false))
+                await foreach (var payload in payloads.ConfigureAwait(false))
                 {
                     using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     bounded.CancelAfter(_hub.ResumeSendTimeout);
-                    sendTask = pending.Worker.SendTextAsync(text, bounded.Token);
+                    sendTask = pending.Worker.SendTextAsync(payload, bounded.Token);
                     await sendTask.WaitAsync(_hub.ResumeSendTimeout, ct).ConfigureAwait(false);
                     if (pending.Worker is IAbortableBrowserWs { IsActive: false })
                     {

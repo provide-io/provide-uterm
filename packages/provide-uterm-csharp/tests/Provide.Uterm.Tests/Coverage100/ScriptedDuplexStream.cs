@@ -19,6 +19,12 @@ internal sealed class ScriptedDuplexStream : Stream
 
     public Exception? WriteError { get; set; }
 
+    /// <summary>How many writes <see cref="WriteError"/> has failed.</summary>
+    public int FailedWrites { get; private set; }
+
+    /// <summary>Whether whoever used it has let go of it.</summary>
+    public bool Closed { get; private set; }
+
     public Task FirstWrite => _firstWrite.Task;
 
     public byte[] Written
@@ -61,6 +67,7 @@ internal sealed class ScriptedDuplexStream : Stream
     {
         if (WriteError is not null)
         {
+            FailedWrites++;
             _firstWrite.TrySetResult();
             return ValueTask.FromException(WriteError);
         }
@@ -72,6 +79,12 @@ internal sealed class ScriptedDuplexStream : Stream
 
         _firstWrite.TrySetResult();
         return ValueTask.CompletedTask;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        Closed = true;
+        base.Dispose(disposing);
     }
 
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();

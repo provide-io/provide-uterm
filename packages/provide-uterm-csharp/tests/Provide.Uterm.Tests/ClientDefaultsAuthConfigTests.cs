@@ -220,7 +220,6 @@ public class ClientDefaultsAuthConfigTests
 
                 [security]
                 mode = "strict"
-                metrics_require_auth = true
                 default_session_visibility = "private"
 
                 [[sessions]]
@@ -241,7 +240,6 @@ public class ClientDefaultsAuthConfigTests
             Assert.Equal("tenant", cfg.Auth.JWTTenantClaim);
             Assert.True(cfg.Auth.ApiKeysEnabled);
             Assert.Equal("memory", cfg.ControlPlane.Backend);
-            Assert.True(cfg.Security.MetricsRequireAuth);
             Assert.Single(cfg.Sessions);
             Assert.Equal("demo", cfg.Sessions[0].SessionId);
         }

@@ -39,7 +39,7 @@ public sealed class Coverage100ServerMiscTests
 
         TunnelFrame Frame(byte channel, byte[] payload) => new() { Channel = channel, Payload = payload };
         Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelHttp, "{nope"u8.ToArray())));
-        Assert.False(await s.Server.ProcessTunnelFrameAsync("tw", stranger, Frame(TunnelProtocol.ChannelHttp, Json(new { type = "request" }))));
+        Assert.False(await s.Server.ProcessTunnelFrameAsync("tw", stranger, Frame(TunnelProtocol.ChannelHttp, Json(new { type = "http_req" }))));
         Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelData, Array.Empty<byte>())));
         Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelControl, "{nope"u8.ToArray())));
         Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelControl, Json(new { type = "other" }))));
