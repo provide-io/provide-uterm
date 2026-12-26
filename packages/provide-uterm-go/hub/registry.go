@@ -38,6 +38,11 @@ type WorkerRegistry struct {
 	mu      sync.RWMutex
 	workers map[string]*WorkerTermState
 	ends    map[string][]*sessionEnd // whoever waits for a session's end, by its id
+
+	// OnSessionCreated is told of a session that was made, and OnSessionChanged of one
+	// that is another's now, is seen by others or is no more. They are set before
+	// anything is served; nil is for nobody.
+	OnSessionCreated, OnSessionChanged func(sessionID string)
 }
 
 // sessionEnd is told of the end of one session, once.
@@ -171,6 +176,20 @@ func (r *WorkerRegistry) UntilSessionEnds(workerID string) (over <-chan struct{}
 	}
 }
 
+// SessionCreated says that there is a session with that id from now on.
+func (r *WorkerRegistry) SessionCreated(sessionID string) {
+	if r.OnSessionCreated != nil {
+		r.OnSessionCreated(sessionID)
+	}
+}
+
+// SessionChanged says that the session is another's now, or is seen by others.
+func (r *WorkerRegistry) SessionChanged(sessionID string) {
+	if r.OnSessionChanged != nil {
+		r.OnSessionChanged(sessionID)
+	}
+}
+
 // EndSession closes the graphical consoles of a session that is no more. The state
 // stays for as long as somebody is at the terminal, and the next session under the id
 // takes it over; the console it must not take over. Port of end_session.
@@ -182,6 +201,7 @@ func (r *WorkerRegistry) EndSession(workerID string) {
 	}
 	r.mu.Unlock()
 	closeConsole(console)
+	r.SessionChanged(workerID) // its links are gone with it
 }
 
 // Contains reports whether workerID is registered.

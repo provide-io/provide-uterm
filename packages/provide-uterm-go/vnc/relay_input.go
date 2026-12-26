@@ -7,7 +7,6 @@ package vnc
 
 import (
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -21,6 +20,10 @@ const (
 	// leaseWatch is how soon a console is left with nothing pressed once the lease
 	// has ended.
 	leaseWatch = 100 * time.Millisecond
+	// updateEvery is how often the console is asked for what has changed, and askWithin
+	// how long a viewer may take to ask first.
+	updateEvery = 40 * time.Millisecond
+	askWithin   = 10 * time.Second
 )
 
 // relayInput passes what a viewer sends on to a console: keys, clicks and pastes only
@@ -37,14 +40,13 @@ type relayInput struct {
 
 // run reads what the viewer src sends until that ends or is in no order.
 func (in *relayInput) run(src io.Reader) error {
-	over, watched := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(watched)
-		in.watch(over)
-	}()
+	over, asked := make(chan struct{}), make(chan struct{})
+	var beside sync.WaitGroup
+	beside.Go(func() { in.watch(over) })
+	beside.Go(func() { in.keepAsking(asked, over) })
 	defer func() {
 		close(over)
-		<-watched
+		beside.Wait()
 		in.mu.Lock()
 		defer in.mu.Unlock()
 		in.letGo()
@@ -57,10 +59,44 @@ func (in *relayInput) run(src io.Reader) error {
 		if err != nil {
 			return err
 		}
+		if len(message) == 0 {
+			continue
+		}
 		if err := in.pass(message); err != nil {
 			return err
 		}
+		if message[0] == ClientFramebufferUpdateRequest && !isOver(asked) {
+			close(asked)
+		}
 	}
+}
+
+// keepAsking asks the console for what has changed, again and again, once the viewer has
+// asked: many ask but once, and a console answers each request with one picture. What
+// comes before the viewer's first request says how its pixels are to be written. Port of
+// the update driver of run_human_relay_streams.
+func (in *relayInput) keepAsking(asked, over <-chan struct{}) {
+	select {
+	case <-asked:
+	case <-over:
+		return
+	case <-time.After(askWithin):
+		return
+	}
+	ticker := time.NewTicker(updateEvery)
+	defer ticker.Stop()
+	for in.write(whatChanged()) == nil {
+		select {
+		case <-over:
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// whatChanged is the request for what has changed anywhere on the screen.
+func whatChanged() []byte {
+	return []byte{ClientFramebufferUpdateRequest, 1, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF}
 }
 
 // watch lets go of what is pressed soon after the lease has ended.
@@ -105,7 +141,8 @@ func (in *relayInput) handshake(src io.Reader) error {
 	return in.write(hello[13:])
 }
 
-// readMessage reads one message of a client, all of it.
+// readMessage reads one message of a client, all of it. One that is not to be passed on,
+// whoever sent it, comes back empty.
 func readMessage(src io.Reader) ([]byte, error) {
 	message := make([]byte, 1, 20)
 	if _, err := io.ReadFull(src, message); err != nil {
@@ -135,9 +172,11 @@ func readMessage(src io.Reader) ([]byte, error) {
 		if err := more(7); err != nil {
 			return nil, err
 		}
-		length := binary.BigEndian.Uint32(message[4:])
+		// The highest bit says that it is one of the extended kind.
+		length := binary.BigEndian.Uint32(message[4:]) &^ (1 << 31)
 		if length > maxCutText {
-			return nil, errors.New("ClientCutText too large")
+			_, err := io.CopyN(io.Discard, src, int64(length))
+			return nil, err
 		}
 		return message, more(int(length))
 	default:

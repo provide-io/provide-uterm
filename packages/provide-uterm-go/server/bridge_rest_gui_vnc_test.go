@@ -56,7 +56,7 @@ func TestThereIsNoConsoleForAPerson(t *testing.T) {
 	metadata.Config = map[string]any{"vm_name": "vm1"}
 	rfb := &graphical.Definition{
 		TargetID: "gt-rfb", TenantID: "acme", Protocol: graphical.ProtocolRfb,
-		Endpoint: strPtrLocal("127.0.0.1:5900"), Width: 64, Height: 48,
+		Endpoint: strPtrLocal("127.0.0.1:1"), Width: 64, Height: 48,
 	}
 	ts, hid := humanVncServer(t, memoryTarget("gt-mem", "acme"), rfb, metadata,
 		litevirtTarget("gt-other", "globex", "127.0.0.1:1"), litevirtTarget("gt-dead", "acme", "127.0.0.1:1"))

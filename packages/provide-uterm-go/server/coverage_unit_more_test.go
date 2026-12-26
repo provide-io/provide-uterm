@@ -52,17 +52,11 @@ func TestSSEWriteFailureBranches(t *testing.T) {
 	if !sseWrite(ok, ok, true, []byte("x")) || !ok.flushed {
 		t.Fatal("sseWrite success path")
 	}
-	// Fail on the "data: " prefix write.
-	if sseWrite(&errWriter{failAfter: 0}, nil, false, []byte("x")) {
-		t.Fatal("expected failure on prefix write")
+	if ok.writes != 1 {
+		t.Fatal("an event goes out in one piece")
 	}
-	// Fail on the payload write.
-	if sseWrite(&errWriter{failAfter: 1}, nil, false, []byte("x")) {
-		t.Fatal("expected failure on payload write")
-	}
-	// Fail on the trailing "\n\n" write.
-	if sseWrite(&errWriter{failAfter: 2}, nil, false, []byte("x")) {
-		t.Fatal("expected failure on terminator write")
+	if sseWrite(&errWriter{}, nil, false, []byte("x")) {
+		t.Fatal("expected a failure")
 	}
 }
 

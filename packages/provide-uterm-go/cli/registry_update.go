@@ -173,5 +173,9 @@ func (r *SessionRegistryImpl) commitUpdate(
 		// Read when the next connection opens its recording.
 		e.recorder.setEnabled(r.recordingEnabled(def))
 	}
+	_, moved := payload["owner"]
+	if _, shown := payload["visibility"]; (moved || shown) && r.hub != nil {
+		r.hub.Registry.SessionChanged(def.SessionID)
+	}
 	return r.snapshotStatus(e), r.setDefinitionLocked(e), nil
 }

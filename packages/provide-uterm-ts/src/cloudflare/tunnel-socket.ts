@@ -126,7 +126,7 @@ function finishChannel(session: Session, socket: RuntimeSocket, channel: number)
   }
 }
 
-/** The same for all that a tunnel's agent leaves behind when it goes. */
+/** The same for all that a tunnel's agent leaves behind when it goes, and no other has taken its place. */
 export function finishTunnel(session: Session, socket: RuntimeSocket): void {
   for (const channel of unfinishedOf(socket).keys()) {
     finishChannel(session, socket, channel);

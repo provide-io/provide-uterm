@@ -15,13 +15,13 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"google.golang.org/grpc"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc"
 )
 
 const doorLease = "00000000-0000-0000-0000-0000000000ab"
@@ -71,9 +71,9 @@ func countVncDials(t *testing.T) *int {
 	t.Helper()
 	before, dialled := humanVncDial, 0
 	t.Cleanup(func() { humanVncDial = before })
-	humanVncDial = func(context.Context, *Server, *graphical.Definition) (grpc.ClientConnInterface, string, func() error, *consoleRefusal) {
+	humanVncDial = func(context.Context, *Server, *graphical.Definition) (vnc.HumanConsole, *consoleRefusal) {
 		dialled++
-		return nil, "", nil, &consoleRefusal{detail: "nobody there"}
+		return nil, &consoleRefusal{detail: "nobody there"}
 	}
 	return &dialled
 }
