@@ -37,7 +37,8 @@ export type ReadMessage = (message: string | Uint8Array) => string;
 /** One open socket. */
 export class NodeSocket implements SocketConnection {
   readonly #ws: WebSocket;
-  readonly #unread: string[] = [];
+  readonly #read: ReadMessage;
+  readonly #unread: (string | Uint8Array)[] = [];
   readonly #ping: NodeJS.Timeout;
   #unreadBytes = 0;
   #over = false;
@@ -46,12 +47,13 @@ export class NodeSocket implements SocketConnection {
 
   constructor(ws: WebSocket, pingIntervalMs = PING_INTERVAL_MS, read: ReadMessage = wsFrameToChannelStr) {
     this.#ws = ws;
+    this.#read = read;
     ws.on("message", (data: Buffer, isBinary) => {
       if (this.#over) {
         // Kept, it would stop the reading again, and the peer's goodbye is behind it.
         return;
       }
-      this.#unread.push(read(isBinary ? data : data.toString("utf-8")));
+      this.#unread.push(isBinary ? data : data.toString("utf-8"));
       this.#unreadBytes += data.length;
       if (this.#unreadBytes > MAX_UNREAD_BYTES) {
         ws.pause();
@@ -74,10 +76,15 @@ export class NodeSocket implements SocketConnection {
   }
 
   async receive(idleS: number): Promise<string | undefined> {
+    const message = await this.receiveMessage(idleS);
+    return message === undefined ? undefined : this.#read(message);
+  }
+
+  async receiveMessage(idleS: number): Promise<string | Uint8Array | undefined> {
     if (this.#unread.length === 0 && !this.#over) {
       await this.#somethingToRead(idleS);
     }
-    const text = this.#unread.shift();
+    const message = this.#unread.shift();
     if (this.#unread.length === 0) {
       this.#unreadBytes = 0;
       if (this.#ws.isPaused) {
@@ -86,7 +93,7 @@ export class NodeSocket implements SocketConnection {
         this.#ws.resume();
       }
     }
-    return text;
+    return message;
   }
 
   async sendText(payload: string): Promise<void> {

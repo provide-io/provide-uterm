@@ -50,7 +50,8 @@ It serves:
 - quick connect with `POST /api/connect`, and tunnels: `POST /api/tunnels` with
   the links to share one by, new ones and none any more under
   `/api/tunnels/{id}/tokens`, and `/s/{id}`, where a link is exchanged for a
-  cookie;
+  cookie, and `/tunnel/{id}`, where the program that shares a terminal or a web
+  server connects;
 - the counters under `/api/metrics` and `/api/metrics/prometheus`, and
   `/api/security-posture`;
 - fan-out: the groups under `/api/fanout/groups` and what is sent to them, over
@@ -85,7 +86,7 @@ sign-in and the capture library are refused.
 
 It does **not** serve:
 
-- the socket a tunnel is shared over, or litevirt consoles;
+- litevirt consoles;
 - PAM capture, previous sessions, or any state that outlives the process
   except the recordings.
 

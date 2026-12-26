@@ -14,6 +14,8 @@
  */
 
 import type { BrowserRole } from "../hub/index.ts";
+import { pyStrip } from "../pycompat/index.ts";
+import { ADMIN_ONLY_CONNECTOR_TYPES } from "../serverconfig/index.ts";
 import type { AuthorizableSession, Capability } from "./authorization.ts";
 import {
   type AuthorizableProfile,
@@ -77,51 +79,92 @@ export class Authorization implements AuthorizationProvider {
     return this.#judgeOf(caller).isAdmin(caller);
   }
 
-  isOwner(caller: Caller, session: AuthorizableSession): Promise<boolean> {
-    return this.#judgeOf(caller).isOwner(caller, session);
+  /**
+   * Whether a caller may have to do with sessions of this kind at all.
+   *
+   * Some are for admins alone, whoever owns such a session and whatever its
+   * visibility, and no link opens one. Asked ahead of the provider, so that none
+   * lets anybody else in.
+   */
+  async canUseConnector(caller: Caller, connectorType: string): Promise<boolean> {
+    return (
+      !ADMIN_ONLY_CONNECTOR_TYPES.has(pyStrip(connectorType)) || (!isOnlyALink(caller) && (await this.isAdmin(caller)))
+    );
+  }
+
+  async isOwner(caller: Caller, session: AuthorizableSession): Promise<boolean> {
+    return (
+      (await this.canUseConnector(caller, session.connector_type)) && this.#judgeOf(caller).isOwner(caller, session)
+    );
   }
 
   canCreateSession(caller: Caller): Promise<boolean> {
     return this.#judgeOf(caller).canCreateSession(caller);
   }
 
-  canReadProfile(caller: Caller, profile: AuthorizableProfile): Promise<boolean> {
-    return this.#judgeOf(caller).canReadProfile(caller, profile);
+  async canReadProfile(caller: Caller, profile: AuthorizableProfile): Promise<boolean> {
+    return (
+      (await this.canUseConnector(caller, profile.connector_type)) &&
+      this.#judgeOf(caller).canReadProfile(caller, profile)
+    );
   }
 
-  canMutateProfile(caller: Caller, profile: AuthorizableProfile): Promise<boolean> {
-    return this.#judgeOf(caller).canMutateProfile(caller, profile);
+  async canMutateProfile(caller: Caller, profile: AuthorizableProfile): Promise<boolean> {
+    return (
+      (await this.canUseConnector(caller, profile.connector_type)) &&
+      this.#judgeOf(caller).canMutateProfile(caller, profile)
+    );
   }
 
   /** Whether a caller may do `action` to a session. A link counts for nothing here. */
-  canMutateSession(caller: Caller, session: AuthorizableSession, action: Capability): Promise<boolean> {
-    return this.#judgeOf(caller).canMutateSession(caller, session, action);
+  async canMutateSession(caller: Caller, session: AuthorizableSession, action: Capability): Promise<boolean> {
+    return (
+      (await this.canUseConnector(caller, session.connector_type)) &&
+      this.#judgeOf(caller).canMutateSession(caller, session, action)
+    );
   }
 
   /**
    * Whether a caller may do `action` at a session's terminal, by a control link
    * or by who they are: hijacking, typing and the input mode.
    */
-  canDriveSession(caller: Caller, session: AuthorizableSession, action: Capability): Promise<boolean> {
-    return anyOf(identities(caller), (one) => this.#provider.canMutateSession(one, session, action));
+  async canDriveSession(caller: Caller, session: AuthorizableSession, action: Capability): Promise<boolean> {
+    return (
+      (await this.canUseConnector(caller, session.connector_type)) &&
+      anyOf(identities(caller), (one) => this.#provider.canMutateSession(one, session, action))
+    );
   }
 
   /** Whether a caller may see a session, by who they are or, unless `byLink` is off, by a link. */
   canReadSession(caller: Caller, session: AuthorizableSession, { byLink = true } = {}): Promise<boolean> {
-    return this.#reads(identities(caller, byLink), session, (one) => this.#provider.canReadSession(one, session));
+    return this.#reads(caller, byLink, session, (one) => this.#provider.canReadSession(one, session));
   }
 
   canReadRecording(caller: Caller, session: AuthorizableSession): Promise<boolean> {
-    return this.#reads(identities(caller), session, (one) => this.#provider.canReadRecording(one, session));
+    return this.#reads(caller, true, session, (one) => this.#provider.canReadRecording(one, session));
   }
 
   /** Asked before the provider, so that none lets a viewer in whose access was taken back. */
-  #reads(callers: readonly Caller[], session: AuthorizableSession, may: (caller: Caller) => Promise<boolean>) {
-    return anyOf(callers, async (one) => !this.revocations.revoked(one, session.session_id) && (await may(one)));
+  async #reads(
+    caller: Caller,
+    byLink: boolean,
+    session: AuthorizableSession,
+    may: (caller: Caller) => Promise<boolean>,
+  ): Promise<boolean> {
+    return (
+      (await this.canUseConnector(caller, session.connector_type)) &&
+      anyOf(
+        identities(caller, byLink),
+        async (one) => !this.revocations.revoked(one, session.session_id) && (await may(one)),
+      )
+    );
   }
 
   /** The higher of what a browser is by its caller's sign-in and by their link. */
   async browserRole(caller: Caller, session: AuthorizableSession): Promise<BrowserRole> {
+    if (!(await this.canUseConnector(caller, session.connector_type))) {
+      return "viewer";
+    }
     const roles: BrowserRole[] = [];
     for (const one of identities(caller)) {
       roles.push(await this.#provider.browserRole(one, session));

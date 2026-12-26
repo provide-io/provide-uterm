@@ -30,6 +30,8 @@ export interface SocketConnection extends WorkerSocket {
    * Nothing once the connection is over, or when none came in `idleS` seconds.
    */
   receive(idleS: number): Promise<string | undefined>;
+  /** The next message as it came, text or bytes, by the rules of {@link receive}. */
+  receiveMessage(idleS: number): Promise<string | Uint8Array | undefined>;
   /** Write one message. Rejects when the connection is over or its peer has stopped reading. */
   sendText(payload: string): Promise<void>;
   /** Write one binary message, and wait until it is on its way. Rejects when the connection is over. */
