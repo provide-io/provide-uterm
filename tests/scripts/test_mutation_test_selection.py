@@ -57,3 +57,13 @@ def test_a_file_with_suites_of_its_own_is_judged_by_those() -> None:
     assert mutation_gate_config.scoped_test_selection([one]) == suites[one]
     assert mutation_gate_config.scoped_test_selection([one, other, one]) == (*suites[one], *suites[other])
     assert mutation_gate_config.scoped_test_selection([one, "src/provide/uterm/server/auth.py"]) is None
+
+
+def test_every_selected_suite_is_in_the_copy_that_mutmut_runs() -> None:
+    """pytest gives up on all of them for one it does not find, so nothing is checked."""
+    config = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["mutmut"]
+    copied = [str(entry) for entry in config["also_copy"]]
+    missing = [
+        suite for suite in sorted(_root_selection()) if not any(f"{suite}/".startswith(f"{at}/") for at in copied)
+    ]
+    assert missing == []

@@ -1180,6 +1180,7 @@ also_copy = [
     # mutated source resolves and the test discovery finds the suites.
     "packages/provide-uterm-server/src",
     "packages/provide-uterm-server/tests/bridge",
+    "packages/provide-uterm-server/tests/gateway",
     "packages/provide-uterm-server/tests/tunnel",
     "packages/provide-uterm-server/tests/server",
     # The server test package's shared conftest (and its split parts) must be
