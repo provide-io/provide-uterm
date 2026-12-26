@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"os"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // TestWorkerTokenRefusalsCorpus replays security_identity_golden.json §
 // worker_token_refusals: a token that is not ASCII is as wrong as any other.
 func TestWorkerTokenRefusalsCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_identity_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "security_identity_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

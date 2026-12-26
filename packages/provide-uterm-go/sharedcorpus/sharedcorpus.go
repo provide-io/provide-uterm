@@ -16,15 +16,22 @@ import (
 	"testing"
 )
 
-// folder is where the corpora are, from the module.
-const folder = "../provide-uterm-ts/testdata"
-
 // Path is the file of that name beside the corpora.
 func Path(t testing.TB, name string) string {
 	t.Helper()
+	return filepath.Join(RepoRoot(t), "packages", "provide-uterm-ts", "testdata", name)
+}
+
+// RepoRoot finds the checkout containing the test fixtures. Gremlins copies
+// just the Go module, so the gate passes the original root to its workers.
+func RepoRoot(t testing.TB) string {
+	t.Helper()
+	if root := os.Getenv("UTERM_TEST_REPO_ROOT"); root != "" {
+		return root
+	}
 	for up := "."; ; up = filepath.Join("..", up) {
 		if _, err := os.Stat(filepath.Join(up, "go.mod")); err == nil {
-			return filepath.Join(up, folder, name)
+			return filepath.Join(up, "..", "..")
 		}
 		if at, _ := filepath.Abs(up); filepath.Dir(at) == at {
 			t.Fatal("not within the module")

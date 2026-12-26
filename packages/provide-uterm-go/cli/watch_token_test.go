@@ -17,6 +17,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
@@ -41,7 +42,7 @@ func TestWatchBringsTheDefaultTokenOnlyWhereItMay(t *testing.T) {
 			Token      string
 		}
 	}
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/watch_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "watch_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

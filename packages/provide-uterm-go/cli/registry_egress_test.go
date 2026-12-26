@@ -17,6 +17,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // blockKey is the setting that keeps a session's connector off internal hosts.
@@ -66,7 +67,7 @@ func (row privateBlock) config(host string, port int) map[string]any {
 
 func privateBlocks(t *testing.T) []privateBlock {
 	t.Helper()
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_connectors_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "security_connectors_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

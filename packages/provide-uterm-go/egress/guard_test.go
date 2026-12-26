@@ -16,13 +16,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // corpus decodes one section of a corpus recorded from the reference beside the
 // TypeScript port, which must not be empty.
 func corpus(t *testing.T, name, section string, into any) {
 	t.Helper()
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/" + name + "_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, name+"_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

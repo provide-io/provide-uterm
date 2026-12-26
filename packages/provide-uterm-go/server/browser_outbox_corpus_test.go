@@ -19,6 +19,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 const outboxIdleLimit = 10 * time.Minute
@@ -128,7 +129,7 @@ type slowBrowserRow struct {
 // TestSlowBrowserCorpus replays slowbrowser_golden: a browser that reads slowly holds
 // up nobody else.
 func TestSlowBrowserCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/slowbrowser_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "slowbrowser_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

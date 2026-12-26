@@ -20,6 +20,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // The webhooks of a session go when it does: a later one of the same name, which
@@ -97,7 +98,7 @@ func (m *meddled) Register(id, url string, kinds []string, pattern, secret strin
 // TestWebhookLifetimeCorpus replays reports_golden.json § webhook_lifetime: a
 // webhook is its session's, and not the next one's that takes the id.
 func TestWebhookLifetimeCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/reports_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "reports_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +178,7 @@ func (e *endpoint) screens() []string {
 // TestWebhookLivesCorpus replays sessionwebhooks_golden § lives: a webhook is its
 // session's, whichever worker the events come from.
 func TestWebhookLivesCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/sessionwebhooks_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "sessionwebhooks_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

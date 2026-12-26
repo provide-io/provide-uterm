@@ -22,6 +22,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress/inmemory"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
 
@@ -109,7 +110,7 @@ type withdrawnCorpus struct {
 
 func readCorpus(t *testing.T) *withdrawnCorpus {
 	t.Helper()
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/withdrawn_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "withdrawn_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

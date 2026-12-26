@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 func TestWithinCountsWhatIsOpen(t *testing.T) {
@@ -64,7 +66,7 @@ func TestUnmarshalChecksNestingFirst(t *testing.T) {
 
 // TestTextsCorpus replays jsonnesting_golden § texts.
 func TestTextsCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/jsonnesting_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "jsonnesting_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

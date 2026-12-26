@@ -22,6 +22,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 type semanticActor struct {
@@ -604,7 +605,7 @@ func expectedSemanticScenario(s semanticScenario) map[string]any {
 func TestFanoutSecurityScenarios(t *testing.T) {
 	contractPath := os.Getenv("FANOUT_SECURITY_SCENARIO_CONTRACT")
 	if contractPath == "" {
-		contractPath = filepath.Join("..", "..", "..", "spec", "fanout_security_scenarios.json")
+		contractPath = filepath.Join(sharedcorpus.RepoRoot(t), "spec", "fanout_security_scenarios.json")
 	}
 	content, err := os.ReadFile(contractPath)
 	if err != nil {

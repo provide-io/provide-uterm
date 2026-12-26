@@ -22,6 +22,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // runtimeRow is the status of a session in sessionruntime_golden.
@@ -34,7 +35,7 @@ type runtimeRow struct {
 
 func runtimeCorpus(t *testing.T) map[string]json.RawMessage {
 	t.Helper()
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/sessionruntime_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "sessionruntime_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

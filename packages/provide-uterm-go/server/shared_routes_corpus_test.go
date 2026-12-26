@@ -13,12 +13,14 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // TestSharedRoutesCorpus replays apiroutes_golden: this server has the routes that
 // it shares with the Worker, and they take the names that those take.
 func TestSharedRoutesCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/apiroutes_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "apiroutes_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

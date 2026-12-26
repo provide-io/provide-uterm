@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 type said struct {
@@ -95,7 +97,7 @@ type corpus struct {
 
 func readCorpus(t *testing.T) (all corpus) {
 	t.Helper()
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/gatewaypass_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "gatewaypass_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

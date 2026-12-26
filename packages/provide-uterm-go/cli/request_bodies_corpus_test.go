@@ -19,6 +19,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // asked is a request of the corpus, and what is said to it.
@@ -102,7 +103,7 @@ func (row asked) is(s *provenServer, name string, header map[string]string, body
 // a body answers to one it can read and to one it cannot, without what it needs, and at
 // the ends of what it takes. A server of its own hears each.
 func TestRequestBodiesCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/requestbodies_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "requestbodies_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
