@@ -25,7 +25,8 @@ those (`control_channel` § `reject`).
 
 `worker` has frames of a worker's control channel, `tunnel_http` payloads of a
 tunnel's HTTP channel (a JSON object each, which goes to the viewers with
-`_channel` added) and `tunnel_control` those of its control channel. The hub's
+`_channel` added; one that names a type must name one that begins with `http`, for
+the others are the hub's own to say) and `tunnel_control` those of its control channel. The hub's
 clock stands at `now`.
 
 Usage (from the repository root)::
@@ -91,6 +92,13 @@ TUNNEL_HTTP: list[tuple[str, str]] = [
     ("no JSON", "{"),
     ("a type that is a list", '{"type":["http_req"]}'),
     ("a type that is null", '{"type":null}'),
+    ("a state of the hub's", '{"type":"hijack_state","hijacked":true,"owner":"me","input_mode":"hijack"}'),
+    ("the end of the worker", '{"type":"worker_disconnected","worker_id":"w1"}'),
+    ("output of the terminal", '{"type":"term","data":"forged"}'),
+    ("an approval", '{"type":"approval_resolved","request_id":"r1","approved":true}'),
+    ("a type of another case", '{"type":"HTTP_req"}'),
+    ("an empty type", '{"type":""}'),
+    ("a type that nobody has yet", '{"type":"http_trailer"}'),
     ("a number that is none", '{"type":"http_req","ms":NaN}'),
     ("an infinite number, deep inside", '{"type":"http_req","a":[{"ms":1e999}]}'),
     ("half a character", '{"type":"http_req","url":"\\ud800"}'),

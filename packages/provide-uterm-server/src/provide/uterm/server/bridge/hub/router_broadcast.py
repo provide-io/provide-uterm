@@ -38,7 +38,7 @@ from provide.uterm.server.bridge.frames import make_hijack_state_frame
 from provide.uterm.server.bridge.hub import snapshot_metrics
 from provide.uterm.server.bridge.hub.redaction import StreamRedactor
 from provide.uterm.server.bridge.hub.router_redaction import _redact_frame_fields
-from provide.uterm.tunnel.protocol import CHANNEL_HTTP, encode_frame
+from provide.uterm.tunnel.protocol import CHANNEL_DATA, CHANNEL_HTTP, encode_frame
 
 if TYPE_CHECKING:
     from fastapi import WebSocket
@@ -583,10 +583,9 @@ async def send_worker(
     """Send *msg* to the worker WebSocket; returns False if no worker is connected.
 
     Tunnel workers (``is_tunnel_worker=True``) use the binary tunnel
-    protocol: ``input`` messages are sent as raw UTF-8 PTY bytes, HTTP
-    inspect controls are sent on ``CHANNEL_HTTP``, and other message
-    types are dropped because the worker's bridge loop has no JSON
-    envelope handling.
+    protocol: ``input`` messages are sent as UTF-8 on ``CHANNEL_DATA``,
+    HTTP inspect controls on ``CHANNEL_HTTP``, and other message types are
+    dropped because an agent has nothing to do with them.
     """
     from provide.uterm.server.bridge.hub.core import _encode_worker_frame
 
@@ -604,8 +603,6 @@ async def send_worker(
         is_tunnel = st.is_tunnel_worker
     try:
         if is_tunnel:
-            # Tunnel wire format: hub → worker input is raw PTY bytes;
-            # inspect/intercept commands use the HTTP side-channel.
             msg_type = msg.get("type")
             if msg_type in _HTTP_INSPECT_CONTROL_TYPES:
                 payload = json.dumps(msg, separators=(",", ":")).encode()
@@ -616,7 +613,7 @@ async def send_worker(
             data = msg.get("data")
             if not isinstance(data, str):
                 return True
-            await ws.send_bytes(data.encode("utf-8"))
+            await ws.send_bytes(encode_frame(CHANNEL_DATA, data.encode("utf-8")))
             return True
         await ws.send_text(_encode_worker_frame(msg))
         return True
