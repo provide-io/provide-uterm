@@ -24,22 +24,25 @@ import (
 //
 // A worker that connected without a definition has no visibility to go by. Only a
 // global admin may see it, unless auth.allow_adhoc_browser_observers opens it to
-// everybody who is signed in.
-func (s *Server) resolveBrowserRole(ctx context.Context, p *serverauth.Principal, workerID string) string {
+// everybody who is signed in. It is of no tenant, so whoever has one at most watches it.
+//
+// onlyWatches is whether they are of another tenant than the session, and there to watch.
+func (s *Server) resolveBrowserRole(ctx context.Context, p *serverauth.Principal, workerID string) (role string, onlyWatches bool) {
 	def, ok := s.deps.Registry.GetDefinition(ctx, workerID)
+	here := p.TenantID == nil
 	switch {
 	case ok && s.deps.Authz.CanReadSession(p, def):
-		return s.deps.Authz.ResolveBrowserRole(p, def)
+		return s.deps.Authz.ResolveBrowserRole(p, def), !s.deps.Authz.Reaches(p, def)
 	case ok:
-		return ""
-	case s.deps.Authz.IsAdmin(p):
-		return "admin"
+		return "", false
+	case here && s.deps.Authz.IsAdmin(p):
+		return "admin", false
 	case !s.cfg.Auth.AllowAdhocBrowserObservers:
-		return ""
-	case p.Roles.Has("operator"):
-		return "operator"
+		return "", false
+	case here && p.Roles.Has("operator"):
+		return "operator", false
 	default:
-		return "viewer"
+		return "viewer", !here
 	}
 }
 
@@ -68,6 +71,7 @@ func (s *Server) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 	//
 	// Skipped under UTERM_TEST_MODE, which mints its own admin principal below.
 	var preRole string
+	var onlyWatches bool
 	if os.Getenv("UTERM_TEST_MODE") != "1" {
 		principal := s.resolvePrincipal(r)
 		if isAnonymous(principal) {
@@ -75,7 +79,7 @@ func (s *Server) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 			detailError(w, http.StatusUnauthorized, "authentication required")
 			return
 		}
-		preRole = s.resolveBrowserRole(bg, principal, workerID)
+		preRole, onlyWatches = s.resolveBrowserRole(bg, principal, workerID)
 		if preRole == "" {
 			detailError(w, http.StatusForbidden, "insufficient privileges")
 			return
@@ -117,7 +121,10 @@ func (s *Server) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 	// Both decided above, before the upgrade.
 	principal := s.resolvePrincipal(r)
 	role := preRole
-	bc := &browserConn{wsBase: wsBase{conn: conn}, principal: principal, sourceIP: sourceIP(r), closeGrace: s.browserCloseGraceOverride}
+	bc := &browserConn{
+		wsBase: wsBase{conn: conn}, principal: principal, onlyWatches: onlyWatches,
+		sourceIP: sourceIP(r), closeGrace: s.browserCloseGraceOverride,
+	}
 	defer s.behindAnOutbox(bc, workerID)()
 	canHijack := role == "admin"
 
@@ -175,6 +182,9 @@ var handshakeSend = func(ctx context.Context, bc *browserConn, payload string) e
 // fails for a screen held meanwhile (the socket is closed).
 func (s *Server) browserHandshake(ctx context.Context, workerID string, bc *browserConn, role string, canHijack bool, state map[string]any) bool {
 	hello := s.buildHelloFrame(workerID, role, canHijack, state)
+	if !bc.onlyWatches { // whoever only watches is not shown who is there
+		hello.PresenceEnabled = frames.Ptr(true)
+	}
 	payload, err := encodeFrameControl(hello)
 	if err != nil || handshakeSend(ctx, bc, payload) != nil {
 		return false

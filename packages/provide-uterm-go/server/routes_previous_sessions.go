@@ -80,12 +80,13 @@ func (s *Server) callerStanding(p *serverauth.Principal) standing {
 // mayReadPrevious reports whether p may read an ended session: its owner,
 // its admin, or an operator of one not private. Never a share viewer
 // ("share:...", a watch or a tunnel share), and never anyone the live read
-// would have refused: CanReadSession and the owner check are the live read's
+// would have refused, and only of its tenant: that it was public then is for those
+// who watched. CanReadSession and the owner check are the live read's
 // per-session gate, and the rest is st (callerStanding). Port of
 // may_read_previous.
 func (s *Server) mayReadPrevious(p *serverauth.Principal, st standing, rec *capturestate.Record) bool {
 	def := rec.Definition
-	if strings.HasPrefix(p.SubjectID, "share:") || !s.deps.Authz.CanReadSession(p, &def) {
+	if strings.HasPrefix(p.SubjectID, "share:") || !s.deps.Authz.Belongs(p, &def) || !s.deps.Authz.CanReadSession(p, &def) {
 		return false
 	}
 	if s.deps.Authz.IsOwner(p, &def) {
@@ -135,7 +136,7 @@ func (s *Server) handleGetPreviousSession(w http.ResponseWriter, r *http.Request
 		return
 	}
 	kept, ok := store.PreviousSummary(id)
-	if !ok {
+	if !ok || !s.deps.Authz.Belongs(principalOf(r), &kept.Definition) {
 		detailError(w, http.StatusNotFound, unknown)
 		return
 	}

@@ -150,6 +150,22 @@ func (h *TermHub) bufferStartupFrame(ws BrowserConn, msg map[string]any, workerI
 // slow viewer only consumes its own deadline; dead sockets are pruned and, if
 // that changed hijack state, a fresh hijack_state is broadcast.
 func (r *MessageRouter) Broadcast(ctx context.Context, workerID string, msg map[string]any) error {
+	return r.broadcast(ctx, workerID, msg, framesOfThePeople[str(msg["type"])])
+}
+
+// framesOfThePeople are all that say who is in the session, or who types in it from
+// elsewhere: for the people of its tenant, and not for whoever only watches it.
+var framesOfThePeople = map[string]bool{
+	deckmux.MsgPresenceSync: true, deckmux.MsgPresenceUpdate: true, deckmux.MsgPresenceLeave: true,
+	deckmux.MsgControlTransfer: true, "fanout_input": true,
+}
+
+// broadcastToThePeople is Broadcast to all but those who only watch.
+func (r *MessageRouter) broadcastToThePeople(ctx context.Context, workerID string, msg map[string]any) error {
+	return r.broadcast(ctx, workerID, msg, true)
+}
+
+func (r *MessageRouter) broadcast(ctx context.Context, workerID string, msg map[string]any, toThePeople bool) error {
 	hub := r.hub
 	hub.lock.Lock()
 	st := hub.registry.Get(workerID)
@@ -160,6 +176,9 @@ func (r *MessageRouter) Broadcast(ctx context.Context, workerID string, msg map[
 	var browsers []browserRole
 	buffer := survivesStartupWindow(msg)
 	for ws, role := range st.Browsers {
+		if toThePeople && OnlyWatches(ws) {
+			continue
+		}
 		if !hub.startupPendingBrowsers[ws] {
 			browsers = append(browsers, browserRole{ws, role})
 			continue

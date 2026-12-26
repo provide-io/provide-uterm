@@ -194,6 +194,11 @@ var sessionProofs = map[string]func(*testing.T) proof{
 		given: theOne(document{"visibility": "private"}), set: theOne(document{"visibility": "private", "owner": "bob"}),
 		ask: status(ask{path: sessionsPath + "/one", claims: document{"sub": "bob"}}), answers: [2]any{403, 200},
 	}),
+	"sessions.tenant_id": just(proof{
+		given: theOne(document{"visibility": "private", "owner": "bob"}),
+		set:   theOne(document{"visibility": "private", "owner": "bob", "tenant_id": "acme"}),
+		ask:   status(ask{path: sessionsPath + "/one", claims: document{"sub": "bob", "tenant_id": "acme"}}), answers: [2]any{404, 200},
+	}),
 	"sessions.visibility": just(proof{
 		given: theOne(nil), set: theOne(document{"visibility": "private"}),
 		ask: status(ask{path: sessionsPath + "/one", claims: document{"sub": "bob"}}), answers: [2]any{200, 403},

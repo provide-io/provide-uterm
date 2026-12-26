@@ -462,7 +462,7 @@ func TestLastPrincipalConnectionReleasesItsQuotaSlot(t *testing.T) {
 	if _, err := h.CleanupBrowserDisconnect(bg(), "w", b, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, tracked := h.principalBrowserCounts["alice"]; tracked {
+	if _, tracked := h.principalBrowserCounts["/alice"]; tracked {
 		t.Fatal("a principal with no connections left must not keep a count")
 	}
 	again := newBrowserWS("b2")

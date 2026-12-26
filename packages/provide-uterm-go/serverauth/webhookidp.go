@@ -22,6 +22,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 )
 
 // WebhookIDPOptions configures a WebhookIdentityProvider; zero values take the
@@ -225,6 +226,13 @@ func principalFromResponse(data map[string]any) (*Principal, error) {
 		}
 		displayName = &name
 	}
+	var tenant *string
+	if said := data["tenant_id"]; said != nil {
+		id, _ := said.(string)
+		if tenant = identity.CanonicalTenant(id); tenant == nil || *tenant != id {
+			return nil, errors.New("webhook IdP response tenant_id must be the id of a tenant")
+		}
+	}
 	roles, err := stringsIn(data, "roles", defaultRole)
 	if err != nil {
 		return nil, err
@@ -235,6 +243,7 @@ func principalFromResponse(data map[string]any) (*Principal, error) {
 	}
 	return &Principal{
 		SubjectID:   subject,
+		TenantID:    tenant,
 		Roles:       FilterKnownRoles(roles), // another role is no grant
 		Scopes:      NewSet(scopes...),
 		Claims:      claims,

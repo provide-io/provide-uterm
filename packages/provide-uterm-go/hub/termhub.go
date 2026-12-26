@@ -88,10 +88,10 @@ type TermHub struct {
 	Presence  *PresenceManager
 
 	// MayDecide reports whether the approval routes would let the principal of a
-	// browser decide; nil lets nobody. An admin of the one session, by a share link
-	// say, is not one of them. Set it before the hub serves. It runs outside the
-	// lock.
-	MayDecide func(BrowserConn) bool
+	// browser decide about a request; nil lets nobody. An admin of the one session, by
+	// a share link say, is not one of them. Set it before the hub serves. It runs
+	// outside the lock.
+	MayDecide func(BrowserConn, *ApprovalRequest) bool
 
 	lock     *sync.Mutex
 	registry *WorkerRegistry

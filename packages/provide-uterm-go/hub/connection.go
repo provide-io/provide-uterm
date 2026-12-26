@@ -271,10 +271,9 @@ func (c *ConnectionManager) DeregisterWorker(ctx context.Context, workerID strin
 
 // -- Browser connection lifecycle --------------------------------------------
 
-// browserPrincipalSubjectID returns the principal subject_id for quota tracking,
-// or nil for an exempt connection (no principal, or the "anonymous" subject).
-// Port of _browser_principal_subject_id.
-func browserPrincipalSubjectID(ws BrowserConn) *string {
+// browserPrincipal is who a browser is of, or nil when nobody signed in there, which
+// counts against no quota. Port of _browser_principal_identity.
+func browserPrincipal(ws BrowserConn) *Principal {
 	pc, ok := ws.(principalCarrier)
 	if !ok {
 		return nil
@@ -287,7 +286,7 @@ func browserPrincipalSubjectID(ws BrowserConn) *string {
 	if pr.SubjectID == "" || pr.SubjectID == "anonymous" {
 		return nil
 	}
-	return strp(pr.SubjectID)
+	return pr
 }
 
 // ActivateBrowserBroadcasts releases a browser from its startup window,
@@ -364,16 +363,16 @@ func (c *ConnectionManager) ActivateBrowserBroadcasts(ctx context.Context, worke
 func (c *ConnectionManager) rollbackBrowserQuota(ws BrowserConn) {
 	hub := c.hub
 	delete(hub.wsToResumeToken, ws)
-	subjectID, ok := hub.wsPrincipal[ws]
+	person, ok := hub.wsPrincipal[ws]
 	if !ok {
 		return
 	}
 	delete(hub.wsPrincipal, ws)
-	remaining := hub.principalBrowserCounts[subjectID] - 1
+	remaining := hub.principalBrowserCounts[person] - 1
 	if remaining <= 0 {
-		delete(hub.principalBrowserCounts, subjectID)
+		delete(hub.principalBrowserCounts, person)
 	} else {
-		hub.principalBrowserCounts[subjectID] = remaining
+		hub.principalBrowserCounts[person] = remaining
 	}
 }
 
@@ -404,13 +403,13 @@ func (c *ConnectionManager) updateLockState(st *WorkerTermState, ws BrowserConn,
 	restStillActive := false
 	resumeWithoutOwner := false
 	delete(st.Browsers, ws)
-	if subjectID, ok := hub.wsPrincipal[ws]; ok {
+	if person, ok := hub.wsPrincipal[ws]; ok {
 		delete(hub.wsPrincipal, ws)
-		remaining := hub.principalBrowserCounts[subjectID] - 1
+		remaining := hub.principalBrowserCounts[person] - 1
 		if remaining <= 0 {
-			delete(hub.principalBrowserCounts, subjectID)
+			delete(hub.principalBrowserCounts, person)
 		} else {
-			hub.principalBrowserCounts[subjectID] = remaining
+			hub.principalBrowserCounts[person] = remaining
 		}
 	}
 	switch {

@@ -92,7 +92,7 @@ func TestFanoutSendHandlerRechecksGlobalAdmin(t *testing.T) {
 	// its own, which is what a grantee reaching the handler directly meets.
 	ts := newTestServer(t, nil)
 	ts.reg.add("w1", "admin1", "public")
-	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}, Grants: []string{"op1"}}, "admin1"); err != nil {
+	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}, Grants: []string{"/op1"}}, "/admin1"); err != nil {
 		t.Fatal(err)
 	}
 	rec := fanoutSendDirect(ts, "g1", &serverauth.Principal{SubjectID: "op1", Roles: serverauth.NewSet("operator")})
@@ -104,7 +104,7 @@ func TestFanoutSendHandlerRechecksGlobalAdmin(t *testing.T) {
 func TestFanoutSendHandlerWithoutAuthorizerIsUnavailable(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.srv.fanout = fanout.NewController(ts.hub, fanout.Config{})
-	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}}, "admin1"); err != nil {
+	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}}, "/admin1"); err != nil {
 		t.Fatal(err)
 	}
 	rec := fanoutSendDirect(ts, "g1", adminPrincipal())

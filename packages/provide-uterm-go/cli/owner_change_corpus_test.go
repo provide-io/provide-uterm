@@ -47,7 +47,8 @@ func TestOwnerChangesCorpus(t *testing.T) {
 					continue // of the login, which the rows leave out
 				}
 				records = append(records, document{"action": record["action"], "detail": record["detail"],
-					"principal": record["principal"], "session_id": record["session_id"]})
+					"principal": record["principal"], "session_id": record["session_id"],
+					"tenant_id": record["tenant_id"], "session_tenant_id": record["session_tenant_id"]})
 			}
 			if answer.status != row.Status || !reflect.DeepEqual(records, row.Records) {
 				t.Errorf("%v: %d and %v, want %d and %v", row.Body, answer.status, records, row.Status, row.Records)

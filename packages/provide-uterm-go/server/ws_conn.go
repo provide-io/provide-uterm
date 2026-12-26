@@ -67,7 +67,10 @@ type browserConn struct {
 	wsBase
 	deckmux.AnonConn
 	principal *serverauth.Principal
-	sourceIP  string // where it was opened from, for the audit log
+	// onlyWatches is whether it is there to watch a public session of a tenant that its
+	// person is not of. Set when its role is resolved.
+	onlyWatches bool
+	sourceIP    string // where it was opened from, for the audit log
 	// outbox takes what is sent to it. One without is only who somebody is.
 	outbox *browserOutbox
 	// closeGrace overrides browserCloseGrace for this connection when it is
@@ -128,11 +131,14 @@ func (c *browserConn) closeSocket(code int, reason string) error {
 
 func (c *browserConn) serverPrincipal() *serverauth.Principal { return c.principal }
 
+// OnlyWatches implements hub.Watcher.
+func (c *browserConn) OnlyWatches() bool { return c.onlyWatches }
+
 // UtermPrincipal exposes the resolved principal to the hub identity provider
 // (used for output redaction / role-scoped broadcasts when a provider is wired).
 func (c *browserConn) UtermPrincipal() any {
 	if c.principal == nil {
 		return nil
 	}
-	return &hub.Principal{SubjectID: c.principal.SubjectID, Roles: c.principal.Roles.Flags(), Claims: c.principal.Claims}
+	return &hub.Principal{SubjectID: c.principal.SubjectID, TenantID: c.principal.TenantID, Roles: c.principal.Roles.Flags(), Claims: c.principal.Claims}
 }
