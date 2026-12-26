@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 The TypeScript port of the provide-uterm terminal session platform: libraries
 that are wire-compatible with the Python reference, held to 100% line, branch,
 and function coverage, and on top of them the command `uterm-ts` and a server
-(`partial`; [what it serves and what not](#the-server)). It runs on Node.js >= 26
+(`served`; [what it serves](#the-server)). It runs on Node.js >= 26
 (`engines.node`) and is built with TypeScript 7.
 
 Label vocabulary (`served`, `unserved`, `unsupported`, `partial`, `N/A`):
