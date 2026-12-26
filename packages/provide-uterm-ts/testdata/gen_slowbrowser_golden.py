@@ -78,6 +78,18 @@ ROWS: list[tuple[str, list[str], list[dict[str, Any]]]] = [
     ("alone and far behind, and reads on", ["a"], [send(*[LINE] * 40), reads("a")]),
     ("one far behind, and one that keeps up", ["a", "b"], [reads("b"), send(*[LINE] * 10), reads("a")]),
     ("both far behind", ["a", "b"], [send(*[LINE] * 7), reads("b", 4), reads("a"), reads("b")]),
+    ("as much as may wait", ["a", "b"], [reads("b"), send(*[LINE] * 17), reads("a")]),
+    ("one character more", ["a", "b"], [reads("b"), send(*[LINE] * 17, ["term", 1]), reads("a")]),
+    (
+        "what was read makes room",
+        ["a", "b"],
+        [reads("b"), send(*[LINE] * 17), reads("a", 2), send(LINE, LINE), send(["term", 1]), reads("a")],
+    ),
+    (
+        "as much as may wait of what is kept",
+        ["a", "b"],
+        [reads("b"), send(LINE, *[OTHER] * 16, ["term", 1]), reads("a"), send(LINE)],
+    ),
     ("dropped output, and the last screen", ["a", "b"], [reads("b"), send(*[LINE] * 30), reads("a"), send(LINE)]),
     (
         "what is no output is kept",
@@ -137,7 +149,7 @@ def _frame(number: int, kind: str, characters: int) -> str:
     if kind == "term":
         return f"{number}|".ljust(characters, ".")
     bare = len(encode_control_frame({"type": kind, "x": f"{number}|"}))
-    return encode_control_frame({"type": kind, "x": f"{number}|".ljust(max(0, characters - bare) + 3, ".")})
+    return encode_control_frame({"type": kind, "x": f"{number}|" + "." * (characters - bare)})
 
 
 def _number(text: str) -> Any:

@@ -600,6 +600,565 @@
     {
       "browsers": {
         "a": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16
+          ]
+        }
+      },
+      "name": "as much as may wait",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            "last screen"
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ]
+        }
+      },
+      "name": "one character more",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              1
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            "last screen"
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19
+          ]
+        }
+      },
+      "name": "what was read makes room",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "frames": 2,
+          "reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "term",
+              65536
+            ]
+          ]
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              1
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 1,
+          "closed": null,
+          "got": [
+            0,
+            "last screen",
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            18
+          ]
+        },
+        "b": {
+          "asked": 0,
+          "closed": null,
+          "got": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18
+          ]
+        }
+      },
+      "name": "as much as may wait of what is kept",
+      "steps": [
+        {
+          "frames": null,
+          "reads": "b"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "term",
+              1
+            ]
+          ]
+        },
+        {
+          "frames": null,
+          "reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
           "asked": 1,
           "closed": null,
           "got": [
