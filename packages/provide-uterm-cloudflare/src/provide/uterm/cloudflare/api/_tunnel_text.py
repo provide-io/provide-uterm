@@ -70,10 +70,11 @@ def end_of_all(runtime: RuntimeProtocol, ws: CFWebSocket) -> str:
     return "\N{REPLACEMENT CHARACTER}" * len(_unfinished(runtime, ws))
 
 
-async def show(runtime: RuntimeProtocol, text: str) -> None:
+async def show(runtime: RuntimeProtocol, text: str, *, final: bool = False) -> None:
     """Show what a tunnel's terminal printed, and keep the end of it as its screen."""
     if not text:
         return
-    await runtime.broadcast_worker_frame({"type": "term", "data": text, "ts": time.time()})
     screen = str((runtime.last_snapshot or {}).get("screen", "")) + text
-    runtime.last_snapshot = {"type": "snapshot", "screen": screen[-_SCREEN_CHARS:], "ts": time.time()}
+    if not final:
+        runtime.last_snapshot = {"type": "snapshot", "screen": screen[-_SCREEN_CHARS:], "ts": time.time()}
+    await runtime.broadcast_worker_frame({"type": "term", "data": text, "ts": time.time()})

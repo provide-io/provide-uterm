@@ -185,6 +185,22 @@ class WorkerTermState:
     #: (monotonic) it was asked last; see ``hub/screen_for_one.py``.
     awaiting_screen: set[WebSocket] = field(default_factory=set)
     screen_asked_at: float | None = None
+    screen_timeout: asyncio.Task[None] | None = None
+
+    def end_screen_wait(self) -> None:
+        """No pending question or timer survives a change of worker."""
+        if self.screen_timeout is not None:
+            self.screen_timeout.cancel()
+            self.screen_timeout = None
+        self.awaiting_screen = set()
+        self.screen_asked_at = None
+
+    def remove_browser(self, ws: WebSocket) -> None:
+        self.browsers.pop(ws, None)
+        self.awaiting_screen.discard(ws)
+        if self.screen_timeout is not None and not self.awaiting_screen:
+            self.end_screen_wait()
+
     events: deque[dict[str, Any]] = field(default_factory=lambda: deque(maxlen=2000))
     event_seq: int = 0
     min_event_seq: int = 0
@@ -210,6 +226,7 @@ class WorkerTermState:
         """A tunnel's screen belongs only to its current connection."""
         if self.is_tunnel_worker:
             self.last_snapshot = None
+        self.end_screen_wait()
         self.worker_ws = None
 
     @property

@@ -437,7 +437,7 @@ class HijackLeaseManager:
                 if st is not state:
                     return False
                 for ws in dead:
-                    st.browsers.pop(ws, None)
+                    st.remove_browser(ws)
                     if self._hub.is_dashboard_hijack_active(st) and st.hijack_owner is ws:
                         st.hijack_owner = None
                         st.hijack_owner_expires_at = None

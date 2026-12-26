@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import copy
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 from unittest.mock import AsyncMock
 
 import pytest
@@ -65,7 +65,7 @@ async def joined(hub: TermHub, role: str = "viewer") -> AsyncMock:
 async def test_the_answer_goes_to_who_joined_and_changes_nothing_else(hub: TermHub, worker: AsyncMock) -> None:
     holder = AsyncMock()
     await hub.register_browser(ID, holder, "admin")
-    assert await hub.try_acquire_ws_hijack(ID, holder)
+    assert (await hub.try_acquire_ws_hijack(ID, holder))[0]
     await answer(hub, worker, "old", None)
     said(worker), said(holder)
     st = hub.registry.get(ID)
@@ -227,3 +227,62 @@ def test_over_the_sockets_during_the_hijack_of_somebody_else() -> None:
                 assert browser.receive_json()["screen"] == "present"
                 worker.send_json({"type": "snapshot", "screen": "for all"})
                 assert holder.receive_json()["screen"] == browser.receive_json()["screen"] == "for all"
+
+
+@pytest.mark.parametrize("mode", ["retry", "warn"])
+async def test_one_timeout_for_those_still_waiting(
+    mode: Literal["warn", "retry"], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hub = TermHub(join_screen_timeout=mode)
+    worker, other = AsyncMock(), AsyncMock()
+    await hub.register_worker(ID, worker)
+    await hub.register_browser(ID, other, "viewer")
+    import asyncio
+
+    gate = asyncio.Event()
+
+    async def wait(seconds: float) -> None:
+        assert seconds == 5
+        await gate.wait()
+
+    monkeypatch.setattr(screen_for_one, "_wait", wait)
+    waiting = await joined(hub)
+    gone = await joined(hub)
+    await hub.cleanup_browser_disconnect(ID, gone, False)
+    state = hub.registry.get(ID)
+    assert state and state.screen_timeout
+    (first,) = said(worker)
+    gate.set()
+    await state.screen_timeout
+    if mode == "retry":
+        (second,) = said(worker)
+        assert second["req_id"] != first["req_id"]
+        assert is_for_those_who_wait(second["req_id"])
+    else:
+        assert said(worker) == []
+        assert said(waiting) == [{"type": "error", "message": "The worker has not sent its current screen."}]
+    assert said(gone) == said(other) == []
+    await answer(hub, worker, "later", first["req_id"])
+    assert screens(waiting) == ["later"]
+    assert state.screen_timeout is None
+
+
+@pytest.mark.parametrize("stop", ["leave", "replace", "answer", "broadcast", "disconnect"])
+async def test_cancel_pending_timeout(stop: str) -> None:
+    hub = TermHub(join_screen_timeout="warn")
+    worker = AsyncMock()
+    await hub.register_worker(ID, worker)
+    browser = await joined(hub)
+    state = hub.registry.get(ID)
+    assert state and state.screen_timeout
+    timer = state.screen_timeout
+    if stop == "leave":
+        await hub.cleanup_browser_disconnect(ID, browser, False)
+    elif stop == "replace":
+        await hub.register_worker(ID, AsyncMock())
+    elif stop == "disconnect":
+        await hub.deregister_worker(ID, worker)
+    else:
+        await answer(hub, worker, "answer", "join:q" if stop == "answer" else None)
+    assert timer.cancelling() or timer.cancelled()
+    assert state.screen_timeout is None

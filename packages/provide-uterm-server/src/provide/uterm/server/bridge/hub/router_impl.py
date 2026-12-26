@@ -297,6 +297,8 @@ class MessageRouter:
                 "type": "snapshot",
                 "data": ring_data,
             }
+            if st.screen_timeout is not None:
+                st.end_screen_wait()
             st.last_snapshot = committed
             st.events.append(evt)
             st.min_event_seq = int(st.events[0]["seq"])

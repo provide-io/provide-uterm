@@ -180,6 +180,7 @@ class _SessionRuntimeIoMixin:
         async def send_ws(self, ws: CFWebSocket, payload: dict[str, Any]) -> None: ...
         def _is_tunnel(self, ws: CFWebSocket) -> bool: ...
         def _attachment_data(self, ws: CFWebSocket) -> dict[str, str]: ...
+        def _tunnel_changed(self, ws: CFWebSocket | None, *, joining: bool) -> None: ...
         def wake_at(self, at: float) -> None: ...
         def hang_up(self, ws: CFWebSocket, end: End) -> None: ...
 
@@ -192,6 +193,9 @@ class _SessionRuntimeIoMixin:
     async def register_worker_socket(self, ws: CFWebSocket) -> bool:
         """Install a new worker generation and reapply an active pause first."""
         async with self.input_delivery_guard():
+            if self._deleted_at is not None:
+                ws.close(1001, "session deleted")
+                return False
             generation = self._socket_worker_generation(ws) or secrets.token_urlsafe(18)
             if self.worker_ws is ws and self._worker_generation == generation:
                 return True
@@ -232,6 +236,7 @@ class _SessionRuntimeIoMixin:
                 with contextlib.suppress(Exception):
                     ws._ut_role = "worker"  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
                     ws._ut_worker_generation = generation  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            self._tunnel_changed(old_worker, joining=True)
             self.worker_ws = ws
             self._worker_generation = generation
             self.store.save_worker_generation(self.worker_id, generation)
@@ -264,6 +269,7 @@ class _SessionRuntimeIoMixin:
             generation = self._socket_worker_generation(ws)
             if not generation or generation != self._worker_generation:
                 return False
+            self._tunnel_changed(ws, joining=False)
             self.worker_ws = None
             self._worker_generation = None
             self.store.save_worker_generation(self.worker_id, None)
@@ -298,10 +304,6 @@ class _SessionRuntimeIoMixin:
             # Something that repeats would keep the object awake for nobody.
             await end_shell(self)
         return released
-
-    # ------------------------------------------------------------------
-    # State restore (called from SessionRuntime.__init__)
-    # ------------------------------------------------------------------
 
     def _restore_state(self) -> None:
         saved_meta = self.store.load_session_meta(self.worker_id)

@@ -690,6 +690,7 @@ class UtermServerConfig(ServerBaseModel):
     # stays alive; one bad frame can no longer DoS the session.  ``reject``
     # sends a structured ``invalid_frame`` error frame and closes the worker
     # WS with code 1003.
+    join_screen_timeout: Literal["keep", "retry", "warn"] = "keep"
     worker_frame_on_invalid: Literal["drop", "reject"] = "drop"
     # Maximum concurrent BROWSER WebSocket connections per authenticated
     # principal (identified by subject_id).  Workers and anonymous principals

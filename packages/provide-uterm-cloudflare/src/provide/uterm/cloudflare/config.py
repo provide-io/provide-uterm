@@ -175,6 +175,7 @@ class CloudflareConfig:
     limits: LimitsConfig = field(default_factory=LimitsConfig)
     upstream: UpstreamConfig = field(default_factory=UpstreamConfig)
     worker_bearer_token: str | None = None
+    session_retention_s: int = 86400
     tunnel_token_ttl_s: int = 3600
     tunnel_token_transport: str = "cookie"  # noqa: S105 — legacy env knob; tunnel auth is cookie-only
     tunnel_ip_binding: bool = False
@@ -267,6 +268,9 @@ class CloudflareConfig:
                     _log.warning("JWT_ROLE_MAP is valid JSON but not an object — ignored: %s", type(parsed).__name__)
             except (ValueError, TypeError):
                 _log.warning("JWT_ROLE_MAP contains invalid JSON — ignored: %r", role_map_raw[:200])
+        retention = _get("SESSION_RETENTION_S", "86400")
+        if not re.fullmatch(r"[0-9]{1,10}", retention) or not 1 <= int(retention) <= 2147483647:
+            raise ValueError("SESSION_RETENTION_S must be a whole number between 1 and 2147483647")
         jwt = JwtConfig(
             mode=mode,
             issuer=_get("JWT_ISSUER") or None,
@@ -306,6 +310,7 @@ class CloudflareConfig:
             limits=limits,
             upstream=upstream,
             worker_bearer_token=worker_bearer_token,
+            session_retention_s=int(retention),
             tunnel_token_ttl_s=max(60, int(_get("TUNNEL_TOKEN_TTL_S", "3600"))),
             tunnel_token_transport=_get("TUNNEL_TOKEN_TRANSPORT", "cookie") or "cookie",
             tunnel_ip_binding=_get_bool("TUNNEL_IP_BINDING", default=False),

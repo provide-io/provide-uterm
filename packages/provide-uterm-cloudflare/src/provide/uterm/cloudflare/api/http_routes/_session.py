@@ -17,7 +17,7 @@ from provide.uterm.cloudflare.api._body import NAMES_A_TENANT
 from provide.uterm.cloudflare.api._numbers import int_or
 from provide.uterm.cloudflare.api._redaction_rules import redact
 from provide.uterm.cloudflare.auth.access import session_record
-from provide.uterm.cloudflare.state.registry import is_described
+from provide.uterm.cloudflare.state.registry import KV_REFRESH_S, SESSION_KEY_PREFIX, is_described
 
 from provide.uterm.server._patterns import MAX_SEARCHED_CHARS, compile_bounded
 
@@ -177,7 +177,7 @@ async def _delete(
     return json_response({"ok": True, "session_id": runtime.worker_id, "deleted": True})
 
 
-async def delete_session(runtime: RuntimeProtocol) -> None:
+async def delete_session(runtime: RuntimeProtocol, *, due: float | None = None) -> None:
     """Erase the session, and end it for everybody."""
 
     def erase() -> None:
@@ -186,7 +186,7 @@ async def delete_session(runtime: RuntimeProtocol) -> None:
         runtime.lifecycle_state = "deleted"
         runtime._deleted_at = deleted_at  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
-    await _end(runtime, erase)
+    await _end(runtime, erase, due=due)
 
 
 async def make_room(runtime: RuntimeProtocol) -> None:
@@ -204,8 +204,28 @@ async def make_room(runtime: RuntimeProtocol) -> None:
     await _end(runtime, forget)
 
 
-async def _end(runtime: RuntimeProtocol, forget: Callable[[], None]) -> None:
+async def _end(runtime: RuntimeProtocol, forget: Callable[[], None], *, due: float | None = None) -> None:
     async with runtime.input_delivery_guard():
+        if due is not None:
+            # Recheck under the same lock as installing a replacement. Drain old
+            # registry writes before deleting the entry. A failed delete keeps
+            # the deadline so the next alarm can finish the job.
+            async with runtime._entry_lock:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+                kept = runtime.store.load_tunnel_invite_state(runtime.worker_id) or {}
+                if (
+                    kept.get("_tunnel_due") != due
+                    or runtime.worker_ws is not None
+                    or getattr(runtime, "_worker_generation", None) is not None
+                    or runtime._ushell is not None
+                ):
+                    return
+                registry = getattr(runtime.env, "SESSION_REGISTRY", None)
+                if registry is not None:
+                    try:
+                        await registry.delete(f"{SESSION_KEY_PREFIX}{runtime.worker_id}")
+                    except Exception:
+                        runtime.wake_at(time.time() + KV_REFRESH_S)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+                        return
         # First: a session that cannot be erased would be back after a while.
         forget()
         sockets = [
