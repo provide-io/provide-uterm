@@ -215,6 +215,19 @@ export async function endWithoutRight(session: Session): Promise<void> {
 }
 
 /**
+ * End a lease that has run out, and let the worker go on, which waits until it is told. For whoever has the turn.
+ *
+ * @returns Whether there was one, which everybody is to be told then.
+ */
+export async function endLapsedLease(session: Session): Promise<boolean> {
+  const lease = session.state.hijack.takeExpired();
+  if (lease !== undefined) {
+    await session.endHijack(lease.hijackId, "lease_expired");
+  }
+  return lease !== undefined;
+}
+
+/**
  * With the alarm: end what is open without a right to it.
  *
  * What became of the tunnel's tokens is asked of the registry, if anybody is there with one.

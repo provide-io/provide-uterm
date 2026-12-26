@@ -243,6 +243,24 @@ describe("acquire", () => {
   });
 });
 
+  it("ends a lease that has run out by asking for more of it, and everybody is told", async () => {
+    const { ann, app, browser, worker } = await session();
+    const id = await ann.acquire({ lease_s: 10 });
+    worker.take();
+    browser.take();
+    vi.advanceTimersByTime(10_000);
+    const gone = [409, { error: "not_hijacked" }];
+    expect(await ann.post(`hijack/${id}/heartbeat`)).toEqual(gone);
+    expect(worker.take()).toMatchObject([{ action: "resume", owner: "lease_expired" }]);
+    expect(browser.take()).toMatchObject([{ type: "hijack_state", hijacked: false }]);
+    // Whoever asks again ends nothing, and neither does the alarm.
+    expect(await ann.post(`hijack/${id}/heartbeat`)).toEqual(gone);
+    await app.ring();
+    expect([worker.take(), browser.take()]).toEqual([[], []]);
+    app.evict();
+    expect((await app.browser()).take()[1]).toMatchObject({ type: "hijack_state", hijacked: false });
+  });
+
 describe("whoever holds the hijack", () => {
   it("extends the lease", async () => {
     const { ann, app, browser } = await session();
@@ -340,7 +358,6 @@ describe("whoever holds the hijack", () => {
     vi.advanceTimersByTime(10_000);
     expect(await ann.post(`hijack/${id}/step`)).toEqual(refusal);
     expect(await ann.post(`hijack/${id}/send`, { keys: "x" })).toEqual(refusal);
-    expect(await ann.post(`hijack/${id}/heartbeat`)).toEqual([409, { error: "not_hijacked" }]);
     expect(worker.sent).toEqual([]);
   });
 

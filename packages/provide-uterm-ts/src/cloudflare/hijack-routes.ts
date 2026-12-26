@@ -39,7 +39,7 @@ import {
   textField,
 } from "./session-access.ts";
 import { NO_STEP } from "./wire.ts";
-import { carryOver, rememberHolder, requireStill } from "./withdrawal.ts";
+import { carryOver, endLapsedLease, rememberHolder, requireStill } from "./withdrawal.ts";
 import { pollUntil, wallAt } from "./workerd.ts";
 
 /** A session's route for admins, and what of the hijack it is for, if that. */
@@ -165,12 +165,15 @@ const acquire: HijackHandler = async (asked) => {
   return { ...about(asked, hijackId), lease_expires_at: wallAt(leaseExpiresAt), owner };
 };
 
-/** Say that the caller is still there. */
+/** Say that the caller is still there. A lease that has run out ends with that, and everybody has to know. */
 const heartbeat: HijackHandler = async (asked) => {
   const { session, payload, caller, hijackId } = asked;
   const leaseS = leaseSeconds(payload);
   const expiresAt = await session.exclusive(async () => {
     requireOwn(session, caller);
+    if (await endLapsedLease(session)) {
+      return undefined;
+    }
     const lease = granted(session.state.hijack.heartbeat(hijackId, leaseS));
     session.state.persistLease(lease);
     carryOver(session, caller);
@@ -178,6 +181,9 @@ const heartbeat: HijackHandler = async (asked) => {
   });
   await session.broadcastHijackState();
   return { ...about(asked, hijackId), lease_expires_at: wallAt(expiresAt) };
+  if (expiresAt === undefined) {
+    throw new Refusal(409, "not_hijacked");
+  }
 };
 
 /** Give the hijack up, also when its time is over and nobody noticed yet. */
