@@ -61,7 +61,7 @@ public sealed class TransportSession : IAsyncDisposable
     private readonly ReceiveEncoding _receiveEncoding;
     private readonly bool _sendCp437;
     private readonly TerminalEmulator _emu;
-    private readonly ControlChannel.Decoder? _controlDecoder;
+    private readonly bool _controlFrames;
     private readonly object _gate = new();
     private readonly List<WatchFunc> _watchers = new();
     private readonly List<ControlFrameFunc> _controlWatchers = new();
@@ -91,10 +91,7 @@ public sealed class TransportSession : IAsyncDisposable
         _rows = options.Rows > 0 ? options.Rows : 25;
         _receiveEncoding = options.ReceiveEncoding;
         _emu = new TerminalEmulator(_cols, _rows, "", _receiveEncoding);
-        if (options.ControlFrames)
-        {
-            _controlDecoder = new ControlChannel.Decoder();
-        }
+        _controlFrames = options.ControlFrames;
     }
 
     public bool IsConnected()
@@ -339,6 +336,8 @@ public sealed class TransportSession : IAsyncDisposable
 
     private async Task ReaderLoopAsync(CancellationToken ct)
     {
+        var control = _controlFrames ? new ControlChannel.Decoder() : null;
+        var utf8 = _receiveEncoding == ReceiveEncoding.Utf8 && _controlFrames ? Encoding.UTF8.GetDecoder() : null;
         try
         {
             while (!ct.IsCancellationRequested)
@@ -372,16 +371,24 @@ public sealed class TransportSession : IAsyncDisposable
                     continue;
                 }
 
-                ProcessIncoming(chunk);
+                ProcessIncoming(chunk, control, utf8);
             }
         }
         finally
         {
-            lock (_gate) _connected = false;
+            try
+            {
+                if (utf8 is not null) ProcessIncoming([], control, utf8, flush: true);
+                _emu.Finish();
+            }
+            finally
+            {
+                lock (_gate) _connected = false;
+            }
         }
     }
 
-    private void ProcessIncoming(byte[] chunk)
+    private void ProcessIncoming(byte[] chunk, ControlChannel.Decoder? control, System.Text.Decoder? utf8, bool flush = false)
     {
         List<WatchFunc> watchers;
         List<ControlFrameFunc> controlWatchers;
@@ -391,21 +398,18 @@ public sealed class TransportSession : IAsyncDisposable
             controlWatchers = _controlWatchers.ToList();
         }
 
-        if (_controlDecoder is not null)
+        if (control is not null)
         {
-            // Each read on its own, with the receive encoding, as in the
-            // reference: with control frames on, a character split between two
-            // reads is replaced with U+FFFD here, before the emulator sees it.
             var text = _receiveEncoding switch
             {
-                ReceiveEncoding.Utf8 => Encoding.UTF8.GetString(chunk),
+                ReceiveEncoding.Utf8 => TerminalEmulator.DecodeStream(utf8!, chunk, flush),
                 ReceiveEncoding.Latin1 => Encoding.Latin1.GetString(chunk),
                 _ => Screen.Cp437.Decode(chunk),
             };
             IReadOnlyList<Chunk> events;
             try
             {
-                events = _controlDecoder.Feed(text);
+                events = control.Feed(text);
             }
             catch
             {

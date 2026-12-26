@@ -1,0 +1,7 @@
+[
+  {"name":"split_two_and_three","encoding":"utf-8","reads":["e4b8","adc3","a921"],"text":"中é!"},
+  {"name":"one_byte_at_a_time","encoding":"utf-8","reads":["41","f0","9f","98","80","42"],"text":"A😀B"},
+  {"name":"unfinished_at_close","encoding":"utf-8","reads":["41f0","9f98"],"text":"A�"},
+  {"name":"complete_prefix_then_ascii","encoding":"utf-8","reads":["c3a9e2","8242"],"text":"é�B"},
+  {"name":"single_byte","encoding":"cp437","reads":["82","e9","21"],"text":"éΘ!"}
+]
