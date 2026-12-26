@@ -119,6 +119,9 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
+	if !s.mayRunPrograms(w, p, stringField(body, "connector_type")) {
+		return
+	}
 	// Zero, blank and false all mean no port was given, as in the reference.
 	var port *int
 	if given := body["port"]; given != "" && given != false {
@@ -166,6 +169,9 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	body, ok := requiredJSONBody(w, r)
 	if !ok {
+		return
+	}
+	if !s.mayRunPrograms(w, principalOf(r), profile.ConnectorType) {
 		return
 	}
 	port, perr := wholeNumber(body, "port")
@@ -217,6 +223,9 @@ func (s *Server) handleConnectProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	body, ok := requiredJSONBody(w, r)
 	if !ok {
+		return
+	}
+	if !s.mayRunPrograms(w, p, profile.ConnectorType) {
 		return
 	}
 	connectorConfig := map[string]any{}
