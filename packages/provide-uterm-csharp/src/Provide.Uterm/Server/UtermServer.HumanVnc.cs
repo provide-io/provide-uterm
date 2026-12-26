@@ -132,7 +132,9 @@ public sealed partial class UtermServer
                 ["hijack_id"] = hijackId,
                 ["reason"] = refusal,
             });
-            await WebSocketCloseHandler.CloseAndTerminateAsync(ws, WebSocketCloseStatus.PolicyViolation, refusal)
+            // The viewer has to process the upgrade and the close together.
+            // Aborting before it can acknowledge may reset even the HTTP response.
+            await WebSocketCloseHandler.CloseAndTerminateAsync(ws, WebSocketCloseStatus.PolicyViolation, refusal, ViewerCloseGrace)
                 .ConfigureAwait(false);
             return;
         }
@@ -165,7 +167,7 @@ public sealed partial class UtermServer
                     ["target"] = ctx.Request.Query["target_id"].ToString(),
                     ["error"] = unavailable.Message,
                 });
-                await WebSocketCloseHandler.CloseAndTerminateAsync(ws, UpstreamUnavailable, "upstream unavailable")
+                await WebSocketCloseHandler.CloseAndTerminateAsync(ws, UpstreamUnavailable, "upstream unavailable", ViewerCloseGrace)
                     .ConfigureAwait(false);
                 return;
             }
