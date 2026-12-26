@@ -32,7 +32,6 @@ internal static class SettingTable
     public const string Sessions = "sessions";
 
     private const string NoRegistry = "it announces itself to no registry";
-    private const string NoGateway = "it lets nobody in through an SSH gateway";
     private const string NoAudit = "it audits nobody's behavior";
     private const string NoTelemetry = "it sends no telemetry to a webhook";
     private const string NoCapture = "it brings no captured session back";
@@ -89,8 +88,8 @@ internal static class SettingTable
             ["webhook_idp_forward_headers"] = Applied(Texts),
             ["webhook_idp_forward_cookies"] = Applied(Texts),
             ["allow_adhoc_browser_observers"] = Applied(Flag),
-            ["gateways"] = Warned(Gateways, NoGateway),
-            ["ssh_key_max_idle_days"] = Warned(Whole, NoGateway, 30L) with { Check = GatewayRules.KeyIdleDays },
+            ["gateways"] = Applied(Gateways),
+            ["ssh_key_max_idle_days"] = Applied(Whole) with { Check = GatewayRules.KeyIdleDays },
         }),
         ["control_plane"] = new("ControlPlaneConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {

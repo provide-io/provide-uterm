@@ -665,7 +665,7 @@ public static class Root
             config.Server.Port = port;
         }
 
-        config.Server.DerivePublicBaseUrl();
+        if (host is not null || portStr is not null) config.Server.AssumeListeningAddress();
         // The async factory owns a control-plane engine, so runtime graphical
         // targets follow control_plane.backend: sqlite keeps them across
         // restarts, memory behaves as before. The engine is ours to dispose.
