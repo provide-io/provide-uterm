@@ -14,6 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use provide_uterm::connectors::ConnectorError;
 use provide_uterm::transports::*;
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use serde_json::Value;
@@ -451,6 +452,8 @@ async fn tls_verifies_the_server() {
         .unwrap_err();
     let cause = std::error::Error::source(&error).unwrap().to_string();
     assert!(cause.contains("certificate"), "{cause}");
+    // Nor will it be trusted the next time.
+    assert!(ConnectorError::from(error).is_permanent());
 
     options.ws.extra_roots_pem = made.cert.pem().into_bytes();
     transport

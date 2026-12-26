@@ -9,6 +9,7 @@ use super::errors::PolicyGateError;
 use super::ext::{ConnectionHeuristics, PolicyAction};
 use super::socket::BrowserConn;
 use super::termhub::TermHub;
+use crate::pycompat::variance;
 
 /// Input times remembered per browser.
 const KEYSTROKE_RING_MAX: usize = 50;
@@ -33,12 +34,7 @@ fn cps_and_jitter(times: &VecDeque<f64>) -> (f64, f64) {
     let n = count(gaps.len());
     let duration = last - first;
     let cps = if duration > 0.0 { n / duration } else { 0.0 };
-    if gaps.len() < 2 {
-        return (cps, 0.0);
-    }
-    let mean = gaps.iter().sum::<f64>() / n;
-    let squares: f64 = gaps.iter().map(|gap| (gap - mean) * (gap - mean)).sum();
-    (cps, squares / (n - 1.0))
+    (cps, variance(&gaps))
 }
 
 impl TermHub {

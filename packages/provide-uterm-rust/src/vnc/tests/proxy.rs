@@ -12,9 +12,12 @@ use futures_util::Stream;
 use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
+use tonic::body::Body;
+use tonic::codegen::http::Request as HttpRequest;
 use tonic::transport::server::TcpIncoming;
 use tonic::transport::{Channel, Server};
 use tonic::{Request, Response, Status, Streaming};
+use tower::util::MapRequestLayer;
 
 use super::super::gen::litevirt_v1::VncData;
 use super::super::gen::litevirt_v1_server::lite_virt_server::{LiteVirt, LiteVirtServer};
@@ -76,25 +79,47 @@ impl LiteVirt for Fake {
 
 /// Start a server; its calls arrive on the receiver.
 async fn serve() -> (u16, mpsc::UnboundedReceiver<Call>) {
+    let (port, calls, _asked) = serve_and_tell().await;
+    (port, calls)
+}
+
+/// [`serve`], which also tells for whom each request is.
+async fn serve_and_tell() -> (
+    u16,
+    mpsc::UnboundedReceiver<Call>,
+    mpsc::UnboundedReceiver<String>,
+) {
+    let (tell, asked) = mpsc::unbounded_channel();
     let listener = TcpListener::bind((LOOPBACK, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let (sender, calls) = mpsc::unbounded_channel();
     let serving = Server::builder()
+        .layer(MapRequestLayer::new(move |request: HttpRequest<Body>| {
+            let authority = request.uri().authority().map(ToString::to_string);
+            // Most tests do not listen.
+            let _ = tell.send(authority.unwrap_or_default());
+            request
+        }))
         .add_service(LiteVirtServer::new(Fake(sender)))
         .serve_with_incoming(TcpIncoming::from(listener));
     tokio::spawn(serving);
-    (port, calls)
+    (port, calls, asked)
 }
 
 /// Terminate TLS in front of `upstream`, offering `alpn`. Returns the port
 /// and the PEM of the CA that signed the certificate.
 async fn terminate_tls(upstream: u16, alpn: &[u8]) -> (u16, String) {
+    terminate_tls_of(LOOPBACK, upstream, alpn).await
+}
+
+/// [`terminate_tls`] with a certificate for `name`.
+async fn terminate_tls_of(name: &str, upstream: u16, alpn: &[u8]) -> (u16, String) {
     let ca_key = KeyPair::generate().unwrap();
     let mut ca = CertificateParams::default();
     ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     let ca_pem = ca.self_signed(&ca_key).unwrap().pem();
     let key = KeyPair::generate().unwrap();
-    let mut leaf = CertificateParams::new([LOOPBACK.to_owned()]).unwrap();
+    let mut leaf = CertificateParams::new([name.to_owned()]).unwrap();
     leaf.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     let leaf = leaf.signed_by(&key, &Issuer::new(ca, ca_key)).unwrap();
 
@@ -260,5 +285,24 @@ async fn ca_bundles_are_validated() {
             .await
             .unwrap_err();
         assert!(matches!(err, VncError::InvalidParameter(_)), "{pem}: {err}");
+    }
+}
+
+/// A colon in the address would else be taken for the one before the port.
+#[tokio::test]
+async fn an_ipv6_address_stands_in_brackets_in_the_authority() {
+    for (name, shown) in [
+        ("2001:db8::1", "[2001:db8::1]"),
+        ("127.0.0.1", "127.0.0.1"),
+        ("vm.example", "vm.example"),
+    ] {
+        let (upstream, _calls, mut asked) = serve_and_tell().await;
+        let (port, ca) = terminate_tls_of(name, upstream, b"h2").await;
+        let security = LitevirtSecurity::TlsWithCa(ca);
+        // The name only says who it is; the address was looked up before.
+        let channel = dial_litevirt(name, &[HERE], port, &security).await.unwrap();
+        let _refused = LitevirtAiClient::connect(channel, MISSING_VM).await;
+        let asked = asked.recv().await.unwrap();
+        assert_eq!(asked, format!("{shown}:{port}"));
     }
 }

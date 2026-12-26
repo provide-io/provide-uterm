@@ -378,6 +378,17 @@ fn a_shorter_file_is_not_made_longer() {
     assert_eq!((file.data.take(), torn_at), (b"one\n".to_vec(), None));
 }
 
+/// Nothing is there to be taken back, so it matters not whether that works.
+#[test]
+fn a_file_without_the_torn_part_is_written_to() {
+    let file = Failing::default();
+    file.writes.set(usize::MAX);
+    file.length_is_fixed.set(true);
+    let mut torn_at = Some(0);
+    write_line(&file, &mut torn_at, "one\n").unwrap();
+    assert_eq!((file.data.take(), torn_at), (b"one\n".to_vec(), None));
+}
+
 /// The records a crash left behind the checkpoint are named once: the start
 /// that finds them remembers the head they end in.
 #[test]

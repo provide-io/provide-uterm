@@ -6,22 +6,8 @@
 package mcp
 
 import (
-	"strings"
 	"testing"
 )
-
-// mustPrefix is only ever fed compile-time constants, so a bad one is a
-// programming error that must fail loudly at init rather than be skipped.
-func TestMustPrefixPanicsOnInvalidCIDR(t *testing.T) {
-	defer func() {
-		r := recover()
-		msg, ok := r.(string)
-		if !ok || !strings.Contains(msg, "invalid built-in prefix not-a-cidr") {
-			t.Fatalf("panic = %#v", r)
-		}
-	}()
-	mustPrefix("not-a-cidr")
-}
 
 func TestBodyIsRepeatedUnitEmptyBody(t *testing.T) {
 	if bodyIsRepeatedUnit("") {

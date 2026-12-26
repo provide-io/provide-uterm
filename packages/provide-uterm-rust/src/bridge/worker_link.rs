@@ -168,7 +168,9 @@ impl TermBridge {
         Self::with_backoff(config, RECONNECT_BACKOFF.to_vec())
     }
 
-    pub(super) fn with_backoff(
+    /// One that waits as `backoff` says between two attempts, and from then on
+    /// as its last entry does.
+    pub(crate) fn with_backoff(
         config: BridgeConfig,
         backoff: Vec<Duration>,
     ) -> Result<Self, BridgeError> {

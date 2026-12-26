@@ -45,9 +45,7 @@ pub(crate) use root::run_process;
 pub use root::{command, execute, run};
 pub use server::ServerArgs;
 pub use session_recording::{RecorderError, SessionRecorder};
-pub use sessions::{
-    create_definition, update_definition, HostedSessions, SessionParts, WeakSessions, MAX_SESSIONS,
-};
+pub use sessions::{HostedSessions, SessionParts, WeakSessions, MAX_SESSIONS};
 pub use watch::{extract_tunnel_id, resolve_watch_server, watch_ws_url};
 pub use watchmodel::{parse_http_frames, Exchange, Key, Layout, WatchModel};
 pub use watchview::render;

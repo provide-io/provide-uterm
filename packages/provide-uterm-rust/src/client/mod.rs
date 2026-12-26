@@ -20,6 +20,7 @@ mod control_ws;
 mod endpoints;
 mod error;
 mod hijack;
+pub(crate) mod refused;
 mod sanitize;
 pub(crate) mod secrets;
 mod transport;

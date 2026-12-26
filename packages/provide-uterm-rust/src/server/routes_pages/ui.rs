@@ -11,7 +11,7 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use crate::pycompat::{dumps, str_value, truthy, DumpsOptions};
-use crate::serverconfig::{UiConfig, UtermServerConfig};
+use crate::serverconfig::UiConfig;
 
 /// Largest build manifest read.
 const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
@@ -153,13 +153,21 @@ pub(super) struct Shell<'a> {
 }
 
 impl Ui {
-    pub(super) fn load(config: &UtermServerConfig, frontend: Option<&Path>) -> Self {
+    pub(super) fn load(config: &UiConfig, frontend: Option<&Path>) -> Self {
         // The one without a leading dot survives packaging.
         let react = ["vite-manifest.json", ".vite/manifest.json"];
         let read = |names: &[&str]| frontend.and_then(|dir| manifest(dir, names));
-        let assets = escape(&config.ui.assets_path);
-        let react_tags = react_tags(read(&react).as_ref(), &assets);
-        let plain = read(&PLAIN_MANIFESTS);
+        Self::new(
+            config,
+            read(&react).as_ref(),
+            read(&PLAIN_MANIFESTS).as_ref(),
+        )
+    }
+
+    /// For the manifests of the React application and of the plain scripts.
+    pub(super) fn new(config: &UiConfig, react: Option<&Value>, plain: Option<&Value>) -> Self {
+        let assets = escape(&config.assets_path);
+        let react_tags = react_tags(react, &assets);
         let hijack =
             plain.and_then(|manifest| Some(str_value(manifest.get(HIJACK_ENTRY)?.get("file")?)));
         let hijack = hijack.unwrap_or_else(|| "hijack.js".to_owned());
@@ -167,7 +175,7 @@ impl Ui {
             react: !react_tags.is_empty(),
             react_tags,
             hijack_tag: script_tag(&assets, &hijack),
-            cdn_tags: cdn_tags(&config.ui),
+            cdn_tags: cdn_tags(config),
         }
     }
 
@@ -196,12 +204,12 @@ impl Ui {
 }
 
 /// The data every page has.
-pub(super) fn base_data(config: &UtermServerConfig, kind: &str, title: &str) -> Value {
+pub(super) fn base_data(ui: &UiConfig, kind: &str, title: &str) -> Value {
     json!({
         "page_kind": kind,
         "title": title,
-        "app_path": crate::serverconfig::mount_prefix(&config.ui.app_path),
-        "assets_path": config.ui.assets_path,
+        "app_path": crate::serverconfig::mount_prefix(&ui.app_path),
+        "assets_path": ui.assets_path,
     })
 }
 

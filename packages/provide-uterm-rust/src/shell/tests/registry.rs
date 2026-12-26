@@ -322,3 +322,15 @@ async fn errors_quote_as_python_does() {
     // Python splits at a no-break space too.
     assert!(run(&d, "help \u{a0}kv").await.starts_with("kv list "));
 }
+
+/// The corpus has no entry with a number that JSON lacks, which the reference
+/// writes and reads.
+#[tokio::test]
+async fn an_entry_is_shown_without_secrets_whatever_its_numbers() {
+    let entry =
+        r#"{"share_token": "two", "expires": Infinity, "id": 12345678901234567890, "at": 1.50}"#;
+    let (d, _) = bound(holding(&[("session:t", entry)]));
+    let shown = r#"{"expires":Infinity,"id":12345678901234567890,"at":1.5}"#;
+    let want = format!("\x1b[2msession:t\x1b[0m\r\n{shown}\r\n");
+    assert_eq!(run(&d, "kv get t").await, want);
+}

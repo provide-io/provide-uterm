@@ -95,7 +95,7 @@ func newCapture(sessionID, displayName string, config map[string]any) (*captureC
 		})
 		return sess
 	}
-	upstream := fmt.Sprintf("unix:%v", config["socket_path"])
+	upstream := []string{fmt.Sprintf("upstream: unix:%v", config["socket_path"])}
 	c.transportConnector = newTransportConnector(sessionID, displayName, "pty_capture", upstream, inputMode, build)
 	return c, nil
 }

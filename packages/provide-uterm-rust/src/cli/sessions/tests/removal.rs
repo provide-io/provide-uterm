@@ -57,11 +57,9 @@ async fn a_delete_gives_up_a_dial_that_hangs() {
     });
     let rig = fake_rig(&behaviour);
     rig.create(json!({"session_id": "a"})).await;
-    let sessions = rig.sessions.clone();
-    let start = tokio::spawn(async move { sessions.start("a").await });
+    rig.sessions.start("a").await.expect("an answer");
     eventually("dialing", || behaviour.built.load(Ordering::SeqCst) == 1).await;
     within(rig.sessions.delete("a")).await.expect("deleted");
-    within(start).await.expect("a task").expect("an answer");
     assert_eq!(behaviour.live.load(Ordering::SeqCst), 0);
 }
 

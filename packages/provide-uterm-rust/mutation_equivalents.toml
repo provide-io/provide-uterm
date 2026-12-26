@@ -20,6 +20,14 @@
 #                excuses that and nothing else: one that survives still fails
 
 [[equivalent]]
+file = "src/audit/chain.rs"
+function = "<impl LogFile for File>::sync"
+code = "self.sync_data()"
+original = "<body>"
+replacement = "Ok(())"
+reason = "Only a machine that loses its power can tell whether the operating system had written to the disk; every program reads the same from the file."
+
+[[equivalent]]
 file = "src/audit/verify.rs"
 function = "<impl Deserialize<'de> for Name>::deserialize::<impl Visitor<'_> for Bytes>::expecting"
 code = "f.write_str(\"a string\")"

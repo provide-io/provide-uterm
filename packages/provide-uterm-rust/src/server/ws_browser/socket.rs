@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::response::Response;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse as _, Response};
 use serde_json::{json, Map, Value};
 
 use crate::bridge::{
@@ -22,11 +23,12 @@ use crate::hub::{
     TOO_SLOW_REASON,
 };
 use crate::server::audit::SourceIp;
+use crate::server::core::Caller;
 use crate::server::state::AppState;
 use crate::server::ws_worker::{finish, housekeeping, see_through, Activity, Ending};
 use crate::server::{
-    encode_message, encode_typed, log_info, log_warn, AdmittedBrowser, AuthPrincipal, FrameReader,
-    WorkerId, WsReader, WsSender, WsUpgrade,
+    encode_message, encode_typed, log_info, log_warn, AdmittedBrowser, ApiError, AuthPrincipal,
+    FrameReader, WorkerId, WsReader, WsSender, WsUpgrade,
 };
 
 /// How long one message to the browser may take.
@@ -49,7 +51,48 @@ pub(super) async fn term(
     source: SourceIp,
     upgrade: WsUpgrade,
 ) -> Response {
-    upgrade.accept(move |sender, reader| serve(state, worker_id, principal, source, sender, reader))
+    // Before there is a connection: who may not have the terminal gets none.
+    let caller = upgrade.caller(&principal);
+    let role = match state.role_of_browser(&worker_id, &caller).await {
+        Ok(role) => role,
+        Err(error) => {
+            log_warn(&format!(
+                "browser_refused worker_id={worker_id} error={error}"
+            ));
+            return refused(&error).into_response();
+        }
+    };
+    let opened = Opened {
+        state,
+        worker_id,
+        principal,
+        source,
+        caller,
+        role,
+    };
+    upgrade.accept(move |sender, reader| serve(opened, sender, reader))
+}
+
+/// How somebody is answered who gets no terminal.
+fn refused(error: &HubError) -> ApiError {
+    if let HubError::Rejected(rejection) = error {
+        return ApiError::detail(StatusCode::FORBIDDEN, rejection.reason.as_str());
+    }
+    // Nobody said that they may not: they may ask again.
+    ApiError::detail(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "browser role resolution failed",
+    )
+}
+
+/// What is known of a browser when it is let in.
+struct Opened {
+    state: AppState,
+    worker_id: String,
+    principal: AuthPrincipal,
+    source: SourceIp,
+    caller: Caller,
+    role: Role,
 }
 
 /// An open, registered connection. Dropped without [`Browser::leave`], which
@@ -75,32 +118,22 @@ impl Drop for Browser {
     }
 }
 
-async fn register(
-    state: &AppState,
-    worker_id: &str,
-    conn: &BrowserConn,
-) -> Result<(Role, BrowserRegistration), HubError> {
-    let role = if state.test_mode {
-        Role::Admin
-    } else {
-        state.hub.resolve_role_for_browser(conn, worker_id).await?
-    };
-    let registration = state.hub.register_browser(worker_id, conn, role, true);
-    Ok((role, registration.await?))
-}
-
-async fn serve(
-    state: AppState,
-    worker_id: String,
-    principal: AuthPrincipal,
-    source: SourceIp,
-    sender: WsSender,
-    mut reader: WsReader,
-) {
+async fn serve(opened: Opened, sender: WsSender, mut reader: WsReader) {
+    let Opened {
+        state,
+        worker_id,
+        principal,
+        source,
+        caller,
+        role,
+    } = opened;
     let right = sender.clone();
-    let admitted = state.admit_browser(&worker_id, sender, &principal);
-    let (role, registration) = match register(&state, &worker_id, admitted.conn()).await {
-        Ok(registered) => registered,
+    let admitted = state.admit_browser(&worker_id, sender, caller);
+    let registering = state
+        .hub
+        .register_browser(&worker_id, admitted.conn(), role, true);
+    let registration = match registering.await {
+        Ok(registration) => registration,
         Err(error) => {
             log_warn(&format!(
                 "browser_register_failed worker_id={worker_id} error={error}"

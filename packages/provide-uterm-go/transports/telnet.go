@@ -214,7 +214,7 @@ func (t *TelnetTransport) Receive(ctx context.Context, maxBytes int, timeout tim
 		t.mu.Unlock()
 		_ = t.Disconnect(ctx)
 		return nil, closedError(
-			fmt.Sprintf("telnet receive buffer exceeded %d bytes (likely IAC SB without IAC SE)", maxRxBufBytes),
+			fmt.Sprintf("telnet receive buffer exceeded %d bytes (likely IAC SB without IAC SE) — closing connection", maxRxBufBytes),
 			TransportClose{Initiator: CloseLocal, Reason: "receive buffer exceeded"},
 			nil,
 		)

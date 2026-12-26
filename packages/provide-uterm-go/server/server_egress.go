@@ -38,66 +38,15 @@ func NewEgressGuard(resolver EgressResolver, now func() float64) *EgressGuard {
 
 // ── IP classification (metadata always / private-when-flag) ─────────────────
 
-// blockedPrivateV4 + blockedPrivateV6 are the exact union of CPython's
-// ipaddress is_private / is_loopback / is_link_local / is_multicast /
-// is_reserved / is_unspecified network constants (Python 3.13). The embedded
-// IPv4-carrying IPv6 forms (::ffff:0.0.0.0/96 mapped, 2002::/16 6to4) are
-// intentionally omitted here because egress.Unwrap rewrites them to their IPv4
-// before classification.
-var blockedPrivateV4 = mustCIDRs(
-	"0.0.0.0/8", "10.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
-	"192.0.0.0/24", "192.0.0.170/31", "192.0.2.0/24", "192.168.0.0/16",
-	"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
-	"255.255.255.255/32",
-	"224.0.0.0/4", // multicast
-	// RFC 6598 carrier-grade NAT. Deliberately NOT inherited from CPython:
-	// ipaddress.ip_address("100.64.0.1").is_private is False, so a set derived
-	// from is_private — as the rest of this list is — omits it. That is a gap in
-	// the derivation rather than an allowance. CGNAT space carries real
-	// infrastructure on carrier and container networks and is exactly what an
-	// SSRF pivot wants. See conformance/EGRESS_GUARD.md §1.
-	"100.64.0.0/10",
-)
+// carrierNAT is the address space of carrier-grade NAT (RFC 6598). Python does not call it
+// private, so [egress.IsInternal] does not either, and yet it carries real infrastructure on
+// carrier and container networks. See conformance/EGRESS_GUARD.md §1.
+var carrierNAT = net.IPNet{IP: net.IPv4(100, 64, 0, 0).To4(), Mask: net.CIDRMask(10, 32)}
 
-var blockedPrivateV6 = mustCIDRs(
-	// is_private
-	"::1/128", "::/128", "64:ff9b:1::/48", "100::/64", "2001::/23",
-	"2001:db8::/32", "3fff::/20", "fc00::/7", "fe80::/10",
-	// is_multicast
-	"ff00::/8",
-	// is_reserved
-	"::/8", "100::/8", "200::/7", "400::/6", "800::/5", "1000::/4", "4000::/3",
-	"6000::/3", "8000::/3", "a000::/3", "c000::/3", "e000::/4", "f000::/5",
-	"f800::/6", "fe00::/9",
-)
-
-func mustCIDR(s string) *net.IPNet {
-	_, n, err := net.ParseCIDR(s)
-	if err != nil {
-		panic("egress: bad CIDR " + s)
-	}
-	return n
-}
-
-func mustCIDRs(ss ...string) []*net.IPNet {
-	out := make([]*net.IPNet, 0, len(ss))
-	for _, s := range ss {
-		out = append(out, mustCIDR(s))
-	}
-	return out
-}
-
+// isBlockedPrivate reports whether an address, [egress.Unwrap] done, is one that only a
+// deployment's own settings may open.
 func isBlockedPrivate(ip net.IP) bool {
-	nets := blockedPrivateV6
-	if ip.To4() != nil {
-		nets = blockedPrivateV4
-	}
-	for _, n := range nets {
-		if n.Contains(ip) {
-			return true
-		}
-	}
-	return false
+	return egress.IsInternal(ip) || ip.IsMulticast() || carrierNAT.Contains(ip)
 }
 
 // checkResolvedIP ports egress._check_resolved_ip: decode any embedded IPv4,

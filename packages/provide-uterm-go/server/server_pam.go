@@ -154,8 +154,9 @@ func (p *PamIntegration) handle(ctx context.Context, ev pty.PamEvent) {
 }
 
 // onOpen creates the companion/live session then best-effort relays the event.
-// adopted says that the login was found at startup rather than seen to open.
-func (p *PamIntegration) onOpen(ctx context.Context, ev pty.PamEvent, adopted bool) {
+// adopted says that the login was found at startup rather than seen to open. It says whether
+// there is a session now.
+func (p *PamIntegration) onOpen(ctx context.Context, ev pty.PamEvent, adopted bool) bool {
 	sessionID := p.beginLogin(ev)
 	made := false
 	switch {
@@ -172,6 +173,7 @@ func (p *PamIntegration) onOpen(ctx context.Context, ev pty.PamEvent, adopted bo
 			p.provisionTunnel(ctx, ev, sessionID)
 		}
 	}
+	return made
 }
 
 // isCaptured is whether the login's own terminal is shown, rather than a shell beside it.

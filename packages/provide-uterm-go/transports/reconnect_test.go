@@ -81,8 +81,8 @@ func TestConnectRetriesExhausted(t *testing.T) {
 	policy := ReconnectPolicy{MaxRetries: 1, BaseBackoff: 0}
 	rt := NewReconnectingTransport(factory, ReconnectingOptions{Policy: &policy, Sleep: sleep})
 	err := rt.Connect(context.Background(), "h", 1, ConnectOptions{})
-	if !errors.Is(err, ErrRetriesExhausted) {
-		t.Errorf("want ErrRetriesExhausted, got %v", err)
+	if !errors.Is(err, ErrConnectRetriesExhausted) {
+		t.Errorf("want ErrConnectRetriesExhausted, got %v", err)
 	}
 }
 

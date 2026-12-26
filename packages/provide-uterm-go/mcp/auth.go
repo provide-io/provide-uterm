@@ -120,6 +120,6 @@ func denyPayload(tool, required string, principal McpPrincipal) map[string]any {
 		"tool":            tool,
 		"required_role":   required,
 		"principal":       principal.SubjectID,
-		"principal_roles": append([]string(nil), principal.Roles...),
+		"principal_roles": append([]string{}, principal.Roles...),
 	}
 }
