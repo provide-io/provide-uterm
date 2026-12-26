@@ -138,12 +138,7 @@ public sealed class UshellWebGuardTests
         while (!shown.Contains("error:", StringComparison.Ordinal) && !shown.Contains("HTTP 200", StringComparison.Ordinal))
         {
             var message = await C100Server.NextMessageAsync(browser) ?? throw new IOException("the viewer was sent away");
-            shown += string.Concat(decoder.Feed(message).Select(chunk => chunk switch
-            {
-                DataChunk data => data.Data,
-                ControlChunk { Control: var control } when control["type"] is "term" => control["data"],
-                _ => "",
-            }));
+            shown += string.Concat(decoder.Feed(message).OfType<DataChunk>().Select(chunk => chunk.Data));
         }
 
         Assert.Contains(UshellWebGuard.Refusal, shown, StringComparison.Ordinal);

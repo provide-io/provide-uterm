@@ -95,5 +95,7 @@ public sealed class WorkerFrameSocketTests
     }
 
     private static async Task<List<Dictionary<string, object?>>> FramesAsync(ClientWebSocket viewer) =>
-        [.. new ControlFrameDecoder().Feed((await C100Server.NextMessageAsync(viewer))!).OfType<ControlChunk>().Select(one => one.Control)];
+        [.. new ControlFrameDecoder().Feed((await C100Server.NextMessageAsync(viewer))!).Select(chunk => chunk is ControlChunk control
+            ? control.Control
+            : new Dictionary<string, object?> { ["type"] = "term", ["data"] = ((DataChunk)chunk).Data })];
 }

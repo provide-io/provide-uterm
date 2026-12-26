@@ -159,6 +159,8 @@ public sealed class WebSocketFragmentationIntegrationTests
         Assert.Contains("\"type\":\"pong\"", await ReceiveTextAsync(browser));
 
         await SendFragmentedAsync(browser, Encoding.UTF8.GetBytes("typed"), WebSocketMessageType.Text);
+        // Asked for its screen first, since it showed none yet.
+        Assert.Contains("snapshot_req", await capture.NextAsync(), StringComparison.Ordinal);
         Assert.Equal("typed", await capture.NextAsync());
 
         byte[] rawInput = [0xff, 0x80, (byte)'A'];

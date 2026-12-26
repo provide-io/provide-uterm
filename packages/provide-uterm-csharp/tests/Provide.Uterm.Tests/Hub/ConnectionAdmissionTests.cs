@@ -56,9 +56,10 @@ public sealed class ConnectionAdmissionTests
         Assert.Single(active.Messages);
 
         await hub.Conn.ActivateBrowserBroadcastsAsync("w", pending);
+        Assert.Equal(active.Messages, pending.Messages);
         await hub.Conn.BroadcastToBrowsersAsync(
             "w", new Dictionary<string, object?> { ["type"] = "worker_connected" });
-        Assert.Single(pending.Messages);
+        Assert.Equal(2, pending.Messages.Count);
     }
 
     [Fact]

@@ -39,6 +39,10 @@ public sealed partial class TermHub
             : snapshot;
     }
 
+    /// <summary>Whether a frame shows what the output policy is for.</summary>
+    internal static bool IsForThePolicy(Dictionary<string, object?> frame) =>
+        frame.GetValueOrDefault("type") is FrameTypeNames.Term or FrameTypeNames.Snapshot or FrameTypeNames.Analysis;
+
     /// <summary>Whether a frame says who is in the session, or who types in it from elsewhere.</summary>
     internal static bool IsForPeople(Dictionary<string, object?> frame) => frame.GetValueOrDefault("type") is
         FrameTypeNames.PresenceSync or FrameTypeNames.PresenceUpdate or FrameTypeNames.PresenceLeave

@@ -82,7 +82,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        var conn = new BrowserWsConn(ws, p) { Role = role, OnlyWatches = onlyWatches };
+        var conn = OpenBrowserConn(workerId, ws, p, role, onlyWatches);
         // Match Python/Go: register, then hello from registry state + immediate hijack_state.
         Dictionary<string, object?> state;
         BrowserPreRegisterHook(workerId);
@@ -93,6 +93,7 @@ public sealed partial class UtermServer
         }
         catch (BrowserRegistrationException ex)
         {
+            await PutAwayAsync(workerId, conn).ConfigureAwait(false);
             await WebSocketCloseHandler.CloseAndTerminateAsync(
                     ws, (WebSocketCloseStatus)ex.CloseCode, ex.Message)
                 .ConfigureAwait(false);
@@ -117,6 +118,12 @@ public sealed partial class UtermServer
                 await _deps.BrowserSetupHook().ConfigureAwait(false);
             }
 
+            // The screen as of the registration, for which nothing that is broadcast from
+            // then on may be lost.
+            var screen = await _deps.Hub.ShownToAsync(
+                (Dictionary<string, object?>?)state["initial_snapshot"],
+                _deps.Hub.PreparePolicyContext(workerId, conn, "output"),
+                ctx.RequestAborted).ConfigureAwait(false);
             var resumeToken = _resumeTokens.Mint(workerId, role);
             BindResumeToken(conn, resumeToken);
             var hello = BrowserHello(workerId, role, state, resumeToken);
@@ -141,8 +148,26 @@ public sealed partial class UtermServer
                     ctx.RequestAborted).ConfigureAwait(false);
             }
 
-            await _deps.Hub.Conn.ActivateBrowserBroadcastsAsync(workerId, conn, ctx.RequestAborted)
-                .ConfigureAwait(false);
+            if (screen is null)
+            {
+                await _deps.Hub.Presence.RequestSnapshotAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
+            }
+            else
+            {
+                await conn.SendTextAsync(ControlChannelCodec.EncodeControlFrame(screen), ctx.RequestAborted).ConfigureAwait(false);
+            }
+
+            try
+            {
+                await _deps.Hub.Conn.ActivateBrowserBroadcastsAsync(workerId, conn, ctx.RequestAborted)
+                    .ConfigureAwait(false);
+            }
+            catch (BrowserRegistrationException ex)
+            {
+                await conn.CloseOutputAsync((WebSocketCloseStatus)ex.CloseCode, ex.Message).ConfigureAwait(false);
+                return;
+            }
+
             await _deps.Hub.ShowPendingApprovalsAsync(workerId, conn, role, ctx.RequestAborted).ConfigureAwait(false);
 
             // One budget per connection, built here rather than on the hub: the
@@ -161,14 +186,18 @@ public sealed partial class UtermServer
             while (ws.State == WebSocketState.Open)
             {
                 WebSocketMessage message;
+                var reading = WebSocketMessageReader.ReadAsync(
+                    ws, _deps.Hub.MaxWsMessageBytes, ctx.RequestAborted, _browserFragmentObserved);
                 try
                 {
-                    message = await WebSocketMessageReader.ReadAsync(
-                        ws,
-                        _deps.Hub.MaxWsMessageBytes,
-                        ctx.RequestAborted,
-                        _browserFragmentObserved)
-                        .ConfigureAwait(false);
+                    message = await reading.WaitAsync(_deps.Hub.WsIdleTimeout).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    _deps.Hub.Log("info", $"ws_browser_idle_timeout worker_id={workerId}");
+                    _ = reading.ContinueWith(static read => _ = read.Exception, TaskScheduler.Default);
+                    await conn.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "").ConfigureAwait(false);
+                    break;
                 }
                 catch (WebSocketMessageException ex)
                 {
@@ -207,6 +236,7 @@ public sealed partial class UtermServer
         }
         finally
         {
+            await PutAwayAsync(workerId, conn).ConfigureAwait(false);
             var ownershipVersion = _deps.Hub.Conn.CleanupBrowser(workerId, conn);
             // Make the single-use token reclaimable before the worker resume
             // can block. A matching reclaim coordinates with that in-flight
@@ -552,9 +582,16 @@ public sealed partial class UtermServer
         /// close frame is a send. Never throws: a socket already going away has
         /// nothing left to tell.
         /// </summary>
-        public async Task CloseOutputAsync(WebSocketCloseStatus status, string reason)
+        public virtual async Task CloseOutputAsync(WebSocketCloseStatus status, string reason)
         {
-            await _sendGate.WaitAsync().ConfigureAwait(false);
+            if (!await _sendGate.WaitAsync(BrowserOutbox.LastWords).ConfigureAwait(false))
+            {
+                // A frame is on its way that the peer does not read, and a close would have
+                // to wait behind it.
+                _ws.Abort();
+                return;
+            }
+
             try
             {
                 if (_ws.State == WebSocketState.Open)

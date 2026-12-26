@@ -164,6 +164,15 @@ internal class RecordingBrowser : IWorkerWs
         return Task.CompletedTask;
     }
 
+    /// <summary>What this browser was sent, as it was sent.</summary>
+    public IReadOnlyList<string> Payloads
+    {
+        get
+        {
+            lock (_payloads) return _payloads.ToArray();
+        }
+    }
+
     /// <summary>Every decoded control frame this browser received, in order.</summary>
     public List<Dictionary<string, object?>> Frames()
     {
@@ -175,7 +184,9 @@ internal class RecordingBrowser : IWorkerWs
             var decoder = new ControlFrameDecoder();
             foreach (var chunk in decoder.Feed(payload))
             {
-                if (chunk is ControlChunk ctrl) frames.Add(ctrl.Control);
+                frames.Add(chunk is ControlChunk ctrl
+                    ? ctrl.Control
+                    : new Dictionary<string, object?> { ["type"] = "term", ["data"] = ((DataChunk)chunk).Data });
             }
         }
 

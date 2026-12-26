@@ -79,6 +79,7 @@ public sealed partial class ConnectionManager
                     ["worker_online"] = st.WorkerWs is not null,
                     ["input_mode"] = st.InputMode,
                     ["role"] = st.Browsers[ws],
+                    ["initial_snapshot"] = _hub.Router.GetLastSnapshot(workerId),
                 };
             }
             catch
@@ -100,44 +101,72 @@ public sealed partial class ConnectionManager
     {
         while (true)
         {
-            List<Dictionary<string, object?>> batch;
+            StartupBacklog? backlog;
             lock (_hub.SharedLock)
             {
-                if (!_hub.StartupPendingFrames.TryGetValue(ws, out var queued) || queued.Count == 0)
+                if (!_hub.StartupPendingFrames.Remove(ws, out backlog))
                 {
-                    _hub.StartupPendingFrames.Remove(ws);
-                    var st = _hub.Registry.Get(workerId);
-                    // Guard preserved from before this buffered: a browser that
-                    // disconnected mid-startup is left pending on purpose.
-                    if (st?.Browsers.ContainsKey(ws) is true) _hub.StartupPendingBrowsers.Remove(ws);
+                    // One that disconnected meanwhile is left pending on purpose.
+                    if (_hub.Registry.Get(workerId)?.Browsers.ContainsKey(ws) is true) _hub.StartupPendingBrowsers.Remove(ws);
                     return;
                 }
-
-                batch = new List<Dictionary<string, object?>>(queued);
-                queued.Clear();
             }
 
-            foreach (var buffered in batch)
+            if (backlog.TooMuch)
             {
-                // A held screen is redacted now and not when it was held: the rules
-                // are for this browser's role. A policy that fails ends the
-                // connection, so the screen is never sent as it stands.
-                var frame = await ShownToAsync(workerId, ws, buffered, ct).ConfigureAwait(false);
-                var encoded = ControlChannelCodec.EncodeControlFrame(frame);
-                var outcome = await SendBrowserBoundedAsync(ws, encoded, ct).ConfigureAwait(false);
-                if (outcome == BrowserSendOutcome.Sent) continue;
-
-                // A socket that cannot take its own backlog is gone. Drop the
-                // backlog, but leave it PENDING: pending means the broadcast
-                // path skips it, which is what you want for a socket that just
-                // failed a write. The disconnect path removes it from both.
-                lock (_hub.SharedLock)
-                {
-                    _hub.StartupPendingFrames.Remove(ws);
-                }
-
-                return;
+                _hub.Log("warning", $"startup_backlog_too_long worker_id={workerId}");
+                throw new BrowserRegistrationException((int)BrowserOutbox.TooSlow, BrowserOutbox.TooSlowReason);
             }
+
+            var frames = backlog.Waiting.Frames.Select(held => held.Frame);
+            if (backlog.Waiting.Missed && _hub.Router.GetLastSnapshot(workerId) is { } screen)
+            {
+                screen["type"] = FrameTypeNames.Snapshot;
+                frames = frames.Prepend(screen);
+            }
+
+            if (!await TellAsync(workerId, ws, frames.ToList(), ct).ConfigureAwait(false)) return;
+            if (backlog.Waiting.Missed) await _hub.Presence.RequestSnapshotAsync(workerId, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Send a browser frames as it may see them now; false if it takes them no more.</summary>
+    /// <remarks>
+    /// The policy is asked once for all of them, now and not when they were held: the rules
+    /// are for this browser's role. One that fails ends the connection before any is sent.
+    /// </remarks>
+    private async Task<bool> TellAsync(string workerId, object ws, List<Dictionary<string, object?>> frames, CancellationToken ct)
+    {
+        var redactor = frames.Exists(TermHub.IsForThePolicy)
+            ? await _hub.RedactorForAsync(_hub.PreparePolicyContext(workerId, ws, "output"), ct).ConfigureAwait(false)
+            : null;
+        foreach (var held in frames)
+        {
+            var frame = ReferenceEquals(held, StartupBacklog.SomeHijackState) ? _hub.Router.HijackStateMsgFor(workerId, ws)
+                : redactor is not null && TermHub.IsForThePolicy(held) ? OutputRedaction.Data((string)held["type"]!, held, redactor)
+                : held;
+            if (await SendBrowserBoundedAsync(ws, StartupBacklog.Encode(frame), ct).ConfigureAwait(false) == BrowserSendOutcome.Sent) continue;
+
+            // It is gone. It stays pending, so that no broadcast is sent to it; the
+            // disconnect path removes it from both.
+            _hub.Log("warning", $"startup_frame_flush_failed worker_id={workerId}");
+            lock (_hub.SharedLock) _hub.StartupPendingFrames.Remove(ws);
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>Hold a frame for the browsers of a session that are still being greeted. Caller holds SharedLock.</summary>
+    private void HoldForStartingBrowsers(WorkerTermState st, Dictionary<string, object?> frame, bool forPeople)
+    {
+        if (frame.GetValueOrDefault("type") as string == FrameTypeNames.PresenceUpdate) return;
+        int? chars = null;
+        foreach (var ws in st.Browsers.Keys.Where(ws => _hub.StartupPendingBrowsers.Contains(ws) && TermHub.IsFor(ws, forPeople)))
+        {
+            chars ??= StartupBacklog.Encode(frame).Length;
+            if (!_hub.StartupPendingFrames.TryGetValue(ws, out var backlog)) _hub.StartupPendingFrames[ws] = backlog = new StartupBacklog();
+            backlog.Hold(frame, chars.Value);
         }
     }
 
@@ -524,6 +553,7 @@ public sealed partial class ConnectionManager
         {
             var st = _hub.Registry.Get(workerId);
             if (st is null) return;
+            HoldForStartingBrowsers(st, StartupBacklog.SomeHijackState, forPeople: false);
             foreach (var kv in st.Browsers)
             {
                 if (_hub.StartupPendingBrowsers.Contains(kv.Key)) continue;
@@ -545,97 +575,6 @@ public sealed partial class ConnectionManager
         }
     }
 
-    // A browser inside its startup window is not yet in the broadcast set, so
-    // whatever is broadcast meanwhile would be lost. That is deliberate for
-    // most frames and wrong for some, and the difference is whether the startup
-    // sequence already carries the same information.
-    //
-    // A term chunk is covered by the initial_snapshot the hello hands over, so
-    // replaying it would print the screen twice, and hijack_state is sent to
-    // the browser directly during startup. Those are correctly dropped.
-    //
-    // snapshot was dropped on the reasoning that "a newer one supersedes it" -
-    // which assumes there IS a newer one. A terminal that emits one burst and
-    // then goes idle produces exactly one snapshot, and if it lands inside the
-    // window the browser keeps the pre-burst screen its hello handed over,
-    // forever. Snapshots are held, but COALESCED: absolute screen state, so
-    // only the newest is worth keeping and a busy terminal cannot fill the cap
-    // with them.
-    //
-    // Presence was on that list and should not have been. The startup sequence
-    // does send the browser a presence_sync directly - but it is computed at
-    // that browser's OWN join, so it cannot carry a user who arrives while the
-    // browser is still starting up. Whoever joins inside that window is missing
-    // from the roster until some later presence event happens to correct it.
-    // presence_leave is the same story in reverse, and worse for being a delta:
-    // a dropped leave keeps a ghost user in the list with nothing to reconcile
-    // it against.
-    //
-    // control_transfer fails the same test. The startup presence_sync stamps
-    // is_owner per user, so it carries who is driving AS OF that browser's
-    // join; a transfer during the window is a delta with nothing to restate it,
-    // and the next one only arrives when someone next takes or drops control.
-    // hijack_state does not cover it - that is the lease over the terminal, not
-    // DeckMux's collaborative control.
-    //
-    // presence_update is deliberately NOT held. It carries transient per-user
-    // state (cursor, activity) that the next one supersedes, and it is frequent
-    // enough to crowd out the buffer's cap.
-    //
-    // The inspect channel has no such replay. Its frames are append-only
-    // entries in a list the browser builds from nothing, and the store appends
-    // without dedupe, so one dropped http_req is a row missing for the life of
-    // the session with nothing to reconcile it against.
-    private static bool SurvivesStartupWindow(Dictionary<string, object?> msg)
-    {
-        if (msg.TryGetValue("_channel", out var channel) &&
-            string.Equals(channel as string, "http", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        return msg.TryGetValue("type", out var type) && type as string is
-            FrameTypeNames.PresenceSync or FrameTypeNames.PresenceLeave or FrameTypeNames.ControlTransfer
-            or FrameTypeNames.Snapshot;
-    }
-
-    // Bounds what a browser that never finishes its startup sequence can
-    // accumulate. At the cap the queue refuses rather than evicting its oldest:
-    // dropping the newest loses the tail of a session, dropping the oldest
-    // loses its beginning AND renumbers everything the user already saw.
-    internal const int StartupBufferMaxFrames = 256;
-
-    /// <summary>Holds one frame for a browser still inside its startup window. Caller holds SharedLock.</summary>
-    private void BufferStartupFrame(object ws, Dictionary<string, object?> msg, string workerId)
-    {
-        if (!_hub.StartupPendingFrames.TryGetValue(ws, out var queued))
-        {
-            queued = new List<Dictionary<string, object?>>();
-            _hub.StartupPendingFrames[ws] = queued;
-        }
-
-        if (msg.TryGetValue("type", out var type) &&
-            string.Equals(type as string, FrameTypeNames.Snapshot, StringComparison.Ordinal))
-        {
-            // Absolute screen state: keep the newest and drop the one it
-            // replaces, so a terminal busy through the whole window cannot
-            // spend the cap on screens nobody will ever see.
-            queued.RemoveAll(frame =>
-                frame.TryGetValue("type", out var queuedType) &&
-                string.Equals(queuedType as string, FrameTypeNames.Snapshot, StringComparison.Ordinal));
-            queued.Add(msg);
-            return;
-        }
-
-        if (queued.Count >= StartupBufferMaxFrames)
-        {
-            _hub.Log("warning", $"startup_frame_buffer_full worker_id={workerId} cap={StartupBufferMaxFrames}");
-            return;
-        }
-
-        queued.Add(msg);
-    }
-
     /// <summary>Fan-out one control payload to every browser on the worker (worker_connected etc.).</summary>
     /// <remarks>
     /// Under an output policy each role gets its own copy of what the terminal shows.
@@ -652,13 +591,7 @@ public sealed partial class ConnectionManager
             forPeople |= TermHub.IsForPeople(msg);
             browsers.AddRange(st.Browsers.Where(b => !_hub.StartupPendingBrowsers.Contains(b.Key) && TermHub.IsFor(b.Key, forPeople))
                 .Select(b => (b.Key, b.Value)));
-            if (SurvivesStartupWindow(msg))
-            {
-                foreach (var pending in st.Browsers.Keys.Where(ws => _hub.StartupPendingBrowsers.Contains(ws) && TermHub.IsFor(ws, forPeople)))
-                {
-                    BufferStartupFrame(pending, msg, workerId);
-                }
-            }
+            HoldForStartingBrowsers(st, msg, forPeople);
         }
 
         // The policy is asked once for each role of a tenant and not for each browser.
@@ -670,8 +603,8 @@ public sealed partial class ConnectionManager
             if (encoded.ContainsKey(kind)) continue;
             var frame = await ShownToAsync(workerId, ws, msg, ct).ConfigureAwait(false);
             encoded[kind] = ReferenceEquals(frame, msg)
-                ? plain ??= ControlChannelCodec.EncodeControlFrame(msg)
-                : ControlChannelCodec.EncodeControlFrame(frame);
+                ? plain ??= StartupBacklog.Encode(msg)
+                : StartupBacklog.Encode(frame);
         }
 
         await DeliverToBrowsersAsync(workerId, browsers.Select(browser => (browser.Ws, encoded[(browser.Role, (browser.Ws as IPolicySubject)?.TenantId)])), ct).ConfigureAwait(false);
@@ -695,7 +628,7 @@ public sealed partial class ConnectionManager
     private async Task<Dictionary<string, object?>> ShownToAsync(
         string workerId, object ws, Dictionary<string, object?> frame, CancellationToken ct) =>
         _hub.OutputPolicyGate is not null
-        && frame.GetValueOrDefault("type") is FrameTypeNames.Term or FrameTypeNames.Snapshot or FrameTypeNames.Analysis
+        && TermHub.IsForThePolicy(frame)
         && await _hub.RedactorForAsync(_hub.PreparePolicyContext(workerId, ws, "output"), ct).ConfigureAwait(false) is { } redactor
             ? OutputRedaction.Data((string)frame["type"]!, frame, redactor)
             : frame;

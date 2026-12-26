@@ -156,7 +156,9 @@ public sealed class ServerIntegrationApprovalFlowTests
                 var text = Encoding.UTF8.GetString(_buffer, 0, result.Count);
                 foreach (var chunk in _decoder.Feed(text))
                 {
-                    if (chunk is ControlChunk ctrl) _pending.Enqueue(ctrl.Control);
+                    _pending.Enqueue(chunk is ControlChunk ctrl
+                        ? ctrl.Control
+                        : new Dictionary<string, object?> { ["type"] = "term", ["data"] = ((DataChunk)chunk).Data });
                 }
             }
         }
