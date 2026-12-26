@@ -7,8 +7,9 @@
 from __future__ import annotations
 
 import base64
-import json
 from pathlib import Path
+
+from provide.uterm.json_nesting import loads
 
 
 def rebuild_raw_stream(log_path: str | Path, out_path: str | Path) -> None:
@@ -25,7 +26,7 @@ def rebuild_raw_stream(log_path: str | Path, out_path: str | Path) -> None:
     for line in log_path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
-        record = json.loads(line)
+        record = loads(line)
         if record.get("event") != "read":
             continue
         raw_b64 = record.get("data", {}).get("raw_bytes_b64", "")

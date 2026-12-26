@@ -7,13 +7,13 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import threading
 import time
 from concurrent.futures import Future
 
 import jwt
 
+from provide.uterm.json_nesting import loads
 from provide.uterm.server import _http
 
 _FETCH_TIMEOUT_S = 10.0
@@ -57,7 +57,7 @@ class JwksClient(jwt.PyJWKClient):
         if self._failed_at is not None and time.monotonic() - self._failed_at < _FAILURE_BACKOFF_S:
             raise jwt.PyJWKClientConnectionError("the signing keys could not be fetched a moment ago")
         try:
-            jwk_set = jwt.PyJWKSet.from_dict(self._as_jwk_set_payload(json.loads(self._download())))
+            jwk_set = jwt.PyJWKSet.from_dict(self._as_jwk_set_payload(loads(self._download())))
         except Exception as exc:
             self._failed_at = time.monotonic()
             # Not chained: an error of the HTTP library may quote the whole URL.

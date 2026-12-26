@@ -37,6 +37,12 @@ def test_parse_http_frames_skips_non_http_and_bad_json() -> None:
     assert parse_http_frames(raw) == []
 
 
+@pytest.mark.parametrize(("levels", "frames"), [(63, 1), (64, 0), (200_000, 0)])
+def test_parse_http_frames_skips_json_that_nests_too_deep(levels: int, frames: int) -> None:
+    payload = '{"_channel":"http","x":' + "[" * levels + "]" * levels + "}"
+    assert len(parse_http_frames(f"\x10\x02{len(payload):08x}:{payload}")) == frames
+
+
 def test_cmd_proxy_ssh_transport_missing_attr_exits() -> None:
     """AttributeError when SSHTransport is None (cli/__init__.py:83-84)."""
     args = argparse.Namespace(

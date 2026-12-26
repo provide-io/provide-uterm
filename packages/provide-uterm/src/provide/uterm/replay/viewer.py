@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from provide.telemetry import get_logger
+from provide.uterm.json_nesting import loads
 
 logger = get_logger(__name__)
 
@@ -72,7 +73,7 @@ def replay_log(
             if not line.strip():
                 continue
             try:
-                record = json.loads(line)
+                record = loads(line)
             except json.JSONDecodeError:
                 logger.warning("replay_log corrupt line skipped path=%s line=%d", log_path, lineno)
                 continue

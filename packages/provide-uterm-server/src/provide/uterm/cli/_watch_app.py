@@ -18,6 +18,8 @@ from textual.coordinate import Coordinate
 from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Header, Static
 
+from provide.uterm.json_nesting import loads
+
 _DLE = "\x10"
 _STX = "\x02"
 
@@ -79,7 +81,7 @@ def parse_http_frames(raw: str) -> list[dict[str, Any]]:
                 length = int(header, 16)
                 payload = raw[idx + 11 : idx + 11 + length]
                 try:
-                    obj = json.loads(payload)
+                    obj = loads(payload)
                     if isinstance(obj, dict) and obj.get("_channel") == "http":
                         frames.append(obj)
                 except (json.JSONDecodeError, ValueError):

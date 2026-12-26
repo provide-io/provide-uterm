@@ -11,7 +11,6 @@ and bridges it to TermHub (the same hub used by the legacy text protocol).
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from contextlib import suppress
 from typing import TYPE_CHECKING, Annotated, Any, cast
@@ -24,6 +23,7 @@ except ImportError as _e:  # pragma: no cover
     raise ImportError("fastapi is required: pip install 'provide-uterm[websocket]'") from _e
 
 from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
+from provide.uterm.json_nesting import loads
 from provide.uterm.server.bridge.frames import (
     make_term_frame,
     make_worker_connected_frame,
@@ -124,7 +124,7 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
                     # HTTP inspection: broadcast structured JSON as control frame
                     try:
                         http_msg = _http_message(frame.payload)
-                    except (ValueError, RecursionError) as exc:
+                    except ValueError as exc:
                         logger.warning("tunnel_bad_http_frame worker_id=%s error=%s", worker_id, exc)
                         continue
                     await hub.broadcast(worker_id, http_msg)
@@ -170,13 +170,13 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
 def _http_message(payload: bytes) -> dict[str, Any]:
     """The message of an HTTP frame, as it goes to the viewers.
 
-    Raises ``ValueError`` or ``RecursionError`` for one they could not read, for
-    it would end their connections and the tunnel: one that is no object, holds
-    a number that is not finite or half a character, nests too deep or is too long.
+    Raises ``ValueError`` for one they could not read, for it would end their
+    connections and the tunnel: one that is no object, holds a number that is not
+    finite or half a character, nests too deep or is too long.
     So does one of a type that does not begin with ``http``: the viewers take it
     for the hub's own word, such as who holds the terminal.
     """
-    message = json.loads(payload)
+    message = loads(payload)
     if not isinstance(message, dict):
         raise ValueError("not a message")
     kind = message.get("type", "http")

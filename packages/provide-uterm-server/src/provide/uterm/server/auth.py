@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, unquote
 
 from provide.telemetry import get_logger
+from provide.uterm.json_nesting import check_token
 from provide.uterm.server.api_keys import canonical_tenant_id
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.auth_roles import (
@@ -239,6 +240,7 @@ class LocalIdentityProvider(IdentityProvider):
     def _principal_from_jwt_token(self, token: str) -> Principal:
         import jwt
 
+        check_token(token)
         key = self._resolve_jwt_key(token)
         claims = jwt.decode(
             token,

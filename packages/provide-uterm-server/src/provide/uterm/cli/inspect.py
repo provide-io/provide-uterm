@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     import argparse
 
 from provide.uterm.defaults import TerminalDefaults
+from provide.uterm.json_nesting import loads
 from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.tunnel.http_proxy import (
     encode_body,
@@ -336,13 +337,13 @@ async def _run_inspect(
                     if frame.channel != CHANNEL_HTTP:
                         continue
                     try:
-                        msg = json.loads(frame.payload)
+                        msg = loads(frame.payload)
                     except (json.JSONDecodeError, UnicodeDecodeError):
                         continue
                 elif isinstance(raw, str):
                     # Text frames: direct JSON (FastAPI relay path)
                     try:
-                        msg = json.loads(raw)
+                        msg = loads(raw)
                     except json.JSONDecodeError:
                         continue
                     if msg.get("type") not in ("http_action", "http_intercept_toggle", "http_inspect_toggle"):

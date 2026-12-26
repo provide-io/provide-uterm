@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 
@@ -268,16 +267,13 @@ class TestMalformedInput:
         with pytest.raises(TunnelProtocolError, match="invalid control payload"):
             decode_control(b'{"type": "open"')
 
-    def test_control_deeply_nested_json(self) -> None:
-        depth = 100
-        inner: dict = {"type": "deep"}
-        current = inner
-        for i in range(depth):
-            wrapper: dict = {"type": "wrap", f"level_{i}": current}
-            current = wrapper
-        payload = json.dumps(current).encode()
-        result = decode_control(payload)
-        assert result["type"] == "wrap"
+    def test_control_nested_as_deep_as_it_may_be(self) -> None:
+        def nested(levels: int) -> bytes:
+            return b'{"type":"wrap","level":' * levels + b"0" + b"}" * levels
+
+        assert decode_control(nested(64))["type"] == "wrap"
+        with pytest.raises(TunnelProtocolError, match="invalid control payload"):
+            decode_control(nested(65))
 
     def test_control_json_array(self) -> None:
         with pytest.raises(TunnelProtocolError, match="must be a JSON object"):
