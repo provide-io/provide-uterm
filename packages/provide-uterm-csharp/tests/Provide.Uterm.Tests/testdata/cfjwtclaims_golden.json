@@ -1873,6 +1873,154 @@
     {
       "admin_session_scope": "s1",
       "claims": {
+        "admin_session_scope": "s2",
+        "custom": {
+          "only": "s1"
+        },
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "name": "one session below another claim: said",
+      "roles": [],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "claims": {
+        "custom": {
+          "only": "a/b"
+        },
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "error": "invalid custom.only claim",
+      "name": "one session below another claim: no id"
+    },
+    {
+      "claims": {
+        "custom": {
+          "only": null
+        },
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "error": "invalid custom.only claim",
+      "name": "one session below another claim: null"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "custom": {
+          "other": "s1"
+        },
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "name": "one session below another claim: not said",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "admin_session_scope": "s1",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "name": "one session below another claim: not said, but at the top",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "custom": "only",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "name": "one session below another claim: no object",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "admin_session_scope": "s1",
+      "claims": {
+        "custom": {
+          "only": "s2"
+        },
+        "custom.only": "s1",
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "name": "one session below another claim: the name with its dot comes first",
+      "roles": [],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
+      "claims": {
+        "custom": {
+          "only": "s2"
+        },
+        "custom.only": null,
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_admin_session_scope_claim": "custom.only"
+      },
+      "error": "invalid custom.only claim",
+      "name": "one session below another claim: the name with its dot, null"
+    },
+    {
+      "admin_session_scope": "s1",
+      "claims": {
         "admin_session_scope": "s1",
         "roles": [
           "admin"
