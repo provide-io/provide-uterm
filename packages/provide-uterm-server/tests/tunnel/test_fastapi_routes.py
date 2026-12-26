@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Iterator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -32,6 +33,9 @@ from provide.uterm.tunnel.protocol import (
 )
 from provide.uterm.tunnel.token_hash import hash_token
 
+# A frame that never comes is a failure, and not a run that hangs.
+pytestmark = pytest.mark.timeout(30)
+
 
 @pytest.fixture
 def hub() -> TermHub:
@@ -46,8 +50,9 @@ def app(hub: TermHub) -> FastAPI:
 
 
 @pytest.fixture
-def client(app: FastAPI) -> TestClient:
-    return TestClient(app)
+def client(app: FastAPI) -> Iterator[TestClient]:
+    with TestClient(app) as entered:
+        yield entered
 
 
 def _decode_browser_msg(raw: str) -> dict[str, Any]:
@@ -379,9 +384,8 @@ class TestTunnelBranchCoverage:
 
     def test_should_broadcast_false_on_replaced_worker(self, hub: TermHub, app: FastAPI) -> None:
         """Line 137->147: should_broadcast=False when worker was replaced."""
-        tc = TestClient(app)
         # First tunnel connects
-        with tc.websocket_connect("/tunnel/test-replaced") as ws1:
+        with TestClient(app) as tc, tc.websocket_connect("/tunnel/test-replaced") as ws1:
             ws1.send_bytes(encode_frame(CHANNEL_DATA, b"first"))
             # Second tunnel connects to the same worker_id, replacing the first
             with tc.websocket_connect("/tunnel/test-replaced") as ws2:

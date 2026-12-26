@@ -76,6 +76,8 @@ MUTATION_SUPPORT_FILES: Final[tuple[str, ...]] = (
     "hypothesis_profiles.py",
     # Loaded by path from every conftest: it moves the dev token of a test run.
     "scripts/dev_token_isolation.py",
+    # And from those of the server, core and platform: it refuses a second event loop.
+    "scripts/one_loop_per_app.py",
     ".github/workflows/ci.yml",
     ".github/workflows/mutation-shards.yml",
     "ci/prepare_mutation_args.sh",

@@ -553,7 +553,7 @@ def test_ws_route_connect_time_snapshot_redacted_via_route() -> None:
     gate = MockOutputPolicy(_STRIPE_RULES)
     hub, _app, client = _make_app_with_gate(gate)
 
-    with connect_test_ws(client, "/ws/worker/w-int/term") as worker:
+    with client, connect_test_ws(client, "/ws/worker/w-int/term") as worker:
         # Drain the initial snapshot_req from the worker
         worker.receive_json()
 
@@ -599,7 +599,7 @@ def test_ws_route_connect_time_snapshot_no_gate_unchanged_via_route() -> None:
     hub, _app, client = _make_app_with_gate(MockOutputPolicy([]))  # active gate, empty rules
     # Empty-rules gate: _gate is not None, but rules=[] so _rules is falsy → no redaction
 
-    with connect_test_ws(client, "/ws/worker/w-nr/term") as worker:
+    with client, connect_test_ws(client, "/ws/worker/w-nr/term") as worker:
         worker.receive_json()
 
         worker.send_json(
