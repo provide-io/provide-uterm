@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from provide.uterm.tunnel.pty_capture import SpawnedPty
 
 from provide.uterm.cli._opener import open_named
+from provide.uterm.cli._tunnel_socket import tunnel_socket
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
@@ -270,45 +271,13 @@ async def _run_share(
         worker_token: Bearer token for the worker connection.
         attach: Whether in attach mode (mirror to local stdout).
     """
-    try:
-        import websockets
-
-        from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
-    except ImportError:
-        print(
-            "error: missing dependency — websockets\ninstall the cli extra: pip install 'provide-uterm[cli]'",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    headers = {}
-    if worker_token:
-        headers["Authorization"] = f"Bearer {worker_token}"
-
-    async with (
-        unquoted(ws_endpoint),
-        websockets.connect(ws_endpoint, additional_headers=headers, create_connection=NoRedirectConnection) as ws,
-    ):
-
-        async def ws_send(data: bytes) -> None:
-            try:
-                await ws.send(data)
-            except websockets.ConnectionClosed as exc:
-                raise ConnectionError(str(exc)) from exc
-
-        async def ws_recv() -> bytes:
-            try:
-                msg = await ws.recv()
-            except websockets.ConnectionClosed as exc:
-                raise ConnectionError(str(exc)) from exc
-            return msg.encode() if isinstance(msg, str) else msg
-
+    async with tunnel_socket(ws_endpoint, worker_token) as tunnel:
         try:
-            return await _bridge_loop(pty_source, ws_send, ws_recv, is_attach=attach)
+            return await _bridge_loop(pty_source, tunnel.send, tunnel.recv, is_attach=attach)
         finally:
             # However it ends, the viewers' side is told, if it is still there.
             with suppress(ConnectionError):
-                await ws_send(encode_frame(CHANNEL_DATA, b"", flags=FLAG_EOF))
+                await tunnel.send(encode_frame(CHANNEL_DATA, b"", flags=FLAG_EOF))
 
 
 # ---------------------------------------------------------------------------
