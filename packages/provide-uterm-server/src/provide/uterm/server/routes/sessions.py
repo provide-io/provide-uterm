@@ -73,6 +73,7 @@ from provide.uterm.server.routes._helpers import (
     bulk_delete_filter,
     finite_number,
     principal,
+    refuse_programs,
     refuse_tenant,
     registry,
     session_definition,
@@ -180,6 +181,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         kind = str(payload.get("connector_type"))
         if not await az.can_create_session(p) or not await az.can_use_connector(p, kind):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        await refuse_programs(request, kind)
         refuse_tenant(payload)
         mutable_payload = {**payload, "tenant_id": p.tenant_id}
         requested_owner = mutable_payload.get("owner")
@@ -236,6 +238,8 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         definition = await session_definition(request, session_id)
         if not await az.can_mutate_session(p, definition, "session.control.update"):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        if "connector_config" in payload:
+            await refuse_programs(request, definition.connector_type)
         refuse_tenant(payload)
         owner_change = "owner" in payload
         if owner_change and not await az.is_admin(p):

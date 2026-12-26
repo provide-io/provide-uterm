@@ -17,6 +17,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from provide.uterm.server.bridge.hub import registry
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
 from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.gui_session import MemoryGraphicalSession
@@ -139,3 +140,10 @@ def test_whoever_waits_is_forgotten_when_he_fails() -> None:
         raise ValueError("broken")
     registry.end_session("w1")
     end.assert_not_called()
+
+
+def test_the_log_says_why_a_console_could_not_be_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    said = MagicMock()
+    monkeypatch.setattr(registry, "logger", said)
+    registry.close_console(WorkerTermState(graphical_session=MagicMock(close=MagicMock(side_effect=OSError))))
+    said.debug.assert_called_once_with("graphical_console_close_failed", exc_info=True)

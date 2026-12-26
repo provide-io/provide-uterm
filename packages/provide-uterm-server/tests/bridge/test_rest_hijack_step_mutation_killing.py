@@ -376,3 +376,16 @@ async def test_success_sends_exact_frame_and_returns_exact_dict(
     assert hub.append_event_calls == [(WORKER_ID, "hijack_step", {"hijack_id": HIJACK_ID})]
     assert hub.metrics == ["hijack_steps_total"]
     assert hub.get_fresh_hijack_expiry_calls == [(WORKER_ID, HIJACK_ID, 555.0)]
+
+
+async def test_a_tunnel_is_not_stepped_and_the_caller_is_told_so() -> None:
+    hs = SimpleNamespace(owner="carol", lease_expires_at=42.0)
+    hub = _Hub(session=hs, send_result=(False, "a tunnel cannot be stepped"))
+
+    resp = await _hijack_step(hub, _FakeRequest(client=None), WORKER_ID, HIJACK_ID)
+
+    assert isinstance(resp, JSONResponse)
+    assert resp.status_code == 409
+    assert json.loads(resp.body) == {"error": "a tunnel cannot be stepped"}
+    assert hub.append_event_calls == []
+    assert hub.metrics == []

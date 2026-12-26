@@ -26,6 +26,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from provide.uterm.file_io import write_private
+
 if TYPE_CHECKING:
     from provide.uterm.server.models import AuthConfig
 
@@ -116,14 +118,7 @@ def setup_dev_idp(
 
     path = _resolved_token_path(token_path)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path.write_text(token)
-    # On macOS / Linux Path.write_text doesn't set mode; chmod explicitly.
-    # Windows ignores POSIX modes; the .cache directory ACL is the only
-    # guard there. Same posture as the existing tunnel-token file flows.
-    try:
-        path.chmod(0o600)
-    except OSError:  # pragma: no cover — best-effort on non-POSIX
-        pass
+    write_private(path, token)
 
     logger.info(
         "dev_idp_token_issued path=%s subject=%s ttl_s=%d roles=%s",

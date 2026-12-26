@@ -16,7 +16,8 @@ from starlette.testclient import TestClient
 
 from provide.uterm.control_channel import encode_control_frame
 from provide.uterm.server.bridge.hub import PolicyDecision
-from tests.server.tenant_helpers import heard, is_type, person, shared_server, worker_of
+
+from .tenant_helpers import heard, is_type, person, shared_server, worker_of
 
 IN_TENANT = person("boss", "admin")
 IN_NONE = person("boss", "admin", None)

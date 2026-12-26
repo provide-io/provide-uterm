@@ -26,3 +26,5 @@ class ResumeTokenRecord:
     expires_at: float
     was_hijack_owner: bool = False
     revoked_at: float | None = None
+    # Who it was given to, as the server that gave it says it; ``None`` where it knows nobody by name.
+    holder: str | None = None

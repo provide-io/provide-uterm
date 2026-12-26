@@ -18,11 +18,10 @@ pub type Factory = Arc<dyn Fn(&str, &str, &Map<String, Value>) -> Built + Send +
 
 static CUSTOM: RwLock<BTreeMap<String, Factory>> = RwLock::new(BTreeMap::new());
 
-const REMOTE: [&str; 3] = ["ssh", "telnet", "websocket"];
 #[cfg(unix)]
-const LOCAL: [&str; 2] = ["pty_capture", "shell"];
+const BUILTIN: [&str; 5] = ["pty_capture", "shell", "ssh", "telnet", "websocket"];
 #[cfg(not(unix))]
-const LOCAL: [&str; 0] = [];
+const BUILTIN: [&str; 4] = ["shell", "ssh", "telnet", "websocket"];
 
 /// Has [`build`] make connectors of type `name` with `factory`, in place of
 /// any it knew.
@@ -57,8 +56,7 @@ pub fn build(
         "telnet" => Box::new(remote::telnet(session_id, config)?),
         "ssh" => Box::new(remote::ssh(session_id, config)?),
         "websocket" => Box::new(remote::websocket(session_id, config)?),
-        #[cfg(unix)]
-        "shell" => Box::new(super::shell::shell(session_id, config)?),
+        "shell" => Box::new(super::shell::shell(session_id, display_name, config)?),
         #[cfg(unix)]
         "pty_capture" => Box::new(super::capture::capture(session_id, display_name, config)?),
         other => return Err(ConnectorError::UnknownType(other.to_owned())),
@@ -69,7 +67,7 @@ pub fn build(
 #[must_use]
 pub fn registered_types() -> Vec<String> {
     let custom = CUSTOM.read().unwrap_or_else(PoisonError::into_inner);
-    let builtin = REMOTE.iter().chain(&LOCAL).map(|name| (*name).to_owned());
+    let builtin = BUILTIN.iter().map(|name| (*name).to_owned());
     let names: BTreeSet<String> = custom.keys().cloned().chain(builtin).collect();
     names.into_iter().collect()
 }

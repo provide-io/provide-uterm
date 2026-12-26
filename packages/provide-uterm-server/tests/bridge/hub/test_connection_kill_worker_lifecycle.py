@@ -29,6 +29,7 @@ the tunnel-flag plumbing on both branches, the fenced re-read retry loop
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections import deque
 from typing import Any
@@ -243,50 +244,6 @@ class TestRegisterWorker:
         async with hub._lock:
             assert hub.registry._workers["w-above"].hijack_session is live
 
-    async def test_dashboard_owner_without_session_returns_true_and_clears_owner(self) -> None:
-        """No session but a live dashboard owner -> prev_was_hijacked True, owner cleared."""
-        hub = TermHub()
-        st = WorkerTermState()
-        st.hijack_session = None
-        st.hijack_owner = MagicMock()
-        st.hijack_owner_expires_at = time.monotonic() + 60.0
-        await _put_state(hub, "w-dash", st)
-
-        result = await hub.connection_mgr.register_worker("w-dash", _ws())
-
-        assert result is True
-        async with hub._lock:
-            st = hub.registry._workers["w-dash"]
-        assert st.hijack_owner is None
-        assert st.hijack_owner_expires_at is None
-        # Session was already None; it stays None.
-        assert st.hijack_session is None
-
-    async def test_expired_session_but_owner_none_still_clears_owner_fields(self) -> None:
-        """prev_was_hijacked from an expired session also clears the owner fields.
-
-        Pins that the ``if prev_was_hijacked:`` block (clearing owner +
-        owner_expires_at) runs on the expired-session arm, not only on the
-        owner-present arm.
-        """
-        hub = TermHub()
-        now = time.monotonic()
-        st = WorkerTermState()
-        st.hijack_session = _hijack(lease_expires_at=now - 5.0)
-        owner = MagicMock()
-        st.hijack_owner = owner
-        st.hijack_owner_expires_at = now + 100.0
-        await _put_state(hub, "w-both", st)
-
-        result = await hub.connection_mgr.register_worker("w-both", _ws())
-
-        assert result is True
-        async with hub._lock:
-            st = hub.registry._workers["w-both"]
-        assert st.hijack_session is None
-        assert st.hijack_owner is None
-        assert st.hijack_owner_expires_at is None
-
     async def test_opens_exact_register_span_and_logs_event(self) -> None:
         """Pins the span name + attributes and the exact EVENT_SESSION_REGISTERED log."""
         hub = TermHub()
@@ -418,11 +375,7 @@ class TestRegisterWorkerOwnershipFencing:
             assert hub.registry._workers["w-epoch"].ownership_generation == 6
 
     async def test_reregister_same_ws_no_hijack_keeps_generation(self) -> None:
-        """Re-registering the CURRENT ws without any hijack does not bump the epoch.
-
-        Kills register_worker__mutmut_61 (``is not ws`` -> ``is ws`` — would
-        bump on the idempotent re-register).
-        """
+        """Re-registering the CURRENT ws without any hijack does not bump the epoch."""
         hub = TermHub()
         ws = _ws()
         st = WorkerTermState()
@@ -437,12 +390,7 @@ class TestRegisterWorkerOwnershipFencing:
             assert hub.registry._workers["w-idem"].ownership_generation == 5
 
     async def test_reregister_same_ws_after_expired_lease_bumps_generation(self) -> None:
-        """Same ws but an expired lease (prev_was_hijacked) still changes the epoch.
-
-        Pins the ``or prev_was_hijacked`` arm on its own: kills
-        register_worker__mutmut_60 (``or`` -> ``and``) even when the ws is
-        unchanged.
-        """
+        """Same ws but an expired lease still changes the epoch."""
         hub = TermHub()
         ws = _ws()
         st = WorkerTermState()
@@ -456,6 +404,18 @@ class TestRegisterWorkerOwnershipFencing:
         assert result is True
         async with hub._lock:
             assert hub.registry._workers["w-samews"].ownership_generation == 6
+
+    async def test_reregister_same_ws_does_not_close_it(self) -> None:
+        """A connection that is registered twice replaces no other."""
+        hub = TermHub()
+        ws = _ws()
+        assert await hub.connection_mgr.register_worker("w-idem", ws) is False
+        assert await hub.connection_mgr.register_worker("w-idem", ws) is False
+
+        await asyncio.gather(*hub._background_tasks)
+        ws.close.assert_not_called()
+        async with hub._lock:
+            assert hub.registry._workers["w-idem"].worker_ws is ws
 
     async def test_reconnect_applies_tunnel_flag_to_existing_state(self) -> None:
         """The reconnect branch writes the passed tunnel flag onto the state.

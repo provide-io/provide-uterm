@@ -659,16 +659,16 @@ reason = "typing.cast type-string mutation -- cast is a runtime no-op (type arg 
 mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_24"
 reason = "typing.cast type-string mutation -- cast is a runtime no-op (type arg ignored, value returned unchanged; VERIFIED cast(None, o) is o and cast('XXPrincipalXX', o) is o). Equivalent."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_87"
+mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_80"
 reason = "StreamingResponse header-NAME case mutation -- Starlette lowercases header names when building raw_headers, so 'Cache-Control'/'cache-control'/'CACHE-CONTROL' (and the X-Accel-Buffering trio) emit byte-identical raw_headers (VERIFIED by comparing raw_headers for both spellings). The header VALUES are case-sensitive and ARE killed by test_stream_sets_the_proxy_buffering_headers. Equivalent."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_88"
+mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_81"
 reason = "StreamingResponse header-NAME case mutation -- Starlette lowercases header names when building raw_headers, so 'Cache-Control'/'cache-control'/'CACHE-CONTROL' (and the X-Accel-Buffering trio) emit byte-identical raw_headers (VERIFIED by comparing raw_headers for both spellings). The header VALUES are case-sensitive and ARE killed by test_stream_sets_the_proxy_buffering_headers. Equivalent."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_92"
+mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_75"
 reason = "StreamingResponse header-NAME case mutation -- Starlette lowercases header names when building raw_headers, so 'Cache-Control'/'cache-control'/'CACHE-CONTROL' (and the X-Accel-Buffering trio) emit byte-identical raw_headers (VERIFIED by comparing raw_headers for both spellings). The header VALUES are case-sensitive and ARE killed by test_stream_sets_the_proxy_buffering_headers. Equivalent."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_93"
+mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_76"
 reason = "StreamingResponse header-NAME case mutation -- Starlette lowercases header names when building raw_headers, so 'Cache-Control'/'cache-control'/'CACHE-CONTROL' (and the X-Accel-Buffering trio) emit byte-identical raw_headers (VERIFIED by comparing raw_headers for both spellings). The header VALUES are case-sensitive and ARE killed by test_stream_sets_the_proxy_buffering_headers. Equivalent."
 
 # ---------------------------------------------------------------------------
@@ -855,76 +855,6 @@ reason = "Allow header name lowercased -- Starlette lowercases header names, so 
 [[equivalent]]
 mutant = "provide.uterm.server.routes.route_defs.x_bind_api_routes__mutmut_63"
 reason = "Allow header name uppercased -- same, the name is lowercased before it reaches the wire."
-# -------------------------------------------------------------------------
-# routes/profiles.py -- four verified-equivalent families; everything else is
-# killed by tests/server/test_routes_profiles_mutation_killing.py.
-#
-# 1. typing.cast type arguments (12). cast(t, v) returns v untouched and
-#    never inspects t, which exists only for static checkers.
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_68"
-reason = "create_profile connector_type cast type arg nulled -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_72"
-reason = "create_profile connector_type cast type arg padded -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_73"
-reason = "create_profile connector_type cast type arg lowercased -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_74"
-reason = "create_profile connector_type cast type arg uppercased -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_85"
-reason = "create_profile input_mode cast type arg nulled -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_89"
-reason = "create_profile input_mode cast type arg padded -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_90"
-reason = "create_profile input_mode cast type arg lowercased -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_91"
-reason = "create_profile input_mode cast type arg uppercased -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_102"
-reason = "create_profile visibility cast type arg nulled -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_106"
-reason = "create_profile visibility cast type arg padded -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_107"
-reason = "create_profile visibility cast type arg lowercased -- typing.cast is a runtime no-op."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_108"
-reason = "create_profile visibility cast type arg uppercased -- typing.cast is a runtime no-op."
-# 2. The tags default. The next line guards with isinstance(tags_raw, list),
-#    so None and the empty list both yield the empty tag list.
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_57"
-reason = "create_profile tags default nulled -- the isinstance(list) guard maps it to an empty list either way."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_59"
-reason = "create_profile tags default dropped -- get returns None, and the isinstance(list) guard maps it to an empty list."
-# 3. bool(...) around the recording flag: bool(None) is False, which is the
-#    value the literal default supplies.
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_185"
-reason = "create_profile recording_enabled default nulled -- bool(None) is False, identical to the literal."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_187"
-reason = "create_profile recording_enabled default dropped -- bool(None) is False, identical to the literal."
-# 4. model_dump mode. Measured on ConnectionProfile: python mode, None, a
-#    mangled string and even json mode all produce byte-identical output,
-#    because every field is a primitive whose representations coincide.
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_199"
-reason = "create_profile model_dump mode nulled -- ConnectionProfile is all primitives, so every mode yields identical output."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_200"
-reason = "create_profile model_dump mode padded -- same, no field distinguishes the modes."
-[[equivalent]]
-mutant = "provide.uterm.server.routes.profiles.x_profile_capability_handlers__mutmut_201"
-reason = "create_profile model_dump mode uppercased -- same, no field distinguishes the modes."
 
 # --- control_channel.py ----------------------------------------------------
 #
@@ -1374,35 +1304,35 @@ reason = """In the reserved_sender branch, `error = None if ok else "no_worker"`
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_338"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_321"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` forced to None.
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_339"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_322"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` forced to "no_worker" (`ok and False`).
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_340"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_323"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` forced to None (`ok or True`).
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_341"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_324"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` with the literal mangled to "XXno_workerXX".
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_342"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_325"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` with the literal upper-cased to "NO_WORKER".
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
@@ -1716,20 +1646,6 @@ used only when err is falsy, and neither "" nor "XXXX" is a key of error_msgs
 same default str(err)."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.rest.x__hijack_release__mutmut_52"
-reason = """`should_resume = False` in the still-hijacked re-check -> `None`.
-`should_resume` is only read afterwards as `if should_resume:`, never returned or
-passed on, so None and False are indistinguishable (the WebSocket twin's
-_do_resume equivalent, browser_handlers._handle_hijack_release mutmut_10)."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.rest.x__hijack_release__mutmut_77"
-reason = """`hub.notify_hijack_changed(worker_id, enabled=False, owner=None)` -> the
-`owner=None` keyword dropped. notify_hijack_changed declares `owner: str | None =
-None` (hub core_impl/store/lease and the TermHub protocol), so omitting it passes
-the same None."""
-
-[[equivalent]]
 mutant = "provide.uterm.server.bridge.hub.semantics.xǁCommandSplitterǁsplit__mutmut_3"
 reason = """`in_single_quote` is initialised/reset to None instead of False; it is only ever read
 via truthiness (`if `in_single_quote`:` / `not `in_single_quote``) or reassigned with
@@ -1960,3 +1876,9 @@ so a body that ends there is passed on either way."""
 mutant = "provide.uterm.server.json_bodies.xǁ_Bodyǁchecked__mutmut_6"
 reason = """\
 The same as __mutmut_5, written `< 5`."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.capture_record.x_read_file__mutmut_38"
+reason = """`os.fdopen(fd, "rb", closefd=False)` -> `closefd=None`. The C implementation of
+open() reads the argument as a truth value once, so None leaves the descriptor open as
+False does, and the handle even says `closefd` is False."""
