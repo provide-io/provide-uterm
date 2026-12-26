@@ -32,7 +32,11 @@ export interface Arrived {
 }
 
 /** What the endpoint answers with. */
-export type Answer = (arrived: Arrived) => { status?: number; headers?: Record<string, string>; body?: string };
+export type Answer = (arrived: Arrived) => {
+  status?: number;
+  headers?: Record<string, string>;
+  body?: string | Uint8Array;
+};
 
 export class OutboundWire {
   readonly dialled: { address: string; port: number }[] = [];

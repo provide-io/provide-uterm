@@ -61,6 +61,15 @@ describe("a console", () => {
     expect(drawn.body.screenshot).not.toBe(blank.body.screenshot);
   });
 
+  it("is not there any more in another session of the same name", async () => {
+    const server = build();
+    expect(await attach(server)).toEqual(ATTACHED);
+    expect((await ask(server, "DELETE", "/api/sessions/s1", undefined, ROOT)).status).toBe(200);
+    expect((await ask(server, "POST", "/api/sessions", { ...ASKED, auto_start: false }, ROOT)).status).toBe(200);
+    const lease = await takenOver(server, ROOT);
+    expect((await ask(server, "GET", `${lease}/gui/screenshot`, undefined, ROOT)).status).toBe(404);
+  });
+
   it("is nobody's who holds no lease of their own", async () => {
     const server = build();
     const lease = await takenOver(server, ROOT);

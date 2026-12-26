@@ -77,10 +77,31 @@ describe("the registry", () => {
     expect(wire.arrived[0]?.headers).not.toHaveProperty("authorization");
   });
 
+  it("may answer what it likes", async () => {
+    wire.answer = () => ({ status: 200, body: "thanks" });
+    const { app, log } = announcing();
+    stop = await app.start();
+    await told(1);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(log.events("node_registry_heartbeat_failed")).toEqual([]);
+  });
+
+  it("is told nothing by a server that is at fault, whose log says what failed", async () => {
+    const { app, hub, log } = announcing();
+    const error = new Error("no clock");
+    vi.spyOn(hub, "wallNow").mockImplementation(() => {
+      throw error;
+    });
+    stop = await app.start();
+    await vi.waitUntil(() => log.events("background_service_failed").length > 0, { interval: 1 });
+    expect(log.events("background_service_failed")).toEqual([{ error, name: "node_registry" }]);
+  });
+
   it("is not missed when it is not there, but for a line in the log", async () => {
     const { app, log } = announcing({}, { ...OUTBOUND, resolve: async () => [] });
     stop = await app.start();
     await vi.waitUntil(() => log.events("node_registry_heartbeat_failed").length > 0, { interval: 1 });
+    expect(log.events("node_registry_heartbeat_failed")).toEqual([{ error: expect.stringMatching(/./) }]);
     expect(JSON.stringify(log.lines)).not.toContain("hunter2");
     expect(JSON.stringify(log.lines)).not.toContain(SECRET);
   });
@@ -96,9 +117,10 @@ describe("the registry", () => {
 
   it.each([{ registry_webhook_url: null }, { discovery_provider: "none" }])("is nobody with %j", async (settings) => {
     const resolve = vi.fn(OUTBOUND.resolve);
-    const { app } = announcing(settings, { ...OUTBOUND, resolve });
+    const { app, log } = announcing(settings, { ...OUTBOUND, resolve });
     stop = await app.start();
-    await stop();
+    await new Promise((settled) => setImmediate(settled));
     expect(resolve).not.toHaveBeenCalled();
+    expect(log.events("node_registry_heartbeat_failed")).toEqual([]);
   });
 });

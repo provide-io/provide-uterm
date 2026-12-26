@@ -116,6 +116,7 @@ describe("the telemetry webhook", () => {
     }
     expect(warned()).toEqual([]);
     sink.emit(event("lost"));
+    expect(warned()).toHaveLength(1);
     sink.emit(event("lost"));
     expect(warned()).toEqual([{ reason: "webhook_is_behind" }]);
     answer(["10.0.0.1"]);
@@ -131,12 +132,30 @@ describe("the telemetry webhook", () => {
   });
 
   it("does not hold up the end of the server for long", async () => {
-    const { sink, log } = webhook({ timeoutS: 0.05, resolve: () => new Promise(() => {}) });
+    const log = recording();
+    // The service has all the time there is for its answer, and the server that ends has not.
+    const times = [3600];
+    const service = {
+      ...OUTBOUND,
+      url: URL_,
+      now: () => NOW,
+      resolve: () => new Promise<string[]>(() => {}),
+      get timeoutS() {
+        return times.shift() ?? 0.05;
+      },
+    };
+    const sink = new TelemetryWebhook(service, log.logger);
     sink.emit(event("one"));
     sink.emit(event("two"));
     await sink.drain();
-    expect(log.events("telemetry_webhook_drain_timed_out")).toEqual([{ undelivered: expect.any(Number) }]);
-    await webhook().sink.drain();
+    expect(log.events("telemetry_webhook_drain_timed_out")).toEqual([{ undelivered: 2 }]);
+  });
+
+  it("is over with what there is to tell", async () => {
+    const { sink, log } = webhook({ timeoutS: 0.05 });
+    await sink.drain();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(log.lines).toEqual([]);
   });
 });
 
