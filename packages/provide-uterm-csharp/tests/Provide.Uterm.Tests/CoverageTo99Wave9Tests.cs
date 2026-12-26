@@ -41,22 +41,6 @@ public class CoverageTo99Wave9Tests : IDisposable
     public void Dispose() => Root.WaitForCancel = _prevWait;
 
     [Fact]
-    public void Cli_Root_KnownHosts_BadProtocol_TunnelNoOnce()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        var code = Root.Execute(
-            new[]
-            {
-                "proxy", "127.0.0.1", "22", "--transport", "ssh", "--ssh-user", "u",
-                "--known-hosts", "/tmp/kh", "--known-hosts-list", "/tmp/a:/tmp/b",
-                "--once", "--bind", "127.0.0.1", "--port", FreePort().ToString(),
-            },
-            o, e);
-        Assert.True(code is 0 or 1);
-    }
-
-    [Fact]
     public async Task Embed_Residual_DoubleDispose_ThrowingUpstream_DeferClient()
     {
         var hub = new EmbedHub();
@@ -168,13 +152,6 @@ public class CoverageTo99Wave9Tests : IDisposable
         Assert.NotEmpty(keys.ListKeys());
         Assert.True(keys.RevokeForTenant(rec.KeyId, "acme"));
         Assert.False(keys.RevokeForTenant(rec.KeyId, "  ")); // CanonicalTenantId empty → L157
-
-        // proxy without --once (WaitForCancel no-op)
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        Assert.Equal(0, Root.Execute(
-            new[] { "proxy", "127.0.0.1", "23", "--bind", "127.0.0.1", "--port", FreePort().ToString() },
-            o, e));
 
         // LineBuffer FeedLegacy + unknown ESC intermediate
         var lb = new LineBuffer();

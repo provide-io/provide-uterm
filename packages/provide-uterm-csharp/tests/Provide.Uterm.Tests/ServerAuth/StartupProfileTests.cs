@@ -59,7 +59,7 @@ public sealed class StartupProfileTests
         if (refusal is not null)
         {
             using var errors = new StringWriter();
-            Assert.Equal(1, Root.Execute(["server", "--config", path, "--once"], TextWriter.Null, errors));
+            Assert.Equal(1, Root.Execute(["server", "--config", path], TextWriter.Null, errors));
             Assert.Equal($"error: {refusal}{Environment.NewLine}", errors.ToString());
         }
     }

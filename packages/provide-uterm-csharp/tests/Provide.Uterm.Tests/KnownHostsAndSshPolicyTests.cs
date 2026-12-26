@@ -183,34 +183,4 @@ public class KnownHostsAndSshPolicyTests
             File.Delete(path);
         }
     }
-
-    [Fact]
-    public void Root_ProxySsh_RequiresUserAndKnownHosts()
-    {
-        var e = new StringWriter();
-        var o = new StringWriter();
-        var code = Provide.Uterm.Cli.Root.Execute(
-            new[] { "proxy", "127.0.0.1", "22", "--transport", "ssh" }, o, e);
-        Assert.Equal(1, code);
-        Assert.Contains("ssh-user", e.ToString(), StringComparison.OrdinalIgnoreCase);
-
-        e = new StringWriter();
-        code = Provide.Uterm.Cli.Root.Execute(
-            new[] { "proxy", "127.0.0.1", "22", "--transport", "ssh", "--ssh-user", "u" }, o, e);
-        Assert.Equal(1, code);
-        Assert.Contains("known-hosts", e.ToString(), StringComparison.OrdinalIgnoreCase);
-
-        e = new StringWriter();
-        o = new StringWriter();
-        // --once with insecure should start and stop without connecting SSH
-        var port = FreePort();
-        code = Provide.Uterm.Cli.Root.Execute(
-            new[]
-            {
-                "proxy", "127.0.0.1", "22", "--transport", "ssh", "--ssh-user", "u",
-                "--insecure-ssh", "--port", port.ToString(), "--once", "--bind", "127.0.0.1",
-            }, o, e);
-        Assert.Equal(0, code);
-        Assert.Contains("proxy ready", o.ToString(), StringComparison.OrdinalIgnoreCase);
-    }
 }

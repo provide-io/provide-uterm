@@ -303,14 +303,12 @@ public class CoverageTo95Wave4Tests
             Bind = "127.0.0.1",
             Port = port,
             Path = "/ws/terminal",
-            Transport = "telnet",
         };
         using var cts = new CancellationTokenSource();
         var run = ProxyCommand.RunAsync(opts, cts.Token);
         await Task.Delay(50);
         cts.Cancel();
         await run;
-        _ = opts.Transport;
     }
 
     [Fact]

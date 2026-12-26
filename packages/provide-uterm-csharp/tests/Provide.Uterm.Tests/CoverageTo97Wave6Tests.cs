@@ -40,41 +40,6 @@ public class CoverageTo97Wave6Tests : IDisposable
     }
 
     [Fact]
-    public void Cli_NonOnce_Paths_Via_WaitForCancel_Hook()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-
-        // listen without --once (hits WaitCancel then stop) — needs WS_URL
-        Assert.Equal(0, Root.Execute(
-            new[] { "listen", "ws://127.0.0.1:9/ws", "--host", "127.0.0.1", "--port", FreePort().ToString() },
-            o, e));
-
-        // share / inspect without --once
-        Assert.Equal(0, Root.Execute(new[] { "share", "--command", "true" }, o, e));
-        Assert.Equal(0, Root.Execute(
-            new[] { "inspect", "--upstream", "http://127.0.0.1:9", "--host", "127.0.0.1", "--port", "0" },
-            o, e));
-
-        // server without --once (start, WaitCancel no-op, stop)
-        Assert.Equal(0, Root.Execute(
-            new[] { "server", "--host", "127.0.0.1", "--port", FreePort().ToString() },
-            o, e));
-    }
-
-    [Fact]
-    public async Task Sharing_a_program_ends_with_it()
-    {
-        using var never = new ManualResetEventSlim();
-        Root.WaitForCancel = never.Wait;
-        var sharing = Task.Run(() => Root.Execute(["share", "--command", "true"], TextWriter.Null, TextWriter.Null));
-        var ended = await Task.WhenAny(sharing, Task.Delay(TimeSpan.FromSeconds(20)));
-        never.Set();
-        Assert.Same(sharing, ended);
-        Assert.Equal(0, await sharing);
-    }
-
-    [Fact]
     public async Task ManagerProgram_Run_With_WaitForCancel_Hook()
     {
         var port = FreePort();
@@ -232,32 +197,6 @@ public class CoverageTo97Wave6Tests : IDisposable
             _seq = since + 1;
             return Task.FromResult(true);
         }
-    }
-
-    [Fact]
-    public void Root_DefaultWaitCancel_Is_Assignable()
-    {
-        // Ensure production default still callable (don't block — replace again)
-        var called = false;
-        Root.WaitForCancel = () => called = true;
-        Root.WaitForCancel();
-        Assert.True(called);
-    }
-
-    [Fact]
-    public void Cli_Proxy_Without_Once_Uses_WaitCancel()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        // WaitForCancel is no-op → cancels RunAsync immediately
-        Assert.Equal(0, Root.Execute(
-            new[]
-            {
-                "proxy", "127.0.0.1", "23",
-                "--port", FreePort().ToString(),
-                "--bind", "127.0.0.1",
-            },
-            o, e));
     }
 
     [Fact]

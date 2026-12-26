@@ -95,11 +95,11 @@ public class ControlInterceptTests
         });
         Assert.Null(badB64.Body);
 
-        // string header map path
+        // A header that a viewer may not set is left out
         var strHeaders = InterceptHeaders.ParseActionMessage(new Dictionary<string, object?>
         {
             ["action"] = "modify",
-            ["headers"] = new Dictionary<string, string> { ["X-Ok"] = "v", ["Host"] = "no" },
+            ["headers"] = new Dictionary<string, object?> { ["X-Ok"] = "v", ["Host"] = "no" },
         });
         Assert.Contains("X-Ok", strHeaders.Headers!.Keys);
 
@@ -123,15 +123,14 @@ public class ControlInterceptTests
         gate.InspectEnabled = false;
         Assert.False(gate.InspectEnabled);
 
-        gate.RegisterPending("r1");
         var wait = gate.AwaitDecisionAsync("r1");
         Assert.True(gate.Resolve("r1", new InterceptDecision { Action = "modify" }));
         var d = await wait;
         Assert.Equal("modify", d.Action);
 
-        // await missing id → immediate timeout-action (no pending TCS)
-        var miss = await gate.AwaitDecisionAsync("ghost");
-        Assert.Equal("drop", miss.Action);
+        // Nobody decides: what is to be done then is done.
+        Assert.Equal("drop", (await gate.AwaitDecisionAsync("r2")).Action);
+        Assert.Equal(0, gate.PendingCount);
 
         // resolve missing
         Assert.False(gate.Resolve("nope", new InterceptDecision()));
