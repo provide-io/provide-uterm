@@ -15,18 +15,24 @@ import (
 // the reader's own pattern. Matching what the bus holds instead would tell the
 // reader what its copy hides. Port of event_view.EventView.
 type EventView struct {
-	gate     OutputPolicyGate
+	gate     OutputPolicyGate // nil = no output policy
 	context  PolicyContext
+	watching bool           // whether the reader only watches the session
 	pattern  *regexp.Regexp // nil = every event
 	maxChars int
 }
 
-// Show returns event as the reader may see it, or nil when it does not match
-// the reader's pattern. The rules are asked for per event, so a policy that
+// Show returns event as the reader may see it, or nil when it is not for them or does
+// not match their pattern. The rules are asked for per event, so a policy that
 // changes applies to a reader that is already there; an error means that what
 // must be hidden is not known, and nothing may be shown.
 func (v *EventView) Show(ctx context.Context, event map[string]any) (map[string]any, error) {
-	if redactedEventTypes[str(event["type"])] {
+	if v.watching {
+		if event = withoutPeople(event); event == nil {
+			return nil, nil
+		}
+	}
+	if v.gate != nil && redactedEventTypes[str(event["type"])] {
 		rules, err := v.gate.GetRedactionRules(ctx, v.context)
 		if err != nil {
 			return nil, err
@@ -39,6 +45,26 @@ func (v *EventView) Show(ctx context.Context, event map[string]any) (map[string]
 		return nil, nil
 	}
 	return event, nil
+}
+
+// eventsOfThePeople are what waits for somebody's decision, and what became of it: for
+// the people of the session, as the frames that say so are.
+var eventsOfThePeople = map[string]bool{"terminal.fanout.hold": true, "approval_resolved": true}
+
+// withoutPeople is event for somebody who only watches the session: without who did it,
+// or nil if it is not for them. Port of without_people.
+func withoutPeople(event map[string]any) map[string]any {
+	if eventsOfThePeople[str(event["type"])] {
+		return nil
+	}
+	out := copyMap(event)
+	data, _ := event["data"].(map[string]any)
+	data = copyMap(data)
+	delete(data, "owner")
+	delete(data, "principal")
+	delete(data, "tenant_id")
+	out["data"] = data
+	return out
 }
 
 // redactEvent returns event with its content redacted, as the frame it records
@@ -76,38 +102,51 @@ func screenMatches(event map[string]any, pattern *regexp.Regexp, maxChars int) b
 	return pattern.MatchString(screen)
 }
 
-// EventView is how recipient may see events as they happen; nil when no policy
-// applies. pattern is the reader's filter on the screen, which has to be given
-// here, and not to the bus, when a policy applies. Port of event_view.
+// EventView is how recipient may see events as they happen; nil when that is as they
+// are. pattern is the reader's filter on the screen, which has to be given here, and
+// not to the bus, when there is a view. Port of event_view.
 func (r *MessageRouter) EventView(
 	ctx context.Context, workerID string, recipient BrowserConn, pattern *string,
 ) (*EventView, error) {
 	hub := r.hub
-	if hub.outputPolicyGate == nil {
+	watching := OnlyWatches(recipient)
+	if hub.outputPolicyGate == nil && !watching {
 		return nil, nil
 	}
 	compiled, err := compilePattern2(pattern, defaultMaxPatternLength)
 	if err != nil {
 		return nil, err
 	}
-	pc, err := hub.preparePolicyContext(ctx, recipient, workerID, strp("output"))
+	view := &EventView{
+		gate: hub.outputPolicyGate, watching: watching, pattern: compiled, maxChars: defaultMaxMatchInputChars,
+	}
+	if view.gate != nil {
+		view.context, err = hub.preparePolicyContext(ctx, recipient, workerID, strp("output"))
+	}
 	if err != nil {
 		return nil, err
 	}
-	return &EventView{
-		gate: hub.outputPolicyGate, context: pc, pattern: compiled, maxChars: defaultMaxMatchInputChars,
-	}, nil
+	return view, nil
 }
 
-// RedactEventsForRecipient returns events as the output policy lets recipient
-// read them. The ring holds one copy for every reader, redacted by the server's
-// own rules only. The rules are asked for once for all of them; unchanged when
-// no gate is configured or it yields no rules. Port of
+// RedactEventsForRecipient returns events as recipient may read them: by the output
+// policy, and by whether they only watch. The ring holds one copy for every reader,
+// redacted by the server's own rules only. The rules are asked for once for all of
+// them; unchanged when no gate is configured or it yields no rules. Port of
 // redact_events_for_recipient.
 func (r *MessageRouter) RedactEventsForRecipient(
 	ctx context.Context, workerID string, events []map[string]any, recipient BrowserConn,
 ) ([]map[string]any, error) {
 	hub := r.hub
+	if OnlyWatches(recipient) {
+		seen := []map[string]any{}
+		for _, event := range events {
+			if event = withoutPeople(event); event != nil {
+				seen = append(seen, event)
+			}
+		}
+		events = seen
+	}
 	if hub.outputPolicyGate == nil {
 		return events, nil
 	}

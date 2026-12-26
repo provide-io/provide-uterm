@@ -272,7 +272,7 @@ async def test_snapshot_keys_and_static_values() -> None:
     assert snap["cursor"]["col"] == 0
     assert snap["cursor_at_end"] is True
     assert snap["has_trailing_space"] is False
-    assert snap["prompt_detected"] is False
+    assert snap["prompt_detected"] is None
     expected_hash = hashlib.md5(snap["screen"].encode()).hexdigest()  # noqa: S324
     assert snap["screen_hash"] == expected_hash
 

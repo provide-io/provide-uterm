@@ -76,7 +76,7 @@ func TestATrailContinuesItsChain(t *testing.T) {
 			t.Errorf("%s is not in the audit log\n%s", name, text)
 		}
 		for _, action := range actions {
-			if !strings.Contains(text, "action="+action+" principal=ada session_id=s1 source_ip=10.0.0.1 detail=map[]") {
+			if !strings.Contains(text, "action="+action+" principal=ada tenant_id=<nil> session_id=s1 session_tenant_id=<nil> source_ip=10.0.0.1 detail=map[]") {
 				t.Errorf("%s: %s is not in the log\n%s", name, action, text)
 			}
 		}

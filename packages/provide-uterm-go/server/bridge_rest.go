@@ -75,11 +75,19 @@ func (s *Server) authorizeHubRoute(w http.ResponseWriter, r *http.Request, worke
 		if !s.deps.Authz.IsAdmin(p) {
 			return deny(http.StatusForbidden, "admin role required", "admin_required")
 		}
-		return true
+		if p.TenantID == nil {
+			return true // the hub knows workers that no session describes, and says which it does not
+		}
 	}
 	def, ok := s.deps.Registry.GetDefinition(r.Context(), workerID)
-	if !ok {
+	if !ok || !s.deps.Authz.CanKnowOf(p, def) {
 		return deny(http.StatusNotFound, "unknown session: "+workerID, "unknown_session")
+	}
+	if kind == hubAdmin {
+		if !s.deps.Authz.Belongs(p, def) {
+			return deny(http.StatusForbidden, "admin role required", "admin_required")
+		}
+		return true
 	}
 	if kind == hubRead {
 		if !s.deps.Authz.CanReadSession(p, def) {
@@ -153,9 +161,10 @@ func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
 	hijackID := newHijackID()
 	wallNow := s.clock.Wall()
 	monoNow := s.clock.Monotonic()
+	acquirer := identityOf(principalOf(r))
 
 	okAcq, errKind, err := s.deps.Hub.TryAcquireRestHijack(
-		ctx, workerID, owner, leaseS, hijackID, monoNow, &principalOf(r).SubjectID)
+		ctx, workerID, owner, leaseS, hijackID, monoNow, &acquirer)
 	if err != nil {
 		s.hideError(w, detailError, http.StatusInternalServerError, hubOperationFailed, "hijack_acquire_failed", err, "worker_id", workerID)
 		return
@@ -299,11 +308,11 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 	over, stop := s.deps.Hub.Registry.UntilSessionEnds(workerID)
 	defer stop()
 	p := principalOf(r)
-	if !s.deps.Authz.HasCapability(p, "graphical.session.attach") {
-		detailError(w, http.StatusForbidden, "insufficient privileges")
+	if !s.authorizeHubRoute(w, r, workerID, hubHijack) {
 		return
 	}
-	if !s.authorizeHubRoute(w, r, workerID, hubHijack) {
+	if !s.deps.Authz.HasCapability(p, "graphical.session.attach") {
+		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
 
@@ -531,7 +540,7 @@ func (s *Server) leasedGraphicalSession(
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return nil, nil, false
 	}
-	if hs.AcquiredBy != nil && *hs.AcquiredBy != principalOf(r).SubjectID {
+	if hs.AcquiredBy != nil && *hs.AcquiredBy != identityOf(principalOf(r)) {
 		bridgeError(w, http.StatusForbidden, "hijack lease not owned by caller")
 		return nil, nil, false
 	}

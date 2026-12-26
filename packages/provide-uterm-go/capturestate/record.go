@@ -48,6 +48,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -59,7 +60,7 @@ const FormatVersion = 1
 // RequiredKeys are the definition's keys a file must have. Their defaults
 // would change what a session connects to and who may read it, so a file
 // without one is refused.
-var RequiredKeys = []string{"session_id", "connector_type", "connector_config", "owner", "visibility"}
+var RequiredKeys = []string{"session_id", "connector_type", "connector_config", "owner", "tenant_id", "visibility"}
 
 // MaxRecordBytes is the largest file read or written. A screen is a few tens
 // of KiB and the scrollback at most previous_scrollback_lines rows of one;
@@ -128,6 +129,7 @@ type Summary struct {
 	ID          string   `json:"id"`
 	DisplayName string   `json:"display_name"`
 	Owner       *string  `json:"owner"`
+	TenantID    *string  `json:"tenant_id"`
 	EndedAt     *float64 `json:"ended_at"`
 	Cols        int      `json:"cols"`
 	Rows        int      `json:"rows"`
@@ -137,7 +139,8 @@ type Summary struct {
 func (r *Record) Summary() Summary {
 	return Summary{
 		ID: r.SessionID(), DisplayName: r.Definition.DisplayName, Owner: r.Definition.Owner,
-		EndedAt: r.EndedAt, Cols: r.Cols, Rows: r.Rows,
+		TenantID: r.Definition.TenantID,
+		EndedAt:  r.EndedAt, Cols: r.Cols, Rows: r.Rows,
 	}
 }
 
@@ -274,6 +277,10 @@ var sessionFields = []struct {
 	{"recording_enabled", func(raw json.RawMessage) bool { return isNull(raw) || isBool(raw) }},
 	{"created_at", func(raw json.RawMessage) bool { s, ok := asString(raw); return ok && rfc3339.MatchString(s) }},
 	{"owner", func(raw json.RawMessage) bool { return isNull(raw) || isString(raw) }},
+	{"tenant_id", func(raw json.RawMessage) bool {
+		s, _ := asString(raw)
+		return isNull(raw) || isString(raw) && identity.Text(identity.CanonicalTenant(s)) == s && s != ""
+	}},
 	{"visibility", oneOf("public", "operator", "private")},
 	{"ephemeral", isBool},
 	{"presence", isBool},

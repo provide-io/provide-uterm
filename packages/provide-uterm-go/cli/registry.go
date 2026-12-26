@@ -238,6 +238,7 @@ func (r *SessionRegistryImpl) snapshotStatus(e *sessionEntry) *server.SessionSta
 		// there is a store to record into.
 		RecordingAvailable: r.recording != nil && r.recordingEnabled(e.def),
 		Owner:              e.def.Owner,
+		TenantID:           e.def.TenantID,
 		Visibility:         e.def.Visibility,
 		StoppedAt:          e.stoppedAt,
 

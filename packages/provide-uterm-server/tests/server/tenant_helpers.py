@@ -104,7 +104,8 @@ def is_type(kind: str) -> Callable[[Any], bool]:
 
 
 def authz_in_tenant() -> mock.MagicMock:
-    """A double of the authorizer, for which whoever asks is of the tenant of what they ask about."""
+    """A double of the authorizer, for which whoever asks is of the tenant of what they ask about, and may run programs."""
     double = mock.MagicMock(name="authz")
     double.belongs = double.can_know_of = double.reaches = mock.AsyncMock(return_value=True)
+    double.can_run_programs = mock.AsyncMock(return_value=True)
     return double

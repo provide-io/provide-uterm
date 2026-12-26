@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 )
 
 const outboxIdleLimit = 10 * time.Minute
@@ -108,12 +109,14 @@ func numberedFrame(t *testing.T, number int, kind string, characters int) string
 type slowBrowserRow struct {
 	Name  string
 	Steps []struct {
-		Send   [][2]any
-		HeldUp bool `json:"held_up"`
-		Reads  string
-		Frames *int
-		Silent bool
-		Idle   bool
+		Send      [][2]any
+		AtOnce    [][2]any `json:"at_once"`
+		ThenReads string   `json:"then_reads"`
+		HeldUp    bool     `json:"held_up"`
+		Reads     string
+		Frames    *int
+		Silent    bool
+		Idle      bool
 	}
 	Browsers map[string]struct {
 		Got    []any
@@ -139,7 +142,7 @@ func TestSlowBrowserCorpus(t *testing.T) {
 	if err := json.Unmarshal(raw, &golden); err != nil {
 		t.Fatal(err)
 	}
-	if golden.Limits.Waiting != maxWaitingChars || golden.Limits.FarBehind != farBehindChars || len(golden.Rows) < 14 {
+	if golden.Limits.Waiting != hub.MaxWaitingChars || golden.Limits.FarBehind != farBehindChars || len(golden.Rows) < 14 {
 		t.Fatalf("%+v, %d rows", golden.Limits, len(golden.Rows))
 	}
 	for _, row := range golden.Rows {
@@ -177,6 +180,18 @@ func replaySlowBrowsers(t *testing.T, row slowBrowserRow) {
 	close(sender)
 	for at, step := range row.Steps {
 		switch {
+		case step.AtOnce != nil:
+			<-sender
+			var all sync.WaitGroup
+			for _, frame := range step.AtOnce {
+				text := numberedFrame(t, count, frame[0].(string), int(frame[1].(float64)))
+				count++
+				all.Go(func() { toAll([]string{text}) })
+				synctest.Wait() // so that they come in order, and no time has passed
+			}
+			browsers[step.ThenReads].reads(nil)
+			all.Wait()
+			settled()
 		case step.Send != nil:
 			<-sender
 			var frames []string

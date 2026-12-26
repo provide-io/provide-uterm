@@ -67,8 +67,8 @@ func buildAuthenticator(
 	}
 
 	local := serverauth.NewLocalIdentityProvider(&cfg.Auth, apiKeys, guard.Guard)
-	local.Audit = func(action, principal string, detail map[string]any) {
-		trail.Record(audit.Event{Action: action, Principal: principal, Detail: detail})
+	local.Audit = func(action, principal string, tenant *string, detail map[string]any) {
+		trail.Record(audit.Event{Action: action, Principal: principal, TenantID: tenant, Detail: detail})
 	}
 	return local, devToken, nil
 }

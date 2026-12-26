@@ -37,6 +37,7 @@ func failingTargetsServer(t *testing.T) *testServer {
 		deps.GraphicalTargets = failingTargets{graphical.NewInMemoryRegistry()}
 	})
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	return ts
 }
 

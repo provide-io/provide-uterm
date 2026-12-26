@@ -37,8 +37,10 @@ func onlookers() map[string]onlooker {
 		"session_admin": {"admin", &serverauth.Principal{
 			SubjectID: "guest", Roles: serverauth.NewSet("admin"), AdminSessionScope: &here,
 		}},
-		"operator": {"operator", &serverauth.Principal{SubjectID: "carol", Roles: serverauth.NewSet("operator")}},
-		"viewer":   {"viewer", &serverauth.Principal{SubjectID: "dave", Roles: serverauth.NewSet("viewer")}},
+		"tenant_admin": {"admin", &serverauth.Principal{SubjectID: "boss", TenantID: new("acme"), Roles: serverauth.NewSet("admin")}},
+		"outsider":     {"viewer", &serverauth.Principal{SubjectID: "boss", TenantID: new("globex"), Roles: serverauth.NewSet("admin")}},
+		"operator":     {"operator", &serverauth.Principal{SubjectID: "carol", Roles: serverauth.NewSet("operator")}},
+		"viewer":       {"viewer", &serverauth.Principal{SubjectID: "dave", Roles: serverauth.NewSet("viewer")}},
 	}
 }
 
@@ -47,6 +49,13 @@ type onlookingBrowser struct {
 	onlooker
 	mu   sync.Mutex
 	sent []string
+}
+
+func (b *onlookingBrowser) OnlyWatches() bool { return onlyWatches(b.onlooker) }
+
+// onlyWatches is whether somebody is of another tenant than the sessions are.
+func onlyWatches(person onlooker) bool {
+	return person.principal.TenantID != nil && *person.principal.TenantID != "acme"
 }
 
 func (b *onlookingBrowser) serverPrincipal() *serverauth.Principal { return b.principal }
@@ -132,10 +141,11 @@ func TestFanoutOutcomesCorpus(t *testing.T) {
 			browsers[workerID] = onlook(t, ts.hub, workerID)
 			if workerID != "secret" { // which alice may not read
 				ts.reg.add(workerID, "alice", "public")
+				ts.reg.inTenant(workerID, new("acme"))
 			}
 		}
-		group := &fanout.Group{GroupID: "g1", Name: "g", WorkerIDs: members, CreatedBy: "alice"}
-		if _, err := ts.srv.fanout.CreateGroup(group, "alice"); err != nil {
+		group := &fanout.Group{GroupID: "g1", Name: "g", WorkerIDs: members, CreatedBy: "/alice"}
+		if _, err := ts.srv.fanout.CreateGroup(group, "/alice"); err != nil {
 			t.Fatal(err)
 		}
 		held, err := ts.srv.fanout.Send(ctx, "g1", row.Command, onlookers()["admin"].principal, new(1), new(200))
@@ -186,7 +196,8 @@ func TestFanoutOutcomesCorpus(t *testing.T) {
 // a held command whole, and what an admin who connects later is shown.
 func TestApprovalsShownCorpus(t *testing.T) {
 	var corpus struct {
-		Held []struct {
+		Tenants map[string]*string
+		Held    []struct {
 			ID, Status string
 			WorkerID   string   `json:"worker_id"`
 			WorkerIDs  []string `json:"worker_ids"`
@@ -207,6 +218,10 @@ func TestApprovalsShownCorpus(t *testing.T) {
 	ctx := context.Background()
 
 	ts := newTestServer(t, nil)
+	for workerID, tenant := range corpus.Tenants {
+		ts.reg.add(workerID, "alice", "public")
+		ts.reg.inTenant(workerID, tenant)
+	}
 	for _, held := range corpus.Held {
 		ts.hub.Approvals.Add(&hub.ApprovalRequest{
 			ID: held.ID, WorkerID: held.WorkerID, WorkerIDs: held.WorkerIDs, IsFanout: len(held.WorkerIDs) != 0,
@@ -223,6 +238,7 @@ func TestApprovalsShownCorpus(t *testing.T) {
 	typed := corpus.Typed
 	ts = newTestServer(t, nil)
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", corpus.Tenants["w1"])
 	browsers := onlook(t, ts.hub, "w1")
 	typist := &silentApprovalBrowser{}
 	if _, err := ts.hub.RegisterBrowser(ctx, "w1", typist, "admin", false); err != nil {
@@ -261,7 +277,7 @@ func connectedTo(t *testing.T, ts *testServer, workerID string, person onlooker)
 			t.Error(err)
 			return
 		}
-		browser := &browserConn{wsBase: wsBase{conn: conn}, principal: person.principal}
+		browser := &browserConn{wsBase: wsBase{conn: conn}, principal: person.principal, onlyWatches: onlyWatches(person)}
 		state, err := ts.hub.RegisterBrowser(r.Context(), workerID, browser, person.role, true)
 		if err != nil || !ts.srv.browserHandshake(r.Context(), workerID, browser, person.role, false, state) {
 			t.Error("the handshake failed", err)

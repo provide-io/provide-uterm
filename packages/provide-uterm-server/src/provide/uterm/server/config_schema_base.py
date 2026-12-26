@@ -11,6 +11,9 @@ from pydantic import BaseModel, ConfigDict
 SERVER_BUILTIN_CONNECTOR_TYPES = frozenset({"shell", "ssh", "telnet", "websocket", "ushell"})
 # Its commands work with the server's own rights: it fetches whatever address it is told.
 ADMIN_ONLY_CONNECTOR_TYPES = frozenset({"ushell"})
+# They reach the server's own machine: whoever says what such a session runs, or which
+# socket it reads, does that with the server's own account.
+HOST_CONNECTOR_TYPES = frozenset({"pty", "pty_capture"})
 
 
 class ServerBaseModel(BaseModel):

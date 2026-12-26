@@ -37,7 +37,7 @@ func fanoutHub(t *testing.T) (h *TermHub, clock *ManualClock, deciders, others [
 	t.Helper()
 	h, clock = newTestHub(t, nil)
 	may := map[BrowserConn]bool{}
-	h.MayDecide = func(ws BrowserConn) bool { return may[ws] }
+	h.MayDecide = func(ws BrowserConn, _ *ApprovalRequest) bool { return may[ws] }
 	for _, workerID := range []string{"w1", "w2"} {
 		registerWorkerState(h, workerID, &fakeWorkerWS{})
 		decider, other := newHookBrowser(workerID+"-decider"), newHookBrowser(workerID+"-other")

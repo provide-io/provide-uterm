@@ -115,7 +115,7 @@ func (s *Server) handleUpdatePreviousSession(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	kept, listedNow := store.PreviousSummary(id)
-	if !listedNow {
+	if !listedNow || !s.deps.Authz.Belongs(principalOf(r), &kept.Definition) {
 		detailError(w, http.StatusNotFound, unknown)
 		return
 	}
@@ -146,7 +146,7 @@ func (s *Server) handleUpdatePreviousSession(w http.ResponseWriter, r *http.Requ
 		detailError(w, http.StatusNotFound, unknown)
 		return
 	}
-	s.audit(r, "previous_session.update", id, body)
+	s.audit(r, "previous_session.update", id, kept.Definition.TenantID, body)
 	writeJSON(w, http.StatusOK, rec.Summary())
 }
 
