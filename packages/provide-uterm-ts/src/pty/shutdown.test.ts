@@ -37,3 +37,13 @@ it("reaps a program that ignores the hangup", async () => {
   expect(backend.isAlive()).toBe(false);
   expect(() => process.kill(backend.pid, 0)).toThrow();
 });
+
+it("lets a hangup handler run for 600 milliseconds before escalating", async () => {
+  const command = "trap 'sleep 0.6; echo finished; exit' HUP; echo ready; while :; do sleep 0.05; done";
+  const backend = await spawnNodePty({ command: "/bin/sh", args: ["-c", command] });
+  onTestFinished(() => backend.close());
+  let output = "";
+  await expect.poll(() => (output += new TextDecoder().decode(backend.read()))).toContain("ready");
+  await backend.close();
+  expect(new TextDecoder().decode(backend.read())).toContain("finished");
+});

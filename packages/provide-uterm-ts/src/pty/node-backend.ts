@@ -174,9 +174,9 @@ export async function spawnNodePty(options: SpawnOptions): Promise<PtyBackend & 
     });
   });
   let closing: Promise<void> | undefined;
-  function waitForExit(): Promise<void> {
+  function waitForExit(timeoutMs: number): Promise<void> {
     return new Promise((resolve) => {
-      const timer = setTimeout(resolve, 500);
+      const timer = setTimeout(resolve, timeoutMs);
       void exited.then(() => {
         clearTimeout(timer);
         resolve();
@@ -189,10 +189,10 @@ export async function spawnNodePty(options: SpawnOptions): Promise<PtyBackend & 
     // On Unix kill() sends SIGHUP. Leave the master open and onData draining
     // while a handler saves its state. Closing the master could hang it up again.
     child.kill();
-    await waitForExit();
+    await waitForExit(1000);
     if (alive && (child as Descriptor).fd !== undefined) {
       child.kill("SIGKILL");
-      await waitForExit();
+      await waitForExit(500);
     }
   }
 
