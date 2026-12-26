@@ -286,7 +286,6 @@ func TestDeniedTelemetryCorpus(t *testing.T) {
 		method, path := http.MethodPost, row.Path
 		if strings.HasSuffix(path, "/snapshot") {
 			method = http.MethodGet
-			path = strings.Replace(path, "/h1/", "/00000000-0000-4000-8000-000000000000/", 1) // the id of a lease
 		}
 		rec := ts.do(method, path, "{}", caller)
 		status := int(row.Event.Metadata["status"].(float64))

@@ -58,7 +58,7 @@ CALLER: dict[str, Any] = {
 DENIED_PATHS = [
     "/worker/private/disconnect_worker",
     "/worker/missing/hijack/acquire",
-    "/worker/private/hijack/h1/snapshot",
+    "/worker/private/hijack/00000000-0000-4000-8000-000000000000/snapshot",
     "/worker/private/hijack/acquire",
     "/worker/private/input_mode",
 ]

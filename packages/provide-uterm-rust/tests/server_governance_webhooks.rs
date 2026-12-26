@@ -105,9 +105,7 @@ async fn who_is_refused_is_reported_as_in_the_reference() {
     let cases = corpus["cases"].as_array().unwrap();
     assert_eq!(cases.len(), 5);
     for case in cases {
-        // The reference asks the check alone, which takes any hijack id.
         let path = case["path"].as_str().unwrap();
-        let path = &path.replace("/h1/", &format!("/{}/", "1".repeat(32)));
         let is_read = path.ends_with("snapshot");
         let (method, body) = if is_read {
             ("GET", None)

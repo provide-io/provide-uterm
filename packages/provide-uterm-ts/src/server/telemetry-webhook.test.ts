@@ -240,9 +240,8 @@ describe("the server tells it", () => {
   it.each(DENIED)("of who was denied $path", async ({ event: expected, path, status }) => {
     const server = await watched();
     const method = path.endsWith("/snapshot") ? "GET" : "POST";
-    const leased = path.replace("/h1/", "/00000000-0000-4000-8000-000000000000/");
     const mallory = bearer("mallory", ["viewer"]);
-    expect((await ask(server, method, leased, method === "POST" ? {} : undefined, mallory)).status).toBe(status);
+    expect((await ask(server, method, path, method === "POST" ? {} : undefined, mallory)).status).toBe(status);
     expect(server.events).toEqual([{ ...expected, timestamp: expect.any(Number) }]);
   });
 
