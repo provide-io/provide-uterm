@@ -382,6 +382,53 @@ impl fmt::Debug for GraphicalTargetRecord {
     }
 }
 
+/// A public key and the person or program that it stands for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SshKeyRecord {
+    /// Primary key: `SHA256:` and 43 characters.
+    pub fingerprint: String,
+    /// The type and the key, without a comment.
+    pub public_key: String,
+    /// The type, such as `ssh-ed25519`.
+    pub key_type: String,
+    /// What its owner calls it.
+    pub name: String,
+    /// Whom it stands for.
+    pub subject_id: String,
+    /// Their tenant, if they have one.
+    pub tenant_id: Option<String>,
+    /// What they may do with it.
+    pub role: String,
+    /// Creation time.
+    pub created_at: f64,
+    /// Who registered it.
+    pub created_by: String,
+    /// When its owner last signed in in the ordinary way.
+    pub last_seen_at: f64,
+    /// When it last opened a session.
+    pub last_used_at: Option<f64>,
+    /// Only a key that an admin added for somebody has an end, and only such a
+    /// key goes without the idle limit.
+    pub expires_at: Option<f64>,
+}
+
+impl SshKeyRecord {
+    pub(super) fn validate(&self) -> Result<()> {
+        id("fingerprint", &self.fingerprint)?;
+        text("public_key", &self.public_key, MAX_SECRET_BYTES)?;
+        text("key_type", &self.key_type, MAX_ID_BYTES)?;
+        text("name", &self.name, MAX_NAME_BYTES)?;
+        text("subject_id", &self.subject_id, MAX_NAME_BYTES)?;
+        opt_text("tenant_id", self.tenant_id.as_ref(), MAX_NAME_BYTES)?;
+        text("role", &self.role, MAX_ID_BYTES)?;
+        time("created_at", self.created_at)?;
+        text("created_by", &self.created_by, MAX_NAME_BYTES)?;
+        time("last_seen_at", self.last_seen_at)?;
+        opt_time("last_used_at", self.last_used_at)?;
+        opt_time("expires_at", self.expires_at)
+    }
+}
+
 /// The persisted audit-chain head.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuditHead {

@@ -120,14 +120,11 @@ public sealed class HumanVncLeaseTests
         var token = server.TokenWith("admin", null, ["admin"], scopes);
         using var client = HijackClient.WithBearer(server.BaseUrl, token);
         var lease = (string)(await client.AcquireAsync(C100Server.Session, owner: "me", leaseS: 60))["hijack_id"]!;
-        using var viewer = new ClientWebSocket();
-        viewer.Options.SetRequestHeader("Authorization", "Bearer " + token);
-        viewer.Options.CollectHttpResponseDetails = true;
-        var refused = await Record.ExceptionAsync(() => viewer.ConnectAsync(
-            new Uri($"ws{server.BaseUrl[4..]}/worker/{C100Server.Session}/hijack/{lease}/gui/vnc"), CancellationToken.None));
+        upstream.EnqueueEof();
+        var end = await VncDoorTests.KnockAsync(
+            server.BaseUrl, $"/worker/{C100Server.Session}/hijack/{lease}/gui/vnc", ("Authorization", "Bearer " + token));
 
-        Assert.Equal((allowed, allowed ? 1 : 0), (refused is null, opened));
-        Assert.Equal(allowed ? HttpStatusCode.SwitchingProtocols : HttpStatusCode.Forbidden, viewer.HttpStatusCode);
+        Assert.Equal(allowed ? (1000, "relay closed", 1) : (1008, "insufficient privileges", 0), (end.Code, end.Reason, opened));
     }
 
     private static async Task UntilAsync(Func<bool> done)

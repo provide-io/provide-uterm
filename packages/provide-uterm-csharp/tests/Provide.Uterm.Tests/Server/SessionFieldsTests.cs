@@ -24,8 +24,9 @@ public sealed class SessionFieldsTests
         return (answer.StatusCode, await C100Server.ReadJsonAsync(answer));
     }
 
-    private static Task<C100Server> StartAsync() => C100Server.StartAsync(new()
+    private static Task<C100Server> StartAsync(string kind = "shell") => C100Server.StartAsync(new()
     {
+        Configure = config => config.Sessions[^1].ConnectorType = kind,
         Deps = (cfg, hub) => C100Server.Default(cfg, hub, recording: new InMemoryStore()),
     });
 
@@ -126,7 +127,7 @@ public sealed class SessionFieldsTests
     [Fact]
     public async Task Every_field_that_may_change_does_and_no_other()
     {
-        await using var server = await StartAsync();
+        await using var server = await StartAsync("ushell"); // it takes any setting
         using var http = server.Http(server.AdminToken);
         var (status, session) = await SendAsync(http, HttpMethod.Patch, "/api/sessions/demo", """
             {"display_name": "D", "visibility": "private", "auto_start": "off", "tags": ["x"], "recording_enabled": true, "owner": "bob",
@@ -134,7 +135,7 @@ public sealed class SessionFieldsTests
             """);
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal(
-            ("demo", "D", "shell", "private", "bob", "hijack", false, true),
+            ("demo", "D", "ushell", "private", "bob", "hijack", false, true),
             (Text(session, "session_id"), Text(session, "display_name"), Text(session, "connector_type"), Text(session, "visibility"),
                 Text(session, "owner"), Text(session, "input_mode"), session.GetProperty("auto_start").GetBoolean(),
                 session.GetProperty("recording_enabled").GetBoolean()));

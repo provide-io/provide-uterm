@@ -538,7 +538,10 @@ async fn a_session_runs_while_its_agent_is_there() {
     let first = connect(&server, "t").await;
     becomes(true).await;
     // Another agent takes over. The end of the first is not the tunnel's.
+    let mut first = first;
     let second = connect(&server, "t").await;
+    let reason = "another connection of this worker took over".to_owned();
+    assert_eq!(close_of(&mut first).await, (4409, reason));
     say_goodbye(first).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(connected().await);

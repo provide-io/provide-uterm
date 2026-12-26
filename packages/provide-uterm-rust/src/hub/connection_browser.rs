@@ -12,14 +12,14 @@ use futures_util::future::join_all;
 use serde_json::{json, Value};
 use tokio::time::timeout;
 
-use super::encode::{encode_browser_frame, kind, object};
+use super::encode::{encode_browser_frame, encode_typed, kind, object};
 use super::errors::{HubError, ResumeStoreError, WebSocketRejection};
 use super::eventbus::Event;
 use super::ext::{PrincipalRef, Role};
 use super::models::WorkerTermState;
 use super::registry::WorkerRegistry;
 use super::reservation::{Deadline, SlotKind, Step};
-use super::router_broadcast::send_to_browser;
+use super::router_broadcast::{send_to_browser, HIJACK_STATE};
 use super::router_redaction::is_content;
 use super::socket::BrowserConn;
 use super::termhub::TermHub;
@@ -286,6 +286,9 @@ impl TermHub {
         frame: &Event,
         ws: &BrowserConn,
     ) -> Result<String, HubError> {
+        if kind(frame) == HIJACK_STATE {
+            return Ok(encode_typed(&self.hijack_state_msg_for(worker_id, ws)));
+        }
         if !is_content(kind(frame)) {
             return Ok(encode_browser_frame(frame));
         }

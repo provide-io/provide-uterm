@@ -14,12 +14,13 @@ use std::time::Duration;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::auth::Peer;
 use super::routes::RouteGroup;
 use super::state::AppState;
 use crate::audit::{announce, log, AuditChain, AuditChainError, AuditEvent};
+use crate::redaction::redact_credentials;
 
 /// The caller's address as audit records name it.
 #[derive(Debug, Clone)]
@@ -76,6 +77,33 @@ impl Audit<'_> {
             "audit_chain_append_failed action={action} error={failure}"
         ));
     }
+}
+
+/// How much of a command the audit log keeps, in characters.
+const AUDITED_COMMAND_CHARS: usize = 120;
+
+/// Records that `principal` sent `command` to a group of sessions, by whichever
+/// way it came. `send_id` is `None` when the server stopped in the middle.
+pub(super) async fn record_fanout(
+    state: &AppState,
+    principal: &str,
+    source: &SourceIp,
+    group_id: &str,
+    send_id: Option<&str>,
+    command: &str,
+) {
+    // Redacted whole: a cut could leave part of a secret that no rule knows.
+    let command = redact_credentials(command);
+    let command: String = command.chars().take(AUDITED_COMMAND_CHARS).collect();
+    Audit {
+        action: "fanout.send",
+        principal,
+        session_id: "",
+        source,
+        detail: json!({"group_id": group_id, "send_id": send_id, "command": command}),
+    }
+    .record(state)
+    .await;
 }
 
 /// The loop that remembers the chain's head.

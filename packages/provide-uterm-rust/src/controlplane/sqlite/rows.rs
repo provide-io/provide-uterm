@@ -9,7 +9,7 @@ use rusqlite::{Error, Row};
 
 use crate::controlplane::{
     ApprovalRecord, ApprovalState, GraphicalTargetRecord, LeaseRecord, LifecycleState,
-    ResumeTokenRecord, SessionRecord, SessionTokenRecord, Visibility,
+    ResumeTokenRecord, SessionRecord, SessionTokenRecord, SshKeyRecord, Visibility,
 };
 
 /// Reads a column holding one of an enum's spellings.
@@ -114,5 +114,22 @@ pub(super) fn graphical_target(row: &Row<'_>) -> rusqlite::Result<GraphicalTarge
         created_at: row.get("created_at")?,
         updated_by: row.get("updated_by")?,
         updated_at: row.get("updated_at")?,
+    })
+}
+
+pub(super) fn ssh_key(row: &Row<'_>) -> rusqlite::Result<SshKeyRecord> {
+    Ok(SshKeyRecord {
+        fingerprint: row.get("fingerprint")?,
+        public_key: row.get("public_key")?,
+        key_type: row.get("key_type")?,
+        name: row.get("name")?,
+        subject_id: row.get("subject_id")?,
+        tenant_id: row.get("tenant_id")?,
+        role: row.get("role")?,
+        created_at: row.get("created_at")?,
+        created_by: row.get("created_by")?,
+        last_seen_at: row.get("last_seen_at")?,
+        last_used_at: row.get("last_used_at")?,
+        expires_at: row.get("expires_at")?,
     })
 }

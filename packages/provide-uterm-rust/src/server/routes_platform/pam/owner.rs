@@ -314,4 +314,15 @@ mod tests {
         assert_eq!(read_answer(b"{", "n"), Err("body_unparseable"));
         assert_eq!(read_answer(b"\xff", "n"), Err("body_unparseable"));
     }
+
+    #[test]
+    fn an_answer_that_nests_too_deep_is_none() {
+        for (text, want) in crate::pycompat::nestingcorpus::door("owner_hook") {
+            let got = match read_answer(text.as_bytes(), "n") {
+                Ok(changes) => json!({"owner": changes["owner"]}),
+                Err(error) => json!({"error": error}),
+            };
+            assert_eq!(got, want);
+        }
+    }
 }

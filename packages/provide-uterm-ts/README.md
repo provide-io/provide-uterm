@@ -203,7 +203,11 @@ Object for each session. It has the routes, the wire format, the bindings and
 the tables of the Python one in `packages/provide-uterm-cloudflare`, so it can
 take over a deployment of that. What it deliberately does otherwise is in
 [`docs/cloudflare-divergence-matrix.md`](../../docs/cloudflare-divergence-matrix.md#the-typescript-worker).
-A session with the `ushell` connector gets no shell.
+
+A session with the `ushell` connector is a small command shell in its object,
+for admins alone: `sessions`, `kv`, `storage`, `env`, `fetch`, `render`, `cast`.
+It evaluates no code and shows no secret. It runs as long as somebody is
+connected, and what it shows is recorded like the output of a worker.
 
 To deploy it:
 

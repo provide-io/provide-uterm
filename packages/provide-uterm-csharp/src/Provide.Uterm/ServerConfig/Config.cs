@@ -247,6 +247,12 @@ public sealed class SessionDefinition
     /// <summary>What <see cref="Visibility"/> may be.</summary>
     public static readonly IReadOnlyList<string> Visibilities = ["public", "operator", "private"];
 
+    /// <summary>
+    /// The connectors whose commands work with the server's own rights: ushell fetches
+    /// whatever address it is told. A hosted <c>pty</c> is a ushell here until it starts a program.
+    /// </summary>
+    public static readonly IReadOnlyList<string> AdminOnlyConnectorTypes = ["ushell", "pty"];
+
     /// <summary>What <see cref="ConnectorType"/> may be.</summary>
     public static readonly IReadOnlyList<string> ConnectorTypes = ["pty", "shell", "ssh", "telnet", "ushell", "websocket"];
 

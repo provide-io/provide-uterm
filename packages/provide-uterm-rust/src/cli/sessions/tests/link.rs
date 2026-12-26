@@ -6,6 +6,7 @@
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{accept_hdr_async, WebSocketStream};
 
@@ -161,16 +162,12 @@ async fn a_restarted_session_has_a_bridge_of_its_own() {
     let hub = linked(&rig).await;
     rig.create(Value::Object(host.session("a"))).await;
     rig.sessions.start("a").await.expect("started");
-    drop(host.accept().await);
+    let peer = host.accept().await;
     let mut first = attached(&hub).await;
     first.hello().await;
-    let entry = rig.sessions.inner.find("a").expect("there");
-    eventually("the upstream is gone", || {
-        entry.connector().is_some_and(|c| !c.is_connected())
-    })
-    .await;
-    rig.sessions.start("a").await.expect("started");
+    drop(peer);
     first.gone().await;
+    rig.sessions.start("a").await.expect("started");
     let mut peer = host.accept().await;
     let mut second = attached(&hub).await;
     peer.write_all(b"second run").await.expect("sent");
@@ -218,14 +215,13 @@ async fn a_worker_that_reconnects_says_the_mode_there_is_now() {
     assert!(rig.status("a").await.connected, "the terminal stayed");
 }
 
-/// An id the worker's endpoint cannot carry.
 #[tokio::test]
 async fn a_session_the_hub_cannot_reach_does_not_run() {
     let (rig, host) = (rig(), Host::new().await);
-    let _hub = linked(&rig).await;
-    let id = "a".repeat(150);
-    rig.create(Value::Object(host.session(&id))).await;
-    let status = rig.sessions.start(&id).await.expect("an answer");
+    // The worker's endpoint would become part of the query.
+    rig.sessions.attach_to("http://hub.example/?", None);
+    rig.create(Value::Object(host.session("a"))).await;
+    let status = rig.sessions.start("a").await.expect("an answer");
     assert_eq!(status.lifecycle_state, SessionLifecycle::Stopped);
     assert!(status.last_error.is_some());
     // It hung up again.
@@ -257,4 +253,92 @@ async fn a_recorded_session_is_recorded_until_it_is_told_not_to() {
     let events = rig.store.get_entries("a", &query).expect("events");
     let text = serde_json::to_string(&events).expect("json");
     assert!(text.contains("on the record"), "{text}");
+}
+
+fn reference(state: &str) -> Value {
+    crate::cli::testing::golden("sessionruntime_golden.json")[state].take()
+}
+
+/// Nobody stopped it, so it says why it is stopped, and what its program ran
+/// is not run again.
+#[tokio::test]
+async fn a_session_whose_peer_hung_up_is_stopped() {
+    let (rig, host) = (rig(), Host::new().await);
+    let hub = linked(&rig).await;
+    rig.create(Value::Object(host.session("a"))).await;
+    rig.sessions.start("a").await.expect("started");
+    let mut peer = host.accept().await;
+    let mut worker = attached(&hub).await;
+    worker.hello().await;
+    peer.write_all(b"goodbye").await.expect("sent");
+    drop(peer);
+    // Its viewers still see what it said last.
+    worker.next("snapshot", |s| row(s) == "goodbye").await;
+    worker.gone().await;
+    let ended = rig.settles("a", SessionLifecycle::Stopped).await;
+    assert_eq!(wire(&ended), reference("upstream_ended"));
+    let again = tokio::time::timeout(Duration::from_millis(100), host.listener.accept()).await;
+    assert!(again.is_err(), "it was started again");
+    // By somebody it is, and the reason is gone.
+    let started = rig.sessions.start("a").await.expect("started");
+    assert_eq!(wire(&started), reference("recovered"));
+    let _peer = host.accept().await;
+    attached(&hub).await.hello().await;
+}
+
+/// One that nobody serves ends as well.
+#[tokio::test]
+async fn a_session_without_a_hub_ends_with_its_peer() {
+    let (rig, host) = (rig(), Host::new().await);
+    rig.create(Value::Object(host.session("a"))).await;
+    rig.sessions.start("a").await.expect("started");
+    drop(host.accept().await);
+    let ended = rig.settles("a", SessionLifecycle::Stopped).await;
+    assert_eq!(wire(&ended), reference("upstream_ended"));
+}
+
+#[tokio::test]
+async fn a_session_whose_hub_is_away_says_so_until_it_is_back() {
+    let (rig, host) = (rig(), Host::new().await);
+    let hub = linked(&rig).await;
+    rig.create(Value::Object(host.session("a"))).await;
+    rig.sessions.start("a").await.expect("started");
+    let _peer = host.accept().await;
+    let mut worker = attached(&hub).await;
+    worker.hello().await;
+    drop(worker);
+    let away = rig.settles("a", SessionLifecycle::Starting).await;
+    let mut wanted = reference("reconnecting");
+    assert!(away.last_error.is_some());
+    // What the connection says of its end is no text of ours.
+    wanted["last_error"] = json!(away.last_error);
+    assert_eq!(wire(&away), wanted);
+    attached(&hub).await.hello().await;
+    let back = rig.settles("a", SessionLifecycle::Running).await;
+    assert_eq!(wire(&back), reference("recovered"));
+}
+
+/// Two workers of one id would displace each other for ever.
+#[tokio::test]
+async fn a_session_that_another_worker_took_over_is_stopped() {
+    let (rig, host) = (rig(), Host::new().await);
+    let hub = linked(&rig).await;
+    rig.create(Value::Object(host.session("a"))).await;
+    rig.sessions.start("a").await.expect("started");
+    let mut peer = host.accept().await;
+    let mut worker = attached(&hub).await;
+    worker.hello().await;
+    let code = u16::try_from(reference("replaced_close_code").as_u64().expect("a code"));
+    let replaced = CloseFrame {
+        code: code.expect("a code").into(),
+        reason: "another connection of this worker took over".into(),
+    };
+    worker.socket.close(Some(replaced)).await.expect("closed");
+    worker.gone().await;
+    let ended = rig.settles("a", SessionLifecycle::Stopped).await;
+    assert_eq!(wire(&ended), reference("replaced"));
+    // Its terminal went with it.
+    within(peer.read_to_end(&mut Vec::new()))
+        .await
+        .expect("closed");
 }

@@ -38,6 +38,25 @@ fn fingerprints_text_and_binary_forms() {
     assert_eq!(fingerprint(&binary).expect("binary"), TEST_FP);
 }
 
+/// One Ed25519 key in 43 ends in a byte that reads as space.
+#[test]
+fn every_byte_of_a_binary_key_counts() {
+    let key = binary_pubkey(TEST_KEY.as_bytes()).unwrap();
+    let seen = |blob: &[u8]| fingerprint(blob).unwrap();
+    for space in *b"\t\n\x0b\x0c\r " {
+        let ends = [&key[..key.len() - 1], &[space]].concat();
+        let begins = [&[space], key.as_slice()].concat();
+        for blob in [&ends, &begins] {
+            let digest = KEY_BASE64.encode(Sha256::digest(blob));
+            let wanted = format!("SHA256:{}", digest.trim_end_matches('='));
+            assert_eq!(seen(blob), wanted);
+        }
+        // The text of a key names the same key.
+        let line = format!(" ssh-ed25519 {} alice\n", KEY_BASE64.encode(&ends));
+        assert_eq!(seen(line.as_bytes()), seen(&ends));
+    }
+}
+
 #[test]
 fn fingerprint_errors() {
     assert!(matches!(

@@ -430,13 +430,13 @@ fn creation_times() {
     assert!(load("[[sessions]]\nsession_id = \"s\"\ncreated_at = 07:32:00").is_err());
 }
 
-/// Python's `\w`: numerals count, marks do not.
+/// Numerals count; marks and numbers that are no digits do not.
 #[test]
 fn session_ids() {
-    for good in ["\u{b2}", "\u{2177}", "\u{1c}s", "s\n", "_-"] {
+    for good in ["\u{663}", "\u{2177}", "\u{1c}s", "s\n", "_-"] {
         session(&json!({"session_id": good})).unwrap();
     }
-    for bad in ["a\u{301}", "a\u{200b}", "a.b", "../x", "a b"] {
+    for bad in ["\u{b2}", "a\u{301}", "a\u{200b}", "a.b", "../x", "a b"] {
         assert!(session(&json!({"session_id": bad})).is_err(), "{bad}");
     }
 }

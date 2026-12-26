@@ -10,7 +10,9 @@
 use std::sync::Arc;
 
 use super::errors::PolicyGateError;
-use super::eventbus::{Delivery, Event, EventBus, EventBusError, ScreenPattern, Subscription};
+use super::eventbus::{
+    Delivery, Event, EventBus, EventBusError, ScreenPattern, Subscription, Until,
+};
 use super::ext::{OutputPolicyGate, PolicyContext};
 use super::router_redaction::{is_content_event, redact_event};
 use super::socket::BrowserConn;
@@ -55,7 +57,7 @@ impl std::fmt::Debug for View {
 }
 
 impl EventReader {
-    /// Waits for the next event; `None` once the worker is gone. Like
+    /// Waits for the next event; `None` once there will be no more. Like
     /// [`Subscription::recv`] it can be cancelled without losing one.
     pub async fn recv(&self) -> Option<Unread> {
         match self.events.recv().await {
@@ -98,7 +100,7 @@ impl TermHub {
     /// Subscribes `reader` to the events of `worker_id`. `event_types` of `None`
     /// accepts every type; `pattern` filters on the screen the reader is shown,
     /// as matching the stored one would tell what is hidden. Without a reader
-    /// nothing is hidden.
+    /// nothing is hidden. `until` says how long.
     ///
     /// # Errors
     /// The bus refuses the subscription, or the gate or identity provider fails.
@@ -109,10 +111,11 @@ impl TermHub {
         event_types: Option<&[&str]>,
         pattern: Option<&str>,
         reader: Option<&BrowserConn>,
+        until: Until,
     ) -> Result<EventReader, WatchError> {
         let policy = self.config().output_policy_gate.as_ref().zip(reader);
         let Some((gate, reader)) = policy else {
-            let events = bus.watch(worker_id, event_types, pattern)?;
+            let events = bus.watch_until(worker_id, event_types, pattern, until)?;
             return Ok(EventReader { events, view: None });
         };
         let pattern = pattern
@@ -121,7 +124,7 @@ impl TermHub {
             .map_err(EventBusError::from)?;
         let context = self.prepare_policy_context(reader, worker_id, Some("output"));
         let context = context.await?;
-        let events = bus.watch(worker_id, event_types, None)?;
+        let events = bus.watch_until(worker_id, event_types, None, until)?;
         let view = View {
             hub: self.clone(),
             gate: Arc::clone(gate),
