@@ -134,4 +134,43 @@ public sealed class CaptureNotifyTests
         }
         finally { folder.Delete(true); }
     }
+
+    [Fact]
+    public async Task Invalid_login_cannot_start_the_server_account_and_a_close_still_reaches_the_relay()
+    {
+        if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())) return;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = limit.Token;
+        var dir = Directory.CreateTempSubdirectory("pam-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "pam.sock");
+            await using var relay = new TinyHttpServer();
+            await using var world = await C100Server.StartAsync(new() { Configure = cfg =>
+            {
+                cfg.Sessions.Clear();
+                cfg.Pam.NotifySocket = path;
+                cfg.Pam.Mode = "notify";
+                cfg.Pam.AutoSession = true;
+                cfg.Pam.AutoSessionCommand = "/unused";
+                cfg.Pam.RelayUrl = relay.Url("");
+                cfg.Pam.RelayToken = Guid.NewGuid().ToString("N");
+            } });
+            using var peer = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            await peer.ConnectAsync(new UnixDomainSocketEndPoint(path), ct);
+            using var stream = new NetworkStream(peer, ownsSocket: false);
+            foreach (var kind in new[] { "open", "close" })
+            {
+                var line = JsonSerializer.Serialize(new { @event = kind, username = "invalid user", pid = 11 });
+                await stream.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"), ct);
+                var request = await relay.Requests.Reader.ReadAsync(ct);
+                Assert.StartsWith("POST /api/pam-events ", request, StringComparison.Ordinal);
+                using var json = JsonDocument.Parse(request[(request.IndexOf('\n') + 1)..]);
+                Assert.Equal(kind, Text(json.RootElement, "event"));
+                Assert.Equal(kind == "open", json.RootElement.TryGetProperty("mode", out _));
+                Assert.Empty(world.Deps.Registry.ListWithDefinitions());
+            }
+        }
+        finally { dir.Delete(true); }
+    }
 }

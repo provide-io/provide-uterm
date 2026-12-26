@@ -89,4 +89,52 @@ public sealed class CaptureRelayTests
         }
         finally { dir.Delete(true); }
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tunnel_starts_with_the_current_screen_and_only_forwards_input_to_a_shell(bool writable)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = limit.Token;
+        const string id = "pam-ada-console";
+        await using var world = await C100Server.StartAsync(new() { Start = false });
+        await using var desk = await Provide.Uterm.Tests.Cli.TunnelDesk.OpenAsync();
+        var worker = new RecordingWorker();
+        Assert.True(await world.Hub.Conn.RegisterWorkerAsync(id, worker));
+        world.Hub.Registry.Get(id)!.LastSnapshot = new() { ["type"] = "snapshot", ["screen"] = "one\ntwo" };
+        var url = desk.Url.Replace("http", "ws", StringComparison.Ordinal) + "/tunnel/t-1";
+        await using var tunnel = new Provide.Uterm.TunnelClient.Client(url);
+        using var http = new HttpMessageInvoker(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+        var bridge = new UtermServer.PamBridge(id, world.Hub, tunnel, writable, ct);
+        try
+        {
+            await bridge.StartAsync(http, ct);
+            var peer = await desk.Opened.WaitAsync(ct);
+            await peer.UntilAsync(far => far.Frames.Any(frame => frame.Channel == 1 &&
+                System.Text.Encoding.UTF8.GetString(frame.Payload).Contains("one\r\ntwo", StringComparison.Ordinal)));
+            await peer.SendAsync(0, "ignored");
+            await peer.SendAsync(1, "typed");
+            if (writable) await worker.Typed.Task.WaitAsync(ct);
+            await peer.SendAsync(1, "", 1);
+            while (bridge.IsActive) await Task.Delay(5, ct);
+            Assert.Equal(writable, worker.Typed.Task.IsCompleted);
+        }
+        finally
+        {
+            await bridge.StopAsync();
+            world.Hub.Conn.DeregisterWorker(id, worker);
+        }
+    }
+
+    private sealed class RecordingWorker : Provide.Uterm.Hub.IWorkerWs
+    {
+        internal TaskCompletionSource Typed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
+        {
+            if (payload == "typed") Typed.TrySetResult();
+            return Task.CompletedTask;
+        }
+    }
 }
