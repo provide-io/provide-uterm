@@ -9,11 +9,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
-use tokio::sync::oneshot;
+use tokio::sync::oneshot::{self, error::TryRecvError};
+use tokio::sync::Notify;
 use tokio::time::{sleep, timeout};
 
 use super::context::{AnimatedResult, CommandOutput, ShellContext};
 use super::dispatcher::CommandDispatcher;
+use super::kept::KeptScreen;
 use super::linebuffer::LineBuffer;
 use super::output::{BANNER, CLEAR_SCREEN, PROMPT};
 use super::web::Web;
@@ -31,6 +33,8 @@ const PROTOCOL_VERSION: u32 = 1;
 const DEFAULT_FRAME_DELAY: Duration = Duration::from_millis(100);
 /// The bounds of the delay between frames, in seconds.
 const FRAME_DELAY_RANGE: (f64, f64) = (0.001, 3600.0);
+/// A completed line that is Ctrl+C.
+const CTRL_C: &str = "\x03";
 /// The size a snapshot reports.
 const SNAPSHOT_SIZE: (u32, u32) = (80, 24);
 
@@ -94,41 +98,91 @@ pub struct ConnectorConfig {
     pub web: Web,
 }
 
+/// A frame that waits to be polled.
+struct Waiting {
+    frame: Frame,
+    /// Whether it is of an animation, with which it goes.
+    is_drawn: bool,
+}
+
 #[derive(Default)]
 struct State {
     connected: bool,
     welcomed: bool,
     flow_paused: bool,
     buffer: LineBuffer,
-    pending: VecDeque<Frame>,
-    /// The last output, which a fresh viewer's snapshot shows.
-    last_screen: String,
+    pending: VecDeque<Waiting>,
+    /// What was handed out so far, for whoever comes late. Not what still waits:
+    /// nobody has seen that, and everybody is going to.
+    shown: KeptScreen,
+    /// Dropping it ends the animation last started.
+    animation: Option<oneshot::Sender<()>>,
+}
+
+impl State {
+    fn show(&mut self, text: String) -> Frame {
+        self.shown.add(&text);
+        term(text)
+    }
+
+    /// Ends the animation, if there is one, and drops what it drew and nobody has
+    /// seen yet. Whoever ends it has the prompt or the next frames to show.
+    fn stop_animation(&mut self) {
+        self.animation = None;
+        self.pending.retain(|waiting| !waiting.is_drawn);
+    }
+
+    /// What there is to be seen since the last time, if somebody may see it now.
+    fn take(&mut self) -> Vec<Frame> {
+        if !self.connected || self.flow_paused {
+            return Vec::new();
+        }
+        if !mem::replace(&mut self.welcomed, true) {
+            return vec![worker_hello("open"), self.show(format!("{BANNER}{PROMPT}"))];
+        }
+        let pending = mem::take(&mut self.pending);
+        let frames: Vec<Frame> = pending.into_iter().map(|waiting| waiting.frame).collect();
+        for text in frames.iter().filter_map(|frame| frame["data"].as_str()) {
+            self.shown.add(text);
+        }
+        frames
+    }
 }
 
 /// The state shared with a playing animation.
 #[derive(Default)]
-struct Shared(Mutex<State>);
+struct Shared {
+    state: Mutex<State>,
+    /// Told whenever there is something to be polled.
+    ready: Notify,
+}
+
+/// Whether an animation was ended.
+fn is_over(cancelled: &mut oneshot::Receiver<()>) -> bool {
+    !matches!(cancelled.try_recv(), Err(TryRecvError::Empty))
+}
 
 impl Shared {
     /// The state. No code panics while holding it, so a poisoned lock holds a
     /// good state all the same. Never held across an await.
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Queues a frame if there is room.
-    fn offer(&self, text: &str) -> bool {
+    /// Queues output, unless `may` says no when it is asked under the lock.
+    fn offer(&self, text: &str, is_drawn: bool, may: impl FnOnce(&State) -> bool) -> bool {
         let mut state = self.lock();
-        if state.pending.len() >= MAX_PENDING_FRAMES {
+        if !may(&state) {
             return false;
         }
-        text.clone_into(&mut state.last_screen);
-        state.pending.push_back(term(text));
+        let frame = term(text);
+        state.pending.push_back(Waiting { frame, is_drawn });
+        self.ready.notify_one();
         true
     }
 
-    /// Plays an animation until it ends or `cancelled` resolves, then queues
-    /// the prompt.
+    /// Plays an animation until it ends, and then queues the prompt, or until
+    /// `cancelled` resolves.
     async fn play(&self, animation: AnimatedResult, mut cancelled: oneshot::Receiver<()>) {
         let (shortest, longest) = FRAME_DELAY_RANGE;
         let delay = if animation.fps > 0.0 {
@@ -136,13 +190,16 @@ impl Shared {
         } else {
             DEFAULT_FRAME_DELAY
         };
-        'playing: loop {
+        loop {
             for text in &animation.frames {
                 loop {
                     if timeout(delay, &mut cancelled).await.is_ok() {
-                        break 'playing;
+                        return;
                     }
-                    if self.offer(text) {
+                    let has_room = |state: &State| state.pending.len() < MAX_PENDING_FRAMES;
+                    if self.offer(text, true, |state| {
+                        has_room(state) && !is_over(&mut cancelled)
+                    }) {
                         break;
                     }
                 }
@@ -151,12 +208,7 @@ impl Shared {
                 break;
             }
         }
-        let mut state = self.lock();
-        // Room beyond the frames' for the prompts of animations replaced
-        // while nobody polls.
-        if state.pending.len() < 2 * MAX_PENDING_FRAMES {
-            state.pending.push_back(term(PROMPT));
-        }
+        self.offer(PROMPT, true, |_| !is_over(&mut cancelled));
     }
 }
 
@@ -169,8 +221,12 @@ pub struct UshellConnector {
     display_name: String,
     dispatcher: CommandDispatcher,
     shared: Arc<Shared>,
-    /// Dropping it cancels the animation last started.
-    animation: Mutex<Option<oneshot::Sender<()>>>,
+}
+
+impl Drop for UshellConnector {
+    fn drop(&mut self) {
+        self.shared.lock().stop_animation();
+    }
 }
 
 impl UshellConnector {
@@ -189,7 +245,6 @@ impl UshellConnector {
             display_name,
             dispatcher: CommandDispatcher::with_web(context, config.web),
             shared: Arc::default(),
-            animation: Mutex::default(),
         }
     }
 
@@ -202,12 +257,14 @@ impl UshellConnector {
     /// Connects.
     pub fn start(&self) {
         self.shared.lock().connected = true;
+        self.shared.ready.notify_one();
     }
 
-    /// Disconnects, and cancels a playing animation.
+    /// Disconnects, and ends a playing animation.
     pub fn stop(&self) {
-        self.shared.lock().connected = false;
-        self.replace_animation(None);
+        let mut state = self.shared.lock();
+        state.connected = false;
+        state.stop_animation();
     }
 
     /// Whether the session is connected.
@@ -216,100 +273,126 @@ impl UshellConnector {
         self.shared.lock().connected
     }
 
-    /// The welcome on the first call after connecting, then what an animation
-    /// queued. With nothing queued, waits [`POLL_DELAY`] first.
+    /// The welcome on the first call after connecting, then what
+    /// [`type_keys`](Self::type_keys) and an animation queued. With nothing
+    /// queued, waits [`POLL_DELAY`] first.
     pub async fn poll_messages(&self) -> Vec<Frame> {
-        {
+        let frames = {
             let mut state = self.shared.lock();
-            if !state.connected || state.flow_paused {
-                return Vec::new();
+            let frames = state.take();
+            if !frames.is_empty() || !state.connected || state.flow_paused {
+                return frames;
             }
-            if !mem::replace(&mut state.welcomed, true) {
-                return vec![worker_hello("open"), term(format!("{BANNER}{PROMPT}"))];
-            }
-            if !state.pending.is_empty() {
-                return mem::take(&mut state.pending).into();
-            }
-        }
+            frames
+        };
         sleep(POLL_DELAY).await;
-        Vec::new()
+        frames
+    }
+
+    /// What there is to be polled, at once.
+    pub(crate) fn take(&self) -> Vec<Frame> {
+        self.shared.lock().take()
+    }
+
+    /// Resolves when there is something to be polled, if nobody else waits.
+    pub(crate) async fn ready(&self) {
+        self.shared.ready.notified().await;
     }
 
     /// Processes keystrokes, runs the lines they complete, and returns the
     /// output. An animation is queued for [`poll_messages`](Self::poll_messages)
     /// instead.
     pub async fn handle_input(&self, data: &str) -> Vec<Frame> {
+        let mut output = Vec::new();
+        self.run(data, |text| output.push(text)).await;
+        let mut state = self.shared.lock();
+        output.into_iter().map(|text| state.show(text)).collect()
+    }
+
+    /// Processes keystrokes, and queues the output as it comes: the echo before the
+    /// command has an answer.
+    pub async fn type_keys(&self, data: &str) {
+        let queue = |text: String| {
+            self.shared.offer(&text, false, |_| true);
+        };
+        self.run(data, queue).await;
+    }
+
+    /// Carries out what was typed, and calls `show` with each output.
+    async fn run(&self, data: &str, mut show: impl FnMut(String) + Send) {
         let (echo, completed) = {
             let mut state = self.shared.lock();
             state.buffer.feed(data);
             (state.buffer.take_echo(), state.buffer.take_completed())
         };
-        let mut output = Vec::new();
         if !echo.is_empty() {
-            output.push(echo);
+            show(echo);
         }
         for line in completed {
+            if line == CTRL_C {
+                self.shared.lock().stop_animation();
+            }
             // Not the line itself, which may hold a secret (`kv set`).
             provide_telemetry::get_logger(Some("uterm.shell"))
                 .debug(&format!("ushell_dispatch line_bytes={}", line.len()));
             match self.dispatcher.dispatch(&line).await {
-                CommandOutput::Text(text) => output.extend(text),
+                CommandOutput::Text(text) => text.into_iter().for_each(&mut show),
                 CommandOutput::Animated(animation) => self.animate(animation),
             }
         }
-        if let Some(last) = output.last() {
-            self.shared.lock().last_screen.clone_from(last);
-        }
-        output.into_iter().map(term).collect()
     }
 
     /// Plays an animation in place of the one playing.
     pub(super) fn animate(&self, animation: AnimatedResult) {
         let (cancel, cancelled) = oneshot::channel();
-        self.replace_animation(Some(cancel));
+        {
+            let mut state = self.shared.lock();
+            state.stop_animation();
+            if !state.connected {
+                return;
+            }
+            state.animation = Some(cancel);
+        }
         let shared = Arc::clone(&self.shared);
         tokio::spawn(async move { shared.play(animation, cancelled).await });
-    }
-
-    fn replace_animation(&self, cancel: Option<oneshot::Sender<()>>) {
-        let mut animation = self
-            .animation
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        *animation = cancel;
     }
 
     /// Handles a control action: `flow_pause` and `flow_resume` withhold and
     /// release polled output, `snapshot_request` returns a snapshot. The rest
     /// is ignored, the hijack actions among it: the shell is always
     /// interactive.
+    #[must_use]
     pub fn handle_control(&self, action: &str) -> Vec<Frame> {
         match action {
             "flow_pause" => self.shared.lock().flow_paused = true,
-            "flow_resume" => self.shared.lock().flow_paused = false,
+            "flow_resume" => {
+                self.shared.lock().flow_paused = false;
+                self.shared.ready.notify_one();
+            }
             "snapshot_request" => return vec![self.snapshot()],
             _ => {}
         }
         Vec::new()
     }
 
-    /// A snapshot: the last output if there was any, else the prompt line.
+    /// A snapshot: all that was shown and can still be seen, as it was written.
+    /// Empty before the welcome was polled.
     #[must_use]
     pub fn snapshot(&self) -> Frame {
         let state = self.shared.lock();
         let current = state.buffer.current_line();
-        let screen = if state.last_screen.is_empty() {
-            format!("ushell {}\r\n{PROMPT}{current}", self.session_id)
+        let screen = state.shown.text().to_owned();
+        let (x, y) = if screen.is_empty() {
+            (0, 0)
         } else {
-            state.last_screen.clone()
+            (PROMPT.chars().count() + current.chars().count(), 1)
         };
-        let x = PROMPT.chars().count() + current.chars().count();
         let (cols, rows) = SNAPSHOT_SIZE;
         frame([
             ("type", json!("snapshot")),
             ("screen_hash", json!(screen_hash(&screen))),
             ("screen", Value::String(screen)),
-            ("cursor", json!({"x": x, "y": 1})),
+            ("cursor", json!({"x": x, "y": y})),
             ("cols", json!(cols)),
             ("rows", json!(rows)),
             ("cursor_at_end", json!(true)),
@@ -332,9 +415,11 @@ impl UshellConnector {
     }
 
     /// Drops the line being typed and clears the screen.
+    #[must_use]
     pub fn clear(&self) -> Vec<Frame> {
-        self.shared.lock().buffer.clear();
-        vec![term(format!("{CLEAR_SCREEN}{PROMPT}"))]
+        let mut state = self.shared.lock();
+        state.buffer.clear();
+        vec![state.show(format!("{CLEAR_SCREEN}{PROMPT}"))]
     }
 
     /// Accepts a mode, which changes nothing, and advertises it.

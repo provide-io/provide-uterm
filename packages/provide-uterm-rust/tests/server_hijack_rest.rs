@@ -68,6 +68,25 @@ fn check(case: &str, expected: &Value, actual: &Value, mask: &Value) {
     }
 }
 
+/// Whoever may set the mode may not take over for that, nor the other way round.
+#[tokio::test]
+async fn the_mode_and_the_lease_need_a_right_each() {
+    let server = Setup::new().start().await;
+    let _worker = worker(&server, "s").await;
+    for (right, mode, lease) in [("mode", 200, 403), ("hijack", 403, 200)] {
+        let scope = format!("session.read session.control.{right}");
+        let admin = token("root", "admin", json!({"scope": scope}));
+        for (path, body, status) in [
+            ("input_mode", json!({"input_mode": "hijack"}), mode),
+            ("hijack/acquire", json!({"lease_s": 60}), lease),
+        ] {
+            let reply = post(&server, &format!("/worker/s/{path}"), &admin, body).await;
+            assert_eq!(reply.status, status, "{right} {path} {}", reply.body);
+        }
+    }
+    server.stop().await;
+}
+
 /// The reference's answers, one after the other.
 #[tokio::test]
 async fn recorded_requests() {
