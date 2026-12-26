@@ -8669,6 +8669,36 @@
       "status": 200,
       "body": [
        {
+        "fingerprint": "SHA256:GzR35RNt/iHfCRdHsr92hK1pi5eZLLOxaAe1CjEHv+Q",
+        "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKu7DRhPX56Yxp4NAkYvb2raF1F8TNH1/wBWRZq7EH2W",
+        "key_type": "ssh-ed25519",
+        "name": "c",
+        "subject_id": "alice",
+        "tenant_id": "globex",
+        "role": "operator",
+        "created_at": 1800000000.0,
+        "created_by": "alice",
+        "last_seen_at": 1800000000.0,
+        "last_used_at": null,
+        "expires_at": null,
+        "refused": null
+       },
+       {
+        "fingerprint": "SHA256:RaW0bJg8+xATNjNms91lthMiiiGUbEe5ACdqlRqLAmM",
+        "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ83iACLwky4wQggJR9cQVaCx73d8ghvscCDLzucQPy5",
+        "key_type": "ssh-ed25519",
+        "name": "a",
+        "subject_id": "alice",
+        "tenant_id": "acme",
+        "role": "operator",
+        "created_at": 1800000000.0,
+        "created_by": "alice",
+        "last_seen_at": 1800000000.0,
+        "last_used_at": null,
+        "expires_at": null,
+        "refused": null
+       },
+       {
         "fingerprint": "SHA256:dL0ZkK9TrnkKRhk/tNGOTngB4XdNUr/yZ8/ZzIlpaoA",
         "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA5Wl1RJRptV3pKCiIFS9E8BBb2qoqBl7VXDNcmjy7bi",
         "key_type": "ssh-ed25519",
@@ -8678,6 +8708,21 @@
         "role": "operator",
         "created_at": 1800000000.0,
         "created_by": "alice",
+        "last_seen_at": 1800000000.0,
+        "last_used_at": null,
+        "expires_at": null,
+        "refused": null
+       },
+       {
+        "fingerprint": "SHA256:fGgFhv6RxvTiXcujMw5CP7bvTOUJBT4xTnMWL5IfVeI",
+        "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBQ/YWmDky+7jptU3iH1s87T167lBBx/jsQnz74hGUrH",
+        "key_type": "ssh-ed25519",
+        "name": "b",
+        "subject_id": "bob",
+        "tenant_id": "acme",
+        "role": "viewer",
+        "created_at": 1800000000.0,
+        "created_by": "bob",
         "last_seen_at": 1800000000.0,
         "last_used_at": null,
         "expires_at": null,
@@ -8815,25 +8860,6 @@
      "audit": []
     },
     {
-     "what": "root of None removes the key a",
-     "at": 1800000000,
-     "person": {
-      "subject": "root",
-      "role": "admin",
-      "tenant": null
-     },
-     "method": "DELETE",
-     "path": "/api/ssh-keys/SHA256%3ARaW0bJg8%2BxATNjNms91lthMiiiGUbEe5ACdqlRqLAmM",
-     "answer": {
-      "status": 404,
-      "body": {
-       "detail": "unknown SSH key"
-      }
-     },
-     "closed": [],
-     "audit": []
-    },
-    {
      "what": "share:public:guest removes the key a",
      "at": 1800000000,
      "person": {
@@ -8917,6 +8943,135 @@
       "body": {
        "detail": "unknown SSH key"
       }
+     },
+     "closed": [],
+     "audit": []
+    },
+    {
+     "what": "bob of None removes the key b",
+     "at": 1800000000,
+     "person": {
+      "subject": "bob",
+      "role": "operator",
+      "tenant": null
+     },
+     "method": "DELETE",
+     "path": "/api/ssh-keys/SHA256%3AfGgFhv6RxvTiXcujMw5CP7bvTOUJBT4xTnMWL5IfVeI",
+     "answer": {
+      "status": 404,
+      "body": {
+       "detail": "unknown SSH key"
+      }
+     },
+     "closed": [],
+     "audit": []
+    },
+    {
+     "what": "root of None removes the key b",
+     "at": 1800000000,
+     "person": {
+      "subject": "root",
+      "role": "admin",
+      "tenant": null
+     },
+     "method": "DELETE",
+     "path": "/api/ssh-keys/SHA256%3AfGgFhv6RxvTiXcujMw5CP7bvTOUJBT4xTnMWL5IfVeI",
+     "answer": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "fingerprint": "SHA256:fGgFhv6RxvTiXcujMw5CP7bvTOUJBT4xTnMWL5IfVeI"
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "ssh_key.remove",
+       "session_id": "",
+       "principal": "root",
+       "detail": {
+        "fingerprint": "SHA256:fGgFhv6RxvTiXcujMw5CP7bvTOUJBT4xTnMWL5IfVeI",
+        "subject": "bob",
+        "name": "b"
+       }
+      }
+     ]
+    },
+    {
+     "what": "root of None removes the key c",
+     "at": 1800000000,
+     "person": {
+      "subject": "root",
+      "role": "admin",
+      "tenant": null
+     },
+     "method": "DELETE",
+     "path": "/api/ssh-keys/SHA256%3AGzR35RNt%2FiHfCRdHsr92hK1pi5eZLLOxaAe1CjEHv%2BQ",
+     "answer": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "fingerprint": "SHA256:GzR35RNt/iHfCRdHsr92hK1pi5eZLLOxaAe1CjEHv+Q"
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "ssh_key.remove",
+       "session_id": "",
+       "principal": "root",
+       "detail": {
+        "fingerprint": "SHA256:GzR35RNt/iHfCRdHsr92hK1pi5eZLLOxaAe1CjEHv+Q",
+        "subject": "alice",
+        "name": "c"
+       }
+      }
+     ]
+    },
+    {
+     "what": "root of None removes the key d",
+     "at": 1800000000,
+     "person": {
+      "subject": "root",
+      "role": "admin",
+      "tenant": null
+     },
+     "method": "DELETE",
+     "path": "/api/ssh-keys/SHA256%3AdL0ZkK9TrnkKRhk%2FtNGOTngB4XdNUr%2FyZ8%2FZzIlpaoA",
+     "answer": {
+      "status": 200,
+      "body": {
+       "ok": true,
+       "fingerprint": "SHA256:dL0ZkK9TrnkKRhk/tNGOTngB4XdNUr/yZ8/ZzIlpaoA"
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "ssh_key.remove",
+       "session_id": "",
+       "principal": "root",
+       "detail": {
+        "fingerprint": "SHA256:dL0ZkK9TrnkKRhk/tNGOTngB4XdNUr/yZ8/ZzIlpaoA",
+        "subject": "alice",
+        "name": "d"
+       }
+      }
+     ]
+    },
+    {
+     "what": "root looks at all keys",
+     "at": 1800000000,
+     "person": {
+      "subject": "root",
+      "role": "admin",
+      "tenant": null
+     },
+     "method": "GET",
+     "path": "/api/ssh-keys?all=true",
+     "answer": {
+      "status": 200,
+      "body": []
      },
      "closed": [],
      "audit": []

@@ -529,13 +529,16 @@ def seeing() -> dict[str, Any]:
             person("alice", tenant="globex"),
             person("alice", tenant=None),
             person("root", "admin", "globex"),
-            nowhere,
         ):
             at.remove(who, "a", f"{who['subject']} of {who['tenant']} removes the key a")
         at.remove(person("share:public:guest"), "a")
         at.remove(ALICE, "never registered")
         at.remove(ROOT, "a")
         at.remove(ROOT, "a", "once more")
+        at.remove(person("bob", tenant=None), "b", "bob of None removes the key b")
+        for key in "bcd":
+            at.remove(nowhere, key, f"root of None removes the key {key}")
+        at.list(nowhere, everybody=True)
         return at.said
 
 
