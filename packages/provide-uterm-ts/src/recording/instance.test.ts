@@ -183,6 +183,8 @@ describe("a session recording", () => {
     storeType: "local",
     directory: "",
     webhookUrl: null,
+    webhookSecret: null,
+    webhookTimeoutS: 2,
     maxBytes: 0,
     controlChannelMode: "exclude",
     redactSensitive: false,

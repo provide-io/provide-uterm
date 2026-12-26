@@ -6,6 +6,12 @@
 /** What a browser is sent, as one of its session's browsers. */
 
 import { encodeControlFrame, encodeTerminalData } from "../control-channel/index.ts";
+import {
+  MSG_CONTROL_TRANSFER,
+  MSG_PRESENCE_LEAVE,
+  MSG_PRESENCE_SYNC,
+  MSG_PRESENCE_UPDATE,
+} from "../deckmux/protocol.ts";
 import { makeHijackStateFrame } from "../frames/index.ts";
 import { monoToWall } from "./frames.ts";
 import type { Connection, WorkerTermState } from "./models.ts";
@@ -47,6 +53,32 @@ export function hijackOwnerLabel(isDashboard: boolean, isRest: boolean, holdsLea
     return "other";
   }
   return undefined;
+}
+
+/**
+ * All that says who is in a session, or who types in it from elsewhere: for the
+ * people of its tenant, and not for whoever only watches it.
+ */
+const ABOUT_PEOPLE: ReadonlySet<unknown> = new Set([
+  MSG_PRESENCE_SYNC,
+  MSG_PRESENCE_LEAVE,
+  MSG_CONTROL_TRANSFER,
+  MSG_PRESENCE_UPDATE,
+  "fanout_input",
+]);
+
+/**
+ * Whether a browser, or whoever else reads, is there to watch a public session
+ * of a tenant that its person is not of. It gets the terminal, and neither
+ * meets the people in the session nor hears what they are about to do.
+ */
+export function onlyWatches(reader: unknown): boolean {
+  return (reader as { onlyWatches?: boolean }).onlyWatches === true;
+}
+
+/** Whether `ws` is a browser that `message` is for. */
+export function isFor(ws: Connection, message: Record<string, unknown>): boolean {
+  return !ABOUT_PEOPLE.has(message.type) || !onlyWatches(ws);
 }
 
 /** Who may be holding a worker. */

@@ -144,7 +144,6 @@ describe("the security posture", () => {
       sessions: { onRemoved: [] } as never,
       recordings: runtimes,
       version: "0",
-      controlPlaneBackend: "memory",
       startupTime: 0,
       now: () => 1_700_000_000,
     });

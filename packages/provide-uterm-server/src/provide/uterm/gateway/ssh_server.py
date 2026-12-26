@@ -37,6 +37,11 @@ MAX_CONNECTIONS = 1_000
 MAX_SHELLS = 10
 KEEPALIVE_S = 30
 
+#: The most columns and rows that a terminal is taken to have. Its client may say
+#: any number of 32 bits, and what it is shown can be as long as it is high.
+MAX_COLUMNS = 1_000
+MAX_ROWS = 1_000
+
 #: How much typing is kept for a server that does not take it yet.
 _MAX_TYPED_BYTES = 64 * 1024
 
@@ -236,8 +241,14 @@ class Shell(asyncssh.SSHServerSession[bytes]):
     # --- what the visit asks ---
 
     @property
+    def size(self) -> tuple[int, int]:
+        """The columns and rows of the window as it is now."""
+        columns, rows, *_pixels = self._chan.get_terminal_size()
+        return min(columns, MAX_COLUMNS), min(rows, MAX_ROWS)
+
+    @property
     def rows(self) -> int:
-        return int(self._chan.get_terminal_size()[1])
+        return self.size[1]
 
     async def read(self) -> bytes:
         while not self._typed and not self._gone:

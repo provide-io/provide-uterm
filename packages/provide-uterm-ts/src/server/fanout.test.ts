@@ -254,6 +254,8 @@ describe("a command for a group from a browser", () => {
       records.map(({ event: action, detail }) => ({
         action,
         principal: "root",
+        tenant_id: null,
+        session_tenant_id: null,
         session_id: "",
         source_ip: "198.51.100.7",
         detail: { ...detail, ...ids },

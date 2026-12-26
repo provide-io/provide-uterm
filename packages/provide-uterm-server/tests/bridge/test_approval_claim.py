@@ -16,6 +16,7 @@ def _pending(req_id: str = "r1") -> ApprovalRequest:
         id=req_id,
         worker_id="w1",
         submitter_id="s1",
+        submitter_tenant_id=None,
         command="rm -rf /",
         status=ApprovalStatus.PENDING,
         created_at=0.0,

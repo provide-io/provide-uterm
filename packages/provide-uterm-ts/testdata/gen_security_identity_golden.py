@@ -144,7 +144,8 @@ from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server import egress
 from provide.uterm.server.app.factory_tunnel_auth import share_session_id_for, share_session_patterns
 from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
-from provide.uterm.server.authorization import AuthorizationService, WebhookAuthorizationProvider
+from provide.uterm.server.authorization import AuthorizationService
+from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.fanout._controller import FanOutController
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
 from provide.uterm.server.bridge.hub import TermHub

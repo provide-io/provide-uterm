@@ -14,6 +14,7 @@
 import { describe, expect, it } from "vitest";
 import { HTTP_METHODS } from "../api-routes/index.ts";
 import { anonymousPrincipal } from "../serverauth/index.ts";
+import { serveGateways, testGateway } from "../testing/gateway.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { ask, serve } from "../testing/served.ts";
@@ -41,6 +42,7 @@ const GUARDED = [
   "DELETE /api/sessions/{session_id}/webhooks/{webhook_id}",
   "DELETE /api/tunnels/{tunnel_id}/tokens",
   "GET /api/approvals",
+  "GET /api/durability/capabilities",
   "GET /api/fanout/groups",
   "GET /api/graphical-targets",
   "GET /api/graphical-targets/{target_id}",
@@ -108,6 +110,16 @@ const GUARDED = [
   "PUT /api/profiles/{profile_id}",
 ];
 
+/** For somebody the server knows, where there are SSH gateways. */
+const OF_GATEWAYS = [
+  "DELETE /api/ssh-keys/{*fingerprint}",
+  "GET /api/gateway/sessions",
+  "GET /api/ssh-keys",
+  "GET /app/ssh-keys",
+  "POST /api/gateway/key",
+  "POST /api/ssh-keys",
+];
+
 /** The paths that are upgraded, for somebody the server knows. */
 const SOCKETS = [
   "WS /tunnel/{worker_id}",
@@ -173,6 +185,18 @@ describe("a caller nobody knows", () => {
       const there = route.replace("HEAD", "GET").replace("{*", "{");
       // One the reference does not have is nobody's until somebody decides otherwise.
       expect(new Map(answered).get(route), route).toBe(reference.get(there) ?? 401);
+    }
+  });
+
+  it("finds what is about SSH keys only where there are gateways, and has no use of it", async () => {
+    const { app } = serveGateways([testGateway()]);
+    const others = new Set(build().app.routes.map(({ method, template }) => `${method} ${template}`));
+    const added = app.routes.filter(({ method, template }) => !others.has(`${method} ${template}`));
+    expect(added.map(({ method, template }) => `${method} ${template}`).sort()).toEqual(OF_GATEWAYS);
+    for (const { method, template } of added) {
+      const path = template.replace(/\{\*?\w+\}/g, "x");
+      const { status } = await app.handle(new Request(`http://127.0.0.1${path}`, { method }));
+      expect([template, status]).toEqual([template, 401]);
     }
   });
 

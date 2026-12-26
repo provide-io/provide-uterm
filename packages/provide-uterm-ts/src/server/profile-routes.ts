@@ -27,7 +27,7 @@ import {
 } from "./feature.ts";
 import { ProfileStore, ProfileValidationError, profileFrom } from "./profile-store.ts";
 import { jsonObject } from "./request-body.ts";
-import { answered, INSUFFICIENT_PRIVILEGES } from "./session-access.ts";
+import { answered, INSUFFICIENT_PRIVILEGES, tenantNamed } from "./session-access.ts";
 
 const storeOf = perApp(
   (app) => new ProfileStore(settingsOf<{ directory: string }>(app, "profiles").directory, app.clock),
@@ -39,7 +39,8 @@ async function profileOf(app: AppServices, call: RouteCall, toChange = false): P
   const profileId = call.params.profile_id as string;
   const unknown = refusal(404, `unknown profile: ${profileId}`);
   const profile = storeOf(app).get(profileId);
-  if (profile === undefined) {
+  // One of another tenant is answered as one that is not there.
+  if (profile === undefined || !(await authorization.belongs(call.principal, profile))) {
     return unknown;
   }
   const may = toChange
@@ -69,13 +70,16 @@ const newId = (prefix: string): string => `${prefix}-${randomUUID().replaceAll("
 
 const stripped = (value: unknown): string => pyStrip(pyStr(value));
 
-/** `GET /api/profiles`: one's own and the shared ones, and all of them for an admin. */
+/** `GET /api/profiles`: one's own and the shared ones, and all of the tenant for an admin. */
 async function list(app: AppServices, { principal }: RouteCall): Promise<Response> {
   const { authorization } = app.hub;
   const reader = (await authorization.isAdmin(principal)) ? undefined : principal.subject_id;
   const shown: ConnectionProfile[] = [];
   for (const profile of visibleProfiles(storeOf(app).all(), reader)) {
-    if (await authorization.canUseConnector(principal, profile.connector_type)) {
+    if (
+      (await authorization.canUseConnector(principal, profile.connector_type)) &&
+      (await authorization.belongs(principal, profile))
+    ) {
       shown.push(profile);
     }
   }
@@ -94,6 +98,10 @@ async function create(app: AppServices, { principal, request }: RouteCall): Prom
   if (!(await app.hub.authorization.canUseConnector(principal, pyStr(body.connector_type ?? null)))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
+  const named = tenantNamed(body);
+  if (named !== undefined) {
+    return named;
+  }
   const given = (name: string): unknown => (pyTruthy(body[name] ?? null) ? body[name] : null);
   const text = (name: string): string | null => (given(name) === null ? null : stripped(given(name)) || null);
   const port = given("port");
@@ -108,6 +116,7 @@ async function create(app: AppServices, { principal, request }: RouteCall): Prom
       profileFrom({
         profile_id: newId("profile"),
         owner: principal.subject_id,
+        tenant_id: principal.tenant_id,
         name: stripped(given("name") ?? "Unnamed"),
         connector_type: pyStr(connector_type),
         host: text("host"),
@@ -138,7 +147,7 @@ async function update(app: AppServices, call: RouteCall): Promise<Response> {
   if (profile instanceof Response) {
     return profile;
   }
-  return body instanceof Response ? body : described(() => storeOf(app).update(profile, body));
+  return body instanceof Response ? body : (tenantNamed(body) ?? described(() => storeOf(app).update(profile, body)));
 }
 
 /** `DELETE /api/profiles/{profile_id}`. */
@@ -165,6 +174,10 @@ async function connect(app: AppServices, call: RouteCall): Promise<Response> {
   if (body instanceof Response) {
     return body;
   }
+  const named = tenantNamed(body);
+  if (named !== undefined) {
+    return named;
+  }
   const { host, port, username, name, connector_type, input_mode, tags, recording_enabled } = profile;
   const known = Object.entries({ host, port, username, password: body.password ?? null });
   const sessionId = newId("connect");
@@ -180,6 +193,7 @@ async function connect(app: AppServices, call: RouteCall): Promise<Response> {
       ephemeral: true,
       visibility: "private",
       owner: principal.subject_id,
+      tenant_id: principal.tenant_id,
       ...(recording_enabled ? { recording_enabled } : {}),
     });
     auditEvent(app, call, "session.create", sessionId, { profile_id: profile.profile_id });

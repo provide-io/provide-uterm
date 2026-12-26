@@ -141,11 +141,9 @@ export function known(subject: string, roles: string[], scope?: string): ServerP
 /** What the workers' token is wherever the harness connects one. */
 export const WORKER_TOKEN = "worker-token"; // pragma: allowlist secret
 
-/** Connect a worker to `hub`, which was made with {@link WORKER_TOKEN}. */
-export async function joinWorker(hub: SessionHub, workerId = "w1"): Promise<FakeSocket> {
-  const socket = new FakeSocket().serve((connection) =>
-    serveWorker(hub, workerId, connection, `Bearer ${WORKER_TOKEN}`),
-  );
+/** Connect a worker to `hub`, which was made with `token`. */
+export async function joinWorker(hub: SessionHub, workerId = "w1", token = WORKER_TOKEN): Promise<FakeSocket> {
+  const socket = new FakeSocket().serve((connection) => serveWorker(hub, workerId, connection, `Bearer ${token}`));
   await settled();
   return socket;
 }
@@ -156,6 +154,7 @@ export interface Joining {
   role?: BrowserRole;
   principal?: ServerPrincipal;
   dismissed?: () => Dismissal | undefined;
+  onlyWatches?: boolean;
   broken?: boolean;
 }
 
@@ -167,8 +166,10 @@ export async function joinBrowser(hub: SessionHub, joining: Joining = {}): Promi
   const { workerId = "w1", role = "admin", principal = known("alice", [role]) } = joining;
   const socket = new FakeSocket();
   socket.broken = joining.broken ?? false;
-  const { dismissed = () => undefined } = joining;
-  socket.serve((connection) => serveBrowser(hub, workerId, connection, principal, role, dismissed, BROWSER_ADDRESS));
+  const { dismissed = () => undefined, onlyWatches } = joining;
+  socket.serve((connection) =>
+    serveBrowser(hub, workerId, connection, principal, role, dismissed, BROWSER_ADDRESS, onlyWatches),
+  );
   await settled();
   return socket;
 }

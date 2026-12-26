@@ -35,6 +35,7 @@ def _add_approval(hub: TermHub, request_id: str, command: str, origin: MagicMock
         request_id,
         "w1",
         "submitter",
+        None,
         command,
         ApprovalStatus.PENDING,
         time.time(),

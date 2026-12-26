@@ -36,6 +36,7 @@ describe("filling a configured entry out", () => {
       recording_enabled: null,
       created_at: CREATED,
       owner: null,
+      tenant_id: null,
       visibility: "public",
       ephemeral: false,
     });

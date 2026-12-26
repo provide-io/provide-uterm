@@ -449,6 +449,7 @@ def _hold(client: TestClient, request_id: str, *worker_ids: str, fanout: bool = 
             id=request_id,
             worker_id="" if fanout else worker_ids[0],
             submitter_id="alice",
+            submitter_tenant_id="acme",
             command="reboot",
             status=ApprovalStatus.PENDING,
             created_at=time.time(),

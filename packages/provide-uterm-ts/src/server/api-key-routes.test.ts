@@ -105,7 +105,9 @@ describe("a request for a key", () => {
     expect(log.events("audit_event")).toContainEqual({
       action: "api_key.create",
       principal: "root-acme",
+      tenant_id: "acme",
       session_id: "",
+      session_tenant_id: null,
       source_ip: "unknown",
       detail: { key_id: keyId, name: "None", tenant_id: "acme" },
     });
@@ -125,7 +127,11 @@ describe("taking a key back", () => {
     });
     expect((await ask(server, "GET", "/api/keys")).body).toMatchObject([{ key_id: keyId, revoked: true }]);
     expect(log.events("audit_event")).toContainEqual(
-      expect.objectContaining({ action: "api_key.revoke", detail: { key_id: keyId } }),
+      expect.objectContaining({
+        action: "api_key.revoke",
+        session_id: "",
+        detail: { key_id: keyId, tenant_id: "acme" },
+      }),
     );
     const unknown = { status: 404, body: { detail: "unknown key: nobody" } };
     expect(await ask(server, "DELETE", "/api/keys/nobody")).toEqual(unknown);

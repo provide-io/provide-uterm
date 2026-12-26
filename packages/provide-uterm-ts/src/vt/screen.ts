@@ -20,12 +20,17 @@
  * are. Reading a row creates it, the reference's buffer being a `defaultdict`.
  */
 
+import { pyRstrip } from "../pycompat/index.ts";
 import { type Char, defaultChar, isDefaultChar } from "./char.ts";
 import { CHARSET_CODES, type Charsets, initialCharsets, translate } from "./charsets.ts";
 import { clamp, joinMark, MAX_SAVEPOINTS, pushCapped } from "./limits.ts";
 import { applyRendition } from "./rendition.ts";
+import { rowText } from "./row-text.ts";
 import { TabStops } from "./tab-stops.ts";
 import { charWidth, isCombining } from "./width.ts";
+
+/** Each mode that shows the alternate screen. */
+const ALT_SCREEN_MODES: ReadonlySet<number> = new Set([47, 1047, 1049]);
 
 /** The cursor: a position, a visibility flag, and the pending attributes. */
 export interface Cursor {
@@ -81,6 +86,10 @@ export class Screen {
   #originMode = false;
   /** LNM: a line feed also returns the cursor to column zero. */
   #newLineMode = false;
+  /** The alternate-screen modes that are on. */
+  readonly #altModes = new Set<number>();
+  /** Handed each row of the main screen, as plain text, that scrolls off its top. */
+  scrolledOff: ((row: string) => void) | undefined;
   /**
    * Character sets. Only a stream with `decGraphics` on ever changes them, so
    * every other screen draws its text untranslated.
@@ -100,30 +109,9 @@ export class Screen {
     this.cursor = { x: 0, y: 0, hidden: false, attrs: defaultChar() };
   }
 
-  /**
-   * Each row rendered as text, with absent cells shown as blanks. The cell
-   * after a wide character is left out, whatever it holds, as the reference
-   * leaves it out; the empty second cell of a wide character whose first cell
-   * was overwritten is drawn as nothing.
-   */
+  /** Each row rendered as text: see {@link rowText}. */
   get display(): string[] {
-    const lines: string[] = [];
-    for (let y = 0; y < this.rows; y += 1) {
-      const row = this.#row(y);
-      let line = "";
-      let afterWide = false;
-      for (let x = 0; x < this.cols; x += 1) {
-        if (afterWide) {
-          afterWide = false;
-          continue;
-        }
-        const data = row.get(x)?.data ?? " ";
-        afterWide = data !== "" && charWidth(data) === 2;
-        line += data;
-      }
-      lines.push(line);
-    }
-    return lines;
+    return Array.from({ length: this.rows }, (_, y) => rowText(this.#row(y), this.cols));
   }
 
   /** The scrolling region, as inclusive row indices: the whole screen if none. */
@@ -318,9 +306,16 @@ export class Screen {
    * Move down one row, scrolling the region when at its bottom margin.
    * Anywhere else this is a cursor down, so a cursor below the region is
    * moved up onto its bottom margin, as in the reference.
+   *
+   * A region that starts at the top row loses that row, and it is handed to
+   * {@link scrolledOff}: one lower down scrolls rows that are still there, and
+   * the alternate screen keeps no history in any terminal.
    */
   index(): void {
     if (this.cursor.y === this.#bottom) {
+      if (this.scrolledOff !== undefined && this.#top === 0 && this.#altModes.size === 0) {
+        this.scrolledOff(pyRstrip(rowText(this.#row(0), this.cols)));
+      }
       this.#scrollUp();
       return;
     }
@@ -692,6 +687,7 @@ export class Screen {
     this.#autowrap = true;
     this.#originMode = false;
     this.#newLineMode = false;
+    this.#altModes.clear();
     this.cursor = { x: 0, y: 0, hidden: false, attrs: defaultChar() };
   }
 
@@ -764,6 +760,8 @@ export class Screen {
       this.#autowrap = on;
     } else if (mode === 25) {
       this.cursor.hidden = !on;
+    } else if (ALT_SCREEN_MODES.has(mode)) {
+      this.#altModes[on ? "add" : "delete"](mode);
     }
   }
 

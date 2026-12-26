@@ -85,11 +85,12 @@ export function expiredRecordings(
 /** How long ago each file in `directory` was written to, in seconds. */
 function agesIn(directory: string, now: number): Map<string, number> {
   const ages = new Map<string, number>();
-  let names: string[] = [];
+  let names: string[];
   try {
     names = readdirSync(directory);
   } catch {
     // Nothing has been recorded.
+    return ages;
   }
   for (const name of names) {
     const file = statSync(join(directory, name), { throwIfNoEntry: false });

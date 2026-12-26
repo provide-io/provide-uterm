@@ -17,6 +17,7 @@ def test_approval_request_creation():
         id="req-123",
         worker_id="w1",
         submitter_id="u1",
+        submitter_tenant_id=None,
         command="ls",
         status=ApprovalStatus.PENDING,
         created_at=now,
@@ -29,7 +30,7 @@ def test_approval_request_creation():
 def test_store_add_and_get():
     store = InMemoryApprovalStore()
     now = time.time()
-    request = ApprovalRequest("req-1", "w1", "u1", "cmd", ApprovalStatus.PENDING, now, now + 60)
+    request = ApprovalRequest("req-1", "w1", "u1", None, "cmd", ApprovalStatus.PENDING, now, now + 60)
     assert store.add(request) is True
     stored = store.get("req-1")
     assert stored is not None
@@ -41,8 +42,8 @@ def test_store_add_and_get():
 def test_store_rejects_duplicate_request_id_without_replacing_original() -> None:
     store = InMemoryApprovalStore()
     now = time.time()
-    original = ApprovalRequest("same", "w1", "u1", "first", ApprovalStatus.PENDING, now, now + 60)
-    replacement = ApprovalRequest("same", "w2", "u2", "second", ApprovalStatus.PENDING, now, now + 60)
+    original = ApprovalRequest("same", "w1", "u1", None, "first", ApprovalStatus.PENDING, now, now + 60)
+    replacement = ApprovalRequest("same", "w2", "u2", None, "second", ApprovalStatus.PENDING, now, now + 60)
 
     assert store.add(original) is True
     assert store.add(replacement) is False
@@ -55,7 +56,7 @@ def test_store_rejects_duplicate_request_id_without_replacing_original() -> None
 def test_store_get_and_pending_return_immutable_snapshots() -> None:
     store = InMemoryApprovalStore()
     now = time.time()
-    request = ApprovalRequest("r1", "w1", "u1", "safe", ApprovalStatus.PENDING, now, now + 60)
+    request = ApprovalRequest("r1", "w1", "u1", None, "safe", ApprovalStatus.PENDING, now, now + 60)
     assert store.add(request) is True
 
     fetched = store.get("r1")
@@ -74,7 +75,7 @@ def test_store_get_and_pending_return_immutable_snapshots() -> None:
 def test_claimed_revision_cannot_finalize_a_replacement() -> None:
     store = InMemoryApprovalStore()
     now = time.time()
-    assert store.add(ApprovalRequest("r1", "w1", "u1", "first", ApprovalStatus.PENDING, now, now + 60))
+    assert store.add(ApprovalRequest("r1", "w1", "u1", None, "first", ApprovalStatus.PENDING, now, now + 60))
     snapshot = store.get("r1")
     assert snapshot is not None
     claimed = store.claim_request("r1", ApprovalStatus.RESOLVING, expected_revision=snapshot.revision)
@@ -88,7 +89,7 @@ def test_claimed_revision_cannot_finalize_a_replacement() -> None:
 def test_stale_claim_cannot_mutate_reused_request_id() -> None:
     store = InMemoryApprovalStore()
     now = time.time()
-    assert store.add(ApprovalRequest("r1", "w1", "u1", "first", ApprovalStatus.PENDING, now, now + 60))
+    assert store.add(ApprovalRequest("r1", "w1", "u1", None, "first", ApprovalStatus.PENDING, now, now + 60))
     first = store.get("r1")
     assert first is not None
     claimed = store.claim_request("r1", ApprovalStatus.RESOLVING, expected_revision=first.revision)
@@ -97,7 +98,7 @@ def test_stale_claim_cannot_mutate_reused_request_id() -> None:
     # Deterministically model terminal pruning followed by request-ID reuse.
     with store._lock:
         del store._requests["r1"]
-    assert store.add(ApprovalRequest("r1", "w2", "u2", "second", ApprovalStatus.PENDING, now, now + 60))
+    assert store.add(ApprovalRequest("r1", "w2", "u2", None, "second", ApprovalStatus.PENDING, now, now + 60))
     replacement = store.get("r1")
     assert replacement is not None
     assert replacement.revision > claimed.revision
@@ -111,7 +112,7 @@ def test_stale_claim_cannot_mutate_reused_request_id() -> None:
 def test_claim_request_returns_a_snapshot() -> None:
     store = InMemoryApprovalStore()
     now = time.time()
-    assert store.add(ApprovalRequest("r1", "w1", "u1", "safe", ApprovalStatus.PENDING, now, now + 60))
+    assert store.add(ApprovalRequest("r1", "w1", "u1", None, "safe", ApprovalStatus.PENDING, now, now + 60))
     pending = store.get("r1")
     assert pending is not None
     claimed = store.claim_request("r1", ApprovalStatus.REJECTED, expected_revision=pending.revision)
@@ -126,7 +127,7 @@ def test_claim_request_returns_a_snapshot() -> None:
 async def test_expired_request_is_timed_out_atomically_instead_of_claimed() -> None:
     store = InMemoryApprovalStore()
     now = time.time()
-    assert store.add(ApprovalRequest("expired", "w1", "u1", "unsafe", ApprovalStatus.PENDING, now - 2, now - 1))
+    assert store.add(ApprovalRequest("expired", "w1", "u1", None, "unsafe", ApprovalStatus.PENDING, now - 2, now - 1))
     pending = store.get("expired")
     assert pending is not None
     expired: list[ApprovalRequest] = []
@@ -146,7 +147,7 @@ async def test_expired_request_is_timed_out_atomically_instead_of_claimed() -> N
 async def test_expiration_subscribers_are_composed_and_receive_snapshots() -> None:
     store = InMemoryApprovalStore()
     now = time.time()
-    assert store.add(ApprovalRequest("expired", "w1", "u1", "safe", ApprovalStatus.PENDING, now - 2, now - 1))
+    assert store.add(ApprovalRequest("expired", "w1", "u1", None, "safe", ApprovalStatus.PENDING, now - 2, now - 1))
     first: list[ApprovalRequest] = []
     second: list[ApprovalRequest] = []
     store.subscribe_expired(first.append)
@@ -166,7 +167,7 @@ async def test_expiration_subscribers_are_composed_and_receive_snapshots() -> No
 def test_all_direct_transitions_fail_closed_after_expiration(transition: str) -> None:
     store = InMemoryApprovalStore()
     now = time.time()
-    assert store.add(ApprovalRequest("expired", "w1", "u1", "unsafe", ApprovalStatus.PENDING, now - 2, now - 1))
+    assert store.add(ApprovalRequest("expired", "w1", "u1", None, "unsafe", ApprovalStatus.PENDING, now - 2, now - 1))
     pending = store.get("expired")
     assert pending is not None
 
@@ -181,7 +182,7 @@ def test_all_direct_transitions_fail_closed_after_expiration(transition: str) ->
 def test_store_resolve_success():
     store = InMemoryApprovalStore()
     now = time.time()
-    request = ApprovalRequest("req-1", "w1", "u1", "cmd", ApprovalStatus.PENDING, now, now + 60)
+    request = ApprovalRequest("req-1", "w1", "u1", None, "cmd", ApprovalStatus.PENDING, now, now + 60)
     store.add(request)
     stored = store.get("req-1")
     assert stored is not None
@@ -192,7 +193,7 @@ def test_store_resolve_success():
 def test_store_resolve_only_pending():
     store = InMemoryApprovalStore()
     now = time.time()
-    request = ApprovalRequest("req-1", "w1", "u1", "cmd", ApprovalStatus.APPROVED, now, now + 60)
+    request = ApprovalRequest("req-1", "w1", "u1", None, "cmd", ApprovalStatus.APPROVED, now, now + 60)
     store.add(request)
     stored = store.get("req-1")
     assert stored is not None
@@ -204,8 +205,8 @@ def test_store_resolve_only_pending():
 async def test_cleanup_expired_requests():
     store = InMemoryApprovalStore()
     now = time.time()
-    req1 = ApprovalRequest("exp", "w1", "u1", "cmd", ApprovalStatus.PENDING, now - 100, now - 10)
-    req2 = ApprovalRequest("valid", "w1", "u1", "cmd", ApprovalStatus.PENDING, now - 10, now + 10)
+    req1 = ApprovalRequest("exp", "w1", "u1", None, "cmd", ApprovalStatus.PENDING, now - 100, now - 10)
+    req2 = ApprovalRequest("valid", "w1", "u1", None, "cmd", ApprovalStatus.PENDING, now - 10, now + 10)
     store.add(req1)
     store.add(req2)
     await store.cleanup_expired()
@@ -229,7 +230,7 @@ def test_concurrent_resolve_converges_to_one_winner() -> None:
 
     store = InMemoryApprovalStore()
     now = time.time()
-    request = ApprovalRequest("req-race", "w1", "u1", "cmd", ApprovalStatus.PENDING, now, now + 60)
+    request = ApprovalRequest("req-race", "w1", "u1", None, "cmd", ApprovalStatus.PENDING, now, now + 60)
     store.add(request)
     stored = store.get("req-race")
     assert stored is not None
@@ -269,7 +270,7 @@ async def test_concurrent_add_and_cleanup_do_not_corrupt() -> None:
     for i in range(20):
         store.add(
             ApprovalRequest(
-                f"old-{i}", "w1", "u1", "cmd", ApprovalStatus.PENDING, now - 100, now - 1 if i % 2 else now + 100
+                f"old-{i}", "w1", "u1", None, "cmd", ApprovalStatus.PENDING, now - 100, now - 1 if i % 2 else now + 100
             )
         )
 
@@ -278,7 +279,7 @@ async def test_concurrent_add_and_cleanup_do_not_corrupt() -> None:
     def adder() -> None:
         i = 0
         while not stop.is_set():
-            store.add(ApprovalRequest(f"new-{i}", "w1", "u1", "cmd", ApprovalStatus.PENDING, now, now + 1000))
+            store.add(ApprovalRequest(f"new-{i}", "w1", "u1", None, "cmd", ApprovalStatus.PENDING, now, now + 1000))
             i += 1
 
     threads = [threading.Thread(target=adder) for _ in range(4)]
@@ -308,8 +309,8 @@ async def test_cleanup_invokes_on_expired_outside_lock() -> None:
     """``on_expired`` is invoked for every PENDING entry that just expired."""
     store = InMemoryApprovalStore()
     now = time.time()
-    store.add(ApprovalRequest("e1", "w1", "u1", "cmd", ApprovalStatus.PENDING, now - 100, now - 1))
-    store.add(ApprovalRequest("e2", "w1", "u1", "cmd", ApprovalStatus.PENDING, now - 100, now - 1))
+    store.add(ApprovalRequest("e1", "w1", "u1", None, "cmd", ApprovalStatus.PENDING, now - 100, now - 1))
+    store.add(ApprovalRequest("e2", "w1", "u1", None, "cmd", ApprovalStatus.PENDING, now - 100, now - 1))
 
     expired_ids: list[str] = []
     store.on_expired = expired_ids.append

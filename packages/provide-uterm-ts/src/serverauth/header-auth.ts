@@ -11,8 +11,8 @@
  * that the request came from that proxy before it asks this.
  */
 
+import { canonicalTenantId } from "../auth/tenancy.ts";
 import { pyStrip } from "../pycompat/index.ts";
-import { canonicalTenantId } from "./api-keys.ts";
 import { ANONYMOUS_SUBJECT, anonymousPrincipal, type ServerPrincipal } from "./principal.ts";
 import { filterKnownRoles } from "./roles.ts";
 

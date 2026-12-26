@@ -280,7 +280,6 @@ function buildApp(now?: () => number, logger?: Logger) {
       flushRecording: async () => undefined,
     },
     version: "0.0.0",
-    controlPlaneBackend: "memory",
     startupTime: 0,
     now,
     logger,
@@ -380,7 +379,8 @@ describe("POST /api/sessions/{id}/viewers/revoke", () => {
     } finally {
       ShareViewerRevocations.prototype.revoke = original;
     }
-    expect(calls).toEqual([[undefined], ["owner1"]]);
+    // As the person of no tenant, who is nobody else's owner1.
+    expect(calls).toEqual([[undefined], ["/owner1"]]);
   });
 
   it("audits a cutoff the cap evicts, naming the session and the principal", async () => {
@@ -390,7 +390,7 @@ describe("POST /api/sessions/{id}/viewers/revoke", () => {
     const original = ShareViewerRevocations.prototype.revoke;
     ShareViewerRevocations.prototype.revoke = function (this: ShareViewerRevocations, ...args) {
       for (let index = 0; index < SHARE_VIEWER_REVOCATIONS_PER_PRINCIPAL_MAX; index += 1) {
-        original.call(this, `mine-${index}`, 1_700_000_000, "owner1");
+        original.call(this, `mine-${index}`, 1_700_000_000, "/owner1");
       }
       ShareViewerRevocations.prototype.revoke = original;
       return original.apply(this, args);
@@ -413,7 +413,9 @@ describe("POST /api/sessions/{id}/viewers/revoke", () => {
         {
           action: "session.viewers.cutoff_evicted",
           principal: "owner1",
+          tenant_id: null,
           session_id: "mine-0",
+          session_tenant_id: null,
           source_ip: "unknown",
           detail: { revoked_session_id: "bb" },
         },

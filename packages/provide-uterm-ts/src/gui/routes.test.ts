@@ -353,7 +353,7 @@ describe("the gui routes", () => {
   it("binds injection to whoever took the lease", async () => {
     // Holding an unguessable string is not the same as being the one who
     // asked for it.
-    const { deps } = depsFor({ attached: true, acquired_by: "ada" } as Case);
+    const { deps } = depsFor({ attached: true, acquired_by: "acme/ada" } as Case);
     const mine = { principal: { tenantId: "acme", subjectId: "ada" }, body: { x: 1, y: 1 } };
     const theirs = { principal: { tenantId: "acme", subjectId: "mallory" }, body: { x: 1, y: 1 } };
     expect((await guiClick(deps, mine, WORKER, HIJACK)).status).toBe(200);
@@ -459,7 +459,7 @@ describe("the gui routes", () => {
 
   it("takes a caller with no principal as nobody, not as the owner", async () => {
     // A request that lost its principal must not inherit somebody's lease.
-    const { deps } = depsFor({ attached: true, acquired_by: "ada" } as Case);
+    const { deps } = depsFor({ attached: true, acquired_by: "acme/ada" } as Case);
     for (const request of [
       { principal: null, body: { x: 1, y: 1 } },
       { principal: {}, body: { x: 1, y: 1 } },

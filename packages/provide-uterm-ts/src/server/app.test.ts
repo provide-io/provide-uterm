@@ -257,7 +257,6 @@ describe("listing sessions", () => {
       ...stillSessions(registry),
       recordings: noRecordings,
       version: "0.0.0",
-      controlPlaneBackend: "memory",
       startupTime: 1,
       now: () => 1_700_000_001,
     });
@@ -314,7 +313,6 @@ describe("listing sessions", () => {
       ...stillSessions(registry),
       recordings: noRecordings,
       version: "0.0.0",
-      controlPlaneBackend: "memory",
       startupTime: 1,
       now: () => 1_700_000_001,
     });
@@ -392,7 +390,6 @@ describe("fetching one session", () => {
       ...stillSessions(registry),
       recordings: noRecordings,
       version: "0.0.0",
-      controlPlaneBackend: "memory",
       startupTime: 0,
       now: () => 1_700_000_001,
     });
@@ -420,7 +417,6 @@ describe("fetching one session", () => {
       ...stillSessions(registry),
       recordings: noRecordings,
       version: "0.0.0",
-      controlPlaneBackend: "memory",
       startupTime: 0,
     });
     const health = (await (await app.handle(new Request(`${BASE}/api/health`))).json()) as { uptime_s: number };

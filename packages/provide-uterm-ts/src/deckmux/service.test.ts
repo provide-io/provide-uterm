@@ -44,6 +44,11 @@ interface ServiceGolden {
     broadcast_after_second: Broadcast[];
     closed: Record<"never_joined" | "first" | "first_again" | "second", { broadcast: Broadcast[]; users: string[] }>;
   };
+  namesakes: {
+    last_sync: Record<string, unknown>;
+    steps: Record<string, Broadcast[]>;
+    broadcast_on_leave: Broadcast[];
+  };
   last_one_out: {
     broadcast_on_leave: Broadcast[];
     kept: string[];
@@ -179,14 +184,55 @@ describe("naming a participant", () => {
     const { service } = build();
     expect(await service.onBrowserConnect("w1", socket(), "viewer")).toStrictEqual(golden.identity.anonymous);
     expect(
-      await service.onBrowserConnect("w2", socket(), "viewer", { subjectId: "sre:alice", displayName: "Alice" }),
+      await service.onBrowserConnect("w2", socket(), "viewer", {
+        tenantId: "acme",
+        subjectId: "sre:alice",
+        displayName: "Alice",
+      }),
     ).toStrictEqual(golden.identity.named);
-    expect(await service.onBrowserConnect("w3", socket(), "viewer", { subjectId: "sre:bob" })).toStrictEqual(
-      golden.identity.unnamed_principal,
-    );
     expect(
-      await service.onBrowserConnect("w4", socket(), "viewer", { subjectId: "sre:carol", displayName: "" }),
+      await service.onBrowserConnect("w3", socket(), "viewer", { tenantId: "acme", subjectId: "sre:bob" }),
+    ).toStrictEqual(golden.identity.unnamed_principal);
+    expect(
+      await service.onBrowserConnect("w4", socket(), "viewer", {
+        tenantId: "acme",
+        subjectId: "sre:carol",
+        displayName: "",
+      }),
     ).toStrictEqual(golden.identity.blank_display_name);
+  });
+
+  it("tells people of one name apart by the tenant they are of", async () => {
+    const { hub, service } = build();
+    const people = [
+      { tenantId: "acme", subjectId: "alice" },
+      { tenantId: "globex", subjectId: "alice" },
+      { tenantId: null, subjectId: "alice" },
+      { subjectId: "acme/alice" },
+    ] as const;
+    const tabs = people.map((who) => ({ who, tab: socket() }));
+    let sync: Record<string, unknown> = {};
+    for (const { who, tab } of tabs) {
+      sync = await service.onBrowserConnect("w1", tab, "viewer", who);
+    }
+    expect(sync).toStrictEqual(golden.namesakes.last_sync);
+    hub.drain();
+    const steps: Record<string, Broadcast[]> = {};
+    for (const [name, index, message] of [
+      ["asks", 0, { type: "control_request" }],
+      ["a_namesake_asks", 1, { type: "control_request" }],
+      ["one_without_a_tenant_asks", 2, { type: "control_request" }],
+      ["a_namesake_moves", 1, { type: "presence_update", scroll_line: 7 }],
+      ["types", 2, { type: "queued_input", keys: "ls" }],
+      ["gives_it_back", 0, { type: "control_request" }],
+    ] as const) {
+      const { who, tab } = must(tabs[index], name);
+      await service.handleMessage("w1", tab, message, who);
+      steps[name] = hub.drain();
+    }
+    expect(steps).toStrictEqual(golden.namesakes.steps);
+    await service.onBrowserDisconnect("w1", must(tabs[2], "a tab").tab);
+    expect(hub.drain()).toStrictEqual(golden.namesakes.broadcast_on_leave);
   });
 
   it("generates a name for an anonymous browser", () => {
@@ -198,14 +244,14 @@ describe("naming a participant", () => {
   it("keys an authenticated browser on its subject", () => {
     // So the same person across two tabs is one participant, not two.
     const user = (golden.identity.named.users as Array<Record<string, unknown>>)[0];
-    expect(user?.user_id).toBe("sre:alice");
+    expect(user?.user_id).toBe("acme/sre:alice");
     expect(user?.name).toBe("Alice");
   });
 
   it("falls back to the subject when there is no display name", () => {
     for (const key of ["unnamed_principal", "blank_display_name"] as const) {
       const users = golden.identity[key].users as Array<Record<string, unknown>>;
-      expect(users[0]?.name).toBe(users[0]?.user_id);
+      expect(`acme/${users[0]?.name}`).toBe(users[0]?.user_id);
     }
   });
 
@@ -278,7 +324,7 @@ describe("a presence update", () => {
   it.each(golden.update_wire)("handles $raw as the reference does", async (record) => {
     const { hub, service } = build();
     const ws = socket();
-    const who = { subjectId: "u1", displayName: "Alice" };
+    const who = { tenantId: "acme", subjectId: "u1", displayName: "Alice" };
     await service.onBrowserConnect("w1", ws, "operator", who);
     hub.drain();
     service.getPresenceStore("w1").setOwner("u1");
@@ -293,7 +339,7 @@ describe("a presence update", () => {
   it.each(golden.update_numbers)("keeps the numbers of $raw as the reference does", async (record) => {
     const { hub, service } = build();
     const ws = socket();
-    const who = { subjectId: "u1", displayName: "Alice" };
+    const who = { tenantId: "acme", subjectId: "u1", displayName: "Alice" };
     await service.onBrowserConnect("w1", ws, "operator", who);
     hub.drain();
     service.getPresenceStore("w1").setOwner("u1");
@@ -603,7 +649,7 @@ describe("telling participants apart", () => {
 });
 
 describe("how long somebody is present", () => {
-  const ALICE = { subjectId: "sre:alice", displayName: "Alice" };
+  const ALICE = { tenantId: "acme", subjectId: "sre:alice", displayName: "Alice" };
   const idsIn = (service: DeckMuxPresence) =>
     service
       .getPresenceStore("w1")
@@ -668,8 +714,8 @@ describe("how long somebody is present", () => {
 describe("per-session containers", () => {
   it("is timed by the clock that the service was given", async () => {
     const { service } = build({ now: () => 1234 });
-    await service.onBrowserConnect("w1", socket(), "viewer", { subjectId: "alice" });
-    expect(service.getPresenceStore("w1").get("alice")?.lastActivityAt).toBe(1234);
+    await service.onBrowserConnect("w1", socket(), "viewer", { tenantId: "acme", subjectId: "alice" });
+    expect(service.getPresenceStore("w1").get("acme/alice")?.lastActivityAt).toBe(1234);
   });
 
   it("keeps one session's participants out of another's", async () => {

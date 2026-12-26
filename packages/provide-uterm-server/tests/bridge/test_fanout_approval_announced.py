@@ -165,7 +165,7 @@ async def test_the_other_sessions_are_named_only_to_the_one_who_decided() -> Non
 def _waiting(request_id: str, worker_id: str, **fields: Any) -> ApprovalRequest:
     now = time.time()
     return ApprovalRequest(
-        request_id, worker_id, "bob", f"{request_id}\n", ApprovalStatus.PENDING, now, now + 60, **fields
+        request_id, worker_id, "bob", None, f"{request_id}\n", ApprovalStatus.PENDING, now, now + 60, **fields
     )
 
 

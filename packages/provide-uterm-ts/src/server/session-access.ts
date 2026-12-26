@@ -13,9 +13,10 @@
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import type { AuthorizableSession } from "./authorization.ts";
 import { type AppServices, type RouteCall, refusal } from "./feature.ts";
+import type { Reader } from "./output-policy.ts";
 import { SessionValidationError } from "./session-body.ts";
 import { SessionConflictError, UnknownSessionError } from "./session-lifecycle.ts";
-import type { SessionDefinition } from "./session-status.ts";
+import type { SessionDefinition, SessionRuntimeStatus } from "./session-status.ts";
 
 /** What a caller is told who may not. */
 export const INSUFFICIENT_PRIVILEGES = "insufficient privileges";
@@ -29,15 +30,24 @@ export function mayRead(
   return hub.authorization.canReadSession(principal, session);
 }
 
-/** The session a request names, if `may` lets the caller at it, or the refusal. */
+/** The refusal of a request that says whose something is. The server says it, by who makes it. */
+export function tenantNamed(body: Readonly<Record<string, unknown>>): Response | undefined {
+  return "tenant_id" in body ? refusal(422, "tenant_id is server-assigned and cannot be supplied") : undefined;
+}
+
+/**
+ * The session a request names, if `may` lets the caller at it, or the refusal.
+ *
+ * One of another tenant is answered as one that is not there.
+ */
 export async function sessionFor(
-  { registry }: AppServices,
-  { params }: RouteCall,
+  { registry, hub }: AppServices,
+  { params, principal }: RouteCall,
   may: (session: SessionDefinition) => Promise<boolean>,
 ): Promise<SessionDefinition | Response> {
   const sessionId = params.session_id as string;
   const session = registry.definition(sessionId);
-  if (session === undefined) {
+  if (session === undefined || !(await hub.authorization.canKnowOf(principal, session))) {
     return refusal(404, `unknown session: ${sessionId}`);
   }
   return (await may(session)) ? session : refusal(403, INSUFFICIENT_PRIVILEGES);
@@ -46,6 +56,25 @@ export async function sessionFor(
 /** The session a request reads. */
 export function readableSession(app: AppServices, call: RouteCall): Promise<SessionDefinition | Response> {
   return sessionFor(app, call, (session) => mayRead(app, call.principal, session));
+}
+
+/** Whoever asks, as a reader of one session. */
+export interface SessionReader extends Reader {
+  readonly principal: ServerPrincipal;
+}
+
+/** The caller of a request, as a reader of a session it may read. */
+export async function readerOf(
+  { hub }: AppServices,
+  { principal }: RouteCall,
+  session: AuthorizableSession,
+): Promise<SessionReader> {
+  return { principal, onlyWatches: !(await hub.authorization.reaches(principal, session)) };
+}
+
+/** What `reader` is told of a session. Whose it is, is for the people of its tenant. */
+export function shownTo(reader: Reader, status: SessionRuntimeStatus): SessionRuntimeStatus {
+  return reader.onlyWatches === true ? { ...status, owner: null } : status;
 }
 
 /** The session a request changes, which takes `capability`. */

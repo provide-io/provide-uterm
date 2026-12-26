@@ -20,6 +20,7 @@
  *   probe for groups it has no part in.
  */
 
+import { identityIn, identityOf } from "../auth/tenancy.ts";
 import { PromptRegexError } from "../hub/index.ts";
 import { pyTake } from "../pycompat/index.ts";
 import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
@@ -91,6 +92,8 @@ export interface FanoutRoutesOptions {
     isAdmin(principal: AuthorizablePrincipal): Promise<boolean>;
     /** Whether the caller may read the session `definition` describes. */
     canReadSession(principal: AuthorizablePrincipal, definition: unknown): Promise<boolean>;
+    /** Whether the session is there for the caller at all, who is told otherwise that there is none of that id. */
+    canKnowOf(principal: AuthorizablePrincipal, definition: unknown): Promise<boolean>;
   };
   /** Where changes are recorded. Optional: a deployment may have no sink. */
   audit?: (event: string, record: { principal: string; detail: Record<string, unknown> }) => void;
@@ -245,7 +248,8 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (isDisabled(ctrl)) {
         return ctrl;
       }
-      const principal = authorized.subject_id;
+      const { subject_id: principal } = authorized;
+      const person = identityOf(authorized);
       const asked = groupFields(fieldsOf(request.body));
       const { workerIds, name, errorPattern } = asked;
 
@@ -269,7 +273,9 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       // current read access, opt-in or not.
       for (const workerId of workerIds) {
         const definition = await options.registry.getDefinition(workerId);
-        if (definition === undefined || definition === null) {
+        // One of another tenant is not there, and a send refuses it.
+        const isThere = definition != null && (await options.authz.canKnowOf(authorized, definition));
+        if (!isThere) {
           if (!ctrl.allowUnknownMembers) {
             return refusal(400, `unknown fan-out session: ${workerId}`);
           }
@@ -284,7 +290,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
         groupId: newId(),
         name,
         workerIds,
-        createdBy: principal,
+        createdBy: person,
         createdAt: now(),
         mode: asked.mode,
         stopOnFirstError: asked.stopOnFirstError,
@@ -296,7 +302,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
 
       let groupId: string;
       try {
-        groupId = await ctrl.createGroup(group, principal);
+        groupId = await ctrl.createGroup(group, person);
       } catch (thrown) {
         // Only the two refusals written for the caller are a 400 carrying
         // their message, as in the reference. Anything else — a bug in the
@@ -321,7 +327,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (isDisabled(ctrl)) {
         return ctrl;
       }
-      const groups = await ctrl.listGroups(authorized.subject_id);
+      const groups = await ctrl.listGroups(identityOf(authorized));
       // Summary fields only: the full record carries grants and thresholds,
       // which a listing has no reason to hand out.
       return {
@@ -344,19 +350,20 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (isDisabled(ctrl)) {
         return ctrl;
       }
-      const principal = authorized.subject_id;
+      const { subject_id: principal } = authorized;
+      const person = identityOf(authorized);
       // Looked up *as the caller*: an access-aware controller hides a group
       // the caller has no part in, so it comes back absent and the 403 below
       // is never reached. Swapping the two checks here changes nothing on its
       // own — that lookup is what makes the 404 real.
-      const existing = await ctrl.getGroup(groupId, principal);
+      const existing = await ctrl.getGroup(groupId, person);
       if (existing === undefined) {
         return refusal(404, "group not found");
       }
-      if (existing.createdBy !== principal) {
+      if (existing.createdBy !== person) {
         return refusal(403, "only the group creator can delete it");
       }
-      await ctrl.deleteGroup(groupId, principal);
+      await ctrl.deleteGroup(groupId, person);
       record("fanout.delete_group", principal, { group_id: groupId });
       return { status: 204, body: null };
     },
@@ -370,8 +377,9 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (isDisabled(ctrl)) {
         return ctrl;
       }
-      const principal = authorized.subject_id;
-      const existing = await ctrl.getGroup(groupId, principal);
+      const { subject_id: principal } = authorized;
+      const person = identityOf(authorized);
+      const existing = await ctrl.getGroup(groupId, person);
       if (existing === undefined) {
         return refusal(404, "group not found");
       }
@@ -399,16 +407,18 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (isDisabled(ctrl)) {
         return ctrl;
       }
-      const principal = authorized.subject_id;
-      const existing = await ctrl.getGroup(groupId, principal);
+      const { subject_id: principal } = authorized;
+      const person = identityOf(authorized);
+      const existing = await ctrl.getGroup(groupId, person);
       if (existing === undefined) {
         return refusal(404, "group not found");
       }
-      if (existing.createdBy !== principal) {
+      if (existing.createdBy !== person) {
         return refusal(403, "only the group creator can grant access");
       }
       const grantee = textField(fieldsOf(request.body), "grantee", LONGEST_GRANTEE);
-      await ctrl.grantAccess(groupId, grantee, principal);
+      // Somebody of the creator's own tenant: a name says nothing about another's.
+      await ctrl.grantAccess(groupId, identityIn(authorized.tenant_id, grantee), person);
       record("fanout.grant_access", principal, { group_id: groupId, grantee });
       return { status: 204, body: null };
     }),

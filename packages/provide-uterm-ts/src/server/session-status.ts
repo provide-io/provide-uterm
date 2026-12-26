@@ -57,6 +57,8 @@ export interface SessionDefinition {
   recording_enabled: boolean | null;
   created_at: string;
   owner: string | null;
+  /** Whose it is: people of another tenant do not reach it, and an owner is somebody of this one. */
+  tenant_id: string | null;
   visibility: Visibility;
   /** Gone with its last browser. */
   ephemeral: boolean;
@@ -87,6 +89,7 @@ export interface SessionRuntimeStatus {
   recording_enabled: boolean;
   recording_available: boolean;
   owner: string | null;
+  tenant_id: string | null;
   visibility: Visibility;
   stopped_at: number | null;
   last_error: string | null;
@@ -147,6 +150,7 @@ export function sessionRuntimeStatus(
     // questions, and a client reads whichever it needs.
     recording_available: recording,
     owner: definition.owner,
+    tenant_id: definition.tenant_id,
     visibility: definition.visibility,
     stopped_at: state.stopped_at,
     last_error: state.last_error,
@@ -186,6 +190,7 @@ export function sessionDefinitionFrom(entry: Readonly<Record<string, unknown>>, 
     recording_enabled: (entry.recording_enabled as boolean | null) ?? null,
     created_at: createdAtOf(entry.created_at) ?? createdAt,
     owner: (entry.owner as string | null) ?? null,
+    tenant_id: (entry.tenant_id as string | null) ?? null,
     visibility: (entry.visibility as Visibility) ?? "public",
     ephemeral: (entry.ephemeral as boolean) ?? false,
   };
