@@ -230,7 +230,8 @@ internal sealed class BrowserOutbox
         {
             lock (_pace.Gate)
             {
-                if (sending.IsCompleted && _waiting is { Frames.Count: 0, Missed: false }) _busy = false;
+                // One that ended meanwhile has too much waiting: the writer closes the connection.
+                if (sending.IsCompleted && !_ended && _waiting is { Frames.Count: 0, Missed: false }) _busy = false;
                 else _writer = Task.Run(() => WriteAsync(sending), CancellationToken.None);
             }
         }

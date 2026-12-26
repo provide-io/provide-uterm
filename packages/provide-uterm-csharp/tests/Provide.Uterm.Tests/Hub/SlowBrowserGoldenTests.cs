@@ -181,10 +181,10 @@ public sealed class SlowBrowserGoldenTests
     }
 
     [Theory]
-    [MemberData(nameof(Named), "rows", 18)]
+    [MemberData(nameof(Named), "rows", 22)]
     public async Task A_browser_is_sent_what_it_is_in_the_reference(string name)
     {
-        var row = Rows(Corpus, "rows", 18).Single(one => Text(one, "name") == name);
+        var row = Rows(Corpus, "rows", 22).Single(one => Text(one, "name") == name);
         var time = new ToldTime();
         var pace = new SessionPace();
         var browsers = row.GetProperty("browsers").EnumerateObject().ToDictionary(one => one.Name, _ => new Reader());
@@ -212,7 +212,17 @@ public sealed class SlowBrowserGoldenTests
         var sending = Task.CompletedTask;
         foreach (var step in row.GetProperty("steps").EnumerateArray())
         {
-            if (step.TryGetProperty("send", out var send))
+            if (step.TryGetProperty("at_once", out var atOnce))
+            {
+                // Each from a sender of its own, before any of them has waited.
+                var frames = atOnce.EnumerateArray().Select((one, at) => Frame(count + at, one[0].GetString()!, one[1].GetInt32())).ToList();
+                count += frames.Count;
+                var senders = frames.Select(frame => ToAllAsync([frame])).ToList();
+                browsers[Text(step, "then_reads")!].Reads(null);
+                await Task.WhenAll(senders).WaitAsync(TimeSpan.FromSeconds(30));
+                await time.SettledAsync();
+            }
+            else if (step.TryGetProperty("send", out var send))
             {
                 await sending.WaitAsync(TimeSpan.FromSeconds(30));
                 var frames = send.EnumerateArray().Select((one, at) => Frame(count + at, one[0].GetString()!, one[1].GetInt32())).ToList();
