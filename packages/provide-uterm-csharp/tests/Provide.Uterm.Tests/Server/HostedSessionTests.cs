@@ -26,19 +26,13 @@ public sealed class HostedSessionTests
     {
         private readonly TaskCompletionSource _gone = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Func<Dictionary<string, object?>, Task<bool>>? Show { get; set; }
-
         public int Ends { get; private set; }
 
         public List<string> Modes { get; } = [];
 
         public void Leave() => _gone.TrySetResult();
 
-        public async Task<FrameList> OpenAsync(CancellationToken ct)
-        {
-            if (open is not null) await open(ct);
-            return [];
-        }
+        public Task OpenAsync(CancellationToken ct) => open is null ? Task.CompletedTask : open(ct);
 
         public Task EndAsync()
         {
@@ -82,9 +76,9 @@ public sealed class HostedSessionTests
             Hub = new TermHub(hub ?? new TermHubConfig());
             Session = new HostedSession(
                 () => _made(++Built),
-                (connector, opening) =>
+                (connector, isNew) =>
                 {
-                    Presented.Add(opening is not null);
+                    Presented.Add(isNew);
                     var recorder = new SessionRecorder(
                         Id, Hub.Clock, () => true, false, null, new SessionAnnotator(new Provide.Uterm.Annotation.PatternDetector([]), () => true),
                         entries =>

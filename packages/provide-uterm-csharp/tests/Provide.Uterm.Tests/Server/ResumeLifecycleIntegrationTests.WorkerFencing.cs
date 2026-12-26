@@ -298,11 +298,8 @@ public sealed partial class ResumeLifecycleIntegrationTests
         var hub = new TermHub();
         var browser = new RecordingBrowser();
         hub.Conn.RegisterBrowser("stale-local", browser, "viewer");
-        var connector = new UshellConnector("stale-local", new UshellConnectorConfig
-        {
-            PollSleep = _ => { },
-        });
-        connector.Start();
+        var connector = new UshellConnector("stale-local");
+        await connector.OpenAsync(default);
         var oldWorker = new LocalWorkerLink(hub, "stale-local", connector);
         Assert.True(await oldWorker.AttachAsync(InputModes.Open));
         var state = hub.Registry.Get("stale-local")!;
@@ -317,7 +314,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         Assert.Equal(originalSnapshot, state.LastSnapshot!["screen"]?.ToString());
         Assert.Equal(originalEventSeq, state.EventSeq);
         Assert.Empty(browser.Payloads);
-        connector.Stop();
+        await connector.EndAsync();
     }
 
     [Fact]

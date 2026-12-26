@@ -176,10 +176,8 @@ public class CoverageTo99Wave9Tests : IDisposable
             new[] { "proxy", "127.0.0.1", "23", "--bind", "127.0.0.1", "--port", FreePort().ToString() },
             o, e));
 
-        // LineBuffer FeedLegacy + unknown ESC intermediate
+        // LineBuffer with an unknown ESC intermediate
         var lb = new LineBuffer();
-        Assert.Equal("hi", lb.FeedLegacy("hi\r"));
-        Assert.Null(lb.FeedLegacy(""));
         lb.Feed("\x1bZx"); // ConsumeEscape unknown → L172
         _ = lb.TakeEcho();
 

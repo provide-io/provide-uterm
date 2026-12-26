@@ -198,7 +198,7 @@ public sealed class UpstreamConnectorGoldenTests
             var chunks = Said(corpus, row, "chunks");
             var wire = new ScriptedWire(chunks, Public);
             var connector = Ready(corpus, wire, row.GetProperty("config"));
-            Assert.Empty(await connector.OpenAsync(CancellationToken.None));
+            await connector.OpenAsync(CancellationToken.None);
             List<Dictionary<string, object?>> said = [];
             foreach (var (action, argument) in Steps(name, chunks.Count))
             {

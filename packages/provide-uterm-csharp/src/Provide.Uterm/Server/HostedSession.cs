@@ -28,7 +28,7 @@ namespace Provide.Uterm.Server;
 /// <param name="log">Where a failure is logged.</param>
 internal sealed class HostedSession(
     Func<IHostedConnector> build,
-    Func<IHostedConnector, IReadOnlyList<Dictionary<string, object?>>?, LocalWorkerLink> present,
+    Func<IHostedConnector, bool, LocalWorkerLink> present,
     Func<string> mode,
     Action<Action<SessionStatus>> note,
     IClock clock,
@@ -173,13 +173,13 @@ internal sealed class HostedSession(
     private async Task<string?> ConnectOnceAsync()
     {
         if (_connector is { } kept && !kept.IsConnected()) await DiscardAsync().ConfigureAwait(false);
-        IReadOnlyList<Dictionary<string, object?>>? opening = null;
-        if (_connector is null)
+        var isNew = _connector is null;
+        if (isNew)
         {
             var made = build();
             try
             {
-                opening = await made.OpenAsync(_stop.Token).ConfigureAwait(false);
+                await made.OpenAsync(_stop.Token).ConfigureAwait(false);
             }
             catch
             {
@@ -190,7 +190,7 @@ internal sealed class HostedSession(
             _connector = made;
         }
 
-        var link = present(_connector, opening);
+        var link = present(_connector!, isNew);
         try
         {
             note(status =>

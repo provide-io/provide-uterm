@@ -13,22 +13,27 @@ namespace Provide.Uterm.Shell;
 /// </summary>
 public sealed class LineBuffer
 {
-    private readonly List<char> _buf = new();
+    /// <summary>What Ctrl+C completes, whatever was typed before it.</summary>
+    internal const string CtrlC = "\x03";
+
+    /// <summary>The line by its characters, of which some take two places in a string.</summary>
+    private readonly List<string> _buf = [];
     private readonly StringBuilder _echo = new();
     private readonly List<string> _completed = new();
     public int MaxLength { get; set; } = 4096;
 
     /// <summary>Current uncommitted line (no echo side effects).</summary>
-    public string Text => new(_buf.ToArray());
+    public string Text => string.Concat(_buf);
 
     /// <summary>Alias for <see cref="Text"/> (Go CurrentLine).</summary>
     public string CurrentLine() => Text;
 
+    /// <summary>How many characters the line has.</summary>
+    internal int Length => _buf.Count;
+
     /// <summary>
     /// Process a keystroke chunk. Does not return a line — use
     /// <see cref="TakeCompleted"/> / <see cref="TakeEcho"/>.
-    /// Legacy callers may use <see cref="FeedLegacy"/> which returns the first
-    /// completed line from this chunk (or null).
     /// </summary>
     public void Feed(string chunk)
     {
@@ -44,7 +49,7 @@ public sealed class LineBuffer
                 }
 
                 _echo.Append("\r\n");
-                _completed.Add(new string(_buf.ToArray()));
+                _completed.Add(Text);
                 _buf.Clear();
                 i++;
                 continue;
@@ -66,7 +71,7 @@ public sealed class LineBuffer
             {
                 _buf.Clear();
                 _echo.Append("^C\r\n");
-                _completed.Add("\x03");
+                _completed.Add(CtrlC);
                 i++;
                 continue;
             }
@@ -76,7 +81,7 @@ public sealed class LineBuffer
                 _echo.Append("\r\n");
                 if (_buf.Count > 0)
                 {
-                    _completed.Add(new string(_buf.ToArray()));
+                    _completed.Add(Text);
                 }
                 else
                 {
@@ -96,27 +101,17 @@ public sealed class LineBuffer
 
             if (ch >= ' ' || ch == '\t')
             {
+                var character = chunk.Substring(i, i + 1 < chunk.Length && char.IsSurrogatePair(ch, chunk[i + 1]) ? 2 : 1);
+                i += character.Length - 1;
                 if (_buf.Count < MaxLength)
                 {
-                    _buf.Add(ch);
-                    _echo.Append(ch);
+                    _buf.Add(character);
+                    _echo.Append(character);
                 }
             }
 
             i++;
         }
-    }
-
-    /// <summary>
-    /// Backward-compatible Feed: process chunk and return the first completed line
-    /// if any were produced, else null. Echo is discarded for simple callers.
-    /// </summary>
-    public string? FeedLegacy(string chunk)
-    {
-        Feed(chunk);
-        _ = TakeEcho();
-        var lines = TakeCompleted();
-        return lines.Count > 0 ? lines[0] : null;
     }
 
     public string TakeEcho()

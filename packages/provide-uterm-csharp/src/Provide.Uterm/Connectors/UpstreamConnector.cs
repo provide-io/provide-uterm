@@ -66,9 +66,6 @@ internal abstract class UpstreamConnector : IPolledConnector
         _log = log;
     }
 
-    /// <inheritdoc/>
-    public Func<Dictionary<string, object?>, Task<bool>>? Show { get; set; }
-
     /// <summary>The address of the other side, as it may be shown.</summary>
     private protected abstract string Upstream { get; }
 
@@ -90,7 +87,7 @@ internal abstract class UpstreamConnector : IPolledConnector
 
     private protected void Announce(string banner) => _banner = banner;
 
-    public async Task<FrameList> OpenAsync(CancellationToken ct)
+    public async Task OpenAsync(CancellationToken ct)
     {
         await _wire.ConnectAsync(ct).ConfigureAwait(false);
         if (_wire.Peer is { } peer)
@@ -113,8 +110,6 @@ internal abstract class UpstreamConnector : IPolledConnector
             _isConnected = true;
             _banner = $"Connected to {Upstream}";
         }
-
-        return [];
     }
 
     public async Task EndAsync()

@@ -98,7 +98,6 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     public async Task<bool> AttachAsync(string inputMode, CancellationToken cancellationToken = default)
     {
         _isActive = true;
-        _connector.Show = frame => PublishAsync([frame], CancellationToken.None);
         if (!await _hub.Conn.RegisterWorkerAsync(_workerId, this, cancellationToken)
                 .ConfigureAwait(false))
         {
