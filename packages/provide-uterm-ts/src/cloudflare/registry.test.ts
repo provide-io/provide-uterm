@@ -42,7 +42,7 @@ interface RegistryGolden {
     list_failure: unknown[];
   };
   no_binding: { get: null; list: unknown[] };
-  list_shapes: { keys_as_objects: Array<Record<string, unknown>>; python_rejects_a_dict_listing: string };
+  pages: { calls: string[]; listed: string[]; page_size: number; stored: Record<string, string> };
   kv_refresh_s: number;
 }
 
@@ -54,6 +54,8 @@ class FakeKV implements SessionRegistryKV {
   readonly calls: string[] = [];
   readonly fail: "get" | "put" | "delete" | "list" | undefined;
   #listing: string[] | undefined;
+  /** How many keys a page of a listing has. */
+  pageSize = Number.POSITIVE_INFINITY;
 
   constructor(initial: Record<string, string> = {}, fail?: "get" | "put" | "delete" | "list") {
     this.data = new Map(Object.entries(initial));
@@ -90,13 +92,16 @@ class FakeKV implements SessionRegistryKV {
     this.data.delete(key);
   }
 
-  async list(options: { prefix: string }): Promise<KeyPage> {
+  async list(options: { prefix: string; cursor?: string }): Promise<KeyPage> {
     this.calls.push(`list:${options.prefix}`);
     if (this.fail === "list") {
       throw new Error("kv unreachable");
     }
     const there = [...this.data.keys()].filter((key) => key.startsWith(options.prefix)).sort();
-    return { keys: (this.#listing ?? there).map((name) => ({ name })) };
+    const names = (this.#listing ?? there).map((name) => ({ name }));
+    const from = Number(options.cursor ?? 0);
+    const to = from + this.pageSize;
+    return { keys: names.slice(from, to), ...(to < names.length && { list_complete: false, cursor: String(to) }) };
   }
 
   /** What is stored for one session, parsed. */
@@ -385,9 +390,12 @@ describe("reading sessions back", () => {
 });
 
 describe("a listing", () => {
-  it("names the entries that are read", async () => {
-    const kv = new FakeKV({ "session:w1": JSON.stringify(golden.existing) }).withListing("session:w1");
-    expect(await listKvSessions({ SESSION_REGISTRY: kv })).toStrictEqual(golden.list_shapes.keys_as_objects);
+  it("names every entry, however many pages it takes", async () => {
+    const { calls, listed, page_size, stored } = golden.pages;
+    const kv = new FakeKV(stored);
+    kv.pageSize = page_size;
+    expect((await listKvSessions({ SESSION_REGISTRY: kv })).map((entry) => entry.session_id)).toEqual(listed);
+    expect(kv.calls.filter((call) => call.startsWith("list:"))).toEqual(calls);
   });
 
   it("steps over a key the listing named but the store has lost", async () => {

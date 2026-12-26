@@ -294,6 +294,11 @@ describe("a delivery", () => {
     expect(said()).toEqual(["types snapshot"]);
     await app.say(worker, { type: "snapshot", screen: "it failed" });
     expect(said()).toEqual(["types snapshot", "screen snapshot"]);
+    // Not beyond what is searched at once.
+    await app.say(worker, { type: "snapshot", screen: `${"x".repeat(8188)}fail` });
+    expect(said()).toEqual(["types snapshot", "screen snapshot"]);
+    await app.say(worker, { type: "snapshot", screen: `${"x".repeat(8189)}fail` });
+    expect(said()).toEqual(["types snapshot"]);
   });
 
   it("does not go where one that was registered elsewhere may have been let", async () => {

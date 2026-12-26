@@ -296,6 +296,13 @@ describe("a request for this session", () => {
   });
 });
 
+describe("a position beyond what can be counted exactly", () => {
+  it("is the last that can", async () => {
+    const [, afterSeq] = await asked(golden.beyond_exact_url);
+    expect(String(afterSeq)).toBe(golden.beyond_exact_after_seq);
+  });
+});
+
 describe("known divergences from the reference", () => {
   it("renders a whole-valued timestamp without a decimal point", async () => {
     // Python renders `1700000000.0` because the value is a float; ECMAScript
@@ -305,15 +312,5 @@ describe("known divergences from the reference", () => {
     expect(golden.whole_float_body).toContain('"ts": 1700000000.0');
     expect(body).toContain('"ts": 1700000000');
     expect(body).not.toBe(golden.whole_float_body);
-  });
-
-  it("rounds a position beyond the exactly-representable range", async () => {
-    // Python keeps the integer exactly; ECMAScript rounds it to the nearest
-    // double. Both then ask for events after a sequence far larger than any
-    // that exists, so the answer is the same — but the number asked for is
-    // not.
-    const [, afterSeq] = await asked(golden.beyond_exact_url);
-    expect(String(afterSeq)).not.toBe(golden.beyond_exact_after_seq);
-    expect(afterSeq).toBeGreaterThan(Number.MAX_SAFE_INTEGER);
   });
 });

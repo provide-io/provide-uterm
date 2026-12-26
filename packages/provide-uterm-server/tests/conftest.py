@@ -32,7 +32,7 @@ def _no_ambient_ssh_agent() -> Iterator[None]:
     asyncssh's client offers every identity the agent holds before it reaches
     the key a test configured. Against these stub servers that negotiation never
     completes, so the connection sits in auth until the timeout fires. Nine
-    tests failed this way -- five in tests/e2e/test_ssh_gateway_start.py, four
+    tests failed this way -- five in the end-to-end tests of an SSH gateway, four
     across the two test_app modules -- taking five minutes a run on any machine
     with gnome-keyring or ssh-agent running.
 

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Gateway classes: TelnetWsGateway and SshWsGateway."""
+"""What the telnet gateway is made of: tokens, control frames, telnet bytes, the pump and the reconnects."""
 
 from __future__ import annotations
 
@@ -38,16 +38,6 @@ class _GatewayWebSocket(Protocol):
     async def send(self, message: str) -> None: ...
 
     def __aiter__(self) -> AsyncIterator[Any]: ...
-
-
-class _SshProcessLike(Protocol):
-    @property
-    def stdin(self) -> Any: ...
-
-    @property
-    def stdout(self) -> Any: ...
-
-    def exit(self, status: int) -> None: ...
 
 
 # ---------------------------------------------------------------------------
@@ -286,12 +276,11 @@ def _require_websockets() -> None:
 # ---------------------------------------------------------------------------
 
 
-# Capability hello the telnet/SSH gateways send upstream on every (re)connect to
-# advertise their OWN redirect-follow support (the ``_run_gateway_session`` loop):
+# Capability hello the telnet gateway sends upstream on every (re)connect to
+# advertise its OWN redirect-follow support (the ``_run_gateway_session`` loop):
 # a redirect-aware server (e.g. a uwarp picker) then hands off via a ``redirect``
 # control frame instead of proxying; servers that don't understand it ignore it.
-# Shared by both transports so the wire shape can never drift. Deliberately
-# generic — transport capabilities only, never app/game-specific feature names.
+# Deliberately generic — transport capabilities only, never app/game-specific feature names.
 _GATEWAY_HELLO_FRAME: dict[str, Any] = {"type": "hello", "v": 1, "features": ["supports_redirect"]}
 
 
@@ -333,7 +322,7 @@ async def _run_gateway_session(
     reconnect_delay: float = 3.0,
     max_redirects: int = 5,
 ) -> None:
-    """Shared reconnect/redirect loop for telnet and SSH gateways.
+    """Reconnect and follow redirects until the client goes or the server closes for good.
 
     Args:
         ws_url: Initial WebSocket URL.
@@ -344,7 +333,7 @@ async def _run_gateway_session(
         pump: Async callable that connects to *url* and runs the bidirectional
             pipe. Returns the WS close code (or None) when it ends.
         client_connected: Callable that returns False when the downstream
-            client (TCP reader / SSH stdin) has disconnected.
+            client (TCP reader) has disconnected.
         show_reconnecting: Async callable to display a "reconnecting…"
             indicator to the downstream client.
         max_reconnects: Maximum consecutive reconnect attempts before giving up.
@@ -633,60 +622,3 @@ async def _pipe_ws(
     # The context manager has closed the WS; surface its close code so the
     # caller can avoid reconnecting after a deliberate (1000) server close.
     return getattr(ws, "close_code", None)
-
-
-# ---------------------------------------------------------------------------
-# SSH pump helpers
-# ---------------------------------------------------------------------------
-
-
-async def _ssh_to_ws(process: _SshProcessLike, ws: _GatewayWebSocket) -> None:
-    """Forward SSH stdin → WebSocket text frames."""
-    stdin = process.stdin
-    while True:
-        try:
-            data = await stdin.read(4096)
-        except Exception:
-            break
-        if not data:
-            break
-        payload = data if isinstance(data, str) else data.decode("latin-1", errors="replace")
-        await ws.send(encode_terminal_data(payload))
-
-
-async def _ws_to_ssh(
-    ws: _GatewayWebSocket,
-    process: _SshProcessLike,
-    *,
-    token_holder: list[dict[str, Any] | None],
-    color_mode: ColorMode = "passthrough",
-    token_file: Path | None = None,
-    redirect_holder: list[str | None] | None = None,
-) -> None:
-    """Forward WebSocket messages → SSH stdout."""
-    stdout = process.stdout
-    decoder = ControlFrameDecoder()
-
-    async def _write_fn(data: bytes) -> None:
-        stdout.write(data.decode("utf-8", errors="replace"))
-
-    async for message in ws:
-        if isinstance(message, str):
-            try:
-                events = decoder.feed(message)
-            except ControlFrameProtocolError:
-                continue
-            for event in events:
-                if isinstance(event, ControlChunk):
-                    await _handle_ws_control_frame(
-                        event.control, token_holder, _write_fn, token_file=token_file, redirect_holder=redirect_holder
-                    )
-                    if redirect_holder is not None and redirect_holder[0]:
-                        return
-                    continue
-                raw = event.data.encode("latin-1", errors="replace")
-                raw = apply_color_mode(raw, color_mode)
-                stdout.write(raw.decode("latin-1", errors="replace"))
-        else:
-            raw = apply_color_mode(message, color_mode)
-            stdout.write(raw.decode("latin-1", errors="replace"))

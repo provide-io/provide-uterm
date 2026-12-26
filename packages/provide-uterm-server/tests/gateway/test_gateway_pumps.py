@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Tests for gateway pump helpers: _tcp_to_ws, _ws_to_tcp, _pipe_ws, _ssh_to_ws, _ws_to_ssh."""
+"""Tests for gateway pump helpers: _tcp_to_ws, _ws_to_tcp, _pipe_ws."""
 
 from __future__ import annotations
 
@@ -13,9 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
 from provide.uterm.gateway._gateway import (
     _pipe_ws,
-    _ssh_to_ws,
     _tcp_to_ws,
-    _ws_to_ssh,
     _ws_to_tcp,
 )
 
@@ -420,127 +418,6 @@ class TestPipeWsIacNegotiate:
 
         connected_url = mock_ws_mod.connect.call_args[0][0]
         assert connected_url == "ws://test?token=abc&colormode=256"
-
-
-# ---------------------------------------------------------------------------
-# _ssh_to_ws
-# ---------------------------------------------------------------------------
-
-
-class TestSshToWs:
-    async def test_forwards_string_data(self) -> None:
-        process = MagicMock()
-        process.stdin = AsyncMock()
-        process.stdin.read = AsyncMock(side_effect=["hello", ""])
-        ws = AsyncMock()
-        await _ssh_to_ws(process, ws)
-        assert ws.send.call_count == 1
-
-    async def test_forwards_bytes_data(self) -> None:
-        process = MagicMock()
-        process.stdin = AsyncMock()
-        process.stdin.read = AsyncMock(side_effect=[b"hello", b""])
-        ws = AsyncMock()
-        await _ssh_to_ws(process, ws)
-        assert ws.send.call_count == 1
-
-    async def test_breaks_on_exception(self) -> None:
-        process = MagicMock()
-        process.stdin = AsyncMock()
-        process.stdin.read = AsyncMock(side_effect=OSError("broken"))
-        ws = AsyncMock()
-        await _ssh_to_ws(process, ws)
-        assert ws.send.call_count == 0
-
-    async def test_breaks_on_none(self) -> None:
-        process = MagicMock()
-        process.stdin = AsyncMock()
-        process.stdin.read = AsyncMock(return_value=None)
-        ws = AsyncMock()
-        await _ssh_to_ws(process, ws)
-        assert ws.send.call_count == 0
-
-
-# ---------------------------------------------------------------------------
-# _ws_to_ssh
-# ---------------------------------------------------------------------------
-
-
-class TestWsToSsh:
-    async def test_forwards_text_messages(self) -> None:
-        process = MagicMock()
-        process.stdout = MagicMock()
-        msg = encode_terminal_data("hi")
-        ws = _mock_ws([msg])
-        await _ws_to_ssh(ws, process, token_holder=[None], color_mode="passthrough")
-        assert process.stdout.write.called
-
-    async def test_forwards_binary_messages(self) -> None:
-        process = MagicMock()
-        process.stdout = MagicMock()
-        ws = _mock_ws([b"hello"])
-        await _ws_to_ssh(ws, process, token_holder=[None], color_mode="passthrough")
-        assert process.stdout.write.called
-
-    async def test_handles_control_message(self) -> None:
-        holder: list[dict | None] = [None]
-        process = MagicMock()
-        process.stdout = MagicMock()
-        msg = encode_control_frame({"type": "session_token", "token": "t2"})
-        ws = _mock_ws([msg])
-        await _ws_to_ssh(ws, process, token_holder=holder, color_mode="passthrough")
-        assert holder[0] == {"token": "t2"}
-
-    async def test_protocol_error_skipped(self) -> None:
-        process = MagicMock()
-        process.stdout = MagicMock()
-        bad_msg = "\x10\x02" + "000000xx:bad"
-        ws = _mock_ws([bad_msg])
-        await _ws_to_ssh(ws, process, token_holder=[None], color_mode="passthrough")
-
-    async def test_color_mode_applied(self) -> None:
-        process = MagicMock()
-        process.stdout = MagicMock()
-        msg = encode_terminal_data("\x1b[38;2;255;0;0mRed")
-        ws = _mock_ws([msg])
-        await _ws_to_ssh(ws, process, token_holder=[None], color_mode="256")
-        written = process.stdout.write.call_args[0][0]
-        assert "38;5;" in written
-
-    async def test_color_mode_applied_binary(self) -> None:
-        process = MagicMock()
-        process.stdout = MagicMock()
-        ws = _mock_ws([b"\x1b[38;2;255;0;0mRed"])
-        await _ws_to_ssh(ws, process, token_holder=[None], color_mode="256")
-        written = process.stdout.write.call_args[0][0]
-        assert "38;5;" in written
-
-    async def test_resume_ok_calls_write_fn(self) -> None:
-        """Cover the _write_fn closure (line 320)."""
-        process = MagicMock()
-        process.stdout = MagicMock()
-        msg = encode_control_frame({"type": "resume_ok"})
-        ws = _mock_ws([msg])
-        await _ws_to_ssh(ws, process, token_holder=[None], color_mode="passthrough")
-        process.stdout.write.assert_called_once()
-        written = process.stdout.write.call_args[0][0]
-        assert "Session resumed" in written
-
-    async def test_redirect_frame_returns_early(self) -> None:
-        """A redirect control frame sets redirect_holder[0] and returns the pump."""
-        process = MagicMock()
-        process.stdout = MagicMock()
-        redirect_holder: list[str | None] = [None]
-        msg = encode_control_frame({"type": "redirect", "path": "/ws/x"})
-        ws = _mock_ws([msg])
-        await _ws_to_ssh(
-            ws,
-            process,
-            token_holder=[None],
-            color_mode="passthrough",
-            redirect_holder=redirect_holder,
-        )
-        assert redirect_holder[0] == "/ws/x"
 
 
 class TestWsToTcpTextEncoding:

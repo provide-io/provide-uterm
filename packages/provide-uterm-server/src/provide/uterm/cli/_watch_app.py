@@ -17,9 +17,25 @@ from textual.binding import Binding
 from textual.coordinate import Coordinate
 from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Header, Static
+from websockets.exceptions import InvalidStatus, SecurityError
+from websockets.sync.client import ClientConnection, connect
+
+from provide.uterm.json_nesting import loads
 
 _DLE = "\x10"
 _STX = "\x02"
+
+
+class _NoRedirectConnection(ClientConnection):
+    """Stop redirects at the handshake: the token is for the server that was asked."""
+
+    def handshake(self, *args: Any, **kwargs: Any) -> None:
+        try:
+            super().handshake(*args, **kwargs)
+        except InvalidStatus as exc:
+            if 300 <= exc.response.status_code < 400:
+                raise SecurityError("WebSocket upgrade redirect refused") from exc
+            raise
 
 
 @dataclass
@@ -79,7 +95,7 @@ def parse_http_frames(raw: str) -> list[dict[str, Any]]:
                 length = int(header, 16)
                 payload = raw[idx + 11 : idx + 11 + length]
                 try:
-                    obj = json.loads(payload)
+                    obj = loads(payload)
                     if isinstance(obj, dict) and obj.get("_channel") == "http":
                         frames.append(obj)
                 except (json.JSONDecodeError, ValueError):
@@ -203,13 +219,10 @@ class WatchApp(App[None]):
 
     @work(thread=True)
     def _connect_ws(self) -> None:  # pragma: no cover — requires real WebSocket server
-        import websockets.sync.client as wsc
-
         try:
-            if self._headers:
-                ws = wsc.connect(self._ws_url, additional_headers=self._headers)
-            else:
-                ws = wsc.connect(self._ws_url)
+            ws = connect(
+                self._ws_url, additional_headers=self._headers or None, create_connection=_NoRedirectConnection
+            )
             self._connected = True
             self.call_from_thread(self._update_status)
             while True:

@@ -14,7 +14,7 @@ import json
 import logging
 from typing import Any
 
-from provide.uterm.cloudflare._json_nesting import loads
+from provide.uterm.json_nesting import loads
 
 logger = logging.getLogger(__name__)
 

@@ -18,6 +18,8 @@ import { ControlFrameDecoder } from "../control-channel/index.ts";
 /** The server's end of a socket, and what became of it. */
 export class FakeSocket implements RuntimeSocket {
   readonly sent: string[];
+  /** What was sent in bytes. */
+  readonly bytes: Buffer[];
   readonly closed: Array<{ code: number | undefined; reason: string | undefined }>;
   /** Fail the next sends, as a socket whose other end is gone does. */
   broken = false;
@@ -26,15 +28,20 @@ export class FakeSocket implements RuntimeSocket {
 
   constructor(before?: FakeSocket) {
     this.sent = before?.sent ?? [];
+    this.bytes = before?.bytes ?? [];
     this.closed = before?.closed ?? [];
     this.#attachment = before?.deserializeAttachment();
   }
 
-  send(data: string): void {
+  send(data: string | Uint8Array): void {
     if (this.broken || this.readyState !== 1) {
       throw new TypeError("Can't call WebSocket send() after close().");
     }
-    this.sent.push(data);
+    if (typeof data === "string") {
+      this.sent.push(data);
+    } else {
+      this.bytes.push(Buffer.from(data));
+    }
   }
 
   close(code?: number, reason?: string): void {

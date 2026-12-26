@@ -397,6 +397,7 @@ public sealed partial class UtermServer
             var existed = _deps.Registry.Delete(sessionId);
             DropTunnelTokens(sessionId);
             (_deps.Webhooks ?? _lazyWebhooks)?.UnregisterSession(sessionId);
+            _deps.Hub.Registry.EndSession(sessionId);
             await StopLiveConnectorAsync(sessionId).ConfigureAwait(false);
             await RetireSessionRecordingAsync(sessionId).ConfigureAwait(false);
             return existed;

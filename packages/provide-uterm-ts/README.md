@@ -20,7 +20,7 @@ It is distinct from the two browser packages:
 |---|---|
 | `provide-uterm-frontend` | Browser widgets (lit + xterm.js), shipped to the SPA |
 | `provide-uterm-app` | Browser SPA shell (React) |
-| **`provide-uterm-ts`** | **Runtime port: libraries, client, and the server `uterm-ts server`** |
+| **`provide-uterm-ts`** | **Runtime port: libraries, client, the server `uterm-ts server`, and a Cloudflare Worker** |
 
 ## The server
 
@@ -120,8 +120,8 @@ somebody has, is noticed before there is a tunnel.
 `uterm-ts watch TUNNEL` shows the HTTP traffic of a tunnel in a terminal, given
 its ID and `--server`, or a link to it. A link may be anybody's, so unless it is
 of this machine the user's own token goes to its server only with `--server`,
-`--token` or `--token-file`; the reference sends it to whatever a link names. The
-latest 5,000 requests are kept, and at most 64 MiB of them.
+`--token` or `--token-file`. The latest 5,000 requests are kept, and at most
+64 MiB of them.
 
 `uterm-ts audit verify PATH` checks an audit log against its hash chain, and with
 `--expected-seq` and `--expected-hash` that it ends where it should.
@@ -173,6 +173,30 @@ characters.
 
 It starts from the example configurations of the repository,
 `scripts/uterm-server*.example.toml`.
+
+## The Cloudflare Worker
+
+`wrangler.toml` describes a Worker, `src/cloudflare/entry.ts`, with a Durable
+Object for each session. It has the routes, the wire format, the bindings and
+the tables of the Python one in `packages/provide-uterm-cloudflare`, so it can
+take over a deployment of that. What it deliberately does otherwise is in
+[`docs/cloudflare-divergence-matrix.md`](../../docs/cloudflare-divergence-matrix.md#the-typescript-worker).
+A session with the `ushell` connector gets no shell.
+
+To deploy it:
+
+1. `npm run build:frontend` in the root of the repository, which writes the
+   pages that it serves.
+2. Copy `wrangler.toml` beside itself, keep the copy out of version control, and
+   fill in every `REPLACE_ME` in it. To take over a deployment, use its
+   `name` and the id of its `SESSION_REGISTRY`.
+3. `npx wrangler secret put WORKER_BEARER_TOKEN --config FILE`, and the same for
+   `WEBHOOK_SECRET_KEY`.
+4. `npx wrangler deploy --config FILE`.
+
+`make typescript-worker` in the root plays it in a workerd of this machine,
+where nothing is deployed: its own scenarios (`npm run test:workerd`), the shared
+session-lifecycle contract, and the end-to-end tests of the Python Worker.
 
 ## Compatibility contract
 

@@ -558,7 +558,15 @@ public sealed partial class ConnectionManager
         // replacement. Its route's subsequent online mark therefore wins.
         LifecycleTransitionCoordinator.Clear(st);
         pendingPauseCompletion?.TrySetResult();
+        EndStreams(workerId);
         return (true, wasHijacked);
+    }
+
+    /// <summary>Tell whoever follows the events of a worker that it has gone.</summary>
+    private void EndStreams(string workerId)
+    {
+        _hub.EventBus.CloseWorker(workerId);
+        _hub.OperationBus.CloseWorker(workerId);
     }
 
     public bool DisconnectWorker(string workerId)
@@ -568,6 +576,7 @@ public sealed partial class ConnectionManager
             var st = _hub.Registry.Get(workerId);
             if (st?.WorkerWs is null) return false;
             st.WorkerWs = null;
+            EndStreams(workerId);
             return true;
         }
     }

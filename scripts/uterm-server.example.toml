@@ -44,6 +44,21 @@ role_header = "x-uterm-role"
 #   scripts/uterm-server.jwt.example.toml
 #   scripts/uterm-server.cf-access.example.toml
 
+# People may log in with their SSH key through a gateway (`uterm gateway`). It needs
+# server.public_base_url written out, and control_plane.backend = "sqlite" unless
+# the server binds to loopback. `uterm gateway init DIR` prints these lines.
+# [[auth.gateways]]
+# id = "office"
+# public_key = """
+# -----BEGIN PUBLIC KEY-----
+# ...
+# -----END PUBLIC KEY-----
+# """
+# allow_admin = false  # true: admins keep their role through this gateway
+# A person who has not signed in for so many days cannot use their keys until they
+# do. It goes under [auth], before the first gateway.
+# ssh_key_max_idle_days = 30
+
 # Optional external authz (Python/Go/C#). When secret is set, webhook responses
 # must be HMAC-signed (X-Uterm-Timestamp + X-Uterm-Signature).
 # [governance]

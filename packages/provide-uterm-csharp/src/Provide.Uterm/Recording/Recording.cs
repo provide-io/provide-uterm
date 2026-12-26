@@ -513,13 +513,14 @@ public sealed class LocalFileStore : IRecordingStore, IDisposable
                     continue;
                 }
 
-                var dict = JsonSerializer.Deserialize<Dictionary<string, object?>>(line);
-                if (dict is null)
+                try
                 {
-                    continue;
+                    if (JsonSerializer.Deserialize<Dictionary<string, object?>>(line) is { } dict) all.Add(new Event(dict));
                 }
-
-                all.Add(new Event(dict));
+                catch (JsonException)
+                {
+                    // Cut off by a crash, or no entry at all: the others can still be read.
+                }
             }
         }
 

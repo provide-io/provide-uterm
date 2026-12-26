@@ -41,6 +41,10 @@ class Principal:
     # it and, for a control link, driving it. Everything else is judged by who
     # the caller is, so whatever does not ask about a link does not honour one.
     link: Principal | None = None
+    # The SSH gateway this person came through, by its configured id. What such
+    # a request carries is the gateway's pass, which was judged when it came and
+    # is nothing to ask an identity provider about.
+    gateway: str | None = None
 
     @property
     def name(self) -> str:

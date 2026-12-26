@@ -17,7 +17,13 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import { startCommand } from "../testing/command.ts";
+import { loadGolden } from "../testing/golden.ts";
 import { keysOf, targetOf, WATCH_USAGE } from "./watch-command.ts";
+
+const { files: FILES, tokens: TOKENS } = loadGolden<{
+  files: { default: string; other: string };
+  tokens: { name: string; argv: string[]; host: string; token: string | null }[];
+}>("watch_golden.json");
 
 const LEFT = "\x1b[?7h\x1b[?25h\x1b[?1049l";
 
@@ -178,23 +184,23 @@ describe("what is asked for", () => {
     expect(urlOf("https://h/s/t", "-s", "http://i")).toBe("ws://i/ws/browser/t/term");
   });
 
-  it("gets the user's own token only on this machine, or where the user says so", () => {
+  it.each(TOKENS)("is asked with the token that is for it: $name", ({ argv, host, token }) => {
     const directory = mkdtempSync(join(tmpdir(), "watch-"));
     onTestFinished(() => rmSync(directory, { recursive: true }));
-    const file = join(directory, ".uterm", "session_token");
     mkdirSync(join(directory, ".uterm"));
-    writeFileSync(file, "mine\n");
+    const paths = { "{default}": join(directory, ".uterm", "session_token"), "{other}": join(directory, "other") };
+    writeFileSync(paths["{default}"], `${FILES.default}\n`);
+    writeFileSync(paths["{other}"], `${FILES.other}\n`);
     vi.stubEnv("HOME", directory);
     onTestFinished(() => void vi.unstubAllEnvs());
-    const tokenOf = (...argv: string[]) => targetOf(argv, {}).token;
-    expect(tokenOf("https://elsewhere/s/t")).toBeUndefined();
-    expect(tokenOf("https://localhost.elsewhere/s/t")).toBeUndefined();
-    expect(tokenOf("https://elsewhere/s/t", "--token", "x")).toBe("x");
-    expect(tokenOf("https://elsewhere/s/t", "--token-file", file)).toBe("mine");
-    expect(tokenOf("https://elsewhere/s/t", "-s", "https://elsewhere")).toBe("mine");
-    for (const host of ["localhost", "127.0.0.1:1234", "[::1]:1"]) {
-      expect(tokenOf(`http://${host}/s/t`)).toBe("mine");
-    }
+    const target = targetOf(
+      argv.map((word) => word.replace(/^\{\w+\}/, (name) => paths[name as keyof typeof paths])),
+      {},
+    );
+    expect({ host: new URL(target.url).hostname, token: target.token ?? null }).toEqual({
+      host: host.includes(":") ? `[${host}]` : host,
+      token,
+    });
   });
 });
 

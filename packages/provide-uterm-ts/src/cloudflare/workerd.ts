@@ -16,7 +16,7 @@ import type { RegistryEnv } from "./registry.ts";
 export interface RuntimeSocket {
   /** Absent from a socket that cannot say; 1 is open. */
   readonly readyState?: number;
-  send(data: string): void;
+  send(data: string | Uint8Array): void;
   close(code?: number, reason?: string): void;
   serializeAttachment(attachment: unknown): void;
   deserializeAttachment(): unknown;
@@ -49,6 +49,8 @@ export interface DurableObjectNamespace {
 export interface WorkerEnv extends RegistryEnv {
   [setting: string]: unknown;
   SESSION_RUNTIME?: DurableObjectNamespace;
+  /** The files of the frontend's build. */
+  ASSETS?: { fetch(request: Request): Promise<Response> };
   /** What webhooks' secrets are put away under, in base64: 32 bytes. */
   WEBHOOK_SECRET_KEY?: unknown;
 }
@@ -68,14 +70,23 @@ export function wallAt(monotonic: number): number {
   return monotonic + (wallNow() - monotonicNow());
 }
 
+/** Wait, while the object goes on with whatever else there is. */
+export async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /**
  * Look every so often whether something is so, until it is or it takes too long.
  *
- * The object goes on with whatever else there is meanwhile.
+ * @returns Whether it is.
  */
-export async function pollUntil(isSo: () => boolean, timeoutMs: number, pollMs: number): Promise<void> {
+export async function pollUntil(isSo: () => boolean, timeoutMs: number, pollMs: number): Promise<boolean> {
   const until = monotonicNow() + timeoutMs / 1000;
-  while (monotonicNow() < until && !isSo()) {
-    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  while (!isSo()) {
+    if (monotonicNow() >= until) {
+      return false;
+    }
+    await sleep(pollMs);
   }
+  return true;
 }

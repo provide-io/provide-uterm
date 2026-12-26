@@ -5,6 +5,7 @@
 
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Provide.Uterm.Patterns;
 
 namespace Provide.Uterm.Hub;
 
@@ -14,9 +15,6 @@ namespace Provide.Uterm.Hub;
 /// </summary>
 internal sealed class PollingCoordinator(TermHub hub)
 {
-    /// <summary>The longest pattern a guard may be, in characters.</summary>
-    internal const int MaxExpectRegexLength = 200;
-
     private const int MinTimeoutMs = 50;
     private const int MinPollIntervalMs = 20;
     private const double SnapshotPollSeconds = 0.08;
@@ -61,7 +59,7 @@ internal sealed class PollingCoordinator(TermHub hub)
         Regex? pattern;
         try
         {
-            pattern = CompileGuard(expectRegex);
+            pattern = BoundedPattern.CompileExpected(expectRegex, PatternFlags.IgnoreCase | PatternFlags.Multiline);
         }
         catch (ArgumentException error)
         {
@@ -101,42 +99,8 @@ internal sealed class PollingCoordinator(TermHub hub)
     {
         if (snapshot is null) return false;
         if (!string.IsNullOrEmpty(expectPromptId) && MessageRouter.PromptId(snapshot) != expectPromptId) return false;
-        if (pattern is null) return true;
-        try
-        {
-            return pattern.IsMatch(Convert.ToString(snapshot.GetValueOrDefault("screen"), CultureInfo.InvariantCulture) ?? "");
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            // Not judged is not matched: the keys stay where they are.
-            return false;
-        }
-    }
-
-    /// <summary>The compiled guard, or null for none.</summary>
-    /// <exception cref="ArgumentException">The pattern is too long, unsafe, or not a regular expression.</exception>
-    internal static Regex? CompileGuard(string? pattern)
-    {
-        if (string.IsNullOrEmpty(pattern)) return null;
-        if (pattern.EnumerateRunes().Count() > MaxExpectRegexLength) throw new ArgumentException("expect_regex too long");
-        try
-        {
-            WatchPattern.RefuseUnsafe(pattern);
-        }
-        catch (ArgumentException error)
-        {
-            throw new ArgumentException("unsafe expect_regex: " + error.Message, error);
-        }
-
-        try
-        {
-            return new Regex(
-                pattern, RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
-        }
-        catch (RegexParseException error)
-        {
-            throw new ArgumentException("invalid expect_regex: " + error.Message, error);
-        }
+        return pattern is null || BoundedPattern.IsAtTheEndOf(
+            pattern, Convert.ToString(snapshot.GetValueOrDefault("screen"), CultureInfo.InvariantCulture) ?? "");
     }
 
     private static double Timestamp(Dictionary<string, object?>? snapshot) => snapshot?.GetValueOrDefault("ts") switch

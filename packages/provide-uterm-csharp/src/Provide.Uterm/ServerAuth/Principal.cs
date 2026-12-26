@@ -41,6 +41,36 @@ public sealed class Principal
     /// </summary>
     public string? TunnelShareRole { get; init; }
 
+    /// <summary>
+    /// Whom the tunnel link makes of the caller that he holds besides, for the session that
+    /// the request is about. It is good for the terminal: reading it and, for a control
+    /// link, driving it. Everything else is judged by who the caller is, so whatever does
+    /// not ask about a link does not honour one.
+    /// </summary>
+    public Principal? Link { get; private init; }
+
+    /// <summary>Whether the caller holds a tunnel link and did not sign in.</summary>
+    public bool IsOnlyALink => Link is not null && Link.SubjectId == SubjectId;
+
+    /// <summary>
+    /// Whoever signed in as this one and holds <paramref name="link"/>, or none. Somebody
+    /// who did not sign in goes by the link's name, and by that alone.
+    /// </summary>
+    public Principal With(Principal? link) => link is not null && SubjectId == "anonymous"
+        ? new() { SubjectId = link.SubjectId, Link = link }
+        : new()
+        {
+            SubjectId = SubjectId,
+            TenantId = TenantId,
+            Roles = Roles,
+            Scopes = Scopes,
+            Claims = Claims,
+            DisplayName = DisplayName,
+            AdminSessionScope = AdminSessionScope,
+            TunnelShareRole = TunnelShareRole,
+            Link = link,
+        };
+
     public string Name => string.IsNullOrEmpty(DisplayName) ? SubjectId : DisplayName;
 
     public static Principal Anonymous() => new()

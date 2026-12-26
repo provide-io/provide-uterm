@@ -94,6 +94,7 @@ public sealed partial class UtermServer
         var connector = new Shell.UshellConnector(sessionId, new Shell.UshellConnectorConfig
         {
             DisplayName = def.DisplayName,
+            HttpClient = _ushellWeb,
         });
         connector.Start();
         _liveConnectors[sessionId] = connector;

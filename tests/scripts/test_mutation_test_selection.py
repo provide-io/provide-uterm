@@ -33,7 +33,7 @@ if str(REPOSITORY_ROOT / "scripts") not in sys.path:
 
 import mutation_gate_config
 
-_SCOPED_LISTS = ("BRIDGE_HUB_MUTATION_TESTS", "PROCESS_MANAGER_MUTATION_TESTS")
+_SCOPED_LISTS = ("BRIDGE_HUB_MUTATION_TESTS", "GATEWAY_LOGIN_MUTATION_TESTS", "PROCESS_MANAGER_MUTATION_TESTS")
 
 
 def _root_selection() -> set[str]:
@@ -45,3 +45,15 @@ def _root_selection() -> set[str]:
 def test_scoped_list_is_subset_of_root_selection(name: str) -> None:
     missing = sorted(set(getattr(mutation_gate_config, name)) - _root_selection())
     assert missing == [], f"{name} suites absent from root pytest_add_cli_args_test_selection: {missing}"
+
+
+def test_each_file_of_the_gateway_login_is_judged_by_its_own_suites() -> None:
+    config = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    suites = mutation_gate_config.GATEWAY_LOGIN_SUITES
+    # The routes are on the perimeter as a directory.
+    listed = {path for path in suites if "/routes/" not in path}
+    assert listed <= set(config["tool"]["mutmut"]["source_paths"])
+    one, other = "src/provide/uterm/server/gateway_pass.py", "src/provide/uterm/server/ssh_key_text.py"
+    assert mutation_gate_config.scoped_test_selection([one]) == suites[one]
+    assert mutation_gate_config.scoped_test_selection([one, other, one]) == (*suites[one], *suites[other])
+    assert mutation_gate_config.scoped_test_selection([one, "src/provide/uterm/server/auth.py"]) is None

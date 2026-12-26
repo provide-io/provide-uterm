@@ -508,7 +508,6 @@ public class CoverageTo97Wave5Tests
         {
             Mode = "strict",
             DevModeAcknowledged = true,
-            MetricsRequireAuth = true,
             BlockPrivateConnectorTargets = true,
             DefaultSessionVisibility = "private",
         };

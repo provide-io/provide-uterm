@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from provide.telemetry import get_logger
+from provide.uterm.server.json_bodies import JsonBodyNesting
 
 from provide.uterm.manager.auth import setup_auth
 from provide.uterm.manager.core import AgentManager
@@ -107,6 +108,9 @@ def create_manager_app(
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["*"],
     )
+
+    # How deep a body nests is checked before a route parses it.
+    app.add_middleware(JsonBodyNesting)
 
     # Wire state
     app.state.swarm_manager = manager

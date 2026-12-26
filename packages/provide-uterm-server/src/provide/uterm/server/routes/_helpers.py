@@ -8,10 +8,11 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Annotated, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any, cast, get_args
 
 from fastapi import HTTPException, Path, Request
 
+from provide.uterm.bridge.contracts import SessionLifecycle
 from provide.uterm.server._patterns import compile_bounded
 from provide.uterm.server.bridge.hub.event_bus import DEFAULT_MAX_PATTERN_LENGTH
 
@@ -23,6 +24,8 @@ if TYPE_CHECKING:
 
 # Validated session_id path parameter -- rejects path-unsafe characters.
 SessionId = Annotated[str, Path(pattern=r"^[\w\-]+$")]
+
+_LIFECYCLE_STATES = sorted(get_args(SessionLifecycle))
 
 
 def set_span_attrs(span: Any, **attrs: str | None) -> None:
@@ -106,6 +109,26 @@ def finite_number(payload: dict[str, Any], key: str) -> float | None:
     except (TypeError, ValueError, OverflowError):
         pass
     raise HTTPException(status_code=422, detail=f"{key} must be a finite number")
+
+
+def bulk_delete_filter(payload: dict[str, Any]) -> dict[str, Any]:
+    """The filter of a bulk delete; one that is not all understood is a 422.
+
+    Passing over a field, or taking a value that says nothing for no value,
+    would delete more than was asked for. An empty filter is every session.
+    """
+    chosen = payload.get("filter")
+    if not isinstance(chosen, dict):
+        raise HTTPException(status_code=422, detail="filter must be an object")
+    if payload.keys() != {"filter"}:
+        raise HTTPException(status_code=422, detail="nothing but filter may be given")
+    if not chosen.keys() <= {"state", "older_than_s"}:
+        raise HTTPException(status_code=422, detail="sessions can only be filtered by state and older_than_s")
+    if "state" in chosen and chosen["state"] not in _LIFECYCLE_STATES:
+        raise HTTPException(status_code=422, detail=f"state must be one of {', '.join(_LIFECYCLE_STATES)}")
+    if "older_than_s" in chosen and chosen["older_than_s"] is None:
+        raise HTTPException(status_code=422, detail="older_than_s must be a finite number")
+    return chosen
 
 
 def watch_pattern(pattern: str | None) -> str | None:

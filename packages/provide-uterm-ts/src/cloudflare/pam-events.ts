@@ -12,6 +12,7 @@
  * the host itself.
  */
 
+import { parseJson } from "../control-channel/index.ts";
 import { bodyProblem, readText } from "./body.ts";
 import type { GlobalHandler } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
@@ -36,7 +37,7 @@ export const ingestPamEvent: GlobalHandler = async ({ request, env }) => {
   }
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    body = parseJson(text);
   } catch {
     return refused(400, "invalid_json");
   }

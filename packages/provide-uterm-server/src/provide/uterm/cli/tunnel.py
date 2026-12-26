@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import argparse
 
+from provide.uterm.cli._opener import open_named
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.tunnel.protocol import (
     CHANNEL_TCP,
@@ -70,7 +71,7 @@ def _create_tunnel(server: str, display_name: str, token: str | None, local_port
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")  # noqa: S310
     try:
-        with urllib.request.urlopen(req) as resp:  # noqa: S310  # nosec B310
+        with open_named(req) as resp:
             return json.loads(resp.read())  # type: ignore[no-any-return]
     except urllib.error.HTTPError as exc:
         detail = ""
@@ -180,7 +181,7 @@ async def _run_tunnel(
     try:
         import websockets
 
-        from provide.uterm.transports.ws_dial import unquoted
+        from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
     except ImportError:
         print(
             "error: missing dependency — websockets\ninstall the cli extra: pip install 'provide-uterm[cli]'",
@@ -192,7 +193,10 @@ async def _run_tunnel(
     if worker_token:
         headers["Authorization"] = f"Bearer {worker_token}"
 
-    async with unquoted(ws_endpoint), websockets.connect(ws_endpoint, additional_headers=headers) as ws:
+    async with (
+        unquoted(ws_endpoint),
+        websockets.connect(ws_endpoint, additional_headers=headers, create_connection=NoRedirectConnection) as ws,
+    ):
         # Open TCP tunnel channel.
         await ws.send(
             encode_control(

@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Http;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Hub;
 using Provide.Uterm.ServerAuth;
+using Provide.Uterm.TunnelClient;
 
 namespace Provide.Uterm.Server;
 
@@ -132,8 +133,10 @@ public sealed partial class UtermServer
                 ctx.RequestAborted).ConfigureAwait(false);
 
             // DeckMux: presence_sync on join (+ fan-out when others present).
-            var presenceSync = await _deckMux.OnBrowserConnectAsync(workerId, conn, role, ctx.RequestAborted)
-                .ConfigureAwait(false);
+            // In a browser test every tab is somebody of its own, though all have one login.
+            var known = Environment.GetEnvironmentVariable("UTERM_TEST_MODE") != "1";
+            var presenceSync = await _deckMux.OnBrowserConnectAsync(
+                workerId, conn, role, known ? p.SubjectId : null, p.DisplayName, ctx.RequestAborted).ConfigureAwait(false);
             await conn.SendTextAsync(
                 ControlChannelCodec.EncodeControlFrame(presenceSync),
                 ctx.RequestAborted).ConfigureAwait(false);
@@ -148,6 +151,11 @@ public sealed partial class UtermServer
             var budget = new BrowserBudget(
                 new TokenBucket(_deps.Hub.BrowserRateLimitPerSec, clock: _clock),
                 new TokenBucket(_deps.Hub.BrowserControlRateLimitPerSec, clock: _clock));
+            var decoder = new ControlFrameDecoder(new DecoderOptions
+            {
+                MaxControlPayloadBytes = _deps.Hub.MaxWsMessageBytes,
+                MaxBufferBytes = _deps.Hub.MaxWsMessageBytes,
+            });
 
             while (ws.State == WebSocketState.Open)
             {
@@ -177,11 +185,23 @@ public sealed partial class UtermServer
                         .ConfigureAwait(false);
                     break;
                 }
-                var text = message.MessageType == WebSocketMessageType.Binary
-                    && !ControlChannelCodec.IsControlFrame(message.Payload)
-                        ? WsBytes.WsBytesToChannelStr(message.Payload)
-                        : Encoding.UTF8.GetString(message.Payload);
-                await HandleBrowserMessage(workerId, conn, text, budget, ctx.RequestAborted).ConfigureAwait(false);
+                IReadOnlyList<Chunk> chunks;
+                try
+                {
+                    chunks = decoder.FeedBytes(
+                        message.Payload, preserveRawData: message.MessageType == WebSocketMessageType.Binary);
+                }
+                catch (ProtocolException ex)
+                {
+                    _deps.Hub.Log("warning", $"ws_browser_bad_stream worker_id={workerId}: {ex.Message}");
+                    await conn.CloseOutputAsync(WebSocketCloseStatus.InvalidMessageType, ex.Message).ConfigureAwait(false);
+                    break;
+                }
+
+                foreach (var chunk in chunks)
+                {
+                    await HandleBrowserChunkAsync(workerId, conn, chunk, budget, ctx.RequestAborted).ConfigureAwait(false);
+                }
             }
         }
         finally
@@ -237,133 +257,128 @@ public sealed partial class UtermServer
     /// </remarks>
     private sealed record BrowserBudget(TokenBucket Input, TokenBucket Control);
 
-    private async Task HandleBrowserMessage(
-        string workerId, BrowserWsConn conn, string text, BrowserBudget budget, CancellationToken ct)
+    private async Task HandleBrowserChunkAsync(
+        string workerId, BrowserWsConn conn, Chunk chunk, BrowserBudget budget, CancellationToken ct)
     {
         if (!_deps.Hub.Conn.IsBrowserRegistered(workerId, conn)) return;
 
-        if (ControlChannelCodec.IsControlFrame(text))
+        // A text is typed, as a message that says so is.
+        var message = chunk is ControlChunk ctrl
+            ? ctrl.Control
+            : new Dictionary<string, object?> { ["type"] = "input", ["data"] = ((DataChunk)chunk).Data };
+        var mtype = message.TryGetValue("type", out var t) ? t?.ToString() : null;
+
+        // Two budgets, checked before anything acts on the frame. `input`
+        // is the keystroke path into somebody's terminal and gets the
+        // larger allowance; every other control frame shares a tighter
+        // one, so neither kind of traffic can starve the other.
+        //
+        // Over budget the frame is *dropped* and the caller told, not
+        // disconnected: closing the socket would cost an operator their
+        // session for typing quickly. Matches
+        // bridge/routes/websockets_browser.py's dispatch_browser_event.
+        if (mtype is not null)
         {
-            var dec = new ControlFrameDecoder();
-            foreach (var chunk in dec.Feed(text))
+            var bucket = mtype == "input" ? budget.Input : budget.Control;
+            if (!bucket.Allow())
             {
-                if (chunk is not ControlChunk ctrl) continue;
-                var mtype = ctrl.Control.TryGetValue("type", out var t) ? t?.ToString() : null;
-
-                // Two budgets, checked before anything acts on the frame. `input`
-                // is the keystroke path into somebody's terminal and gets the
-                // larger allowance; every other control frame shares a tighter
-                // one, so neither kind of traffic can starve the other.
-                //
-                // Over budget the frame is *dropped* and the caller told, not
-                // disconnected: closing the socket would cost an operator their
-                // session for typing quickly. Matches
-                // bridge/routes/websockets_browser.py's dispatch_browser_event.
-                if (mtype is not null)
-                {
-                    var bucket = mtype == "input" ? budget.Input : budget.Control;
-                    if (!bucket.Allow())
+                _deps.Hub.Metric(
+                    mtype == "input"
+                        ? "ws_browser_rate_limited_total"
+                        : "ws_browser_control_rate_limited_total",
+                    1);
+                _deps.Hub.Log("warning", $"ws_browser_rate_limited worker_id={workerId} type={mtype}");
+                await conn.SendTextAsync(
+                    ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
                     {
-                        _deps.Hub.Metric(
-                            mtype == "input"
-                                ? "ws_browser_rate_limited_total"
-                                : "ws_browser_control_rate_limited_total",
-                            1);
-                        _deps.Hub.Log("warning", $"ws_browser_rate_limited worker_id={workerId} type={mtype}");
-                        await conn.SendTextAsync(
-                            ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
-                            {
-                                ["type"] = "error",
-                                ["reason"] = "rate_limited",
-                            }),
-                            ct).ConfigureAwait(false);
-                        continue;
-                    }
-                }
-
-                switch (mtype)
-                {
-                    case "hijack_request":
-                        await RequestHijackAsync(workerId, conn, ct).ConfigureAwait(false);
-                        break;
-                    case "hijack_release":
-                        await ReleaseHijackAsync(workerId, conn, ct).ConfigureAwait(false);
-                        break;
-                    case "hijack_step":
-                        if (_deps.Hub.Lease.TouchIfOwner(workerId, conn) is not null)
-                        {
-                            _ = await _deps.Hub.Conn.SendWorkerAsync(
-                                workerId,
-                                new Dictionary<string, object?>
-                                {
-                                    ["type"] = "control",
-                                    ["action"] = "step",
-                                    ["source"] = "dashboard",
-                                    ["ts"] = _clock.Wall(),
-                                },
-                                ct).ConfigureAwait(false);
-                        }
-                        break;
-                    case "snapshot_req":
-                        // Another's request would disturb the holder of a lease, who waits for a prompt.
-                        if (_deps.Hub.Lease.TouchIfOwner(workerId, conn) is not null || !_deps.Hub.Lease.StillHijacked(workerId))
-                        {
-                            await _deps.Hub.Presence.RequestSnapshotAsync(workerId, ct).ConfigureAwait(false);
-                        }
-
-                        break;
-                    case "heartbeat":
-                    {
-                        // Verify and touch the exact dashboard owner atomically.
-                        var exp = _deps.Hub.Lease.TouchIfOwner(workerId, conn);
-                        if (exp is not null)
-                        {
-                            await conn.SendTextAsync(
-                                ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
-                                {
-                                    ["type"] = "heartbeat_ack",
-                                    ["lease_expires_at"] = _clock.Wall()
-                                        + (exp.Value - _clock.Monotonic()),
-                                    ["ts"] = _clock.Wall(),
-                                }),
-                                ct).ConfigureAwait(false);
-                            await _deps.Hub.BroadcastHijackStateAsync(workerId, ct)
-                                .ConfigureAwait(false);
-                        }
-
-                        break;
-                    }
-                    case "resume":
-                        await ResumeBrowserAsync(workerId, conn, ctrl.Control, ct).ConfigureAwait(false);
-                        break;
-                    case "presence_update":
-                    case "control_request":
-                    case "queued_input":
-                        await _deckMux.HandleMessageAsync(workerId, conn, ctrl.Control, ct)
-                            .ConfigureAwait(false);
-                        break;
-                    case "fanout_send":
-                        await BrowserFanoutSendAsync(conn, ctrl.Control, ct).ConfigureAwait(false);
-                        break;
-                    case "ping":
-                        await conn.SendTextAsync(
-                            ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
-                            {
-                                ["type"] = "pong",
-                                ["ts"] = _clock.Wall(),
-                            }),
-                            ct).ConfigureAwait(false);
-                        break;
-                }
+                        ["type"] = "error",
+                        ["reason"] = "rate_limited",
+                    }),
+                    ct).ConfigureAwait(false);
+                return;
             }
-
-            return;
         }
 
-        await HandleBrowserInputAsync(workerId, conn, text, ct).ConfigureAwait(false);
+        switch (mtype)
+        {
+            case "input" when message.GetValueOrDefault("data")?.ToString() is { Length: > 0 } typed:
+                await HandleBrowserInputAsync(workerId, conn, typed, ct).ConfigureAwait(false);
+                break;
+            case "hijack_request":
+                await RequestHijackAsync(workerId, conn, ct).ConfigureAwait(false);
+                break;
+            case "hijack_release":
+                await ReleaseHijackAsync(workerId, conn, ct).ConfigureAwait(false);
+                break;
+            case "hijack_step":
+                if (_deps.Hub.Lease.TouchIfOwner(workerId, conn) is not null)
+                {
+                    _ = await _deps.Hub.Conn.SendWorkerAsync(
+                        workerId,
+                        new Dictionary<string, object?>
+                        {
+                            ["type"] = "control",
+                            ["action"] = "step",
+                            ["source"] = "dashboard",
+                            ["ts"] = _clock.Wall(),
+                        },
+                        ct).ConfigureAwait(false);
+                }
+                break;
+            case "snapshot_req":
+                // Another's request would disturb the holder of a lease, who waits for a prompt.
+                if (_deps.Hub.Lease.TouchIfOwner(workerId, conn) is not null || !_deps.Hub.Lease.StillHijacked(workerId))
+                {
+                    await _deps.Hub.Presence.RequestSnapshotAsync(workerId, ct).ConfigureAwait(false);
+                }
+
+                break;
+            case "heartbeat":
+            {
+                // Verify and touch the exact dashboard owner atomically.
+                var exp = _deps.Hub.Lease.TouchIfOwner(workerId, conn);
+                if (exp is not null)
+                {
+                    await conn.SendTextAsync(
+                        ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
+                        {
+                            ["type"] = "heartbeat_ack",
+                            ["lease_expires_at"] = _clock.Wall()
+                                + (exp.Value - _clock.Monotonic()),
+                            ["ts"] = _clock.Wall(),
+                        }),
+                        ct).ConfigureAwait(false);
+                    await _deps.Hub.BroadcastHijackStateAsync(workerId, ct)
+                        .ConfigureAwait(false);
+                }
+
+                break;
+            }
+            case "resume":
+                await ResumeBrowserAsync(workerId, conn, message, ct).ConfigureAwait(false);
+                break;
+            case "presence_update":
+            case "control_request":
+            case "queued_input":
+                await _deckMux.HandleMessageAsync(workerId, conn, message, ct)
+                    .ConfigureAwait(false);
+                break;
+            case "fanout_send":
+                await BrowserFanoutSendAsync(conn, message, ct).ConfigureAwait(false);
+                break;
+            case "ping":
+                await conn.SendTextAsync(
+                    ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
+                    {
+                        ["type"] = "pong",
+                        ["ts"] = _clock.Wall(),
+                    }),
+                    ct).ConfigureAwait(false);
+                break;
+        }
     }
 
-    /// <summary>Authorize and deliver one raw browser-input frame.</summary>
+    /// <summary>Authorize and deliver what a browser typed.</summary>
     internal async Task<bool> SendBrowserInputAsync(
         string workerId,
         object browser,
@@ -500,7 +515,7 @@ public sealed partial class UtermServer
     }
 
     /// <summary>WebSocket adapter implementing <see cref="IWorkerWs"/>.</summary>
-    private sealed class BrowserWsConn : IAbortableBrowserWs, IPolicySubject
+    private class BrowserWsConn : IAbortableBrowserWs, IPolicySubject
     {
         private readonly WebSocket _ws;
         private readonly SemaphoreSlim _sendGate = new(1, 1);
@@ -560,9 +575,11 @@ public sealed partial class UtermServer
 
         public void Abort() => _ws.Abort();
 
-        public async Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
+        public virtual Task SendTextAsync(string payload, CancellationToken cancellationToken = default) =>
+            SendAsync(Encoding.UTF8.GetBytes(payload), WebSocketMessageType.Text, cancellationToken);
+
+        protected async Task SendAsync(byte[] message, WebSocketMessageType type, CancellationToken cancellationToken)
         {
-            var bytes = Encoding.UTF8.GetBytes(payload);
             await _sendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
@@ -570,12 +587,30 @@ public sealed partial class UtermServer
                 {
                     throw new WebSocketException("WebSocket is not open for send.");
                 }
-                await _ws.SendAsync(bytes, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
+                await _ws.SendAsync(message, type, true, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
                 _sendGate.Release();
             }
+        }
+    }
+
+    /// <summary>A tunnel's agent, which knows the tunnel's frames and nothing of the hub's.</summary>
+    /// <remarks>
+    /// What is typed goes to it on the terminal's own channel. A control message is of no
+    /// use to it, and must not get there: it would be typed.
+    /// </remarks>
+    private sealed class TunnelAgentConn(WebSocket ws) : BrowserWsConn(ws)
+    {
+        public override Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
+        {
+            var typed = string.Concat(new ControlFrameDecoder().Feed(payload).OfType<DataChunk>().Select(chunk => chunk.Data));
+            return typed.Length == 0
+                ? Task.CompletedTask
+                : SendAsync(
+                    TunnelCodec.EncodeFrame(TunnelProtocol.ChannelData, Encoding.UTF8.GetBytes(typed)),
+                    WebSocketMessageType.Binary, cancellationToken);
         }
     }
 }

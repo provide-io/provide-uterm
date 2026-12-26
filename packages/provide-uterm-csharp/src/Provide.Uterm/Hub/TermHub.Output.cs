@@ -4,6 +4,7 @@
 //
 
 using System.Text.RegularExpressions;
+using Provide.Uterm.Patterns;
 using Provide.Uterm.Redaction;
 
 namespace Provide.Uterm.Hub;
@@ -72,7 +73,7 @@ public sealed class EventView
     {
         _hub = hub;
         _context = context;
-        _pattern = WatchPattern.Compile(pattern, WatchPattern.DefaultMaxLength);
+        _pattern = pattern is null ? null : BoundedPattern.Compile(pattern, BoundedPattern.DefaultMaxLength);
     }
 
     /// <summary>The event as the reader may see it; null when its pattern does not match that.</summary>

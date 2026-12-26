@@ -18,8 +18,9 @@ import { digestsMatch } from "../serverauth/digests.ts";
 import { verifyToken } from "../serverauth/index.ts";
 import type { CloudflareConfig, JwtConfig } from "./config.ts";
 import { readCookie } from "./http.ts";
-import { extractBearerOrCookie, JwtValidationError, type Principal, resolveRole } from "./jwt.ts";
+import { extractBearerOrCookie, isAdminOf, JwtValidationError, type Principal, resolveRole } from "./jwt.ts";
 import type { SessionEntry } from "./session-entry.ts";
+import { isAShell } from "./session-id.ts";
 
 /** The roles a share cookie can carry. */
 const CONTROL_ROLE = "admin";
@@ -69,8 +70,8 @@ export function sessionAuthContext(
   return {
     workerId,
     jwt,
-    controlTokenHash,
-    shareTokenHash,
+    // No link opens a shell.
+    ...(isAShell(workerId) ? {} : { controlTokenHash, shareTokenHash }),
     expiresAt,
     issuedIp,
     ipBinding: tunnel_ip_binding,
@@ -157,12 +158,37 @@ export function elevateOwner(jwtRole: string, owner: string | undefined, subject
 }
 
 /**
- * The role a caller acts with.
+ * Whose token a request carries, if it is anybody's.
  *
- * A share cookie wins over a token: it is the narrower grant, issued for this
- * session alone. Anything unreadable falls back to viewer — the token was
- * already validated before this runs, so this is role extraction rather than
- * authentication, and refusing here would turn a role question into a 500.
+ * Only a token that is not valid is nobody's. That the keys cannot be fetched,
+ * say, propagates, so the caller answers 5xx rather than taking somebody for
+ * one who did not sign in.
+ */
+async function whoSignedIn(
+  request: AuthRequest,
+  { jwt }: SessionAuthContext,
+  decode: PrincipalDecoder,
+): Promise<Principal | undefined> {
+  const token = extractBearerOrCookie(request);
+  if (token === undefined) {
+    return undefined;
+  }
+  try {
+    return await decode(token, jwt);
+  } catch (error) {
+    if (error instanceof JwtValidationError) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+/**
+ * The role a caller acts with at the terminal.
+ *
+ * Who holds a link to the session besides signing in has the higher role of
+ * the two. Everybody who gets here may look on at least, so this is role
+ * extraction rather than authentication.
  */
 export async function browserRoleForRequest(
   request: AuthRequest,
@@ -173,27 +199,26 @@ export async function browserRoleForRequest(
   if (OPEN_MODES.has(context.jwt.mode)) {
     return CONTROL_ROLE;
   }
-  const shareRole = shareRoleForRequest(request, context, now);
-  if (shareRole !== undefined) {
-    return shareRole;
+  const byLink = shareRoleForRequest(request, context, now);
+  if (byLink === CONTROL_ROLE) {
+    return byLink;
   }
-  const token = extractBearerOrCookie(request);
-  if (token === undefined) {
-    return FALLBACK_ROLE;
-  }
-  let principal: Principal;
   try {
-    principal = await decode(token, context.jwt);
-  } catch (error) {
-    // Only a validation failure is a viewer. Anything else — a JWKS endpoint
-    // that cannot be reached, say — propagates, so the caller answers 5xx
-    // rather than silently downgrading somebody who is not a viewer.
-    if (error instanceof JwtValidationError) {
+    const principal = await whoSignedIn(request, context, decode);
+    if (principal === undefined) {
       return FALLBACK_ROLE;
     }
-    throw error;
+    return isAdminOf(principal, context.workerId)
+      ? CONTROL_ROLE
+      : elevateOwner(resolveRole(principal), context.owner, principal.subjectId);
+  } catch (error) {
+    if (byLink === undefined) {
+      throw error;
+    }
+    // The link was good before they signed in, and is no worse now.
+    console.warn(`sign-in beside a link not verified worker_id=${context.workerId}: ${(error as Error).message}`);
+    return byLink;
   }
-  return elevateOwner(resolveRole(principal), context.owner, principal.subjectId);
 }
 
 /**
@@ -207,19 +232,5 @@ export async function browserSubjectForRequest(
   context: SessionAuthContext,
   decode: PrincipalDecoder,
 ): Promise<string | undefined> {
-  if (OPEN_MODES.has(context.jwt.mode)) {
-    return undefined;
-  }
-  const token = extractBearerOrCookie(request);
-  if (token === undefined) {
-    return undefined;
-  }
-  try {
-    return (await decode(token, context.jwt)).subjectId;
-  } catch (error) {
-    if (error instanceof JwtValidationError) {
-      return undefined;
-    }
-    throw error;
-  }
+  return OPEN_MODES.has(context.jwt.mode) ? undefined : (await whoSignedIn(request, context, decode))?.subjectId;
 }

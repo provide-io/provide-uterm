@@ -41,7 +41,7 @@ HERE = Path(__file__).resolve().parent
 OUTPUT = HERE / "pages_golden.json"
 CSHARP = HERE.parents[1] / "provide-uterm-csharp/tests/Provide.Uterm.Tests/testdata/pages_golden.json"
 
-KINDS = ("dashboard", "connect", "session", "operator", "replay", "inspect")
+KINDS = ("dashboard", "connect", "session", "operator", "replay", "inspect", "ssh-keys")
 SESSION_ID = "s-1"
 
 REACT: dict[str, Any] = {"src/main.tsx": {"file": "assets/main-1.js", "css": ["assets/a.css", "assets/b.css"]}}
@@ -78,6 +78,8 @@ def _page(kind: str, title: str, settings: UiConfig) -> str:
     }
     if kind == "dashboard":
         return ui.operator_dashboard_html(title, where["app_path"], settings.assets_path, **loads)
+    if kind == "ssh-keys":
+        return ui.ssh_keys_page_html(title, settings.assets_path, where["app_path"])
     if kind == "connect":
         return ui.connect_page_html(title, settings.assets_path, where["app_path"], **loads)
     if kind == "replay":
@@ -89,7 +91,9 @@ def _page(kind: str, title: str, settings: UiConfig) -> str:
 
 def _pages() -> list[dict[str, Any]]:
     asked = [(kind, "Lab", build, {}) for kind in KINDS for build in BUILDS]
-    asked += [(kind, "Lab", BUILDS[0], settings) for kind in ("dashboard", "session") for settings in SETTINGS[1:]]
+    asked += [
+        (kind, "Lab", BUILDS[0], settings) for kind in ("dashboard", "session", "ssh-keys") for settings in SETTINGS[1:]
+    ]
     asked += [(kind, title, BUILDS[1], {}) for kind in ("connect", "session", "replay") for title in TITLES]
     rows = []
     for kind, title, (vite, vanilla), settings in asked:

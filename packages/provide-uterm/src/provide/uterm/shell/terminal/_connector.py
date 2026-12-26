@@ -40,7 +40,7 @@ else:
         _SessionConnector = object
 
 from provide.uterm.shell._output import BANNER, CLEAR_SCREEN, PROMPT
-from provide.uterm.shell._repl import LineBuffer
+from provide.uterm.shell._repl import CTRL_C, LineBuffer
 from provide.uterm.shell.commands import AnimatedResult, CommandDispatcher
 from provide.uterm.shell.terminal._output import term, worker_hello
 
@@ -91,8 +91,7 @@ class UshellConnector(_SessionConnector):
 
     async def stop(self) -> None:
         self._connected = False
-        if self._animation_task and not self._animation_task.done():
-            self._animation_task.cancel()
+        self._stop_animation()
 
     def is_connected(self) -> bool:
         return self._connected
@@ -136,10 +135,11 @@ class UshellConnector(_SessionConnector):
             frames.append(term(echo))
 
         for line in self._buf.take_completed():
+            if line == CTRL_C:
+                self._stop_animation()
             result = await self._dispatcher.dispatch(line)
             if isinstance(result, AnimatedResult):
-                if self._animation_task and not self._animation_task.done():
-                    self._animation_task.cancel()
+                self._stop_animation()
                 self._animation_task = asyncio.create_task(self._stream_animation(result))
             else:
                 frames.extend(term(s) for s in result)
@@ -149,20 +149,24 @@ class UshellConnector(_SessionConnector):
         return frames
 
     async def _stream_animation(self, result: AnimatedResult) -> None:
-        """Stream animation frames as terminal output."""
+        """Stream animation frames as terminal output, and the prompt after the last."""
         delay = 1.0 / result.fps if result.fps > 0 else 0.1
-        try:
-            while True:
-                for frame in result.frames:
-                    await asyncio.sleep(delay)
-                    self._last_screen = frame
-                    self._pending_frames.append(term(frame))
-                if not result.loop:
-                    break
-        except asyncio.CancelledError:
-            # Cancelled (e.g. replaced by a newer animation): stop streaming; the prompt is still re-emitted below.
-            pass
+        while True:
+            for frame in result.frames:
+                await asyncio.sleep(delay)
+                self._last_screen = frame
+                self._pending_frames.append(term(frame))
+            if not result.loop:
+                break
         self._pending_frames.append(term(PROMPT))
+
+    def _stop_animation(self) -> None:
+        """End the animation, if there is one; whoever ends it has the prompt or the next frames to show."""
+        if self._animation_task is not None:
+            self._animation_task.cancel()
+            self._animation_task = None
+        # What it drew and nobody has seen yet, too.
+        self._pending_frames.clear()
 
     async def handle_control(self, action: str) -> list[dict[str, Any]]:
         """Handle control actions.

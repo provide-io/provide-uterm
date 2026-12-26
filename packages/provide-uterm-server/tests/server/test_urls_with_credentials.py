@@ -275,22 +275,6 @@ async def _telnet_gateway(url: str) -> None:
     await _gateway._pipe_ws(MagicMock(), MagicMock(), url, token_holder=[None])
 
 
-async def _ssh_gateway(url: str) -> None:
-    from provide.uterm.gateway import _ssh_handler
-
-    await _ssh_handler._ssh_pump(
-        MagicMock(),
-        url,
-        ws_ssl=None,
-        token_holder=[None],
-        color_mode="passthrough",
-        token_file=None,
-        resolved_identity=None,
-        upstream_proxy_secret=None,
-        redirect_holder=None,
-    )
-
-
 async def _share(url: str) -> None:
     from provide.uterm.cli.share import _run_share
 
@@ -322,7 +306,6 @@ async def _tunnel_client(url: str) -> None:
         _hosted_session,
         _inspect,
         _share,
-        _ssh_gateway,
         _telnet_gateway,
         _tunnel,
         _tunnel_client,
@@ -353,7 +336,5 @@ async def test_the_gateway_prints_where_it_leads_without_the_credentials(capsys:
     from provide.uterm.cli import _run_listen
 
     listener = SimpleNamespace(serve_forever=AsyncMock(), close=lambda: None)
-    gateway = MagicMock(return_value=SimpleNamespace(start=AsyncMock(return_value=listener)))
-    await _run_listen(HOOK, "127.0.0.1", 1, 2, None, "passthrough", gateway, gateway)
-    assert [call.args for call in gateway.call_args_list] == [(HOOK,), (HOOK,)]
-    assert [line.partition("->")[2].strip() for line in capsys.readouterr().out.splitlines()] == [SHOWN, SHOWN]
+    await _run_listen(SimpleNamespace(start=AsyncMock(return_value=listener)), HOOK, "127.0.0.1", 1)  # type: ignore[arg-type]
+    assert capsys.readouterr().out.partition("->")[2].strip() == SHOWN

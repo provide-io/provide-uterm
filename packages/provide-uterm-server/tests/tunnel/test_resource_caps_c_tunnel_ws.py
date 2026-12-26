@@ -11,6 +11,8 @@ be forwarded to browsers.
 
 from __future__ import annotations
 
+import time
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -93,6 +95,9 @@ class TestTunnelOversizedMessage:
             client.websocket_connect("/ws/browser/normal-size/term") as browser_ws,
         ):
             _drain_until_hello(browser_ws)
+            # Until it is told what comes from here on; the screen makes up for the rest.
+            while hub._startup_pending_browsers:
+                time.sleep(0.01)
 
             payload = b"normal output"
             frame = encode_frame(CHANNEL_DATA, payload)

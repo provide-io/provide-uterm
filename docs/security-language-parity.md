@@ -103,19 +103,19 @@ observe the documented refusal through a public authenticated HTTP route; it
 is not a synthetic skipped result. Label definitions:
 [`docs/parity-labels.md`](./parity-labels.md).
 
-| Scenario | Python | Go | C# | Rust | Cloudflare | TypeScript |
-|---|:---:|:---:|:---:|:---:|:---:|:---:|
-| Fragmented browser WebSocket message | served | served | served | served | served | served |
-| Fragmented worker WebSocket message | served | served | served | served | served | served |
-| Fragmented tunnel WebSocket message | served | served | served | served | unserved | served |
-| Browser quota rejection, rollback, recovery | served | served | served | served | unsupported (501) | served |
-| Signed governance allow | served | served | served | served | unsupported (501) | served |
-| Signed governance deny | served | served | served | served | unsupported (501) | served |
-| Signed governance unavailable, fail closed | served | served | served | served | unsupported (501) | served |
-| Resume current owner and reject replay | served | served | served | served | served | served |
-| Reject stale owner after competing acquisition | served | served | served | served | served | served |
-| Reject non-owner browser step | served | served | served | served | served | served |
-| Refuse an approval whose time is up | served | served | served | served | unserved | served |
+| Scenario | Python | Go | C# | Rust | Cloudflare (Python) | Cloudflare (TypeScript) | TypeScript |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
+| Fragmented browser WebSocket message | served | served | served | served | served | served | served |
+| Fragmented worker WebSocket message | served | served | served | served | served | served | served |
+| Fragmented tunnel WebSocket message | served | served | served | served | unserved | served | served |
+| Browser quota rejection, rollback, recovery | served | served | served | served | unsupported (501) | unsupported (501) | served |
+| Signed governance allow | served | served | served | served | unsupported (501) | unsupported (501) | served |
+| Signed governance deny | served | served | served | served | unsupported (501) | unsupported (501) | served |
+| Signed governance unavailable, fail closed | served | served | served | served | unsupported (501) | unsupported (501) | served |
+| Resume current owner and reject replay | served | served | served | served | served | served | served |
+| Reject stale owner after competing acquisition | served | served | served | served | served | served | served |
+| Reject non-owner browser step | served | served | served | served | served | served | served |
+| Refuse an approval whose time is up | served | served | served | served | unserved | unserved | served |
 
 The source of truth is `spec/session_lifecycle_security_scenarios.json`, executed
 by `scripts/run_session_lifecycle_security_scenarios.py`. Served cells must emit
@@ -124,13 +124,17 @@ normalized observations from native handlers. TypeScript's adapter,
 an `unserved` cell answers. Cloudflare does not silently simulate per-principal quotas or
 signed governance.
 
+The adapter of the TypeScript Worker, `cloudflare_typescript`, is
+`src/testing/workerd/lifecycle.scenario.ts`, in a workerd of the machine that
+runs it.
+
 Rust's adapter is `tests/session_lifecycle_security_scenarios.rs`, against a
 running server. An oversized message ends the connection there, as in Go, where
 Python drops the message and keeps it; the contract asks only that it is
 refused.
 
-Cloudflare's tunnel cell is about the multiplexed *transport*, not about the
-endpoint. The Worker does mount a tunnel agent WebSocket: `entry/registry.py`
+The Python Worker's tunnel cell is about the multiplexed *transport*, not about
+the endpoint. That Worker does mount a tunnel agent WebSocket: `entry/registry.py`
 matches `/tunnel/{id}` and proxies it to the Durable Object, which upgrades it
 with the ordinary worker socket role (`do/session_runtime/fetch.py`). What is
 absent is the mux itself. No `is_tunnel_worker` state exists at the edge, so the
@@ -144,6 +148,14 @@ agent endpoint is served — see
 side and row 11 of
 [`cloudflare-divergence-matrix.md`](./cloudflare-divergence-matrix.md) for the
 pinned divergence.
+
+## JSON from outside
+
+How deep the lists and objects of a JSON text nest is counted in the text, before
+it is parsed. A control frame may have 32 levels, any other JSON 64: the header
+and the claims of a token, the body of a request, the answers of webhooks and key
+sets, tunnel frames, capture files, recordings. One level more is answered as
+malformed JSON is at the same place. The corpus is `jsonnesting`.
 
 ## Intentional de-scopes (not bugs)
 
@@ -209,6 +221,8 @@ WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc?target_id=<graphical_target>
 - **TypeScript**: `src/server/vnc-socket.ts` on the same path (RFB TCP dial; a litevirt target is answered `1013`)
 
 Null / missing inject callback drops KeyEvent, PointerEvent, and ClientCutText (fail closed). Non-input client messages always pass through after the None-security handshake. Inject requires operator/admin + owned hijack lease.
+
+The socket opens for an operator or admin with an owned, live hijack lease who also has the capability `graphical.session.attach` and may drive the session (`session.control.hijack`), by who they are or by a control link; an unknown session is refused. The lease alone is not enough, for it outlives the right it was taken by. Whoever is refused gets close code 1008 and nothing is dialled. The corpus is `vncdoor`.
 
 ## Verification
 

@@ -54,6 +54,37 @@ public sealed class HumanRelayClientFaultTests
         Assert.Equal(12, upstreamDst.Length);
     }
 
+    /// <summary>A page that takes no more of the picture.</summary>
+    private sealed class Stuck : MemoryStream
+    {
+        public TaskCompletionSource Writing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            Writing.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task A_client_filter_fault_is_rethrown_though_the_page_takes_no_more_of_the_picture()
+    {
+        HumanRelay.DrainTimeout = TimeSpan.FromMilliseconds(50);
+        using var page = new Stuck();
+        var client = new ScriptedDuplexStream();
+        var console = new ScriptedDuplexStream();
+        console.EnqueueRead([1]);
+        var relay = HumanRelay.RelayAsync(client, console, console, page, canInject: null, "s", "l", "p", "operator");
+        await page.Writing.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        // It reads a message in parts, as they are asked for.
+        client.EnqueueRead(BadSecurityHandshake()[..12]);
+        client.EnqueueRead(BadSecurityHandshake()[12..]);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => relay.WaitAsync(TimeSpan.FromSeconds(20)));
+        Assert.Equal("unsupported security type 2", error.Message);
+    }
+
     [Fact]
     public async Task The_websocket_relay_swallows_a_client_filter_fault_and_closes()
     {
@@ -62,7 +93,7 @@ public sealed class HumanRelayClientFaultTests
         ws.Enqueue(WebSocketMessageType.Binary, BadSecurityHandshake());
         var upstream = new ScriptedDuplexStream();
 
-        var relay = UtermServer.RunHumanVncRelayAsync(ws, upstream, "s", "l", "p", "operator", CancellationToken.None);
+        var relay = UtermServer.RunHumanVncRelayAsync(ws, upstream, null, "s", "l", "p", "operator", CancellationToken.None);
 
         // The client pump's receive has been entered with the bad handshake already
         // queued, so it is delivered whatever the socket's state becomes; only now
