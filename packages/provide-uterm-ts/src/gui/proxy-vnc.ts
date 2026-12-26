@@ -283,6 +283,7 @@ export function proxyVnc(connection: Duplex, call: ConsoleCall): Promise<Duplex>
     session.on("error", fail);
     session.once("connect", () => session.setLocalWindowSize(2 * WINDOW));
     const stream = session.request({
+      ":authority": call.authority, // which Node would write without the brackets of an IPv6 address
       ":method": "POST",
       ":path": PROXY_VNC,
       "content-type": "application/grpc",

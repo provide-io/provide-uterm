@@ -6,7 +6,7 @@
 /** The console of a machine on a litevirt host: how it is asked for, and what comes over the call. */
 
 import { once } from "node:events";
-import { type AddressInfo, createServer } from "node:net";
+import { type AddressInfo, createConnection, createServer } from "node:net";
 import { type Duplex, PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { makeGraphicalTarget } from "../graphical/index.ts";
@@ -446,15 +446,19 @@ describe("the way to the host", () => {
   });
 
   it("is to an address in brackets when it has colons", async () => {
+    const { endpoint, calls } = await litevirtHost();
     const connections: string[] = [];
     const connect = async (address: string, port: number) => {
       connections.push(`${address} ${port}`);
-      throw new Error("refused");
+      const socket = createConnection(Number(endpoint.split(":")[1]), "127.0.0.1");
+      await once(socket, "connect");
+      return socket;
     };
     const target = targetAt("[::1]:9443", PLAIN);
-    const way = { blockPrivate: false, connect };
-    await expect(dialConsole({ get: () => target }, "acme", "t", way)).rejects.toThrow("refused");
+    const console = await dialConsole({ get: () => target }, "acme", "t", { blockPrivate: false, connect });
+    onTestFinished(() => void console.destroy());
     expect(connections).toEqual(["::1 9443"]);
+    expect(calls[0]?.headers[":authority"]).toBe("[::1]:9443");
   });
 });
 
