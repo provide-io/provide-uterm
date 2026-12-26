@@ -5,7 +5,7 @@
 
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
+using System.Globalization;
 using Provide.Uterm.Recording;
 using Provide.Uterm.ServerConfig;
 
@@ -36,15 +36,25 @@ public sealed partial class UtermServer
     /// </summary>
     internal const int MaxSessionIdBytes = 200;
 
-    // The reference's ^[\w\-]+$, of which a newline at the end is no part (ASCII here, as in the Go port). Stricter than
-    // SafeId, which also admits "." -- and a "." is what keeps a retired
-    // recording's name from being any session's recording path.
-    private static readonly Regex CreatableSessionId = new(@"^[A-Za-z0-9_-]+\z", RegexOptions.Compiled);
+    // Route limits count Unicode code points. The file name limit at creation counts bytes.
+    // The shared alphabet includes letter numbers, but excludes marks and other numbers.
+    private static bool SessionAlphabet(string id)
+    {
+        if (id.Length == 0) return false;
+        foreach (var rune in id.EnumerateRunes())
+            if (rune.Value is not ('-' or '_') && !Rune.IsLetterOrDigit(rune) && Rune.GetUnicodeCategory(rune) != UnicodeCategory.LetterNumber)
+                return false;
+        return true;
+    }
+
+    internal static bool SessionPathId(string id) => id.Length <= 400 && Hub.CodePoints.Count(id) <= 200 && SessionAlphabet(id);
+
+    private static bool WorkerPathId(string id) => SafeId.IsMatch(id) || SessionPathId(id);
 
     /// <summary>Why <paramref name="id"/> cannot name a session, or null when it can.</summary>
     internal static string? SessionIdError(string id)
     {
-        if (!CreatableSessionId.IsMatch(id))
+        if (!SessionAlphabet(id))
         {
             return "session_id must match ^[\\w\\-]+$";
         }

@@ -24,7 +24,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        if (!SafeId.IsMatch(workerId))
+        if (!WorkerPathId(workerId))
         {
             ctx.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
             return;
@@ -416,7 +416,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        if (!SafeId.IsMatch(workerId))
+        if (!WorkerPathId(workerId))
         {
             ctx.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
             return;

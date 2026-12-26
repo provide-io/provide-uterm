@@ -243,7 +243,7 @@ public sealed partial class UtermServer
 
     private IResult HandleShareConsumer(HttpContext ctx, string sessionId)
     {
-        if (!SafeId.IsMatch(sessionId))
+        if (!WorkerPathId(sessionId))
         {
             return DetailError(422, "invalid session_id");
         }
@@ -304,7 +304,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        if (!SafeId.IsMatch(workerId))
+        if (!WorkerPathId(workerId))
         {
             ctx.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
             return;
