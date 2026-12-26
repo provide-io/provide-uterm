@@ -82,7 +82,7 @@ public static class IdentityNames
         var parts = name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length >= 2)
         {
-            return (FirstRune(parts[0]) + FirstRune(parts[1])).ToUpperInvariant();
+            return (FirstRunes(parts[0], 1) + FirstRunes(parts[1], 1)).ToUpperInvariant();
         }
 
         return FirstRunes(name, 2).ToUpperInvariant();
@@ -91,15 +91,5 @@ public static class IdentityNames
     // Only ever called with Adjectives/Animals entries, none of them empty.
     private static string TitleWord(string s) => char.ToUpperInvariant(s[0]) + s[1..];
 
-    private static string FirstRune(string s) => s.Length == 0 ? "" : s[0].ToString();
-
-    private static string FirstRunes(string s, int n)
-    {
-        if (s.Length <= n)
-        {
-            return s;
-        }
-
-        return s[..n];
-    }
+    private static string FirstRunes(string s, int n) => string.Concat(s.EnumerateRunes().Take(n));
 }
