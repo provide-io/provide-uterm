@@ -292,12 +292,13 @@ public sealed class DeckMuxPresence
         string workerId, object ws, string role, Principal? who = null, CancellationToken ct = default)
     {
         Dictionary<string, object?> sync;
+        string userId;
         bool company;
         lock (_gate)
         {
             if (!_sessions.TryGetValue(workerId, out var session)) _sessions[workerId] = session = new Session();
             var store = session.Store;
-            var userId = who?.Identity ?? _anonymous.GetValue(ws, _ => _mint());
+            userId = who?.Identity ?? _anonymous.GetValue(ws, _ => _mint());
             session.Connections[ws] = userId;
             if (store.TryGet(userId, out var present))
             {
@@ -314,7 +315,10 @@ public sealed class DeckMuxPresence
         }
 
         if (company) await _hub.BroadcastAsync(workerId, sync, ct).ConfigureAwait(false);
-        return sync;
+
+        // Only this browser is told that it is this person. The list does not say so: whoever
+        // has another tab open already is not the last one of it.
+        return new(sync) { ["your_id"] = userId };
     }
 
     /// <summary>A connection has ended. The others are told once it was somebody's last.</summary>
