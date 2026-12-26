@@ -165,6 +165,19 @@ public sealed class ControlPlaneConfig
     public long ReapRetentionS { get; set; } = 604_800;
 }
 
+/// <summary>What stays of the sessions of captured logins, and where; see docs/operations/recording-data-handling.md.</summary>
+public sealed class SessionPersistenceConfig
+{
+    /// <summary>For how many days a session that has ended can be read; 0 keeps none.</summary>
+    public int PreviousKeepDays { get; set; }
+
+    /// <summary>How many of the rows that have gone off above its last screen are kept with it.</summary>
+    public int PreviousScrollbackLines { get; set; } = 1000;
+
+    /// <summary>The directory of the files, for the server's user alone.</summary>
+    public string? StateDir { get; set; }
+}
+
 /// <summary>The tamper-evident log of audited actions; see docs/worm-audit.md.</summary>
 public sealed class AuditConfig
 {
@@ -325,6 +338,7 @@ public sealed class UtermServerConfig
     public AuthConfig Auth { get; set; } = new();
     public ControlPlaneConfig ControlPlane { get; set; } = new();
     public AuditConfig Audit { get; set; } = new();
+    public SessionPersistenceConfig SessionPersistence { get; set; } = new();
     public UiConfig Ui { get; set; } = new();
     public RecordingConfig Recording { get; set; } = new();
     public ProfileStoreConfig Profiles { get; set; } = new();

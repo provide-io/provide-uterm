@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Provide.Uterm.Hub;
+using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Patterns;
 using Provide.Uterm.ServerAuth;
 
@@ -21,9 +22,13 @@ public sealed partial class UtermServer
     /// SERVER_FEATURES). <c>viewers.revoke.subject</c>: the viewer-revoke route
     /// honours a <c>{"subject": ...}</c> body; a server without it ignores the
     /// body and revokes every share viewer of the session, so a caller must not
-    /// send one blind.
+    /// send one blind. <c>sessions.previous</c>: a captured session that has ended can be
+    /// read, and with <c>sessions.previous.owner</c> an admin can give it an owner; listed
+    /// only where such sessions are kept.
     /// </summary>
-    internal static readonly IReadOnlyList<string> ServerFeatures = ["viewers.revoke.subject"];
+    internal static IReadOnlyList<string> ServerFeatures(UtermServerConfig config) => config.SessionPersistence.PreviousKeepDays > 0
+        ? ["viewers.revoke.subject", "sessions.previous", "sessions.previous.owner"]
+        : ["viewers.revoke.subject"];
 
     private IResult HandleHealth()
     {
@@ -50,7 +55,7 @@ public sealed partial class UtermServer
             uptime_s = uptime,
             active_sessions = active,
             control_plane_backend = ControlPlaneBackend,
-            features = ServerFeatures,
+            features = ServerFeatures(_deps.Config),
         });
     }
 

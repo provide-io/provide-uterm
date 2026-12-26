@@ -269,6 +269,7 @@ public sealed partial class UtermServer : IAsyncDisposable
         MapSessionControlRoutes(app);
         // Share-viewer revocation (Go routes_viewers)
         MapViewerRoutes(app);
+        MapPreviousSessionRoutes(app);
         // Session webhooks (Go routes_webhooks)
         MapWebhookRoutes(app);
         // Fan-out groups (Go routes_fanout)

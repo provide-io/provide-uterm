@@ -8,9 +8,8 @@ using Provide.Uterm.ServerConfig;
 namespace Provide.Uterm.Tests;
 
 /// <summary>
-/// <c>[session_persistence]</c> loads as the reference loads it: this port keeps
-/// no capture session, but it accepts a config that asks for them and refuses a
-/// bound the reference refuses, with the reference's own text.
+/// <c>[session_persistence]</c> loads as the reference loads it, and is refused
+/// where the reference refuses it, with the reference's own text.
 /// </summary>
 public sealed class ServerConfigSessionPersistenceTests
 {
@@ -83,6 +82,15 @@ public sealed class ServerConfigSessionPersistenceTests
         Assert.Equal(
             "session_persistence.previous_scrollback_lines must be between 0 and 10000, got: " + value,
             error.Message);
+    }
+
+    [Fact]
+    public void WhatIsWrittenIsWhatTheServerGoesBy()
+    {
+        var unset = Load("").SessionPersistence;
+        Assert.Equal((0, 1000, null), (unset.PreviousKeepDays, unset.PreviousScrollbackLines, unset.StateDir));
+        var set = Load("previous_keep_days = 7\nprevious_scrollback_lines = 50\nstate_dir = \"/s\"").SessionPersistence;
+        Assert.Equal((7, 50, "/s"), (set.PreviousKeepDays, set.PreviousScrollbackLines, set.StateDir));
     }
 
     [Fact]
