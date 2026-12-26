@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCREEN_QUESTION_LOST_S } from "../bridge/contracts.ts";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
-import { Deployment, hijacked, hosted, stubWorkerd, WORKER_TOKEN } from "../testing/cf-session.ts";
+import { Deployment, hijacked, hosted, stubWorkerd, tokenFor, WORKER_TOKEN } from "../testing/cf-session.ts";
 import { BROWSER_FRAMES_PER_S, BROWSER_IDLE_S, configFromEnv, Session } from "./index.ts";
 
 const START = 1_800_000_000;
@@ -62,15 +62,25 @@ describe("a browser that arrives", () => {
     expect(app.ctx.rows("resume_tokens")).toBe(0);
     await app.say(browser, { type: "resume", token: "anything" });
     expect(browser.take()).toEqual([]);
-    // Nor by a token from before it was switched off.
-    app.store.createResumeToken("before", "s1", "admin", 300);
-    await app.say(browser, { type: "resume", token: "before" });
-    expect(browser.take()).toEqual([]);
     // Its lease is in the name of its socket then.
     await app.say(browser, { type: "hijack_request" });
     expect(browser.take()).toMatchObject([{ type: "hijack_state", owner: "me" }]);
     await app.hangUp(browser);
     expect(app.ctx.db.prepare("SELECT hijack_id FROM session_state").get()).toEqual({ hijack_id: null });
+  });
+
+  it("keeps a valid token unused if resume was switched off before reconnect", async () => {
+    const { app } = await hosted();
+    const first = await app.browser();
+    const token = String(first.take()[0]?.resume_token);
+    await app.hangUp(first);
+    Object.assign(app.env, { RESUME_ENABLED: "0" });
+    app.evict();
+    const after = await app.browser();
+    expect(after.take()[0]).toMatchObject({ resume_supported: false });
+    await app.say(after, { type: "resume", token });
+    expect(after.take()).toEqual([]);
+    expect(app.store.getResumeToken(token)).toBeDefined();
   });
 
   it("clears away the tokens nobody came back with", async () => {
@@ -359,6 +369,20 @@ describe("who else is there", () => {
       await app.hangUp(worker);
     },
   );
+
+  it("does not relay a control request when a REST client holds the lease", async () => {
+    const { app, second } = await together();
+    const token = await tokenFor("admin-1", ["admin"]);
+    const acquired = await app.ask("/worker/s1/hijack/acquire", { method: "POST", token, body: {} });
+    expect(acquired.status).toBe(200);
+    const sent = vi.spyOn(Session.prototype, "send");
+    try {
+      await app.say(second, { type: "control_request" });
+      expect(sent).not.toHaveBeenCalled();
+    } finally {
+      sent.mockRestore();
+    }
+  });
 
   it("is passed among the browsers", async () => {
     const { app, worker, first, second } = await together();

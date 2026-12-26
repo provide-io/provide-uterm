@@ -118,9 +118,21 @@ export class TerminalEmulator {
     this.#stream = new Stream(this.#screen, { decGraphics: utf8 });
   }
 
-  /** Decode and feed raw terminal bytes through the emulator. */
-  process(data: Uint8Array): void {
+  /** Feed raw terminal bytes and return the decoded text, including ANSI sequences. */
+  process(data: Uint8Array): string {
     const text = this.#utf8 === undefined ? decodeCp437(data) : this.#utf8.decode(data, { stream: true });
+    this.#draw(text);
+    return text;
+  }
+
+  /** Flush any unfinished UTF-8 character at EOF and return the final text. */
+  finish(): string {
+    const text = this.#utf8?.decode() ?? "";
+    if (text) this.#draw(text);
+    return text;
+  }
+
+  #draw(text: string): void {
     this.#stream.feed(text);
     if (text !== "") {
       this.#rawTail = (this.#rawTail + text).slice(-RAW_TAIL_MAX);
