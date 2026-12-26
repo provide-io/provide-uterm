@@ -11,7 +11,7 @@ mod server_support;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use provide_uterm::server::RegistryError;
+use provide_uterm::server::{is_valid_route_id, RegistryError};
 use provide_uterm::serverconfig::UtermServerConfig;
 use provide_uterm::tunnel::TokenRecord;
 use serde_json::{json, Value};
@@ -381,9 +381,31 @@ async fn a_session_is_changed_and_controlled() {
     server.stop().await;
 }
 
-/// Three rules, as the reference answered when asked on 2026-12-24: the shared
-/// route table's for sessions and profiles, `^[\w\-]+$` for pages and
-/// previous sessions, and none for fan-out groups.
+#[test]
+fn ids_are_those_of_the_shared_table() {
+    let golden = golden("apiroutes");
+    let mut judged = 0;
+    for row in golden["matches"].as_array().unwrap() {
+        let path = row["path"].as_str().unwrap();
+        for (prefix, name) in [
+            ("/api/sessions/", "session_id"),
+            ("/api/profiles/", "profile_id"),
+        ] {
+            let Some(id) = path.strip_prefix(prefix).filter(|id| !id.contains('/')) else {
+                continue;
+            };
+            // Matched before it is decoded there.
+            let is_valid = is_valid_route_id(name, id);
+            assert_eq!(is_valid, !row["operation"].is_null(), "{path:?}");
+            judged += 1;
+        }
+    }
+    assert_eq!(judged, 26);
+}
+
+/// The shared route table's rule for sessions, which is that of the pages and of
+/// previous sessions too but for its text, the one for profiles, and none for
+/// fan-out groups.
 #[tokio::test]
 async fn each_route_has_the_references_rule_for_ids() {
     let server = TestServer::start(config()).await;
@@ -400,6 +422,8 @@ async fn each_route_has_the_references_rule_for_ids() {
         } else if path.contains("profiles") {
             // There is no store, which is found out once the id is accepted.
             [503, 422, 422, 422, 422]
+        } else if path.starts_with("/api/sessions/") {
+            [404, 404, 404, 422, 422]
         } else {
             [404, 422, 422, 422, 422]
         };

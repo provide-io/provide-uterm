@@ -300,9 +300,9 @@ async fn malformed_ids() {
     for path in ["/t/id/a%20b", "/t/id/a.b", "/t/id/a%2Fb", "/t/id/%FF"] {
         check(&server.get(path, admin).await, 422, &plain);
     }
-    // The shared route table's rule is ASCII, and 64 at most.
-    check(&server.get("/t/id/%C3%A9", admin).await, 422, &plain);
-    for (length, status) in [(64, 200), (65, 422)] {
+    // The shared route table's rule for a session.
+    check(&server.get("/t/id/%C3%A9", admin).await, 200, &json!("é"));
+    for (length, status) in [(200, 200), (201, 422)] {
         let path = format!("/t/id/{}", "a".repeat(length));
         assert_eq!(server.get(&path, admin).await.status, status, "{length}");
     }

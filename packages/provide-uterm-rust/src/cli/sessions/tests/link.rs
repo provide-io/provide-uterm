@@ -215,14 +215,13 @@ async fn a_worker_that_reconnects_says_the_mode_there_is_now() {
     assert!(rig.status("a").await.connected, "the terminal stayed");
 }
 
-/// An id the worker's endpoint cannot carry.
 #[tokio::test]
 async fn a_session_the_hub_cannot_reach_does_not_run() {
     let (rig, host) = (rig(), Host::new().await);
-    let _hub = linked(&rig).await;
-    let id = "a".repeat(150);
-    rig.create(Value::Object(host.session(&id))).await;
-    let status = rig.sessions.start(&id).await.expect("an answer");
+    // The worker's endpoint would become part of the query.
+    rig.sessions.attach_to("http://hub.example/?", None);
+    rig.create(Value::Object(host.session("a"))).await;
+    let status = rig.sessions.start("a").await.expect("an answer");
     assert_eq!(status.lifecycle_state, SessionLifecycle::Stopped);
     assert!(status.last_error.is_some());
     // It hung up again.

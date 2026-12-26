@@ -9,6 +9,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use percent_encoding::{utf8_percent_encode, CONTROLS};
 use provide_telemetry::{get_logger, Logger};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use serde_json::{json, Map, Value};
@@ -25,8 +26,9 @@ use super::{
     lock, BoxError, BridgeConfig, BridgeError, InputMode, MessageHandler, Observer, Session,
     TermEncoding, Worker, MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, PREFERRED_PROTOCOL_VERSION,
 };
-use crate::client::{is_safe_segment, timeout_in_range, wsconn, WsConnectError};
+use crate::client::{timeout_in_range, wsconn, WsConnectError};
 use crate::defaults;
+use crate::serverconfig::MAX_SESSION_ID_BYTES;
 
 const LOGGER: &str = "uterm.bridge.worker_link";
 
@@ -35,7 +37,7 @@ const MIN_WS_MESSAGE_BYTES: usize = 1024;
 const MAX_WS_MESSAGE_BYTES: usize = 10 * 1024 * 1024;
 const MIN_EVENT_DATA_CHARS: usize = 256;
 const MAX_EVENT_DATA_CHARS: usize = 1024 * 1024;
-const MAX_WORKER_ID_BYTES: usize = 128;
+const MAX_WORKER_ID_BYTES: usize = MAX_SESSION_ID_BYTES;
 /// Longest resume token kept from the hub.
 const MAX_RESUME_TOKEN_BYTES: usize = 4096;
 /// Frames waiting for the socket. Terminal output past this is dropped.
@@ -171,11 +173,11 @@ impl TermBridge {
         backoff: Vec<Duration>,
     ) -> Result<Self, BridgeError> {
         let worker_id = config.worker_id;
-        if !is_safe_segment(&worker_id) || worker_id.len() > MAX_WORKER_ID_BYTES {
+        if !is_worker_id(&worker_id) {
             return Err(invalid(
                 "worker_id",
                 format!(
-                    "must be 1 to {MAX_WORKER_ID_BYTES} ASCII letters, digits, '.', '_' or '-'"
+                    "must be 1 to {MAX_WORKER_ID_BYTES} bytes of letters, digits, '.', '_' or '-'"
                 ),
             ));
         }
@@ -348,6 +350,15 @@ impl TermBridge {
     }
 }
 
+/// Whether `id` may be a worker's: what may name a session, and `.`.
+fn is_worker_id(id: &str) -> bool {
+    !matches!(id, "" | "." | "..")
+        && id.len() <= MAX_WORKER_ID_BYTES
+        && id
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
 fn is_usable_token(token: &str) -> bool {
     !token.is_empty() && token.len() <= MAX_RESUME_TOKEN_BYTES
 }
@@ -357,7 +368,8 @@ fn parse_manager_url(manager_url: &str, worker_id: &str) -> Result<Uri, BridgeEr
         // The path would become part of the query.
         return Err(invalid("manager_url", "must not have a query"));
     }
-    let url = to_ws_url(manager_url, &format!("/ws/worker/{worker_id}/term"));
+    let id = utf8_percent_encode(worker_id, CONTROLS);
+    let url = to_ws_url(manager_url, &format!("/ws/worker/{id}/term"));
     wsconn::parse_ws_url(&url).map_err(|error| {
         let reason = match error {
             WsConnectError::InvalidUrl("scheme must be ws or wss") => {

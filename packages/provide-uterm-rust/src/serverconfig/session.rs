@@ -27,10 +27,11 @@ pub const BUILTIN_CONNECTOR_TYPES: [&str; 5] = ["shell", "ssh", "telnet", "ushel
 /// rights: they fetch whatever address they are told.
 pub const ADMIN_ONLY_CONNECTOR_TYPES: [&str; 1] = ["ushell"];
 
-/// Python's `\w` and `-`: letters, digits and numerals of any script, but no
-/// combining mark.
+/// Letters and digits of any script, `_` and `-`. A combining mark is none of
+/// them, nor is a number that is no digit, such as `²`: the
+/// terminal's routes do not take it.
 static SESSION_ID: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"\A[\p{L}\p{N}_\-]+\z").ok());
+    LazyLock::new(|| Regex::new(r"\A[\p{L}\p{Nd}\p{Nl}_\-]+\z").ok());
 
 literal! {
     /// Who may type into a session.
