@@ -103,7 +103,7 @@ func TestHumanVncDialsRegistryTargetWithoutOverride(t *testing.T) {
 	humanVncDial = nil
 	var gotVM, gotSession string
 	var gotConn bool
-	humanVncServe = func(w http.ResponseWriter, _ *http.Request, cc grpc.ClientConnInterface, vmName string, _ vnc.PolicyEngine, sessionID, _, _, _ string) {
+	humanVncServe = func(w http.ResponseWriter, _ *http.Request, _ <-chan struct{}, cc grpc.ClientConnInterface, vmName string, _ vnc.PolicyEngine, sessionID, _, _, _ string) {
 		gotConn, gotVM, gotSession = cc != nil, vmName, sessionID
 		w.WriteHeader(http.StatusOK)
 	}

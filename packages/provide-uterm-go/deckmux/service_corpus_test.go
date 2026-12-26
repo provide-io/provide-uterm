@@ -7,8 +7,10 @@ package deckmux
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ctrlmsg"
@@ -162,4 +164,133 @@ func TestServiceCorpusQueue(t *testing.T) {
 		replay(`{"type":"queued_input","keys":`+string(row.Keys)+`}`, row.Broadcast)
 	}
 	replay(`{"type":"queued_input","keys":"!"}`, queue.After)
+}
+
+// said is a list of broadcasts, as the corpus and as the fake hub hold it.
+type said []struct {
+	WorkerID string          `json:"worker_id"`
+	Msg      json.RawMessage `json:"msg"`
+}
+
+// compare tells of a difference between got and the text of the corpus.
+func compare(t *testing.T, label string, got any, want json.RawMessage) {
+	t.Helper()
+	if got, want := canonical(t, mustJSON(t, got)), canonical(t, string(want)); got != want {
+		t.Errorf("%s:\n  go:     %s\n  python: %s", label, got, want)
+	}
+}
+
+// TestServiceCorpusConnections replays § idle, tabs and last_one_out: somebody is
+// present for as long as one of their connections is open, and what a session kept
+// goes with the last of them.
+func TestServiceCorpusConnections(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/deckmux_service_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Idle struct {
+			Sync json.RawMessage `json:"joiner_sync"`
+		}
+		Tabs struct {
+			Sync   json.RawMessage `json:"second_sync"`
+			After  said            `json:"broadcast_after_second"`
+			Closed map[string]struct {
+				Broadcast said
+				Users     []string
+			}
+		}
+		Last struct {
+			Left said `json:"broadcast_on_leave"`
+			Kept []string
+			Sync json.RawMessage `json:"sync_again"`
+			Got  said            `json:"broadcast_on_grant"`
+		} `json:"last_one_out"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Tabs.Closed) != 4 || corpus.Last.Kept == nil {
+		t.Fatalf("%+v %v", corpus, err)
+	}
+	socket := func(n int) *fakeWS {
+		ws := &fakeWS{}
+		ws.id = fmt.Sprintf("%032x", n)
+		return ws
+	}
+	told := func(label string, h *fakeHub, want said) {
+		t.Helper()
+		if h.count() != len(want) {
+			t.Errorf("%s: %d broadcasts, Python sends %d", label, h.count(), len(want))
+			return
+		}
+		if len(want) > 1 {
+			t.Fatalf("%s: this test compares one broadcast", label)
+		}
+		if len(want) == 1 {
+			compare(t, label, h.last().msg, want[0].Msg)
+		}
+		h.reset()
+	}
+	connect := func(d *DeckMuxPresence, ws Conn, role string, who any) map[string]any {
+		t.Helper()
+		sync, err := d.OnBrowserConnect("w1", ws, role, who)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sync
+	}
+	alice := fakePrincipal{"sre:alice", "Alice"}
+
+	d, _ := newService()
+	connect(d, socket(1), "viewer", nil)
+	withTimeNow(t, timeNow()+3600)
+	compare(t, "idle", connect(d, socket(2), "viewer", nil), corpus.Idle.Sync)
+
+	d, h := newService()
+	first, second := socket(2), socket(3)
+	connect(d, socket(1), "viewer", nil)
+	connect(d, first, "viewer", alice)
+	for _, msg := range []map[string]any{{"type": "control_request"}, {"type": "presence_update", "scroll_line": 7}} {
+		if err := d.HandleMessage("w1", first, msg, alice); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.reset()
+	compare(t, "second tab", connect(d, second, "operator", alice), corpus.Tabs.Sync)
+	told("second tab", h, corpus.Tabs.After)
+	for _, one := range []struct {
+		name string
+		tab  Conn
+	}{{"never_joined", socket(4)}, {"first", first}, {"first_again", first}, {"second", second}} {
+		if err := d.OnBrowserDisconnect("w1", one.tab); err != nil {
+			t.Fatal(err)
+		}
+		want := corpus.Tabs.Closed[one.name]
+		told(one.name, h, want.Broadcast)
+		users := []string{}
+		for _, user := range d.GetPresenceStore("w1").GetAll() {
+			users = append(users, user.UserID)
+		}
+		if !slices.Equal(users, want.Users) {
+			t.Errorf("%s: %v, want %v", one.name, users, want.Users)
+		}
+	}
+
+	d, h = newService()
+	first, again := socket(1), socket(2)
+	connect(d, first, "viewer", alice)
+	if err := d.HandleMessage("w1", first, map[string]any{"type": "queued_input", "keys": "ls"}, alice); err != nil {
+		t.Fatal(err)
+	}
+	h.reset()
+	if err := d.OnBrowserDisconnect("w1", first); err != nil {
+		t.Fatal(err)
+	}
+	told("the last one leaves", h, corpus.Last.Left)
+	if kept := len(d.presenceStores) + len(d.transferManagers) + len(d.connections); kept != len(corpus.Last.Kept) {
+		t.Errorf("%d things kept, want %v", kept, corpus.Last.Kept)
+	}
+	compare(t, "back again", connect(d, again, "viewer", alice), corpus.Last.Sync)
+	if err := d.HandleMessage("w1", again, map[string]any{"type": "control_request"}, alice); err != nil {
+		t.Fatal(err)
+	}
+	told("control again", h, corpus.Last.Got)
 }

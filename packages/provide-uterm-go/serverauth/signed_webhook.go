@@ -8,11 +8,11 @@ package serverauth
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
@@ -114,5 +114,5 @@ func (w *SignedWebhook) Send(req *http.Request) (WebhookAnswer, error) {
 // answers 200 under a signature that verifies.
 func (w *SignedWebhook) Ask(ctx context.Context, body []byte, into any) bool {
 	answer, err := w.Post(ctx, body)
-	return err == nil && answer.Status == http.StatusOK && answer.Signed && json.Unmarshal(answer.Body, into) == nil
+	return err == nil && answer.Status == http.StatusOK && answer.Signed && boundedjson.Unmarshal(answer.Body, into) == nil
 }

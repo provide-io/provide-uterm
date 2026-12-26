@@ -68,6 +68,8 @@ type browserConn struct {
 	deckmux.AnonConn
 	principal *serverauth.Principal
 	sourceIP  string // where it was opened from, for the audit log
+	// outbox takes what is sent to it. One without is only who somebody is.
+	outbox *browserOutbox
 	// closeGrace overrides browserCloseGrace for this connection when it is
 	// non-zero. It is a field rather than a package variable a test assigns,
 	// because a handler left running by an earlier test reads the grace too, and
@@ -90,13 +92,30 @@ func (c *browserConn) grace() time.Duration {
 // the close handshake within the grace. The close is still under way.
 var errBrowserCloseTimedOut = errors.New("browser close handshake unanswered after the grace; closing in the background")
 
-// Close closes the browser socket with a WS close code (hub.BrowserCloser). A
+// SendText sends payload, or leaves it to the outbox of a browser that is behind.
+func (c *browserConn) SendText(ctx context.Context, payload string) error {
+	if c.outbox == nil {
+		return c.wsBase.SendText(ctx, payload)
+	}
+	return c.outbox.send(payload)
+}
+
+// Close closes the browser socket with a WS close code (hub.BrowserCloser), once
+// what waits for it has had a moment to go out.
+func (c *browserConn) Close(_ context.Context, code int, reason string) error {
+	if c.outbox != nil {
+		c.outbox.lastWords()
+	}
+	return c.closeSocket(code, reason)
+}
+
+// closeSocket closes the browser socket. A
 // peer that does not answer the close handshake is not waited on past the
 // grace: the close carries on in the background, where coder/websocket drops
 // the connection once its own handshake timeout passes, so the caller (a viewer
 // revoke waits on its closes) is not held by it. That case returns
 // errBrowserCloseTimedOut, not a clean nil.
-func (c *browserConn) Close(_ context.Context, code int, reason string) error {
+func (c *browserConn) closeSocket(code int, reason string) error {
 	done := make(chan error, 1)
 	go func() { done <- c.conn.Close(websocket.StatusCode(code), reason) }()
 	select {

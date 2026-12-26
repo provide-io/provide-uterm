@@ -100,7 +100,7 @@ func coerceToBinaryPubkey(blob []byte) ([]byte, error) {
 		}
 		return decoded, nil
 	}
-	return []byte(stripped), nil
+	return blob, nil // every byte of which counts
 }
 
 // AuthorizedKeysFileResolver resolves identities against a file in OpenSSH

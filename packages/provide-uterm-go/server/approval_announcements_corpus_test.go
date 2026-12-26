@@ -263,7 +263,7 @@ func connectedTo(t *testing.T, ts *testServer, workerID string, person onlooker)
 		}
 		browser := &browserConn{wsBase: wsBase{conn: conn}, principal: person.principal}
 		state, err := ts.hub.RegisterBrowser(r.Context(), workerID, browser, person.role, true)
-		if err != nil || !ts.srv.browserHandshake(r.Context(), conn, workerID, browser, person.role, false, state) {
+		if err != nil || !ts.srv.browserHandshake(r.Context(), workerID, browser, person.role, false, state) {
 			t.Error("the handshake failed", err)
 		}
 		_ = conn.Close(websocket.StatusNormalClosure, "")
