@@ -44,11 +44,11 @@ export function waitForScreen(state: WorkerTermState | undefined, ws: Connection
   }
   // Whoever left meanwhile is forgotten here, for a worker may never answer.
   state.awaitingScreen = new Set([...state.awaitingScreen, ws].filter((waiting) => state.browsers.has(waiting)));
-  if (state.screenAskedAt !== undefined && now - state.screenAskedAt < SCREEN_QUESTION_LOST_S) {
-    return false;
+  if (state.screenAskedAt === undefined || now - state.screenAskedAt >= SCREEN_QUESTION_LOST_S) {
+    state.screenAskedAt = now;
+    return true;
   }
-  state.screenAskedAt = now;
-  return true;
+  return false;
 }
 
 /** Take those who wait: there is no question out any more. */

@@ -48,13 +48,13 @@ export class SessionQuestions {
    * Have the worker's present screen shown to these browsers, and to nobody else.
    *
    * Many who join at once are one question: the answer comes after them in what
-   * the worker sends. The object's own shell puts its screen away with each output
-   * and a tunnel's agent answers nothing, so that what is known of theirs is all
-   * there is.
+   * the worker sends. The object's own shell, in whose session there is no worker,
+   * puts its screen away with each output, and a tunnel's agent answers nothing, so
+   * that what is known of theirs is all there is.
    */
   screenFor(browsers: Iterable<string>): void {
-    const { shell, worker, browsers: here } = this.#session;
-    if (shell !== undefined || worker === undefined || isTunnel(worker)) {
+    const { worker, browsers: here } = this.#session;
+    if (worker === undefined || isTunnel(worker)) {
       return;
     }
     // Whoever left meanwhile is forgotten here, for a worker may never answer.

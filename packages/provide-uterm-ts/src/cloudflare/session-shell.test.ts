@@ -455,6 +455,16 @@ describe("what a session asks of its shell", () => {
     expect(await app.told("GET", `${PATH}/snapshot`)).toMatchObject({ prompt_id: "ushell_prompt" });
   });
 
+  it("is nothing for who joins, for the screen that is stored is the present one", async () => {
+    const { app, admin } = await shell();
+    admin.take();
+    const late = await app.admin();
+    await app.quiet();
+    const screens = (socket: FakeSocket) => socket.take().filter(({ type }) => type === "snapshot");
+    expect(screens(late)).toMatchObject([{ screen: BANNER + PROMPT }]);
+    expect(screens(admin)).toEqual([]);
+  });
+
   it("is to clear the screen, and the line that is typed there", async () => {
     const { app, admin } = await shell();
     await app.say(admin, "half");
