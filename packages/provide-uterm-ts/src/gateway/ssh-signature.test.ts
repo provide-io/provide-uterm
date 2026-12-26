@@ -8,6 +8,7 @@
 import { createHash, generateKeyPairSync, type KeyObject, sign } from "node:crypto";
 import ssh2, { type PublicKeyAuthContext } from "ssh2";
 import { describe, expect, it } from "vitest";
+import { must } from "../testing/golden.ts";
 import { generateHostKey } from "./host-key.ts";
 import { accept, isSignedByItsKey, type KeyProof, usesSha1 } from "./ssh-signature.ts";
 
@@ -100,6 +101,9 @@ describe.each([
     for (const signature of ["", "\x01", "\x01\0\0\0\x07", "x".repeat(80)]) {
       expect(isSignedByItsKey({ ...proof(key), signature: Buffer.from(signature) } as KeyProof)).toBe(false);
     }
+    for (const missing of ["signature", "blob"]) {
+      expect(isSignedByItsKey({ ...proof(key), [missing]: undefined } as KeyProof)).toBe(false);
+    }
     for (const data of [Buffer.alloc(0), wire(key.type), wire(key.type, "short", APPLICATION), Buffer.from("cut")]) {
       expect(isSignedByItsKey({ ...proof(key), key: { algo: key.type, data } } as KeyProof)).toBe(false);
     }
@@ -112,6 +116,10 @@ it("a number too large for its curve proves nothing", () => {
   const [end, long] = [Buffer.from([1, 0, 0, 0, 7]), Buffer.alloc(33, 0x7f)];
   expect(isSignedByItsKey({ ...good, signature: Buffer.concat([wire(long, "x"), end]) } as KeyProof)).toBe(false);
   expect(isSignedByItsKey({ ...good, signature: Buffer.concat([wire("x"), end]) } as KeyProof)).toBe(false);
+  // Its own two numbers, and one more.
+  const own = must(good.signature, "a signature").subarray(0, -5);
+  expect(isSignedByItsKey({ ...good, signature: Buffer.concat([own, end]) } as KeyProof)).toBe(true);
+  expect(isSignedByItsKey({ ...good, signature: Buffer.concat([own, wire("x"), end]) } as KeyProof)).toBe(false);
 });
 
 describe("a request to log in", () => {
