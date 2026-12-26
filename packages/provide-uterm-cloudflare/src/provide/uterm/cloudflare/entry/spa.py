@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json as _json
 import re
+from html import escape
 
 from provide.uterm.cloudflare._session_ids import SESSION_ID, names_a_session
-from provide.uterm.cloudflare.entry.fallback_stubs import Response
+from provide.uterm.cloudflare.entry.fallback_stubs import Response, application_files, json_response
 
 _XTERM_CDN = "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0"
 _FITADDON_CDN = "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0"
@@ -45,7 +46,15 @@ def _resolve_spa_route(path: str) -> tuple[str, dict[str, object]] | None:
 
 
 def _spa_response(page_kind: str, **extra_bootstrap: object) -> Response:
-    """Build the SPA shell HTML with a bootstrap JSON payload."""
+    """Build the SPA shell HTML with a bootstrap JSON payload.
+
+    What it loads is what the manifest of the frontend's build names, as in the
+    server's pages. Without a build there is nothing that could fill the page.
+    """
+    files = application_files()
+    if files is None:
+        return json_response({"error": "frontend_unavailable"}, status=503)
+    script, styles = files
     bootstrap: dict[str, object] = {
         "page_kind": page_kind,
         "title": "Provide Terminal",
@@ -54,23 +63,14 @@ def _spa_response(page_kind: str, **extra_bootstrap: object) -> Response:
     }
     bootstrap.update(extra_bootstrap)
     blob = _json.dumps(bootstrap).replace("<", "\\u003c")
-    # Session/operator/replay pages need hijack.js loaded before the SPA bundle.
-    pre_scripts = ""
-    page_script = "server-session-page.js"
-    if page_kind in {"session", "operator", "inspect"}:
-        pre_scripts = "<script type='module' src='/assets/hijack.js'></script>"
-    elif page_kind == "replay":
-        page_script = "server-replay-page.js"
+    style_tags = "".join(f"<link rel='stylesheet' href='/assets/{escape(name)}'>" for name in styles)
     xterm_js_sri = f" integrity='{_XTERM_JS_INTEGRITY}'" if _XTERM_JS_INTEGRITY else ""
     fit_js_sri = f" integrity='{_FITADDON_JS_INTEGRITY}'" if _FITADDON_JS_INTEGRITY else ""
     html = (
         "<!DOCTYPE html><html><head><meta charset='UTF-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
         f"<title>{bootstrap['title']}</title>"
-        "<link rel='stylesheet' href='/assets/server-app-foundation.css'>"
-        "<link rel='stylesheet' href='/assets/server-app-layout.css'>"
-        "<link rel='stylesheet' href='/assets/server-app-components.css'>"
-        "<link rel='stylesheet' href='/assets/server-app-views.css'>"
+        f"{style_tags}"
         f"<link rel='stylesheet' href='{_XTERM_CDN}/css/xterm.css'"
         f" integrity='{_XTERM_CSS_INTEGRITY}' crossorigin='anonymous'>"
         f"<link href='{_FONTS_CDN}' rel='stylesheet'>"
@@ -80,8 +80,7 @@ def _spa_response(page_kind: str, **extra_bootstrap: object) -> Response:
         "<div id='app-root'></div>"
         "<noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript>"
         f"<script type='application/json' id='app-bootstrap'>{blob}</script>"
-        f"{pre_scripts}"
-        f"<script type='module' src='/assets/{page_script}'></script>"
+        f"<script type='module' src='/assets/{escape(script)}'></script>"
         "</body></html>"
     )
     return Response(html, status=200, headers={"content-type": "text/html; charset=utf-8"})  # ty:ignore[call-non-callable]

@@ -62,8 +62,12 @@ def _wrangler() -> Path:
     raise AssertionError("wrangler is not installed; run npm ci")
 
 
-def stage(folder: Path) -> None:
-    """Lay the bundle out as ``.ci/vendor_cf_worker.sh`` does, from this checkout."""
+def stage(folder: Path, frontend: Path | None = None) -> None:
+    """Lay the bundle out as ``.ci/vendor_cf_worker.sh`` does, from this checkout.
+
+    With the build of the *frontend* where that script and wrangler's own build
+    command put it, or without one.
+    """
     skip = shutil.ignore_patterns("__pycache__", "static", "frontend")
     shutil.copytree(PACKAGE_ROOT / "src", folder / "src", ignore=skip)
     vendored = folder / "python_modules/provide"
@@ -74,6 +78,9 @@ def stage(folder: Path) -> None:
     ):
         shutil.copytree(source, vendored / "uterm", ignore=skip, dirs_exist_ok=True)
     shutil.copytree(PACKAGE_ROOT / "src/provide/uterm/cloudflare", vendored / "uterm/cloudflare", ignore=skip)
+    if frontend is not None:
+        shutil.copytree(frontend, vendored / "uterm/server/frontend")
+        shutil.copytree(frontend, folder / "src/provide/uterm/cloudflare/ui/static")
     (vendored / "telemetry").mkdir()
     (vendored / "telemetry/__init__.py").write_text(_TELEMETRY, encoding="utf-8")
     for package in (vendored, vendored / "uterm"):
@@ -207,7 +214,7 @@ class LocalWorkerd:
 
 
 @contextmanager
-def local_workerd(jwks_url: str, **settings: str) -> Iterator[LocalWorkerd]:
+def local_workerd(jwks_url: str, *, frontend: Path | None = None, **settings: str) -> Iterator[LocalWorkerd]:
     """Run the deployment, with some of its settings changed."""
     node = shutil.which("node")
     assert node is not None, "node is required to run wrangler"
@@ -222,7 +229,7 @@ def local_workerd(jwks_url: str, **settings: str) -> Iterator[LocalWorkerd]:
     }
     with tempfile.TemporaryDirectory(prefix="uterm-cf-workerd-") as name:
         folder = Path(name)
-        stage(folder)
+        stage(folder, frontend)
         state = folder / "state"
         command = [node, str(_wrangler()), "dev", "--local", "--config", str(folder / "wrangler.json")]
         command += ["--ip", "127.0.0.1", "--port", "0", "--inspector-port", "0", "--persist-to", str(state)]
