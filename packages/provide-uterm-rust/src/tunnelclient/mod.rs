@@ -27,7 +27,8 @@ mod register;
 mod share;
 
 pub use client::{
-    Client, ClientError, ClientOptions, BACKOFF_SCHEDULE, MAX_MESSAGE_BYTES, MAX_SEND_BYTES,
+    Client, ClientError, ClientOptions, TunnelEnded, BACKOFF_SCHEDULE, MAX_MESSAGE_BYTES,
+    MAX_SEND_BYTES,
 };
 pub use control::{open_http_frame, open_tcp_frame, open_terminal_frame, resize_frame};
 pub use forward::{serve_forward, ForwardError, FORWARD_LINGER};

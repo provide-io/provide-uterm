@@ -45,7 +45,7 @@ pub enum RegisterError {
 }
 
 /// The parts of a registration the commands use.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct TunnelInfo {
     /// The tunnel's id.
     pub tunnel_id: String,
@@ -59,6 +59,8 @@ pub struct TunnelInfo {
     pub ws_endpoint: String,
     /// The worker's bearer token.
     pub worker_token: String,
+    /// Until when the links let somebody in, in epoch seconds.
+    pub expires_at: Option<f64>,
 }
 
 impl fmt::Debug for TunnelInfo {
@@ -101,6 +103,7 @@ impl TunnelInfo {
             control_url: field("control_url")?,
             ws_endpoint: field("ws_endpoint")?,
             worker_token: field("worker_token")?,
+            expires_at: map.get("expires_at").and_then(Value::as_f64),
         })
     }
 }
