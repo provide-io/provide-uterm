@@ -119,7 +119,14 @@ func (w *WebhookIdentityProvider) Authenticate(ctx context.Context, req *Request
 }
 
 func (w *WebhookIdentityProvider) resolve(ctx context.Context, req *Request) (*Principal, error) {
-	headers := filterMap(req.Headers, func(k string) bool { return w.ForwardHeaders.Has(strings.ToLower(k)) })
+	// Under their names in lower case, as the reference sends them: that is where
+	// an identity provider looks.
+	headers := map[string]string{}
+	for name, value := range req.Headers {
+		if name = strings.ToLower(name); w.ForwardHeaders.Has(name) {
+			headers[name] = value
+		}
+	}
 	cookies := filterMap(req.Cookies, func(k string) bool { return w.ForwardCookies.Has(k) })
 
 	nonce := w.nonceGen()
