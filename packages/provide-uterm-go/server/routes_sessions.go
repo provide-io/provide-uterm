@@ -347,24 +347,24 @@ func bulkDeleteFilter(body map[string]any) (filter map[string]any, state Session
 		return nil, "", nil, errors.New("filter must be an object")
 	}
 	if len(body) > 1 {
-		return nil, "", nil, errors.New("filter is the only field of a bulk delete")
+		return nil, "", nil, errors.New("nothing but filter may be given")
 	}
 	for name, value := range filter {
 		switch name {
 		case "state":
 			text, _ := value.(string)
-			if state = SessionLifecycleState(strings.TrimSpace(text)); !state.Valid() {
-				return nil, "", nil, errors.New("state must be a lifecycle state")
+			if state = SessionLifecycleState(text); !state.Valid() {
+				return nil, "", nil, errors.New("state must be one of error, running, starting, stopped")
 			}
 		case "older_than_s":
 			if olderThan, err = finiteNumber(filter, name); err != nil {
 				return nil, "", nil, err
 			}
 			if olderThan == nil {
-				return nil, "", nil, errors.New("older_than_s must be a number")
+				return nil, "", nil, errors.New("older_than_s must be a finite number")
 			}
 		default:
-			return nil, "", nil, errors.New("a filter has only state and older_than_s")
+			return nil, "", nil, errors.New("sessions can only be filtered by state and older_than_s")
 		}
 	}
 	return filter, state, olderThan, nil

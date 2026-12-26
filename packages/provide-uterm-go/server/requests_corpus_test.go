@@ -274,7 +274,7 @@ func TestBulkDeleteFilterIsNotWidened(t *testing.T) {
 	}{
 		{`{"filter": {}}`, http.StatusOK, []string{"s1", "s2"}},
 		{`{"filter": {"state": "stopped"}}`, http.StatusOK, []string{"s1"}},
-		{`{"filter": {"state": " stopped "}}`, http.StatusOK, []string{"s1"}},
+		{`{"filter": {"state": " stopped "}}`, refused, nil},
 		{`{"filter": {"state": "error"}}`, http.StatusOK, nil},
 		{`{"filter": {"older_than_s": "60"}}`, http.StatusOK, []string{"s1"}},
 		{`{"filter": {"older_than_s": " 1e12 "}}`, http.StatusOK, nil},
