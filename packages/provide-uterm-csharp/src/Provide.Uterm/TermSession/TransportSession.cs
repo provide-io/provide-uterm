@@ -16,7 +16,7 @@ public delegate void WatchFunc(IReadOnlyDictionary<string, object?> state, byte[
 public delegate void ControlFrameFunc(IReadOnlyDictionary<string, object?> payload);
 
 /// <summary>Options for <see cref="TransportSession"/>.</summary>
-public sealed class TransportSessionOptions
+public class TransportSessionOptions
 {
     public int Cols { get; set; } = 80;
     public int Rows { get; set; } = 25;
@@ -30,10 +30,8 @@ public sealed class TransportSessionOptions
 }
 
 /// <summary>Telnet-specific session options (same fields as <see cref="ConnectOptions"/>).</summary>
-public sealed class TelnetOptions
+public sealed class TelnetOptions : TransportSessionOptions
 {
-    public int Cols { get; set; }
-    public int Rows { get; set; }
     public string Term { get; set; } = "";
     public TimeSpan Timeout { get; set; }
 
@@ -61,6 +59,7 @@ public sealed class TransportSession : IAsyncDisposable
     private readonly int _cols;
     private readonly int _rows;
     private readonly ReceiveEncoding _receiveEncoding;
+    private readonly bool _sendCp437;
     private readonly TerminalEmulator _emu;
     private readonly ControlChannel.Decoder? _controlDecoder;
     private readonly object _gate = new();
@@ -81,8 +80,10 @@ public sealed class TransportSession : IAsyncDisposable
     public TransportSession(
         IConnectionTransport transport,
         Func<CancellationToken, Task> connect,
-        TransportSessionOptions? options = null)
+        TransportSessionOptions? options = null,
+        bool sendCp437 = false)
     {
+        _sendCp437 = sendCp437;
         _transport = transport;
         _connect = connect;
         options ??= new TransportSessionOptions();
@@ -128,23 +129,17 @@ public sealed class TransportSession : IAsyncDisposable
 
     public TerminalEmulator Emulator() => _emu;
 
-    public static TransportSession ConnectTelnet(string host, int port, TransportSessionOptions? options = null)
-    {
-        var transport = new TelnetTransport();
-        var opts = new ConnectOptions
+    public static TransportSession ConnectTelnet(string host, int port, TransportSessionOptions? options = null) =>
+        Sessions.NewTelnetSession(host, port, options as TelnetOptions ?? new TelnetOptions
         {
-            Cols = options?.Cols ?? 80,
-            Rows = options?.Rows ?? 25,
-        };
-        return new TransportSession(transport, ct => transport.ConnectAsync(host, port, opts, ct), options);
-    }
+            Cols = options?.Cols ?? TransportDefaults.DefaultCols,
+            Rows = options?.Rows ?? TransportDefaults.DefaultRows,
+            ControlFrames = options?.ControlFrames ?? false,
+            ReceiveEncoding = options?.ReceiveEncoding ?? ReceiveEncoding.Cp437,
+        });
 
-    public static TransportSession ConnectWS(string url, TransportSessionOptions? options = null)
-    {
-        var transport = new WebSocketTransport();
-        var opts = new ConnectOptions { Ws = new WsOptions { Url = url } };
-        return new TransportSession(transport, ct => transport.ConnectAsync("", 0, opts, ct), options);
-    }
+    public static TransportSession ConnectWS(string url, TransportSessionOptions? options = null) =>
+        Sessions.NewWsSession(url, session: options);
 
     public async Task ConnectAsync(CancellationToken cancellationToken = default)
     {
@@ -154,7 +149,8 @@ public sealed class TransportSession : IAsyncDisposable
             _closeInfo = null;
             _connected = true;
             _readerCts = new CancellationTokenSource();
-            _readerTask = Task.Run(() => ReaderLoopAsync(_readerCts.Token), CancellationToken.None);
+            var token = _readerCts.Token;
+            _readerTask = Task.Run(() => ReaderLoopAsync(token), CancellationToken.None);
         }
     }
 
@@ -191,7 +187,7 @@ public sealed class TransportSession : IAsyncDisposable
 
     public async Task SendAsync(string data, CancellationToken cancellationToken = default)
     {
-        var bytes = Encoding.UTF8.GetBytes(data);
+        var bytes = _sendCp437 ? Screen.Cp437.Encode(data) : Encoding.UTF8.GetBytes(data);
         await _transport.SendAsync(bytes, cancellationToken).ConfigureAwait(false);
     }
 
@@ -400,7 +396,12 @@ public sealed class TransportSession : IAsyncDisposable
             // Each read on its own, with the receive encoding, as in the
             // reference: with control frames on, a character split between two
             // reads is replaced with U+FFFD here, before the emulator sees it.
-            var text = _receiveEncoding == ReceiveEncoding.Utf8 ? Encoding.UTF8.GetString(chunk) : Screen.Cp437.Decode(chunk);
+            var text = _receiveEncoding switch
+            {
+                ReceiveEncoding.Utf8 => Encoding.UTF8.GetString(chunk),
+                ReceiveEncoding.Latin1 => Encoding.Latin1.GetString(chunk),
+                _ => Screen.Cp437.Decode(chunk),
+            };
             IReadOnlyList<Chunk> events;
             try
             {
@@ -418,7 +419,12 @@ public sealed class TransportSession : IAsyncDisposable
                 switch (ev)
                 {
                     case DataChunk d:
-                        var dataBytes = _receiveEncoding == ReceiveEncoding.Utf8 ? Encoding.UTF8.GetBytes(d.Data) : Screen.Cp437.Encode(d.Data);
+                        var dataBytes = _receiveEncoding switch
+                        {
+                            ReceiveEncoding.Utf8 => Encoding.UTF8.GetBytes(d.Data),
+                            ReceiveEncoding.Latin1 => Encoding.Latin1.GetBytes(d.Data),
+                            _ => Screen.Cp437.Encode(d.Data),
+                        };
                         ApplyData(dataBytes);
                         NotifyWatchers(watchers, dataBytes);
                         break;
@@ -485,28 +491,27 @@ public sealed class TransportSession : IAsyncDisposable
 /// <summary>Factory helpers matching Go termsession constructors.</summary>
 public static class Sessions
 {
-    public static TransportSession NewTelnetSession(string host, int port, TelnetOptions? opts = null)
+    public static TransportSession NewTelnetSession(
+        string host, int port, TelnetOptions? opts = null, IConnectionTransport? transport = null)
     {
         opts ??= new TelnetOptions();
         var connectOpts = opts.ToConnectOptions();
-        var transport = new TelnetTransport();
-        return new TransportSession(
-            transport,
-            ct => transport.ConnectAsync(host, port, connectOpts, ct),
-            new TransportSessionOptions { Cols = connectOpts.Cols, Rows = connectOpts.Rows });
+        transport ??= new TelnetTransport();
+        return new TransportSession(transport, ct => transport.ConnectAsync(host, port, connectOpts, ct), opts, sendCp437: true);
     }
 
     public static TransportSession NewWSSession(string url, WsOptions? opts = null) => NewWsSession(url, opts);
 
-    public static TransportSession NewWsSession(string url, WsOptions? opts = null)
+    public static TransportSession NewWsSession(
+        string url, WsOptions? opts = null, TransportSessionOptions? session = null, IConnectionTransport? transport = null)
     {
-        opts ??= new WsOptions { Url = url };
-        if (string.IsNullOrEmpty(opts.Url)) opts.Url = url;
-        var transport = new WebSocketTransport();
-        var connectOpts = new ConnectOptions { Ws = opts };
-        return new TransportSession(
-            transport,
-            ct => transport.ConnectAsync("", 0, connectOpts, ct),
-            new TransportSessionOptions());
+        opts ??= new WsOptions();
+        transport ??= new WebSocketTransport();
+        var connectOpts = new ConnectOptions
+        {
+            Ws = opts.ForSession(url),
+            Timeout = opts.OpenTimeout,
+        };
+        return new TransportSession(transport, ct => transport.ConnectAsync("", 0, connectOpts, ct), session);
     }
 }
