@@ -12,7 +12,7 @@ import { socketFolder } from "../testing/capture-peer.ts";
 import { must } from "../testing/golden.ts";
 import { JWT_SECRET } from "../testing/jwt-auth.ts";
 import { recording } from "../testing/recording-logger.ts";
-import { ADMIN, ask, bearer, NOW, serve } from "../testing/served.ts";
+import { ADMIN, ask, badlySent, bearer, NOW, REFUSED_BODIES, serve } from "../testing/served.ts";
 import { HEADER_AUTH } from "../testing/sharing.ts";
 import { asPerson, TENANTS } from "../testing/tenants.ts";
 import type { BootstrapOptions, BootstrappedServer } from "./bootstrap.ts";
@@ -100,6 +100,15 @@ describe("people of tenants", () => {
       expect(got, method).toEqual(ids);
     }
   });
+});
+
+it("is changed by nothing that is not called JSON", async () => {
+  const server = await left();
+  const before = onDisk(PRIVATE);
+  const change = { visibility: "public" };
+  expect(await badlySent(server, "PATCH", `${PATH}/${PRIVATE}`, change, ADMIN)).toEqual(REFUSED_BODIES);
+  expect(onDisk(PRIVATE)).toBe(before);
+  expect((await patch(server, PRIVATE, change)).status).toBe(200);
 });
 
 describe("reading", () => {

@@ -18,48 +18,58 @@ const NOT_FINITE = "1e999";
 const readJson = (text: string): unknown =>
   parseJson(text.replace(STRING_OR_WORD, (_found, text) => text ?? NOT_FINITE));
 
+/** What some programs put before a text, which Python's reader skips. */
+const BYTE_ORDER_MARK = /^\ufeff/;
+
 /** The types of content that are JSON. */
 const JSON_TYPE = /^application\/(?:[^;]+\+)?json$/i;
 
 const NO_OBJECT = "request body must be a JSON object";
 
 /**
- * What a request carries as JSON: undefined without a body, and the refusal for
- * one that is of another type, or of none, or cannot be read.
+ * The text of `sent`, which a request with `headers` carries as JSON: empty
+ * without a body, and the refusal for one of another type, or of none, or
+ * that is no UTF-8.
  *
  * A page elsewhere can send a form or plain text without asking, so what is not
  * called JSON is not taken for it.
  */
-export async function sentJson(request: Request): Promise<unknown> {
-  const sent = await request.arrayBuffer();
+export function jsonText(headers: Headers, sent: Uint8Array): string | Response {
   if (sent.byteLength === 0) {
-    return undefined;
+    return "";
   }
-  const [type] = (request.headers.get("content-type") ?? "").split(";") as [string];
+  const [type] = (headers.get("content-type") ?? "").split(";") as [string];
   if (!JSON_TYPE.test(type.trim())) {
     return refusal(422, NO_OBJECT);
   }
-  let text: string;
   try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(sent);
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(sent);
   } catch {
     return refusal(400, "There was an error parsing the body");
   }
+}
+
+/** What a request carries as JSON, `unreadable` for what is none, undefined without a body, or the refusal. */
+async function carried(request: Request, unreadable: () => Response | undefined): Promise<unknown> {
+  const text = jsonText(request.headers, await request.bytes());
+  if (text instanceof Response || text === "") {
+    return text || undefined;
+  }
   try {
-    return readJson(text);
+    return readJson(text.replace(BYTE_ORDER_MARK, ""));
   } catch {
-    return refusal(422, NO_OBJECT);
+    return unreadable();
   }
 }
 
-/** What a request carries as JSON whatever it calls it, or undefined when that is what it does not carry. */
-export async function jsonBody(request: Request): Promise<unknown> {
-  try {
-    return readJson(await request.text());
-  } catch {
-    return undefined;
-  }
-}
+/**
+ * What a request carries as JSON: undefined without a body, and the refusal for
+ * one that is of another type, or of none, or cannot be read.
+ */
+export const sentJson = (request: Request): Promise<unknown> => carried(request, () => refusal(422, NO_OBJECT));
+
+/** The same for a door with its own words for what cannot be read: that is undefined, like no body. */
+export const readableJson = (request: Request): Promise<unknown> => carried(request, () => undefined);
 
 /**
  * The JSON object in a request, or the refusal when there is none.

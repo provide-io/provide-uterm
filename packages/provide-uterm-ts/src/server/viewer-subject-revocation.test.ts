@@ -206,7 +206,7 @@ function buildApp(now: () => number) {
       // A stream body needs `duplex`, which the DOM typings do not know yet.
       new Request(`${BASE}${PATH}`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${credential}` },
+        headers: { Authorization: `Bearer ${credential}`, "content-type": "application/json" },
         body,
         duplex: "half",
       } as RequestInit),
@@ -264,8 +264,6 @@ describe("POST /api/sessions/{id}/viewers/revoke with a subject", () => {
       '{"subject": 7}',
       '{"subject": "share:bb:x", "extra": 1}',
       '{"subjects": "share:bb:x"}',
-      new Uint8Array([0xff]),
-      new Uint8Array([...new TextEncoder().encode('{"subject": "share:bb:'), 0xff, 0x22, 0x7d]),
       "{} {}",
       "X",
       "\f",
@@ -277,6 +275,17 @@ describe("POST /api/sessions/{id}/viewers/revoke with a subject", () => {
       const response = await post(body);
       expect(response.status).toBe(422);
       expect(await response.json()).toEqual({ detail: "invalid request body" });
+      expect((await read(token(ALICE, ["viewer"]))).status).toBe(200);
+    }
+  });
+
+  it("answers 400 for a body that is no UTF-8 and revokes nothing", async () => {
+    for (const body of [
+      new Uint8Array([0xff]),
+      new Uint8Array([...new TextEncoder().encode('{"subject": "share:bb:'), 0xff, 0x22, 0x7d]),
+    ]) {
+      const { post, read } = buildApp(() => ISSUED + 100);
+      expect((await post(body)).status).toBe(400);
       expect((await read(token(ALICE, ["viewer"]))).status).toBe(200);
     }
   });
