@@ -176,7 +176,7 @@ class TestPrincipalForwarding:
             patch(f"{MODULE}.audit_event"),
             patch(f"{MODULE}.time.time", return_value=0.0),
         ):
-            await _handler("sessions.bulk_delete")(req, {})
+            await _handler("sessions.bulk_delete")(req, {"filter": {}})
 
         az.can_mutate_session.assert_awaited_once_with(principal, definition, "session.control.delete")
 
@@ -584,6 +584,6 @@ class TestBulkDeleteSweepContinues:
             patch(f"{MODULE}.time.time", return_value=0.0),
             patch(f"{MODULE}.audit_event"),
         ):
-            await _handler("sessions.bulk_delete")(req, {})
+            await _handler("sessions.bulk_delete")(req, {"filter": {}})
 
         assert [call.args[0] for call in reg.delete_session.await_args_list] == ["wanted"]

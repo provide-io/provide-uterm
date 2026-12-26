@@ -773,6 +773,7 @@ pytest_add_cli_args_test_selection = [
     # this binds the undecorated helpers + create_*_router bodies via router-endpoint
     # extraction with mocked Request — no TestClient/full-app lifespan).
     "packages/provide-uterm-server/tests/server/test_routes_mutation_killing.py",
+    "packages/provide-uterm-server/tests/server/test_bulk_delete_filter.py",
     "packages/provide-uterm-server/tests/server/test_routes_hostile_fields_mutation_killing.py",
     "packages/provide-uterm-server/tests/server/test_hostile_request_bodies.py",
     # RouteDefs-era *_capability_handlers factories. 9bc4dd0c moved the handlers
