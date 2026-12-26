@@ -137,6 +137,13 @@ describe("a session that is a shell", () => {
     expect(app.ctx.alarmAt).toBeGreaterThan(Date.now());
   });
 
+  it("can be held and has nothing to step, which harms nobody", async () => {
+    const { app } = await shell();
+    await app.told("POST", `${PATH}/mode`, { input_mode: "hijack" });
+    const { hijack_id: id } = await app.told("POST", `/worker/${SHELL}/hijack/acquire`, {});
+    expect(await app.told("POST", `/worker/${SHELL}/hijack/${id}/step`, {})).toMatchObject({ status: 200 });
+  });
+
   it("shows the next one the screen, and has both of them type", async () => {
     const { app, admin } = await shell();
     const second = await app.admin();
