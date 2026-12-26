@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 from cf_session_doubles import WORKER_BEARER, Edge, bearer, request, signed_in
 from provide.uterm.cloudflare.do import _webhooks
+from provide.uterm.cloudflare.state._kept_output import kept_of
 
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.bridge.hub import TermHub
@@ -135,6 +136,24 @@ async def test_half_a_secret_is_not_kept_either(edge: Edge) -> None:
     await edge.runtime.broadcast_worker_frame({"type": "term", "data": f"{token} " * 40})
     (kept,) = _kept(edge, "term")
     assert set(kept["data"].split()) == {"[JWT_REDACTED]"}
+
+
+@pytest.mark.parametrize("kind", ["", "OPENSSH "])
+def test_a_part_of_a_key_is_not_kept_after_many_whole_ones(kind: str) -> None:
+    line = "b3BlbnNzaC1rZXktdjEAAAAA"
+    key = "\n".join([f"-----BEGIN {kind}PRIVATE KEY-----", *[line] * 20, f"-----END {kind}PRIVATE KEY-----"])
+    # Wherever in a key that ends which is looked through.
+    for before in range(len(key) + 1):
+        kept = kept_of("term", {"data": "." * before + f"\n{key}" * 60})["data"]
+        assert line not in kept, before
+        assert kept.count("[PRIVATE_KEY_REDACTED]") > 20
+
+
+async def test_what_comes_after_a_key_is_kept(edge: Edge) -> None:
+    key = "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----"  # pragma: allowlist secret
+    await edge.runtime.broadcast_worker_frame({"type": "term", "data": f"{key}\n" + "word " * 9000})
+    (kept,) = _kept(edge, "term")
+    assert kept["data"] == ("[PRIVATE_KEY_REDACTED]\n" + "word " * 9000)[:LONGEST]
 
 
 async def test_who_watches_has_the_screen_as_it_is(edge: Edge) -> None:

@@ -43,7 +43,12 @@ def _printed(text: str) -> str:
     longest = TerminalDefaults.MAX_EVENT_DATA_CHARS
     seen = text[:_LOOKED_THROUGH]
     if len(seen) < len(text):
-        # It may end within a secret, which goes on to the end of its word.
+        # It may end within a secret, which goes on to the end of its word, or
+        # within a key, which goes on for many lines.
         word = max(seen.rfind(" "), seen.rfind("\n")) + 1
         seen = seen[:word] if word > longest else seen
+        key = seen.rfind("-----BEGIN ")
+        if seen[key:].count("PRIVATE KEY-----") == 1:
+            # Its first line is there, and its last is not.
+            seen = seen[:key]
     return redact(seen)[:longest]
