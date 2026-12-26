@@ -159,20 +159,18 @@ public sealed class Coverage100SessionShellTests
         using var http = new HttpClient(new CastHandler("{\"version\":2}\n[0.0,\"o\",\"x\"]\n[0.002,\"o\",\"y\"]\n"));
         var connector = new UshellConnector("c100-shell", new UshellConnectorConfig { HttpClient = http, PollDelay = TimeSpan.FromMilliseconds(1) });
         Assert.Equal("c100-shell", connector.SessionId);
-        IConnector ic = connector;
-        Assert.Throws<ArgumentException>(() => ic.SetMode("sideways"));
         connector.Start();
-        Assert.Equal(2, ic.Events().Count); // welcome
-        Assert.Empty(ic.Events()); // nothing pending
+        Assert.Equal(2, connector.PollMessages().Count); // welcome
+        Assert.Empty(connector.PollMessages()); // nothing pending
         Assert.Empty(connector.PollMessages()); // idle poll sleeps the (default) poll delay
 
-        await ic.HandleInputAsync("cast --fps 1000 http://example.test/c.cast\r");
+        _ = await connector.AnswerInputAsync("cast --fps 1000 http://example.test/c.cast\r", CancellationToken.None);
         var frames = new List<string>();
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (!frames.Any(f => f.EndsWith(ShellOutput.Prompt, StringComparison.Ordinal) && f.Length == ShellOutput.Prompt.Length))
         {
             Assert.True(DateTime.UtcNow < deadline, "animation never finished");
-            frames.AddRange(ic.Events().Select(e => e.GetValueOrDefault("data")?.ToString() ?? ""));
+            frames.AddRange(connector.PollMessages().Select(e => e.GetValueOrDefault("data")?.ToString() ?? ""));
             await Task.Delay(5);
         }
 
@@ -186,17 +184,16 @@ public sealed class Coverage100SessionShellTests
     {
         using var http = new HttpClient(new CastHandler("{\"version\":2}\n[0.0,\"o\",\"x\"]\n[0.002,\"o\",\"y\"]\n"));
         var connector = new UshellConnector("c100-shell", new UshellConnectorConfig { HttpClient = http, PollDelay = TimeSpan.FromMilliseconds(1) });
-        IConnector ic = connector;
         connector.Start();
-        Assert.Equal(2, ic.Events().Count); // welcome
-        await ic.HandleInputAsync("cast --loop --fps 0.01 http://example.test/c.cast\r");
-        await ic.HandleInputAsync("cast --fps 1000 http://example.test/c.cast\r");
+        Assert.Equal(2, connector.PollMessages().Count); // welcome
+        _ = await connector.AnswerInputAsync("cast --loop --fps 0.01 http://example.test/c.cast\r", CancellationToken.None);
+        _ = await connector.AnswerInputAsync("cast --fps 1000 http://example.test/c.cast\r", CancellationToken.None);
         var frames = new List<string>();
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (frames.Count(f => f == ShellOutput.Prompt) < 2)
         {
             Assert.True(DateTime.UtcNow < deadline, "one of them never ended: " + string.Join("|", frames));
-            frames.AddRange(ic.Events().Select(e => e.GetValueOrDefault("data")?.ToString() ?? ""));
+            frames.AddRange(connector.PollMessages().Select(e => e.GetValueOrDefault("data")?.ToString() ?? ""));
             await Task.Delay(5);
         }
 

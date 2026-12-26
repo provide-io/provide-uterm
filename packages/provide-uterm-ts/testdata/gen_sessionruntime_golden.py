@@ -10,7 +10,7 @@ every one of them is the reference's decision rather than the port's:
 * which names ``lifecycle_state`` may take at all;
 * what a session that has never been started reports;
 * what it reports between being asked to start and being up;
-* what it reports when the connector could not be built;
+* what it reports when the connector could not be built, or its program not be run;
 * what it reports once its program or peer has ended, and after a recovery.
 
 Guessing any of them is how ``paused`` — a name that appears nowhere in
@@ -29,9 +29,11 @@ registered, so ``build_connector`` refuses before a socket is opened — which
 makes it the one failure that is the same on every machine, and therefore the
 one worth committing.
 
+# uv-package: provide-uterm-platform
+
 Regenerate from the repository root::
 
-    uv run python packages/provide-uterm-ts/testdata/gen_sessionruntime_golden.py
+    uv run --package provide-uterm-platform python packages/provide-uterm-ts/testdata/gen_sessionruntime_golden.py
 """
 
 from __future__ import annotations
@@ -68,14 +70,14 @@ RUNTIME_FIELDS = ("lifecycle_state", "connected", "stopped_at", "last_error")
 TASK_TIMEOUT_S = 10.0
 
 
-def _runtime(connector_type: str) -> HostedSessionRuntime:
+def _runtime(connector_type: str, **config: str) -> HostedSessionRuntime:
     """A runtime over one session, with nothing optional attached."""
     definition = SessionDefinition.model_validate(
         {
             "session_id": "probe",
             "display_name": "Probe",
             "connector_type": connector_type,
-            "connector_config": {},
+            "connector_config": config,
             "input_mode": "open",
             "auto_start": True,
             "tags": ["probe"],
@@ -183,6 +185,19 @@ async def _collect() -> dict[str, Any]:
     await asyncio.wait_for(failing._task, TASK_TIMEOUT_S)
     failed = _observed(failing)
 
+    # A program that cannot be run cannot be run the next time either, and the
+    # session says why. One that is not there, and one that is no program.
+    # Imported here: from now on a name that is no connector's is refused before
+    # there is a session.
+    import provide.uterm.pty.connector  # noqa: F401  # registers "pty"
+
+    cannot_run = []
+    for command in ("/nonexistent/program", "/etc/hosts"):
+        unrun = _runtime("pty", command=command)
+        await unrun.start()
+        await asyncio.wait_for(unrun._task, TASK_TIMEOUT_S)
+        cannot_run.append({"command": command, **_observed(unrun)})
+
     # The program or the peer is gone: the session is over, and what it ran is
     # not run again. A hub that was away takes its error with it.
     ended, _ = await _over(stays=False, ends=True, connects=[None])
@@ -210,6 +225,7 @@ async def _collect() -> dict[str, Any]:
         "started_twice": restarted,
         "stopped": stopped,
         "unsupported_connector": failed,
+        "cannot_run": cannot_run,
         "upstream_ended": _observed(ended),
         "reconnecting": connections[1],
         "recovered": up_again,

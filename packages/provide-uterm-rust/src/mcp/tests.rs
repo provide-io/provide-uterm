@@ -42,7 +42,7 @@ fn parse(text: &str) -> Value {
 fn python_golden() -> Value {
     parse(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/testdata/mcp_python_golden.json"
+        "/../provide-uterm-ts/testdata/mcpwire_golden.json"
     )))
 }
 

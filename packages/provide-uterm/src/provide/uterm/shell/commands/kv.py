@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from provide.uterm.session_entry import entry_as_shown
@@ -18,10 +19,12 @@ from provide.uterm.shell._output import (
     error_msg,
     fmt_table,
     info_msg,
+    plain,
     success_msg,
 )
 
 _KV_PREFIX = "session:"
+_SESSION_ID = re.compile(r"[\w\-]{1,200}")
 
 
 async def cmd_sessions(ctx: dict[str, Any]) -> list[str]:
@@ -37,9 +40,9 @@ async def cmd_sessions(ctx: dict[str, Any]) -> list[str]:
         return [info_msg("no sessions found") + PROMPT]
     rows: list[tuple[str, ...]] = [
         (
-            str(s.get("session_id", "?")),
-            str(s.get("lifecycle_state", "?")),
-            str(s.get("connector_type", "?")),
+            plain(str(s.get("session_id", "?"))),
+            plain(str(s.get("lifecycle_state", "?"))),
+            plain(str(s.get("connector_type", "?"))),
             "live" if s.get("connected") else "idle",
         )
         for s in sessions
@@ -49,26 +52,18 @@ async def cmd_sessions(ctx: dict[str, Any]) -> list[str]:
 
 
 async def cmd_sessions_kill(ctx: dict[str, Any], session_id: str) -> list[str]:
-    """Force-terminate a session Durable Object via DELETE."""
-    if not session_id:
+    """End a session for good, and say whether there was one."""
+    if _SESSION_ID.fullmatch(session_id) is None:
         return [error_msg("usage: sessions kill <session_id>") + PROMPT]
-    env = ctx.get("env")
-    namespace = getattr(env, "SESSION_RUNTIME", None) if env is not None else None
-    if namespace is None:
+    end_session = ctx.get("end_session")
+    if end_session is None:
         return [error_msg("SESSION_RUNTIME DO binding not available") + PROMPT]
     try:
-        stub_id = namespace.idFromName(session_id)
-        stub = namespace.get(stub_id)
-
-        class _FakeReq:
-            method = "DELETE"
-            # CF DO stub fetch — URL is routing-only, not a real network address.
-            url = f"https://worker/api/sessions/{session_id}"
-
-        await stub.fetch(_FakeReq())
-        return [success_msg(f"kill signal sent to {session_id}") + PROMPT]
+        there_was_one = await end_session(session_id)
     except Exception as exc:
         return [error_msg(str(exc)) + PROMPT]
+    said = success_msg(f"ended {session_id}") if there_was_one else error_msg(f"session not found: {session_id}")
+    return [said + PROMPT]
 
 
 async def cmd_kv(ctx: dict[str, Any], arg: str) -> list[str]:
@@ -92,7 +87,7 @@ async def cmd_kv(ctx: dict[str, Any], arg: str) -> list[str]:
             names = [k.get("name") if isinstance(k, dict) else getattr(k, "name", str(k)) for k in keys]
             if not names:
                 return [info_msg("no keys found") + PROMPT]
-            lines = "\r\n".join(f"  {CYAN}{n}{RESET}" for n in names if n)
+            lines = "\r\n".join(f"  {CYAN}{plain(str(n))}{RESET}" for n in names if n)
             return [lines + "\r\n" + PROMPT]
         except Exception as exc:
             return [error_msg(str(exc)) + PROMPT]
@@ -103,9 +98,10 @@ async def cmd_kv(ctx: dict[str, Any], arg: str) -> list[str]:
         full_key = key_arg if key_arg.startswith(_KV_PREFIX) else _KV_PREFIX + key_arg
         try:
             value = await kv.get(full_key)
-            if value is None:
+            # A key that is not there gives a Worker JavaScript's null, which is only falsy.
+            if not value and value != "":
                 return [info_msg(f"key not found: {full_key}") + PROMPT]
-            return [f"{DIM}{full_key}{RESET}\r\n{entry_as_shown(str(value))}\r\n" + PROMPT]
+            return [f"{DIM}{full_key}{RESET}\r\n{plain(entry_as_shown(str(value)))}\r\n" + PROMPT]
         except Exception as exc:
             return [error_msg(str(exc)) + PROMPT]
 

@@ -85,7 +85,7 @@ class FakeHub implements RouterHubCallbacks, ConnectionHubCallbacks {
     }
   }
 
-  async requestSnapshot(): Promise<void> {}
+  async requestScreenFor(): Promise<void> {}
 
   isHijacked(): boolean {
     return false;

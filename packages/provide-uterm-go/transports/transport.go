@@ -16,6 +16,10 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // Common transport defaults, mirroring the Python TelnetTransport constructor
@@ -59,6 +63,42 @@ type WSOptions struct {
 	// (false) mirrors the Python transport, which forces TEXT frames so the
 	// text-based Cloudflare Worker does not silently drop the payload.
 	SendBinary bool
+	// TextFrames is what Receive makes bytes of a text message with; "" is TextLatin1.
+	TextFrames TextEncoding
+	// BinaryAsUTF8 has Receive take a binary message for CP437 and make UTF-8 of it,
+	// for a peer whose text messages are read as TextUTF8.
+	BinaryAsUTF8 bool
+	// Received, if there is one, is told how many bytes each message was.
+	Received func(bytes int)
+	// Asking is when the peer is asked whether it is there still; the zero value is
+	// [wsalive.Usual].
+	Asking wsalive.Asking
+	// CloseTimeout is how long the peer has to answer the close; 0 is
+	// defaults.WSCloseTimeout seconds, of which the library uses 5 for the answer.
+	CloseTimeout time.Duration
+}
+
+// TextEncoding makes bytes of the text of a WebSocket message. What it has no byte for
+// is "?".
+type TextEncoding string
+
+// The encodings there are. A gateway of bytes puts each into the character of the same
+// number, so that is what is taken where nothing is said.
+const (
+	TextLatin1 TextEncoding = "latin-1"
+	TextCP437  TextEncoding = "cp437"
+	TextUTF8   TextEncoding = "utf-8"
+)
+
+func (e TextEncoding) bytes(message []byte) []byte {
+	switch e {
+	case TextUTF8:
+		return message
+	case TextCP437:
+		return screen.EncodeCP437(string(message))
+	default:
+		return controlchannel.ChannelStrToBytes(string(message))
+	}
 }
 
 // LastOutputFor is how long a connection that takes nothing more is still read for what

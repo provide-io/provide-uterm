@@ -18,6 +18,11 @@ import { WebSocketServer } from "ws";
 import { ConnectorRefusedError, type SessionConnector, type WorkerMessage } from "../../connectors/index.ts";
 import { EgressBlockedError } from "../../egress/index.ts";
 import type { Logger } from "../../telemetry/index.ts";
+import { loadGolden } from "../../testing/golden.ts";
+import { SessionHub } from "../session-hub.ts";
+import { SessionRegistry } from "../session-registry.ts";
+import { SessionRuntimes } from "../session-runtime.ts";
+import { sessionDefinitionFrom } from "../session-status.ts";
 import { writeAll } from "./byte-reader.ts";
 import { dialTarget } from "./dial-target.ts";
 import { hostedConnectors } from "./index.ts";
@@ -80,6 +85,8 @@ async function listen(onSocket: (socket: Socket) => void): Promise<number> {
 }
 
 const PUBLIC = { blockPrivate: false };
+
+const golden = loadGolden<{ cannot_run: { command: string }[] }>("sessionruntime_golden.json");
 
 describe("where a session goes", () => {
   it("is judged by what its name stands for, and not looked up again", async () => {
@@ -644,6 +651,23 @@ describe("a program of this machine's", () => {
       .catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(ConnectorRefusedError);
     expect((refused as Error).message).toContain(why);
+  });
+
+  it.each(golden.cannot_run)("says why it cannot be run: $command", async ({ command, ...said }) => {
+    const registry = new SessionRegistry(
+      [sessionDefinitionFrom({ session_id: "one", connector_type: "pty", connector_config: { command } }, "")],
+      false,
+    );
+    const build = (_id: string, _name: string, type: string, config: Record<string, unknown>) => made(type, config);
+    await new SessionRuntimes(registry, new SessionHub(), { build }).start("one");
+    const { lifecycle_state, connected, last_error, stopped_at } = registry.status("one") ?? {};
+    expect({ lifecycle_state, connected, last_error, stopped_at_set: stopped_at !== null }).toEqual(said);
+  });
+
+  it("is no directory", async () => {
+    await expect(made("pty", { command: tmpdir() }).start()).rejects.toThrow(
+      new ConnectorRefusedError(`cannot run ${tmpdir()}: permission denied`),
+    );
   });
 
   it("is known by its name", () => {

@@ -43,6 +43,9 @@ class CommandDispatcher:
                      Async callable ``() -> list[dict]`` — KV session list.
                  ``env``
                      CF env object with KV/DO bindings.
+                 ``end_session``
+                     Async callable ``(session_id) -> bool`` — ends a session
+                     for good, and says whether there was one.
                  ``storage``
                      DO storage object (ctx.storage).
 

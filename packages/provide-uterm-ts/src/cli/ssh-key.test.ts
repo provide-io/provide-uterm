@@ -13,7 +13,6 @@ import { parsePublicKey } from "../sshlogin/index.ts";
 import { startCommand } from "../testing/command.ts";
 import { ALICE, type Key, live, newKey, ROOT, scratch } from "../testing/live-gateway.ts";
 import { NOW } from "../testing/served.ts";
-import { SSH_KEY_USAGE } from "./ssh-key.ts";
 
 /** What a server is asked; it answers with what is put here, else for itself. */
 const wire = vi.hoisted(() => ({ asked: [] as unknown[], answer: undefined as (() => unknown) | undefined }));
@@ -220,6 +219,6 @@ describe("uterm-ts ssh-key", () => {
     const command = startCommand(["ssh-key", ...argv]);
     expect([await command.code, command.printed]).toEqual([2, []]);
     expect(command.said.join("\n")).toContain(why);
-    expect(command.said.join("\n")).toContain(SSH_KEY_USAGE);
+    expect(command.said.join("\n")).toContain("usage: uterm-ts ssh-key ");
   });
 });

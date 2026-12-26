@@ -35,11 +35,8 @@ function envWith(overrides: Record<string, string>): Record<string, string> {
   return { WORKER_BEARER_TOKEN: golden.good_token, ...overrides };
 }
 
-/** What the reference still takes for no, and this Worker refuses. */
-const TAKEN_FOR_NO = "a boolean read from anything else is false";
-
 describe("reading a configuration", () => {
-  it.each(golden.valid.filter(({ name }) => name !== TAKEN_FOR_NO))("$name", (record) => {
+  it.each(golden.valid)("$name", (record) => {
     expect(configFromEnv(record.env)).toStrictEqual(record.config);
   });
 
@@ -70,7 +67,7 @@ describe("refusing to start", () => {
   });
 
   it("has the wording of every token setting it cannot verify", () => {
-    expect(worded.filter(({ message }) => message.startsWith("JWT_"))).toHaveLength(23);
+    expect(worded.filter(({ message }) => message.startsWith("JWT_"))).toHaveLength(25);
   });
 
   it("counts the characters of a token, and not what they are stored in", () => {
@@ -272,6 +269,13 @@ describe("falling back", () => {
   it("takes the name of the claim that says the tenant", () => {
     expect(configFromEnv(envWith({ JWT_TENANT_CLAIM: "custom.org" })).jwt.jwt_tenant_claim).toBe("custom.org");
     expect(configFromEnv(envWith({ JWT_TENANT_CLAIM: "" })).jwt.jwt_tenant_claim).toBe("tenant_id");
+  });
+
+  it("takes the name of the claim that says the one session of an admin", () => {
+    const nameOf = (said: string) =>
+      configFromEnv(envWith({ JWT_ADMIN_SESSION_SCOPE_CLAIM: said })).jwt.jwt_admin_session_scope_claim;
+    expect(nameOf("custom.only")).toBe("custom.only");
+    expect(nameOf("")).toBe("admin_session_scope");
   });
 
   it("falls back on empty names rather than using an empty one", () => {

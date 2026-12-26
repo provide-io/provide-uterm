@@ -1336,6 +1336,18 @@
           "default": null,
           "title": "Raw Tail"
         },
+        "req_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Req Id"
+        },
         "rows": {
           "anyOf": [
             {

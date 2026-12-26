@@ -95,11 +95,11 @@ public class ControlInterceptTests
         });
         Assert.Null(badB64.Body);
 
-        // string header map path
+        // A header that a viewer may not set is left out
         var strHeaders = InterceptHeaders.ParseActionMessage(new Dictionary<string, object?>
         {
             ["action"] = "modify",
-            ["headers"] = new Dictionary<string, string> { ["X-Ok"] = "v", ["Host"] = "no" },
+            ["headers"] = new Dictionary<string, object?> { ["X-Ok"] = "v", ["Host"] = "no" },
         });
         Assert.Contains("X-Ok", strHeaders.Headers!.Keys);
 
@@ -123,15 +123,14 @@ public class ControlInterceptTests
         gate.InspectEnabled = false;
         Assert.False(gate.InspectEnabled);
 
-        gate.RegisterPending("r1");
         var wait = gate.AwaitDecisionAsync("r1");
         Assert.True(gate.Resolve("r1", new InterceptDecision { Action = "modify" }));
         var d = await wait;
         Assert.Equal("modify", d.Action);
 
-        // await missing id → immediate timeout-action (no pending TCS)
-        var miss = await gate.AwaitDecisionAsync("ghost");
-        Assert.Equal("drop", miss.Action);
+        // Nobody decides: what is to be done then is done.
+        Assert.Equal("drop", (await gate.AwaitDecisionAsync("r2")).Action);
+        Assert.Equal(0, gate.PendingCount);
 
         // resolve missing
         Assert.False(gate.Resolve("nope", new InterceptDecision()));
@@ -209,14 +208,13 @@ public class ControlInterceptTests
     {
         await using var gw = new TelnetGateway();
         await Assert.ThrowsAsync<InvalidOperationException>(() => gw.StartAsync("0.0.0.0", 0));
+        await gw.StartAsync("127.0.0.1", 0);
+        await gw.StopAsync();
+        // A name is looked up, and a loopback one needs no permission.
+        await gw.StartAsync("localhost", 0);
+        await gw.StopAsync();
         gw.AllowUnauthenticated = true;
-        // may fail if port 2112 busy — use FreePort via StartAsync with explicit port after allow
-        // port 0 maps to fixed default; pick free port
-        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        await gw.StartAsync("127.0.0.1", p);
+        await gw.StartAsync("0.0.0.0", 0);
         await gw.StopAsync();
     }
 }

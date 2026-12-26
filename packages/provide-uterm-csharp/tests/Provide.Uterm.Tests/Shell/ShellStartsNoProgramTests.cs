@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Provide.Uterm.Connectors;
+using Provide.Uterm.Pty;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
@@ -57,37 +58,6 @@ public sealed class ShellStartsNoProgramTests
         }
     }
 
-    [Fact]
-    public async Task The_registry_makes_the_demonstration_for_a_shell()
-    {
-        if (OperatingSystem.IsWindows()) return;
-        var registry = new ConnectorRegistry();
-        var before = Children();
-        var shell = registry.Create("shell", new Dictionary<string, object?> { ["session_id"] = "one", ["display_name"] = "First" });
-        Assert.IsType<ReferenceShellConnector>(shell);
-        await shell.StartAsync();
-        Assert.True(shell.IsConnected());
-        Assert.Contains("First (one)", shell.Snapshot().Screen, StringComparison.Ordinal);
-        await shell.HandleInputAsync("echo $((41+1))\n");
-        Assert.Contains("session: received \"echo $((41+1))\"", Assert.Single(shell.Events())["screen"]!.ToString(), StringComparison.Ordinal);
-        Assert.Empty(shell.Events());
-        shell.HandleControl("pause");
-        shell.SetMode("hijack");
-        shell.Clear();
-        Assert.Equal(["snapshot", "worker_hello", "snapshot", "snapshot"], shell.Events().Select(one => one["type"]!.ToString()));
-        Assert.Contains("input_mode: hijack", shell.Analysis(), StringComparison.Ordinal);
-        Assert.Null(shell.Session());
-        Assert.Empty(Children().Except(before));
-        await shell.StopAsync();
-        Assert.False(shell.IsConnected());
-
-        // The one that does start a program is seen by the same count.
-        var terminal = registry.Create("pty", new Dictionary<string, object?> { ["shell"] = "/bin/sh" });
-        await terminal.StartAsync();
-        Assert.Single(Children().Except(before));
-        await terminal.StopAsync();
-    }
-
     [Theory]
     [InlineData("shell")]
     [InlineData("command")]
@@ -96,7 +66,7 @@ public sealed class ShellStartsNoProgramTests
     public void A_shell_takes_nothing_that_names_a_program(string key)
     {
         var refused = Assert.Throws<ArgumentException>(
-            () => new ConnectorRegistry().Create("shell", new Dictionary<string, object?> { ["session_id"] = "one", [key] = "/bin/sh" }));
+            () => new ReferenceShellConnector("one", "One", new Dictionary<string, object?> { [key] = "/bin/sh" }));
         Assert.Contains(key, refused.Message, StringComparison.Ordinal);
     }
 
@@ -129,6 +99,11 @@ public sealed class ShellStartsNoProgramTests
         }
 
         Assert.Empty(Children().Except(before));
+
+        // One that does start a program is seen by the same count.
+        using var terminal = new PtyTransport("/bin/sh");
+        await terminal.ConnectAsync("local", 0);
+        Assert.Single(Children().Except(before));
     }
 
     private const string Refusal = "only an admin of the server may run programs on it";

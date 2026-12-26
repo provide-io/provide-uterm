@@ -95,7 +95,7 @@ func (s *inspectSession) handle(w http.ResponseWriter, r *http.Request) {
 		s.sendHTTP(ctx, event)
 		logLine := tunnelclient.FormatLogLine(method, path, -1, -1, len(reqBody))
 		_, _ = fmt.Fprintln(s.errw, logLine)
-		_ = s.client.SendData(ctx, []byte(logLine+"\n"), tunnelclient.ChannelData)
+		s.send(ctx, []byte(logLine+"\n"), tunnelclient.ChannelData)
 	}
 
 	fwdHeaders := filterHeaders(reqHeaders, connectionRequestHeaders)
@@ -167,7 +167,7 @@ func (s *inspectSession) forward(ctx context.Context, w http.ResponseWriter, fr 
 		s.sendHTTP(ctx, event)
 		logLine := tunnelclient.FormatLogLine(fr.method, fr.path, upstream.StatusCode, durationMs, len(respBody))
 		_, _ = fmt.Fprintln(s.errw, logLine)
-		_ = s.client.SendData(ctx, []byte(logLine+"\n"), tunnelclient.ChannelData)
+		s.send(ctx, []byte(logLine+"\n"), tunnelclient.ChannelData)
 	}
 
 	maps.Copy(w.Header(), forwardedResponseHeaders(upstream.Header))

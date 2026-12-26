@@ -25,16 +25,8 @@ INSIDER = "vic of acme"
 
 
 def _edge(session_id: str = PUBLIC) -> Edge:
-    edge = Edge(session_id, Registry({session_id: SESSIONS[session_id]}))
-    edge.runtime.meta["presence"] = True
-    return edge
-
-
-async def _meets_people(edge: Edge) -> Edge:
-    """The session is one where people see each other, which is kept nowhere."""
-    await edge.runtime._ensure_entry()
-    edge.runtime.meta["presence"] = True
-    return edge
+    """A session where people see each other, as its entry in the registry says."""
+    return Edge(session_id, Registry({session_id: SESSIONS[session_id] | {"presence": True}}))
 
 
 async def _sits(edge: Edge, person: str) -> tuple[Socket, list[dict[str, Any]]]:
@@ -79,13 +71,13 @@ async def test_people_see_each_other_within_the_tenant() -> None:
         for person, wanted in terminal["answers"][session_id].items():
             if "role" not in wanted:
                 continue
-            _, frames = await _sits(await _meets_people(_edge(session_id)), person)
+            _, frames = await _sits(_edge(session_id), person)
             assert frames[0]["presence_enabled"] == wanted["presence"], (session_id, person)
 
 
 @pytest.mark.parametrize("sleeps", [False, True])
 async def test_whoever_only_watches_meets_nobody(sleeps: bool) -> None:
-    edge = await _meets_people(_edge())
+    edge = _edge()
     outside, _ = await _sits(edge, OUTSIDER)
     inside, frames = await _sits(edge, INSIDER)
     assert [frame["users"] for frame in frames if frame["type"] == "presence_sync"] == [[]]
@@ -94,7 +86,6 @@ async def test_whoever_only_watches_meets_nobody(sleeps: bool) -> None:
     assert len(sync["users"]) == 1
     if sleeps:
         edge.wake()
-        await _meets_people(edge)
     for socket in (outside, inside, other):
         socket.take()
 
@@ -111,8 +102,39 @@ async def test_whoever_only_watches_meets_nobody(sleeps: bool) -> None:
     assert "presence_leave" in _types(other)
 
 
+async def test_nobody_is_told_of_others_where_the_entry_does_not_say_so() -> None:
+    edge = Edge(PUBLIC, Registry({PUBLIC: SESSIONS[PUBLIC]}))
+    inside, frames = await _sits(edge, INSIDER)
+    assert frames[0]["presence_enabled"] is False
+    other, _ = await _sits(edge, "bob of acme")
+    await edge.say(other, {"type": "presence_update", "name": "bob"})
+    await edge.hang_up(other)
+    assert not {"presence_sync", "presence_update", "presence_leave"} & set(_types(inside))
+
+
+async def test_the_last_message_after_a_sleep_is_that_somebody_left() -> None:
+    edge = _edge()
+    inside, _ = await _sits(edge, INSIDER)
+    other, _ = await _sits(edge, "bob of acme")
+    edge.wake()
+    inside.take()
+    await edge.hang_up(other)
+    assert "presence_leave" in _types(inside)
+
+
+async def test_nobody_is_told_who_left_a_session_that_was_deleted() -> None:
+    edge = _edge()
+    inside, _ = await _sits(edge, INSIDER)
+    other, _ = await _sits(edge, "bob of acme")
+    assert (await edge.ask(f"/api/sessions/{PUBLIC}", method="DELETE", headers=WHO["root"]))[0] == 200
+    edge.wake()
+    inside.take()
+    await edge.hang_up(other)
+    assert _types(inside) == []
+
+
 async def test_whoever_comes_back_still_only_watches() -> None:
-    edge = await _meets_people(_edge())
+    edge = _edge()
     inside, _ = await _sits(edge, INSIDER)
     first, frames = await _sits(edge, OUTSIDER)
     token = frames[0]["resume_token"]
@@ -122,7 +144,6 @@ async def test_whoever_comes_back_still_only_watches() -> None:
     [hello] = [frame for frame in again.take() if frame["type"] == "hello"]
     assert (hello["resumed"], hello["presence_enabled"]) == (True, False)
     edge.wake()
-    await _meets_people(edge)
     await edge.say(inside, {"type": "presence_update", "name": "vic"})
     assert _types(again) == []
 

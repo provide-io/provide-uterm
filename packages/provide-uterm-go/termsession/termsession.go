@@ -344,6 +344,13 @@ func (s *TransportSession) Paint(data []byte) {
 	s.emu.Process(data)
 }
 
+// Decoder returns what makes text of the output that a watcher is given, read after
+// read, as the screen does. Bytes of a character that is not complete yet wait for the
+// next read.
+func (s *TransportSession) Decoder() func(raw []byte) string {
+	return s.receiveEncoding.Decoder()
+}
+
 // Resize puts the screen at cols x rows, redrawn from redraw: the output that
 // drew the current screen (for a capture session, everything since the last
 // full clear). Not emulator.Resize: what a program drew for the real size and
@@ -440,12 +447,7 @@ func (s *TransportSession) readerLoop(ctx context.Context, done chan<- struct{})
 // only control frames — there is nothing left for the caller to feed onward
 // this round.
 func (s *TransportSession) splitControlFrames(data []byte) (out []byte, ok bool) {
-	utf8 := s.receiveEncoding == emulator.UTF8
-	decoded := screen.DecodeCP437(data)
-	if utf8 {
-		decoded = screen.DecodeUTF8(data)
-	}
-	chunks, err := s.controlDecoder.Feed(decoded)
+	chunks, err := s.controlDecoder.Feed(s.receiveEncoding.Decode(data))
 	if err != nil {
 		// A malformed control-frame stream is treated like any other
 		// unusable read: skip this round rather than kill the reader.
@@ -472,8 +474,5 @@ func (s *TransportSession) splitControlFrames(data []byte) (out []byte, ok bool)
 	if text.Len() == 0 {
 		return nil, false
 	}
-	if utf8 {
-		return []byte(text.String()), true
-	}
-	return screen.EncodeCP437(text.String()), true
+	return s.receiveEncoding.Encode(text.String()), true
 }

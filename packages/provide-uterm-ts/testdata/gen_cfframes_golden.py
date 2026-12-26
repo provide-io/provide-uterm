@@ -74,6 +74,8 @@ CONTROL_CASES: list[tuple[str, dict[str, Any]]] = [
     ),
     ("snapshot without a screen", {"type": "snapshot", "ts": TS}),
     ("snapshot whose screen is null", {"type": "snapshot", "screen": None, "ts": TS}),
+    ("snapshot that answers a question", {"type": "snapshot", "screen": "$ ", "ts": TS, "req_id": "join:1"}),
+    ("snapshot whose question is no text", {"type": "snapshot", "screen": "$ ", "ts": TS, "req_id": 1}),
     ("term", {"type": "term", "data": "out", "ts": TS}),
     ("control", {"type": "control", "action": "pause", "owner": "me", "ts": TS, "lease_s": 5}),
     ("control with no owner", {"type": "control", "action": "resume", "owner": None, "ts": TS}),

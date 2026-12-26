@@ -141,6 +141,16 @@ export class MessageRouter {
     await this.#broadcastToState(workerId, message, state);
   }
 
+  /** Send `message` to those browsers of `state` that are in `only`. */
+  tellOnly(
+    workerId: string,
+    message: Record<string, unknown>,
+    state: WorkerTermState,
+    only: ReadonlySet<Connection>,
+  ): Promise<void> {
+    return this.#broadcastToState(workerId, message, state, undefined, only);
+  }
+
   /** Whether a snapshot still belongs to the current worker generation and sequence. */
   #isCurrentSnapshot(state: WorkerTermState, worker: WorkerSocket, eventSeq: number): boolean {
     return state.workerWs === worker && state.lastSnapshot?.event_seq === eventSeq;
@@ -157,9 +167,10 @@ export class MessageRouter {
     message: Record<string, unknown>,
     state: WorkerTermState,
     isCurrent?: () => boolean,
+    only?: ReadonlySet<Connection>,
   ): Promise<void> {
-    const recipients = this.#recipients(state).filter((ws) => isFor(ws, message));
-    holdForStarting(this.#hub, state, message);
+    const recipients = this.#recipients(state).filter((ws) => isFor(ws, message) && only?.has(ws) !== false);
+    holdForStarting(this.#hub, state, message, only);
     const payload = encodeBrowserFrame(message);
     let payloadFor = (_ws: BrowserSocket): string => payload;
     if (this.#hub.outputRules !== undefined && carriesOutput(message)) {

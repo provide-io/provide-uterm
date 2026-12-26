@@ -25,8 +25,8 @@ import {
   mayRead,
   Refusal,
   readPayload,
-  requireAdmin,
   requireChange,
+  requireDriver,
   type SessionHandler,
   type SessionRequest,
 } from "./session-access.ts";
@@ -165,9 +165,9 @@ const restart: SessionHandler = async (asked) => {
 };
 
 /** Say who may type. */
-const setMode: SessionHandler = async ({ session, request, caller }) => {
-  requireAdmin(caller);
-  return jsonResponse(await setInputMode(session, await readPayload(request)));
+const setMode: SessionHandler = async (asked) => {
+  requireDriver(asked);
+  return jsonResponse(await setInputMode(asked.session, await readPayload(asked.request)));
 };
 
 /** Forget the screen, and ask for a new one. */
@@ -178,7 +178,7 @@ const clear: SessionHandler = async (asked) => {
     await session.shell.clear();
   } else {
     session.state.snapshot = undefined;
-    session.requestSnapshot();
+    session.questions.screen();
   }
   return jsonResponse(statusOf(session));
 };
@@ -189,7 +189,7 @@ const analyze: SessionHandler = async (asked) => {
   const { session } = asked;
   const { state } = session;
   state.analysis = undefined;
-  if (!session.requestAnalysis()) {
+  if (!session.questions.analysis()) {
     throw new Refusal(409, "no_worker");
   }
   await pollUntil(() => state.analysis !== undefined, ANALYSIS_TIMEOUT_MS, ANALYSIS_POLL_MS);

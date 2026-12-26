@@ -52,6 +52,17 @@ describe("an admin of one session", () => {
     expect((await app.ask("/api/sessions/s2", { method: "DELETE", ...who })).status).toBe(403);
   });
 
+  it("is said where the deployment has it said", async () => {
+    const app = new Deployment("s2", { JWT_ADMIN_SESSION_SCOPE_CLAIM: "custom.only" });
+    app.register(PRIVATE, "s2");
+    const may = async (claims: Record<string, unknown>) =>
+      (await app.ask("/api/sessions/s2", { token: await tokenFor("eve", ["admin"], claims) })).status;
+    expect(await may({ custom: { only: "s1" } })).toBe(403);
+    expect(await may({ custom: { only: "s2" } })).toBe(200);
+    expect(await may({ custom: { only: null } })).toBe(401);
+    expect(await may({ admin_session_scope: "s1" })).toBe(200);
+  });
+
   it("keeps the other roles, and gets none by it", async () => {
     expect(await roleIn("s2", await confined("s1", ["operator", "admin"]))).toBe("operator");
     expect(await roleIn("s1", await confined("s1", ["viewer"]))).toBe("viewer");

@@ -26,11 +26,11 @@ func listener(t *testing.T) net.Listener {
 func TestShutdownEndsWhatDoesNotEnd(t *testing.T) {
 	open := make(chan struct{})
 	ended := make(chan struct{})
-	server := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	server := New(&http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		close(open)
 		<-r.Context().Done()
 		close(ended)
-	})}
+	})})
 	ln := listener(t)
 	go func() { _ = server.Serve(ln) }()
 	go func() {
@@ -40,7 +40,7 @@ func TestShutdownEndsWhatDoesNotEnd(t *testing.T) {
 	}()
 	<-open
 	started := time.Now()
-	Shutdown(server, 50*time.Millisecond)
+	server.Shutdown(50 * time.Millisecond)
 	if waited := time.Since(started); waited < 50*time.Millisecond || waited > 5*time.Second {
 		t.Errorf("waited for %v", waited)
 	}
@@ -64,5 +64,38 @@ func TestServe(t *testing.T) {
 	_ = ln.Close()
 	if err := Serve(context.Background(), &http.Server{ReadHeaderTimeout: time.Second}, ln); err == nil {
 		t.Error("a server that cannot serve says nothing")
+	}
+}
+
+// A browser opens connections ahead, which may never carry a request.
+func TestAConnectionWithoutARequestHoldsUpNobody(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- Serve(ctx, &http.Server{ReadHeaderTimeout: time.Minute}, ln) }()
+	ahead, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ahead.Close() }()
+	time.Sleep(50 * time.Millisecond) // until it is accepted
+	stop()
+	began := time.Now()
+	if err := <-served; err != nil {
+		t.Error(err)
+	}
+	if took := time.Since(began); took > time.Second {
+		t.Errorf("it took %s", took)
+	}
+	// One that was taken as the server began to end.
+	server := New(&http.Server{ReadHeaderTimeout: time.Minute})
+	server.Shutdown(time.Second)
+	ours, theirs := net.Pipe()
+	server.ConnState(ours, http.StateNew)
+	if _, err := theirs.Read(make([]byte, 1)); err == nil {
+		t.Error("it is open")
 	}
 }

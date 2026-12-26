@@ -6,7 +6,10 @@
 package mcp
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"strings"
 
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 
@@ -84,5 +87,10 @@ func resultFromAny(v any, err error) map[string]any {
 // structured content with a JSON text fallback; success:false is data, not a
 // protocol error, so IsError stays false (matching FastMCP returning a dict).
 func toolResult(m map[string]any) (*mcpgo.CallToolResult, error) {
-	return mcpgo.NewToolResultStructuredOnly(m), nil
+	var said bytes.Buffer
+	written := json.NewEncoder(&said)
+	written.SetIndent("", "  ")
+	written.SetEscapeHTML(false) // a model that reads the text is to see a screen as it is
+	_ = written.Encode(m)        // it came as JSON
+	return mcpgo.NewToolResultStructured(m, strings.TrimSuffix(said.String(), "\n")), nil
 }

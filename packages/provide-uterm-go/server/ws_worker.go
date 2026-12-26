@@ -19,6 +19,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/frames"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // registerWSRoutes wires the worker + browser + tunnel WebSocket endpoints.
@@ -119,7 +120,7 @@ func (s *Server) workerRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 	dec := controlchannel.NewDecoder(controlchannel.DecoderOptions{MaxControlPayloadBytes: s.deps.Hub.MaxWSMessageBytes()})
 	bg := context.Background()
 	for {
-		msgType, raw, err := conn.Read(ctx)
+		msgType, raw, err := wsalive.Read(ctx, conn)
 		if err != nil {
 			return
 		}

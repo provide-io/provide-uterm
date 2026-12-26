@@ -171,8 +171,8 @@ describe("a shell in the object", () => {
     browser.say({ type: "input", data: "sessions kill " });
     expect(await browser.next("term")).toMatchObject({ data: "sessions kill " });
     await app.asleep();
-    expect(await run(browser, "clear")).toBe(`\r\n${PROMPT}`);
-    expect(await said(browser, PROMPT)).toContain(CLEAR_SCREEN);
+    // With the line that was begun.
+    expect(await run(browser, "nobody")).toContain("session not found: nobody");
     browser.say({ type: "ping" });
     // It was another runtime that answered.
     expect(Number((await browser.next("heartbeat")).runtime_activation_seq)).toBeGreaterThan(1);

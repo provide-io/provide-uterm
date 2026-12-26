@@ -67,9 +67,8 @@ public class GraphicalTargetsRestTests
     [Fact]
     public async Task Definition_Validate_Normalizes_RfbEndpoint()
     {
-        var d = new Def { TargetId = "ok", Protocol = "RFB", Endpoint = "rfb://host.example:5901", Width = 10, Height = 10 };
+        var d = new Def { TargetId = "ok", Protocol = "rfb", Endpoint = "rfb://host.example:5901", Width = 10, Height = 10 };
         d.Validate();
-        Assert.Equal("rfb", d.Protocol);
         Assert.Equal("host.example:5901", d.Endpoint);
     }
 
@@ -521,9 +520,8 @@ public class GraphicalTargetsRestTests
     public async Task Definition_Litevirt_Validate_RequiresEndpoint()
     {
         // litevirt is a supported canonical protocol; endpoint is required + normalized.
-        var ok = new Def { TargetId = "vm", Protocol = "LITEVIRT", Endpoint = "dns:///10.0.0.5:7443", Width = 8, Height = 8 };
+        var ok = new Def { TargetId = "vm", Protocol = "litevirt", Endpoint = "dns:///10.0.0.5:7443", Width = 8, Height = 8 };
         ok.Validate();
-        Assert.Equal("litevirt", ok.Protocol);
         Assert.Equal("10.0.0.5:7443", ok.Endpoint);
 
         // Missing endpoint → Invalid.

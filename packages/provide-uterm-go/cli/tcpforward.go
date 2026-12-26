@@ -67,15 +67,11 @@ func (t *tcpTurn) bePatient(limit time.Duration) {
 	}
 }
 
-// run hands on what comes through the tunnel until recv fails, and returns why it did.
-// The connections end with it.
-func (f *tcpForward) run(recv func() ([]byte, error)) error {
+// run hands on what comes through the tunnel until nothing more does. The connections end
+// with it.
+func (f *tcpForward) run(arrived <-chan []byte) {
 	defer f.end()
-	for {
-		message, err := recv()
-		if err != nil {
-			return err
-		}
+	for message := range arrived {
 		f.take(message)
 	}
 }

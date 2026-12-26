@@ -30,7 +30,7 @@ type farEnd struct {
 	sent  chan []byte
 	inbox chan []byte // closed when the tunnel ends
 	port  net.Listener
-	ran   chan error
+	ran   chan struct{} // closed once it has ended
 }
 
 func newFarEnd(t *testing.T, linger, writeTimeout time.Duration) *farEnd {
@@ -39,7 +39,7 @@ func newFarEnd(t *testing.T, linger, writeTimeout time.Duration) *farEnd {
 	if err != nil {
 		t.Fatal(err)
 	}
-	far := &farEnd{T: t, sent: make(chan []byte, 1000), inbox: make(chan []byte), port: port, ran: make(chan error, 1)}
+	far := &farEnd{T: t, sent: make(chan []byte, 1000), inbox: make(chan []byte), port: port, ran: make(chan struct{})}
 	far.tcpForward = newTCPForward(func(message []byte) error { far.sent <- message; return nil })
 	if far.linger != tcpLinger || far.writeTimeout != tcpWriteTimeout {
 		t.Errorf("it waits for %v and %v", far.linger, far.writeTimeout)
@@ -54,15 +54,7 @@ func newFarEnd(t *testing.T, linger, writeTimeout time.Duration) *farEnd {
 			go far.serve(conn)
 		}
 	}()
-	go func() {
-		far.ran <- far.run(func() ([]byte, error) {
-			message, on := <-far.inbox
-			if !on {
-				return nil, errors.New("the tunnel is closed")
-			}
-			return message, nil
-		})
-	}()
+	go func() { far.run(far.inbox); close(far.ran) }()
 	t.Cleanup(func() { _ = port.Close() })
 	return far
 }
@@ -192,9 +184,7 @@ func TestAllEndWithTheTunnel(t *testing.T) {
 	second := far.client("two")
 	time.Sleep(50 * time.Millisecond)
 	close(far.inbox)
-	if err := <-far.ran; err == nil {
-		t.Error("it says nothing of the end")
-	}
+	<-far.ran
 	for _, conn := range []net.Conn{first, second, far.client("late")} {
 		if got, _ := io.ReadAll(conn); len(got) != 0 {
 			t.Errorf("it got %q", got)

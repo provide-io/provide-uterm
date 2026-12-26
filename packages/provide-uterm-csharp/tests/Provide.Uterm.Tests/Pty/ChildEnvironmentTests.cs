@@ -61,7 +61,7 @@ public sealed class ChildEnvironmentTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task The_shell_of_a_connector_knows_no_secret_of_the_server(bool native)
+    public async Task A_program_of_a_session_knows_no_secret_of_the_server(bool native)
     {
         if (OperatingSystem.IsWindows()) return;
         Environment.SetEnvironmentVariable(Hidden, "s3cret");
@@ -75,8 +75,7 @@ public sealed class ChildEnvironmentTests
                 Assert.Contains("<s3cret>", await SaidAsync(data => own.SendAsync(data), () => own.ReceiveAsync(4096, TimeSpan.FromMilliseconds(200))));
             }
 
-            using var given = PtyConnector.TransportFor("/bin/sh");
-            given.PreferNativePty = native;
+            using var given = new PtyTransport("/bin/sh") { PreferNativePty = native, ProgramEnvironment = ChildEnvironment.OfThisProcess() };
             await given.ConnectAsync("local", 0);
             var said = await SaidAsync(data => given.SendAsync(data), () => given.ReceiveAsync(4096, TimeSpan.FromMilliseconds(200)));
             Assert.Contains("<none>", said);

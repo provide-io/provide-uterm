@@ -20,6 +20,7 @@ import { WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON } from "../bridge/co
 import { heldBy, tellToPause } from "./lease.ts";
 import { type BrowserRole, type Connection, type InputMode, type WorkerSocket, WorkerTermState } from "./models.ts";
 import { redactForRecipient } from "./output-redaction.ts";
+import { takeWhoWaits } from "./screen-for-one.ts";
 import { type GreetedHub, tellBacklog } from "./startup-backlog.ts";
 
 /** Raised when the hub is already holding as many workers as it will. */
@@ -244,6 +245,8 @@ export class ConnectionManager {
     const replaced = state.workerWs === ws ? undefined : state.workerWs;
     state.workerWs = ws;
     state.workerArrival = arrival;
+    // It is asked for a screen for everybody.
+    takeWhoWaits(state);
     if (replaced !== undefined) {
       closeReplaced(replaced);
     }

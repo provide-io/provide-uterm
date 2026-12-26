@@ -151,7 +151,7 @@ export class ManagerApp implements ServedApp {
       return refused;
     }
     const path = pathOf(request);
-    const scope = { type: "websocket", path, queryString: new URL(request.url).search.slice(1) };
+    const scope = { type: "websocket", path, queryString: new URL(request.url).search };
     if (this.#tokens !== undefined && !authorizeScope(this.#tokens, scope).allow) {
       return async (connection) => connection.close(WEBSOCKET_CLOSE_CODE);
     }
@@ -199,7 +199,8 @@ export async function answerRequest(manager: AgentManager, request: Request): Pr
       ? notFound()
       : Response.json({ detail: "Method Not Allowed" }, { status: 405, headers: { Allow: allow.join(", ") } });
   }
-  const agentId = route.template.includes("{") ? (path.split("/")[2] as string) : "";
+  // Of no meaning to a route that is not of an agent.
+  const agentId = path.split("/")[2] as string;
   return route.handle(manager, { request, query: new URL(request.url).searchParams, agentId });
 }
 

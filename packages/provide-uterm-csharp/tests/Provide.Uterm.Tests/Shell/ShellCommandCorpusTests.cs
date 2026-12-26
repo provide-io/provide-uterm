@@ -150,4 +150,31 @@ public class ShellCommandCorpusTests
                 await Said(SecurityCorpus.Text(row, "line")!));
         }
     }
+
+    /// <summary>A shell is recorded, so an entry is shown without what its tunnel is opened with.</summary>
+    [Fact]
+    public async Task An_entry_of_the_registry_is_shown_without_its_secrets()
+    {
+        foreach (var row in SecurityCorpus.Rows(Lines, "registry", 30))
+        {
+            var registry = new MemoryKvStore();
+            await registry.PutAsync("session:s1", SecurityCorpus.Text(row, "stored")!);
+            var dispatcher = new CommandDispatcher(new ShellContext { Env = new MemoryShellEnv(registry) });
+
+            var said = await dispatcher.DispatchAsync(SecurityCorpus.Text(row, "line")!);
+
+            var name = SecurityCorpus.Text(row, "name")!;
+            Assert.Equal((name, string.Concat(row.GetProperty("output").EnumerateArray().Select(one => one.GetString()))), (name, string.Concat(said.Text)));
+        }
+    }
+
+    /// <summary>What <c>entry_as_shown</c> of the reference makes of the same text.</summary>
+    [Theory]
+    [InlineData("{\"a\": 1, \"b\": [1.0, -0, 1e22, 123456789012345678901234567890, null, false, {}], \"a\": true}", "{\"a\":true,\"b\":[1.0,0,1e+22,123456789012345678901234567890,null,false,{}]}")]
+    [InlineData("{\"a\": \"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u007f\\u0000\"}", "{\"a\":\"\\\"\\\\/\\b\\f\\n\\r\\t\u007f\\u0000\"}")]
+    [InlineData("{\"\\udc00\\ud83d\\ude00\\ud83d\": \"x\\udbff\"}", "{\"\\udc00\U0001f600\\ud83d\":\"x\\udbff\"}")]
+    [InlineData("{\"share\\u005ftoken\": \"one\", \"share_token\": \"two\"}", "{}")]
+    [InlineData("{\"share_token\": \"two\"} x", "{\"share_token\": \"two\"} x")]
+    [InlineData("", "")]
+    public void An_entry_is_written_as_the_reference_writes_it(string stored, string shown) => Assert.Equal(shown, SessionEntry.AsShown(stored));
 }

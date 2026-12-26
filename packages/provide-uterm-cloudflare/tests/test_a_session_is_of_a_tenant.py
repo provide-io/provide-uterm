@@ -45,8 +45,6 @@ DOORS = {f"{door['method']} {door['path']}": door for door in CORPUS["doors"] if
 _HIJACK = "/worker/{worker_id}/hijack/{hijack_id}"
 # Here these take an admin of the session, as making a hijack does everywhere.
 _FOR_ITS_ADMINS = {
-    "POST /api/sessions/{session_id}/mode",
-    "POST /worker/{worker_id}/input_mode",
     f"GET {_HIJACK}/snapshot",
     f"GET {_HIJACK}/events",
 }

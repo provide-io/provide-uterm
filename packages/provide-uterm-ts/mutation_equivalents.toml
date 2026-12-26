@@ -718,3 +718,62 @@ reason = """\
 createPrivateKey makes asymmetric keys only, and Node gives each of those its \
 details, if empty ones.\
 """
+
+[[equivalent]]
+file = "src/server/page-routes.ts"
+mutator = "StringLiteral"
+code = 'const bytes = Buffer.from(one, (one.codePointAt(0) as number) < 256 ? "latin1" : "utf8");'
+original = '"utf8"'
+replacement = '""'
+reason = """\
+Buffer.from takes an encoding that is empty for the one it has by itself, which \
+is UTF-8.\
+"""
+
+[[equivalent]]
+file = "src/gui/proxy-vnc.ts"
+mutator = "BlockStatement"
+code = "if (this.#arrived < this.#wanted) {"
+original = '''{
+      return;
+    }'''
+replacement = "{}"
+reason = """\
+Only spares putting together what has come of a message that is not whole yet. \
+Without it the loop below is not entered, for less has come than it wants, and \
+the one part that is kept holds the same bytes in the same order.\
+"""
+
+[[equivalent]]
+file = "src/gui/proxy-vnc.ts"
+mutator = "ConditionalExpression"
+code = "if (this.#arrived < this.#wanted) {"
+original = "this.#arrived < this.#wanted"
+replacement = "false"
+reason = """\
+Only spares putting together what has come of a message that is not whole yet. \
+Without it the loop below is not entered, for less has come than it wants, and \
+the one part that is kept holds the same bytes in the same order.\
+"""
+
+[[equivalent]]
+file = "src/manager/agent-routes.ts"
+mutator = "EqualityOperator"
+code = ".sort((a, b) => b.last_update_time - a.last_update_time || (a.agent_id < b.agent_id ? 1 : -1));"
+original = "a.agent_id < b.agent_id"
+replacement = "a.agent_id <= b.agent_id"
+reason = """\
+The two differ only for two agents of one id, and the fleet keeps its agents by \
+their id.\
+"""
+
+[[equivalent]]
+file = "src/manager/agent-routes.ts"
+mutator = "ConditionalExpression"
+code = "if (localAgents === undefined || local === undefined) {"
+original = "localAgents === undefined"
+replacement = "false"
+reason = """\
+It is there for the compiler. Without agents of its own the process resolves \
+none, so `local` is undefined and the other half of the condition holds.\
+"""

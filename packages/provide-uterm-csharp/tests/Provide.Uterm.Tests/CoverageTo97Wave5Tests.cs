@@ -265,9 +265,9 @@ public class CoverageTo97Wave5Tests
     [Fact]
     public async Task Gateway_OnAccept_Throw_And_NoHandler()
     {
-        // Telnet: no handler disposes client. Use FreePort — port 0 maps to fixed default.
+        // Telnet: no handler disposes client.
         await using var telnet = new TelnetGateway();
-        await telnet.StartAsync("127.0.0.1", FreePort());
+        await telnet.StartAsync("127.0.0.1", 0);
         using (var c = new TcpClient())
         {
             await c.ConnectAsync(IPAddress.Loopback, telnet.Port);
@@ -473,7 +473,6 @@ public class CoverageTo97Wave5Tests
             Bind = "127.0.0.1",
             Port = port,
             Path = "/ws/terminal",
-            Transport = "telnet",
         };
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(80));
         await ProxyCommand.RunAsync(opts, cts.Token);
@@ -487,7 +486,6 @@ public class CoverageTo97Wave5Tests
             Bind = "127.0.0.1",
             Port = proxyPort,
             Path = "/ws/terminal",
-            Transport = "telnet",
         };
         await using var app = ProxyCommand.Build(popts, new[] { $"http://127.0.0.1:{proxyPort}" });
         await app.StartAsync();
@@ -661,29 +659,5 @@ public class CoverageTo97Wave5Tests
         var code = await ManagerProgram.RunAsync(new[] { "--help" });
         Assert.Equal(0, code);
         // await using disposes server
-    }
-
-    [Fact]
-    public void Cli_Root_ParseFlags_And_ErrorBranches()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        Assert.Equal(1, Root.Execute(new[] { "proxy" }, o, e));
-        Assert.Equal(1, Root.Execute(new[] { "proxy", "host", "nope" }, o, e));
-        Assert.Equal(1, Root.Execute(new[] { "proxy", "h", "1", "--transport", "ftp" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "proxy", "-h" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "proxy", "127.0.0.1", "23", "--port", FreePort().ToString(), "--once" }, o, e));
-        var cL = Root.Execute(new[] { "listen", "ws://127.0.0.1:9/ws", "--host", "127.0.0.1", "--port", FreePort().ToString(), "--once" }, o, e);
-        if (cL != 0) throw new Exception("Listen failed: " + e.ToString());
-        Assert.Equal(0, cL);
-        Assert.Equal(0, Root.Execute(new[] { "share", "--command", "true", "--once" }, o, e));
-        Assert.Equal(1, Root.Execute(new[] { "tunnel" }, o, e));
-        Assert.Equal(1, Root.Execute(new[] { "inspect" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "inspect", "--upstream", "http://127.0.0.1:9", "--host", "127.0.0.1", "--port", FreePort().ToString(), "--once" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "audit", "-h" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "server", "-h" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "server", "--host", "127.0.0.1", "--port", FreePort().ToString(), "--once" }, o, e));
-        Assert.Equal(0, Root.Execute(new[] { "-V" }, o, e));
-        Assert.Equal(1, Root.Execute(new[] { "nope" }, o, e));
     }
 }

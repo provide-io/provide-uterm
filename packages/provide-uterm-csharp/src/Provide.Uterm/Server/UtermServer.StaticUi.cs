@@ -21,9 +21,7 @@ public sealed partial class UtermServer
 
     private void MapStaticUi(WebApplication app)
     {
-        var frontendDir = _deps.FrontendDir
-            ?? Environment.GetEnvironmentVariable("UTERM_FRONTEND_DIR");
-        if (!string.IsNullOrWhiteSpace(frontendDir) && Directory.Exists(frontendDir))
+        if (_deps.FrontendDir is { } frontendDir)
         {
             _pages = new UiPages(frontendDir);
             // Public, as in the reference: a page needs them before it knows who reads it.

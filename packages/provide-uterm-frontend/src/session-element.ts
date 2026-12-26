@@ -34,10 +34,8 @@ import {
   wsSend,
 } from "./hijack-websocket.js";
 
-// We import the CSS text directly or use a constructed stylesheet.
-// Since Vite is used, importing the CSS might just inject it globally if it's imported normally.
-// But we can also use Lit's css literal. Let's recreate the styles here from static/hijack.css
-// with :host replacing .provide-hijack.
+/** The page's link to the stylesheet of xterm.js, beside the script the terminal comes from. */
+const XTERM_STYLESHEET = 'link[rel~="stylesheet"][href*="/xterm.css"]';
 
 const hijackStyles = css`
   :host {
@@ -395,6 +393,18 @@ export class UtermSessionElement extends LitElement {
   private _lastRows = 0;
 
   static override styles = [hijackStyles];
+
+  /**
+   * The page's stylesheet of xterm.js ends at this shadow root, and without it
+   * xterm shows the box it types into and the letters it measures. The copy of
+   * the page's link brings the same file: its version, its hash, its origin.
+   */
+  protected override createRenderRoot(): HTMLElement | DocumentFragment {
+    const root = super.createRenderRoot();
+    const link = this.ownerDocument.querySelector<HTMLLinkElement>(XTERM_STYLESHEET);
+    if (link) root.append(link.cloneNode());
+    return root;
+  }
 
   // Provide public API mirroring original ProvideHijack
   get terminal(): XTerminal | null {

@@ -74,9 +74,16 @@ export interface StartingBrowsers {
   startupPendingFrames: Map<Connection, StartupBacklog>;
 }
 
-/** Hold `frame` for every browser of `state` that is still being greeted. */
-export function holdForStarting(hub: StartingBrowsers, state: WorkerTermState, frame: Frame): void {
-  const starting = [...state.browsers.keys()].filter((ws) => hub.startupPendingBrowsers.has(ws) && isFor(ws, frame));
+/** Hold `frame` for every browser of `state` that is still being greeted, or for those of them in `only`. */
+export function holdForStarting(
+  hub: StartingBrowsers,
+  state: WorkerTermState,
+  frame: Frame,
+  only?: ReadonlySet<Connection>,
+): void {
+  const starting = [...state.browsers.keys()].filter(
+    (ws) => hub.startupPendingBrowsers.has(ws) && isFor(ws, frame) && only?.has(ws) !== false,
+  );
   if (starting.length === 0 || frame.type === MSG_PRESENCE_UPDATE) {
     return;
   }
@@ -93,8 +100,8 @@ export interface GreetedHub extends StartingBrowsers, HijackStanding {
   registry: WorkerRegistry<WorkerTermState>;
   /** The output policy, where one is configured. */
   readonly outputRules?: OutputRules;
-  /** Ask the worker for a new screen. */
-  requestSnapshot(workerId: string): Promise<void>;
+  /** Have the worker's present screen shown to one browser. */
+  requestScreenFor(workerId: string, ws: Connection): Promise<void>;
 }
 
 /**
@@ -133,7 +140,7 @@ export async function tellBacklog(hub: GreetedHub, workerId: string, ws: Connect
       return;
     }
     if (missed) {
-      await hub.requestSnapshot(workerId);
+      await hub.requestScreenFor(workerId, ws);
     }
   }
 }

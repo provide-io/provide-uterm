@@ -88,6 +88,20 @@ describe("who may share a session", () => {
       await socket.leave();
     }
   });
+
+  it("is not one whose token is another before it is served", async () => {
+    const { server, app, id, token, session } = await shared();
+    const upgrade = new Request(`http://127.0.0.1/tunnel/${id}`, { headers: agent(token) });
+    const opened = (await server.app.upgrade(upgrade)) as SocketHandler;
+    tunnelsOf(app).open(id, { type: "http", ttlS: 60, clientAddress: undefined });
+    const before = await session();
+    const socket = new FakeSocket().serve(opened);
+    await settled();
+    expect(socket.closed).toBeDefined();
+    // Nor was it for a moment, or the session would say since when it is stopped.
+    expect(await session()).toEqual(before);
+    await socket.leave();
+  });
 });
 
 describe("a session that is shared", () => {

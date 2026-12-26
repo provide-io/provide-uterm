@@ -4,6 +4,7 @@
 //
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SCREEN_QUESTION_LOST_S } from "../bridge/contracts.ts";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { Deployment, hijacked, hosted, stubWorkerd, WORKER_TOKEN } from "../testing/cf-session.ts";
@@ -306,6 +307,17 @@ describe("who else is there", () => {
     worker.take();
   });
 
+  it("is known after a sleep to whoever says something first, and by who leaves", async () => {
+    const { app, second: before } = await together();
+    before.take();
+    let [, first, second] = app.evict() as [FakeSocket, FakeSocket, FakeSocket];
+    await app.say(first, { type: "presence_update", typing: true });
+    expect(second.take()).toMatchObject([{ type: "presence_update", typing: true }]);
+    [, first, second] = app.evict() as [FakeSocket, FakeSocket, FakeSocket];
+    await app.hangUp(first);
+    expect(second.take()).toMatchObject([{ type: "presence_leave" }]);
+  });
+
   it("is nobody's business where that is switched off", async () => {
     const { app, admin } = await hijacked();
     const second = await app.browser("viewer");
@@ -530,10 +542,12 @@ describe("a browser that does not keep up", () => {
 
   it("is shown a screen as soon as there is one", async () => {
     const { app, worker, slow } = await behind(false);
+    // So long that what it was asked when the browser came counts as lost.
+    later(SCREEN_QUESTION_LOST_S);
     worker.take();
     await app.say(slow, { type: "ack", bytes: 2048 });
     expect(slow.take()).toEqual([]);
-    expect(worker.take()).toEqual([flow("flow_resume"), expect.objectContaining({ type: "snapshot_req" })]);
+    expect(worker.take()).toMatchObject([{ type: "control", action: "flow_resume" }, { type: "snapshot_req" }]);
   });
 
   it("is waited for no longer when it leaves", async () => {
@@ -546,7 +560,7 @@ describe("a browser that does not keep up", () => {
   it("holds a worker back that comes meanwhile, and only while it does", async () => {
     const { app } = await behind();
     const second = await app.connect("/ws/worker/s1/term", { token: WORKER_TOKEN });
-    expect(second.take()).toEqual([flow("flow_pause")]);
+    expect(second.take()).toEqual([flow("flow_pause"), expect.objectContaining({ type: "snapshot_req" })]);
   });
 
   it("holds the worker back, and is shown the screen once it has caught up", async () => {
@@ -566,6 +580,7 @@ describe("a browser that does not keep up", () => {
     expect(slow.take()).toHaveLength(2);
     await app.say(worker, "left out");
     await app.say(worker, { type: "analysis", formatted: "not left out", ts: 1 });
+    later(SCREEN_QUESTION_LOST_S);
     expect(slow.take()).toMatchObject([{ type: "analysis" }]);
     await app.say(slow, { type: "ack", bytes: 4096 });
     expect(worker.take()).toMatchObject([{ type: "control", action: "flow_resume" }, { type: "snapshot_req" }]);

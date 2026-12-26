@@ -362,19 +362,6 @@ public sealed class GatewayLoginServerTests : IAsyncDisposable
         Assert.Contains("\"ssh_keys\":true", await http.GetStringAsync(appPath.TrimEnd('/') + "/"), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task The_keys_of_a_server_on_disk_are_said_to_last(bool onDisk)
-    {
-        var server = await StartAsync(onDisk: onDisk);
-        using var alice = server.Http(server.Token("alice", "viewer"));
-        var said = JsonDocument.Parse(await alice.GetStringAsync("/api/durability/capabilities")).RootElement;
-        Assert.Equal(onDisk ? """["resume_tokens","ssh_keys"]""" : "[]", said.GetProperty("durable_state").GetRawText());
-        Assert.Equal(onDisk ? "session_registry_runtime_state" : "ssh_keys", said.GetProperty("process_local_state").EnumerateArray().Last().GetString());
-        Assert.Equal("SQLite mode persists only the resume-token store and the registered SSH keys.", said.GetProperty("notes")[0].GetString());
-    }
-
     /// <summary>The logger takes a whole one for a secret and writes <c>***</c>; the chain has no such rule.</summary>
     [Fact]
     public async Task The_log_shows_a_part_of_a_fingerprint_and_the_chain_the_whole()

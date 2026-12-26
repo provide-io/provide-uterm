@@ -55,8 +55,6 @@ const OTHERWISE: Readonly<Record<string, typeof CHANGE>> = {
   "DELETE /api/sessions/{session_id}": CHANGE,
   "POST /api/sessions/{session_id}/analyze": CHANGE,
   "POST /worker/{worker_id}/disconnect_worker": CHANGE,
-  "POST /api/sessions/{session_id}/mode": DRIVE,
-  "POST /worker/{worker_id}/input_mode": DRIVE,
   "GET /worker/{worker_id}/hijack/{hijack_id}/snapshot": DRIVE,
   "GET /worker/{worker_id}/hijack/{hijack_id}/events": DRIVE,
 };

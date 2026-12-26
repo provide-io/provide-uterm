@@ -28,7 +28,7 @@ const later = () => new Promise((resolve) => setTimeout(resolve, 500));
 
 it("is handed over in its order, and only once", async () => {
   const { terminal, socket, seen } = await unread(
-    "stty raw; echo first; read x; head -c 500 /dev/zero; echo é; sleep 60",
+    "stty raw -echo; echo first; read x; head -c 500 /dev/zero; echo é; sleep 60",
   );
   terminal.resume();
   await expect.poll(() => seen.join(""), { timeout: 10_000 }).toBe("first\n");

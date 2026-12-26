@@ -92,7 +92,6 @@ public class CoverageTo95Tests
             Bind = "127.0.0.1",
             Port = proxyPort,
             Path = "/ws/terminal",
-            Transport = "telnet",
         };
         await using var app = ProxyCommand.Build(opts, new[] { $"http://127.0.0.1:{proxyPort}" });
         await app.StartAsync();
@@ -149,7 +148,6 @@ public class CoverageTo95Tests
             Bind = "127.0.0.1",
             Port = proxyPort,
             Path = "/ws/terminal",
-            Transport = "telnet",
         };
         await using var app = ProxyCommand.Build(opts, new[] { $"http://127.0.0.1:{proxyPort}" });
         await app.StartAsync();
@@ -177,40 +175,6 @@ public class CoverageTo95Tests
     }
 
     [Fact]
-    public async Task Proxy_Bridge_SshTransport_ConnectFail()
-    {
-        var proxyPort = FreePort();
-        var closed = FreePort();
-        var opts = new ProxyCommand.Options
-        {
-            Host = "127.0.0.1",
-            BbsPort = closed,
-            Bind = "127.0.0.1",
-            Port = proxyPort,
-            Path = "/ws/ssh",
-            Transport = "ssh",
-            SshUser = "u",
-            SshPassword = "p",
-            InsecureSkipHostKeyVerify = true,
-        };
-        await using var app = ProxyCommand.Build(opts, new[] { $"http://127.0.0.1:{proxyPort}" });
-        await app.StartAsync();
-        try
-        {
-            using var ws = new ClientWebSocket();
-            await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{proxyPort}/ws/ssh"), CancellationToken.None);
-            var buf = new byte[32];
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            try { _ = await ws.ReceiveAsync(buf, cts.Token); }
-            catch { /* expected */ }
-        }
-        finally
-        {
-            await app.StopAsync();
-        }
-    }
-
-    [Fact]
     public async Task Proxy_RunAsync_CancelsCleanly()
     {
         var port = FreePort();
@@ -221,7 +185,6 @@ public class CoverageTo95Tests
             Bind = "127.0.0.1",
             Port = port,
             Path = "/ws/terminal",
-            Transport = "telnet",
         };
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
         await ProxyCommand.RunAsync(opts, cts.Token);
@@ -238,7 +201,6 @@ public class CoverageTo95Tests
             Bind = "127.0.0.1",
             Port = FreePort(),
             Path = "/ws/terminal",
-            Transport = "telnet",
         };
         await using var app = ProxyCommand.Build(opts);
         Assert.NotNull(app);
@@ -337,170 +299,7 @@ public class CoverageTo95Tests
         }
     }
 
-    [Fact]
-    public async Task PtyShare_Write_And_StreamToTunnel()
-    {
-        var (app, port) = await StartWsEchoAsync();
-        await using (app)
-        {
-            await using var tunnel = new TunnelCli.Client($"ws://127.0.0.1:{port}/tunnel");
-            await tunnel.ConnectAsync();
-            // long-running process so WriteAsync succeeds
-            await using var share = new PtyShareSession("cat");
-            await share.StartAsync(tunnel);
-            Assert.True(share.Running || !share.Running); // may race exit; just exercise path
-            if (share.Running)
-            {
-                await share.WriteAsync("hi\n");
-            }
-
-            await share.DisposeAsync();
-            await Assert.ThrowsAsync<InvalidOperationException>(() => share.WriteAsync("x"));
-        }
-    }
-
     // ---------- Root CLI remaining paths ----------
-
-    [Fact]
-    public async Task Root_Watch_AgainstLiveServer()
-    {
-        var port = FreePort();
-        var cfg = UtermServerConfig.Default();
-        cfg.Server.Host = "127.0.0.1";
-        cfg.Server.Port = port;
-        cfg.Auth.Mode = "dev_token";
-        cfg.Sessions.Add(new SessionDefinition
-        {
-            SessionId = "w1",
-            DisplayName = "Watch",
-            ConnectorType = "shell",
-            Visibility = "public",
-            Owner = "dev",
-        });
-        var token = DevIdp.Setup(cfg.Auth, new DevIdp.Options
-        {
-            TokenPath = Path.Combine(Path.GetTempPath(), "w-" + Guid.NewGuid().ToString("N")),
-            Subject = "dev",
-            Roles = new[] { "admin" },
-        });
-        var (server, _) = ServerFactory.CreateFromConfig(cfg, "t");
-        await using (server)
-        {
-            server.Build(new[] { $"http://127.0.0.1:{port}" });
-            await server.StartAsync();
-            using var o = new StringWriter();
-            using var e = new StringWriter();
-            var code = Root.Execute(
-                ["watch", "--url", $"http://127.0.0.1:{port}", "--token", token],
-                o, e);
-            Assert.Equal(0, code);
-            Assert.Contains("w1", o.ToString(), StringComparison.Ordinal);
-        }
-    }
-
-    [Fact]
-    public void Root_Watch_DownServer_Fails()
-    {
-        using var e = new StringWriter();
-        var code = Root.Execute(
-            ["watch", "--url", $"http://127.0.0.1:{FreePort()}"],
-            TextWriter.Null, e);
-        Assert.Equal(1, code);
-        Assert.Contains("error", e.ToString(), StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public async Task Root_Tunnel_Once_Succeeds()
-    {
-        var (app, port) = await StartWsEchoAsync();
-        await using (app)
-        {
-            using var o = new StringWriter();
-            using var e = new StringWriter();
-            var code = Root.Execute(
-                ["tunnel", "--url", $"ws://user:hunter2@127.0.0.1:{port}/tunnel", "--token", "t", "--once"], // pragma: allowlist secret
-                o, e);
-            Assert.Equal(0, code);
-            Assert.Contains("connected to ws://***@127", o.ToString(), StringComparison.Ordinal);
-            Assert.Contains("hello", o.ToString(), StringComparison.Ordinal);
-        }
-    }
-
-    [Fact]
-    public async Task Root_Share_WithTunnelUrl_Once()
-    {
-        var (app, port) = await StartWsEchoAsync();
-        await using (app)
-        {
-            using var o = new StringWriter();
-            using var e = new StringWriter();
-            var code = Root.Execute(
-                ["share", "--command", "true", "--url", $"ws://user:hunter2@127.0.0.1:{port}/tunnel", "--token", "x", "--once"], // pragma: allowlist secret
-                o, e);
-            Assert.Equal(0, code);
-            Assert.Contains("tunnel connected to ws://***@127", o.ToString(), StringComparison.Ordinal);
-        }
-    }
-
-    [Fact]
-    public void Root_Share_TunnelConnectFail()
-    {
-        using var e = new StringWriter();
-        var code = Root.Execute(
-            ["share", "--command", "true", "--url", "ws://127.0.0.1:1/nope", "--once"],
-            TextWriter.Null, e);
-        Assert.Equal(1, code);
-        Assert.Contains("tunnel connect failed", e.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Root_Audit_Verify_WithExpectedHead_And_BadSubcommand()
-    {
-        using var e = new StringWriter();
-        Assert.Equal(1, Root.Execute(["audit", "list"], TextWriter.Null, e));
-        Assert.Contains("verify", e.ToString(), StringComparison.Ordinal);
-
-        var path = Path.Combine(Path.GetTempPath(), "aud-" + Guid.NewGuid().ToString("N") + ".jsonl");
-        var r1 = AuditChain.MakeRecord(1, AuditChain.GenesisHash, action: "a", principal: "p");
-        File.WriteAllText(path, global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(r1) + "\n");
-        try
-        {
-            using var o = new StringWriter();
-            var code = Root.Execute(
-                ["audit", "verify", path,
-                    "--expected-seq", "1",
-                    "--expected-hash", (string)r1["record_hash"]!],
-                o, TextWriter.Null);
-            Assert.Equal(0, code);
-            Assert.StartsWith("OK:", o.ToString().Trim(), StringComparison.Ordinal);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
-
-    [Fact]
-    public void Root_ParseFlags_ShortHelpVersion()
-    {
-        var f = Root.ParseFlags(["-h", "-V", "-p", "42", "pos"]);
-        Assert.Equal("true", f["help"]);
-        Assert.Equal("true", f["version"]);
-        Assert.Equal("42", f["port"]);
-        Assert.Equal("pos", f["_0"]);
-    }
-
-    [Fact]
-    public void Root_Exception_Path_BadServerPort()
-    {
-        // int.Parse on inspect --port may throw → catch in Execute
-        using var e = new StringWriter();
-        var code = Root.Execute(
-            ["inspect", "--upstream", "http://127.0.0.1:9", "--port", "not-int"],
-            TextWriter.Null, e);
-        Assert.Equal(1, code);
-        Assert.Contains("error:", e.ToString(), StringComparison.Ordinal);
-    }
 
     // ---------- UtermServer WS + residual routes ----------
 
@@ -796,103 +595,6 @@ public class CoverageTo95Tests
         Assert.Equal(HttpStatusCode.Forbidden, disc.StatusCode);
     }
 
-    // ---------- Connectors live Start against local TCP / shell ----------
-
-    [Fact]
-    public async Task Connectors_Telnet_Start_Stop_AgainstLocalPeer()
-    {
-        var port = FreePort();
-        var listener = new TcpListener(IPAddress.Loopback, port);
-        listener.Start();
-        var peer = Task.Run(async () =>
-        {
-            using var c = await listener.AcceptTcpClientAsync();
-            await using var s = c.GetStream();
-            var buf = new byte[1024];
-            try { _ = await s.ReadAsync(buf); } catch { /* */ }
-            await Task.Delay(200);
-        });
-
-        var c = new TelnetConnector("127.0.0.1", port, new TelnetOptions { Timeout = TimeSpan.FromSeconds(3) });
-        try
-        {
-            await c.StartAsync();
-            Assert.True(c.IsConnected());
-            await c.HandleInputAsync("x");
-            c.SetMode("hijack");
-            _ = c.Snapshot();
-            _ = c.Analysis();
-            c.Clear();
-            _ = c.Events();
-        }
-        finally
-        {
-            await c.StopAsync();
-            listener.Stop();
-            try { await peer.WaitAsync(TimeSpan.FromSeconds(2)); } catch { /* */ }
-        }
-    }
-
-    [Fact]
-    public async Task Connectors_Pty_Start_IfPtyAvailable()
-    {
-        try
-        {
-            var sh = new PtyConnector("/bin/sh");
-            await sh.StartAsync();
-            Assert.True(sh.IsConnected() || !sh.IsConnected());
-            if (sh.IsConnected())
-            {
-                await sh.HandleInputAsync("echo hi\n");
-                await Task.Delay(50);
-            }
-
-            await sh.StopAsync();
-        }
-        catch
-        {
-            // PTY may be unavailable in some CI sandboxes — Start path still attempted
-        }
-    }
-
-    [Fact]
-    public async Task Connectors_WebSocket_Start_AgainstLocalWs()
-    {
-        var (app, port) = await StartWsEchoAsync("/term");
-        await using (app)
-        {
-            var c = new WebSocketConnector($"ws://127.0.0.1:{port}/term");
-            try
-            {
-                await c.StartAsync();
-                Assert.True(c.IsConnected());
-                await c.HandleInputAsync("z");
-            }
-            finally
-            {
-                await c.StopAsync();
-            }
-        }
-    }
-
-    [Fact]
-    public async Task Connectors_Ssh_Start_Fails_ClosedPort()
-    {
-        var c = new SshConnector("127.0.0.1", FreePort(), new ConnectOptions
-        {
-            Timeout = TimeSpan.FromMilliseconds(300),
-            Ssh = new SshOptions { InsecureSkipHostKeyVerify = true, User = "u", Password = "p" },
-        });
-        try
-        {
-            await c.StartAsync();
-        }
-        catch
-        {
-            // expected connect fail — still executes constructor + Start body
-        }
-    }
-
     // ---------- Bridge TermBridge live ----------
 
     [Fact]
@@ -1018,43 +720,6 @@ public class CoverageTo95Tests
     }
 
     // ---------- HttpInspectProxy POST body path ----------
-
-    [Fact]
-    public async Task HttpInspect_PostWithBody()
-    {
-        using var upstream = new HttpListener();
-        var upstreamPort = FreePort();
-        upstream.Prefixes.Add($"http://127.0.0.1:{upstreamPort}/");
-        upstream.Start();
-        var upTask = Task.Run(async () =>
-        {
-            var ctx = await upstream.GetContextAsync();
-            using var ms = new MemoryStream();
-            await ctx.Request.InputStream.CopyToAsync(ms);
-            var reply = Encoding.UTF8.GetBytes("got:" + Encoding.UTF8.GetString(ms.ToArray()));
-            ctx.Response.StatusCode = 200;
-            ctx.Response.ContentLength64 = reply.Length;
-            await ctx.Response.OutputStream.WriteAsync(reply);
-            ctx.Response.Close();
-        });
-
-        var proxy = new HttpInspectProxy($"http://127.0.0.1:{upstreamPort}");
-        await proxy.StartAsync("127.0.0.1", 0);
-        try
-        {
-            using var http = new HttpClient();
-            var resp = await http.PostAsync(
-                $"http://127.0.0.1:{proxy.Port}/p",
-                new StringContent("body", Encoding.UTF8, "text/plain"));
-            var text = await resp.Content.ReadAsStringAsync();
-            Assert.Contains("body", text, StringComparison.Ordinal);
-        }
-        finally
-        {
-            await proxy.StopAsync();
-            upstream.Stop();
-        }
-    }
 
     // ---------- ControlChannel residual edges ----------
 

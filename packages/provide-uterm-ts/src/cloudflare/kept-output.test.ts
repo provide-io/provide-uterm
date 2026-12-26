@@ -50,7 +50,7 @@ afterEach(() => {
 async function running() {
   const app = new Deployment();
   app.register({ owner: "ann", visibility: "public" });
-  const token = await tokenFor("ann", ["viewer"]);
+  const token = await tokenFor("ann", ["operator"]);
   await app.ask("/api/sessions/s1/webhooks", { method: "POST", token, body: { url: HOOK } });
   const worker = await app.worker();
   const browser = await app.browser();

@@ -431,6 +431,11 @@ describe("what a request is allowed to do", () => {
     expect(isPublicPath(config, "/agent/a/health")).toBe(false);
   });
 
+  it("takes a request with no path as one for the empty path", () => {
+    const config = { token: "t", publicPaths: new Set([""]) };
+    expect(authorizeScope(config, { type: "http", method: "GET" })).toEqual({ allow: true });
+  });
+
   it("exempts nothing when nothing is configured public", () => {
     expect(isPublicPath({ token: golden.operator_token }, "/health")).toBe(false);
   });

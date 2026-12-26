@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import codecs
 import contextlib
+import errno
 import fcntl
 import hashlib
 import os
@@ -63,6 +64,9 @@ _VALID_MODES = frozenset({"open", "hijack"})
 # graceful SIGTERM→wait→SIGKILL escalation (manager/process_impl _stop_process_tree).
 _STOP_GRACE_POLLS = 20
 _STOP_GRACE_POLL_S = 0.05
+
+# Why a program could not be run that may be gone the next time: no room for another.
+_MAY_PASS = frozenset({errno.EAGAIN, errno.ENOMEM})
 
 # Input that waits for a program to read it. What does not fit is dropped.
 _MAX_WAITING_INPUT = 1024 * 1024
@@ -160,6 +164,18 @@ class PTYConnector:
         self._pam: PamSession | None = None
 
     async def start(self) -> None:
+        """Run the program.
+
+        Raises:
+            ValueError: If it cannot be run, now or later, or what is configured is no use.
+        """
+        try:
+            await self._start()
+        except Exception:
+            await self.stop()  # nobody else has it, and it may hold a terminal and a login
+            raise
+
+    async def _start(self) -> None:
         pam_env: dict[str, str] = {}
 
         if self._username and self._password:
@@ -212,6 +228,8 @@ class PTYConnector:
         attrs[3] &= ~termios.ECHO  # lflags: clear ECHO bit
         termios.tcsetattr(slave_fd, termios.TCSANOW, attrs)
 
+        # Closed by the program's start, or told why there was none.
+        refusal, refused = os.pipe()
         pid = os.fork()  # nosec B110  # deliberate fork for PTY supervision
         # pragma: no mutate on the discriminator — mutating ``pid == 0`` to
         # ``pid != 0`` runs the child path (exec/_exit) in the *parent* process,
@@ -220,12 +238,21 @@ class PTYConnector:
         # child-execs / parent-supervises split.
         if pid == 0:  # pragma: no cover - fork-child path (coverage runs in parent only)  # pragma: no mutate
             # ── child ──────────────────────────────────────────────────────
-            self._child_exec(master_fd, slave_fd, resolved, env)
+            self._child_exec(master_fd, slave_fd, resolved, env, refused)
         else:
             # ── parent ─────────────────────────────────────────────────────
             self._master_fd = master_fd
             self._slave_fd = slave_fd
             self._child_pid = pid
+            os.close(refused)
+            try:
+                why = os.read(refusal, 16)  # pragma: no mutate
+            finally:
+                os.close(refusal)
+            if why:
+                number = int(why)
+                error = RuntimeError if number in _MAY_PASS else ValueError
+                raise error(f"cannot run {self._command}: {os.strerror(number).lower()}")
             self._connected = True
 
     def _child_exec(
@@ -234,9 +261,10 @@ class PTYConnector:
         slave_fd: int,
         resolved: ResolvedUser | None,
         env: dict[str, str],
+        refused: int,
     ) -> None:
         """Post-fork child body: set up the controlling tty, drop privileges,
-        and exec the target command.
+        and exec the target command. *refused* takes the errno of what fails.
 
         The entire body is wrapped in a ``BaseException`` catch-all because a
         raise from any step (e.g. ``setgid``/``setuid`` denied, ``execve`` on a
@@ -261,8 +289,11 @@ class PTYConnector:
 
             argv = [self._command, *self._args]
             os.execve(self._command, argv, env)  # noqa: S606  # nosec B606  # validated absolute path
-        except BaseException:
-            os._exit(127)
+        except BaseException as exc:
+            try:
+                os.write(refused, str(getattr(exc, "errno", None) or errno.EINVAL).encode())
+            finally:
+                os._exit(127)
         os._exit(127)  # pragma: no cover - post-execve fallback (unreachable on success)
 
     def _close_master(self) -> None:

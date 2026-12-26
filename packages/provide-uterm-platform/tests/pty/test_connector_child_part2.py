@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -15,6 +16,7 @@ import pytest
 from ._connector_helpers import (
     _child_fork_patches,
     _child_fork_patches_recording,
+    fork_parent,
     make_connector,
 )
 
@@ -254,20 +256,30 @@ def test_child_exec_exits_127_on_privilege_drop_failure() -> None:
         patch("provide.uterm.pty.connector.os.setsid"),
         patch("provide.uterm.pty.connector.fcntl.ioctl"),
         patch("provide.uterm.pty.connector.os.dup2"),
-        patch("provide.uterm.pty.connector.os.setgid", side_effect=PermissionError("denied")),
+        patch("provide.uterm.pty.connector.os.setgid", side_effect=PermissionError(errno.EPERM, "denied")),
+        patch("provide.uterm.pty.connector.os.write") as told,
         patch("provide.uterm.pty.connector.os.initgroups"),
         patch("provide.uterm.pty.connector.os.setuid"),
         patch("provide.uterm.pty.connector.os.execve"),
         patch("provide.uterm.pty.connector.os._exit", side_effect=_record_exit),
     ):
         with pytest.raises(SystemExit):
-            conn._child_exec(3, 4, resolved, {"PATH": "/bin"})
+            conn._child_exec(3, 4, resolved, {"PATH": "/bin"}, 9)
     # PermissionError was swallowed; child terminated with 127, not the raise.
     assert exit_calls == [127]
+    told.assert_called_once_with(9, str(errno.EPERM).encode())
 
 
-def test_child_exec_exits_127_on_execve_failure() -> None:
-    """execve raising (e.g. missing command) must also terminate the child 127."""
+@pytest.mark.parametrize(
+    ("error", "number", "written"),
+    [
+        (FileNotFoundError(errno.ENOENT, "nope"), errno.ENOENT, [1]),
+        (ValueError("an environment that is none"), errno.EINVAL, [2]),
+        (FileNotFoundError(errno.ENOENT, "nope"), errno.ENOENT, BrokenPipeError()),
+    ],
+)
+def test_child_exec_exits_127_on_execve_failure(error: Exception, number: int, written: Any) -> None:
+    """execve raising (e.g. missing command) must also terminate the child 127, whoever listens."""
     exit_calls: list[int] = []
 
     def _record_exit(code: int) -> None:
@@ -280,13 +292,15 @@ def test_child_exec_exits_127_on_execve_failure() -> None:
         patch("provide.uterm.pty.connector.os.setsid"),
         patch("provide.uterm.pty.connector.fcntl.ioctl"),
         patch("provide.uterm.pty.connector.os.dup2"),
-        patch("provide.uterm.pty.connector.os.execve", side_effect=FileNotFoundError("nope")),
+        patch("provide.uterm.pty.connector.os.execve", side_effect=error),
+        patch("provide.uterm.pty.connector.os.write", side_effect=written) as told,
         patch("provide.uterm.pty.connector.os._exit", side_effect=_record_exit),
     ):
         # slave_fd <= 2 also exercises the branch that skips the extra close.
         with pytest.raises(SystemExit):
-            conn._child_exec(3, 2, None, {"PATH": "/bin"})
+            conn._child_exec(3, 2, None, {"PATH": "/bin"}, 9)
     assert exit_calls == [127]
+    told.assert_called_once_with(9, str(number).encode())
 
 
 async def test_start_resolve_username_fallback_is_empty_string() -> None:
@@ -441,7 +455,7 @@ async def test_start_parent_records_child_pid() -> None:
             stack.enter_context(p)
         # Override fork to take the PARENT path (non-zero pid) after the
         # recording helper's child-path fork patch.
-        stack.enter_context(patch("provide.uterm.pty.connector.os.fork", return_value=child_pid))
+        stack.enter_context(fork_parent(child_pid))
         conn = make_connector("/bin/echo")
         await conn.start()
 

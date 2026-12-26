@@ -8,9 +8,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { type HeaderAuthSettings, principalFromHeaders, type ServerPrincipal } from "../serverauth/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
+import { getLogger } from "../telemetry/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { ADMIN, bearer, serve, VIEWER } from "../testing/served.ts";
@@ -19,6 +20,8 @@ import { cookiesOf } from "./cookies.ts";
 import type { AppServices, RouteCall } from "./feature.ts";
 import type { PageKind } from "./page-html.ts";
 import { cookieValue, pageCookies } from "./page-routes.ts";
+
+vi.mock("../telemetry/index.ts", { spy: true });
 
 const { cookies: COOKIES } = loadGolden<{
   cookies: {
@@ -142,6 +145,12 @@ describe("the pages", () => {
     const { logger, events } = recording();
     serve([], {}, { frontendDir: broken, logger });
     expect(events("frontend_manifest_unreadable")).toMatchObject([{ path: join(broken, "vite-manifest.json") }]);
+    // A server that was given no log has the program's, by the name of this part.
+    const own = recording();
+    vi.mocked(getLogger).mockImplementation((name) => (name === "provide.uterm.server.ui" ? own : recording()).logger);
+    onTestFinished(() => void vi.mocked(getLogger).mockRestore());
+    serve([], {}, { frontendDir: broken });
+    expect(own.events("frontend_manifest_unreadable")).toHaveLength(1);
   });
 
   it("keep the token that was presented, where a script cannot read it", async () => {

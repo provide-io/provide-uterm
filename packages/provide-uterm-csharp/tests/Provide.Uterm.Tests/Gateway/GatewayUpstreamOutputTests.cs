@@ -38,7 +38,7 @@ public sealed class GatewayUpstreamOutputTests
     }
 
     private static Task<string> TelnetAsync(Action<ScriptedWebSocket> script) =>
-        RunAsync(script, local => GatewayDrive.RunAsync(local, "ws://scripted/ws"));
+        RunAsync(script, local => GatewayDrive.RunAsync(local, "ws://scripted/ws", GatewaySessionTests.Once));
 
     /// <summary>One message as one WebSocket fragment per byte.</summary>
     private static void EnqueueBytewise(ScriptedWebSocket ws, WebSocketMessageType type, byte[] data)
