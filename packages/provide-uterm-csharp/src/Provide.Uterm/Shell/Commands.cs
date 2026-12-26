@@ -13,6 +13,7 @@ namespace Provide.Uterm.Shell;
 internal static class Commands
 {
     public const string KvPrefix = "session:";
+    private const int LongestSessionId = 200;
 
     public static async Task<ShellResult> CmdSessionsAsync(ShellContext? c, CancellationToken ct)
     {
@@ -42,9 +43,9 @@ internal static class Commands
             var status = StrUtil.Truthy(s.TryGetValue("connected", out var conn) ? conn : null) ? "live" : "idle";
             rows.Add(new[]
             {
-                StrUtil.StrOrDefault(s, "session_id", "?"),
-                StrUtil.StrOrDefault(s, "lifecycle_state", "?"),
-                StrUtil.StrOrDefault(s, "connector_type", "?"),
+                ShellOutput.Plain(StrUtil.StrOrDefault(s, "session_id", "?")),
+                ShellOutput.Plain(StrUtil.StrOrDefault(s, "lifecycle_state", "?")),
+                ShellOutput.Plain(StrUtil.StrOrDefault(s, "connector_type", "?")),
                 status,
             });
         }
@@ -53,29 +54,30 @@ internal static class Commands
         return ShellResult.OfText(table + ShellOutput.Prompt);
     }
 
+    /// <summary>End a session for good, and say whether there was one.</summary>
     public static async Task<ShellResult> CmdSessionsKillAsync(ShellContext? c, string sessionId, CancellationToken ct)
     {
-        if (sessionId.Length == 0)
+        if (sessionId.EnumerateRunes().Count() is 0 or > LongestSessionId || !sessionId.EnumerateRunes().All(StrUtil.IsOfSessionId))
         {
             return ShellResult.OfText(ShellOutput.ErrorMsg("usage: sessions kill <session_id>") + ShellOutput.Prompt);
         }
 
-        var ns = c?.Env?.Runtime();
-        if (ns is null)
+        if (c?.EndSession is not { } endSession)
         {
             return ShellResult.OfText(ShellOutput.ErrorMsg("SESSION_RUNTIME DO binding not available") + ShellOutput.Prompt);
         }
 
         try
         {
-            await ns.KillAsync(sessionId, ct).ConfigureAwait(false);
+            var said = await endSession(sessionId, ct).ConfigureAwait(false)
+                ? ShellOutput.SuccessMsg("ended " + sessionId)
+                : ShellOutput.ErrorMsg("session not found: " + sessionId);
+            return ShellResult.OfText(said + ShellOutput.Prompt);
         }
         catch (Exception ex)
         {
             return ShellResult.OfText(ShellOutput.ErrorMsg(ex.Message) + ShellOutput.Prompt);
         }
-
-        return ShellResult.OfText(ShellOutput.SuccessMsg("kill signal sent to " + sessionId) + ShellOutput.Prompt);
     }
 
     public static async Task<ShellResult> CmdKvAsync(ShellContext? c, string arg, CancellationToken ct)
@@ -97,7 +99,7 @@ internal static class Commands
                 case "list":
                 {
                     var names = await kv.ListAsync(KvPrefix, ct).ConfigureAwait(false);
-                    var kept = names.Where(n => n.Length > 0).Select(n => "  " + ShellOutput.Cyan + n + ShellOutput.Reset).ToList();
+                    var kept = names.Where(n => n.Length > 0).Select(n => "  " + ShellOutput.Cyan + ShellOutput.Plain(n) + ShellOutput.Reset).ToList();
                     if (kept.Count == 0)
                     {
                         return ShellResult.OfText(ShellOutput.InfoMsg("no keys found") + ShellOutput.Prompt);
@@ -119,7 +121,7 @@ internal static class Commands
                         return ShellResult.OfText(ShellOutput.InfoMsg("key not found: " + fullKey) + ShellOutput.Prompt);
                     }
 
-                    return ShellResult.OfText(ShellOutput.Dim + fullKey + ShellOutput.Reset + "\r\n" + SessionEntry.AsShown(value) + "\r\n" + ShellOutput.Prompt);
+                    return ShellResult.OfText(ShellOutput.Dim + fullKey + ShellOutput.Reset + "\r\n" + ShellOutput.Plain(SessionEntry.AsShown(value)) + "\r\n" + ShellOutput.Prompt);
                 }
                 case "set":
                 {
@@ -180,7 +182,7 @@ internal static class Commands
                 case "list":
                 {
                     var keys = await storage.ListAsync(ct).ConfigureAwait(false);
-                    var kept = keys.Where(k => k.Length > 0).Select(k => "  " + ShellOutput.Cyan + k + ShellOutput.Reset).ToList();
+                    var kept = keys.Where(k => k.Length > 0).Select(k => "  " + ShellOutput.Cyan + ShellOutput.Plain(k) + ShellOutput.Reset).ToList();
                     if (kept.Count == 0)
                     {
                         return ShellResult.OfText(ShellOutput.InfoMsg("no storage keys found") + ShellOutput.Prompt);
@@ -201,7 +203,7 @@ internal static class Commands
                         return ShellResult.OfText(ShellOutput.InfoMsg("key not found: " + keyArg) + ShellOutput.Prompt);
                     }
 
-                    return ShellResult.OfText(ShellOutput.Dim + keyArg + ShellOutput.Reset + "\r\n" + value + "\r\n" + ShellOutput.Prompt);
+                    return ShellResult.OfText(ShellOutput.Dim + keyArg + ShellOutput.Reset + "\r\n" + ShellOutput.Plain(value) + "\r\n" + ShellOutput.Prompt);
                 }
                 default:
                     return ShellResult.OfText(ShellOutput.ErrorMsg("usage: storage list | storage get <key>") + ShellOutput.Prompt);

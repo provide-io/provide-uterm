@@ -71,8 +71,6 @@ public class UshellDispatcherTests
     [Fact]
     public async Task Sessions_List_And_Kill()
     {
-        var runtime = new MemoryDoNamespace();
-        var env = new MemoryShellEnv(runtime: runtime);
         var sessions = new List<IReadOnlyDictionary<string, object?>>
         {
             new Dictionary<string, object?>
@@ -85,17 +83,12 @@ public class UshellDispatcherTests
         };
         var ctx = new ShellContext
         {
-            Env = env,
             ListKvSessions = _ => Task.FromResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(sessions),
         };
         var d = new CommandDispatcher(ctx);
         var list = Join(await d.DispatchAsync("sessions"));
         Assert.Contains("s1", list, StringComparison.Ordinal);
         Assert.Contains("live", list, StringComparison.Ordinal);
-
-        Assert.Contains("kill signal sent", Join(await d.DispatchAsync("sessions kill s1")), StringComparison.Ordinal);
-        Assert.Contains("s1", runtime.Killed);
-        Assert.Contains("usage: sessions kill", Join(await d.DispatchAsync("sessions kill")), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -356,10 +349,6 @@ public class UshellDispatcherTests
         };
         Assert.Contains("list boom", Join(await new CommandDispatcher(badLister).DispatchAsync("sessions")), StringComparison.Ordinal);
 
-        var boomDo = new BoomDoNamespace();
-        var killCtx = new ShellContext { Env = new MemoryShellEnv(runtime: boomDo) };
-        Assert.Contains("kill boom", Join(await new CommandDispatcher(killCtx).DispatchAsync("sessions kill x")), StringComparison.Ordinal);
-
         var boomKv = new BoomKvStore();
         var kvCtx = new ShellContext { Env = new MemoryShellEnv(registry: boomKv) };
         Assert.Contains("kv boom", Join(await new CommandDispatcher(kvCtx).DispatchAsync("kv list")), StringComparison.Ordinal);
@@ -438,14 +427,7 @@ public class UshellDispatcherTests
     private sealed class BrokenEnv : IShellEnv
     {
         public IKvStore? Registry() => null;
-        public IDoNamespace? Runtime() => null;
         public IReadOnlyDictionary<string, string> Attrs() => throw new InvalidOperationException("no attributes");
-    }
-
-    private sealed class BoomDoNamespace : IDoNamespace
-    {
-        public Task KillAsync(string sessionId, CancellationToken ct = default) =>
-            throw new InvalidOperationException("kill boom");
     }
 
     private sealed class BoomKvStore : IKvStore

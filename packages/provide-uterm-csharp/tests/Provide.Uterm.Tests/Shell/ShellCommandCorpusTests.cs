@@ -155,7 +155,7 @@ public class ShellCommandCorpusTests
     [Fact]
     public async Task An_entry_of_the_registry_is_shown_without_its_secrets()
     {
-        foreach (var row in SecurityCorpus.Rows(Lines, "registry", 30))
+        foreach (var row in SecurityCorpus.Rows(Lines, "registry", 36))
         {
             var registry = new MemoryKvStore();
             await registry.PutAsync("session:s1", SecurityCorpus.Text(row, "stored")!);
@@ -164,8 +164,86 @@ public class ShellCommandCorpusTests
             var said = await dispatcher.DispatchAsync(SecurityCorpus.Text(row, "line")!);
 
             var name = SecurityCorpus.Text(row, "name")!;
-            Assert.Equal((name, string.Concat(row.GetProperty("output").EnumerateArray().Select(one => one.GetString()))), (name, string.Concat(said.Text)));
+            Assert.Equal((name, Output(row)), (name, string.Concat(said.Text)));
         }
+    }
+
+    private static string Output(JsonElement row) => string.Concat(row.GetProperty("output").EnumerateArray().Select(one => one.GetString()));
+
+    /// <summary>What a shell says when it is to end a session, and which session it had ended.</summary>
+    [Fact]
+    public async Task Whether_there_was_a_session_to_end_is_said()
+    {
+        foreach (var row in SecurityCorpus.Rows(Lines, "kills", 8))
+        {
+            var (asked, ended) = (new List<string>(), row.GetProperty("ended"));
+            var dispatcher = new CommandDispatcher(new ShellContext
+            {
+                EndSession = (id, _) =>
+                {
+                    asked.Add(id);
+                    return ended.ValueKind == JsonValueKind.String
+                        ? Task.FromException<bool>(new InvalidOperationException(ended.GetString()))
+                        : Task.FromResult(ended.GetBoolean());
+                },
+            });
+
+            var said = await dispatcher.DispatchAsync(SecurityCorpus.Text(row, "line")!);
+
+            var name = SecurityCorpus.Text(row, "name")!;
+            Assert.Equal((name, Output(row)), (name, string.Concat(said.Text)));
+            Assert.Equal(row.GetProperty("asked").EnumerateArray().Select(one => one.GetString()), asked);
+        }
+    }
+
+    [Theory]
+    [InlineData(200, "ended ")]
+    [InlineData(201, "usage: ")]
+    public async Task An_id_is_no_longer_than_that_of_a_session(int length, string says)
+    {
+        var dispatcher = new CommandDispatcher(new ShellContext { EndSession = (_, _) => Task.FromResult(true) });
+        var said = await dispatcher.DispatchAsync("sessions kill " + string.Concat(Enumerable.Repeat("\U0001D49C", length)));
+        Assert.Contains(says, string.Concat(said.Text), StringComparison.Ordinal);
+    }
+
+    /// <summary>What others wrote does not steer the terminal that it is listed in.</summary>
+    [Fact]
+    public async Task The_sessions_are_listed_as_the_reference_lists_them()
+    {
+        foreach (var row in SecurityCorpus.Rows(Lines, "listings", 6))
+        {
+            var registry = new MemoryKvStore();
+            if (row.TryGetProperty("keys", out var keys))
+            {
+                foreach (var key in keys.EnumerateArray()) await registry.PutAsync(key.GetString()!, "{}");
+            }
+
+            var sessions = !row.TryGetProperty("sessions", out var listed) ? [] : listed.EnumerateArray()
+                .Select(one => (IReadOnlyDictionary<string, object?>)one.EnumerateObject().ToDictionary(
+                    field => field.Name,
+                    field => field.Value.ValueKind == JsonValueKind.String ? field.Value.GetString() : (object?)field.Value.GetBoolean()))
+                .ToList();
+            var dispatcher = new CommandDispatcher(new ShellContext
+            {
+                Env = new MemoryShellEnv(registry),
+                ListKvSessions = _ => Task.FromResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(sessions),
+            });
+
+            var said = await dispatcher.DispatchAsync(SecurityCorpus.Text(row, "line")!);
+
+            var name = SecurityCorpus.Text(row, "name")!;
+            Assert.Equal((name, Output(row)), (name, string.Concat(said.Text)));
+        }
+    }
+
+    [Fact]
+    public async Task What_is_stored_does_not_steer_the_terminal_either()
+    {
+        var storage = new MemoryShellStorage();
+        storage.Put("a\u001b[2J", "b\u001b[2J");
+        var dispatcher = new CommandDispatcher(new ShellContext { Storage = storage });
+        Assert.Contains("a\ufffd[2J", string.Concat((await dispatcher.DispatchAsync("storage list")).Text), StringComparison.Ordinal);
+        Assert.Contains("\r\nb\ufffd[2J\r\n", string.Concat((await dispatcher.DispatchAsync("storage get a\u001b[2J")).Text), StringComparison.Ordinal);
     }
 
     /// <summary>What <c>entry_as_shown</c> of the reference makes of the same text.</summary>

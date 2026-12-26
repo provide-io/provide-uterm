@@ -4,11 +4,12 @@
 //
 
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Provide.Uterm.Shell;
 
 /// <summary>ANSI helpers. Port of packages/provide-uterm-go/shell/output.go (byte-aligned with Python).</summary>
-public static class ShellOutput
+public static partial class ShellOutput
 {
     public const string Reset = "\x1b[0m";
     public const string Bold = "\x1b[1m";
@@ -25,6 +26,12 @@ public static class ShellOutput
     public static readonly string Banner =
         Bold + Cyan + "ushell" + Reset + " " + Dim + "— a small command shell in your terminal" + Reset + "\r\n" +
         Dim + "Type " + Reset + "help" + Dim + " for available commands." + Reset + "\r\n\r\n";
+
+    /// <summary>What somebody else wrote, without what a terminal would obey.</summary>
+    public static string Plain(string text) => Control().Replace(text, "\ufffd");
+
+    [GeneratedRegex("[\\x00-\\x1f\\x7f-\\x9f]")]
+    private static partial Regex Control();
 
     public static string ErrorMsg(string text) => Red + "error:" + Reset + " " + text + "\r\n";
     public static string InfoMsg(string text) => Dim + text + Reset + "\r\n";
