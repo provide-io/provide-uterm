@@ -53,6 +53,8 @@ export function waitForScreen(state: WorkerTermState | undefined, ws: Connection
 
 /** Take those who wait: there is no question out any more. */
 export function takeWhoWaits(state: WorkerTermState): Set<Connection> {
+  clearTimeout(state.screenTimer);
+  state.screenTimer = undefined;
   const waiting = state.awaitingScreen;
   state.awaitingScreen = new Set();
   state.screenAskedAt = undefined;

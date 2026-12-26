@@ -575,6 +575,22 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     answers: [[], ["rate_limited"]],
   }),
   ...GATEWAY_PROBES,
+  join_screen_timeout: () => ({
+    set: { join_screen_timeout: "warn" },
+    ask: async (server) => {
+      const { worker_bearer_token: token } = server.auth as { worker_bearer_token: string };
+      await connect(server, "worker", { authorization: `Bearer ${token}` });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const { socket } = await connect(server, "browser", bearer(server));
+        await vi.advanceTimersByTimeAsync(5000);
+        return socket?.of("error").map(({ message }) => message);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+    answers: [[], ["The worker has not sent its current screen."]],
+  }),
   worker_frame_on_invalid: () => ({
     set: { worker_frame_on_invalid: "reject" },
     ask: async (server) => {

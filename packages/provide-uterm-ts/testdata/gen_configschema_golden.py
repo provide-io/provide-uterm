@@ -405,6 +405,9 @@ TOP_LEVEL_CASES: list[tuple[str, dict[str, Any]]] = [
     ("an environment outside the set", {"environment": "staging"}),
     ("the dev environment, named", {"environment": "dev"}),
     ("a frame policy outside the set", {"worker_frame_on_invalid": "close"}),
+    ("an invalid join screen policy", {"join_screen_timeout": "close"}),
+    ("a shared retry on join", {"join_screen_timeout": "retry"}),
+    ("a warning on join", {"join_screen_timeout": "warn"}),
     ("the reject frame policy", {"worker_frame_on_invalid": "reject"}),
     ("a browser rate limit given a whole number", {"browser_rate_limit_per_sec": 10}),
     # The REST hijack ceilings. A rate limit is trusted once configured, so

@@ -14,7 +14,7 @@
  * happen to travel over the worker socket rather than a browser one.
  */
 
-import { SCREEN_QUESTION_PREFIX } from "../bridge/contracts.ts";
+import { SCREEN_QUESTION_LOST_S, SCREEN_QUESTION_PREFIX } from "../bridge/contracts.ts";
 import type { BrowserRole, Connection, InputMode, WorkerTermState } from "./models.ts";
 import type { WorkerRegistry } from "./registry.ts";
 import { waitForScreen } from "./screen-for-one.ts";
@@ -37,6 +37,8 @@ export interface PresenceHubCallbacks {
 export interface PresenceManagerOptions {
   /** Cross-cutting queries and sends, injected to avoid importing the hub. */
   hub: PresenceHubCallbacks;
+  joinScreenTimeout?: "keep" | "retry" | "warn" | undefined;
+  warn?: (workerId: string, state: WorkerTermState) => Promise<void>;
   /** The clock that does not jump, in seconds. */
   now?: () => number;
   /** Wall clock in seconds, for the timestamps the worker shows a human. */
@@ -60,12 +62,16 @@ export interface BrowserStateSnapshot {
 /** Browser-presence queries and the worker-bound presence pokes. */
 export class PresenceManager {
   readonly #hub: PresenceHubCallbacks;
+  readonly #policy: PresenceManagerOptions["joinScreenTimeout"];
+  readonly #warn: PresenceManagerOptions["warn"];
   readonly #now: () => number;
   readonly #wallNow: () => number;
   readonly #newRequestId: () => string;
 
   constructor(options: PresenceManagerOptions) {
     this.#hub = options.hub;
+    this.#policy = options.joinScreenTimeout ?? "keep";
+    this.#warn = options.warn;
     this.#now = options.now ?? (() => performance.now() / 1000);
     this.#wallNow = options.wallNow ?? (() => Date.now() / 1000);
     this.#newRequestId = options.newRequestId ?? (() => crypto.randomUUID());
@@ -123,7 +129,22 @@ export class PresenceManager {
 
   /** Have the worker's present screen shown to `ws`, a browser of the session, and to nobody else. */
   async requestScreenFor(workerId: string, ws: Connection): Promise<void> {
-    if (waitForScreen(this.#hub.registry.get(workerId), ws, this.#now())) {
+    const state = this.#hub.registry.get(workerId);
+    if (state && waitForScreen(state, ws, this.#now())) {
+      if (this.#policy !== "keep") {
+        clearTimeout(state.screenTimer);
+        const timer = setTimeout(() => {
+          if (state.screenTimer !== timer || state !== this.#hub.registry.get(workerId)) return;
+          if (this.#policy === "retry") {
+            state.screenAskedAt = this.#now();
+            void this.#poke(workerId, "snapshot_req", SCREEN_QUESTION_PREFIX);
+          } else {
+            void this.#warn?.(workerId, state);
+          }
+        }, SCREEN_QUESTION_LOST_S * 1000);
+        timer.unref();
+        state.screenTimer = timer;
+      }
       await this.#poke(workerId, "snapshot_req", SCREEN_QUESTION_PREFIX);
     }
   }

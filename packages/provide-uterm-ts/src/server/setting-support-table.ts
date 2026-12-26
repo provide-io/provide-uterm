@@ -216,6 +216,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   browser_rate_limit_per_sec: applied("how much one browser may type"),
   rest_acquire_rate_limit_per_sec: applied("how many leases one address may ask for"),
   rest_send_rate_limit_per_sec: applied("how much one address may type"),
+  join_screen_timeout: applied("what to do when a worker has not answered a viewer’s request for its screen"),
   worker_frame_on_invalid: applied("whether a worker may stay that sent a frame which is none"),
   max_connections_per_principal: applied("how many browsers the hub holds for one principal"),
   allow_stale_owner_role_resume: applied("whether a role comes back although the hijack is another's"),

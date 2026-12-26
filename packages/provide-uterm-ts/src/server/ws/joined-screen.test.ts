@@ -5,7 +5,7 @@
 
 /** Whoever joins is shown the present screen, and nobody else notices. */
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCREEN_QUESTION_LOST_S } from "../../bridge/contracts.ts";
 import { isForThoseWhoWait } from "../../hub/index.ts";
 import { loadGolden } from "../../testing/golden.ts";
@@ -172,5 +172,65 @@ describe("the screen of whoever joins", () => {
     await hub.showThoseWhoWait("other", answer, {} as never);
     expect(browser.news()).toEqual([]);
     expect(state().awaitingScreen.size).toBe(1);
+  });
+});
+
+const timeout = loadGolden<{
+  seconds: number;
+  warning: Record<string, unknown>;
+  cases: { mode: "keep" | "retry" | "warn"; asked: number; warned: boolean }[];
+}>("joinscreentimeout_golden.json");
+
+describe("joining while the worker is silent", () => {
+  afterEach(() => vi.useRealTimers());
+
+  async function begin(mode: "keep" | "retry" | "warn") {
+    await worker.leave();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    hub = new SessionHub({ workerToken: WORKER_TOKEN, joinScreenTimeout: mode, now: () => now });
+    worker = await joinWorker(hub);
+    const waiting = await joinBrowser(hub);
+    browsers.set("waiting", waiting);
+    waiting.news();
+    return waiting;
+  }
+
+  it("ignores a timer after its registry entry is removed", async () => {
+    const waiting = await begin("warn");
+    hub.registry.discard(ID);
+    await vi.advanceTimersByTimeAsync(timeout.seconds * 1000);
+    expect(waiting.news().some((f) => f.type === "error")).toBe(false);
+  });
+
+  it.each(timeout.cases)("has one shared $mode timeout", async ({ mode, asked, warned }) => {
+    const waiting = await begin(mode);
+    const gone = await joinBrowser(hub);
+    await gone.leave();
+    const first = questions();
+    expect(first).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(timeout.seconds * 1000);
+    const fresh = questions();
+    expect(fresh).toHaveLength(asked);
+    expect(fresh).not.toContain(first[0]);
+    expect(waiting.news().filter((f) => f.type === "error")).toEqual(warned ? [timeout.warning] : []);
+    await vi.advanceTimersByTimeAsync(timeout.seconds * 2000);
+    expect(questions()).toEqual([]);
+    expect(waiting.news()).toEqual([]);
+    await worker.say({ type: "snapshot", screen: "late", req_id: first[0] });
+    expect(waiting.news().some((f) => f.screen === "late")).toBe(true);
+  });
+
+  it.each(["leave", "replace", "answer", "broadcast", "disconnect"])("cancels on %s", async (stop) => {
+    const waiting = await begin("warn");
+    if (stop === "leave") {
+      await waiting.leave();
+      browsers.clear();
+    } else if (stop === "replace") worker = await joinWorker(hub);
+    else if (stop === "disconnect") await worker.leave();
+    else
+      await worker.say({ type: "snapshot", screen: "reply", ...(stop === "answer" ? { req_id: questions()[0] } : {}) });
+    expect(state().screenTimer).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(timeout.seconds * 1000);
+    expect(waiting.news().some((f) => f.type === "error")).toBe(false);
   });
 });
