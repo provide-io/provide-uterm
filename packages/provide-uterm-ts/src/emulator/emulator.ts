@@ -121,6 +121,18 @@ export class TerminalEmulator {
   /** Decode and feed raw terminal bytes through the emulator. */
   process(data: Uint8Array): void {
     const text = this.#utf8 === undefined ? decodeCp437(data) : this.#utf8.decode(data, { stream: true });
+    this.#draw(text);
+  }
+
+  /** Flush any unfinished UTF-8 character at EOF and report whether it drew text. */
+  finish(): boolean {
+    const text = this.#utf8?.decode();
+    if (!text) return false;
+    this.#draw(text);
+    return true;
+  }
+
+  #draw(text: string): void {
     this.#stream.feed(text);
     if (text !== "") {
       this.#rawTail = (this.#rawTail + text).slice(-RAW_TAIL_MAX);

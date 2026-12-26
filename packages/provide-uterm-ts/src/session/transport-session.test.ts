@@ -118,6 +118,22 @@ describe("TransportSession lifecycle", () => {
     await plain.close();
   });
 
+  it("keeps UTF-8 state across a control frame and flushes it before reconnecting", async () => {
+    const transport = new ScriptedTransport();
+    const session = new TransportSession({ transport, controlChannel: true, receiveEncoding: "utf-8", rows: 1 });
+    await session.connect();
+    await transport.feed("\xc3");
+    await transport.feed(encodeControlFrame({ type: "ping" }));
+    await transport.feed("\xa9\xe2\x82");
+    expect(session.snapshot().raw_tail).toBe("é");
+    await session.close();
+    expect(session.snapshot().raw_tail).toBe("é\ufffd");
+    await session.connect();
+    await transport.feed("\xac!");
+    await session.close();
+    expect(session.snapshot().raw_tail).toBe("é\ufffd\ufffd!");
+  });
+
   it("takes the terminal size it is given", async () => {
     const transport = new ScriptedTransport();
     const session = new TransportSession({ transport, cols: 100, rows: 40 });

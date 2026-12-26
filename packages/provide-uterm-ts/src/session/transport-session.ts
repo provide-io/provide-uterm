@@ -242,8 +242,7 @@ export class TransportSession {
           this.#closeInfo = error instanceof TransportClosedError ? error.close : closeFromException(error);
         }
         this.#connected = false;
-        this.#wake();
-        return;
+        break;
       }
       if (raw === undefined || raw === "") {
         continue;
@@ -274,6 +273,8 @@ export class TransportSession {
       this.#changeSeq += 1;
       this.#wake();
     }
+    if (this.#emulator.finish()) this.#changeSeq += 1;
+    this.#wake();
   }
 
   /**
