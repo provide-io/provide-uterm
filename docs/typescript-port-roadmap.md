@@ -459,7 +459,6 @@ in a test so it cannot drift silently.
 | `render` | a JPEG or TIFF with CMYK colours, a TIFF with YCbCr or Lab colours, with a JPEG in it or packed as a fax is refused by name, where the reference draws it | Those are the pictures of presses and fax machines, and each needs a decoder of its own |
 | `render` | grey TIFFs of 16 bits are drawn by their upper byte; those of 12 and 32 bits are refused | Pillow takes all of them for numbers that are no colours, and makes everything from 255 up white |
 | `render` | a TIFF that lacks a part of its pixels is refused, where the reference draws the rest black when nothing is packed | A cut file is refused in every other format, by both |
-| `render` | a moving WebP moves as fast as its first frame says, where the reference shows only the first frame unless `--fps` is given | Pillow knows how long a frame of a WebP is shown only once it is decoded, and is asked before that |
 | `colors` | `rewriteParams` passes a non-digit SGR component through where CPython raises | Unreachable from the SGR scanner; passing through is the safer of the two |
 | `emulator` | `resize` clips at the top deterministically, where the reference varies by whether the screen was read first | The reference buffer materialises rows on read, so a shrink behaves differently; deterministic clipping is what it documents |
 | `vt` | An unhandled C0 control is drawn, where pyte stalls its parser and swallows the rest of the stream | Matches the Go port; a stray byte freezing the display permanently is a bug, not a contract |
