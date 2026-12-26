@@ -165,6 +165,21 @@ public sealed partial class TunnelShareAccessTests
         Assert.Equal(HttpStatusCode.Unauthorized, await Connect(tunnel.Id, cookie.Split('=')[1]));
     }
 
+    [Fact]
+    public async Task Sign_in_ending_before_the_event_stream_opens_returns_an_HTTP_error()
+    {
+        var clock = new MovingClock();
+        await using var server = await C100Server.StartAsync(new()
+        {
+            Deps = (cfg, hub) => C100Server.Default(cfg, hub, clock: clock),
+        });
+        using var admin = server.Http(server.AdminToken);
+        clock.Ahead = 7200;
+        using var response = await admin.GetAsync($"/api/sessions/{C100Server.Session}/events/stream", HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Contains("authentication required", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
     private sealed class MovingClock : IClock
     {
         public double Ahead { get; set; }
