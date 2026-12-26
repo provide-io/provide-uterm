@@ -7,8 +7,13 @@ use thiserror::Error;
 
 use super::{ConfigError, PamError, UidMapError, ValidationError};
 
-/// What was being done when a program could not be run.
-pub(super) const SPAWN: &str = "spawn";
+/// Match the reference's strerror text without Rust's numeric suffix.
+fn reason(error: &io::Error) -> String {
+    let text = error.to_string();
+    text.split_once(" (os error ")
+        .map_or(text.as_str(), |(reason, _)| reason)
+        .to_lowercase()
+}
 
 /// Why a connector, socket or listener refused or failed.
 #[derive(Debug, Error)]
@@ -34,6 +39,14 @@ pub enum PtyError {
     /// The child could not be given the requested identity. Nothing was run.
     #[error("cannot drop privileges: {0}")]
     PrivilegeDrop(#[source] io::Error),
+    /// The operating system could not start the requested executable.
+    #[error("cannot run {command}: {}", reason(.source))]
+    Spawn {
+        /// Executable path, without its arguments or environment.
+        command: String,
+        /// The failure.
+        source: io::Error,
+    },
     /// An operating-system call failed.
     #[error("{context}: {source}")]
     Io {
@@ -56,13 +69,10 @@ impl PtyError {
             | Self::PrivilegeDrop(_)
             | Self::Pam(PamError::Validation(_)) => true,
             // Unless the machine only has no room for it now.
-            Self::Io { context, source } => {
-                let full = matches!(
-                    source.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::OutOfMemory
-                );
-                *context == SPAWN && !full
-            }
+            Self::Spawn { source, .. } => !matches!(
+                source.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::OutOfMemory
+            ),
             _ => false,
         }
     }

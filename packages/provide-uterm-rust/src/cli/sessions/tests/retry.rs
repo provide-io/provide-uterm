@@ -253,16 +253,20 @@ async fn a_configuration_nobody_takes_is_not_tried_again() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_program_that_cannot_be_run_is_not_tried_again() {
-    let rig = rig();
-    let command = json!({"command": "/nonexistent/program"});
-    rig.create(json!({
-        "session_id": "a", "connector_type": "pty", "connector_config": command,
-    }))
-    .await;
-    let status = rig.start("a").await.expect("an answer");
-    assert_eq!(status.lifecycle_state, SessionLifecycle::Stopped);
-    let error = status.last_error.expect("a reason");
-    assert!(error.contains("No such file"), "{error}");
+    let cases = reference("cannot_run");
+    let rows = cases.as_array().expect("programs");
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        let rig = rig();
+        rig.create(json!({
+            "session_id":"a", "connector_type":"pty", "connector_config":{"command":row["command"]},
+        }))
+        .await;
+        let status = rig.start("a").await.expect("an answer");
+        let mut got = wire(&status);
+        got["command"] = row["command"].clone();
+        assert_eq!(&got, row);
+    }
 }
 
 /// One that starts with the server and is not there yet is no reason to wait.
