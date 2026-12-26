@@ -229,3 +229,14 @@ func TestRunWatchNilContext(t *testing.T) {
 		t.Fatal("bare id without --server should error even with a nil context")
 	}
 }
+
+// TestWatchSaysWhyItIsNotLetIn: the reason of the server is on the screen.
+func TestWatchSaysWhyItIsNotLetIn(t *testing.T) {
+	p, modelCh := runWatchProgram(t, "horizontal")
+	server := refusingServer(t, `{"detail": "insufficient privileges"}`)
+	watchWSLoop(t.Context(), "ws"+strings.TrimPrefix(server, "http"), http.Header{}, p)
+	p.Quit()
+	if m := (<-modelCh).(watchModel); m.connected || m.endedBecause != "insufficient privileges" {
+		t.Errorf("connected %t, because %q", m.connected, m.endedBecause)
+	}
+}

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // closeUnauthorized is what a socket without the right token is closed with. The
@@ -88,7 +90,7 @@ func (f *statusFeed) write(ctx context.Context) {
 func readToEnd(conn *websocket.Conn) {
 	defer func() { _ = conn.CloseNow() }()
 	for {
-		if _, _, err := conn.Read(context.Background()); err != nil {
+		if _, _, err := wsalive.Read(context.Background(), conn); err != nil {
 			return
 		}
 	}

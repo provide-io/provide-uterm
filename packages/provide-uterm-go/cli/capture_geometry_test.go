@@ -25,10 +25,11 @@ import (
 )
 
 // workerSink is the hub end of a worker socket, reduced to recording the
-// control frames the worker sends it.
+// control frames and the output that the worker sends it.
 type workerSink struct {
 	mu   sync.Mutex
 	ctrl []map[string]any
+	term strings.Builder
 }
 
 func newWorkerSink(t *testing.T) (*workerSink, string) {
@@ -56,8 +57,11 @@ func newWorkerSink(t *testing.T) (*workerSink, string) {
 			}
 			sink.mu.Lock()
 			for _, ev := range events {
-				if ctrl, ok := ev.(controlchannel.ControlChunk); ok {
-					sink.ctrl = append(sink.ctrl, ctrl.Control)
+				switch said := ev.(type) {
+				case controlchannel.ControlChunk:
+					sink.ctrl = append(sink.ctrl, said.Control)
+				case controlchannel.DataChunk:
+					sink.term.WriteString(said.Data)
 				}
 			}
 			sink.mu.Unlock()
@@ -111,7 +115,7 @@ func TestCaptureGeometryRepaintsTheHubAtTheNewSize(t *testing.T) {
 
 	sink, hubURL := newWorkerSink(t)
 	br := bridge.New(bridge.Config{
-		Worker: &sessionWorker{conn: conn}, WorkerID: "cap", ManagerURL: hubURL, Encoding: "latin-1",
+		Worker: &sessionWorker{conn: conn}, WorkerID: "cap", ManagerURL: hubURL, Encoding: "utf-8",
 	})
 	br.Start(ctx)
 	defer br.Stop()

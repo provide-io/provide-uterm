@@ -117,7 +117,7 @@ describe("uterm-ts gateway run", () => {
       asked.push([method, url]);
       answer.writeHead(404).end("not found");
     });
-    server.listen(0, "localhost");
+    server.listen(0, "127.0.0.1");
     await once(server, "listening");
     onTestFinished(() => void server.close());
     const url = `http://localhost:${(server.address() as AddressInfo).port}/x`;

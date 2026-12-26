@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -63,10 +64,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	scopeSet := serverauth.NewSet()
 	var invalid []string
 	for _, item := range list {
-		sc := strings.TrimSpace(toString(item))
-		if sc == "" {
-			continue
-		}
+		sc := screen.PyStr(item)
 		if _, okScope := allowedKeyScopes[sc]; !okScope {
 			invalid = append(invalid, sc)
 			continue
@@ -182,12 +180,4 @@ func (s *Server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 	s.visits.RightWithdrawn()
 	s.audit(r, "api_key.revoke", "", nil, map[string]any{"key_id": keyID, "tenant_id": s.deps.APIKeys.TenantOf(keyID)})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key_id": keyID})
-}
-
-// toString coerces a JSON scalar to its string form (used for scope items).
-func toString(v any) string {
-	if sv, ok := v.(string); ok {
-		return sv
-	}
-	return ""
 }

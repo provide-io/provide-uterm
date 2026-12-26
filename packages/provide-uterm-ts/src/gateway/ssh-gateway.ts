@@ -14,12 +14,13 @@
 
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { type AddressInfo, createServer, type Socket } from "node:net";
+import { createServer, type Socket } from "node:net";
 import type { AuthContext, Connection, PublicKeyAuthContext, ServerChannel, Session } from "ssh2";
 import ssh2 from "ssh2";
 import type { ColorMode } from "../colors/index.ts";
 import { legibleFingerprints, parsePublicKey, type SshKeyTextError } from "../sshlogin/index.ts";
 import { getLogger } from "../telemetry/index.ts";
+import { listenOn } from "../transports/listen.ts";
 import { deriveColormode } from "./iac.ts";
 import type { GatewayKeys } from "./key-files.ts";
 import { NoAnswerError, type ServerClient } from "./server-client.ts";
@@ -366,15 +367,9 @@ export async function startSshGateway(options: SshGatewayOptions): Promise<Runni
       })
       .injectSocket(socket);
   });
-  await new Promise<void>((resolve, reject) => {
-    listener.once("error", reject);
-    listener.listen(port, bind, () => {
-      listener.off("error", reject);
-      resolve();
-    });
-  });
+  const address = await listenOn(listener, port, bind);
   return {
-    port: (listener.address() as AddressInfo).port,
+    port: address.port,
     async close() {
       const closed = new Promise<void>((resolve) => listener.close(() => resolve()));
       for (const socket of sockets) {

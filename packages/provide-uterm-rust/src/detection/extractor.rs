@@ -5,9 +5,10 @@
 
 use serde_json::{json, Map, Value};
 
-use super::compat::{py_list, py_str, py_strip, py_truthy, py_type_name, str_or};
+use super::compat::{py_truthy, py_type_name, str_or};
 use super::limits::{MAX_KV_FIELDS, MAX_SCREEN_BYTES};
 use super::pattern::compile_py_regex;
+use crate::pycompat::{int_text, parse_float, repr_value, str_value, strip, truthy};
 
 /// Extract and validate data per `kv_config` (one field config, a list of
 /// them, or null). `None` when nothing was extracted.
@@ -37,7 +38,7 @@ pub fn extract_kv_with_validation(
     let mut extracted = Map::new();
     for config in &configs {
         if let Some((name, value)) = extract_single_field(screen, config) {
-            extracted.insert(name.to_owned(), value);
+            extracted.insert(name, value);
         }
     }
     if extracted.is_empty() {
@@ -50,13 +51,11 @@ pub fn extract_kv_with_validation(
     Some(extracted)
 }
 
-fn extract_single_field<'a>(
-    screen: &str,
-    config: &'a Map<String, Value>,
-) -> Option<(&'a str, Value)> {
-    let name = str_or(config, "field", "");
+fn extract_single_field(screen: &str, config: &Map<String, Value>) -> Option<(String, Value)> {
+    let name = config.get("field").filter(|name| truthy(name));
+    let name = str_value(name?);
     let pattern = str_or(config, "regex", "");
-    if name.is_empty() || pattern.is_empty() {
+    if pattern.is_empty() {
         return None;
     }
     let re = compile_py_regex(pattern, "mi").ok()?;
@@ -69,12 +68,16 @@ fn extract_single_field<'a>(
 
 /// Python's type conversion; `None` where it would raise. Non-finite floats
 /// have no JSON form and count as failures.
-fn convert_type(text: &str, target: &str) -> Option<Value> {
-    let text = py_strip(text);
+pub(super) fn convert_type(text: &str, target: &str) -> Option<Value> {
+    let text = strip(text);
     match target {
-        "int" => text.replace(',', "").parse::<i64>().ok().map(Value::from),
+        // One past 64 bits has no form here and counts as a failure, too.
+        "int" => int_text(&text.replace(',', ""))?
+            .parse::<i64>()
+            .ok()
+            .map(Value::from),
         "float" => {
-            let f = text.replace(',', "").parse::<f64>().ok()?;
+            let f = parse_float(&text.replace(',', ""))?;
             serde_json::Number::from_f64(f).map(Value::Number)
         }
         "bool" => match text.to_lowercase().as_str() {
@@ -125,6 +128,8 @@ fn validate_numeric(
 ) {
     let number = match value {
         Value::Number(n) if n.is_f64() == (kind == "float") => n.as_f64(),
+        // `bool` is a kind of `int`.
+        Value::Bool(yes) if kind == "int" => Some(f64::from(u8::from(*yes))),
         _ => None,
     };
     let Some(number) = number else {
@@ -139,8 +144,8 @@ fn validate_numeric(
         if number < min {
             errors.push(format!(
                 "{field}: value {} below min {}",
-                py_str(value),
-                py_str(raw)
+                str_value(value),
+                str_value(raw)
             ));
         }
     }
@@ -148,8 +153,8 @@ fn validate_numeric(
         if number > max {
             errors.push(format!(
                 "{field}: value {} exceeds max {}",
-                py_str(value),
-                py_str(raw)
+                str_value(value),
+                str_value(raw)
             ));
         }
     }
@@ -187,7 +192,7 @@ fn validate_string(
         if !found {
             errors.push(format!(
                 "{field}: value '{s}' not in allowed values {}",
-                py_list(allowed)
+                repr_value(allowed)
             ));
         }
     }

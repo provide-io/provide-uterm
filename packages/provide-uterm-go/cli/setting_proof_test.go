@@ -51,6 +51,8 @@ type proof struct {
 	seam func(*server.Deps)
 	// awaited says that the answer is to be that something comes to be.
 	awaited bool
+	// refusable says that a server that does not start is an answer too.
+	refusable bool
 }
 
 // notStarted is the answer of a server that does not start, to any question.
@@ -91,7 +93,7 @@ func over(documents ...document) document {
 	return whole
 }
 
-// answer builds a server from doc and has it asked.
+// answer builds a server from doc and has it asked. It has to start, unless p.refusable.
 func (p proof) answer(t *testing.T, doc document) any {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -110,7 +112,7 @@ func (p proof) answer(t *testing.T, doc document) any {
 		"sessions":  []any{},
 	}, doc))
 	if err != nil {
-		return notStarted
+		return p.refused(t, err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -125,7 +127,7 @@ func (p proof) answer(t *testing.T, doc document) any {
 		}
 	})
 	if err != nil {
-		return notStarted
+		return p.refused(t, err)
 	}
 	ended := make(chan struct{})
 	go func() {
@@ -143,6 +145,14 @@ func (p proof) answer(t *testing.T, doc document) any {
 	}
 	s.eventually(func() bool { return s.do(ask{path: "/readyz"}).status == http.StatusOK })
 	return p.ask(s)
+}
+
+func (p proof) refused(t *testing.T, why error) any {
+	t.Helper()
+	if !p.refusable {
+		t.Fatalf("the server does not start: %v", why)
+	}
+	return notStarted
 }
 
 // eventually waits until something is so, and says whether it came to be.
@@ -439,6 +449,7 @@ func TestSettingsDoWhatTheTableSays(t *testing.T) {
 			var got [2]any
 			for i, doc := range []document{p.given, over(p.given, p.set)} {
 				p.awaited = p.answers[i] != nil && p.answers[i] != false
+				p.refusable = p.answers[i] == notStarted
 				got[i] = p.answer(t, doc)
 			}
 			if !reflect.DeepEqual(got, p.answers) || reflect.DeepEqual(got[0], got[1]) {

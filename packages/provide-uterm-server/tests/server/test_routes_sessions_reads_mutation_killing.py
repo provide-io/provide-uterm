@@ -237,6 +237,17 @@ class TestAnalyzeSession:
 
         assert await _call("sessions.analyze", req, _SID) == {"session_id": _SID, "analysis": {"lines": 1}}
 
+    async def test_a_link_alone_and_another_tenant_analyze_nothing(self) -> None:
+        principal, az = _principal("bob"), _authz()
+        az.belongs = AsyncMock(return_value=True)
+        reg = _registry()
+        definition = reg.get_definition.return_value
+
+        await _call("sessions.analyze", _request(registry=reg, authz_obj=az, principal=principal), _SID)
+
+        az.belongs.assert_awaited_once_with(principal, definition)
+        az.can_read_session.assert_awaited_once_with(principal, definition, by_link=False)
+
     async def test_a_vanished_session_is_a_404(self) -> None:
         reg = _registry(analyze_session=AsyncMock(side_effect=KeyError(_SID)))
         req = _request(registry=reg)

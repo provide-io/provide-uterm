@@ -174,8 +174,6 @@ REQUESTS: list[tuple[str, dict[str, str], str]] = [
     ("a JSON null", {"Content-Type": "application/json"}, "null"),
     ("a JSON number", {"Content-Type": "application/json"}, "42"),
     ("a nested object", {"Content-Type": "application/json"}, '{"a":{"b":[1,2]}}'),
-    ("a body at the cap", {"Content-Type": "application/json"}, '{"a":"' + "x" * (65_536 - 8) + '"}'),
-    ("a body over the cap", {"Content-Type": "application/json"}, '{"a":"' + "x" * (65_536 - 7) + '"}'),
 ]
 
 HIJACK_STATES: list[tuple[str, dict[str, Any]]] = [
@@ -269,7 +267,6 @@ async def main_async() -> None:
     corpus = {
         "fixed_ts": FIXED_TS,
         "fixed_mono": FIXED_MONO,
-        "max_request_body": session_io._MAX_REQUEST_BODY,
         "max_inflight_webhooks": session_io._MAX_INFLIGHT_WEBHOOKS,
         "requests": [
             {

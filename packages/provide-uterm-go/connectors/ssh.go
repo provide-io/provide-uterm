@@ -13,7 +13,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/termsession"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
@@ -82,10 +82,10 @@ func sshOptions(sessionID string, config map[string]any) (transports.SSHOptions,
 	}
 	if !configBool(config, "insecure_no_host_check", false) {
 		return none, fmt.Errorf(
-			"ssh connector requires known_hosts for session %q connecting to %s; "+
+			"ssh_connector requires known_hosts for session %s connecting to %s; "+
 				"set connector_config.known_hosts to a known_hosts file path, "+
 				"or set insecure_no_host_check=true to disable host key verification",
-			sessionID, configStr(config, "host", defaults.TelnetHost),
+			screen.PyStrRepr(sessionID), configStr(config, "host", defaults.TelnetHost),
 		)
 	}
 	opts.InsecureSkipHostKeyVerify = true
@@ -99,11 +99,9 @@ func newSSH(sessionID, displayName string, config map[string]any) (*transportCon
 		return nil, err
 	}
 	host := configStr(config, "host", defaults.TelnetHost)
-	port := configInt(config, "port", defaults.SSHRemotePort)
-	if text, ok := config["port"].(string); ok {
-		if port, err = pynumber.Int(text); err != nil {
-			return nil, fmt.Errorf("ssh connector_config.port must be a whole number, got %q", text)
-		}
+	port, err := configPort(config, defaults.SSHRemotePort)
+	if err != nil {
+		return nil, err
 	}
 	inputMode := configStr(config, "input_mode", "open")
 
@@ -114,6 +112,6 @@ func newSSH(sessionID, displayName string, config map[string]any) (*transportCon
 		}
 		return termsession.New(tr, connect, termsession.Options{SendEncoding: termsession.EncodingUTF8})
 	}
-	upstream := fmt.Sprintf("ssh://%s@%s:%d", sshOpts.User, host, port)
+	upstream := []string{"host: " + host, fmt.Sprintf("port: %d", port), "user: " + sshOpts.User}
 	return newTransportConnector(sessionID, displayName, "ssh", upstream, inputMode, build), nil
 }

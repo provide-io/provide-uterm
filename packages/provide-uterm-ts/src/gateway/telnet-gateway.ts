@@ -19,7 +19,7 @@
 
 import { createServer, type Server, type Socket } from "node:net";
 import { getLogger } from "../telemetry/index.ts";
-import { portOf } from "../transports/telnet-server.ts";
+import { listenOn } from "../transports/listen.ts";
 import { IacNegotiator } from "./iac.ts";
 import type { GatewayClient } from "./session.ts";
 import { ConnectionLimiter, isLoopbackBind, peerFrom } from "./ssh-policy.ts";
@@ -223,18 +223,12 @@ export class TelnetGateway {
       sessions.set(socket, over);
     });
 
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(port, host, () => {
-        server.removeListener("error", reject);
-        resolve();
-      });
-    });
+    const address = await listenOn(server, port, host);
 
     return {
       // Asked of the server rather than assumed: a caller that asked for port
       // zero needs the one it actually got.
-      port: portOf(server.address()),
+      port: address.port,
       get connections(): number {
         return sessions.size;
       },

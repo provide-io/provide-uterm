@@ -265,7 +265,7 @@ impl DetectionEngine {
                 "enabled": saver.enabled(),
                 "screens_dir": saver.get_screens_dir().to_string_lossy(),
                 "saved_count": saver.get_saved_count(),
-                "namespace": saver.namespace(),
+                "namespace": Some(saver.namespace()).filter(|name| !name.is_empty()),
             }),
         };
         match status {

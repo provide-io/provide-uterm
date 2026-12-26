@@ -26,7 +26,10 @@ PYTHONPATH=conformance/live python conformance/live/harness
 PYTHONPATH=conformance/live python conformance/live/harness --scenario 002_session_authz --servers python
 ```
 
-It exits non-zero when any cell failed or errored.
+It exits non-zero when any cell failed or errored, and when something was not
+run: a language whose driver is not built, or a scenario that no client could run
+on a server. Whoever cannot build a language leaves it out by name, with
+`--servers` and `--clients` and those that are wanted.
 
 ## A session of every connector type
 

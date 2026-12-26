@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // HumanConsole is the connection to a console that a person sees and drives. What is
@@ -36,7 +37,7 @@ type wsReader struct {
 func (r *wsReader) Read(p []byte) (int, error) {
 	for {
 		if r.message == nil {
-			_, message, err := r.conn.Reader(r.ctx)
+			_, message, err := wsalive.Usual().Reader(r.ctx, r.conn)
 			if err != nil {
 				return 0, err
 			}

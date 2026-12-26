@@ -57,6 +57,8 @@ hyper-util = { version = "0.1", features = ["http1", "server", "service", "tokio
 # provider choice: aws-lc-rs is the one crypto backend.
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
+# A variance is worked out exactly, as Python does it.
+num-bigint = "0.4"
 percent-encoding = "2"
 prost = "0.14"
 # MD5 is the snapshot change-detection hash on the wire, not a security boundary.

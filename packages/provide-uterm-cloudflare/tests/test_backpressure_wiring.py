@@ -25,7 +25,7 @@ from provide.uterm.cloudflare.do.session_runtime.io import _SessionRuntimeIoMixi
 class _Host(_SessionRuntimeIoMixin):
     def __init__(self, *, worker_ws: object | None, high: int = 100, low: int = 40) -> None:
         self.worker_ws = worker_ws
-        self._flow = FlowController(high_water=high, low_water=low, ack_grace_s=1000.0)
+        self._flow = FlowController(high_water=high, low_water=low, ack_grace_s=1000.0, room=10**6, idle_s=10**6)
         self.sent: list[dict[str, object]] = []  # control frames sent to the worker
         self.delivered: dict[str, list[dict[str, object]]] = {}  # ws_id -> frames delivered
         self.worker_id = "w"

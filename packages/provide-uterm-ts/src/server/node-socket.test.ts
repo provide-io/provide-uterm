@@ -177,16 +177,13 @@ describe("a conversation", () => {
   });
 
   it("is told that its peer has left while it waits for something else", async () => {
-    let left!: () => void;
-    const noticed = new Promise<void>((resolve) => {
-      left = resolve;
-    });
+    const left = vi.fn();
     const server = await serve(async (_connection, gone) => {
       await once(gone, "abort");
       left();
     });
     (await dial(server)).terminate();
-    await noticed;
+    await vi.waitFor(() => expect(left).toHaveBeenCalledOnce());
   });
 
   it("is ended by a message that is too long", async () => {

@@ -111,7 +111,7 @@ func TestDialLitevirtTargetInsecureHostnameChecks(t *testing.T) {
 		wantMsg string
 	}{
 		{"empty", nil, false, attachEgressRefused},
-		{"remote", []string{"127.0.0.1", "10.0.0.1"}, false, "insecure_no_tls only allowed for loopback endpoints"},
+		{"remote", []string{"127.0.0.1", "10.0.0.1"}, false, attachEgressRefused},
 		{"loopback", []string{"127.0.0.1", "::1"}, true, ""},
 	}
 	for _, tc := range cases {
@@ -132,7 +132,7 @@ func TestDialLitevirtTargetInsecureHostnameChecks(t *testing.T) {
 func TestDialLitevirtTargetInsecureRemoteLiteralRefused(t *testing.T) {
 	ts := newTestServer(t, nil)
 	rec, cc := dialTarget(t, ts, "10.0.0.7:443", true)
-	if cc != nil || rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "only allowed for loopback") {
+	if cc != nil || rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), attachEgressRefused) {
 		t.Fatalf("remote literal = %d %s; want 403", rec.Code, rec.Body.String())
 	}
 }

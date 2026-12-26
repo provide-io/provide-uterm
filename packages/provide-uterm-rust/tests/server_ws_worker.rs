@@ -27,10 +27,13 @@ const PATH: &str = "/ws/worker/s/term";
 async fn a_user_is_no_worker() {
     let server = Setup::new().start().await;
     for token in [&server.tokens.admin, &server.tokens.viewer] {
-        let mut socket = Peer::new(server.websocket(PATH, token).await.unwrap());
-        let refusal = (1008, "authentication required".to_owned());
-        assert_eq!(socket.end().await, Some(refusal));
+        let (status, body) = server.websocket(PATH, token).await.unwrap_err();
+        assert_eq!(
+            (status, body.as_str()),
+            (401, r#"{"detail":"authentication required"}"#)
+        );
     }
+    assert_eq!(metric(&server, "auth_failures_ws_total"), 2);
     assert!(!hub(&server).registry().contains("s"));
     let refused = server.websocket(PATH, &format!("{WORKER_TOKEN}x")).await;
     assert_eq!(refused.unwrap_err().0, 401);

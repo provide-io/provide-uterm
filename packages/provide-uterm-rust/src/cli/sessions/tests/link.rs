@@ -14,7 +14,7 @@ use super::*;
 use crate::controlchannel::{encode_terminal_data, Chunk, Decoder};
 
 /// The hub's end of a worker's connection.
-struct Attached {
+pub(super) struct Attached {
     socket: WebSocketStream<TcpStream>,
     decoder: Decoder,
     pending: Vec<Chunk>,
@@ -22,7 +22,7 @@ struct Attached {
     authorization: String,
 }
 
-async fn attached(hub: &TcpListener) -> Attached {
+pub(super) async fn attached(hub: &TcpListener) -> Attached {
     let (socket, _) = within(hub.accept()).await.expect("a worker");
     let mut seen = (String::new(), String::new());
     #[allow(clippy::result_large_err)] // the callback's signature is tungstenite's.
@@ -70,7 +70,7 @@ impl Attached {
         .await
     }
 
-    async fn hello(&mut self) -> Map<String, Value> {
+    pub(super) async fn hello(&mut self) -> Map<String, Value> {
         self.next("worker_hello", |_| true).await
     }
 
@@ -87,7 +87,7 @@ impl Attached {
 }
 
 /// A hub to dial, and sessions that do.
-async fn linked(rig: &Rig) -> TcpListener {
+pub(super) async fn linked(rig: &Rig) -> TcpListener {
     let hub = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let address = hub.local_addr().expect("address");
     rig.sessions.attach_to(
@@ -107,7 +107,7 @@ async fn a_started_session_is_a_worker_until_it_stops() {
     let (rig, host) = (rig(), Host::new().await);
     let hub = linked(&rig).await;
     rig.create(Value::Object(host.session("a"))).await;
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     let mut peer = host.accept().await;
     let mut worker = attached(&hub).await;
     assert_eq!(worker.path, "/ws/worker/a/term");
@@ -117,7 +117,7 @@ async fn a_started_session_is_a_worker_until_it_stops() {
     let screen = worker.next("snapshot", |s| row(s) == "welcome").await;
     assert_eq!(screen["cols"], 80);
     // Starting it again changes nothing.
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     // What the hub sends is typed.
     worker.send("hi\r").await;
     typed(&mut peer, "hi").await;
@@ -131,7 +131,7 @@ async fn a_deleted_session_leaves_the_hub() {
     let (rig, host) = (rig(), Host::new().await);
     let hub = linked(&rig).await;
     rig.create(Value::Object(host.session("a"))).await;
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     let _peer = host.accept().await;
     let mut worker = attached(&hub).await;
     worker.hello().await;
@@ -145,7 +145,7 @@ async fn a_cleared_screen_is_sent_to_the_viewers() {
     let (rig, host) = (rig(), Host::new().await);
     let hub = linked(&rig).await;
     rig.create(Value::Object(host.session("a"))).await;
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     let mut peer = host.accept().await;
     let mut worker = attached(&hub).await;
     peer.write_all(b"secret stuff").await.expect("sent");
@@ -161,13 +161,13 @@ async fn a_restarted_session_has_a_bridge_of_its_own() {
     let (rig, host) = (rig(), Host::new().await);
     let hub = linked(&rig).await;
     rig.create(Value::Object(host.session("a"))).await;
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     let peer = host.accept().await;
     let mut first = attached(&hub).await;
     first.hello().await;
     drop(peer);
     first.gone().await;
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     let mut peer = host.accept().await;
     let mut second = attached(&hub).await;
     peer.write_all(b"second run").await.expect("sent");
@@ -182,7 +182,7 @@ async fn a_worker_that_reconnects_says_the_mode_there_is_now() {
     let mut session = host.session("a");
     session.insert("input_mode".to_owned(), "hijack".into());
     rig.create(Value::Object(session)).await;
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     let _peer = host.accept().await;
     let mut worker = attached(&hub).await;
     assert_eq!(worker.hello().await["input_mode"], "hijack");
@@ -221,7 +221,7 @@ async fn a_session_the_hub_cannot_reach_does_not_run() {
     // The worker's endpoint would become part of the query.
     rig.sessions.attach_to("http://hub.example/?", None);
     rig.create(Value::Object(host.session("a"))).await;
-    let status = rig.sessions.start("a").await.expect("an answer");
+    let status = rig.start("a").await.expect("an answer");
     assert_eq!(status.lifecycle_state, SessionLifecycle::Stopped);
     assert!(status.last_error.is_some());
     // It hung up again.
@@ -238,7 +238,7 @@ async fn a_recorded_session_is_recorded_until_it_is_told_not_to() {
     let host = Host::new().await;
     let hub = linked(&rig).await;
     rig.create(Value::Object(host.session("a"))).await;
-    let status = rig.sessions.start("a").await.expect("started");
+    let status = rig.start("a").await.expect("started");
     assert!(status.recording_enabled && status.recording_available);
     let mut peer = host.accept().await;
     let mut worker = attached(&hub).await;
@@ -255,7 +255,7 @@ async fn a_recorded_session_is_recorded_until_it_is_told_not_to() {
     assert!(text.contains("on the record"), "{text}");
 }
 
-fn reference(state: &str) -> Value {
+pub(super) fn reference(state: &str) -> Value {
     crate::cli::testing::golden("sessionruntime_golden.json")[state].take()
 }
 
@@ -266,7 +266,7 @@ async fn a_session_whose_peer_hung_up_is_stopped() {
     let (rig, host) = (rig(), Host::new().await);
     let hub = linked(&rig).await;
     rig.create(Value::Object(host.session("a"))).await;
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     let mut peer = host.accept().await;
     let mut worker = attached(&hub).await;
     worker.hello().await;
@@ -280,7 +280,7 @@ async fn a_session_whose_peer_hung_up_is_stopped() {
     let again = tokio::time::timeout(Duration::from_millis(100), host.listener.accept()).await;
     assert!(again.is_err(), "it was started again");
     // By somebody it is, and the reason is gone.
-    let started = rig.sessions.start("a").await.expect("started");
+    let started = rig.start("a").await.expect("started");
     assert_eq!(wire(&started), reference("recovered"));
     let _peer = host.accept().await;
     attached(&hub).await.hello().await;
@@ -291,7 +291,7 @@ async fn a_session_whose_peer_hung_up_is_stopped() {
 async fn a_session_without_a_hub_ends_with_its_peer() {
     let (rig, host) = (rig(), Host::new().await);
     rig.create(Value::Object(host.session("a"))).await;
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     drop(host.accept().await);
     let ended = rig.settles("a", SessionLifecycle::Stopped).await;
     assert_eq!(wire(&ended), reference("upstream_ended"));
@@ -302,12 +302,18 @@ async fn a_session_whose_hub_is_away_says_so_until_it_is_back() {
     let (rig, host) = (rig(), Host::new().await);
     let hub = linked(&rig).await;
     rig.create(Value::Object(host.session("a"))).await;
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     let _peer = host.accept().await;
     let mut worker = attached(&hub).await;
     worker.hello().await;
     drop(worker);
+    let before = tokio::time::Instant::now();
+    // First it waits a little, and says so.
+    let waits = rig.settles("a", SessionLifecycle::Error).await;
+    assert!(waits.last_error.is_some() && !waits.connected);
+    assert!(waits.stopped_at.is_none());
     let away = rig.settles("a", SessionLifecycle::Starting).await;
+    assert!(before.elapsed() >= Duration::from_millis(200));
     let mut wanted = reference("reconnecting");
     assert!(away.last_error.is_some());
     // What the connection says of its end is no text of ours.
@@ -318,13 +324,40 @@ async fn a_session_whose_hub_is_away_says_so_until_it_is_back() {
     assert_eq!(wire(&back), reference("recovered"));
 }
 
+/// Asking once more would get the same answer.
+#[tokio::test]
+async fn a_session_that_the_hub_refuses_is_stopped() {
+    for status in [401, 403, 404] {
+        let (rig, host) = (rig(), Host::new().await);
+        let hub = linked(&rig).await;
+        rig.create(Value::Object(host.session("a"))).await;
+        rig.start("a").await.expect("started");
+        let mut peer = host.accept().await;
+        let (mut worker, _) = within(hub.accept()).await.expect("a worker");
+        let _ = within(worker.read(&mut [0; 4096]))
+            .await
+            .expect("a request");
+        let answer = format!("HTTP/1.1 {status} No\r\ncontent-length: 0\r\n\r\n");
+        worker.write_all(answer.as_bytes()).await.expect("sent");
+        let ended = rig.settles("a", SessionLifecycle::Stopped).await;
+        assert!(!ended.connected && ended.stopped_at.is_some());
+        let error = ended.last_error.expect("a reason");
+        assert!(error.contains(&status.to_string()), "{error}");
+        // Its terminal went with it.
+        let closed = within(peer.read_to_end(&mut Vec::new())).await;
+        closed.expect("closed");
+        let again = tokio::time::timeout(Duration::from_millis(400), hub.accept()).await;
+        assert!(again.is_err(), "it asked again");
+    }
+}
+
 /// Two workers of one id would displace each other for ever.
 #[tokio::test]
 async fn a_session_that_another_worker_took_over_is_stopped() {
     let (rig, host) = (rig(), Host::new().await);
     let hub = linked(&rig).await;
     rig.create(Value::Object(host.session("a"))).await;
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     let mut peer = host.accept().await;
     let mut worker = attached(&hub).await;
     worker.hello().await;

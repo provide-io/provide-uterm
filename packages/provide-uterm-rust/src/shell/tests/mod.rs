@@ -14,6 +14,7 @@ mod media;
 mod network;
 mod output;
 mod registry;
+mod screen;
 
 use std::sync::Mutex;
 

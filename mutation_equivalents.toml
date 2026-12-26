@@ -676,7 +676,7 @@ reason = "StreamingResponse header-NAME case mutation -- Starlette lowercases he
 # (``x_session_capability_handlers__mutmut_N``); the 19 handlers are nested defs
 # inside it, so the ids below span several of them.
 #
-# Three families, each unkillable for a different reason. Verified individually,
+# Two families, each unkillable for a different reason. Verified individually,
 # not assumed: the sibling mutants on the same lines ARE killed by
 # test_routes_sessions_*_mutation_killing.py.
 #
@@ -707,26 +707,16 @@ reason = 'list_sessions order default -> "XXdescXX": reverse is `order != "asc"`
 [[equivalent]]
 mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_4"
 reason = 'list_sessions order default -> "DESC": same, `!= "asc"` is true either way.'
-# 2. The "created_at" MEMBER of the sort whitelist. Mangling it means
-#    sort="created_at" is no longer recognised — and the else-branch supplies
-#    exactly "created_at" anyway. The other two members are killable and are
-#    killed (see TestListSortWhitelistMembers).
-[[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_82"
-reason = 'sort whitelist member "created_at" -> "XXcreated_atXX": unrecognised input falls back to the same key the member would have selected.'
-[[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_83"
-reason = 'sort whitelist member "created_at" -> "CREATED_AT": same — the fallback is "created_at" either way.'
-# 3. FileResponse's media_type, which Starlette guesses from the filename when
+# 2. FileResponse's media_type, which Starlette guesses from the filename when
 #    omitted. Verified empirically:
 #    FileResponse("x.json", filename="x.json", media_type=None).media_type ==
 #    "application/json", the same value the literal supplies.
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_1017"
-reason = 'recording_download media_type -> None: Starlette guesses "application/json" from the .json filename, so the response header is byte-identical. (Was _1000 until annotate began auditing evt["data"] on 2026-10-10, _993 until the 2026-08-15 renumbering, _996 until mutmut 3.8.)'
+mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_1075"
+reason = 'recording_download media_type -> None: Starlette guesses "application/json" from the .json filename, so the response header is byte-identical.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_1020"
-reason = "recording_download media_type argument dropped: same guess from the filename — identical response. (Was _1003 until annotate began auditing evt[\"data\"] on 2026-10-10, _996 until the 2026-08-15 renumbering, _999 until mutmut 3.8.)"
+mutant = "provide.uterm.server.routes.sessions.x_session_capability_handlers__mutmut_1078"
+reason = "recording_download media_type argument dropped: same guess from the filename — identical response."
 
 # -------------------------------------------------------------------------
 # routes/route_defs.py — the shared binder. Two verified-equivalent pairs in

@@ -53,6 +53,21 @@ interface FlowGolden {
   wake: { in_flight: number; then_congested: boolean };
   forget: { before: FlowState; after: FlowState; forget_unknown_raises: boolean };
   decisions: Array<{ name: string; decision: string | null; paused: boolean }>;
+  room: number;
+  idle_s: number;
+  /** What becomes of one browser, called "a", step by step. */
+  no_room: Array<{
+    name: string;
+    steps: Array<{
+      do: "ack" | "sent" | "forget" | "decide" | "look";
+      bytes: number;
+      at: number;
+      misses: boolean;
+      is_lost: boolean;
+      is_congested: boolean;
+      recovered: boolean;
+    }>;
+  }>;
 }
 
 const golden = loadGolden<FlowGolden>("cfflow_golden.json");
@@ -399,6 +414,36 @@ describe("a browser that disconnects", () => {
 });
 
 describe("a browser that there is no more room for", () => {
+  it.each(golden.no_room)("is what it is for the reference: $name", ({ steps }) => {
+    const subject = new FlowController({
+      highWater: HIGH,
+      lowWater: LOW,
+      ackGraceS: GRACE,
+      room: golden.room,
+      idleS: golden.idle_s,
+    });
+    const happens = {
+      ack: (bytes: number, at: number) => subject.onAck("a", bytes, at),
+      sent: (bytes: number) => subject.onSent("a", bytes),
+      forget: () => subject.forget("a"),
+      decide: (_: number, at: number) => subject.decide(at),
+      look: () => undefined,
+    };
+    const after = steps.map(({ do: what, bytes, at }) => {
+      happens[what](bytes, at);
+      return {
+        do: what,
+        bytes,
+        at,
+        misses: subject.misses("a", at),
+        is_lost: subject.isLost("a", at),
+        is_congested: subject.isCongested("a"),
+        recovered: subject.takeRecovered().has("a"),
+      };
+    });
+    expect(after).toEqual(steps);
+  });
+
   const IDLE = 10 * GRACE;
   /** One that said once what it had read, and was sent as much since. */
   const unread = (bytes: number): FlowController => {

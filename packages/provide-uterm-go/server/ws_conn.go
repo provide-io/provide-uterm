@@ -17,6 +17,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // wsBase serializes writes to a coder/websocket connection, which requires that
@@ -49,7 +50,7 @@ func (b *wsBase) read(ctx context.Context) (websocket.MessageType, []byte, error
 	}
 	came := make(chan message, 1)
 	go func() {
-		kind, data, err := b.conn.Read(ctx)
+		kind, data, err := wsalive.Read(ctx, b.conn)
 		came <- message{kind, data, err}
 	}()
 	var ended <-chan struct{}

@@ -7,17 +7,20 @@
 //! Each session is a [`Connector`](crate::connectors::Connector) that is
 //! started on demand and attached to the hub through a
 //! [`TermBridge`](crate::bridge::TermBridge), which dials the server's own
-//! worker endpoint. A session that could not start rests at `stopped` with the
-//! reason in `last_error`; it is not retried until it is started again.
+//! worker endpoint. One whose other side is not there is at `error`, with the
+//! reason in `last_error`, and is tried again until it is stopped. One that can
+//! never be started as it is defined, and one whose other side went away, rest
+//! at `stopped` until somebody starts them.
 //!
 //! The futures of the registry may be dropped at any time, so whatever must
 //! not be left half done runs in a task of its own.
 
-mod definition;
 mod entry;
 mod keeper;
 mod lifecycle;
 mod observe;
+mod settings;
+mod starting;
 #[cfg(test)]
 mod tests;
 mod worker;
@@ -33,11 +36,9 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value};
 use tokio::sync::watch as signal;
 
-pub use self::definition::{create_definition, update_definition};
-
-use self::definition::ConnectorRules;
 use self::entry::{bridge_mode, Entry};
 use self::keeper::CaptureKeeper;
+use self::settings::ConnectorRules;
 use super::{RecorderError, SessionRecorder};
 use crate::annotation::PatternDetector;
 use crate::audit::legible_fingerprints;
@@ -46,8 +47,9 @@ use crate::connectors::{self, Connector, ConnectorError};
 use crate::hub::{SharedClock, TermHub, WorkerEmptyFn};
 use crate::recording::{self, Store};
 use crate::server::{
-    ushell_web, RegistryError, RegistryResult, SessionAnnotation, SessionListItem, SessionListener,
-    SessionRegistry, SessionStatus, WatchParams, WebhookManager,
+    create_definition, update_definition, ushell_web, RegistryError, RegistryResult,
+    SessionAnnotation, SessionListItem, SessionListener, SessionRegistry, SessionStatus,
+    WatchParams, WebhookManager,
 };
 use crate::serverauth::{assert_session_egress_allowed, CachingResolver, Resolver, SystemResolver};
 use crate::serverconfig::{
@@ -275,8 +277,8 @@ impl HostedSessions {
         WeakSessions(Arc::downgrade(&self.inner))
     }
 
-    /// Starts every session that starts with the server, all at once: one
-    /// whose host does not answer holds up no other.
+    /// Has every session started that starts with the server, all at once:
+    /// one whose host does not answer holds up nobody.
     pub async fn start_auto_start(&self) {
         let entries = self.inner.entries();
         let starting = entries
@@ -525,7 +527,7 @@ impl Inner {
         if let Some(connector) = connector {
             // Tried out while the old one is still there: once stored, a
             // configuration no connector takes would fail the next start.
-            let settings = definition::connector_settings(&after, self.rules);
+            let settings = settings::connector_settings(&after, self.rules);
             let applied = (self.build)(&after, &settings)
                 .and_then(|_| connector.reconfigure(&settings))
                 .map_err(|error| {

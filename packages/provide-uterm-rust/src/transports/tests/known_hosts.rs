@@ -158,13 +158,13 @@ fn files_are_merged_and_bounded() {
 
     let size = usize::try_from(MAX_FILE_BYTES).unwrap() + 1;
     std::fs::write(&big, vec![b'\n'; size]).unwrap();
-    for file in [big, dir.path().join("missing")] {
-        let error = KnownHosts::load(&[file]).unwrap_err();
-        assert!(
-            matches!(error, TransportError::InvalidParameter { .. }),
-            "{error}"
-        );
-    }
+    let error = KnownHosts::load(&[big]).unwrap_err();
+    let too_long = matches!(error, TransportError::InvalidParameter { .. });
+    assert!(too_long, "{error}");
+    // It may be there later.
+    let error = KnownHosts::load(&[dir.path().join("missing")]).unwrap_err();
+    let unread = matches!(&error, TransportError::Other(why) if why.starts_with("cannot read "));
+    assert!(unread, "{error}");
 }
 
 proptest! {

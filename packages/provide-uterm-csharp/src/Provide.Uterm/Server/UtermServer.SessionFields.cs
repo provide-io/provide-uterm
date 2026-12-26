@@ -31,6 +31,12 @@ public sealed partial class UtermServer
     private static string PyStr(Dictionary<string, JsonElement> body, string key, string absent) =>
         !body.TryGetValue(key, out var value) ? absent : value.ValueKind == JsonValueKind.Null ? "None" : Str(body, key);
 
+    /// <summary>The refusal of a session that is to connect to where none may go, or null.</summary>
+    private async Task<IResult?> TargetRefusalAsync(HttpContext ctx, string type, IReadOnlyDictionary<string, object?> config) =>
+        await SessionTarget.RefusalAsync(type, config, _deps.Config.Security.BlockPrivateConnectorTargets, ctx.RequestAborted).ConfigureAwait(false) is { } problem
+            ? DetailError(422, problem)
+            : null;
+
     private async Task<IResult> HandleCreateSession(HttpContext ctx)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
@@ -85,6 +91,8 @@ public sealed partial class UtermServer
             Ephemeral = Truthy(body, "ephemeral") ?? false,
         };
 
+        if (await TargetRefusalAsync(ctx, def.ConnectorType, def.ConnectorConfig).ConfigureAwait(false) is { } elsewhere) return elsewhere;
+
         // A live id is the live session's: creating over it would hand its
         // recording (and the session) to a new owner.
         if (await ReserveForCreateAsync(id).ConfigureAwait(false) is { } conflict) return DetailError(409, conflict);
@@ -128,6 +136,12 @@ public sealed partial class UtermServer
         if (SessionFieldRefusal(body) is { } wrongType) return wrongType;
         var changes = new List<Action<SessionDefinition>>();
         if (FirstProblem(sessionId, body, changes) is { } problem) return DetailError(422, problem);
+        if (changes.Count > 0)
+        {
+            // Whatever is changed: the whole is judged as it will be.
+            var config = body.TryGetValue("connector_config", out var given) ? ConfigOf(given) : session!.ConnectorConfig;
+            if (await TargetRefusalAsync(ctx, session!.ConnectorType, config).ConfigureAwait(false) is { } elsewhere) return elsewhere;
+        }
 
         var st = body.TryGetValue("input_mode", out var mode)
             ? await ChangeModeAsync(sessionId, mode.GetString()!, Change, ctx.RequestAborted).ConfigureAwait(false)

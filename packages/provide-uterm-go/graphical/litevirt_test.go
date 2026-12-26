@@ -47,14 +47,11 @@ func TestParseLitevirtEndpoint(t *testing.T) {
 func TestValidateLitevirtNormalizesEndpoint(t *testing.T) {
 	d := NewDefinition()
 	d.TargetID = "gt-lv"
-	d.Protocol = "LITEVIRT"
+	d.Protocol = ProtocolLitevirt
 	d.Endpoint = ptr("dns:///vm.local:9000")
 	d.Config = map[string]any{"vm_name": "vm1"}
 	if err := d.Validate(); err != nil {
 		t.Fatalf("validate: %v", err)
-	}
-	if d.Protocol != "litevirt" {
-		t.Fatalf("protocol not lowercased: %q", d.Protocol)
 	}
 	if d.Endpoint == nil || *d.Endpoint != "vm.local:9000" {
 		t.Fatalf("endpoint not normalized: %v", d.Endpoint)

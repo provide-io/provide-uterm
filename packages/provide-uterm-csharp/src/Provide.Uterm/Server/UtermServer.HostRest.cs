@@ -57,6 +57,7 @@ public sealed partial class UtermServer
     /// </summary>
     private async Task<IResult> ConnectNewSessionAsync(HttpContext ctx, Principal p, SessionDefinition def)
     {
+        if (await TargetRefusalAsync(ctx, def.ConnectorType, def.ConnectorConfig).ConfigureAwait(false) is { } elsewhere) return elsewhere;
         def.SessionId = "connect-" + Guid.NewGuid().ToString("N")[..12];
         def.Owner = p.SubjectId;
         def.TenantId = p.TenantId;

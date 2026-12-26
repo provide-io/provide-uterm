@@ -25,6 +25,7 @@ public sealed class Coverage100ClientsTests
         // Registered before the server starts, as the configured session's worker.
         return await C100Server.StartAsync(new C100Server.Options
         {
+            Configure = config => config.Sessions[^1].InputMode = "hijack",
             Deps = (cfg, hub) =>
             {
                 Assert.True(hub.Conn.RegisterWorker(C100Server.Session, new OkWorker()));

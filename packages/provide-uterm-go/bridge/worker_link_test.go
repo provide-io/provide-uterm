@@ -432,6 +432,10 @@ func TestEncodeTermBytesEncodings(t *testing.T) {
 	if got := lat.encodeTermBytes(raw); got != "ÉÍ»" {
 		t.Fatalf("latin-1 got %q", got)
 	}
+	text := New(Config{Worker: &mockWorker{}, WorkerID: "w", ManagerURL: "http://x", Encoding: "utf-8"})
+	if got := text.encodeTermBytes([]byte("╔é")); got != "╔é" {
+		t.Fatalf("utf-8 got %q", got)
+	}
 }
 
 // A session that resized tells its watchers with no raw bytes and resized set;

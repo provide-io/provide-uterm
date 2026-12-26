@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -146,6 +147,20 @@ func TestADirectoryThatOthersControlIsNotRead(t *testing.T) {
 
 func captureIn(dir string) serverconfig.PamConfig {
 	return serverconfig.PamConfig{Mode: "capture", CaptureSocketDir: &dir, CaptureOwner: "pam_user"}
+}
+
+// A login that no session could be made of is not counted as adopted.
+func TestALoginWithoutASessionIsSkipped(t *testing.T) {
+	liveLogins(t)
+	dir := t.TempDir()
+	loginRecord(t, dir, 7, nil)
+	reg, log := newFakeRegistry(), &recordingLogger{}
+	reg.createErr = errors.New("no room")
+	notify := filepath.Join(dir, "notify.sock")
+	pi := NewPamIntegration(serverconfig.PamConfig{Mode: "capture", NotifySocket: &notify}, reg, nil, nil, log)
+	if adopted, skipped := pi.AdoptLogins(context.Background()); adopted != 0 || skipped != 1 || !log.has("pam_capture_adopt_failed") {
+		t.Errorf("adopted %d, skipped %d: %v", adopted, skipped, log.msgs)
+	}
 }
 
 func TestLoginsFoundAtStartupGetTheirSessions(t *testing.T) {

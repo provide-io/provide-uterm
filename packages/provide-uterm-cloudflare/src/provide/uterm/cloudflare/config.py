@@ -122,6 +122,8 @@ class JwtConfig:
     # Which tenant somebody is of. Whoever's token does not say is of none, and
     # an admin of none is one of the whole deployment.
     jwt_tenant_claim: str = "tenant_id"
+    # Which session an admin is one of, if only of one.
+    jwt_admin_session_scope_claim: str = "admin_session_scope"
     # Role to assign when the JWT contains no roles/scope claims.
     # Useful for Cloudflare Access JWTs which don't include roles by default.
     # Set JWT_DEFAULT_ROLE=operator to grant all CF Access users operator access.
@@ -281,6 +283,7 @@ class CloudflareConfig:
             jwt_roles_claim=_get("JWT_ROLES_CLAIM", "roles") or "roles",
             jwt_scopes_claim=_get("JWT_SCOPES_CLAIM", "scope") or "scope",
             jwt_tenant_claim=_get("JWT_TENANT_CLAIM", "tenant_id") or "tenant_id",
+            jwt_admin_session_scope_claim=_get("JWT_ADMIN_SESSION_SCOPE_CLAIM") or "admin_session_scope",
             jwt_default_role=_get("JWT_DEFAULT_ROLE", "viewer") or "viewer",
             jwt_role_map=jwt_role_map,
             jwt_service_token_admin=_get_bool("JWT_SERVICE_TOKEN_ADMIN", default=False),

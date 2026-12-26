@@ -86,7 +86,8 @@ async fn nobody_is_followed_elsewhere() {
     let (sender, _events) = mpsc::channel(1);
     let read = tokio::time::timeout(WAIT, read_frames(&url, "secret", sender)).await;
     let refused = read.expect("in time").expect_err("no socket");
-    assert_eq!(refused, WsConnectError::Refused(302));
+    let why = "HTTP 302".to_owned();
+    assert_eq!(refused, WsConnectError::Refused { status: 302, why });
     let nobody = tokio::time::timeout(Duration::from_millis(100), elsewhere.accept()).await;
     assert!(nobody.is_err(), "somebody came");
 }
@@ -231,6 +232,39 @@ async fn a_tunnel_is_watched_on_a_terminal_that_is_put_back_after() {
         .expect("attributes")
         .local_modes
         .contains(LocalModes::ICANON));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_shows_why_the_server_does_not_open_it() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let url = format!("ws://{}/t", listener.local_addr().expect("address"));
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("accept");
+        let read = stream.read(&mut [0; 4096]).await.expect("a request");
+        assert!(read > 0);
+        let said = json!({"detail": "insufficient\u{1b} [b]privileges"}).to_string();
+        let head = format!(
+            "HTTP/1.1 403 Forbidden\r\nContent-Length: {}\r\n\r\n",
+            said.len()
+        );
+        let answered = stream.write_all((head + &said).as_bytes()).await;
+        answered.expect("answered");
+    });
+    let (mut master, slave) = terminal(200, 24);
+    let tty = TtyProxy::with_files(slave.try_clone().expect("clone"), slave);
+    let shutdown = CancellationToken::new();
+    let stop = shutdown.clone();
+    let user = tokio::task::spawn_blocking(move || {
+        let mut seen = String::new();
+        let why = "t  Disconnected: insufficient [b]privileges  0 requests";
+        read_until(&mut master, &mut seen, why);
+        stop.cancel();
+        read_until(&mut master, &mut seen, "\u{1b}[?1049l");
+    });
+    let watched = watch_on(&tty, "t".to_owned(), &url, Layout::Modal, "", &shutdown);
+    let watched = tokio::time::timeout(WAIT, watched).await.expect("in time");
+    assert!(watched.is_ok(), "{watched:?}");
+    user.await.expect("user");
 }
 
 #[tokio::test(flavor = "multi_thread")]

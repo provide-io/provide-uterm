@@ -21,6 +21,8 @@ import uuid
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
+from provide.uterm.cloudflare.api._body import read_text
+from provide.uterm.cloudflare.auth.visitor import READS_TOO_SLOWLY
 
 from provide.uterm.bridge.contracts import (
     SCREEN_QUESTION_LOST_S,
@@ -66,6 +68,7 @@ from .flow_control import PAUSE as _FLOW_PAUSE
 from .flow_control import RESUME as _FLOW_RESUME
 
 if TYPE_CHECKING:
+    from provide.uterm.cloudflare.auth.visitor import End
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
 
     from .flow_control import FlowController
@@ -74,7 +77,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
 
-_MAX_REQUEST_BODY = 65_536  # 64 KB — guard against memory exhaustion in DO sandbox
 _WORKER_SEND_TIMEOUT_S = 5.0
 # ``readyState`` of a socket that is open.
 _OPEN = 1
@@ -182,6 +184,7 @@ class _SessionRuntimeIoMixin:
         def _is_tunnel(self, ws: CFWebSocket) -> bool: ...
         def _attachment_data(self, ws: CFWebSocket) -> dict[str, str]: ...
         def wake_at(self, at: float) -> None: ...
+        def hang_up(self, ws: CFWebSocket, end: End) -> None: ...
 
     @contextlib.asynccontextmanager
     async def input_delivery_guard(self) -> AsyncGenerator[None]:
@@ -361,6 +364,10 @@ class _SessionRuntimeIoMixin:
     # ------------------------------------------------------------------
 
     async def request_json(self, request: Any) -> dict[str, Any]:
+        """What a body says, which is nothing unless it is a JSON object and sent as one.
+
+        Raises ``BodyTooLongError``, for one that is not read says something still.
+        """
         # Require application/json so a CSRF "simple request" (text/plain or a form
         # encoding — both skip the CORS preflight) cannot deliver a parseable body.
         content_type = str(request.headers.get("Content-Type") or "").lower()
@@ -368,11 +375,8 @@ class _SessionRuntimeIoMixin:
             logger.warning("request_json: rejected non-JSON content-type %r", content_type)
             return {}
 
-        body = await request.text()
+        body = await read_text(request)
         if not body:
-            return {}
-        if len(body) > _MAX_REQUEST_BODY:
-            logger.warning("request_json: body too large (%d bytes), rejecting", len(body))
             return {}
         try:
             value = loads(body)
@@ -546,6 +550,14 @@ class _SessionRuntimeIoMixin:
             # viewer can't stall the producer for everyone. It is resynced with a
             # fresh snapshot once it drains below low-water (see _apply_flow_control).
             if frame_type == "term" and self._flow.is_congested(ws_id):
+                continue
+            # One that has fallen silent is not congested, and there is no more
+            # room for what it does not read. A screen comes once it reads again.
+            now = time.monotonic()
+            if self._flow.is_lost(ws_id, now):
+                self.hang_up(ws, READS_TOO_SLOWLY)
+                continue
+            if frame_type in {"term", "snapshot"} and self._flow.misses(ws_id, now):
                 continue
             try:
                 encoded = (

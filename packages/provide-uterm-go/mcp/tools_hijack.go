@@ -12,6 +12,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/client"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sanitizer"
 )
 
 // hijackTools registers the six hijack-lease tools plus the four server/worker
@@ -145,7 +146,7 @@ func hijackSendTool(c UtermClient, auth *AuthorizationContext) server.ServerTool
 			return r
 		}
 		m, err := c.Send(ctx, workerID, hijackID, client.SendOptions{
-			Keys:           prepareKeystrokes(req.GetString("keys", ""), MaxKeystrokeBytes),
+			Keys:           sanitizer.PrepareKeystrokes(req.GetString("keys", ""), MaxKeystrokeBytes),
 			ExpectPromptID: deref(optString(req, "expect_prompt_id")),
 			ExpectRegex:    deref(expectRegex),
 			TimeoutMS:      req.GetInt("timeout_ms", 2000),

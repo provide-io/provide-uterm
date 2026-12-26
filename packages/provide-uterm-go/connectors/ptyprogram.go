@@ -40,7 +40,7 @@ func newPTY(sessionID, displayName string, config map[string]any) (*transportCon
 			ReceiveEncoding: emulator.UTF8,
 		})
 	}
-	return newTransportConnector(sessionID, displayName, "pty", program.Command(), configStr(config, "input_mode", "open"), build), nil
+	return newTransportConnector(sessionID, displayName, "pty", []string{"upstream: " + program.Command()}, configStr(config, "input_mode", "open"), build), nil
 }
 
 // programTerminal is the terminal of a program that the pty package runs.

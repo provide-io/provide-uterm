@@ -53,7 +53,7 @@ public sealed class Coverage100GuiTargetsTests
             Configure = c =>
             {
                 c.Security.BlockPrivateConnectorTargets = false;
-                c.Sessions[^1].TenantId = Tenant;
+                (c.Sessions[^1].TenantId, c.Sessions[^1].InputMode) = (Tenant, "hijack");
             },
             Deps = (cfg, hub) =>
             {

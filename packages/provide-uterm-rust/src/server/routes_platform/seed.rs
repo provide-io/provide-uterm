@@ -67,11 +67,11 @@ pub fn seed_graphical_targets(
 }
 
 fn definition(target: &GraphicalTargetConfig) -> Result<Definition, SeedError> {
-    let name = strip(&target.protocol);
+    let name = strip(&target.protocol).to_lowercase();
     let protocol = if name.is_empty() {
         Protocol::Rfb
     } else {
-        Protocol::parse(name).ok_or_else(|| SeedError::Protocol(target.protocol.clone()))?
+        Protocol::parse(&name).ok_or_else(|| SeedError::Protocol(target.protocol.clone()))?
     };
     let address = strip(&target.target_address);
     if protocol != Protocol::Memory && address.is_empty() {
