@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from provide.uterm.recording import RecordingStore
     from provide.uterm.server.bridge.hub import TermHub
     from provide.uterm.server.capture_state import ScreenKeeper
+    from provide.uterm.shell._http import Send
 
 logger = get_logger(__name__)
 
@@ -71,6 +72,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         detector: PatternDetector | None = None,
         max_buffer_bytes: int = 1_048_576,  # 1MB default
         block_private_connector_targets: bool = False,
+        ushell_send: Send | None = None,
         screen_keeper: ScreenKeeper | None = None,
         capture_socket_mode: int = OWNER_ONLY_CAPTURE_SOCKET_MODE,
     ) -> None:
@@ -99,6 +101,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         self._queue_bytes = 0
         self._max_buffer_bytes = max_buffer_bytes
         self._block_private_connector_targets = block_private_connector_targets
+        self._ushell_send = ushell_send
         # pam.capture_socket_mode, for a pty_capture connector's socket.
         self._capture_socket_mode = capture_socket_mode
         self._stop = asyncio.Event()
@@ -357,6 +360,8 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
             effective["block_private_connector_targets"] = self._block_private_connector_targets or bool(
                 connector_config.get("block_private_connector_targets")
             )
+        if self.definition.connector_type == "ushell":
+            effective["send"] = self._ushell_send
         if self.definition.connector_type == "pty_capture":
             # The server's, over anything the stored config says: who may
             # connect to a socket this server binds is not a session's to widen.

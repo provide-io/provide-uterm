@@ -24,7 +24,7 @@ class CastError(Exception):
     """A recording that cannot be played; its text is what the user is told."""
 
 
-async def cmd_cast(arg: str) -> list[str] | AnimatedResult:
+async def cmd_cast(arg: str, *, send: _http.Send | None = None) -> list[str] | AnimatedResult:
     """Fetch and replay an asciicast v2 (.cast) file."""
     tokens = arg.split()
     url = ""
@@ -53,7 +53,7 @@ async def cmd_cast(arg: str) -> list[str] | AnimatedResult:
         return [error_msg("usage: cast [--fps N] [--loop] <url>") + PROMPT]
 
     try:
-        recording = await _http.download(url)
+        recording = await _http.download(url, send=send)
     except Exception as exc:
         return [error_msg(f"cannot fetch: {exc}") + PROMPT]
 

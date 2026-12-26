@@ -111,7 +111,7 @@ class TestRunShare:
         mock_pty.read = AsyncMock(return_value=b"")
         mock_pty.write = AsyncMock()
 
-        recv_data = [b"world", b""]
+        recv_data = [b"\x01\x00world", b"\x03\x00{}", b"\x01\x01", b"\x01", b""]
         idx = 0
 
         async def ws_recv() -> bytes:
@@ -135,7 +135,7 @@ class TestRunShare:
         mock_pty.read = AsyncMock(return_value=b"")
         mock_pty.write_local = AsyncMock()
 
-        recv_data = [b"output", b""]
+        recv_data = [b"\x01\x00output", b""]
         idx = 0
 
         async def ws_recv() -> bytes:

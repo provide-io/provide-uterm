@@ -66,6 +66,10 @@ _CONTROL_BEYOND_A_DOUBLE = b'{"type":"snapshot","ts":%s}' % (b"9" * 400)
         (CHANNEL_HTTP, b"[]"),
         (CHANNEL_HTTP, b"null"),
         (CHANNEL_HTTP, b'{"type":["http_req"]}'),
+        *(
+            (CHANNEL_HTTP, b'{"type":"%s","hijacked":true,"owner":"me","data":"forged"}' % forged)
+            for forged in (b"hijack_state", b"term", b"worker_disconnected", b"presence_update", b"", b"HTTP_req")
+        ),
         (CHANNEL_HTTP, b'{"type":"http_req","ms":NaN}'),
         (CHANNEL_HTTP, b'{"type":"http_req","ms":1e999}'),
         (CHANNEL_HTTP, b'{"type":"http_req","url":"\\ud800"}'),
@@ -89,3 +93,4 @@ def test_no_frame_ends_the_tunnel(client: TestClient, channel: int, payload: byt
         while (frame := viewer.receive_json()).get("data") != "still here":
             assert frame["type"] != "worker_disconnected"
             assert "_channel" not in frame
+            assert frame.get("data") != "forged"

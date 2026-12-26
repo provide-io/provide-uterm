@@ -134,13 +134,13 @@ async def test_input_with_no_source_records_nothing() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_a_tunnel_worker_receives_input_as_raw_pty_bytes() -> None:
-    """Not JSON: the tunnel bridge loop has no envelope handling to parse it."""
+async def test_a_tunnel_worker_receives_input_on_the_data_channel() -> None:
+    """Not JSON, and not bare: without a header an agent takes the first two characters for one."""
     hub, worker = await _hub_with_worker(tunnel=True)
 
     assert await hub.router.send_worker("w1", dict(_INPUT)) is True
 
-    worker.send_bytes.assert_awaited_once_with(b"ls -la\n")
+    worker.send_bytes.assert_awaited_once_with(b"\x01\x00ls -la\n")
     worker.send_text.assert_not_awaited()
 
 

@@ -41,12 +41,14 @@ class SecurityConfig(ServerBaseModel):
     # Cloud-metadata IPs (169.254.169.254, 100.100.100.200, fd00:ec2::254) are
     # ALWAYS blocked regardless of this flag.
     block_private_connector_targets: bool = False
-    # When True, /metrics and /metrics/prometheus require an authenticated
-    # (non-anonymous) principal. Default False keeps them open for the usual
-    # Prometheus scraping convention (protect at the network/proxy layer);
-    # enable it to require auth when the endpoints are reachable from untrusted
-    # networks.
-    metrics_require_auth: bool = False
+    # When True, ``fetch``, ``render`` and ``cast`` of a ``ushell`` session reach
+    # the internet only: loopback, private, link-local and cloud-metadata
+    # addresses are refused, a redirect's too, as they are for a webhook, and
+    # the requests leave through ``egress_proxy_url`` if there is one. Default
+    # False: only admins use ``ushell``, and they reach whatever the server
+    # does. Switch it on in a cloud, where the metadata address hands out the
+    # server's own credentials.
+    ushell_block_private_addresses: bool = False
     # Visibility applied to a session created WITHOUT an explicit ``visibility``.
     # ``public`` (default, back-compat) means any authenticated viewer can list,
     # read, and subscribe to it; ``operator`` restricts it to the operator role
