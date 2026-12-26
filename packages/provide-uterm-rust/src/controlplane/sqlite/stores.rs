@@ -160,16 +160,17 @@ impl TokenStore for SqliteTransaction {
         record.validate()?;
         self.execute(
             "INSERT INTO cp_resume_tokens(
-                token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at
+                token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at, holder
             )
-            VALUES(?, ?, ?, ?, ?, ?, ?)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(token_value) DO UPDATE SET
                 session_id = excluded.session_id,
                 role = excluded.role,
                 created_at = excluded.created_at,
                 expires_at = excluded.expires_at,
                 was_hijack_owner = excluded.was_hijack_owner,
-                revoked_at = excluded.revoked_at",
+                revoked_at = excluded.revoked_at,
+                holder = excluded.holder",
             params![
                 record.token_value,
                 record.session_id,
@@ -178,6 +179,7 @@ impl TokenStore for SqliteTransaction {
                 record.expires_at,
                 record.was_hijack_owner,
                 record.revoked_at,
+                record.holder,
             ],
         )?;
         Ok(())
@@ -185,7 +187,7 @@ impl TokenStore for SqliteTransaction {
 
     fn get_resume_token(&self, token_value: &str) -> Result<Option<ResumeTokenRecord>> {
         self.fetch(
-            "SELECT token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at
+            "SELECT token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at, holder
             FROM cp_resume_tokens WHERE token_value = ? AND revoked_at IS NULL",
             [token_value],
             decode::resume_token,
@@ -210,7 +212,7 @@ impl TokenStore for SqliteTransaction {
         // One statement, so the check and the revocation cannot be split.
         let consumed = self.fetch(
             "UPDATE cp_resume_tokens SET revoked_at = ? WHERE token_value = ? AND revoked_at IS NULL
-            RETURNING token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at",
+            RETURNING token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at, holder",
             params![revoked_at, token_value],
             decode::resume_token,
         )?;

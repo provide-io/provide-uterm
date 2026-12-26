@@ -33,6 +33,9 @@ pub struct ResumeSession {
     pub was_hijack_owner: bool,
     /// Wall time of creation.
     pub wall_created_at: f64,
+    /// Who it was given to; see
+    /// [`BrowserSocket::holder`](super::BrowserSocket::holder).
+    pub holder: Option<String>,
 }
 
 impl fmt::Debug for ResumeSession {
@@ -48,7 +51,7 @@ impl fmt::Debug for ResumeSession {
 /// Keeps resume tokens. The hub calls it without holding any lock.
 #[async_trait]
 pub trait ResumeTokenStore: Send + Sync {
-    /// Mints a token.
+    /// Mints a token for `holder`.
     ///
     /// # Errors
     /// When the store fails; the browser is then not registered.
@@ -57,6 +60,7 @@ pub trait ResumeTokenStore: Send + Sync {
         worker_id: &str,
         role: Role,
         ttl_s: f64,
+        holder: Option<&str>,
     ) -> Result<String, ResumeStoreError>;
 
     /// Looks a token up without using it.
@@ -136,7 +140,10 @@ impl InMemoryResumeStore {
 
 /// 256 random bits as unpadded URL-safe base64, as Python's
 /// `secrets.token_urlsafe(32)`.
-fn new_token() -> Result<String, ResumeStoreError> {
+///
+/// # Errors
+/// When the system has no randomness.
+pub(crate) fn new_resume_token() -> Result<String, ResumeStoreError> {
     let mut bytes = [0_u8; 32];
     getrandom::getrandom(&mut bytes).map_err(|e| ResumeStoreError(e.to_string()))?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
@@ -149,9 +156,10 @@ impl ResumeTokenStore for InMemoryResumeStore {
         worker_id: &str,
         role: Role,
         ttl_s: f64,
+        holder: Option<&str>,
     ) -> Result<String, ResumeStoreError> {
         self.cleanup_expired();
-        let token = new_token()?;
+        let token = new_resume_token()?;
         let now = self.clock.monotonic();
         let session = ResumeSession {
             token: token.clone(),
@@ -161,6 +169,7 @@ impl ResumeTokenStore for InMemoryResumeStore {
             expires_at: now + if ttl_s.is_finite() { ttl_s } else { 0.0 },
             was_hijack_owner: false,
             wall_created_at: self.clock.wall(),
+            holder: holder.map(str::to_owned),
         };
         self.lock().insert(token.clone(), session);
         Ok(token)

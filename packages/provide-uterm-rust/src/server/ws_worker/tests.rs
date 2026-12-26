@@ -280,6 +280,7 @@ async fn old_rows_are_reaped() {
         expires_at: 1_000_000.0 - 61.0,
         was_hijack_owner: false,
         revoked_at: None,
+        holder: None,
     };
     change.token_store().create_resume_token(&row).unwrap();
     row.token_value = "recent".to_owned();

@@ -87,7 +87,9 @@ fn read_all(engine: &dyn Engine, golden: &Value) -> Value {
     let mut resume_tokens = Vec::new();
     for row in rows(golden, "resume_tokens") {
         let got = tx.token_store().get_resume_token(&text(row, "token_value"));
-        let got = got.expect("get").expect("the resume token");
+        let Some(got) = got.expect("get") else {
+            continue;
+        };
         resume_tokens.push(json!({
             "token_value": got.token_value,
             "session_id": got.session_id,
@@ -96,6 +98,7 @@ fn read_all(engine: &dyn Engine, golden: &Value) -> Value {
             "expires_at": got.expires_at,
             "was_hijack_owner": got.was_hijack_owner,
             "revoked_at": got.revoked_at,
+            "holder": got.holder,
         }));
     }
     let mut approvals = Vec::new();
@@ -176,6 +179,7 @@ fn write_all(engine: &dyn Engine, golden: &Value) {
             expires_at: time(row, "expires_at"),
             was_hijack_owner: row["was_hijack_owner"].as_bool().expect("a boolean"),
             revoked_at: row["revoked_at"].as_f64(),
+            holder: opt_text(row, "holder"),
         };
         let stored = tx.token_store().create_resume_token(&record);
         stored.expect("create_resume_token");
@@ -234,10 +238,12 @@ fn python_to_rust() {
     std::fs::copy(testdata("golden_py.sqlite"), &path).expect("copy");
     let golden = golden();
     let engine = engine(&path);
-    // As Python left it, at schema version 2, and again once brought forward.
-    assert_eq!(read_all(engine.as_ref(), &golden), golden);
+    // Python left it at schema version 2.
     engine.migrate().expect("migrate");
-    assert_eq!(read_all(engine.as_ref(), &golden), golden);
+    let mut kept = golden.clone();
+    // They did not say yet who they were given to.
+    kept["resume_tokens"] = json!([]);
+    assert_eq!(read_all(engine.as_ref(), &golden), kept);
 }
 
 #[test]
@@ -246,7 +252,15 @@ fn the_schema_text_is_pythons() {
     let path = dir.path().join("rust.db");
     engine(&path).migrate().expect("migrate");
     let ours = schema(&path);
-    let theirs = schema(&testdata("golden_py.sqlite"));
+    let mut theirs = schema(&testdata("golden_py.sqlite"));
+    // Python has replaced it since.
+    assert!(theirs.remove("cp_resume_tokens").is_some());
+    let since = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm/src/provide/uterm/control/plane/sqlite/schema/v0005_resume_holder.py"
+    );
+    let since = std::fs::read_to_string(since).expect("Python's migration");
+    assert!(since.contains(&ours["cp_resume_tokens"]), "{since}");
     assert!(!theirs.is_empty());
     for (name, sql) in theirs {
         assert_eq!(ours.get(&name), Some(&sql), "{name}");
@@ -257,7 +271,11 @@ fn the_schema_text_is_pythons() {
 fn rust_to_python() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let path = dir.path().join("rust.db");
-    let golden = golden();
+    let mut golden = golden();
+    golden["resume_tokens"][0]["holder"] = json!(r#"[null, "acme", "ann"]"#);
+    golden["resume_tokens"][1]["holder"] = Value::Null;
+    let expected = dir.path().join("expected.json");
+    std::fs::write(&expected, golden.to_string()).expect("written");
     let engine = engine(&path);
     engine.migrate().expect("migrate");
     write_all(engine.as_ref(), &golden);
@@ -268,7 +286,7 @@ fn rust_to_python() {
         .args(["run", "python"])
         .arg(testdata("validate_cross.py"))
         .arg(&path)
-        .arg(testdata("golden_py.json"))
+        .arg(&expected)
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .output();
     let output = match run {

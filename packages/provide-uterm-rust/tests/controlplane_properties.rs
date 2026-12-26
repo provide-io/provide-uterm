@@ -123,6 +123,7 @@ fn op() -> impl Strategy<Value = Op> {
                 expires_at,
                 was_hijack_owner,
                 revoked_at,
+                holder: None,
             })
         },
     );

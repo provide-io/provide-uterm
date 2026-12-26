@@ -105,6 +105,7 @@ pub use rest_input::{RestInputError, RestInputOutcome};
 pub use resthelpers::{
     compile_expect_regex, extract_prompt_id, snapshot_matches, MAX_EXPECT_REGEX_LEN,
 };
+pub(crate) use resume::new_resume_token;
 pub use resume::{InMemoryResumeStore, ResumeSession, ResumeTokenStore};
 pub use router_redaction::redact_frame_fields;
 pub use semantics::split_commands;
