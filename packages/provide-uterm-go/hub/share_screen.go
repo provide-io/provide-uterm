@@ -40,5 +40,6 @@ func (st *WorkerTermState) clearWorker() {
 	if st.IsTunnelWorker {
 		st.LastSnapshot = nil
 	}
+	st.forgetWhoWaits()
 	st.WorkerWS = nil
 }

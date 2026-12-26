@@ -477,6 +477,7 @@ type UtermServerConfig struct {
 	// unset deployment is unchanged.
 	RestAcquireRateLimitPerSec float64 `json:"rest_acquire_rate_limit_per_sec" toml:"rest_acquire_rate_limit_per_sec"`
 	RestSendRateLimitPerSec    float64 `json:"rest_send_rate_limit_per_sec" toml:"rest_send_rate_limit_per_sec"`
+	JoinScreenTimeout          string  `json:"join_screen_timeout" toml:"join_screen_timeout"`
 	WorkerFrameOnInvalid       string  `json:"worker_frame_on_invalid" toml:"worker_frame_on_invalid"`
 	MaxConnectionsPerPrincipal int     `json:"max_connections_per_principal" toml:"max_connections_per_principal"`
 	// AllowStaleOwnerRoleResume lets a browser that held the hijack when it
@@ -508,6 +509,7 @@ func DefaultServerConfig() *UtermServerConfig {
 		BrowserRateLimitPerSec:     300,
 		RestAcquireRateLimitPerSec: 5,
 		RestSendRateLimitPerSec:    20,
+		JoinScreenTimeout:          "keep",
 		WorkerFrameOnInvalid:       "drop",
 		MaxConnectionsPerPrincipal: 25,
 		MaxWorkers:                 10000,

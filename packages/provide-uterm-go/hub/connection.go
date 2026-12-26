@@ -359,7 +359,7 @@ func (c *ConnectionManager) updateLockState(st *WorkerTermState, ws BrowserConn,
 	wasOwner := hub.State.IsDashboardHijackActive(st) && st.HijackOwner == ws
 	restStillActive := false
 	resumeWithoutOwner := false
-	delete(st.Browsers, ws)
+	st.removeBrowser(ws)
 	if person, ok := hub.wsPrincipal[ws]; ok {
 		delete(hub.wsPrincipal, ws)
 		remaining := hub.principalBrowserCounts[person] - 1

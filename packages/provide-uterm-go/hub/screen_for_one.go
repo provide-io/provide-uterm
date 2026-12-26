@@ -22,6 +22,7 @@ import (
 	"context"
 	"maps"
 	"strings"
+	"time"
 )
 
 const (
@@ -44,12 +45,16 @@ func (h *TermHub) RequestScreenFor(ctx context.Context, workerID string, ws Brow
 	if !h.waitForScreen(workerID, ws) {
 		return nil
 	}
-	_, err := h.SendWorker(ctx, workerID, map[string]any{
+	_, err := h.SendWorker(ctx, workerID, h.screenQuestion())
+	return err
+}
+
+func (h *TermHub) screenQuestion() map[string]any {
+	return map[string]any{
 		"type":   "snapshot_req",
 		"req_id": screenQuestionPrefix + h.newID(),
 		"ts":     h.clock.Wall(),
-	})
-	return err
+	}
 }
 
 // waitForScreen notes that ws waits, and reports whether the worker is to be asked.
@@ -77,7 +82,11 @@ func (h *TermHub) waitForScreen(workerID string, ws BrowserConn) bool {
 	if st.ScreenAskedAt != nil && now-*st.ScreenAskedAt < screenQuestionLostS {
 		return false
 	}
+	st.stopScreenTimer()
 	st.ScreenAskedAt = &now
+	if h.joinScreenTimeout != "keep" {
+		st.screenTimer = time.AfterFunc(screenQuestionLostS*time.Second, func() { h.screenTimeout(workerID, &now) })
+	}
 	return true
 }
 
@@ -96,4 +105,47 @@ func (h *TermHub) ShowThoseWhoWait(ctx context.Context, workerID string, worker 
 }
 
 // forgetWhoWaits is for when there is no question out any more. The caller holds the lock.
-func (st *WorkerTermState) forgetWhoWaits() { st.AwaitingScreen, st.ScreenAskedAt = nil, nil }
+func (st *WorkerTermState) forgetWhoWaits() {
+	st.stopScreenTimer()
+	st.AwaitingScreen, st.ScreenAskedAt = nil, nil
+}
+
+func (st *WorkerTermState) stopScreenTimer() {
+	if st.screenTimer != nil {
+		st.screenTimer.Stop()
+		st.screenTimer = nil
+	}
+}
+
+func (st *WorkerTermState) removeBrowser(ws BrowserConn) {
+	delete(st.Browsers, ws)
+	delete(st.AwaitingScreen, ws)
+	if len(st.AwaitingScreen) == 0 && st.screenTimer != nil {
+		st.forgetWhoWaits()
+	}
+}
+
+// screenTimeout runs once per outstanding question. The pointer identifies the
+// exact question even if another worker registers at the same clock reading.
+func (h *TermHub) screenTimeout(id string, asked *float64) {
+	h.lock.Lock()
+	st := h.registry.Get(id)
+	if st == nil || st.ScreenAskedAt != asked || st.screenTimer == nil {
+		h.lock.Unlock()
+		return
+	}
+	st.screenTimer = nil
+	worker := st.WorkerWS
+	if h.joinScreenTimeout == "retry" {
+		now := h.clock.Monotonic()
+		st.ScreenAskedAt = &now
+		h.lock.Unlock()
+		// Address the original socket even if a replacement arrives during the send.
+		_ = h.Router.deliverWorker(context.Background(), worker, false, h.screenQuestion())
+		return
+	}
+	waiting := maps.Clone(st.AwaitingScreen)
+	h.lock.Unlock()
+	warning := map[string]any{"type": "error", "message": "The worker has not sent its current screen."}
+	_ = h.Router.broadcast(context.Background(), id, warning, func(ws BrowserConn) bool { return waiting[ws] })
+}

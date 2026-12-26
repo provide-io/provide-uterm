@@ -35,6 +35,7 @@ type TermHubConfig struct {
 	// Whoever reaches such a hub can then answer for any session; without it the
 	// hub admits none.
 	AllowWorkersWithoutToken bool
+	JoinScreenTimeout        string
 	WorkerFrameOnInvalid     string
 	EventDequeMaxlen         int
 	ResumeStore              ResumeTokenStore
@@ -106,6 +107,7 @@ type TermHub struct {
 	maxEventDataChars             int
 	browserRateLimitPerSec        float64
 	browserControlRateLimitPerSec float64
+	joinScreenTimeout             string
 	workerFrameOnInvalid          string
 	eventDequeMaxlen              int
 	resumeTTLS                    float64
@@ -217,6 +219,7 @@ func NewTermHub(cfg TermHubConfig) *TermHub {
 		maxEventDataChars:             clampMin(defInt(cfg.MaxEventDataChars, defaults.MaxEventDataChars), 256),
 		browserRateLimitPerSec:        defF(cfg.BrowserRateLimitPerSec, 30),
 		browserControlRateLimitPerSec: clampMinF(defF(cfg.BrowserControlRateLimitPerSec, 10), 0.1),
+		joinScreenTimeout:             orString(cfg.JoinScreenTimeout, "keep"),
 		workerFrameOnInvalid:          orString(cfg.WorkerFrameOnInvalid, "drop"),
 		eventDequeMaxlen:              clampMin(defInt(cfg.EventDequeMaxlen, 2000), 1),
 		resumeTTLS:                    clampMinF(defF(cfg.ResumeTTLS, 300), 1),

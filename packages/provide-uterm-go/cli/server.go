@@ -233,6 +233,7 @@ func buildServerFromConfig(
 		EventBus:                   bus,
 		OnMetric:                   metrics.Inc,
 		WorkerToken:                cfg.Auth.WorkerBearerToken,
+		JoinScreenTimeout:          cfg.JoinScreenTimeout,
 		WorkerFrameOnInvalid:       cfg.WorkerFrameOnInvalid,
 		BrowserRateLimitPerSec:     cfg.BrowserRateLimitPerSec,
 		RestAcquireRateLimitPerSec: cfg.RestAcquireRateLimitPerSec,

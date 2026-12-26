@@ -213,6 +213,7 @@ var settingSupports = map[string]settingSupport{
 	"browser_rate_limit_per_sec":      applied("how fast a browser may send"),
 	"rest_acquire_rate_limit_per_sec": applied("how many leases one address may ask for"),
 	"rest_send_rate_limit_per_sec":    applied("how much one address may type"),
+	"join_screen_timeout":             applied("what to do when a worker takes five seconds to answer a joining viewer"),
 	"worker_frame_on_invalid":         applied("whether a worker with a bad frame stays"),
 	"max_connections_per_principal":   applied("how many browsers one caller may have"),
 	"allow_stale_owner_role_resume":   applied("whether a browser whose lease went to another may resume"),
