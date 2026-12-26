@@ -24,7 +24,8 @@ public sealed partial class UtermServer
         app.MapPost("/api/sessions/{sessionId}/mode", (Delegate)HandleSessionMode);
         app.MapPost("/api/sessions/{sessionId}/clear", (Delegate)HandleClearSession);
         app.MapPost("/api/sessions/{sessionId}/analyze", (Delegate)HandleAnalyzeSession);
-        app.MapGet("/api/sessions/{sessionId}/snapshot", (Delegate)HandleSessionSnapshot);
+        app.MapGet("/api/sessions/{sessionId}/snapshot", (Delegate)HandleSessionSnapshot)
+            .WithMetadata(new OpenDoor(Door.Reader)).AddEndpointFilter(WhileLetInAsync);
         app.MapGet("/api/sessions/{sessionId}/events", (Delegate)HandleSessionEvents);
     }
 
@@ -69,6 +70,7 @@ public sealed partial class UtermServer
             return (null, DetailError(403, "insufficient privileges"));
         }
 
+        LetIn(ctx, grounds => grounds with { OnlyWatches = !_deps.Authz.Reaches(p, def) });
         return (p, null);
     }
 

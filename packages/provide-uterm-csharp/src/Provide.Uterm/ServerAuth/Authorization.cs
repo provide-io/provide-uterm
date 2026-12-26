@@ -167,6 +167,9 @@ public sealed partial class AuthorizationService
         return new AuthorizationService(provider);
     }
 
+    /// <summary>Whether somebody else is asked, who may take his time or not answer.</summary>
+    internal bool AsksAnEngine => _provider is not LocalAuthorizationProvider;
+
     /// <summary>
     /// Who judges <paramref name="p"/> by who he is. Nobody signed in when all there is is a
     /// tunnel link. That is no case for a policy engine: the local rules know nobody without a role.
@@ -287,6 +290,13 @@ public sealed partial class AuthorizationService
 
     public bool CanMutateProfile(Principal p, ConnectionProfile profile) =>
         MayDealWith(p, profile) && JudgeOf(p).CanMutateProfile(p, profile);
+
+    /// <summary>
+    /// The role that <paramref name="p"/> has at the session's terminal, or null when he may not
+    /// see it, and whether he is there to watch only.
+    /// </summary>
+    internal (string? Role, bool OnlyWatches) RoleAtTerminal(Principal p, SessionDefinition session) =>
+        CanReadSession(p, session) ? (ResolveBrowserRole(p, session), !Reaches(p, session)) : (null, false);
 
     /// <summary>The role at the terminal: the higher one of his own and of his link's.</summary>
     public string ResolveBrowserRole(Principal p, SessionDefinition session) =>

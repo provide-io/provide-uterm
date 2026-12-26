@@ -12,6 +12,7 @@ using Provide.Uterm.Defaults;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Policy;
 using Provide.Uterm.ServerAuth;
+using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Vnc;
 
 namespace Provide.Uterm.Server;
@@ -90,7 +91,7 @@ public sealed partial class UtermServer
 
     private void MapHumanVncRoutes(WebApplication app)
     {
-        app.Map("/worker/{workerId}/hijack/{hijackId}/gui/vnc", HandleHumanVnc);
+        app.Map("/worker/{workerId}/hijack/{hijackId}/gui/vnc", HandleHumanVnc).WithMetadata(new OpenDoor(Door.Console));
     }
 
     /// <summary>
@@ -201,9 +202,9 @@ public sealed partial class UtermServer
     private string? ConsoleRefusal(Principal p, string role, string workerId, string hijackId, out HijackSession? lease)
     {
         // A policy service may take its time, so the lease is looked up after it has answered.
-        var mayAttach = _deps.Authz.HasCapability(p, "graphical.session.attach")
+        var mayAttach = _deps.Authz.HasCapability(p, SessionJudge.CapAttach)
             && _deps.Registry.TryGetDefinition(workerId, out var def)
-            && _deps.Authz.CanDriveSession(p, def, "session.control.hijack");
+            && _deps.Authz.CanDriveSession(p, def, SessionJudge.CapDrive);
         lease = _deps.Hub.GetRestSession(workerId, hijackId);
         return role == "viewer" ? "insufficient privileges"
             : lease is null ? "invalid or expired hijack session"
@@ -306,15 +307,12 @@ public sealed partial class UtermServer
     /// <c>auth.allow_adhoc_browser_observers</c> says so to everybody, of whom those with a
     /// tenant at most watch.
     /// </summary>
-    internal (string? Role, bool OnlyWatches) ResolvePrincipalRole(Principal p, string workerId)
-    {
-        if (_deps.Registry.TryGetDefinition(workerId, out var def))
-        {
-            return _deps.Authz.CanReadSession(p, def)
-                ? (_deps.Authz.ResolveBrowserRole(p, def), !_deps.Authz.Reaches(p, def))
-                : (null, false);
-        }
+    internal (string? Role, bool OnlyWatches) ResolvePrincipalRole(Principal p, string workerId) =>
+        RoleAtTerminal(p, _deps.Registry.TryGetDefinition(workerId, out var def) ? def : null);
 
+    private (string? Role, bool OnlyWatches) RoleAtTerminal(Principal p, SessionDefinition? def)
+    {
+        if (def is not null) return _deps.Authz.RoleAtTerminal(p, def);
         if (_deps.Authz.IsSystemAdmin(p)) return ("admin", false);
         if (!_deps.Config.Auth.AllowAdhocBrowserObservers) return (null, false);
         return p.TenantId is not null ? ("viewer", true)
