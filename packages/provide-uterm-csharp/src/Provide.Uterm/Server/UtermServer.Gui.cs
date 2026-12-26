@@ -71,7 +71,7 @@ public sealed partial class UtermServer
                 return BridgeError(404, "target not found");
             }
 
-            var protocol = target.Protocol.Trim().ToLowerInvariant();
+            var protocol = target.Protocol;
             if (protocol == GraphicalTargetConstants.ProtocolMemory)
             {
                 session = new MemoryGraphicalSession(Math.Max(1, target.Width), Math.Max(1, target.Height));

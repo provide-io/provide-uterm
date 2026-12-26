@@ -227,17 +227,16 @@ public sealed partial class UtermServer
 
         var target = await _deps.GraphicalTargets.GetAsync(scope, ctx.Request.Query["target_id"].ToString())
             ?? throw new InvalidOperationException("target not found");
-        var protocol = target.Protocol.Trim().ToLowerInvariant();
-        if (protocol != GraphicalTargetConstants.ProtocolRfb)
+        if (target.Protocol != GraphicalTargetConstants.ProtocolRfb)
         {
-            throw new InvalidOperationException("graphical protocol not supported for vnc relay: " + protocol);
+            throw new InvalidOperationException("graphical protocol not supported for vnc relay: " + target.Protocol);
         }
 
         var (host, port) = GraphicalTargetParsing.ParseRfbEndpoint(target.Endpoint);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+        limit.CancelAfter(ConsoleHandshakeTimeout);
         var addresses = await EgressGuard.AssertConnectorTargetAllowedAsync(
             host, _deps.Config.Security.BlockPrivateConnectorTargets, limit.Token).ConfigureAwait(false);
-        limit.CancelAfter(ConsoleHandshakeTimeout);
         return await RfbDialer(addresses, port, limit.Token).ConfigureAwait(false);
     }
 
