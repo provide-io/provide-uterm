@@ -81,7 +81,8 @@ class TestHttpInspectE2E:
     def test_http_channel_frame_accepted(self, e2e_client):
         resp = e2e_client.post("/api/tunnels", json={"tunnel_type": "http"})
         tid = resp.json()["tunnel_id"]
-        with e2e_client.websocket_connect(f"/tunnel/{tid}") as ws:
+        agent = {"Authorization": f"Bearer {resp.json()['worker_token']}"}
+        with e2e_client.websocket_connect(f"/tunnel/{tid}", headers=agent) as ws:
             ws.send_bytes(encode_control({"type": "open", "channel": 3, "tunnel_type": "http"}))
             http_req = json.dumps(
                 {
@@ -110,7 +111,8 @@ class TestHttpInspectE2E:
     def test_terminal_and_http_channels_coexist(self, e2e_client):
         resp = e2e_client.post("/api/tunnels", json={"tunnel_type": "http"})
         tid = resp.json()["tunnel_id"]
-        with e2e_client.websocket_connect(f"/tunnel/{tid}") as ws:
+        agent = {"Authorization": f"Bearer {resp.json()['worker_token']}"}
+        with e2e_client.websocket_connect(f"/tunnel/{tid}", headers=agent) as ws:
             ws.send_bytes(encode_control({"type": "open", "channel": 3, "tunnel_type": "http"}))
             # Send terminal data on channel 1
             ws.send_bytes(encode_frame(CHANNEL_DATA, b"[log] request proxied\n"))
@@ -135,7 +137,8 @@ class TestHttpInspectE2E:
     def test_multiple_http_exchanges(self, e2e_client):
         resp = e2e_client.post("/api/tunnels", json={"tunnel_type": "http"})
         tid = resp.json()["tunnel_id"]
-        with e2e_client.websocket_connect(f"/tunnel/{tid}") as ws:
+        agent = {"Authorization": f"Bearer {resp.json()['worker_token']}"}
+        with e2e_client.websocket_connect(f"/tunnel/{tid}", headers=agent) as ws:
             ws.send_bytes(encode_control({"type": "open", "channel": 3, "tunnel_type": "http"}))
             for i in range(5):
                 req = json.dumps(
@@ -167,7 +170,8 @@ class TestHttpInspectE2E:
 
         resp = e2e_client.post("/api/tunnels", json={"tunnel_type": "http"})
         tid = resp.json()["tunnel_id"]
-        with e2e_client.websocket_connect(f"/tunnel/{tid}") as ws:
+        agent = {"Authorization": f"Bearer {resp.json()['worker_token']}"}
+        with e2e_client.websocket_connect(f"/tunnel/{tid}", headers=agent) as ws:
             ws.send_bytes(encode_control({"type": "open", "channel": 3, "tunnel_type": "http"}))
             body_b64 = base64.b64encode(b'{"user":"admin"}').decode()
             req = json.dumps(
@@ -186,7 +190,8 @@ class TestHttpInspectE2E:
     def test_invalid_json_on_http_channel(self, e2e_client):
         resp = e2e_client.post("/api/tunnels", json={"tunnel_type": "http"})
         tid = resp.json()["tunnel_id"]
-        with e2e_client.websocket_connect(f"/tunnel/{tid}") as ws:
+        agent = {"Authorization": f"Bearer {resp.json()['worker_token']}"}
+        with e2e_client.websocket_connect(f"/tunnel/{tid}", headers=agent) as ws:
             ws.send_bytes(encode_control({"type": "open", "channel": 3, "tunnel_type": "http"}))
             ws.send_bytes(encode_frame(CHANNEL_HTTP, b"not valid json"))
             # Should not crash — just logged as warning

@@ -17,7 +17,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from pydantic import ValidationError
-from starlette.websockets import WebSocketDisconnect
+from starlette.testclient import WebSocketDenialResponse
 
 from provide.uterm.control_channel import encode_control_frame
 from provide.uterm.pty.pam_listener import PamEvent
@@ -91,9 +91,9 @@ def test_an_ssh_key_opens_what_is_of_its_persons_tenant(tenant: str | None, role
         assert sorted(one["session_id"] for one in server.sessions().json()["sessions"]) == list(roles)
         for session_id in [one["session_id"] for one in SESSIONS] + [NOWHERE]:
             if session_id not in roles:
-                with pytest.raises(WebSocketDisconnect) as closed, server.open(session_id) as socket:
-                    socket.receive_text()
-                assert (closed.value.code, closed.value.reason) == (1008, "insufficient privileges")
+                with pytest.raises(WebSocketDenialResponse) as refused:
+                    server.open(session_id).__enter__()
+                assert (refused.value.status_code, refused.value.json()) == (403, {"detail": "insufficient privileges"})
                 continue
             with server.open(session_id) as socket:
                 assert heard(socket, is_type("hello"))[-1]["role"] == roles[session_id]

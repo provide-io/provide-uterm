@@ -355,24 +355,3 @@ func TestThePatchRouteIsOnlyPatch(t *testing.T) {
 		}
 	}
 }
-
-// A refusal quotes the value as the reference's repr() writes it.
-func TestPythonReprQuotesAsPythonDoes(t *testing.T) {
-	for in, want := range map[string]string{
-		"plain": `'plain'`, "it's": `"it's"`, `say "hi"`: `'say "hi"'`, `both ' and "`: `'both \' and "'`,
-		"back\\slash": `'back\\slash'`, "a\nb\rc\td": `'a\nb\rc\td'`, "\x01\x7f": `'\x01\x7f'`, "é": `'é'`,
-	} {
-		if got := PythonRepr(in); got != want || PythonStr(in) != in {
-			t.Errorf("%q: %s, want %s; as text %q", in, got, want, PythonStr(in))
-		}
-	}
-	for in, want := range map[string]string{`null`: "None", `true`: "True", `false`: "False", `1.5`: "1.5", `[1]`: "[1]"} {
-		var v any
-		dec := json.NewDecoder(strings.NewReader(in))
-		dec.UseNumber()
-		_ = dec.Decode(&v)
-		if got := PythonRepr(v); got != want || PythonStr(v) != want {
-			t.Errorf("%s: %s, want %s", in, got, want)
-		}
-	}
-}

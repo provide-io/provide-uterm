@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"reflect"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
@@ -34,18 +36,15 @@ func upgrade(headers map[string]string) http.Header {
 }
 
 // helloTo is what the terminal of a session begins with for somebody: their role and
-// whether they are shown who is there, or the code and reason that it is closed with.
+// whether they are shown who is there, the code and reason that it is closed with, or the
+// answer that opens none.
 func helloTo(t *testing.T, base, id string, who map[string]string) map[string]any {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	conn, answer, err := websocket.Dial(ctx, base+"/ws/browser/"+id+"/term", &websocket.DialOptions{HTTPHeader: upgrade(who)})
-	if answer != nil && answer.StatusCode == http.StatusForbidden {
-		// The reference closes a socket that it has not accepted, which is this answer.
-		return map[string]any{"code": float64(websocket.StatusPolicyViolation), "reason": "insufficient privileges"}
-	}
 	if err != nil {
-		t.Fatal(err)
+		return unopened(t, answer)
 	}
 	browser := newBrowserClient(ctx, conn)
 	defer func() { _ = browser.conn.CloseNow() }()
@@ -64,6 +63,16 @@ func helloTo(t *testing.T, base, id string, who map[string]string) map[string]an
 			return map[string]any{"code": float64(end.Code), "reason": end.Reason}
 		}
 	}
+}
+
+// unopened is the answer to a handshake that opened no socket.
+func unopened(t *testing.T, answer *http.Response) map[string]any {
+	t.Helper()
+	body, err := io.ReadAll(answer.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]any{"status": float64(answer.StatusCode), "body": strings.TrimSpace(string(body))}
 }
 
 // worked gives a session a worker.
@@ -85,18 +94,28 @@ func TestTenantSocketsCorpus(t *testing.T) {
 	decodeCorpus(t, "tenantaccess", "sockets", &sockets)
 	people := tenantPeople(t)
 	for _, socket := range sockets {
-		ts := tenantServer(t, nil)
+		ts := tenantServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+			deps.Hub = hub.NewTermHub(hub.TermHubConfig{Clock: deps.Clock, Logger: deps.Logger, WorkerToken: new("every worker's")})
+		})
 		base, stop := wsServer(t, ts)
 		defer stop()
 		for id, answers := range socket.Answers {
 			ts.worked(t, id)
 			for name, want := range answers {
 				var got map[string]any
-				if strings.HasSuffix(socket.Path, "/vnc") {
+				switch path := strings.Replace(socket.Path, "{worker_id}", id, 1); {
+				case strings.HasSuffix(path, "/vnc"):
 					code, reason := endOfVnc(t, base, vncPath(id, leaseNobodyHas, ""), people[name])
 					got = map[string]any{"code": float64(code), "reason": reason}
-				} else {
+				case strings.HasPrefix(path, "/ws/browser/"):
 					got = helloTo(t, base, id, people[name])
+				default:
+					conn, answer, err := websocket.Dial(t.Context(), base+path, &websocket.DialOptions{HTTPHeader: upgrade(people[name])})
+					if err == nil {
+						_ = conn.CloseNow()
+						t.Fatalf("%s opens %s", name, path)
+					}
+					got = unopened(t, answer)
 				}
 				if !reflect.DeepEqual(got, want) {
 					t.Errorf("%s at %s of %s: %v, want %v", name, socket.Path, id, got, want)
@@ -396,5 +415,39 @@ func TestTenantLeasesCorpus(t *testing.T) {
 		if released.Code != row.Status {
 			t.Errorf("%s ends the one of %s (link %v): %d %s, want %d", row.ReleasedBy, row.HeldBy, row.Link, released.Code, released.Body, row.Status)
 		}
+	}
+}
+
+// undecided is a policy service that is asked and does not answer.
+type undecided struct {
+	serverauth.LocalAuthorizationProvider
+	answered chan struct{}
+}
+
+func (u undecided) CanReadSession(*serverauth.Principal, *serverconfig.SessionDefinition) bool {
+	<-u.answered
+	return true
+}
+
+// TestATerminalOfWhichNobodyCanSayWhoseItIs: that may be another by the next time, so it
+// is no 403, after which nobody would ask again.
+func TestATerminalOfWhichNobodyCanSayWhoseItIs(t *testing.T) {
+	limit := roleLimit
+	roleLimit = 10 * time.Millisecond
+	t.Cleanup(func() { roleLimit = limit })
+	service := undecided{answered: make(chan struct{})}
+	defer close(service.answered)
+	ts := tenantServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Authz = serverauth.NewAuthorizationServiceWith(service)
+	})
+	base, stop := wsServer(t, ts)
+	defer stop()
+	got := helloTo(t, base, "acmes-public", tenantPeople(t)["alice of acme"])
+	want := map[string]any{"status": 503.0, "body": `{"detail":"browser role resolution failed"}`}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%v, want %v", got, want)
+	}
+	if timeouts := ts.metrics.Snapshot()["browser_role_resolution_timeout"]; timeouts != 1 {
+		t.Errorf("counted %v times", timeouts)
 	}
 }

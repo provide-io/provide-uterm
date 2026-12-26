@@ -4476,12 +4476,12 @@
             "role": "operator"
           },
           "alice of globex": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "alice of none": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "bob of acme": {
             "presence": true,
@@ -4492,16 +4492,16 @@
             "role": "admin"
           },
           "boss of globex": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "root": {
             "presence": true,
             "role": "admin"
           },
           "vic of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           }
         },
         "acmes-private": {
@@ -4510,32 +4510,32 @@
             "role": "operator"
           },
           "alice of globex": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "alice of none": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "bob of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "boss of acme": {
             "presence": true,
             "role": "admin"
           },
           "boss of globex": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "root": {
             "presence": true,
             "role": "admin"
           },
           "vic of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           }
         },
         "acmes-public": {
@@ -4574,70 +4574,70 @@
         },
         "nobodys-operator": {
           "alice of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "alice of globex": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "alice of none": {
             "presence": true,
             "role": "operator"
           },
           "bob of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "boss of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "boss of globex": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "root": {
             "presence": true,
             "role": "admin"
           },
           "vic of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           }
         },
         "nobodys-private": {
           "alice of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "alice of globex": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "alice of none": {
             "presence": true,
             "role": "operator"
           },
           "bob of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "boss of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "boss of globex": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "root": {
             "presence": true,
             "role": "admin"
           },
           "vic of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           }
         },
         "nobodys-public": {
@@ -4676,36 +4676,36 @@
         },
         "nowhere": {
           "alice of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "alice of globex": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "alice of none": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "bob of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "boss of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "boss of globex": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           },
           "root": {
             "presence": true,
             "role": "admin"
           },
           "vic of acme": {
-            "code": 1008,
-            "reason": "insufficient privileges"
+            "body": "{\"detail\":\"insufficient privileges\"}",
+            "status": 403
           }
         }
       },
@@ -4953,6 +4953,492 @@
         }
       },
       "path": "/worker/{worker_id}/hijack/{hijack_id}/gui/vnc"
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        },
+        "acmes-private": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        },
+        "acmes-public": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        },
+        "nobodys-operator": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        },
+        "nobodys-private": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        },
+        "nobodys-public": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        },
+        "nowhere": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        }
+      },
+      "path": "/ws/worker/{worker_id}/term"
+    },
+    {
+      "answers": {
+        "acmes-operator": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        },
+        "acmes-private": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        },
+        "acmes-public": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        },
+        "nobodys-operator": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        },
+        "nobodys-private": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        },
+        "nobodys-public": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        },
+        "nowhere": {
+          "alice of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "alice of none": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "bob of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "boss of globex": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "root": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          },
+          "vic of acme": {
+            "body": "{\"detail\":\"authentication required\"}",
+            "status": 401
+          }
+        }
+      },
+      "path": "/tunnel/{worker_id}"
     }
   ]
 }

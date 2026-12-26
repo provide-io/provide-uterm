@@ -38,7 +38,7 @@ private fields:
 | Event | `detail` | Cancelable | When |
 |-------|----------|------------|------|
 | `uterm:connection` | `{ connected: boolean }` | no | The socket opened (`true`), or an open socket went away (`false`): a close, `disconnect()`, or a `connect()` that replaced it. Changes only. |
-| `uterm:close` | `{ code: number, reason: string, wasClean: boolean, willReconnect: boolean }` | yes | The server closed a socket, or it dropped (`code` 1006), whether it had opened or not. Fires before the reconnect is scheduled; `preventDefault()` cancels that reconnect. Not fired for `disconnect()`. |
+| `uterm:close` | `{ code: number, reason: string, wasClean: boolean, willReconnect: boolean, status: number \| null }` | yes | The server closed a socket, or it dropped (`code` 1006), whether it had opened or not. Fires before the reconnect is scheduled; `preventDefault()` cancels that reconnect. Not fired for `disconnect()`. |
 
 Both bubble and are `composed`, and both fire for every socket the element
 opens: the first `connect()`, its own reconnects, and manual reconnects. The
@@ -54,6 +54,15 @@ Close codes in `FINAL_CLOSE_CODES` end the stream with no reconnect, listener or
 not (`willReconnect` is `false`). Today that is only `4410` (`VIEWER_REVOKED_CLOSE_CODE`:
 the server revoked this viewer's access, so a reconnect could only be refused).
 A page may still call `connect()` again itself.
+
+The server refuses a socket that is not for this person before it opens, and a
+browser does not tell the page so (`code` 1006, as for a server that is gone).
+The element therefore asks for the session over HTTP (`GET /api/sessions/{id}`,
+with the page's cookies) when a socket ends that never opened. `status` is the
+answer when it is `401`, `403` or `404`, and `null` otherwise. After two such
+answers in a row the element stops, and says that there is no access to the
+session, or that the sign-in has ended. Only sockets under `/ws/browser/{id}/term`
+can be asked for; any other `wsUrl` keeps reconnecting.
 
 After `4401` (`SIGN_IN_ENDED_CLOSE_CODE`: the sign-in has run out that the socket
 was opened with) the element comes back by itself with the cookies there are

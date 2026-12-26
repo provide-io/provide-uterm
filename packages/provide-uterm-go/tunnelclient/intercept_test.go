@@ -166,25 +166,6 @@ func TestGateToggles(t *testing.T) {
 	}
 }
 
-func TestStringifyHeaderValue(t *testing.T) {
-	cases := []struct {
-		in   any
-		want string
-	}{
-		{"plain", "plain"},
-		{float64(7), "7"},
-		{1.5, "1.5"},
-		{true, "True"},
-		{false, "False"},
-		{[]any{1, 2}, "[1 2]"},
-	}
-	for _, c := range cases {
-		if got := stringifyHeaderValue(c.in); got != c.want {
-			t.Fatalf("stringifyHeaderValue(%v) = %q, want %q", c.in, got, c.want)
-		}
-	}
-}
-
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)

@@ -12,7 +12,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, cast
 
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, status
 from starlette.requests import HTTPConnection  # noqa: TC002
 
 from provide.telemetry import get_logger
@@ -66,7 +66,6 @@ from provide.uterm.server.app.middleware import (
 )
 from provide.uterm.server.app.posture import compute_security_posture
 from provide.uterm.server.app.routes_wiring import install_routers, mount_frontend_assets
-from provide.uterm.server.app.ws_denial import WebSocketAuthDenied, install_ws_denial_support
 from provide.uterm.server.audit import audit_event, configure_audit_chain
 from provide.uterm.server.auth import (
     LocalIdentityProvider,
@@ -87,6 +86,7 @@ from provide.uterm.server.vnc_upstream import attach_vnc_upstream_factory
 from provide.uterm.server.webhooks import WebhookManager
 from provide.uterm.server.withdrawal import Visits
 from provide.uterm.server.withdrawal_judge import ADMITTED_ADHOC, ADMITTED_ROLE, SessionJudge
+from provide.uterm.server.ws_denial import WebSocketAuthDenied, install_ws_denial_support
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -312,7 +312,7 @@ def create_server_app(
                 # below and the Go and C# ports. Starlette's unaided refusal is a
                 # pre-accept close, which every ASGI server reports as 403 — an
                 # authorization answer to an authentication failure. See
-                # app/ws_denial.py.
+                # ws_denial.py.
                 raise WebSocketAuthDenied(status.HTTP_401_UNAUTHORIZED, "authentication required")
             return
         principal = await _resolve_configured_principal(connection)
@@ -353,7 +353,7 @@ def create_server_app(
         session = await registry.get_definition(worker_id) if registry is not None else None
         may = await policy.browser_role(principal, session)
         if may is None:
-            raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION, reason="insufficient privileges")
+            raise WebSocketAuthDenied(status.HTTP_403_FORBIDDEN, "insufficient privileges")
         ws.state.uterm_only_watches = may.only_watches
         setattr(ws.state, ADMITTED_ROLE, may.role)
         setattr(ws.state, ADMITTED_ADHOC, session is None)

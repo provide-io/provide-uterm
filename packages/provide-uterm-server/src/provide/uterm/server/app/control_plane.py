@@ -72,11 +72,10 @@ def _build_durability_capabilities(config: ServerConfig) -> DurabilityCapabiliti
         *(ssh_keys if backend != "sqlite" else ()),
     )
     notes = (
-        "SQLite mode persists only the resume-token store"
-        + (" and the registered SSH keys." if ssh_keys else " wired into the factory."),
+        "SQLite mode persists only the resume-token store" + (" and the registered SSH keys." if ssh_keys else "."),
         "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
         "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
-        "Run one active FastAPI control-plane instance, or use the durable backend for HA deployments.",
+        "Run one active instance of this server.",
     )
     return DurabilityCapabilities(
         control_plane_backend=backend,

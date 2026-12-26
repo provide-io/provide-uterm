@@ -218,11 +218,10 @@ async def _worker_ws_once(ws_url: str, timeout_s: float) -> str:
     """One unauthenticated attempt to register as a WORKER.
 
     Deliberately not modelled on _burst_ws_once. That one returns COMPLETED as
-    soon as the handshake succeeds, which is sound for the browser socket
-    because every port refuses it before the upgrade — but the worker socket in
-    the Go port refuses *after* it, closing 1008 so the code reaches the client
-    ("accept THEN close" in server/ws_worker.go). Stopping at connect() there
-    reports a refusal as an auth bypass; this waits for the close instead.
+    soon as the handshake succeeds. A refusal is due before the upgrade here as
+    well, but a server that says it afterwards with a 1008 close has let nobody
+    in, and stopping at connect() would report it as an auth bypass; this waits
+    for the close instead.
 
     Staying open past the grace period is the acceptance signal, so a silent
     socket counts as COMPLETED rather than HUNG: the server let an

@@ -157,6 +157,7 @@ beforeEach(() => {
   instances = [];
   vi.useFakeTimers();
   vi.stubGlobal("WebSocket", MockWebSocket);
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
   (window as any).Terminal = MockTerminal;
   (window as any).FitAddon = { FitAddon: MockFitAddon };
 });
@@ -268,9 +269,10 @@ describe("WebSocket lifecycle", () => {
     expect(q(container, "statustext")?.textContent).toBe("Reconnecting in 1s…");
   });
 
-  it("schedules reconnect after close", () => {
+  it("schedules reconnect after close", async () => {
     makeWidget();
     getWs().close();
+    await vi.advanceTimersByTimeAsync(0); // the server is asked why
     expect(instances).toHaveLength(1); // still only 1
     vi.advanceTimersByTime(1100);
     expect(instances).toHaveLength(2); // reconnected
@@ -795,13 +797,14 @@ describe("text input field", () => {
 // ── Reconnect / nudge ─────────────────────────────────────────────────────────
 
 describe("reconnect logic", () => {
-  it("backoff delay increases with each attempt", () => {
+  it("backoff delay increases with each attempt", async () => {
     makeWidget();
     // First close → 1s delay
     getWs().close();
-    vi.advanceTimersByTime(1100);
+    await vi.advanceTimersByTimeAsync(1100);
     // Second close → 2s delay
     getWs().close();
+    await vi.advanceTimersByTimeAsync(0);
     const instancesBefore = instances.length;
     vi.advanceTimersByTime(1100);
     expect(instances.length).toBe(instancesBefore); // not yet reconnected (2s delay)
@@ -1277,13 +1280,14 @@ describe("text input field (continued)", () => {
 // ── Reconnect / nudge ─────────────────────────────────────────────────────────
 
 describe("reconnect logic (continued)", () => {
-  it("backoff delay increases with each attempt", () => {
+  it("backoff delay increases with each attempt", async () => {
     makeWidget();
     // First close → 1s delay
     getWs().close();
-    vi.advanceTimersByTime(1100);
+    await vi.advanceTimersByTimeAsync(1100);
     // Second close → 2s delay
     getWs().close();
+    await vi.advanceTimersByTimeAsync(0);
     const instancesBefore = instances.length;
     vi.advanceTimersByTime(1100);
     expect(instances.length).toBe(instancesBefore); // not yet reconnected (2s delay)

@@ -39,6 +39,7 @@ GOOD: dict[str, dict[str, Any]] = {
     "answered": {"seen": True},
     "late": {"seen": True},
     "ended": {"seen": True, "lifecycle_state": "stopped", "connected": False, "last_error": ENDED},
+    "again": {"started": 200, "greeted": True, "answered": True},
     "deleted": {"status": 200, "told": True},
     "gone": {"status": 404},
 }
@@ -111,8 +112,8 @@ class TestTheVerdict:
     def test_asks_of_every_type_for_each_step(self, hosting: Hosting) -> None:
         # Of a session that nothing was seen of, each step is told, not only the first.
         failures = check_all(hosting.expectations, {step: {} for step in GOOD})
-        ends = {"ended"} if hosting.ends is not None else set()
-        assert {failure.expectation.step for failure in failures} == set(GOOD) - {"ended"} | ends
+        ends = {"ended", "again"} if hosting.ends is not None else set()
+        assert {failure.expectation.step for failure in failures} == set(GOOD) - {"ended", "again"} | ends
 
     def test_is_red_when_a_server_only_says_that_it_runs(self) -> None:
         steps = {
@@ -138,6 +139,9 @@ class TestTheVerdict:
             ("ended", "lifecycle_state", "running"),
             ("ended", "connected", True),
             ("ended", "last_error", None),
+            ("again", "started", 404),
+            ("again", "greeted", False),
+            ("again", "answered", False),
             ("deleted", "status", 500),
             ("deleted", "told", False),
             ("gone", "status", 200),

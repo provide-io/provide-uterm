@@ -218,6 +218,8 @@ export class Visits {
   readonly #logger: Logger;
   readonly #now: () => number;
   readonly #open = new Map<string, Set<Visit>>();
+  /** How often something was not what it had been, whoever was there then. */
+  changes = 0;
 
   /** @param now Monotonic seconds. */
   constructor(judge: Judge, logger: Logger, now: () => number = () => performance.now() / 1000) {
@@ -300,6 +302,7 @@ export class Visits {
 
   /** The session, or the links to it, are not what they were. */
   sessionChanged(sessionId: string): void {
+    this.changes++;
     for (const visit of this.of(sessionId)) {
       this.changed(visit);
     }
@@ -307,6 +310,7 @@ export class Visits {
 
   /** What was open is of another session, that had this id before. */
   sessionCreated(sessionId: string): void {
+    this.changes++;
     for (const visit of this.of(sessionId)) {
       visit.finish(CHANGED);
     }

@@ -6,7 +6,7 @@
 /** The console of a machine on a litevirt host: how it is asked for, and what comes over the call. */
 
 import { once } from "node:events";
-import { type AddressInfo, createServer } from "node:net";
+import { type AddressInfo, createConnection, createServer } from "node:net";
 import { type Duplex, PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { makeGraphicalTarget } from "../graphical/index.ts";
@@ -64,6 +64,8 @@ describe("the message that carries a console", () => {
     expect(message[0]).toBe(0);
     expect(message.readUInt32BE(1)).toBe(message.length - 5);
     expect(decodeVncData(message.subarray(5))).toEqual(data);
+    // The tag, and a length in as few bytes as there can be.
+    expect(message.length - 5 - size).toBe(1 + Math.max(1, Math.ceil(size.toString(2).length / 7)));
   });
 
   it("is what others make of it", () => {
@@ -83,7 +85,14 @@ describe("the message that carries a console", () => {
     expect(decodeVncData(message).toString()).toBe("hi");
   });
 
+  it("may have a number that takes more room than it has to", () => {
+    expect(decodeVncData(Buffer.from([0x0a, 0x82, 0x80, 0x80, 0x80, 0x80, 0x01, 104, 105])).toString()).toBe("hi");
+    const longest = [0x10, ...Array(9).fill(0x80), 0x01];
+    expect(decodeVncData(Buffer.from([...longest, 0x0a, 1, 104])).toString()).toBe("h");
+  });
+
   it.each([
+    [[...Array(10).fill(0x80), 0x01], "does not end"],
     [[0x0a, 5, 1], "cut off"],
     [[0x0a], "cut off"],
     [[0x19, 1], "cut off"],
@@ -142,6 +151,55 @@ describe("a call for a console", () => {
     expect(sessions.size).toBe(1);
     console.destroy();
     await vi.waitFor(() => expect(sessions.size).toBe(0));
+  });
+
+  it("is there to the last word when the host has ended the call before that is read", async () => {
+    const { endpoint, calls, sessions } = await litevirtHost();
+    const console = await dial(endpoint);
+    onTestFinished(() => void console.destroy());
+    const [call] = calls as [ConsoleCall];
+    // An empty message says nothing, and ends nothing.
+    call.say(Buffer.alloc(0));
+    call.say(Buffer.from("last words"));
+    console.end();
+    call.end();
+    await vi.waitFor(() => expect(call.stream.closed).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(console.errored).toBeNull();
+    expect(Buffer.concat(await console.toArray()).toString()).toBe("last words");
+    await vi.waitFor(() => expect(sessions.size).toBe(0));
+  });
+
+  it("takes a message as large as any may be", async () => {
+    const { endpoint, calls } = await litevirtHost();
+    const { said } = await dialled(endpoint);
+    const largest = Buffer.concat([Buffer.from([0x0a, 0xfb, 0xff, 0xff, 0x01]), Buffer.alloc(MAX_MESSAGE - 5, "x")]);
+    calls[0]?.stream.write(grpcMessage(largest));
+    await vi.waitFor(() => expect(said()).toHaveLength(MAX_MESSAGE - 5));
+  });
+
+  it("leaves a picture room on its way, and lets the host open nothing", async () => {
+    const { endpoint, sessions } = await litevirtHost();
+    const console = await dial(endpoint);
+    onTestFinished(() => void console.destroy());
+    const [session] = sessions;
+    const room = 2 * 1024 * 1024;
+    expect(session?.remoteSettings).toMatchObject({ enablePush: false, initialWindowSize: room });
+    await vi.waitFor(() => expect(session?.state.remoteWindowSize).toBe(2 * room));
+  });
+
+  it("names no machine when its target does not", async () => {
+    const { endpoint, calls } = await litevirtHost();
+    const console = await dial(endpoint, { vm_name: 7, insecure_no_tls: true });
+    onTestFinished(() => void console.destroy());
+    expect(calls[0]?.headers["x-vm-name"]).toBe("");
+  });
+
+  it("may be of a later kind of gRPC", async () => {
+    const { endpoint } = await litevirtHost((call) => call.accept({ "content-type": "application/grpc+proto" }));
+    const console = await dial(endpoint);
+    onTestFinished(() => void console.destroy());
+    expect(console.destroyed).toBe(false);
   });
 
   it("does not take more than is asked for", async () => {
@@ -283,6 +341,13 @@ describe("a host that has no console to give", () => {
     await vi.waitFor(() => expect(sessions.size).toBe(0));
   });
 
+  it("leaves nothing to wait for", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { endpoint } = await litevirtHost(({ stream }) => stream.close(7));
+    await expect(dial(endpoint)).rejects.toThrow("NGHTTP2_REFUSED_STREAM");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("does not speak HTTP/2 at all", async () => {
     const server = createServer((socket) => {
       socket.on("error", () => undefined);
@@ -334,12 +399,19 @@ describe("the way to the host", () => {
 
   it("is over nothing but HTTP/2", async () => {
     const { createServer: createTlsServer } = await import("node:tls");
+    let hasClosed = false;
     const server = createTlsServer({ ...certificate }, (socket) => socket.on("error", () => undefined));
+    server.on("connection", (socket) => {
+      socket.on("close", () => {
+        hasClosed = true;
+      });
+    });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     onTestFinished(() => void server.close());
     const { port } = server.address() as AddressInfo;
     await expect(dial(`${NAME}:${port}`, {}, certificate.cert)).rejects.toThrow("the server does not speak h2");
+    await vi.waitFor(() => expect(hasClosed).toBe(true));
   });
 
   it.each([true, "true", 1, "yes"])("is without TLS only for the one word: %j", async (word) => {
@@ -374,15 +446,19 @@ describe("the way to the host", () => {
   });
 
   it("is to an address in brackets when it has colons", async () => {
+    const { endpoint, calls } = await litevirtHost();
     const connections: string[] = [];
     const connect = async (address: string, port: number) => {
       connections.push(`${address} ${port}`);
-      throw new Error("refused");
+      const socket = createConnection(Number(endpoint.split(":")[1]), "127.0.0.1");
+      await once(socket, "connect");
+      return socket;
     };
     const target = targetAt("[::1]:9443", PLAIN);
-    const way = { blockPrivate: false, connect };
-    await expect(dialConsole({ get: () => target }, "acme", "t", way)).rejects.toThrow("refused");
+    const console = await dialConsole({ get: () => target }, "acme", "t", { blockPrivate: false, connect });
+    onTestFinished(() => void console.destroy());
     expect(connections).toEqual(["::1 9443"]);
+    expect(calls[0]?.headers[":authority"]).toBe("[::1]:9443");
   });
 });
 

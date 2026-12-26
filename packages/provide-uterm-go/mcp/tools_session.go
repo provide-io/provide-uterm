@@ -7,12 +7,12 @@ package mcp
 
 import (
 	"context"
-	"fmt"
 
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/client"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // sessionTools registers session management, real-time event subscription,
@@ -275,14 +275,7 @@ func eventScreen(ev map[string]any) string {
 	if !given {
 		return ""
 	}
-	switch s := value.(type) {
-	case nil:
-		return "None"
-	case string:
-		return s
-	default:
-		return fmt.Sprint(s)
-	}
+	return screen.PyStr(value)
 }
 
 func fanoutGroupCreateTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {

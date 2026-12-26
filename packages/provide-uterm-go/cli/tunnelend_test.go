@@ -11,6 +11,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -47,19 +49,56 @@ func TestWhyATunnelHasEnded(t *testing.T) {
 	}
 }
 
+// opensTunnel are the commands that open one.
+var opensTunnel = map[string]func(ctx context.Context, server string, out io.Writer) error{
+	"share": func(ctx context.Context, server string, out io.Writer) error {
+		return runShare(ctx, shareOptions{Server: server, Cmd: []string{"/bin/sh", "-c", "echo x; exec sleep 60"}}, out)
+	},
+	"tunnel": func(ctx context.Context, server string, out io.Writer) error {
+		return runTunnel(ctx, tunnelOptions{Server: server}, out)
+	},
+	"inspect": func(ctx context.Context, server string, out io.Writer) error {
+		return runInspect(ctx, inspectOptions{Server: server, Port: 1}, out, io.Discard)
+	},
+}
+
+// Each command says why the server opens no tunnel for it.
+func TestCommandsSayWhyTheirTunnelIsNotOpened(t *testing.T) {
+	for name, run := range opensTunnel {
+		for body, want := range map[string]string{
+			`{"detail": " not\u001b[2J for you\n"}`: "not[2J for you",
+			`{"detail": ["a", "b"]}`:                "HTTP 403",
+			`{"Detail": "x"}`:                       "HTTP 403",
+			`[]`:                                    "HTTP 403",
+			``:                                      "HTTP 403",
+			`{"detail": "` + strings.Repeat("x", 4096) + `"}`: "HTTP 403",
+		} {
+			srv := refusingServer(t, body)
+			if err := run(t.Context(), srv, io.Discard); err == nil || err.Error() != "the server does not open the tunnel: "+want {
+				t.Errorf("%s, told %.40s: %v", name, body, err)
+			}
+		}
+	}
+}
+
+// refusingServer makes tunnels and answers whoever opens one with 403 and body.
+func refusingServer(t *testing.T, body string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_, _ = io.WriteString(w, `{"ws_endpoint": "/tunnel/t"}`)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
 // Each command ends with an error when the server has ended its tunnel, and says why.
 func TestCommandsEndWithTheTunnel(t *testing.T) {
-	for name, run := range map[string]func(ctx context.Context, server string, out io.Writer) error{
-		"share": func(ctx context.Context, server string, out io.Writer) error {
-			return runShare(ctx, shareOptions{Server: server, Cmd: []string{"/bin/sh", "-c", "echo x; exec sleep 60"}}, out)
-		},
-		"tunnel": func(ctx context.Context, server string, out io.Writer) error {
-			return runTunnel(ctx, tunnelOptions{Server: server}, out)
-		},
-		"inspect": func(ctx context.Context, server string, out io.Writer) error {
-			return runInspect(ctx, inspectOptions{Server: server, Port: 1}, out, io.Discard)
-		},
-	} {
+	for name, run := range opensTunnel {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeTunnelServer(t, func(ctx context.Context, c *websocket.Conn) {
 				_, _, _ = c.Read(ctx)

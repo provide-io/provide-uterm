@@ -118,13 +118,13 @@ async def test_resolve_browser_role_no_principal_unknown_session_returns_viewer(
 
 
 # ---------------------------------------------------------------------------
-# app.py:159 — WebSocketException when can_read_session returns False
+# app.py:159 — WebSocketAuthDenied when can_read_session returns False
 # ---------------------------------------------------------------------------
 
 
 async def test_resolve_browser_role_raises_on_access_denied() -> None:
-    """_resolve_browser_role raises WebSocketException when can_read_session is False."""
-    from fastapi import WebSocketException
+    """_resolve_browser_role raises WebSocketAuthDenied when can_read_session is False."""
+    from provide.uterm.server.ws_denial import WebSocketAuthDenied
 
     cfg = default_server_config()
     cfg.auth.mode = "header"
@@ -153,7 +153,7 @@ async def test_resolve_browser_role_raises_on_access_denied() -> None:
         scope={"type": "websocket", "headers": []},
     )
 
-    with pytest.raises(WebSocketException):
+    with pytest.raises(WebSocketAuthDenied):
         await hub._resolve_browser_role(mock_ws, "private-s")
 
 

@@ -10,6 +10,10 @@
   "telnet": {
     "ends": "stopped"
   },
+  "telnet_late": {
+    "connector_type": "telnet",
+    "ends": "stopped"
+  },
   "ssh": {
     "ends": "stopped"
   },

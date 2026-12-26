@@ -8,13 +8,18 @@ package tunnelclient
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sshkeytext"
 )
 
 // ErrNotConnected is returned by send/recv methods before Connect succeeds.
@@ -23,6 +28,29 @@ var ErrNotConnected = errors.New("tunnelclient: not connected")
 // backoffSchedule mirrors Python's BACKOFF_SCHEDULE (seconds).
 var backoffSchedule = [...]time.Duration{
 	1 * time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second,
+}
+
+// RefusedError is what a server answered instead of opening a connection: its reason, or
+// the status alone.
+type RefusedError struct{ Why string }
+
+func (e *RefusedError) Error() string { return e.Why }
+
+// RefusedBy is the refusal in the answer to a handshake that opened no connection; nil if
+// there was no answer. Port of _tunnel_socket.why_refused.
+func RefusedBy(answer *http.Response) *RefusedError {
+	if answer == nil {
+		return nil
+	}
+	body, _ := io.ReadAll(answer.Body) // of which there is the beginning at most
+	var said map[string]any
+	_ = boundedjson.Unmarshal(body, &said)
+	detail, _ := said["detail"].(string)
+	// It is shown in a terminal, and it is not this program that has written it.
+	if why := strings.TrimSpace(sshkeytext.WithoutControls(detail)); why != "" {
+		return &RefusedError{why}
+	}
+	return &RefusedError{fmt.Sprintf("HTTP %d", answer.StatusCode)}
 }
 
 // Client is an async WebSocket tunnel client. It connects to a tunnel endpoint
@@ -80,10 +108,10 @@ func (c *Client) Connect(ctx context.Context) error {
 		}
 	}
 	conn, resp, err := websocket.Dial(ctx, c.wsURL, opts)
-	if resp != nil && resp.Body != nil {
-		_ = resp.Body.Close()
-	}
 	if err != nil {
+		if refused := RefusedBy(resp); refused != nil {
+			return refused
+		}
 		return errors.New(egress.ErrorText(err)) // the URL may hold a password
 	}
 	// Tunnel frames (terminal output, HTTP bodies) can exceed the 32 KiB

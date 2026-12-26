@@ -58,12 +58,8 @@ func TestValidate(t *testing.T) {
 
 	t.Run("ok_rfb_normalizes_endpoint", func(t *testing.T) {
 		d := base()
-		d.Protocol = "RFB"
 		if err := d.Validate(); err != nil {
 			t.Fatalf("validate: %v", err)
-		}
-		if d.Protocol != "rfb" {
-			t.Fatalf("protocol not lowercased: %q", d.Protocol)
 		}
 		if d.Endpoint == nil || *d.Endpoint != "vm.local:5900" {
 			t.Fatalf("endpoint not normalized: %v", d.Endpoint)

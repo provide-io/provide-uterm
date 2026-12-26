@@ -40,9 +40,13 @@ type sessionEntry struct {
 	lifecycle server.SessionLifecycleState
 	inputMode string
 	conn      connectors.Connector // nil when no live connector
-	// dialing is closed when the dial that conn is to come from ends, nil while
-	// there is none.
-	dialing chan struct{}
+	// starting is what brings conn up, nil while nothing does.
+	starting *bringUp
+	// gone is closed when nothing is left of what the session last held; nil for one
+	// that held nothing yet.
+	gone chan struct{}
+	// waits is how long the session waits before each further attempt of this start.
+	waits *retryWaits
 	// restartOwed is that conn runs with another connector_config than def's.
 	restartOwed bool
 	// bridge is the worker-side link that attaches this session to the hub
@@ -99,6 +103,8 @@ type SessionRegistryImpl struct {
 	capture *capturestate.Store
 	// connect builds the live connector; overridable in tests with a fake.
 	connect connectFn
+	// retryAfter is [retryBackoff]; overridable in tests.
+	retryAfter []time.Duration
 	// egress is the SSRF / connector-target guard; blockPrivate carries
 	// security.block_private_connector_targets. Together they enforce the egress
 	// policy at the CreateSession chokepoint (port of assert_session_egress_allowed)
@@ -142,6 +148,7 @@ var _ server.SessionRegistry = (*SessionRegistryImpl)(nil)
 func NewSessionRegistry(cfg *serverconfig.UtermServerConfig) *SessionRegistryImpl {
 	r := &SessionRegistryImpl{
 		entries:      map[string]*sessionEntry{},
+		retryAfter:   retryBackoff(),
 		retiring:     map[string]chan struct{}{},
 		recDeflt:     cfg.Recording.EnabledByDefault,
 		recCfg:       cfg.Recording,
@@ -369,10 +376,7 @@ func (r *SessionRegistryImpl) createSession(
 	e := r.entries[def.SessionID]
 	flush = r.setDefinitionLocked(e)
 	if def.AutoStart {
-		// Said before the dial begins, which neither the answer nor the end of
-		// the request that asked for it is to wait for.
-		e.lifecycle = server.LifecycleStarting
-		go func() { _, _ = r.StartSession(context.WithoutCancel(ctx), def.SessionID) }()
+		r.startLocked(ctx, e)
 	}
 	return r.snapshotStatus(e), nil
 }

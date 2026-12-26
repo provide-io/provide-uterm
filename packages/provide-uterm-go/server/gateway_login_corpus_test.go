@@ -211,9 +211,6 @@ func openAsSaid(t *testing.T, ctx context.Context, url string, step *gatewayStep
 	conn, response, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(url, "http")+step.Path,
 		&websocket.DialOptions{HTTPHeader: step.headers()})
 	if err != nil {
-		if response.StatusCode == http.StatusForbidden {
-			return map[string]any{"code": 1008.0, "reason": "insufficient privileges"}, nil
-		}
 		return map[string]any{"refused": float64(response.StatusCode)}, nil
 	}
 	socket := newBrowserClient(ctx, conn)

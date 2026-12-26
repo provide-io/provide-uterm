@@ -85,23 +85,6 @@ func TestToFloat(t *testing.T) {
 	}
 }
 
-func TestPyValue(t *testing.T) {
-	tests := []struct {
-		v    any
-		want string
-	}{
-		{nil, "None"},
-		{float64(1), "1"},
-		{float64(2.5), "2.5"},
-		{"str", "str"},
-	}
-	for _, tt := range tests {
-		if got := pyValue(tt.v); got != tt.want {
-			t.Fatalf("pyValue(%#v) = %q, want %q", tt.v, got, tt.want)
-		}
-	}
-}
-
 func TestTextResultHelpers(t *testing.T) {
 	r := textResult("a", "b")
 	if r.Animated != nil || len(r.Text) != 2 {

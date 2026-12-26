@@ -551,10 +551,7 @@ def _viewer(subject_id: str) -> Principal:
 def _first_frame(client: TestClient) -> dict[str, Any]:
     """The first thing the browser socket is sent.
 
-    A refused viewer is ACCEPTED and then closed with 1008 (that refusal is a
-    ``WebSocketException`` inside the role resolver, not a pre-upgrade denial),
-    while an admin is registered and sent its startup frames. The two are
-    distinguishable on the first message alone.
+    A refused viewer is sent none: the answer to the handshake is 403.
     """
     with client.websocket_connect("/ws/browser/w1/term") as ws:
         return dict(ws.receive())
@@ -567,9 +564,10 @@ def test_a_share_principal_is_installed_on_the_connection(monkeypatch: pytest.Mo
     app = _app()
 
     with TestClient(app) as client:
-        frame = _first_frame(client)
+        with pytest.raises(WebSocketDenialResponse) as refused:
+            _first_frame(client)
 
-    assert (frame["type"], frame["code"]) == ("websocket.close", 1008)
+    assert refused.value.status_code == 403
 
 
 def test_a_tunnel_worker_principal_is_installed_on_the_connection(
@@ -579,9 +577,10 @@ def test_a_tunnel_worker_principal_is_installed_on_the_connection(
     app = _app()
 
     with TestClient(app) as client:
-        frame = _first_frame(client)
+        with pytest.raises(WebSocketDenialResponse) as refused:
+            _first_frame(client)
 
-    assert (frame["type"], frame["code"]) == ("websocket.close", 1008)
+    assert refused.value.status_code == 403
 
 
 def test_the_resolved_principal_is_installed_for_a_websocket(monkeypatch: pytest.MonkeyPatch) -> None:

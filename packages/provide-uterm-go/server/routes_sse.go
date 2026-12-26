@@ -23,11 +23,16 @@ func (s *Server) registerSSERoutes(mux *routetable.Table) {
 }
 
 func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
+	a := asked{r: r}
+	types, wanted := a.text("event_types", 500), a.text("pattern", 200)
+	if a.refused(w) {
+		return
+	}
 	id, ok := s.readableSession(w, r)
 	if !ok {
 		return
 	}
-	pattern, ok := watchPattern(w, r)
+	pattern, ok := watchPattern(w, wanted)
 	if !ok {
 		return
 	}
@@ -43,7 +48,7 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	source, ok := s.openEvents(w, r, bus, id, pattern)
+	source, ok := s.openEvents(w, r, bus, id, types, pattern)
 	if !ok {
 		return
 	}

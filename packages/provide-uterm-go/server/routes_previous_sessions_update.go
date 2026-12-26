@@ -6,8 +6,6 @@
 package server
 
 import (
-	"bytes"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -65,7 +63,7 @@ func previousChangesOf(id string, body map[string]any) (previousChanges, string)
 	if raw, present := body["visibility"]; present {
 		visibility, _ := raw.(string)
 		if visibility != "public" && visibility != "operator" && visibility != "private" {
-			return changes, "invalid visibility for " + id + ": " + PythonRepr(raw)
+			return changes, "invalid visibility for " + id + ": " + screen.PyRepr(raw)
 		}
 		changes.visibility = &visibility
 	}
@@ -88,7 +86,7 @@ func (s *Server) mayUpdatePrevious(p *serverauth.Principal, kept *capturestate.R
 
 func (s *Server) handleUpdatePreviousSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
+	if !requireID(w, r, "session_id") {
 		return
 	}
 	unknown := "unknown previous session: " + id
@@ -130,33 +128,4 @@ func (s *Server) handleUpdatePreviousSession(w http.ResponseWriter, r *http.Requ
 	}
 	s.audit(r, "previous_session.update", id, kept.Definition.TenantID, body)
 	writeJSON(w, http.StatusOK, rec.Summary())
-}
-
-// PythonRepr is how the reference's repr() writes a decoded JSON value, for
-// the words of a refusal that quotes one.
-func PythonRepr(value any) string {
-	switch v := value.(type) {
-	case nil:
-		return "None"
-	case bool:
-		if v {
-			return "True"
-		}
-		return "False"
-	case json.Number:
-		return v.String()
-	case string:
-		return screen.PyStrRepr(v)
-	default:
-		out, _ := json.Marshal(v)
-		return string(bytes.TrimSpace(out))
-	}
-}
-
-// PythonStr is how the reference's str() writes a decoded JSON value.
-func PythonStr(value any) string {
-	if text, ok := value.(string); ok {
-		return text
-	}
-	return PythonRepr(value)
 }

@@ -137,15 +137,10 @@ func (s *Server) handleReadyz(w http.ResponseWriter, _ *http.Request) {
 // coarse view to other authenticated callers.
 func (s *Server) handleSecurityPosture(w http.ResponseWriter, r *http.Request) {
 	p := principalOf(r)
-	secure := s.cfg.Security.Mode == "strict"
-	posture := map[string]any{
-		"environment": s.cfg.Environment,
-		"secure":      secure,
-	}
-	if s.postureCallerPrivileged(p) {
-		posture["mode"] = s.cfg.Security.Mode
-		posture["auth_mode"] = s.cfg.Auth.Mode
-		posture["block_private_connector_targets"] = s.cfg.Security.BlockPrivateConnectorTargets
+	posture := postureOf(s.cfg)
+	if !s.postureCallerPrivileged(p) {
+		writeJSON(w, http.StatusOK, map[string]any{"environment": posture.Environment, "secure": posture.Secure})
+		return
 	}
 	writeJSON(w, http.StatusOK, posture)
 }
@@ -170,7 +165,7 @@ func (s *Server) handleDurability(w http.ResponseWriter, _ *http.Request) {
 		"tunnel_tokens", "webhook_registrations", "fanout_groups", "approvals", "leases",
 		"live_session_arbitration", "session_registry_runtime_state",
 	}
-	kept := "SQLite mode persists only the resume-token store wired into the factory."
+	kept := "SQLite mode persists only the resume-token store."
 	stored := s.controlPlaneBackend() == "sqlite"
 	if stored {
 		durable = append(durable, "resume_tokens")
@@ -192,7 +187,7 @@ func (s *Server) handleDurability(w http.ResponseWriter, _ *http.Request) {
 			kept,
 			"Session records, approvals, and hijack leases are in-memory and are lost on restart.",
 			"Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
-			"Run one active FastAPI control-plane instance, or use the durable backend for HA deployments.",
+			"Run one active instance of this server.",
 		},
 	})
 }

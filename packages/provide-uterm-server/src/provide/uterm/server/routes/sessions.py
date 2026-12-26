@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Mutation-enforced at killed==100 ([tool.mutmut]), minus 14 documented-equivalent
+# Mutation-enforced at killed==100 ([tool.mutmut]), minus 8 documented-equivalent
 # mutants in mutation_equivalents.toml. Bound suites:
 #   tests/server/test_routes_mutation_killing.py             decorated-era surface
 #   tests/server/test_routes_capability_mutation_killing.py  shared handler skeleton
@@ -55,7 +55,7 @@ Exposes:
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Annotated, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request
 from fastapi.responses import FileResponse
@@ -129,7 +129,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
                 or q_lower in str(s.get("display_name", "")).lower()
                 or any(q_lower in t.lower() for t in s.get("tags", []))
             ]
-        sort_key = sort if sort in {"created_at", "display_name", "session_id"} else "created_at"
+        sort_key = sort if sort in {"display_name", "session_id"} else "created_at"
         reverse = order != "asc"
         results.sort(key=lambda s: s.get(sort_key, ""), reverse=reverse)
         return results[offset : offset + limit]
@@ -288,7 +288,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         # Revoke any tunnel tokens bound to this session_id -- otherwise an
         # old share_token could authorize a replacement session created later
         # under the same ID.
-        tunnel_tokens = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_tokens)
+        tunnel_tokens: dict[str, dict[str, object]] = request.app.state.uterm_tunnel_tokens
         tunnel_tokens.pop(session_id, None)
         audit_event(
             "session.delete",

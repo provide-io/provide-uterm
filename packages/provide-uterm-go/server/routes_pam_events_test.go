@@ -9,7 +9,6 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 
@@ -94,35 +93,30 @@ func TestALoginThatCannotBeShown(t *testing.T) {
 	}
 }
 
-func TestWhatIsThereAfterARestart(t *testing.T) {
-	always := []any{
-		"tunnel_tokens", "webhook_registrations", "fanout_groups", "approvals", "leases",
-		"live_session_arbitration", "session_registry_runtime_state",
+// TestDurabilityCorpus replays durability_golden.json: what of its state a server says is
+// there after a restart.
+func TestDurabilityCorpus(t *testing.T) {
+	var path string
+	decodeCorpus(t, "durability", "path", &path)
+	var servers []struct {
+		Backend string
+		Gateway bool
+		Said    map[string]any
 	}
-	const note = "SQLite mode persists only the resume-token store"
-	for _, row := range []struct {
-		backend, name string
-		gateways      []serverconfig.GatewayConfig
-		kept, lost    []any
-		note          string
-	}{
-		{"", "memory", nil, []any{}, always, note + " wired into the factory."},
-		{"sqlite", "sqlite", nil, []any{"resume_tokens"}, always, note + " wired into the factory."},
-		{"memory", "memory", []serverconfig.GatewayConfig{{ID: "office"}}, []any{}, append(slices.Clone(always), "ssh_keys"), note + " and the registered SSH keys."},
-		{"sqlite", "sqlite", []serverconfig.GatewayConfig{{ID: "office"}}, []any{"resume_tokens", "ssh_keys"}, always, note + " and the registered SSH keys."},
-	} {
+	decodeCorpus(t, "durability", "servers", &servers)
+	for _, row := range servers {
 		ts := newTestServer(t, nil)
-		ts.srv.cfg.ControlPlane.Backend, ts.srv.cfg.Auth.Gateways = row.backend, row.gateways
-		got := decode(t, ts.do("GET", "/api/durability/capabilities", "", viewerHeaders()).Body.Bytes())
-		if want := map[string]any{
-			"control_plane_backend": row.name, "durable_state": row.kept, "process_local_state": row.lost, "ha_safe": false,
-			"notes": []any{
-				row.note, "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
-				"Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
-				"Run one active FastAPI control-plane instance, or use the durable backend for HA deployments.",
-			},
-		}; !reflect.DeepEqual(got, want) {
-			t.Errorf("%q, %d gateways: %v", row.backend, len(row.gateways), got)
+		ts.srv.cfg.ControlPlane.Backend = row.Backend
+		if row.Gateway {
+			ts.srv.cfg.Auth.Gateways = []serverconfig.GatewayConfig{{ID: "office"}}
 		}
+		if got := decode(t, ts.do("GET", path, "", viewerHeaders()).Body.Bytes()); !reflect.DeepEqual(got, row.Said) {
+			t.Errorf("%s, with a gateway %t: %v, want %v", row.Backend, row.Gateway, got, row.Said)
+		}
+	}
+	ts := newTestServer(t, nil)
+	ts.srv.cfg.ControlPlane.Backend = ""
+	if got := decode(t, ts.do("GET", path, "", viewerHeaders()).Body.Bytes())["control_plane_backend"]; got != "memory" {
+		t.Errorf("a server that says nothing of it keeps its state in %v", got)
 	}
 }

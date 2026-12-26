@@ -19,8 +19,9 @@ from unittest.mock import patch
 
 import pytest
 from websockets.asyncio.client import ClientConnection
+from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
-from websockets.sync.server import ServerConnection, serve
+from websockets.sync.server import Request, Response, ServerConnection, serve
 
 from provide.uterm.cli._tunnel_socket import say_how_long
 from provide.uterm.cli.inspect import _cmd_inspect
@@ -156,6 +157,41 @@ def test_a_tunnel_that_ends_before_the_first_word_is_told_like_any_other(
     assert isinstance(outcome, SystemExit), outcome
     assert outcome.code == 1
     assert capsys.readouterr().err == "error: the server has ended the tunnel: no longer valid\n"
+
+
+@pytest.mark.parametrize("command", ["share", "tunnel", "inspect"])
+@pytest.mark.parametrize(
+    ("body", "why"),
+    [
+        (b'{"detail": "authentication\\u001b[2J required"}', "authentication[2J required"),
+        (b'{"detail": 5}', "HTTP 401"),
+        (b'{"detail": ""}', "HTTP 401"),
+        (b"[]", "HTTP 401"),
+        (b"\xff not for us", "HTTP 401"),
+        (b"", "HTTP 401"),
+    ],
+)
+def test_a_tunnel_that_is_never_opened_says_why(
+    command: str, body: bytes, why: str, free_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The server says it in the answer to the handshake; there is no connection that it could close."""
+
+    def refuse(_connection: ServerConnection, _request: Request) -> Response:
+        return Response(401, "Unauthorized", Headers({"Content-Length": str(len(body))}), body)
+
+    run = {"share": _cmd_share, "tunnel": _cmd_tunnel, "inspect": _cmd_inspect}[command]
+    args = argparse.Namespace(
+        server="http://127.0.0.1", port=free_port, cmd=["sleep", "60"], token="t", token_file=None, display_name="d"
+    )
+    with serve(lambda _connection: None, "127.0.0.1", 0, process_request=refuse) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"ws://127.0.0.1:{server.socket.getsockname()[1]}/tunnel/t"
+        with patch(f"provide.uterm.cli.{command}._create_tunnel", return_value={"ws_endpoint": url}):
+            outcome = _outcome_of(lambda: run(args))
+        server.shutdown()
+    assert isinstance(outcome, SystemExit), outcome
+    assert outcome.code == 1
+    assert capsys.readouterr().err == f"error: the server does not open the tunnel: {why}\n"
 
 
 @pytest.fixture

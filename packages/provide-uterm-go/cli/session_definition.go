@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sessionid"
@@ -64,7 +65,7 @@ func refused(format string, args ...any) error {
 // textOr is a payload's field as text, or fallback when it has none.
 func textOr(payload map[string]any, field, fallback string) string {
 	if value, given := payload[field]; given {
-		return server.PythonStr(value)
+		return screen.PyStr(value)
 	}
 	return fallback
 }
@@ -100,8 +101,8 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 	if payload["session_id"] == nil {
 		return def, refused("session_id is required")
 	}
-	id := server.PythonStr(payload["session_id"])
-	quoted := server.PythonRepr(id)
+	id := screen.PyStr(payload["session_id"])
+	quoted := screen.PyRepr(id)
 	if !sessionid.IsText(id) {
 		return def, refused(`session_id must match ^[\w\-]+$, got: %s`, quoted)
 	}
@@ -110,16 +111,16 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 	}
 	if known := connectors.RegisteredTypes(); !slices.Contains(known, def.ConnectorType) {
 		return def, refused("connector_type must be one of ['%s'], got: %s",
-			strings.Join(known, "', '"), server.PythonRepr(def.ConnectorType))
+			strings.Join(known, "', '"), screen.PyRepr(def.ConnectorType))
 	}
 	if err := unusableSessionField(payload); err != nil {
 		return def, err
 	}
 	if !knownInputMode(def.InputMode) {
-		return def, refused("input_mode must be %s, got: %s", inputModes, server.PythonRepr(def.InputMode))
+		return def, refused("input_mode must be %s, got: %s", inputModes, screen.PyRepr(def.InputMode))
 	}
 	if !knownVisibility(def.Visibility) {
-		return def, refused("visibility must be %s, got: %s", visibilities, server.PythonRepr(def.Visibility))
+		return def, refused("visibility must be %s, got: %s", visibilities, screen.PyRepr(def.Visibility))
 	}
 	def.SessionID, def.DisplayName = id, cmp.Or(textOr(payload, "display_name", id), id)
 	def.ConnectorConfig, _ = payload["connector_config"].(map[string]any)
@@ -131,7 +132,7 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 		def.Tags = []string{}
 	}
 	if owner, given := payload["owner"]; given && owner != nil {
-		name := server.PythonStr(owner)
+		name := screen.PyStr(owner)
 		def.Owner = &name
 	}
 	if tenant, given := payload["tenant_id"].(string); given {

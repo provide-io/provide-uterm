@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress/inmemory"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
@@ -387,9 +389,10 @@ type engine struct {
 
 var yes = map[string]any{"allow": true, "role": "operator"}
 
-func newEngine(t *testing.T) *engine {
+// newEngine starts an engine, and returns it with a guard that leads to it in memory.
+func newEngine(t *testing.T) (*engine, *egress.Guard) {
 	e := &engine{otherwise: yes}
-	e.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var asked struct{ Action string }
 		body, _ := io.ReadAll(r.Body)
 		if err := json.Unmarshal(body, &asked); err != nil {
@@ -406,9 +409,10 @@ func newEngine(t *testing.T) *engine {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(answer)
-	}))
+	})
+	e.Server = httptest.NewServer(handler)
 	t.Cleanup(e.Close)
-	return e
+	return e, inmemory.Webhook(t, handler)
 }
 
 func (e *engine) says(answers map[string]any, otherwise any) {
@@ -422,9 +426,12 @@ func TestEngineCorpus(t *testing.T) {
 	if len(corpus.Engine) < 1000 {
 		t.Fatalf("%d rows", len(corpus.Engine))
 	}
-	asked := newEngine(t)
-	provider := serverauth.NewWebhookAuthorizationProvider(asked.URL, "", 10, nil)
+	asked, inMemory := newEngine(t)
 	for i, row := range corpus.Engine {
+		provider := serverauth.NewWebhookAuthorizationProvider(inmemory.URL, "", 10, inMemory)
+		if i%100 == 0 { // over a real connection
+			provider = serverauth.NewWebhookAuthorizationProvider(asked.URL, "", 10, nil)
+		}
 		asked.says(nil, yes)
 		w := newWorld(t, corpus, "of the operators", serverauth.NewAuthorizationServiceWith(provider))
 		visit := w.letIn(row.Open.Door, row.Open.Who, row.Open.Link)

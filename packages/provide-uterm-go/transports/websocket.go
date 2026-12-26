@@ -120,11 +120,15 @@ func (t *WebSocketTransport) Connect(ctx context.Context, host string, port int,
 
 	dialCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
-	conn, _, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{
+	conn, resp, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{
 		HTTPClient: httpClient(ctx), HTTPHeader: header,
 	})
 	if err != nil {
-		return fmt.Errorf("failed to connect to %s: %w", shownURL(target), causeWithoutURL(err))
+		err = causeWithoutURL(err)
+		if resp != nil {
+			err = &HandshakeError{Status: resp.StatusCode, Err: err}
+		}
+		return fmt.Errorf("failed to connect to %s: %w", shownURL(target), err)
 	}
 	conn.SetReadLimit(-1) // terminal frames can be large; disable the 32 KiB cap.
 
