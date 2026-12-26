@@ -48,6 +48,10 @@ describe("the nesting of JSON", () => {
     expect(() => parseJson("[1")).toThrow(SyntaxError);
   });
 
+  it("goes on after a text that is empty", () => {
+    expect(nestsDeeperThan('""[[', 1)).toBe(true);
+  });
+
   it("is counted in one pass, whatever a long text holds", () => {
     // Looking at all of it again for each quote would not end within the time of a test. Longer ones do not either
     // where each step is counted, as in a run of the mutation tests.
