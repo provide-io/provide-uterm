@@ -156,7 +156,7 @@ async def test_disconnect_clears_owner_and_leaves_alice() -> None:
     hub.broadcast.reset_mock()
 
     # Bob disconnects
-    await hub.deckmux_on_browser_disconnect("w1", ws_bob, principal=principal_bob)
+    await hub.deckmux_on_browser_disconnect("w1", ws_bob)
 
     # Bob's leave broadcast should have fired
     hub.broadcast.assert_called()

@@ -12,6 +12,11 @@
   who that makes the caller, null for nobody. An answer lets one caller in: its
   digest is remembered for as long as its timestamp could still be good, and
   the header may be spelt in several ways that hold the same digest.
+* ``idp_principal``: who the identity webhook's ``answer``, signed and new, makes
+  the caller; ``principal`` is null for nobody. What is there has to be what it
+  is described as, since a list of scopes that went missing would be a grant
+  nobody meant. What is not there has its default. A role that this server does
+  not know is no grant, and is left out.
 * ``answer_limit``: whether each webhook's ``body``, followed by blanks up to
   ``padded_to`` bytes, is an answer (``taken``). One that is too long is none,
   and no more of it is read. For ``session_webhook`` and the others whose answer
@@ -121,6 +126,51 @@ REPLAYS: list[tuple[str, list[Step]]] = [
 ]
 
 
+IDP_ANSWERS: list[Any] = [
+    {"subject_id": "alice"},
+    {
+        "subject_id": "alice",
+        "roles": ["operator", "viewer"],
+        "scopes": ["a", "b"],
+        "claims": {"team": {"id": 7}},
+        "display_name": "Alice",
+        "something_else": 1,
+    },
+    {"subject_id": " alice "},
+    *({"subject_id": subject} for subject in ("", "  ", None, 7, True, ["alice"], {"id": "alice"})),
+    {},
+    {"roles": ["admin"]},
+    *(
+        {"subject_id": "alice", "roles": roles}
+        for roles in (
+            [],
+            ["superuser"],
+            ["admin", "superuser"],
+            [" Admin "],
+            [""],
+            None,
+            "admin",
+            7,
+            True,
+            {"admin": True},
+            ["admin", 7],
+            ["admin", None],
+            [["admin"]],
+        )
+    ),
+    *(
+        {"subject_id": "alice", "scopes": scopes}
+        for scopes in ([], ["*"], None, "read", 7, {"read": True}, ["read", 7], ["read", None], [["read"]])
+    ),
+    *({"subject_id": "alice", "claims": claims} for claims in ({}, None, [], [["a", 1]], "a", 7)),
+    *({"subject_id": "alice", "display_name": name} for name in ("", None, 7, ["Alice"], {"en": "Alice"})),
+    [],
+    [{"subject_id": "alice"}],
+    "alice",
+    None,
+    7,
+]
+
 OWNER_ANSWERS: list[dict[str, Any]] = [
     {"owner": "alice"},
     {"owner": "alice.admin:x_1@host-01"},
@@ -203,6 +253,24 @@ async def _replay_case(name: str, steps: list[Step]) -> dict[str, Any]:
             }
         )
     return {"name": name, "steps": rows}
+
+
+async def _principal_case(answer: Any) -> dict[str, Any]:
+    body = json.dumps(answer).encode()
+    headers = {"X-Uterm-Signature": build_webhook_signature(SECRET, body, str(NOW)), "X-Uterm-Timestamp": str(NOW)}
+    response = httpx2.Response(200, headers=headers, content=body)
+    asker: Any = SimpleNamespace(headers={}, cookies={})
+    with (
+        mock.patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", _answering(response)),
+        mock.patch.object(egress, "_resolve_cached", mock.AsyncMock(return_value=("192.0.2.1",))),
+        mock.patch("provide.uterm.server.webhook_signing.time.time", return_value=NOW),
+    ):
+        who = await WebhookIdentityProvider(URL, SECRET).resolve_principal(asker)
+    if who is None:
+        return {"answer": answer, "principal": None}
+    lists = {"roles": sorted(who.roles), "scopes": sorted(who.scopes)}
+    said = {"subject_id": who.subject_id, "claims": who.claims, "display_name": who.display_name}
+    return {"answer": answer, "principal": {**said, **lists}}
 
 
 async def _ask_identity() -> bool:
@@ -349,6 +417,7 @@ def main() -> None:
     corpus = {
         "secret": SECRET,
         "idp_replay": [asyncio.run(_replay_case(*case)) for case in REPLAYS],
+        "idp_principal": [asyncio.run(_principal_case(answer)) for answer in IDP_ANSWERS],
         "answer_limit": [
             asyncio.run(_limit_case(*asker, padded_to))
             for asker in ASKERS

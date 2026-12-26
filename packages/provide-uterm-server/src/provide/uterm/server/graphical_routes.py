@@ -60,6 +60,8 @@ GRAPHICAL_TARGETS_PATH = "/api/graphical-targets"
 CAP_READ = "graphical.target.read"
 CAP_MANAGE = "graphical.target.manage"
 MAX_GRAPHICAL_TARGET_PAGE = 200
+# What ``public_copy`` takes off every answer.
+_NEVER_SHOWN = ("secret", "ca_secret_ref", "client_cert_secret_ref", "client_key_secret_ref")
 
 
 def _principal(request: Request) -> Principal:
@@ -276,6 +278,13 @@ def create_graphical_router() -> APIRouter:
             raise _map_route_error(err) from err
         if existing is None:
             raise _graphical_error(404, ERR_NOT_FOUND, "graphical target not found")
+        # Whoever sends back what they were shown leaves these out without knowing.
+        # Dropped, they would lock everybody out of the console; kept, they would
+        # go to the address in the update, which may be another.
+        left_out = [name for name in _NEVER_SHOWN if name not in body and getattr(existing, name) is not None]
+        if left_out:
+            message = f"{', '.join(left_out)} is set and not in the update: send it again, or null to remove it"
+            raise _graphical_error(422, ERR_INVALID_PAYLOAD, message)
 
         payload.target_id = target_id
         payload.tenant_id = existing.tenant_id
