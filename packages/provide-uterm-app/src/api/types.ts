@@ -52,6 +52,8 @@ export interface AppBootstrap {
   assets_path: string;
   session_id?: string;
   surface?: SessionSurface;
+  /** On the dashboard: whether people may log in with an SSH key, through a gateway. */
+  ssh_keys?: boolean;
 }
 
 export interface QuickConnectPayload {

@@ -19,7 +19,7 @@ import math
 import time
 from dataclasses import dataclass, replace
 from enum import Enum
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from provide.uterm.server.authorization_webhook import unanswered
 from provide.uterm.server.bridge.routes.rest_gui import CAP_ATTACH, CAP_DRIVE
@@ -61,12 +61,17 @@ ADMITTED_ROLE = "uterm_admitted_role"
 ADMITTED_ADHOC = "uterm_admitted_adhoc"
 
 
-def good_until(token: str, kind: str, tokens: Mapping[str, object]) -> float:
+def good_until(token: object, kind: str, tokens: Mapping[str, object]) -> float:
     """When *token* ends as the *kind* of token of a session that has *tokens*; long ago if it is not that."""
-    if not verify_token(token, str(tokens.get(f"{kind}_token_hash", ""))):
+    if not _is_the(token, kind, tokens):
         return -math.inf
     expires_at = tokens.get("expires_at")
     return float(expires_at) if isinstance(expires_at, int | float) else math.inf
+
+
+def _is_the(token: object, kind: str, tokens: Mapping[str, object]) -> bool:
+    token_hash = tokens.get(f"{kind}_token_hash")
+    return isinstance(token, str) and isinstance(token_hash, str) and verify_token(token, token_hash)
 
 
 class _May(Enum):
@@ -113,8 +118,7 @@ class SessionJudge:
 
     def lost(self, visit: Visit) -> bool:
         if visit.door == AGENT:
-            token = self._tunnel_tokens.get(visit.session_id, {}).get("worker_token_hash", "")
-            return not verify_token(str(visit.state[AGENT_TOKEN]), str(token))
+            return not _is_the(visit.state[AGENT_TOKEN], "worker", self._tunnel_tokens.get(visit.session_id, {}))
         left = self._left(visit)
         return left.link_gone or left.key_gone or self._sign_in_expiry(visit) <= self._clock()
 
@@ -127,12 +131,13 @@ class SessionJudge:
         if visit.door == AGENT:
             return math.inf
         now = self._clock()
-        ends = [self._link_expiry(visit), self._key_expiry(visit), self._sign_in_expiry(visit)]
-        return min((end - now for end in ends if end > now), default=math.inf)
+        ends = (math.inf, self._link_expiry(visit), self._key_expiry(visit), self._sign_in_expiry(visit))
+        return min(end - now for end in ends if end > now)
 
     @staticmethod
     def _principal(visit: Visit) -> Principal | None:
-        return cast("Principal | None", visit.state.get("uterm_principal"))
+        principal: Principal | None = visit.state.get("uterm_principal")
+        return principal
 
     def _sign_in_expiry(self, visit: Visit) -> float:
         principal = self._principal(visit)
@@ -145,7 +150,7 @@ class SessionJudge:
             return math.inf
         kind = "share" if principal.link.tunnel_share else "control"
         tokens = self._tunnel_tokens.get(visit.session_id, {})
-        return good_until(str(visit.state.get("uterm_share_token", "")), kind, tokens)
+        return good_until(visit.state.get("uterm_share_token"), kind, tokens)
 
     def _key_expiry(self, visit: Visit) -> float:
         principal = self._principal(visit)
@@ -154,9 +159,11 @@ class SessionJudge:
         # A key is never forgotten here: one that is not known is a name that
         # an identity provider gave somebody.
         key = self._api_keys.find(principal.subject_id.removeprefix(_SUBJECT_OF_KEY))
-        if key is None or (key.expires_at is None and not key.revoked):
+        if key is None:
             return math.inf
-        return -math.inf if key.revoked else cast("float", key.expires_at)
+        if key.revoked:
+            return -math.inf
+        return math.inf if key.expires_at is None else key.expires_at
 
     def _left(self, visit: Visit) -> _Left:
         principal, now = self._principal(visit), self._clock()
@@ -165,6 +172,7 @@ class SessionJudge:
         link_gone, key_gone = self._link_expiry(visit) <= now, self._key_expiry(visit) <= now
         link = None if link_gone else principal.link
         if key_gone:
+            # Somebody who only has a link, as one is who never signed in.
             left = None if link is None else replace(link, link=link)
         elif link_gone and principal.is_only_a_link:
             left = None
@@ -186,13 +194,11 @@ class SessionJudge:
         if left.principal is None:
             return replace(ended, status=401, detail="authentication required")
         async with self._room:
-            return await self._ask(visit, left, ended)
+            return await self._ask(visit, left.principal, ended, less=left.link_gone or left.key_gone)
 
-    async def _ask(self, visit: Visit, left: _Left, ended: End) -> End | None:
-        principal = cast("Principal", left.principal)
+    async def _ask(self, visit: Visit, principal: Principal, ended: End, *, less: bool) -> End | None:
         session = self._definition(visit.session_id)
-        less = left.link_gone or left.key_gone
-        if session is None and not visit.state.get(ADMITTED_ADHOC, False):
+        if session is None and not visit.state.get(ADMITTED_ADHOC):
             # The session was deleted. Nothing more comes of it, and one that is
             # made with its id ends what is still open.
             return ended if less else None
@@ -226,16 +232,17 @@ class SessionJudge:
                 return _May.NOTHING
             lower = _ROLES.index(now.role) < _ROLES.index(visit.state[ADMITTED_ROLE])
             return _May.LESS if lower or (now.only_watches and _was_among_them(visit)) else _May.ALL
-        # Only a terminal is opened of a session that has no definition.
-        defined = cast("SessionDefinition", session)
+        if session is None:
+            # Only a terminal is opened of a session that has no definition.
+            return _May.NOTHING
         if visit.door == READER:
-            if not await authz.can_read_session(principal, defined):
+            if not await authz.can_read_session(principal, session):
                 return _May.NOTHING
-            as_before = not _was_among_them(visit) or await authz.reaches(principal, defined)
+            as_before = not _was_among_them(visit) or await authz.reaches(principal, session)
             return _May.ALL if as_before else _May.LESS
         if visit.door == CONSOLE and not await authz.has_capability(principal, CAP_ATTACH):
             return _May.NOTHING
-        return _May.ALL if await authz.can_drive_session(principal, defined, CAP_DRIVE) else _May.NOTHING
+        return _May.ALL if await authz.can_drive_session(principal, session, CAP_DRIVE) else _May.NOTHING
 
 
 def _was_among_them(visit: Visit) -> bool:

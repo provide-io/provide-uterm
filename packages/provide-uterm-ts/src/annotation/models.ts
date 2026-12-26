@@ -50,7 +50,13 @@ export interface DetectionRule {
   ruleId: string;
   /** The label an annotation gets. */
   label: string;
-  /** What it looks for. */
+  /**
+   * What it looks for, as {@link firstMatch} reads it. It must not be global.
+   *
+   * If it has a group named `found`, a match in which that has no part is none.
+   * So it can pass at once over text in which one beginning after the other
+   * would read all the rest in vain.
+   */
   pattern: RegExp;
   /** How much a match matters. */
   severity: string;
@@ -60,6 +66,20 @@ export interface DetectionRule {
   eventTypes: ReadonlySet<string>;
   /** Only the first rule to match a category produces an annotation. */
   category: string;
+}
+
+/** Where a rule's pattern first matches, or nothing. */
+export function firstMatch(pattern: RegExp, text: string): RegExpExecArray | null {
+  const first = pattern.exec(text);
+  if (first?.groups === undefined || !("found" in first.groups) || first.groups.found !== undefined) {
+    return first;
+  }
+  for (const match of text.matchAll(new RegExp(pattern.source, `${pattern.flags}g`))) {
+    if (match.groups?.found !== undefined) {
+      return match;
+    }
+  }
+  return null;
 }
 
 /** Shared: an encoder holds no state between calls. */

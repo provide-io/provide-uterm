@@ -439,8 +439,12 @@ class ServerBindConfig(ServerBaseModel):
     @model_validator(mode="after")
     def _derive_public_base_url(self) -> ServerBindConfig:
         if not self.public_base_url:
-            self.assume_public_base_url(f"http://{self.host}:{self.port}")
+            self.assume_public_base_url(self.listens_at("http"))
         return self
+
+    def listens_at(self, scheme: str) -> str:
+        """The URL of where the server listens."""
+        return f"{scheme}://{f'[{self.host}]' if ':' in self.host else self.host}:{self.port}"
 
     def assume_public_base_url(self, url: str) -> None:
         """Take *url* for the server's address, though nobody has said that it is."""

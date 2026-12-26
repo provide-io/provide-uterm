@@ -49,15 +49,22 @@ public sealed partial class UtermServer
     /// <summary>Who is calling. Asked for once in a request, however many times it is needed.</summary>
     private async Task<Principal> Authenticate(HttpContext ctx)
     {
-        if (ctx.Items[CallerKey] is not Principal caller)
+        if (ctx.Items[CallerKey] is not Grounds caller)
         {
-            caller = await IdentifyAsync(ctx).ConfigureAwait(false);
-            if (TunnelLink(ctx) is { } link) caller = caller.With(link);
+            var principal = await IdentifyAsync(ctx).ConfigureAwait(false);
+            caller = TunnelLink(ctx) is { Link: var link, Token: var token }
+                ? new Grounds { Principal = principal.With(link), LinkToken = token }
+                : new Grounds { Principal = principal };
             ctx.Items[CallerKey] = caller;
+            LetIn(ctx, _ => caller);
+            if (VisitOf(ctx) is { Door: Door.Reader } waiting) _visits.LookAgainInTime(waiting);
         }
 
-        return caller;
+        return caller.Principal!;
     }
+
+    /// <summary>What whoever has made this request came with. He has been <see cref="Authenticate">asked</see> before.</summary>
+    private static Grounds GroundsOf(HttpContext ctx) => (Grounds)ctx.Items[CallerKey]!;
 
     private async Task<Principal> IdentifyAsync(HttpContext ctx)
     {

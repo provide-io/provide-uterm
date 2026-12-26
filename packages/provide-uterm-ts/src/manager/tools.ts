@@ -35,7 +35,7 @@ export function askInProcess(manager: AgentManager): AskManager {
     // No address is asked: it only makes a URL of the path.
     const request = new Request(new URL(path, "http://manager"), {
       method,
-      ...(body !== undefined && { body: JSON.stringify(body) }),
+      ...(body !== undefined && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     });
     const answer = await answerRequest(manager, request);
     return { status: answer.status, data: await answer.json() };

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { MemoryControlPlane } from "../controlplane/index.ts";
+import { type LogRecord, setLogSink } from "../telemetry/index.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { ask, NOW, serve, VIEWER } from "../testing/served.ts";
 import { built } from "../testing/sharing.ts";
@@ -82,6 +83,15 @@ describe("what is there after a restart", () => {
   });
 });
 
+it("is written down in the log of the server when no other is given", async () => {
+  const lines: LogRecord[] = [];
+  onTestFinished(setLogSink((line) => void lines.push(line)));
+  await (await serve().app.start())();
+  expect(lines.filter(({ msg }) => msg === "server_durability").map(({ name }) => name)).toEqual([
+    "provide.uterm.server",
+  ]);
+});
+
 describe("who may run several copies", () => {
   it.each([
     [{}, []],
@@ -148,6 +158,11 @@ describe("the control plane of a server", () => {
     expect(reap).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(reap.mock.calls).toEqual([[{ now: NOW, retentionS: 5 }]]);
+    const error = new Error("disk full");
+    const said = vi.spyOn(app.hub.logger, "error").mockReturnValue(undefined);
+    reap.mockRejectedValueOnce(error);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(said.mock.calls).toEqual([[{ error, name: "control_plane_reap" }, "background_service_failed"]]);
     await stop();
   });
 });
