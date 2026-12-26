@@ -174,6 +174,20 @@ async def test_cmd_kv_get_shows_text_that_can_be_sent():
     )
 
 
+class _JsNull:
+    """What a Worker's registry gives for a key that is not there: no ``None``, and only falsy."""
+
+    def __bool__(self) -> bool:
+        return False
+
+
+async def test_cmd_kv_get_of_a_key_that_is_not_there_at_the_edge():
+    kv = AsyncMock()
+    kv.get = AsyncMock(return_value=_JsNull())
+    [said] = await make_dispatcher(make_kv_ctx(kv)).dispatch("kv get s1")
+    assert "key not found: session:s1" in said
+
+
 async def test_cmd_kv_get_exception():
     kv = AsyncMock()
     kv.get = AsyncMock(side_effect=Exception("get error"))

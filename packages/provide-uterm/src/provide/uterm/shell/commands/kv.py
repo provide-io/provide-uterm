@@ -103,7 +103,8 @@ async def cmd_kv(ctx: dict[str, Any], arg: str) -> list[str]:
         full_key = key_arg if key_arg.startswith(_KV_PREFIX) else _KV_PREFIX + key_arg
         try:
             value = await kv.get(full_key)
-            if value is None:
+            # A key that is not there gives a Worker JavaScript's null, which is only falsy.
+            if not value and value != "":
                 return [info_msg(f"key not found: {full_key}") + PROMPT]
             return [f"{DIM}{full_key}{RESET}\r\n{entry_as_shown(str(value))}\r\n" + PROMPT]
         except Exception as exc:
