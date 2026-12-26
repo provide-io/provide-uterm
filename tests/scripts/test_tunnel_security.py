@@ -1,0 +1,95 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""Check the short five-port security run before spending time on full suites."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts import run_tunnel_security as gate
+
+
+@pytest.fixture
+def cases(tmp_path: Path) -> Path:
+    for path in gate.FIXTURES:
+        dest = tmp_path / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / path, dest)
+    return tmp_path
+
+
+def test_reviewed_cases_cover_both_sides_of_the_limits() -> None:
+    gate.validate(ROOT)
+    assert tuple(gate.SUITES) == ("rust", "python", "go", "typescript", "csharp")
+
+
+@pytest.mark.parametrize("name", ["gateway_redirects", "inspect_actions", "tunnel_registration", "tunnelclient_golden"])
+def test_missing_edge_fails_before_execution(cases: Path, name: str) -> None:
+    path = next(cases / item for item in gate.FIXTURES if item.endswith(f"{name}.json"))
+    data = json.loads(path.read_text())
+    if name == "gateway_redirects":
+        data["rejected"].remove("/\u008a")
+    elif name == "inspect_actions":
+        data[:] = [row for row in data if row["accept"]]
+    elif name == "tunnel_registration":
+        data[0]["padding"] -= 1
+    else:
+        data["message_limits"].pop()
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match=name):
+        gate.validate(cases)
+
+
+def test_a_changed_verdict_with_the_same_number_of_rows_fails(cases: Path) -> None:
+    path = cases / "spec/inspect_actions.json"
+    data = json.loads(path.read_text())
+    for row in data:
+        if row["text"] == "[]":
+            row["accept"] = True
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="inspect_actions"):
+        gate.validate(cases)
+
+
+def test_no_runner_starts_before_all_requested_tools_exist(monkeypatch) -> None:
+    monkeypatch.setattr(shutil, "which", lambda name: None if name == "dotnet" else name)
+    monkeypatch.setattr(gate, "run", lambda *_: pytest.fail("started before all tools checked"))
+    with pytest.raises(FileNotFoundError, match="dotnet"):
+        gate.execute(["rust", "csharp"])
+
+
+@pytest.mark.parametrize("backend", ["rust", "python", "go", "typescript", "csharp"])
+def test_successful_process_with_skipped_or_missing_cases_fails(backend: str) -> None:
+    suite = gate.SUITES[backend]
+    with pytest.raises(ValueError):
+        gate.verify(suite, "0 failed\n" + "\n".join(f"SKIPPED {name}" for name in suite.required))
+
+
+def test_one_skipped_registration_among_passes_is_detected() -> None:
+    suite = gate.SUITES["python"]
+    rest = [f"{name} PASSED" for name in suite.required if name != "test_registration_limits"]
+    passed = [f"test_registration_limits[{index}] PASSED" for index in range(27)]
+    gate.verify(suite, "\n".join(rest + passed))
+    with pytest.raises(ValueError, match="test_registration_limits"):
+        gate.verify(suite, "\n".join(rest + passed[:-1] + ["test_registration_limits[26] SKIPPED"]))
+
+
+@pytest.mark.parametrize("value", [-1, 0.5, False, 1000000])
+def test_registration_padding_must_be_a_bounded_integer(cases: Path, value: object) -> None:
+    path = cases / "spec/tunnel_registration.json"
+    data = json.loads(path.read_text())
+    data[-1]["padding"] = value
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="tunnel_registration"):
+        gate.validate(cases)

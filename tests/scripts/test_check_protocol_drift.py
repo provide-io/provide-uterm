@@ -287,3 +287,11 @@ def test_a_site_declaring_no_capture_channels_is_an_error(monkeypatch, tmp_path:
     errors = check_protocol_drift.check_capture_channels()
 
     assert any("no capture channel declarations" in error for error in errors)
+
+
+def test_tunnel_security_changes_require_the_protocol_matrix(monkeypatch) -> None:
+    for source in ("gateway_redirects", "inspect_actions", "tunnel_registration"):
+        path = f"spec/{source}.json"
+        monkeypatch.setattr(check_protocol_drift, "_changed_files", lambda _ref, path=path: [path])
+        errors = check_protocol_drift.check_docs_followed("base")
+        assert errors and path in errors[0]
