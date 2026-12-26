@@ -29,6 +29,7 @@ from provide.uterm.control_channel import (
     encode_control_frame,
     encode_terminal_data,
 )
+from provide.uterm.file_io import keep_to_owner, write_private
 from provide.uterm.gateway._iac_negotiate import IacNegotiator
 
 logger = get_logger(__name__)
@@ -53,6 +54,7 @@ def _read_token(path: Path) -> dict[str, Any] | None:
     keyed by player id. Returns ``None`` if the file is missing, empty, or
     unparseable (stale format, partial write, etc).
     """
+    keep_to_owner(path)
     try:
         raw = path.read_text().strip()
     except (FileNotFoundError, OSError):
@@ -74,7 +76,7 @@ def _write_token(path: Path, token: str, player_id: int | None = None) -> None:
     """Persist a token record to disk with 0600 file / 0700 parent perms.
 
     The parent dir and the file are created at their restrictive modes
-    atomically — a umask-guarded ``mkdir`` and an ``os.open(..., 0o600)`` — not
+    atomically — a umask-guarded ``mkdir`` and :func:`write_private` — not
     created at the process umask and chmod-ed afterwards. The old
     create-then-chmod sequence left a brief window in which the bearer token
     was world-readable on a shared host (TOCTOU).
@@ -82,7 +84,6 @@ def _write_token(path: Path, token: str, player_id: int | None = None) -> None:
     payload: dict[str, object] = {"token": token}
     if player_id is not None:
         payload["player_id"] = player_id
-    data = json.dumps(payload).encode()
     old_umask = os.umask(0o077)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -90,11 +91,7 @@ def _write_token(path: Path, token: str, player_id: int | None = None) -> None:
         # newly created paths).
         with contextlib.suppress(OSError):
             path.parent.chmod(0o700)
-        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        try:
-            os.write(fd, data)
-        finally:
-            os.close(fd)
+        write_private(path, json.dumps(payload))
     finally:
         os.umask(old_umask)
 

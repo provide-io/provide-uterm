@@ -11,6 +11,8 @@ from urllib.parse import unquote, urlparse
 
 import aiosqlite
 
+from provide.uterm.file_io import keep_to_owner
+
 # sqlite:///C:/Users/... yields urlparse path "/C:/Users/..." — a leading "/"
 # before a Windows drive letter, which Path() treats as a literal (invalid)
 # folder segment rather than a drive-anchored path. The lookahead (rather than
@@ -87,10 +89,20 @@ def resolve_database_path(database_url: str) -> str:
 
 
 async def connect_sqlite(database_url: str, *, busy_timeout_ms: int = 5_000, wal: bool = True) -> aiosqlite.Connection:
-    """Open a SQLite connection with the baseline bootstrap pragmas applied."""
+    """Open a SQLite connection with the baseline bootstrap pragmas applied.
+
+    The database holds tokens, so its files are for their owner alone. SQLite
+    gives those it makes beside it the mode that the database has.
+    """
     database_path = resolve_database_path(database_url)
     if database_path != ":memory:":
-        Path(database_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+        path = Path(database_path).expanduser()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            path.touch(0o600)
+        for each in (path, Path(f"{path}-wal"), Path(f"{path}-shm")):
+            keep_to_owner(each)
+        database_path = str(path)
     conn = await aiosqlite.connect(database_path)
     try:
         conn.row_factory = sqlite3.Row
