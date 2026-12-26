@@ -21,7 +21,8 @@ import {
 import { frameForTunnel, isTunnel, TUNNEL_SCREEN_CHARS } from "./index.ts";
 
 /** What the reference passes on of what an agent says about requests. */
-const { tunnel_http: ABOUT_REQUESTS } = loadGolden<{
+const { tunnel_http: ABOUT_REQUESTS, tunnel_control: ABOUT_THE_TUNNEL } = loadGolden<{
+  tunnel_control: { name: string; payload: string; viewer: Record<string, unknown>[] }[];
   tunnel_http: { name: string; payload: string; viewer: Record<string, unknown>[] }[];
 }>("workerframes_golden.json");
 /** The same of the Python Worker, and how it tells an agent something. */
@@ -230,6 +231,16 @@ describe("who may type into a tunnel", () => {
     await send(app, agent, encodeControl({ type: "resize", input_mode: "hijack" }));
     expect(states(browser)).toEqual([]);
   });
+
+  // The snapshots of an agent are what the hosted server reads and a Worker does not.
+  it.each(ABOUT_THE_TUNNEL.filter(({ name }) => name.includes("mode")))(
+    "is what the hosted server makes of it: $name",
+    async ({ payload, viewer }) => {
+      const { app, agent, browser } = await running();
+      await send(app, agent, encodeFrame(CHANNEL_CONTROL, Buffer.from(payload)));
+      expect(browser.take()).toEqual(viewer.map((frame) => expect.objectContaining(frame)));
+    },
+  );
 
   it("does not change under whoever holds the keyboard", async () => {
     const { app, agent, browser } = await running();
