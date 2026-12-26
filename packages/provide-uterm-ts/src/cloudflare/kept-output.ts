@@ -41,8 +41,7 @@ const redacted = (data: string): string => String(redactFrameFields({ type: "ter
  * first half of a password that no rule knows any more.
  */
 function printed(text: string): string {
-  // No character is longer than two units, so this has one more than is looked through, if there is.
-  const characters = Array.from(text.slice(0, 2 * LOOKED_THROUGH + 2));
+  const characters = Array.from(text);
   if (characters.length <= LOOKED_THROUGH) {
     return Array.from(redacted(text)).slice(0, MAX_EVENT_DATA_CHARS).join("");
   }

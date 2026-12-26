@@ -154,6 +154,18 @@ describe("what is kept of a session's output", () => {
     expect(await keptOfPrinted(`${fill(most, " token=half").replaceAll("-", "\u{1f600}")}s`)).toMatch(/\u{1f600} $/u);
   });
 
+  it("goes no further than that, though what is there became short", async () => {
+    const long = `password=${"x".repeat(100)} `; // pragma: allowlist secret
+    const [start, short] = [long.repeat(100), `${MASKED} `.repeat(100)];
+    const words = "ab ".repeat(20_000);
+    const left = 2 * MAX_EVENT_DATA_CHARS - start.length;
+    expect(await keptOfPrinted(start + words)).toBe(short + words.slice(0, left - (left % 3)));
+    // The last word is left out only if what is kept without it is as long as an event may be.
+    const first = `${start.slice(0, 50 * long.length).padEnd(MAX_EVENT_DATA_CHARS - 1, "-")} `;
+    expect(await keptOfPrinted(first + "c".repeat(100_000))).toMatch(/- c{4000,}$/);
+    expect(await keptOfPrinted(`-${first}${"c".repeat(100_000)}`)).toMatch(/- $/);
+  });
+
   it("is a word that has no end within that, as far as it is kept", async () => {
     const lead = "a ";
     expect(await keptOfPrinted(lead + "b".repeat(100_000))).toBe(lead + "b".repeat(MAX_EVENT_DATA_CHARS - lead.length));
