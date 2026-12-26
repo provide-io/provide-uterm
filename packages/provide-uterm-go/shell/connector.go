@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"net/http"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -33,6 +34,10 @@ type ConnectorConfig struct {
 	// Context provides the typed CF bindings (Env / Storage / ListKVSessions).
 	// When nil a context with Values=ExtraCtx is built.
 	Context *Context
+	// Web makes each request that a command asks of the web, and refuses the one
+	// that may not be made. A redirect is an answer to it: where that leads is
+	// asked as another request. Nil goes wherever it is told.
+	Web http.RoundTripper
 }
 
 // UshellConnector is an interactive REPL connector that needs no external
@@ -72,11 +77,15 @@ func NewUshellConnector(sessionID string, cfg ConnectorConfig) *UshellConnector 
 	if display == "" {
 		display = sessionID
 	}
+	dispatcher := NewCommandDispatcher(dctx)
+	if cfg.Web != nil {
+		dispatcher.web = cfg.Web
+	}
 	return &UshellConnector{
 		sessionID:   sessionID,
 		displayName: display,
 		buf:         NewLineBuffer(),
-		dispatcher:  NewCommandDispatcher(dctx),
+		dispatcher:  dispatcher,
 		pollSleep:   time.Sleep,
 		pollDelay:   defaultPollDelay,
 	}
