@@ -158,7 +158,7 @@ next drift fails a test rather than sitting here. `mcp_supported` and
 `false`; the frame schema defaults them to `false` for a consumer that reads
 them positionally.
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | `hello.hijack_control` | `ws` | `ws` |
 | `hello.hijack_step_supported` | `true` | `true` |
@@ -180,7 +180,7 @@ them positionally.
 
 Opt-in feature. Enabled on FastAPI by passing `resume_store` to `TermHub`; always enabled on the CF backend (SQLite-backed).
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | `hello.resume_supported` | `true` when store configured, else absent | `true` always |
 | `hello.resume_token` | opaque token (256-bit, urlsafe) | the same, and a digest of whom it was given to (corpus `cfresumetoken`) |
@@ -257,7 +257,7 @@ Flags: `0x00` = data, `0x01` = EOF (half-close).
 
 ### Tunnel endpoints
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | Agent endpoint | `WSS /tunnel/{worker_id}` — registers a *tunnel* worker | `WSS /tunnel/{tunnel_id}` (via DO) — registers an *ordinary* worker socket in the Python Worker, a *tunnel* worker in the TypeScript one |
 | Browser endpoint | `WSS /ws/browser/{id}/term` | same |
@@ -291,7 +291,7 @@ and pinned as row 11 of
 
 ### Tunnel auth
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | Agent auth | Global `worker_bearer_token` OR per-session `worker_token`; a `TermHub` that a program builds without a token admits no worker unless it passes `allow_workers_without_token=True` | same; the worker does not start without `WORKER_BEARER_TOKEN` |
 | Share token | `uterm_tunnel_{id}` cookie only after invite bootstrap | `uterm_tunnel_{id}` cookie only after invite bootstrap |
@@ -305,7 +305,7 @@ and pinned as row 11 of
 
 ### HTTP inspection (channel 0x03)
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | Channel 0x03 broadcast | `hub.broadcast()` + `hub.append_event()` | `runtime.broadcast_worker_frame()` |
 | HTTP req/res JSON | Parsed, tagged `_channel: "http"`, broadcast to browsers | same |
@@ -472,7 +472,7 @@ and refuse the same files.
   missing key that has a default takes the model's (`display_name` the id,
   `input_mode` `open`, `auto_start` true, `tags` `[]`, `recording_enabled`
   null, `created_at` now, `ephemeral` and `presence` false,
-  `auto_transfer_idle_s` 30, `keystroke_queue` `display`). `session_id`,
+  `auto_transfer_idle_s` 30, `keystroke_queue` `display`, `keystroke_replay_confirm` true). `session_id`,
   `connector_type`, `connector_config`, `owner`, `tenant_id` and `visibility`
   are never defaulted, since a default would change what the session connects to
   or who reads it: without one, `bad session: <key>`. A `tenant_id` is null or
@@ -599,7 +599,7 @@ That is unchanged from today — the shim has no reconnect logic (C9).
 
 Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | `GET /api/health` | served (no auth) | served (no auth) |
 | Response: `status` | `"ok"` or `"unavailable"` | `"ok"` (via `ok: true`) |
@@ -613,7 +613,7 @@ Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 
 ## Security headers
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | `security.mode` | `"strict"` / `"dev"` (SecurityConfig) | `SECURITY_MODE` env var |
 | Content-Security-Policy | strict: full CSP; dev: not set | same |
@@ -628,20 +628,37 @@ Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 
 ## DeckMux (collaborative presence)
 
-Real-time collaborative presence for terminal sessions. Enabled per session with `presence: true`.
+Set `presence: true` on a session to share a participant roster and coordinate
+turns. Defined sessions default to private participation with presence off.
+Watch-only links receive no roster. Taking a turn leaves access checks, input
+mode and the hijack lease in force.
+
+A participant can request an unclaimed turn, release their own turn, or wait
+behind the current holder. With waiters, the holder gets a warning up to ten
+seconds before the idle timeout. Typing restarts the timer. Set
+`auto_transfer_idle_s` to zero to disable automatic handover. The default
+is 30 seconds.
+
+Each waiting tab can queue up to 256 characters. Only that tab receives its
+queued text. The default `keystroke_queue: display` shows control characters
+as symbols. With `keystroke_queue: replay` the browser asks for confirmation
+before sending the queued input through the usual input path. Declining
+discards it. Set `keystroke_replay_confirm: false` only if automatic replay
+is appropriate even when the terminal prompt may have changed. Disconnecting
+discards queued text. Worker hibernation also clears pending turns and text.
 
 On the server, `user_id` is the tenant, a slash and the subject of whoever signed in
 (`acme/alice`; `/alice` for somebody without a tenant), and `name` is what to show. It
 is one person however many tabs they have. A browser without an identity gets an id of
 its own. The Worker names connections, not people.
 
-| Capability | FastAPI backend | Cloudflare backend |
+| Capability | Hosted servers | Cloudflare backend |
 |---|---|---|
 | Session config: `presence` | `SessionDefinition.presence` | KV session entry |
 | `presence_update` relay | TermHub broadcast | DO broadcast |
 | `presence_sync` on join | sent from hub mixin | sent from DO |
 | `presence_leave` on disconnect | sent from hub mixin | sent from DO |
-| `control_request` / `control_transfer` | via hijack lease system | via DO lease state |
+| `control_request` / `control_transfer` | Advisory turn per session | Advisory turn per Durable Object |
 | Auto-transfer (idle owner) | background check in hub | event-driven in DO |
 | Keystroke queue | in-memory buffer | in-memory buffer |
 | Hibernation recovery | N/A (always running) | ephemeral re-announce |
@@ -656,21 +673,16 @@ its own. The Worker names connections, not people.
 |---|---|---|
 | Browser -> Server | `presence_update` | `scroll_line`, `scroll_range`, `selection`, `pin`, `typing` |
 | Browser -> Server | `queued_input` | `keys` (buffered keystrokes from non-owner) |
-| Browser -> Server | `control_request` | `target` (user to request control from) |
+| Browser -> Server | `control_request` | No additional fields |
 | Server -> Browser | `presence_update` | `user_id`, `name`, `color`, `role`, scroll/selection/pin state |
 | Server -> Browser | `presence_sync` | `users` (full state array), `config`; `your_id` (which of them the browser is) in the one it gets as it connects |
 | Server -> Browser | `presence_leave` | `user_id` |
 | Server -> Browser | `control_transfer` | `from_user_id`, `to_user_id`, `reason`, `queued_keys` |
-| Server -> Browser | `auto_transfer_warning` | `seconds_remaining` |
+| Server -> Browser | `auto_transfer_warning` | `from_user_id`, `to_user_id`, `seconds_remaining` |
 
-These are the seven message types defined in
-`packages/provide-uterm/src/provide/uterm/deckmux/_protocol.py`. Control is
-*requested* via a `control_request` and *granted* via a single
-`control_transfer` whose `reason` is one of `handover`, `auto_idle`,
-`admin_takeover`, or `lease_expired`; there are no separate
-handover/deny/notification/denied message types — those flows are handled by the
-hijack lease system. `auto_transfer_warning` is the only idle-warning
-Server -> Browser message.
+A `control_transfer` announces the new owner. An empty `to_user_id` means
+the turn is free. Manual changes use `handover` and idle transfers use
+`auto_idle`. Other participants receive an empty `queued_keys` field.
 
 All messages use the existing control channel (DLE+STX JSON framing). 200ms client-side debounce on presence updates. The deckmux module is part of the `provide-uterm` core package.
 
