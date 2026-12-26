@@ -1,0 +1,797 @@
+{
+ "limits": {
+  "max_line_bytes": 16384,
+  "min_rsa_bits": 3072,
+  "max_rsa_bits": 16384,
+  "max_name_chars": 64
+ },
+ "lines": [
+  {
+   "name": "Ed25519",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "key_type": "ssh-ed25519",
+   "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "fingerprint": "SHA256:PWLU1QYAxh62btyrWazgZOa99cgpEyMnktcJ+DfW/yE"
+  },
+  {
+   "name": "with a comment",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7 alice@laptop",
+   "key_type": "ssh-ed25519",
+   "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "fingerprint": "SHA256:PWLU1QYAxh62btyrWazgZOa99cgpEyMnktcJ+DfW/yE"
+  },
+  {
+   "name": "with a comment of several words",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7 Alice's  laptop \u2615",
+   "key_type": "ssh-ed25519",
+   "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "fingerprint": "SHA256:PWLU1QYAxh62btyrWazgZOa99cgpEyMnktcJ+DfW/yE"
+  },
+  {
+   "name": "with a line break at the end",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7 alice@laptop\n",
+   "key_type": "ssh-ed25519",
+   "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "fingerprint": "SHA256:PWLU1QYAxh62btyrWazgZOa99cgpEyMnktcJ+DfW/yE"
+  },
+  {
+   "name": "with a line break as Windows writes it",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7 alice@laptop\r\n",
+   "key_type": "ssh-ed25519",
+   "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "fingerprint": "SHA256:PWLU1QYAxh62btyrWazgZOa99cgpEyMnktcJ+DfW/yE"
+  },
+  {
+   "name": "with space before it",
+   "line": "  \t\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "key_type": "ssh-ed25519",
+   "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "fingerprint": "SHA256:PWLU1QYAxh62btyrWazgZOa99cgpEyMnktcJ+DfW/yE"
+  },
+  {
+   "name": "with tabs between",
+   "line": "ssh-ed25519\t\tAAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7\tcomment",
+   "key_type": "ssh-ed25519",
+   "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "fingerprint": "SHA256:PWLU1QYAxh62btyrWazgZOa99cgpEyMnktcJ+DfW/yE"
+  },
+  {
+   "name": "a comment that names a type",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7 ssh-rsa",
+   "key_type": "ssh-ed25519",
+   "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "fingerprint": "SHA256:PWLU1QYAxh62btyrWazgZOa99cgpEyMnktcJ+DfW/yE"
+  },
+  {
+   "name": "Ed25519 that ends in a line break",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA38K",
+   "key_type": "ssh-ed25519",
+   "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA38K",
+   "fingerprint": "SHA256:OUokjjm1BkgryMeR2CjA/KgHeLE2e9Syvr4yqoPcC5Y"
+  },
+  {
+   "name": "Ed25519 that ends in a space",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA38g",
+   "key_type": "ssh-ed25519",
+   "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA38g",
+   "fingerprint": "SHA256:R1F4RrYtgov7Jv3bcSOE97AI71LcYowtVY2wN+kOYdA"
+  },
+  {
+   "name": "Ed25519 in hardware",
+   "line": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7AAAABHNzaDo=",
+   "key_type": "sk-ssh-ed25519@openssh.com",
+   "text": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7AAAABHNzaDo=",
+   "fingerprint": "SHA256:FmlDKVxzmgkOutLd5PmSlKoZ0n8IceRSbyc/nJuIje0"
+  },
+  {
+   "name": "Ed25519 in hardware, another application",
+   "line": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7AAAACHNzaDp3b3Jr",
+   "key_type": "sk-ssh-ed25519@openssh.com",
+   "text": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7AAAACHNzaDp3b3Jr",
+   "fingerprint": "SHA256:sG/E+DVpoBhZ6tyZL3H6ZGHS4lB5JS7zwCfmjaph2no"
+  },
+  {
+   "name": "P-256",
+   "line": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBO3yBuAQOqBL6pGPhHu1Jjx17k6W0GoxQnY2B9k37kJKGdcvC3YeSFF6qUOUY2ZttHPlEzNbjG9soO4vZagpnTA=",
+   "key_type": "ecdsa-sha2-nistp256",
+   "text": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBO3yBuAQOqBL6pGPhHu1Jjx17k6W0GoxQnY2B9k37kJKGdcvC3YeSFF6qUOUY2ZttHPlEzNbjG9soO4vZagpnTA=",
+   "fingerprint": "SHA256:Q/zF4lDco8+Ks4Vh/R91qjCloiExMYqQVq7cDHY13ag"
+  },
+  {
+   "name": "P-384",
+   "line": "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBKVIOZb5Rz4RmAx18xVs7QNGgw76tmdh+J2SEThP2MXN9mFvzhPji7MeuzVOY5Z1Vwwx2ydBC/fI7PWwY2DFX6Mz1QlI7fNDyRDEwQMFGwRiZ420g6/y+XVU+UHcLlDjpA==",
+   "key_type": "ecdsa-sha2-nistp384",
+   "text": "ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBKVIOZb5Rz4RmAx18xVs7QNGgw76tmdh+J2SEThP2MXN9mFvzhPji7MeuzVOY5Z1Vwwx2ydBC/fI7PWwY2DFX6Mz1QlI7fNDyRDEwQMFGwRiZ420g6/y+XVU+UHcLlDjpA==",
+   "fingerprint": "SHA256:P9g1u4IePuIk0Piui2qY5pJ4UMbfL/w0z1WvkvCi2dQ"
+  },
+  {
+   "name": "P-521",
+   "line": "ecdsa-sha2-nistp521 AAAAE2VjZHNhLXNoYTItbmlzdHA1MjEAAAAIbmlzdHA1MjEAAACFBADr2FMsxZAo41rzDYMAKfOJa/lSkDXwqTGorpWxsSW8v3mLh3LKHbFYFvH85V56280u9EfQlKw1yGmjKuH2W2CG9gAj/y5jpqmRGXrrRATXxI3eEg0X+B44WvX07AqTsdfaKtRliAK5FzUj+hkt8Z8Y09igT/kidiVGpBROCJbT7GxQ7g==",
+   "key_type": "ecdsa-sha2-nistp521",
+   "text": "ecdsa-sha2-nistp521 AAAAE2VjZHNhLXNoYTItbmlzdHA1MjEAAAAIbmlzdHA1MjEAAACFBADr2FMsxZAo41rzDYMAKfOJa/lSkDXwqTGorpWxsSW8v3mLh3LKHbFYFvH85V56280u9EfQlKw1yGmjKuH2W2CG9gAj/y5jpqmRGXrrRATXxI3eEg0X+B44WvX07AqTsdfaKtRliAK5FzUj+hkt8Z8Y09igT/kidiVGpBROCJbT7GxQ7g==",
+   "fingerprint": "SHA256:bkAWpASRN3bk7t1zkX5U3yRj0CnslpNdmoCqlLaHU6c"
+  },
+  {
+   "name": "P-256 in hardware",
+   "line": "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBO3yBuAQOqBL6pGPhHu1Jjx17k6W0GoxQnY2B9k37kJKGdcvC3YeSFF6qUOUY2ZttHPlEzNbjG9soO4vZagpnTAAAAAEc3NoOg==",
+   "key_type": "sk-ecdsa-sha2-nistp256@openssh.com",
+   "text": "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzdHAyNTZAb3BlbnNzaC5jb20AAAAIbmlzdHAyNTYAAABBBO3yBuAQOqBL6pGPhHu1Jjx17k6W0GoxQnY2B9k37kJKGdcvC3YeSFF6qUOUY2ZttHPlEzNbjG9soO4vZagpnTAAAAAEc3NoOg==",
+   "fingerprint": "SHA256:7VjUHvhW1Kt3EBVB7Df8DfaTA9ENaFoVtDnrMuOUsno"
+  },
+  {
+   "name": "a point that is on no curve",
+   "line": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+   "key_type": "ecdsa-sha2-nistp256",
+   "text": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+   "fingerprint": "SHA256:k4eE5Pj1t/reVv22ACm23tUEzv/4BQq+LXkze9wtEtU"
+  },
+  {
+   "name": "RSA with 3072 bits",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDC729CDqtewYridtjps8ogSpVj4cVaU9GKo2ID+su+FaB53IKF6dMlVBeE/LK0+Q1Iq2YQG/UQAAFABj/D7lR6Y6Mlv/KjS+855hDyrxE+hUWLXrYjJ/3rxFGxjL0kVmdKXf3wpMatUoFTINxyo5R2Vp4MESqvsyr6iiDhpcwaBKibgIM3loenMJeLcKd2To5SmnRW7wZ2FeBqQ4xIg7DoGZXk7J8elSf02ibeE9BTg6+BvnyMXPVzp4f5QljMYkPqRVcXsBlTgZsm9mpDoEQMXvDjLPDCmWRLXy0ujHaieMpW9pwapsq3RSbOzviQ6kJA7e0cVBbz8ebq1knX7n449tipFIl7R7ZVMWS4GlEb8/xcCSlij3MMECQymGPFXAfXSwU9xraGvggmjSS9NxoBCiRdzhGI1U0V3BXeY3AlaoCv/fWx5m5SqZ06P3/0iOrKEyBDfrV12wCdcxDv92c33uEI4eOailnmRPkicC9wxXa+2rUnSFUIRF4tvBi8emM=",
+   "key_type": "ssh-rsa",
+   "text": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDC729CDqtewYridtjps8ogSpVj4cVaU9GKo2ID+su+FaB53IKF6dMlVBeE/LK0+Q1Iq2YQG/UQAAFABj/D7lR6Y6Mlv/KjS+855hDyrxE+hUWLXrYjJ/3rxFGxjL0kVmdKXf3wpMatUoFTINxyo5R2Vp4MESqvsyr6iiDhpcwaBKibgIM3loenMJeLcKd2To5SmnRW7wZ2FeBqQ4xIg7DoGZXk7J8elSf02ibeE9BTg6+BvnyMXPVzp4f5QljMYkPqRVcXsBlTgZsm9mpDoEQMXvDjLPDCmWRLXy0ujHaieMpW9pwapsq3RSbOzviQ6kJA7e0cVBbz8ebq1knX7n449tipFIl7R7ZVMWS4GlEb8/xcCSlij3MMECQymGPFXAfXSwU9xraGvggmjSS9NxoBCiRdzhGI1U0V3BXeY3AlaoCv/fWx5m5SqZ06P3/0iOrKEyBDfrV12wCdcxDv92c33uEI4eOailnmRPkicC9wxXa+2rUnSFUIRF4tvBi8emM=",
+   "fingerprint": "SHA256:UoR8v9+dBTvO+9JwN3u4iylG42y2kSof6ELDTZbXOOM"
+  },
+  {
+   "name": "RSA with 4096 bits",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQDC729CDqtewYridtjps8ogSpVj4cVaU9GKo2ID+su+FaB53IKF6dMlVBeE/LK0+Q1Iq2YQG/UQAAFABj/D7lR6Y6Mlv/KjS+855hDyrxE+hUWLXrYjJ/3rxFGxjL0kVmdKXf3wpMatUoFTINxyo5R2Vp4MESqvsyr6iiDhpcwaBKibgIM3loenMJeLcKd2To5SmnRW7wZ2FeBqQ4xIg7DoGZXk7J8elSf02ibeE9BTg6+BvnyMXPVzp4f5QljMYkPqRVcXsBlTgZsm9mpDoEQMXvDjLPDCmWRLXy0ujHaieMpW9pwapsq3RSbOzviQ6kJA7e0cVBbz8ebq1knX7n449tipFIl7R7ZVMWS4GlEb8/xcCSlij3MMECQymGPFXAfXSwU9xraGvggmjSS9NxoBCiRdzhGI1U0V3BXeY3AlaoCv/fWx5m5SqZ06P3/0iOrKEyBDfrV12wCdcxDv92c33uEI4eOailnmRPkicC9wxXa+2rUnSFUIRF4tvBi8emOmQbR0vEhwUwl7ibFrJqBwc2CJcfPFIx/DHWzscMhUSQbe6KnN2yuReBVN2aKxsuY1CCqUdtCNNUoIMkZmEmLBGgz2snRvNCTmYSCLCRrVTAX/RzduejdYEKq2IBIZn3MknBKBpAGHAKUp2RCkD5qiheCSosjLtBbSPEw+u0eC1Q==",
+   "key_type": "ssh-rsa",
+   "text": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQDC729CDqtewYridtjps8ogSpVj4cVaU9GKo2ID+su+FaB53IKF6dMlVBeE/LK0+Q1Iq2YQG/UQAAFABj/D7lR6Y6Mlv/KjS+855hDyrxE+hUWLXrYjJ/3rxFGxjL0kVmdKXf3wpMatUoFTINxyo5R2Vp4MESqvsyr6iiDhpcwaBKibgIM3loenMJeLcKd2To5SmnRW7wZ2FeBqQ4xIg7DoGZXk7J8elSf02ibeE9BTg6+BvnyMXPVzp4f5QljMYkPqRVcXsBlTgZsm9mpDoEQMXvDjLPDCmWRLXy0ujHaieMpW9pwapsq3RSbOzviQ6kJA7e0cVBbz8ebq1knX7n449tipFIl7R7ZVMWS4GlEb8/xcCSlij3MMECQymGPFXAfXSwU9xraGvggmjSS9NxoBCiRdzhGI1U0V3BXeY3AlaoCv/fWx5m5SqZ06P3/0iOrKEyBDfrV12wCdcxDv92c33uEI4eOailnmRPkicC9wxXa+2rUnSFUIRF4tvBi8emOmQbR0vEhwUwl7ibFrJqBwc2CJcfPFIx/DHWzscMhUSQbe6KnN2yuReBVN2aKxsuY1CCqUdtCNNUoIMkZmEmLBGgz2snRvNCTmYSCLCRrVTAX/RzduejdYEKq2IBIZn3MknBKBpAGHAKUp2RCkD5qiheCSosjLtBbSPEw+u0eC1Q==",
+   "fingerprint": "SHA256:ILjUi1zR5k2GYRkAUJa7nYDw7jJdK1AIAgL59lyLQ9k"
+  },
+  {
+   "name": "RSA with 3079 bits",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgWF3t6EHVa9gxXE7bHTZ5RAlSrHw4q0p6MVRsQH9Zd8K0DzuQUL06ZKqC8J+WVp8hqRVswgN+ogAAKADH+H3Kj0x0ZLf+VGl95zzCHlXiJ9CosWvWxGT/vXiKNjGXpIrM6Uu/vhSY1apQKmQbjlRyjsrTwYIlVfZlX1FEHDS5g0CVE3AQZvLQ9OYS8W4U7snRylNOit3gzsK8DUhxiRB2HQMyvJ2T49Kk/ptE28J6CnB18DfPkYuernTw/yhLGYxIfUiq4vYDKnAzZN7NSHQIgYveHGWeGFMsiWvlpdGO1E8ZSt7Tg1TZVuik2dnfEh1ISB29o4qC3n483VrJOv3Pxx7bFSKRL2j2yqYslwNKI35/i4ElLFHuYYIEhlMMeKuA+ulgp7jW0NfBBNGkl6bjQCFEi7nCMRqporuCu8xuBK1QFf++tjzNylUzp0fv/pEdWUJkCG/WrrtgE65iHf7s5vvcIRw8c1FLPMifJE4F7hiu19tWpOkKoQiLxbeDF49MdM=",
+   "key_type": "ssh-rsa",
+   "text": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgWF3t6EHVa9gxXE7bHTZ5RAlSrHw4q0p6MVRsQH9Zd8K0DzuQUL06ZKqC8J+WVp8hqRVswgN+ogAAKADH+H3Kj0x0ZLf+VGl95zzCHlXiJ9CosWvWxGT/vXiKNjGXpIrM6Uu/vhSY1apQKmQbjlRyjsrTwYIlVfZlX1FEHDS5g0CVE3AQZvLQ9OYS8W4U7snRylNOit3gzsK8DUhxiRB2HQMyvJ2T49Kk/ptE28J6CnB18DfPkYuernTw/yhLGYxIfUiq4vYDKnAzZN7NSHQIgYveHGWeGFMsiWvlpdGO1E8ZSt7Tg1TZVuik2dnfEh1ISB29o4qC3n483VrJOv3Pxx7bFSKRL2j2yqYslwNKI35/i4ElLFHuYYIEhlMMeKuA+ulgp7jW0NfBBNGkl6bjQCFEi7nCMRqporuCu8xuBK1QFf++tjzNylUzp0fv/pEdWUJkCG/WrrtgE65iHf7s5vvcIRw8c1FLPMifJE4F7hiu19tWpOkKoQiLxbeDF49MdM=",
+   "fingerprint": "SHA256:QeaG3PDdnZDr+fU3Qk3SUk3tJuD2sXvvs77EF88YtOU"
+  },
+  {
+   "name": "RSA with 16384 bits",
+   "line": "ssh-rsa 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",
+   "key_type": "ssh-rsa",
+   "text": "ssh-rsa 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",
+   "fingerprint": "SHA256:Bu/yEBRupXKiEq5k+iRDO4emm7J1f4jlgO3C8fBYmTI"
+  },
+  {
+   "name": "RSA with the exponent 3",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAABAwAAAYEAwu9vQg6rXsGK4nbY6bPKIEqVY+HFWlPRiqNiA/rLvhWgedyChenTJVQXhPyytPkNSKtmEBv1EAABQAY/w+5UemOjJb/yo0vvOeYQ8q8RPoVFi162Iyf968RRsYy9JFZnSl398KTGrVKBUyDccqOUdlaeDBEqr7Mq+oog4aXMGgSom4CDN5aHpzCXi3Cndk6OUpp0Vu8GdhXgakOMSIOw6BmV5OyfHpUn9Nom3hPQU4Ovgb58jFz1c6eH+UJYzGJD6kVXF7AZU4GbJvZqQ6BEDF7w4yzwwplkS18tLox2onjKVvacGqbKt0Umzs74kOpCQO3tHFQW8/Hm6tZJ1+5+OPbYqRSJe0e2VTFkuBpRG/P8XAkpYo9zDBAkMphjxVwH10sFPca2hr4IJo0kvTcaAQokXc4RiNVNFdwV3mNwJWqAr/31seZuUqmdOj9/9IjqyhMgQ361ddsAnXMQ7/dnN97hCOHjmopZ5kT5InAvcMV2vtq1J0hVCEReLbwYvHpj",
+   "key_type": "ssh-rsa",
+   "text": "ssh-rsa AAAAB3NzaC1yc2EAAAABAwAAAYEAwu9vQg6rXsGK4nbY6bPKIEqVY+HFWlPRiqNiA/rLvhWgedyChenTJVQXhPyytPkNSKtmEBv1EAABQAY/w+5UemOjJb/yo0vvOeYQ8q8RPoVFi162Iyf968RRsYy9JFZnSl398KTGrVKBUyDccqOUdlaeDBEqr7Mq+oog4aXMGgSom4CDN5aHpzCXi3Cndk6OUpp0Vu8GdhXgakOMSIOw6BmV5OyfHpUn9Nom3hPQU4Ovgb58jFz1c6eH+UJYzGJD6kVXF7AZU4GbJvZqQ6BEDF7w4yzwwplkS18tLox2onjKVvacGqbKt0Umzs74kOpCQO3tHFQW8/Hm6tZJ1+5+OPbYqRSJe0e2VTFkuBpRG/P8XAkpYo9zDBAkMphjxVwH10sFPca2hr4IJo0kvTcaAQokXc4RiNVNFdwV3mNwJWqAr/31seZuUqmdOj9/9IjqyhMgQ361ddsAnXMQ7/dnN97hCOHjmopZ5kT5InAvcMV2vtq1J0hVCEReLbwYvHpj",
+   "fingerprint": "SHA256:iIyG26VmLMD0N1B2Kw5L8IuZcIj09nMnCy8X2tCJAwg"
+  },
+  {
+   "name": "RSA with the largest exponent",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAAEAP///wAAAYEAwu9vQg6rXsGK4nbY6bPKIEqVY+HFWlPRiqNiA/rLvhWgedyChenTJVQXhPyytPkNSKtmEBv1EAABQAY/w+5UemOjJb/yo0vvOeYQ8q8RPoVFi162Iyf968RRsYy9JFZnSl398KTGrVKBUyDccqOUdlaeDBEqr7Mq+oog4aXMGgSom4CDN5aHpzCXi3Cndk6OUpp0Vu8GdhXgakOMSIOw6BmV5OyfHpUn9Nom3hPQU4Ovgb58jFz1c6eH+UJYzGJD6kVXF7AZU4GbJvZqQ6BEDF7w4yzwwplkS18tLox2onjKVvacGqbKt0Umzs74kOpCQO3tHFQW8/Hm6tZJ1+5+OPbYqRSJe0e2VTFkuBpRG/P8XAkpYo9zDBAkMphjxVwH10sFPca2hr4IJo0kvTcaAQokXc4RiNVNFdwV3mNwJWqAr/31seZuUqmdOj9/9IjqyhMgQ361ddsAnXMQ7/dnN97hCOHjmopZ5kT5InAvcMV2vtq1J0hVCEReLbwYvHpj",
+   "key_type": "ssh-rsa",
+   "text": "ssh-rsa AAAAB3NzaC1yc2EAAAAEAP///wAAAYEAwu9vQg6rXsGK4nbY6bPKIEqVY+HFWlPRiqNiA/rLvhWgedyChenTJVQXhPyytPkNSKtmEBv1EAABQAY/w+5UemOjJb/yo0vvOeYQ8q8RPoVFi162Iyf968RRsYy9JFZnSl398KTGrVKBUyDccqOUdlaeDBEqr7Mq+oog4aXMGgSom4CDN5aHpzCXi3Cndk6OUpp0Vu8GdhXgakOMSIOw6BmV5OyfHpUn9Nom3hPQU4Ovgb58jFz1c6eH+UJYzGJD6kVXF7AZU4GbJvZqQ6BEDF7w4yzwwplkS18tLox2onjKVvacGqbKt0Umzs74kOpCQO3tHFQW8/Hm6tZJ1+5+OPbYqRSJe0e2VTFkuBpRG/P8XAkpYo9zDBAkMphjxVwH10sFPca2hr4IJo0kvTcaAQokXc4RiNVNFdwV3mNwJWqAr/31seZuUqmdOj9/9IjqyhMgQ361ddsAnXMQ7/dnN97hCOHjmopZ5kT5InAvcMV2vtq1J0hVCEReLbwYvHpj",
+   "fingerprint": "SHA256:rsDJDGs+rXuD5x0vhRrIeVFH0Et8EEloM9SmqzX68C4"
+  },
+  {
+   "name": "nothing",
+   "line": "",
+   "refused": "empty",
+   "message": "the public key is empty"
+  },
+  {
+   "name": "only space",
+   "line": " \t\r\n",
+   "refused": "empty",
+   "message": "the public key is empty"
+  },
+  {
+   "name": "two keys",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "lines",
+   "message": "a public key is one line"
+  },
+  {
+   "name": "two keys with an old line break",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7\rssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "lines",
+   "message": "a public key is one line"
+  },
+  {
+   "name": "a second line that is a comment",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7\n# mine",
+   "refused": "lines",
+   "message": "a public key is one line"
+  },
+  {
+   "name": "a key that was wrapped",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcE\nwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "lines",
+   "message": "a public key is one line"
+  },
+  {
+   "name": "a private key",
+   "line": "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaA==\n-----END OPENSSH PRIVATE KEY-----",
+   "refused": "private",
+   "message": "this is a private key, which nobody but its owner may see: make a new key pair, and add the file that ends in .pub"
+  },
+  {
+   "name": "a private key on one line",
+   "line": "-----BEGIN PRIVATE KEY----- MIG= -----END PRIVATE KEY-----",
+   "refused": "private",
+   "message": "this is a private key, which nobody but its owner may see: make a new key pair, and add the file that ends in .pub"
+  },
+  {
+   "name": "a zero byte",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7\u0000",
+   "refused": "characters",
+   "message": "the public key holds control characters"
+  },
+  {
+   "name": "a colour in the comment",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7 \u001b[31mred",
+   "refused": "characters",
+   "message": "the public key holds control characters"
+  },
+  {
+   "name": "a page break",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7\fssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "characters",
+   "message": "the public key holds control characters"
+  },
+  {
+   "name": "a page break at the end",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7\f",
+   "refused": "characters",
+   "message": "the public key holds control characters"
+  },
+  {
+   "name": "DEL",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7 \u007f",
+   "refused": "characters",
+   "message": "the public key holds control characters"
+  },
+  {
+   "name": "DSA",
+   "line": "ssh-dss AAAAB3NzaC1kc3MAAAABAQAAAAEBAAAAAQEAAAABAQ==",
+   "refused": "dsa",
+   "message": "DSA keys are not taken"
+  },
+  {
+   "name": "DSA with options",
+   "line": "no-pty ssh-dss AAAAB3NzaC1kc3MAAAABAQAAAAEBAAAAAQEAAAABAQ==",
+   "refused": "options",
+   "message": "the line starts with options: add the key without them"
+  },
+  {
+   "name": "a certificate",
+   "line": "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "certificate",
+   "message": "certificates are not taken: add the key itself"
+  },
+  {
+   "name": "an RSA certificate",
+   "line": "ssh-rsa-cert-v01@openssh.com AAAAHHNzaC1yc2EtY2VydC12MDFAb3BlbnNzaC5jb20AAAADAQABAAABgQDC729CDqtewYridtjps8ogSpVj4cVaU9GKo2ID+su+FaB53IKF6dMlVBeE/LK0+Q1Iq2YQG/UQAAFABj/D7lR6Y6Mlv/KjS+855hDyrxE+hUWLXrYjJ/3rxFGxjL0kVmdKXf3wpMatUoFTINxyo5R2Vp4MESqvsyr6iiDhpcwaBKibgIM3loenMJeLcKd2To5SmnRW7wZ2FeBqQ4xIg7DoGZXk7J8elSf02ibeE9BTg6+BvnyMXPVzp4f5QljMYkPqRVcXsBlTgZsm9mpDoEQMXvDjLPDCmWRLXy0ujHaieMpW9pwapsq3RSbOzviQ6kJA7e0cVBbz8ebq1knX7n449tipFIl7R7ZVMWS4GlEb8/xcCSlij3MMECQymGPFXAfXSwU9xraGvggmjSS9NxoBCiRdzhGI1U0V3BXeY3AlaoCv/fWx5m5SqZ06P3/0iOrKEyBDfrV12wCdcxDv92c33uEI4eOailnmRPkicC9wxXa+2rUnSFUIRF4tvBi8emM=",
+   "refused": "certificate",
+   "message": "certificates are not taken: add the key itself"
+  },
+  {
+   "name": "a certificate that names a plain type outside",
+   "line": "ssh-ed25519 AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "options",
+   "line": "no-pty,no-port-forwarding ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "options",
+   "message": "the line starts with options: add the key without them"
+  },
+  {
+   "name": "options with a command",
+   "line": "command=\"echo hi\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "options",
+   "message": "the line starts with options: add the key without them"
+  },
+  {
+   "name": "the mark of an authority",
+   "line": "@cert-authority *.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "options",
+   "message": "the line starts with options: add the key without them"
+  },
+  {
+   "name": "a line of known_hosts",
+   "line": "example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "options",
+   "message": "the line starts with options: add the key without them"
+  },
+  {
+   "name": "a type nobody has",
+   "line": "ssh-ed448 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "type",
+   "message": "this is no public key of a type that is taken: ssh-ed25519, ecdsa-sha2-nistp256/384/521, their sk- forms, and ssh-rsa from 3072 bits"
+  },
+  {
+   "name": "a letter before the type",
+   "line": "Xssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "type",
+   "message": "this is no public key of a type that is taken: ssh-ed25519, ecdsa-sha2-nistp256/384/521, their sk- forms, and ssh-rsa from 3072 bits"
+  },
+  {
+   "name": "a type in capitals",
+   "line": "SSH-ED25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "type",
+   "message": "this is no public key of a type that is taken: ssh-ed25519, ecdsa-sha2-nistp256/384/521, their sk- forms, and ssh-rsa from 3072 bits"
+  },
+  {
+   "name": "the blob without its type",
+   "line": "AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "type",
+   "message": "this is no public key of a type that is taken: ssh-ed25519, ecdsa-sha2-nistp256/384/521, their sk- forms, and ssh-rsa from 3072 bits"
+  },
+  {
+   "name": "a PEM key on one line",
+   "line": "-----BEGIN PUBLIC KEY----- MFkw -----END PUBLIC KEY-----",
+   "refused": "type",
+   "message": "this is no public key of a type that is taken: ssh-ed25519, ecdsa-sha2-nistp256/384/521, their sk- forms, and ssh-rsa from 3072 bits"
+  },
+  {
+   "name": "a space that is none",
+   "line": "ssh-ed25519\u00a0AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "type",
+   "message": "this is no public key of a type that is taken: ssh-ed25519, ecdsa-sha2-nistp256/384/521, their sk- forms, and ssh-rsa from 3072 bits"
+  },
+  {
+   "name": "a byte order mark",
+   "line": "\ufeffssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "type",
+   "message": "this is no public key of a type that is taken: ssh-ed25519, ecdsa-sha2-nistp256/384/521, their sk- forms, and ssh-rsa from 3072 bits"
+  },
+  {
+   "name": "a signature type of RSA",
+   "line": "rsa-sha2-512 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "type",
+   "message": "this is no public key of a type that is taken: ssh-ed25519, ecdsa-sha2-nistp256/384/521, their sk- forms, and ssh-rsa from 3072 bits"
+  },
+  {
+   "name": "PuTTY's form",
+   "line": "---- BEGIN SSH2 PUBLIC KEY ----",
+   "refused": "type",
+   "message": "this is no public key of a type that is taken: ssh-ed25519, ecdsa-sha2-nistp256/384/521, their sk- forms, and ssh-rsa from 3072 bits"
+  },
+  {
+   "name": "a type and nothing else",
+   "line": "ssh-ed25519",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "base64 without padding",
+   "line": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7AAAABHNzaDo",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "base64 with too much padding",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7====",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "base64 for URLs",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPvv__vv__vv__vv__vv__vv__vv__vv__vv__vv__vv",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "base64 with a sign that is none",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/*",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "base64 with bits nobody reads",
+   "line": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7AAAABHNzaDp=",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "another type inside",
+   "line": "ssh-ed25519 AAAAB3NzaC1yc2EAAAAgZwTCh3VUEykF3+TjjSnZ+fh5XN4QR/Wg2EcrI0QDf/s=",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "a byte after the key",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7AA==",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "a string after the key",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7AAAAAA==",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "cut in the key",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNE",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "cut in a length",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAA=",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "a length past the end",
+   "line": "ssh-ed25519 /////wAAAAtzc2gtZWQyNTUxOQAAACBnBMKHdVQTKQXf5OONKdn5+Hlc3hBH9aDYRysjRAN/+w==",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "a type and no key inside",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "nothing inside",
+   "line": "ssh-ed25519 AAAAAA==",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "Ed25519 with 31 bytes",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAH2cEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA38=",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "hardware with half a length for its application",
+   "line": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7AA==",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "hardware without an application",
+   "line": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "cut in the application",
+   "line": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7AAAABHNzaA==",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "a compressed point",
+   "line": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAAAhAu3yBuAQOqBL6pGPhHu1Jjx17k6W0GoxQnY2B9k37kJK",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "a point of the wrong form",
+   "line": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBu3yBuAQOqBL6pGPhHu1Jjx17k6W0GoxQnY2B9k37kJKGdcvC3YeSFF6qUOUY2ZttHPlEzNbjG9soO4vZagpnTA=",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "a point that is empty",
+   "line": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAAAA",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "a point of another curve",
+   "line": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABhBKVIOZb5Rz4RmAx18xVs7QNGgw76tmdh+J2SEThP2MXN9mFvzhPji7MeuzVOY5Z1Vwwx2ydBC/fI7PWwY2DFX6Mz1QlI7fNDyRDEwQMFGwRiZ420g6/y+XVU+UHcLlDjpA==",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "the name of another curve",
+   "line": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAzODQAAABBBO3yBuAQOqBL6pGPhHu1Jjx17k6W0GoxQnY2B9k37kJKGdcvC3YeSFF6qUOUY2ZttHPlEzNbjG9soO4vZagpnTA=",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "a curve and no point",
+   "line": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTY=",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "RSA with 3071 bits",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgGF3t6EHVa9gxXE7bHTZ5RAlSrHw4q0p6MVRsQH9Zd8K0DzuQUL06ZKqC8J+WVp8hqRVswgN+ogAAKADH+H3Kj0x0ZLf+VGl95zzCHlXiJ9CosWvWxGT/vXiKNjGXpIrM6Uu/vhSY1apQKmQbjlRyjsrTwYIlVfZlX1FEHDS5g0CVE3AQZvLQ9OYS8W4U7snRylNOit3gzsK8DUhxiRB2HQMyvJ2T49Kk/ptE28J6CnB18DfPkYuernTw/yhLGYxIfUiq4vYDKnAzZN7NSHQIgYveHGWeGFMsiWvlpdGO1E8ZSt7Tg1TZVuik2dnfEh1ISB29o4qC3n483VrJOv3Pxx7bFSKRL2j2yqYslwNKI35/i4ElLFHuYYIEhlMMeKuA+ulgp7jW0NfBBNGkl6bjQCFEi7nCMRqporuCu8xuBK1QFf++tjzNylUzp0fv/pEdWUJkCG/WrrtgE65iHf7s5vvcIRw8c1FLPMifJE4F7hiu19tWpOkKoQiLxbeDF49MQ==",
+   "refused": "rsa_size",
+   "message": "an RSA key needs 3072 to 16384 bits"
+  },
+  {
+   "name": "RSA with 2048 bits",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDC729CDqtewYridtjps8ogSpVj4cVaU9GKo2ID+su+FaB53IKF6dMlVBeE/LK0+Q1Iq2YQG/UQAAFABj/D7lR6Y6Mlv/KjS+855hDyrxE+hUWLXrYjJ/3rxFGxjL0kVmdKXf3wpMatUoFTINxyo5R2Vp4MESqvsyr6iiDhpcwaBKibgIM3loenMJeLcKd2To5SmnRW7wZ2FeBqQ4xIg7DoGZXk7J8elSf02ibeE9BTg6+BvnyMXPVzp4f5QljMYkPqRVcXsBlTgZsm9mpDoEQMXvDjLPDCmWRLXy0ujHaieMpW9pwapsq3RSbOzviQ6kJA7e0cVBbz8ebq1knX7n45",
+   "refused": "rsa_size",
+   "message": "an RSA key needs 3072 to 16384 bits"
+  },
+  {
+   "name": "RSA with 3065 bits, as many bytes as 3072",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgAGF3t6EHVa9gxXE7bHTZ5RAlSrHw4q0p6MVRsQH9Zd8K0DzuQUL06ZKqC8J+WVp8hqRVswgN+ogAAKADH+H3Kj0x0ZLf+VGl95zzCHlXiJ9CosWvWxGT/vXiKNjGXpIrM6Uu/vhSY1apQKmQbjlRyjsrTwYIlVfZlX1FEHDS5g0CVE3AQZvLQ9OYS8W4U7snRylNOit3gzsK8DUhxiRB2HQMyvJ2T49Kk/ptE28J6CnB18DfPkYuernTw/yhLGYxIfUiq4vYDKnAzZN7NSHQIgYveHGWeGFMsiWvlpdGO1E8ZSt7Tg1TZVuik2dnfEh1ISB29o4qC3n483VrJOv3Pxx7bFSKRL2j2yqYslwNKI35/i4ElLFHuYYIEhlMMeKuA+ulgp7jW0NfBBNGkl6bjQCFEi7nCMRqporuCu8xuBK1QFf++tjzNylUzp0fv/pEdWUJkCG/WrrtgE65iHf7s5vvcIRw8c1FLPMifJE4F7hiu19tWpOkKoQiLxbeDF49Q==",
+   "refused": "rsa_size",
+   "message": "an RSA key needs 3072 to 16384 bits"
+  },
+  {
+   "name": "RSA with 16385 bits",
+   "line": "ssh-rsa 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",
+   "refused": "rsa_size",
+   "message": "an RSA key needs 3072 to 16384 bits"
+  },
+  {
+   "name": "RSA with an even modulus",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDC729CDqtewYridtjps8ogSpVj4cVaU9GKo2ID+su+FaB53IKF6dMlVBeE/LK0+Q1Iq2YQG/UQAAFABj/D7lR6Y6Mlv/KjS+855hDyrxE+hUWLXrYjJ/3rxFGxjL0kVmdKXf3wpMatUoFTINxyo5R2Vp4MESqvsyr6iiDhpcwaBKibgIM3loenMJeLcKd2To5SmnRW7wZ2FeBqQ4xIg7DoGZXk7J8elSf02ibeE9BTg6+BvnyMXPVzp4f5QljMYkPqRVcXsBlTgZsm9mpDoEQMXvDjLPDCmWRLXy0ujHaieMpW9pwapsq3RSbOzviQ6kJA7e0cVBbz8ebq1knX7n449tipFIl7R7ZVMWS4GlEb8/xcCSlij3MMECQymGPFXAfXSwU9xraGvggmjSS9NxoBCiRdzhGI1U0V3BXeY3AlaoCv/fWx5m5SqZ06P3/0iOrKEyBDfrV12wCdcxDv92c33uEI4eOailnmRPkicC9wxXa+2rUnSFUIRF4tvBi8emI=",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "RSA with a negative modulus",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgMLvb0IOq17BiuJ22OmzyiBKlWPhxVpT0YqjYgP6y74VoHncgoXp0yVUF4T8srT5DUirZhAb9RAAAUAGP8PuVHpjoyW/8qNL7znmEPKvET6FRYtetiMn/evEUbGMvSRWZ0pd/fCkxq1SgVMg3HKjlHZWngwRKq+zKvqKIOGlzBoEqJuAgzeWh6cwl4twp3ZOjlKadFbvBnYV4GpDjEiDsOgZleTsnx6VJ/TaJt4T0FODr4G+fIxc9XOnh/lCWMxiQ+pFVxewGVOBmyb2akOgRAxe8OMs8MKZZEtfLS6MdqJ4ylb2nBqmyrdFJs7O+JDqQkDt7RxUFvPx5urWSdfufjj22KkUiXtHtlUxZLgaURvz/FwJKWKPcwwQJDKYY8VcB9dLBT3Gtoa+CCaNJL03GgEKJF3OEYjVTRXcFd5jcCVqgK/99bHmblKpnTo/f/SI6soTIEN+tXXbAJ1zEO/3Zzfe4Qjh45qKWeZE+SJwL3DFdr7atSdIVQhEXi28GLx6Yw==",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "RSA with a zero too many",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABggAAwu9vQg6rXsGK4nbY6bPKIEqVY+HFWlPRiqNiA/rLvhWgedyChenTJVQXhPyytPkNSKtmEBv1EAABQAY/w+5UemOjJb/yo0vvOeYQ8q8RPoVFi162Iyf968RRsYy9JFZnSl398KTGrVKBUyDccqOUdlaeDBEqr7Mq+oog4aXMGgSom4CDN5aHpzCXi3Cndk6OUpp0Vu8GdhXgakOMSIOw6BmV5OyfHpUn9Nom3hPQU4Ovgb58jFz1c6eH+UJYzGJD6kVXF7AZU4GbJvZqQ6BEDF7w4yzwwplkS18tLox2onjKVvacGqbKt0Umzs74kOpCQO3tHFQW8/Hm6tZJ1+5+OPbYqRSJe0e2VTFkuBpRG/P8XAkpYo9zDBAkMphjxVwH10sFPca2hr4IJo0kvTcaAQokXc4RiNVNFdwV3mNwJWqAr/31seZuUqmdOj9/9IjqyhMgQ361ddsAnXMQ7/dnN97hCOHjmopZ5kT5InAvcMV2vtq1J0hVCEReLbwYvHpj",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "RSA with the exponent 1",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAABAQAAAYEAwu9vQg6rXsGK4nbY6bPKIEqVY+HFWlPRiqNiA/rLvhWgedyChenTJVQXhPyytPkNSKtmEBv1EAABQAY/w+5UemOjJb/yo0vvOeYQ8q8RPoVFi162Iyf968RRsYy9JFZnSl398KTGrVKBUyDccqOUdlaeDBEqr7Mq+oog4aXMGgSom4CDN5aHpzCXi3Cndk6OUpp0Vu8GdhXgakOMSIOw6BmV5OyfHpUn9Nom3hPQU4Ovgb58jFz1c6eH+UJYzGJD6kVXF7AZU4GbJvZqQ6BEDF7w4yzwwplkS18tLox2onjKVvacGqbKt0Umzs74kOpCQO3tHFQW8/Hm6tZJ1+5+OPbYqRSJe0e2VTFkuBpRG/P8XAkpYo9zDBAkMphjxVwH10sFPca2hr4IJo0kvTcaAQokXc4RiNVNFdwV3mNwJWqAr/31seZuUqmdOj9/9IjqyhMgQ361ddsAnXMQ7/dnN97hCOHjmopZ5kT5InAvcMV2vtq1J0hVCEReLbwYvHpj",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "RSA with an even exponent",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQAAAAABgQDC729CDqtewYridtjps8ogSpVj4cVaU9GKo2ID+su+FaB53IKF6dMlVBeE/LK0+Q1Iq2YQG/UQAAFABj/D7lR6Y6Mlv/KjS+855hDyrxE+hUWLXrYjJ/3rxFGxjL0kVmdKXf3wpMatUoFTINxyo5R2Vp4MESqvsyr6iiDhpcwaBKibgIM3loenMJeLcKd2To5SmnRW7wZ2FeBqQ4xIg7DoGZXk7J8elSf02ibeE9BTg6+BvnyMXPVzp4f5QljMYkPqRVcXsBlTgZsm9mpDoEQMXvDjLPDCmWRLXy0ujHaieMpW9pwapsq3RSbOzviQ6kJA7e0cVBbz8ebq1knX7n449tipFIl7R7ZVMWS4GlEb8/xcCSlij3MMECQymGPFXAfXSwU9xraGvggmjSS9NxoBCiRdzhGI1U0V3BXeY3AlaoCv/fWx5m5SqZ06P3/0iOrKEyBDfrV12wCdcxDv92c33uEI4eOailnmRPkicC9wxXa+2rUnSFUIRF4tvBi8emM=",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "RSA with no exponent",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAAAAAABgQDC729CDqtewYridtjps8ogSpVj4cVaU9GKo2ID+su+FaB53IKF6dMlVBeE/LK0+Q1Iq2YQG/UQAAFABj/D7lR6Y6Mlv/KjS+855hDyrxE+hUWLXrYjJ/3rxFGxjL0kVmdKXf3wpMatUoFTINxyo5R2Vp4MESqvsyr6iiDhpcwaBKibgIM3loenMJeLcKd2To5SmnRW7wZ2FeBqQ4xIg7DoGZXk7J8elSf02ibeE9BTg6+BvnyMXPVzp4f5QljMYkPqRVcXsBlTgZsm9mpDoEQMXvDjLPDCmWRLXy0ujHaieMpW9pwapsq3RSbOzviQ6kJA7e0cVBbz8ebq1knX7n449tipFIl7R7ZVMWS4GlEb8/xcCSlij3MMECQymGPFXAfXSwU9xraGvggmjSS9NxoBCiRdzhGI1U0V3BXeY3AlaoCv/fWx5m5SqZ06P3/0iOrKEyBDfrV12wCdcxDv92c33uEI4eOailnmRPkicC9wxXa+2rUnSFUIRF4tvBi8emM=",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "RSA with an exponent too large",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAAEAQAAAQAAAYEAwu9vQg6rXsGK4nbY6bPKIEqVY+HFWlPRiqNiA/rLvhWgedyChenTJVQXhPyytPkNSKtmEBv1EAABQAY/w+5UemOjJb/yo0vvOeYQ8q8RPoVFi162Iyf968RRsYy9JFZnSl398KTGrVKBUyDccqOUdlaeDBEqr7Mq+oog4aXMGgSom4CDN5aHpzCXi3Cndk6OUpp0Vu8GdhXgakOMSIOw6BmV5OyfHpUn9Nom3hPQU4Ovgb58jFz1c6eH+UJYzGJD6kVXF7AZU4GbJvZqQ6BEDF7w4yzwwplkS18tLox2onjKVvacGqbKt0Umzs74kOpCQO3tHFQW8/Hm6tZJ1+5+OPbYqRSJe0e2VTFkuBpRG/P8XAkpYo9zDBAkMphjxVwH10sFPca2hr4IJo0kvTcaAQokXc4RiNVNFdwV3mNwJWqAr/31seZuUqmdOj9/9IjqyhMgQ361ddsAnXMQ7/dnN97hCOHjmopZ5kT5InAvcMV2vtq1J0hVCEReLbwYvHpj",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "RSA with a string too many",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDC729CDqtewYridtjps8ogSpVj4cVaU9GKo2ID+su+FaB53IKF6dMlVBeE/LK0+Q1Iq2YQG/UQAAFABj/D7lR6Y6Mlv/KjS+855hDyrxE+hUWLXrYjJ/3rxFGxjL0kVmdKXf3wpMatUoFTINxyo5R2Vp4MESqvsyr6iiDhpcwaBKibgIM3loenMJeLcKd2To5SmnRW7wZ2FeBqQ4xIg7DoGZXk7J8elSf02ibeE9BTg6+BvnyMXPVzp4f5QljMYkPqRVcXsBlTgZsm9mpDoEQMXvDjLPDCmWRLXy0ujHaieMpW9pwapsq3RSbOzviQ6kJA7e0cVBbz8ebq1knX7n449tipFIl7R7ZVMWS4GlEb8/xcCSlij3MMECQymGPFXAfXSwU9xraGvggmjSS9NxoBCiRdzhGI1U0V3BXeY3AlaoCv/fWx5m5SqZ06P3/0iOrKEyBDfrV12wCdcxDv92c33uEI4eOailnmRPkicC9wxXa+2rUnSFUIRF4tvBi8emMAAAAA",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "RSA with one number",
+   "line": "ssh-rsa AAAAB3NzaC1yc2EAAAGBAMLvb0IOq17BiuJ22OmzyiBKlWPhxVpT0YqjYgP6y74VoHncgoXp0yVUF4T8srT5DUirZhAb9RAAAUAGP8PuVHpjoyW/8qNL7znmEPKvET6FRYtetiMn/evEUbGMvSRWZ0pd/fCkxq1SgVMg3HKjlHZWngwRKq+zKvqKIOGlzBoEqJuAgzeWh6cwl4twp3ZOjlKadFbvBnYV4GpDjEiDsOgZleTsnx6VJ/TaJt4T0FODr4G+fIxc9XOnh/lCWMxiQ+pFVxewGVOBmyb2akOgRAxe8OMs8MKZZEtfLS6MdqJ4ylb2nBqmyrdFJs7O+JDqQkDt7RxUFvPx5urWSdfufjj22KkUiXtHtlUxZLgaURvz/FwJKWKPcwwQJDKYY8VcB9dLBT3Gtoa+CCaNJL03GgEKJF3OEYjVTRXcFd5jcCVqgK/99bHmblKpnTo/f/SI6soTIEN+tXXbAJ1zEO/3Zzfe4Qjh45qKWeZE+SJwL3DFdr7atSdIVQhEXi28GLx6Yw==",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "the longest line",
+   "head": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7 ",
+   "repeat": "x",
+   "times": 16303,
+   "tail": "",
+   "key_type": "ssh-ed25519",
+   "text": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "fingerprint": "SHA256:PWLU1QYAxh62btyrWazgZOa99cgpEyMnktcJ+DfW/yE"
+  },
+  {
+   "name": "a byte longer than that",
+   "head": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7 ",
+   "repeat": "x",
+   "times": 16303,
+   "tail": "x",
+   "refused": "size",
+   "message": "the public key is longer than 16 KiB"
+  },
+  {
+   "name": "longer in bytes than in characters",
+   "head": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7 ",
+   "repeat": "\u00e9",
+   "times": 8151,
+   "tail": "\u00e9",
+   "refused": "size",
+   "message": "the public key is longer than 16 KiB"
+  },
+  {
+   "name": "too long with a line break that would be dropped",
+   "head": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7 ",
+   "repeat": "x",
+   "times": 16303,
+   "tail": "\n",
+   "refused": "size",
+   "message": "the public key is longer than 16 KiB"
+  }
+ ],
+ "names": [
+  {
+   "text": "laptop",
+   "name": "laptop",
+   "shown": "laptop"
+  },
+  {
+   "text": " laptop ",
+   "name": "laptop",
+   "shown": " laptop "
+  },
+  {
+   "text": "Alice's laptop",
+   "name": "Alice's laptop",
+   "shown": "Alice's laptop"
+  },
+  {
+   "text": "caf\u00e9 \u2615",
+   "name": "caf\u00e9 \u2615",
+   "shown": "caf\u00e9 \u2615"
+  },
+  {
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "shown": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "name": null,
+   "shown": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+   "text": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+   "name": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+   "shown": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+  },
+  {
+   "text": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00",
+   "name": null,
+   "shown": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+  },
+  {
+   "text": " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ",
+   "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "shown": " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "
+  },
+  {
+   "text": "",
+   "name": null,
+   "shown": ""
+  },
+  {
+   "text": "   ",
+   "name": null,
+   "shown": "   "
+  },
+  {
+   "text": "a\tb",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "a\nb",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "\tlaptop",
+   "name": null,
+   "shown": "laptop"
+  },
+  {
+   "text": "a\u0000b",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "a\u001b[31mb",
+   "name": null,
+   "shown": "a[31mb"
+  },
+  {
+   "text": "a\u007fb",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "a\u0080b",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "a\u009bb",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "a\u00a0b",
+   "name": "a\u00a0b",
+   "shown": "a\u00a0b"
+  },
+  {
+   "text": "a\u200eb",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "a\u200fb",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "a\u200bb",
+   "name": "a\u200bb",
+   "shown": "a\u200bb"
+  },
+  {
+   "text": "a\u2028b",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "a\u2029b",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "a\u202ab",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "a\u202eb",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "a\u202fb",
+   "name": "a\u202fb",
+   "shown": "a\u202fb"
+  },
+  {
+   "text": "a\u2065b",
+   "name": "a\u2065b",
+   "shown": "a\u2065b"
+  },
+  {
+   "text": "a\u2066b",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "a\u2069b",
+   "name": null,
+   "shown": "ab"
+  },
+  {
+   "text": "a\u206ab",
+   "name": "a\u206ab",
+   "shown": "a\u206ab"
+  },
+  {
+   "text": "\u001b]0;title\u0007",
+   "name": null,
+   "shown": "]0;title"
+  },
+  {
+   "text": "\r\u001b[2K",
+   "name": null,
+   "shown": "[2K"
+  },
+  {
+   "text": "ab\u202e\u2066cd",
+   "name": null,
+   "shown": "abcd"
+  }
+ ],
+ "broken_name": {
+  "json": "\"a\\ud83d\"",
+  "name": null
+ }
+}

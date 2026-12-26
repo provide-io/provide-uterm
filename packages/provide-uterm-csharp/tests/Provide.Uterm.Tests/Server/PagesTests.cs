@@ -95,6 +95,43 @@ public sealed class PagesTests : IDisposable
         }
     }
 
+    // Replays `pages` of testdata/pages_golden.json. The two escape in different ways, and write
+    // JSON with and without spaces, so what is compared is what the browser reads.
+    [Fact]
+    public void Each_page_is_the_one_of_the_reference()
+    {
+        var rows = SecurityCorpus.Rows("pages_golden.json", "pages", 92);
+        foreach (var row in rows)
+        {
+            var ui = new UiConfig();
+            foreach (var given in row.GetProperty("ui").EnumerateObject())
+            {
+                var name = given.Name.Replace("_", "", StringComparison.Ordinal);
+                typeof(UiConfig).GetProperties().Single(field => string.Equals(field.Name, name, StringComparison.OrdinalIgnoreCase))
+                    .SetValue(ui, given.Value.GetString());
+            }
+
+            var files = new[] { ("vite-manifest.json", "vite"), ("vanilla-manifest.json", "vanilla") }
+                .Where(file => row.GetProperty(file.Item2).ValueKind != JsonValueKind.Null)
+                .Select(file => (file.Item1, row.GetProperty(file.Item2).GetRawText())).ToArray();
+            var html = SecurityCorpus.Text(row, "html")!;
+            var data = Data(html);
+            var session = data.TryGetProperty("session_id", out var id)
+                ? new PageSession(id.GetString()!, data.GetProperty("surface").GetString()!, data.GetProperty("share_role").GetString())
+                : (PageSession?)null;
+            var page = new UiPages(Build(files)).Page(
+                ui, SecurityCorpus.Text(row, "kind")!, SecurityCorpus.Text(row, "title")!, session, row.GetProperty("gateway").GetBoolean());
+            Assert.Equal(Around(html), Around(page));
+            Assert.True(JsonElement.DeepEquals(data, Data(page)), $"{data}\n{Data(page)}");
+        }
+
+        static string Around(string html)
+        {
+            var start = html.IndexOf('>', html.IndexOf("app-bootstrap", StringComparison.Ordinal)) + 1;
+            return WebUtility.HtmlDecode(html[..start] + html[html.IndexOf('<', start)..]);
+        }
+    }
+
     [Fact]
     public void The_react_app_takes_over_every_page_when_it_was_built()
     {
