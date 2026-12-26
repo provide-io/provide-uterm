@@ -346,7 +346,7 @@ func proxying(t *testing.T) (browser *websocket.Conn, host net.Conn, stop func()
 	over := make(chan error, 1)
 	go func() {
 		over <- serveProxy(ctx, ln, proxyHandler(proxyOptions{
-			Host: "127.0.0.1", BBSPort: remote.Addr().(*net.TCPAddr).Port, Path: "/", Transport: "telnet",
+			Host: "127.0.0.1", BBSPort: remote.Addr().(*net.TCPAddr).Port, Path: "/",
 		}))
 	}()
 	browser, _, err = websocket.Dial(t.Context(), "ws://"+ln.Addr().String()+"/", nil)
