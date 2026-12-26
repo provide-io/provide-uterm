@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import json
 import logging
-import time
 from typing import TYPE_CHECKING, Any
+
+from provide.uterm.cloudflare.api._tunnel_text import end_of_channel, show, text_of
 
 from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
 from provide.uterm.json_nesting import MAX_FRAME_NESTING, loads
 
 if TYPE_CHECKING:
+    from provide.uterm.cloudflare.cf_types import CFWebSocket
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
 
 logger = logging.getLogger(__name__)
@@ -60,7 +62,7 @@ def encode_for_agent(message: dict[str, Any]) -> bytes | None:
 
 async def handle_tunnel_message(
     runtime: RuntimeProtocol,
-    ws: object,
+    ws: CFWebSocket,
     message: bytes,
 ) -> None:
     """Process a binary tunnel frame from the tunnel agent."""
@@ -72,6 +74,7 @@ async def handle_tunnel_message(
 
     if flags & _FLAG_EOF:
         logger.info("tunnel EOF on channel %d for worker_id=%s", channel, runtime.worker_id)
+        await show(runtime, end_of_channel(runtime, ws, channel))
         return
 
     if channel == _CHANNEL_HTTP and payload:
@@ -83,16 +86,7 @@ async def handle_tunnel_message(
         return
 
     if channel >= _CHANNEL_DATA and payload:
-        text = payload.decode("utf-8", errors="replace")
-        frame = {"type": "term", "data": text, "ts": time.time()}
-        await runtime.broadcast_worker_frame(frame)
-        if runtime.last_snapshot is None:
-            runtime.last_snapshot = {"type": "snapshot", "screen": text, "ts": time.time()}
-        else:
-            screen = str(runtime.last_snapshot.get("screen", "")) + text
-            if len(screen) > 32768:
-                screen = screen[-32768:]
-            runtime.last_snapshot = {"type": "snapshot", "screen": screen, "ts": time.time()}
+        await show(runtime, text_of(runtime, ws, channel, payload))
 
 
 def _http_message(payload: bytes) -> dict[str, Any] | None:

@@ -19,6 +19,8 @@ import secrets
 import time
 from typing import TYPE_CHECKING, Any, cast
 
+from provide.uterm.cloudflare.api._tunnel_text import end_of_all, show
+from provide.uterm.cloudflare.auth.resume_token import resume_token_for
 from provide.uterm.cloudflare.auth.visitor import NOBODY
 
 from .withdrawal import visitor_text
@@ -128,7 +130,7 @@ class _LifecycleMixin:
         self.wake_for(visitor)
         if role == "worker":
             return await self._join_worker(ws, browser_role, visitor, is_tunnel=is_tunnel)
-        token = secrets.token_urlsafe(32) if role == "browser" and self.config.resume_enabled else None
+        token = resume_token_for(visitor) if role == "browser" and self.config.resume_enabled else None
         self._attach(ws, role, browser_role, token, visitor, only_watches=only_watches)
         if role == "raw":
             self._register_socket(ws, role)
@@ -302,6 +304,8 @@ class _LifecycleMixin:
         self._remove_ws(ws)
         if current_worker and not deleted:
             self.lifecycle_state = state
+            runtime = cast("RuntimeProtocol", self)
+            await show(runtime, end_of_all(runtime, ws))
             await self.broadcast_worker_frame(
                 {"type": "worker_disconnected", "worker_id": self.worker_id, "ts": time.time()}
             )
