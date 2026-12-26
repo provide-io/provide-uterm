@@ -72,7 +72,7 @@ func (c *Client) Connect(ctx context.Context) error {
 	if c.token != "" {
 		header.Set("Authorization", "Bearer "+c.token)
 	}
-	opts := &websocket.DialOptions{HTTPHeader: header, HTTPClient: egress.NamedClient()}
+	opts := &websocket.DialOptions{HTTPHeader: header, HTTPClient: egress.NamedClient(nil)}
 	if c.guard != nil {
 		var err error
 		if opts.HTTPClient, err = c.guard.WebSocketClient(ctx, c.wsURL); err != nil {

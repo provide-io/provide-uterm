@@ -10,11 +10,12 @@ use axum::middleware::{from_fn, from_fn_with_state};
 use axum::Router;
 use serde_json::json;
 
-use super::auth::{require_token, setup_auth, ALLOW_UNAUTH_ENV_VAR};
+use super::auth::{admits_anybody_here, require_token, setup_auth, ALLOW_UNAUTH_ENV_VAR};
 use super::config::{ConfigError, ManagerConfig};
 use super::core::{AgentManager, ManagerOptions};
+use super::foreign_pages::{refuse_foreign_pages, ForeignPageGate};
 use super::gate::{GateError, WebhookSpawnPolicyGate};
-use super::{http, log, routes_agent, routes_fleet};
+use super::{http, log, routes_agent, routes_fleet, sockets};
 use crate::hub::new_real_clock;
 use crate::pycompat::str_repr;
 use crate::serverauth::webhook_egress;
@@ -88,6 +89,7 @@ pub fn create_manager_app(
     }
     let auth = setup_auth(&config, &options.environment)?;
     let origins = allowed_origins(&config, &options)?;
+    let gate = ForeignPageGate::new(&origins, admits_anybody_here(&config, &options.environment));
     let unsupported = config.unsupported();
     if !unsupported.is_empty() {
         log::warn("manager_config_unsupported", json!({"fields": unsupported}));
@@ -100,7 +102,10 @@ pub fn create_manager_app(
     }
     router = router
         .layer(from_fn_with_state(Arc::new(origins), http::cors))
-        .layer(from_fn(http::limit_time));
+        .layer(from_fn(http::limit_body))
+        .layer(from_fn(http::limit_time))
+        // Before all else, whose page a request comes from.
+        .layer(from_fn_with_state(Arc::new(gate), refuse_foreign_pages));
     manager.load_state();
     Ok(ManagerApp { manager, router })
 }
@@ -109,6 +114,7 @@ pub fn create_manager_app(
 pub(super) fn manager_routes(manager: Arc<AgentManager>) -> Router {
     routes_fleet::routes()
         .merge(routes_agent::routes())
+        .merge(sockets::routes())
         .fallback(http::not_found)
         .method_not_allowed_fallback(http::method_not_allowed)
         .with_state(manager)

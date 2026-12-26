@@ -7,7 +7,6 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::body::to_bytes;
 use axum::extract::{FromRequest, Query, Request, State};
 use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::Next;
@@ -17,9 +16,8 @@ use serde_json::Value;
 
 use super::models::{object, Object};
 use crate::pycompat::loads_strict;
+use crate::server::{read_body, with_whole_body, MAX_BODY_BYTES};
 
-/// Largest request body accepted.
-pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 /// Longest a request may take, from its headers to its response. Stopping a
 /// full fleet takes seconds, not minutes.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -46,10 +44,10 @@ impl<S: Send + Sync> FromRequest<S> for JsonBody {
     type Rejection = Response;
 
     async fn from_request(request: Request, _: &S) -> Result<Self, Response> {
-        to_bytes(request.into_body(), MAX_BODY_BYTES)
+        read_body(request.into_body(), MAX_BODY_BYTES)
             .await
             .map(|body| Self(decode_json_map(&body)))
-            .map_err(|_| error_response(StatusCode::PAYLOAD_TOO_LARGE, "request body too large"))
+            .map_err(IntoResponse::into_response)
     }
 }
 
@@ -89,6 +87,14 @@ pub(super) async fn not_found() -> Response {
 
 pub(super) async fn method_not_allowed() -> Response {
     detail_response(StatusCode::METHOD_NOT_ALLOWED)
+}
+
+/// Refuses a body that is too long, whatever it is sent to.
+pub(super) async fn limit_body(request: Request, next: Next) -> Response {
+    match with_whole_body(request).await {
+        Ok(request) => next.run(request).await,
+        Err(refusal) => refusal.into_response(),
+    }
 }
 
 /// Answers for a request that takes too long, dropping its handler.

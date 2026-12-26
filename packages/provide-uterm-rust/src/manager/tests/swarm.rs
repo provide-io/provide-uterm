@@ -3,11 +3,11 @@
 
 use std::time::Duration;
 
-use tokio::sync::watch;
+use tokio::sync::Notify;
 
 use super::children::{command, is_alive, script, wait_for};
 use super::*;
-use crate::manager::SpawnBatchRequest;
+use crate::manager::{AgentSpawnPolicyGate, BoxFuture, SpawnBatchRequest};
 
 fn batch(config_paths: Vec<String>, group_size: usize, group_delay: f64) -> SpawnBatchRequest {
     SpawnBatchRequest {
@@ -23,10 +23,8 @@ fn batch(config_paths: Vec<String>, group_size: usize, group_delay: f64) -> Spaw
 async fn registers_then_starts_a_batch() {
     let fixture = Fixture::running(script("exit 0"));
     let configs = vec![fixture.config("a.yaml"), fixture.config("b.yaml")];
-    let (_cancel, stop) = watch::channel(false);
-    let outcome = fixture.spawn_swarm(&batch(configs, 5, 0.0), stop).await;
-    assert_eq!(outcome.started, ["agent_000", "agent_001"]);
-    assert!(!outcome.cancelled);
+    let started = fixture.spawn_swarm(&batch(configs, 5, 0.0)).await;
+    assert_eq!(started, ["agent_000", "agent_001"]);
     let naming = lock(&fixture.supervisor.naming);
     assert_eq!(
         (naming.style.as_str(), naming.base.as_str()),
@@ -42,25 +40,22 @@ async fn a_batch_can_fill_the_fleet() {
         options.spawn_command = command(&["sleep", "30"]);
     });
     let configs = vec![fixture.config("a.yaml"); 3];
-    let (_cancel, stop) = watch::channel(false);
-    let outcome = fixture.spawn_swarm(&batch(configs, 3, 0.0), stop).await;
-    assert_eq!(outcome.started.len(), 2);
+    let started = fixture.spawn_swarm(&batch(configs, 3, 0.0)).await;
+    assert_eq!(started.len(), 2);
     assert_eq!(lock(&fixture.fleet).agents.len(), 2, "none past the limit");
 }
 
 #[tokio::test]
-async fn a_cancelled_batch_stops_between_groups() {
+async fn an_agent_that_cannot_be_started_does_not_hold_up_its_batch() {
     let fixture = Fixture::sleeping();
     let bad = fixture.config_with("bad.yaml", r#"{"worker_type": "nope"}"#);
     let good = fixture.config("good.yaml");
-    let (cancel, stop) = watch::channel(false);
-    cancel.send(true).unwrap();
-    // A group size of 0 counts as 1: the bad config fails on its own, and the
-    // wait before the good one sees the cancellation.
-    let configs = vec![bad, good];
-    let outcome = fixture.spawn_swarm(&batch(configs, 0, 3600.0), stop).await;
-    assert!(outcome.started.is_empty() && outcome.cancelled);
-    assert_eq!(fixture.state("agent_001"), "queued");
+    // A group size of 0 counts as 1.
+    let started = fixture.spawn_swarm(&batch(vec![bad, good], 0, 0.0)).await;
+    assert_eq!(started, ["agent_001"]);
+    let failed = fixture.agent("agent_000").unwrap();
+    assert_eq!(failed.state, "error");
+    assert_eq!(failed.exit_reason.as_deref(), Some("launch_failed"));
 }
 
 #[tokio::test]
@@ -71,7 +66,11 @@ async fn cancelling_stops_the_batch_in_progress() {
     fixture.start_spawn_swarm(batch(configs, 1, 3600.0)).await;
     wait_for("the first group", || fixture.has_process("agent_000")).await;
     assert!(fixture.cancel_spawn().await);
-    assert_eq!(fixture.state("agent_001"), "queued");
+    let never_started = fixture.agent("agent_001").unwrap();
+    assert_eq!(never_started.state, "stopped");
+    let reason = never_started.exit_reason.as_deref();
+    assert_eq!(reason, Some("launch_cancelled"));
+    assert!(!fixture.cancel_spawn().await, "it has been already");
 }
 
 #[tokio::test]
@@ -125,4 +124,67 @@ async fn a_respawn_first_stops_the_old_process() {
         .await;
     assert!(!is_alive(old));
     assert_ne!(fixture.process("agent_001").pid(), old);
+}
+
+/// Lets nobody start before it is told to.
+struct SlowGate(Notify);
+
+impl AgentSpawnPolicyGate for SlowGate {
+    fn intercept_spawn<'a>(&'a self, _: &'a str, _: &'a str, _: &'a Object) -> BoxFuture<'a, bool> {
+        Box::pin(async {
+            self.0.notified().await;
+            true
+        })
+    }
+}
+
+/// It is waited for and ended, not left to nobody.
+#[tokio::test]
+async fn an_agent_that_is_being_started_does_not_outlive_the_fleet() {
+    let gate = Arc::new(SlowGate(Notify::new()));
+    let slow = Arc::clone(&gate);
+    let fixture = Fixture::with(|_, options| {
+        options.spawn_command = command(&["sleep", "30"]);
+        options.policy_gate = slow;
+    });
+    let config = fixture.config("agent.yaml");
+    let manager = Arc::clone(&fixture.manager);
+    let starting = tokio::spawn(async move { manager.spawn_agent(&config, "mine").await });
+    wait_for("the start", || lock(&fixture.fleet).is_coming("mine")).await;
+    let manager = Arc::clone(&fixture.manager);
+    let ending = tokio::spawn(async move { manager.kill_all().await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!ending.is_finished(), "it waits");
+    gate.0.notify_one();
+    starting.await.unwrap().unwrap();
+    assert_eq!(ending.await.unwrap()["killed"][0], "mine");
+    assert_eq!(fixture.state("mine"), "stopped");
+    assert!(!fixture.has_process("mine"));
+
+    // One that waits for its turn in the background is not started at all.
+    let config = fixture.config("agent.yaml");
+    fixture.start_spawn_swarm(batch(vec![config], 1, 0.0)).await;
+    wait_for("the launch", || lock(&fixture.fleet).is_coming("agent_000")).await;
+    let killed = fixture.kill_all().await;
+    assert_eq!(killed["count"], 0);
+    assert_eq!(fixture.state("agent_000"), "stopped");
+}
+
+/// Its place stays its own, and nobody takes it for one that has finished.
+#[tokio::test]
+async fn an_agent_that_is_to_restart_counts_until_it_is_removed() {
+    let fixture = Fixture::sleeping();
+    let config = fixture.config("agent.yaml");
+    fixture.spawn_agent(&config, "mine").await.unwrap();
+    fixture.set_desired_raw(1);
+    let old = fixture.process("mine").pid();
+    fixture.restart_in_background("mine", config);
+    fixture.edit("mine", |agent| "completed".clone_into(&mut agent.state));
+    assert_eq!(fixture.prune_dead().await["pruned"], 0);
+    fixture.handle_desired_state().await;
+    assert_eq!(lock(&fixture.fleet).agents.len(), 1, "it is on its way");
+    // Removed, it does not come back.
+    let (status, answer) = fixture.delete("/agent/mine").await;
+    assert_eq!((status, &answer["result"]["killed"]), (200, &"mine".into()));
+    assert!(!is_alive(old) && !lock(&fixture.fleet).is_coming("mine"));
 }

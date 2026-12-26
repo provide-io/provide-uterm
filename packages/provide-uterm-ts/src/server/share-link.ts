@@ -29,7 +29,8 @@ export const linkCookie = (sessionId: string): string => `uterm_tunnel_${session
 /** The session whose link counts at `path`, with the pages mounted at `appPath`. */
 export function sharedSession(path: string, appPath: string): string | undefined {
   const pages = `${mountPrefix(appPath)}/`;
-  const page = path.startsWith(pages) ? path.slice(pages.length) : "";
+  // What is not below them begins with a slash, and is none of them.
+  const page = path.startsWith(pages) ? path.slice(pages.length) : path;
   return (
     new RegExp(`^/api/sessions/(${ID})(?:/.*)?$`, "u").exec(path)?.[1] ??
     new RegExp(`^/ws/browser/(${ID})/term$`, "u").exec(path)?.[1] ??
@@ -42,7 +43,7 @@ export function sharedSession(path: string, appPath: string): string | undefined
 export type Known = Pick<RouteCall, "principal" | "share" | "gateway">;
 
 /** Who the holder of a link to `sessionId` is at its terminal. */
-function holder(sessionId: string, which: "share" | "control"): ServerPrincipal {
+export function linkHolder(sessionId: string, which: "share" | "control"): ServerPrincipal {
   const nobody = anonymousPrincipal();
   return which === "control"
     ? {
@@ -56,9 +57,18 @@ function holder(sessionId: string, which: "share" | "control"): ServerPrincipal 
 }
 
 /**
+ * `own` with the `link` beside it. Somebody who did not sign in goes by the name
+ * of the link and has no role of their own.
+ */
+export function holding(own: ServerPrincipal, link: ServerPrincipal): ServerPrincipal {
+  return own.subject_id === ANONYMOUS_SUBJECT
+    ? { ...own, subject_id: link.subject_id, roles: new Set(), link }
+    : { ...own, link };
+}
+
+/**
  * Whoever signed in as `own`, with the link their cookie holds for the session
- * of `path`. Somebody who did not sign in goes by the name of the link and has
- * no role of their own.
+ * of `path`.
  */
 export function withLink(
   app: AppServices,
@@ -68,20 +78,16 @@ export function withLink(
 ): Known {
   const { app_path: appPath } = settingsOf<{ app_path: string }>(app, "ui");
   const sessionId = sharedSession(decodedPath(path), appPath);
-  const token = sessionId === undefined ? undefined : cookiesOf(headers).get(linkCookie(sessionId));
-  if (sessionId === undefined || token === undefined) {
+  const token = sessionId && cookiesOf(headers).get(linkCookie(sessionId));
+  if (!sessionId || !token) {
     return { principal: own };
   }
   const which = tunnelsOf(app).holderOf(sessionId, token, clientAddress);
   if (which !== "share" && which !== "control") {
     return { principal: own };
   }
-  const link = holder(sessionId, which);
   return {
-    principal:
-      own.subject_id === ANONYMOUS_SUBJECT
-        ? { ...own, subject_id: link.subject_id, roles: new Set(), link }
-        : { ...own, link },
+    principal: holding(own, linkHolder(sessionId, which)),
     share: { role: which === "control" ? "operator" : "viewer", token },
   };
 }

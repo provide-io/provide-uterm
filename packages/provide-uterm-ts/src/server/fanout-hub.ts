@@ -66,6 +66,7 @@ export class SessionFanOutHub implements FanOutControllerHub {
       id: request.id as string,
       workerId: request.worker_id as string,
       submitterId: request.submitter_id as string,
+      submitterTenantId: request.submitter_tenant_id as string | null,
       command: request.command as string,
       status: "pending",
       createdAt: request.created_at as number,

@@ -3,7 +3,7 @@
 
 //! The fleet registry and the operations on the fleet as a whole.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::sync::watch;
-use tokio::task::JoinSet;
+use tokio::task::{JoinHandle, JoinSet};
 
 use super::config::{Environment, ManagerConfig, SAVE_INTERVAL_S, TIMESERIES_INTERVAL_S};
 use super::gate::{AgentSpawnPolicyGate, NoOpSpawnPolicyGate};
@@ -91,8 +91,22 @@ pub(super) struct Fleet {
     pub(super) bust_respawn: bool,
     /// Ids whose process is being started; each holds a place in the fleet.
     pub(super) spawning: HashSet<String>,
+    /// What waits for an agent to end, to start it again.
+    pub(super) restarting: HashMap<String, JoinHandle<()>>,
     /// The manager is shutting down and must not start anything.
     pub(super) closing: bool,
+}
+
+impl Fleet {
+    /// Whether an agent is being started, or will be once it has ended.
+    pub(super) fn is_coming(&self, agent_id: &str) -> bool {
+        self.spawning.contains(agent_id) || self.restarting.contains_key(agent_id)
+    }
+
+    /// Whether an agent has finished for good.
+    pub(super) fn has_finished(&self, agent: &AgentStatus) -> bool {
+        agent.is_terminal() && !self.is_coming(&agent.agent_id)
+    }
 }
 
 #[derive(Default)]
@@ -109,6 +123,10 @@ pub struct AgentManager {
     pub(super) supervisor: Supervisor,
     timeseries: TimeseriesManager,
     sinks: Mutex<Sinks>,
+    /// How many tools hold a socket open for as long as they use the manager.
+    mcp_clients: watch::Sender<usize>,
+    /// Whether its sockets are to end.
+    leaving: watch::Sender<bool>,
     start_time: f64,
 }
 
@@ -138,6 +156,8 @@ impl AgentManager {
             supervisor: Supervisor::default(),
             fleet: Mutex::default(),
             sinks: Mutex::default(),
+            mcp_clients: watch::Sender::new(0),
+            leaving: watch::Sender::new(false),
             timeseries,
             config,
             options,
@@ -160,9 +180,17 @@ impl AgentManager {
         (self.options.clock)()
     }
 
-    /// Cancels pending spawns and stops every process.
-    pub async fn kill_all(self: &Arc<Self>) -> Object {
+    /// Has nobody wanted any more, and nobody come back that was to restart.
+    async fn want_nobody(&self) {
+        lock(&self.fleet).desired_agents = 0;
+        self.cancel_restarts(None).await;
         self.cancel_spawn().await;
+    }
+
+    /// Cancels pending spawns and stops every process. They stay that way: no
+    /// agent is wanted any more.
+    pub async fn kill_all(self: &Arc<Self>) -> Object {
+        self.want_nobody().await;
         let ids: Vec<String> = lock(&self.fleet).processes.keys().cloned().collect();
         self.kill_agents(&ids).await;
         object! {"count": ids.len(), "killed": ids}
@@ -170,7 +198,7 @@ impl AgentManager {
 
     /// Stops every process and forgets every agent.
     pub async fn clear_swarm(self: &Arc<Self>) -> Object {
-        self.cancel_spawn().await;
+        self.want_nobody().await;
         let ids: Vec<String> = lock(&self.fleet).processes.keys().cloned().collect();
         self.kill_agents(&ids).await;
         let (count, leftover) = {
@@ -192,7 +220,7 @@ impl AgentManager {
             let dead: Vec<String> = fleet
                 .agents
                 .values()
-                .filter(|a| a.is_terminal())
+                .filter(|a| fleet.has_finished(a))
                 .map(|a| a.agent_id.clone())
                 .collect();
             let with_process: Vec<String> = dead
@@ -300,6 +328,61 @@ impl AgentManager {
         for (id, sink) in clients {
             if sink.send_text(&message).is_err() {
                 self.unregister_sink(id);
+            }
+        }
+    }
+
+    pub(super) fn mcp_clients(&self) -> &watch::Sender<usize> {
+        &self.mcp_clients
+    }
+
+    /// Turns true once the sockets are to end.
+    pub(super) fn leaving(&self) -> watch::Receiver<bool> {
+        self.leaving.subscribe()
+    }
+
+    /// Ends every WebSocket, and those that are still to be opened.
+    pub(super) fn leave(&self) {
+        self.leaving.send_replace(true);
+    }
+
+    fn has_active_agents(&self) -> bool {
+        lock(&self.fleet)
+            .agents
+            .values()
+            .any(AgentStatus::is_active)
+    }
+
+    /// Completes when nobody needs the manager any more, if it is set to stop
+    /// then: the last tool has gone, no other has come for a while, and no
+    /// agent is at work.
+    pub(super) async fn abandoned(&self) {
+        if !self.config.auto_shutdown_enabled {
+            return std::future::pending().await;
+        }
+        let seconds = self.config.auto_shutdown_grace_s;
+        let grace = Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX);
+        let mut clients = self.mcp_clients.subscribe();
+        loop {
+            // The sender is this manager's own, so there is always a next one.
+            let _ = clients.changed().await;
+            while *clients.borrow_and_update() == 0 {
+                if self.has_active_agents() {
+                    log::info("auto_shutdown_deferred", json!({"reason": "active_agents"}));
+                    break;
+                }
+                log::info("auto_shutdown_scheduled", json!({"grace_s": seconds}));
+                tokio::select! {
+                    _ = clients.changed() => {}
+                    () = tokio::time::sleep(grace) => {
+                        if self.has_active_agents() {
+                            log::info("auto_shutdown_aborted", json!({"reason": "active_agents_during_grace"}));
+                            break;
+                        }
+                        log::info("auto_shutdown_executing", json!({}));
+                        return;
+                    }
+                }
             }
         }
     }
@@ -423,11 +506,14 @@ impl AgentManager {
         }
     }
 
-    /// Stops starting agents, stops every process, and saves the state.
+    /// Stops starting agents, stops every process, and saves the state. How
+    /// many agents are wanted is kept.
     pub async fn shutdown(self: &Arc<Self>) {
         lock(&self.fleet).closing = true;
-        self.supervisor.abort_restarts();
-        self.kill_all().await;
+        self.cancel_restarts(None).await;
+        self.cancel_spawn().await;
+        let ids: Vec<String> = lock(&self.fleet).processes.keys().cloned().collect();
+        self.kill_agents(&ids).await;
         self.save_state();
     }
 }
@@ -444,6 +530,7 @@ fn write_private(path: &std::path::Path, state: &Value) -> io::Result<()> {
 }
 
 fn read_state(path: &std::path::Path) -> io::Result<Object> {
+    crate::fileio::make_private(path)?;
     if fs::metadata(path)?.len() > MAX_STATE_BYTES {
         return Err(io::Error::from(io::ErrorKind::FileTooLarge));
     }

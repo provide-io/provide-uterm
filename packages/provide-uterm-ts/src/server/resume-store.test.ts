@@ -77,14 +77,15 @@ describe.each(BACKENDS)("a token in %s", (backend) => {
 });
 
 describe("a browser that comes back after a restart", () => {
-  const SESSION = { session_id: "s1", created_at: "2020-01-01T00:00:00Z" };
+  const SESSION = { session_id: "s1" };
 
   /** A server that keeps its tokens in the file `path`, with a worker and a browser in its session. */
-  async function running(path: string) {
-    const server = serve([SESSION], {
+  async function running(path: string, now: number) {
+    const document = {
       auth: { ...JWT_AUTH, worker_bearer_token: WORKER_TOKEN },
       control_plane: { backend: "sqlite", database_url: path },
-    });
+    };
+    const server = serve([SESSION], document, { now: () => now });
     const stop = await server.app.start();
     await joinWorker(server.hub, "s1");
     const browser = (await converse(server, "/ws/browser/s1/term")) as FakeSocket;
@@ -96,12 +97,12 @@ describe("a browser that comes back after a restart", () => {
     const directory = mkdtempSync(join(tmpdir(), "uterm-resume-"));
     onTestFinished(() => rmSync(directory, { recursive: true }));
     const path = join(directory, "cp.db");
-    const first = await running(path);
+    const first = await running(path, NOW);
     const token = first.browser.of("hello")[0]?.resume_token;
     await first.browser.leave();
     await first.stop();
 
-    const { stop, browser } = await running(path);
+    const { stop, browser } = await running(path, NOW + 5);
     await browser.say({ type: "resume", token });
     expect(browser.of("hello").map((frame) => frame.resumed ?? false)).toEqual([false, true]);
     await browser.say({ type: "resume", token });

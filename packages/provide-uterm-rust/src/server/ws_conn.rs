@@ -33,7 +33,7 @@ use super::core::{Admitted, Caller};
 use super::encode_message;
 use super::error::ApiError;
 use super::gateways::{GatewayLogin, Visit};
-use super::serve::Slot;
+use super::places::{self, Slot};
 use super::state::AppState;
 use super::ws_browser::{Attended, Outbox, Screens};
 use crate::controlchannel::ws_bytes_to_channel_str;
@@ -54,6 +54,55 @@ pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_WRITE_BUFFER_BYTES: usize = 16 * 1024 * 1024;
 /// Longest close reason the protocol has room for.
 const MAX_REASON_BYTES: usize = 123;
+
+/// What a request to open a WebSocket has to have.
+pub(crate) struct Handshake {
+    upgrade: OnUpgrade,
+    accept: HeaderValue,
+}
+
+impl Handshake {
+    /// Reads it from a request, or says what is missing.
+    pub(crate) fn read(parts: &mut Parts) -> Result<Self, ApiError> {
+        let refuse = |message: &str| ApiError::detail(StatusCode::BAD_REQUEST, message);
+        let connection = parts.headers.get_all(CONNECTION).iter();
+        let upgrades = connection
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|value| value.split(','))
+            .any(|option| option.trim().eq_ignore_ascii_case("upgrade"));
+        if !upgrades {
+            return Err(refuse("the Connection header must ask for an upgrade"));
+        }
+        let version = parts.headers.get(SEC_WEBSOCKET_VERSION);
+        if version.is_none_or(|version| version != "13") {
+            let refusal = ApiError::detail(
+                StatusCode::UPGRADE_REQUIRED,
+                "only WebSocket version 13 is supported",
+            );
+            return Err(refusal.with_header(SEC_WEBSOCKET_VERSION, HeaderValue::from_static("13")));
+        }
+        let key = parts.headers.get(SEC_WEBSOCKET_KEY);
+        let accept = key.map(|key| HeaderValue::from_str(&derive_accept_key(key.as_bytes())));
+        let Some(Ok(accept)) = accept else {
+            return Err(refuse("the Sec-WebSocket-Key header is missing"));
+        };
+        // Absent when the request did not come over a connection of its own.
+        let upgrade = parts.extensions.remove::<OnUpgrade>();
+        let upgrade = upgrade.ok_or_else(|| refuse("the connection cannot be upgraded"))?;
+        Ok(Self { upgrade, accept })
+    }
+
+    /// The answer that accepts it, and the connection once that is sent.
+    pub(crate) fn accept(self) -> (OnUpgrade, Response) {
+        let mut response = Response::new(Body::empty());
+        *response.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
+        let headers = response.headers_mut();
+        headers.insert(CONNECTION, HeaderValue::from_static("upgrade"));
+        headers.insert(UPGRADE, HeaderValue::from_static("websocket"));
+        headers.insert(SEC_WEBSOCKET_ACCEPT, self.accept);
+        (self.upgrade, response)
+    }
+}
 
 /// A WebSocket handshake about to be accepted, as the argument of a handler on
 /// a [`RouteGroup::websocket`](super::RouteGroup::websocket) route. Messages are
@@ -84,31 +133,7 @@ impl FromRequestParts<AppState> for WsUpgrade {
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let slot = parts.extensions.get::<Slot>().cloned();
         let visit = parts.extensions.remove::<Arc<Visit>>();
-        let refuse = |message: &str| ApiError::detail(StatusCode::BAD_REQUEST, message);
-        let connection = parts.headers.get_all(CONNECTION).iter();
-        let upgrades = connection
-            .filter_map(|value| value.to_str().ok())
-            .flat_map(|value| value.split(','))
-            .any(|option| option.trim().eq_ignore_ascii_case("upgrade"));
-        if !upgrades {
-            return Err(refuse("the Connection header must ask for an upgrade"));
-        }
-        let version = parts.headers.get(SEC_WEBSOCKET_VERSION);
-        if version.is_none_or(|version| version != "13") {
-            let refusal = ApiError::detail(
-                StatusCode::UPGRADE_REQUIRED,
-                "only WebSocket version 13 is supported",
-            );
-            return Err(refusal.with_header(SEC_WEBSOCKET_VERSION, HeaderValue::from_static("13")));
-        }
-        let key = parts.headers.get(SEC_WEBSOCKET_KEY);
-        let accept = key.map(|key| HeaderValue::from_str(&derive_accept_key(key.as_bytes())));
-        let Some(Ok(accept)) = accept else {
-            return Err(refuse("the Sec-WebSocket-Key header is missing"));
-        };
-        // Absent when the request did not come over a connection of its own.
-        let upgrade = parts.extensions.remove::<OnUpgrade>();
-        let upgrade = upgrade.ok_or_else(|| refuse("the connection cannot be upgraded"))?;
+        let Handshake { upgrade, accept } = Handshake::read(parts)?;
         let limit = state.hub.max_ws_message_bytes();
         let config = WebSocketConfig::default()
             .max_message_size(Some(limit))
@@ -142,9 +167,9 @@ impl WsUpgrade {
             visit,
             stop,
         } = self;
-        tokio::spawn(async move {
-            // Counts as a connection for as long as it lives.
-            let _slot = slot;
+        let (upgrade, response) = Handshake { upgrade, accept }.accept();
+        // Counts as a connection for as long as it lives.
+        places::spawn(slot, async move {
             // Fails when the client is already gone.
             let Ok(upgraded) = upgrade.await else {
                 return;
@@ -157,12 +182,6 @@ impl WsUpgrade {
             run(sender, reader).await;
             drop(end);
         });
-        let mut response = Response::new(Body::empty());
-        *response.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
-        let headers = response.headers_mut();
-        headers.insert(CONNECTION, HeaderValue::from_static("upgrade"));
-        headers.insert(UPGRADE, HeaderValue::from_static("websocket"));
-        headers.insert(SEC_WEBSOCKET_ACCEPT, accept);
         response
     }
 }

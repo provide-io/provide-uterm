@@ -101,6 +101,7 @@ describe("a record", () => {
     [" 2026-10-19T12:00:00Z", false],
     ["2026-10-19T12:00:00Z\n", false],
     ["2026-13-19T12:00:00Z", false],
+    [20261019, false],
   ])("was made at %j: %s", (created_at, isMoment) => {
     const file = live();
     file.session.created_at = created_at;

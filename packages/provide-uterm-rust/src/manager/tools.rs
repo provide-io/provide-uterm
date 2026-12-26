@@ -62,15 +62,15 @@ impl ManagerTools {
 
     /// Starts a batch. The operator's own process sees a refused path in full.
     pub async fn swarm_spawn_batch(&self, mut batch: SpawnBatchRequest) -> Object {
+        let max = self.manager.config.max_agents;
+        if batch.config_paths.len() > max {
+            return object! {"error": format!("config_paths must not exceed max agents ({max})")};
+        }
         for path in &mut batch.config_paths {
             *path = match self.manager.validate_config_path(path) {
                 Ok(path) => path,
                 Err(rejected) => return object! {"error": rejected.to_string()},
             };
-        }
-        let max = self.manager.config.max_agents;
-        if batch.config_paths.len() > max {
-            return object! {"error": format!("config_paths must not exceed max agents ({max})")};
         }
         batch.group_size = batch.group_size.max(1);
         self.manager.begin_batch(batch).await
@@ -137,7 +137,7 @@ impl ManagerTools {
     pub async fn agent_kill(&self, agent_id: &str) -> Object {
         let has_process = {
             let mut fleet = lock(&self.manager.fleet);
-            let has_process = fleet.processes.contains_key(agent_id);
+            let has_process = fleet.processes.contains_key(agent_id) || fleet.is_coming(agent_id);
             match fleet.agents.get_mut(agent_id) {
                 None => return unknown_agent(agent_id),
                 Some(agent) if !has_process => "stopped".clone_into(&mut agent.state),

@@ -8,7 +8,14 @@
 import { userInfo } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { ConnectorRefusedError, type SessionConnector } from "../../connectors/index.ts";
-import { childEnvironment, type PasswdEntry, PtyConnector, spawnNodePty, UidMap } from "../../pty/index.ts";
+import {
+  type ConnectorMessage,
+  childEnvironment,
+  type PasswdEntry,
+  PtyConnector,
+  spawnNodePty,
+  UidMap,
+} from "../../pty/index.ts";
 
 /** How often, and how many times, a program that was told to stop is looked for. */
 const STOP_POLL_MS = 10;
@@ -84,6 +91,15 @@ export class HostedPty extends PtyConnector implements SessionConnector {
     });
     this.#pid = backend.pid;
     this.attach(backend);
+  }
+
+  /**
+   * The screen, as a hub takes it. The library's says `false` where there is no
+   * prompt and names the cursor's place otherwise, as the reference's does, and
+   * a hub refuses that.
+   */
+  protected override snapshot(): ConnectorMessage {
+    return { ...super.snapshot(), cursor: { x: 0, y: 0 }, prompt_detected: null };
   }
 
   /** End the program: asked first, and then not asked. */

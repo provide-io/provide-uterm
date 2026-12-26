@@ -434,6 +434,7 @@ export class FanOutController {
       id: requestId,
       worker_id: `group:${group.groupId}`,
       submitter_id: principal.subject_id,
+      submitter_tenant_id: principal.tenant_id ?? null,
       command: data,
       status: "pending",
       created_at: now,

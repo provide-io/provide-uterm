@@ -59,6 +59,8 @@ export interface AuthorizationProvider {
   canMutateProfile(caller: Caller, profile: AuthorizableProfile): Promise<boolean>;
   /** What a browser is in a session that its caller may read. */
   browserRole(caller: Caller, session: AuthorizableSession): Promise<BrowserRole>;
+  /** The same one, which tells `silence` of each question that it has no answer to. Left out by one that knows. */
+  listening?(silence: (question: string) => void): AuthorizationProvider;
 }
 
 const ownsProfile = (caller: Caller, { owner }: AuthorizableProfile): boolean =>
@@ -83,15 +85,23 @@ export const LOCAL_AUTHORIZATION: AuthorizationProvider = {
  * Asks a policy engine about every decision.
  *
  * Anything but a clear yes is a no: an address that may not be reached, no
- * answer in time, a status other than 200, an answer nobody signed.
+ * answer in time, a status other than 200, an answer nobody signed. Nothing is
+ * opened on the strength of one. What is open already is another matter, and its
+ * guard hears of the second by {@link WebhookAuthorization.listening}.
  */
 export class WebhookAuthorization implements AuthorizationProvider {
   readonly #engine: WebhookEndpoint;
   readonly #logger: Logger;
+  readonly #silence: (question: string) => void;
 
-  constructor(engine: WebhookEndpoint, logger: Logger) {
+  constructor(engine: WebhookEndpoint, logger: Logger, silence: (question: string) => void = () => undefined) {
     this.#engine = engine;
     this.#logger = logger;
+    this.#silence = silence;
+  }
+
+  listening(silence: (question: string) => void): AuthorizationProvider {
+    return new WebhookAuthorization(this.#engine, this.#logger, silence);
   }
 
   hasCapability(caller: Caller, capability: Capability): Promise<boolean> {
@@ -161,7 +171,9 @@ export class WebhookAuthorization implements AuthorizationProvider {
     try {
       return await answerTo(this.#engine, question);
     } catch (error) {
-      this.#logger.warn({ action: question.action, error: (error as Error).message }, "webhook_authz_failed");
+      const { message } = error as Error;
+      this.#logger.warn({ action: question.action, error: message }, "webhook_authz_failed");
+      this.#silence(`${question.action}: ${message}`);
       return {};
     }
   }

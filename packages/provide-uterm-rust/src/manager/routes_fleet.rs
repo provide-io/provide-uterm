@@ -180,14 +180,36 @@ async fn spawn_batch(State(manager): Manager, JsonBody(body): JsonBody) -> Respo
     ok(manager.begin_batch(batch).await)
 }
 
+/// A number as the reference reads one: without its fraction, or written out.
+fn whole_number(value: &Value) -> Option<i64> {
+    match value {
+        Value::Number(number) => number.as_f64().map(truncate),
+        Value::Bool(is_one) => Some(i64::from(*is_one)),
+        Value::String(text) => {
+            let text = text.trim();
+            let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+            let is_digit =
+                |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+            if !digits.split('_').all(is_digit) {
+                return None;
+            }
+            // One too long for this is out of range all the same.
+            let is_negative = text.starts_with('-');
+            let largest = if is_negative { i64::MIN } else { i64::MAX };
+            Some(text.replace('_', "").parse().unwrap_or(largest))
+        }
+        _ => None,
+    }
+}
+
 async fn set_desired(State(manager): Manager, JsonBody(body): JsonBody) -> Response {
     let refuse = |message: &str| error_response(StatusCode::BAD_REQUEST, message);
     let count = match body.as_ref().map(|b| b.get("count")) {
-        Some(None) => Some(0.0),
-        Some(Some(count)) if count.is_number() => count.as_f64(),
-        _ => None,
+        Some(None) => Some(0),
+        Some(Some(count)) => whole_number(count),
+        None => None,
     };
-    let Some(count) = count.map(truncate) else {
+    let Some(count) = count else {
         return refuse("count must be an integer");
     };
     let Ok(count) = usize::try_from(count) else {

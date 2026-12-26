@@ -152,6 +152,15 @@ it("keeps the rows that scroll away once it is asked to, and none twice", async 
   expect(connector.scrollback()).toHaveLength(100_000);
 });
 
+it("draws no screen of before that no terminal can have", async () => {
+  const { connector, screen, log } = await captured();
+  connector.restoreScreen("wide", 2049, 3);
+  expect(await screen()).toEqual(["", "", ""]);
+  expect(log.events("capture_state_screen_refused")).toEqual([
+    { session_id: "pam-ann-capture-7-1", cols: 2049, rows: 3 },
+  ]);
+});
+
 it("goes on from a screen of before", async () => {
   const first = await captured({ rows: 2 });
   await first.say(out("\x1b[31mred\x1b[0m\nplain"));

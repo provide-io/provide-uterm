@@ -19,6 +19,7 @@ import {
   type ResumeTokenRecord,
   type SessionRecord,
   type SshKeyRecord,
+  transact,
 } from "./index.ts";
 
 interface ControlPlaneGolden {
@@ -332,6 +333,30 @@ describe.each(BACKENDS)("in the backend %s", (backend) => {
       expect(await tokens.getSessionToken("s", "never-expires")).toBeDefined();
     });
 
+    it("goes by either time of a token, and keeps one on the cutoff", async () => {
+      const plane = await begun();
+      const kinds = { expired: [899, undefined], revoked: [NOW, 899], on: [900, 900], none: [undefined, undefined] };
+      await transact(plane, async ({ tokens }) => {
+        await tokens.createResumeToken(resumeToken("on", 900, 900));
+        for (const [tokenKind, [expiresAt, revokedAt]] of Object.entries(kinds)) {
+          await tokens.putSessionToken({
+            sessionId: "s",
+            tokenKind,
+            tokenValue: "t",
+            createdAt: 1,
+            expiresAt,
+            revokedAt,
+          });
+        }
+      });
+      expect(await plane.reap({ now: NOW, retentionS: 100 })).toBe(2);
+      const kept = await transact(plane, ({ tokens }) =>
+        Promise.all(Object.keys(kinds).map((kind) => tokens.getSessionToken("s", kind))),
+      );
+      expect(kept.map((one) => one?.tokenKind)).toEqual([undefined, undefined, "on", "none"]);
+      await expect(plane.reap({ now: NOW + 1, retentionS: 100 })).resolves.toBe(2);
+    });
+
     it("keeps a row exactly on the cutoff", async () => {
       // Strict `<`, matching SQLite's predicate: an inclusive comparison would
       // prune a row the durable backend keeps.
@@ -436,6 +461,8 @@ describe.each(BACKENDS)("in the backend %s", (backend) => {
       const plane = await begun();
       const tx = await plane.begin();
       await expect(tx.tokens.revokeResumeToken("never-existed", NOW)).resolves.toBeUndefined();
+      await tx.commit();
+      expect(await plane.reap({ now: NOW + 1, retentionS: 0 })).toBe(0);
     });
 
     it("keys a session token by session and kind", async () => {
@@ -496,6 +523,42 @@ describe.each(BACKENDS)("in the backend %s", (backend) => {
       const plane = await begun();
       const tx = await plane.begin();
       await expect(tx.leases.clearLease("never-existed")).resolves.toBeUndefined();
+    });
+
+    it("gives back everything that a record holds", async () => {
+      const plane = await begun();
+      const tx = await plane.begin();
+      const kept = { ...session("s", "deleted", 9), createdAt: 1.5, updatedAt: 2.5 };
+      await tx.sessions.upsertSession(kept);
+      expect(await tx.sessions.getSession("s")).toStrictEqual(kept);
+      const asked = { ...approval("a", "approved", 1.5, 2.5), resolvedBy: "bob" };
+      await tx.approvals.putApproval(asked);
+      expect(await tx.approvals.getApproval("a")).toStrictEqual(asked);
+      const joined = {
+        sessionId: "s",
+        tokenKind: "join",
+        tokenValue: "v",
+        createdAt: 1,
+        expiresAt: 2.5,
+      };
+      await tx.tokens.putSessionToken(joined);
+      expect(await tx.tokens.getSessionToken("s", "join")).toStrictEqual(joined);
+      const target = {
+        ...TARGET,
+        endpoint: "https://console.example.com",
+        secret: "vault:a", // pragma: allowlist secret
+        caSecretRef: "vault:b", // pragma: allowlist secret
+        clientCertSecretRef: "vault:c", // pragma: allowlist secret
+        clientKeySecretRef: "vault:d", // pragma: allowlist secret
+        createdBy: "ann",
+        updatedBy: "bob",
+        updatedAt: 3.5,
+      };
+      await tx.graphicalTargets.putTarget(target);
+      expect(await tx.graphicalTargets.getTarget("t1")).toStrictEqual(target);
+      const key = { ...sshKey("f", "ann", "red"), lastUsedAt: 2.5, expiresAt: 3.5 };
+      await tx.sshKeys.addSshKey(key);
+      expect(await tx.sshKeys.getSshKey("f")).toStrictEqual(key);
     });
 
     it("stores and drops a graphical target", async () => {

@@ -71,8 +71,9 @@ func (g *Guard) Client(timeout time.Duration) *http.Client {
 
 // NamedClient returns a client for a server that somebody named, to which a request
 // may bring a token. It takes a redirect for the answer: the token is for no other.
-func NamedClient() *http.Client {
-	return &http.Client{CheckRedirect: takeRedirect}
+// A nil transport is the default one.
+func NamedClient(transport http.RoundTripper) *http.Client {
+	return &http.Client{Transport: transport, CheckRedirect: takeRedirect}
 }
 
 func takeRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

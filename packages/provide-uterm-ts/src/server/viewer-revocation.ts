@@ -20,16 +20,6 @@
 import type { AuthorizablePrincipal } from "./authorization.ts";
 
 /**
- * The close code a revoked share viewer's socket gets: an application code
- * (4000-4999) so a client can tell "access was taken away" from a drop or a
- * policy refusal and stop reconnecting. 4410 echoes HTTP 410 Gone.
- */
-export const VIEWER_REVOKED_CLOSE_CODE = 4410;
-
-/** Deliberately generic: the embedder knows why, and says so in its own words. */
-export const VIEWER_REVOKED_REASON = "viewer access revoked";
-
-/**
  * How many per-session cutoffs are held at once. When the table is full a
  * revoke for a session not already in it is refused (the route answers 429)
  * rather than evicting a cutoff that may still protect another session.

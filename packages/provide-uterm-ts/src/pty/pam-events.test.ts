@@ -59,6 +59,24 @@ describe("reading a PAM notification", () => {
     });
   });
 
+  it("takes the keys and the start of the process when it is told them", () => {
+    const told = (more: string) => {
+      const { sshAuthInfo, startTicks } = parsePamEvent(bytes(`{"event":"open","username":"ada",${more}}`)) ?? {};
+      return [sshAuthInfo, startTicks];
+    };
+    expect(told('"ssh_auth_info":["publickey a b","",7,null,"x"],"start_ticks":88')).toEqual([
+      ["publickey a b", "x"],
+      88,
+    ]);
+    for (const none of [
+      '"ssh_auth_info":[7,""],"start_ticks":0',
+      '"ssh_auth_info":"x","start_ticks":"soon"',
+      '"a":1',
+    ]) {
+      expect(told(none)).toEqual([undefined, undefined]);
+    }
+  });
+
   it("drops a line that is not JSON without ending the connection", () => {
     // One bad line from a confused sender must not end a listener that other
     // logins depend on.

@@ -19,6 +19,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/colors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // helloFrame is the capability hello the gateways send upstream on every
@@ -158,11 +159,13 @@ type pumpConfig struct {
 // pumpOnce dials wsURL, performs one bidirectional pump, and returns the WS
 // close code (or -1 when unavailable). Mirrors _pipe_ws / _ssh_pump.
 func pumpOnce(ctx context.Context, wsURL string, cfg pumpConfig) (int, error) {
-	dialOpts := &websocket.DialOptions{HTTPHeader: cfg.header}
+	var transport http.RoundTripper
 	if cfg.tlsConfig != nil {
-		dialOpts.HTTPClient = &http.Client{Transport: &http.Transport{TLSClientConfig: cfg.tlsConfig}}
+		transport = &http.Transport{TLSClientConfig: cfg.tlsConfig}
 	}
-	conn, _, err := websocket.Dial(ctx, wsURL, dialOpts)
+	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		HTTPClient: egress.NamedClient(transport), HTTPHeader: cfg.header,
+	})
 	if err != nil {
 		return -1, err
 	}

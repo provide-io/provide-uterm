@@ -31,9 +31,8 @@ interface ChangedSetting {
 /** Whether a top-level value is a table of settings. None of them can be null. */
 const isSection = (value: unknown): value is Settings => typeof value === "object" && !Array.isArray(value);
 
-/** Whether a setting is at its default. An empty text where there is none by default is none too. */
-const isDefault = (value: unknown, fallback: unknown): boolean =>
-  JSON.stringify(value) === JSON.stringify(fallback) || (value === "" && fallback === null);
+/** Whether a setting is at its default. */
+const isDefault = (value: unknown, fallback: unknown): boolean => JSON.stringify(value) === JSON.stringify(fallback);
 
 /** The settings of one table that differ from `defaults`, named under `prefix`. */
 function changedIn(table: Settings, defaults: Settings, prefix = ""): ChangedSetting[] {

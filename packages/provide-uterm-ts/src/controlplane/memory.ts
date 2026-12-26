@@ -416,9 +416,9 @@ class MemorySshKeyStore implements SshKeyStore {
   }
 }
 
-/** The order SQLite gives ASCII text. */
+/** The order SQLite gives two ASCII texts that are not the same. */
 function compareText(left: string, right: string): number {
-  return Number(left > right) - Number(left < right);
+  return left < right ? -1 : 1;
 }
 
 /** An in-memory control plane with shared, mutable state. */
@@ -514,7 +514,7 @@ export class MemoryControlPlane implements ControlPlane {
 
 /** Whether a timestamp is present and strictly older than the cutoff. */
 function isOlder(timestamp: number | undefined, cutoff: number): boolean {
-  return timestamp !== undefined && timestamp < cutoff;
+  return (timestamp ?? cutoff) < cutoff;
 }
 
 /** Drop every entry the predicate rejects. */

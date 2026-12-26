@@ -32,7 +32,7 @@ import { ShareViewerRevocations } from "./viewer-revocation.ts";
 const BROWSER_ROLES: readonly BrowserRole[] = ["viewer", "operator", "admin"];
 
 /** Whether a caller holds a tunnel link and did not sign in: they go by the link's name. */
-function isOnlyALink({ link, subject_id }: Caller): boolean {
+export function isOnlyALink({ link, subject_id }: Caller): boolean {
   return link !== undefined && link.subject_id === subject_id;
 }
 
@@ -58,11 +58,21 @@ async function anyOf(callers: readonly Caller[], may: (caller: Caller) => Promis
 /** Decides for the server, by the rules of `provider`. */
 export class Authorization implements AuthorizationProvider {
   /** The share viewers whose access was taken back. */
-  readonly revocations = new ShareViewerRevocations();
+  readonly revocations: ShareViewerRevocations;
   readonly #provider: AuthorizationProvider;
 
-  constructor(provider: AuthorizationProvider = LOCAL_AUTHORIZATION) {
+  constructor(provider: AuthorizationProvider = LOCAL_AUTHORIZATION, revocations = new ShareViewerRevocations()) {
     this.#provider = provider;
+    this.revocations = revocations;
+  }
+
+  /**
+   * The same decisions, for somebody who has to know a no from no answer.
+   *
+   * @param silence Told of each question that nobody answered.
+   */
+  listening(silence: (question: string) => void): Authorization {
+    return new Authorization(this.#provider.listening?.(silence) ?? this.#provider, this.revocations);
   }
 
   /**
