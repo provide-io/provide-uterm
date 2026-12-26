@@ -97,3 +97,24 @@ func TestSessionReadsFramedUnicode(t *testing.T) {
 	}
 	checkReads(t, reads, Options{ReceiveEncoding: emulator.UTF8, ControlFrames: true}, "é中", []byte("é中"), []string{"中"})
 }
+
+func TestTextWatchResizeBetweenCharacterBytes(t *testing.T) {
+	s := New(&fakeTransport{}, func(context.Context) error { return nil }, Options{
+		Cols: 80, Rows: 24, ReceiveEncoding: emulator.UTF8,
+	})
+	var events []string
+	s.AddTextWatch(func(state map[string]any, data []byte) {
+		if data == nil {
+			events = append(events, fmt.Sprint(state["resized"], state["cols"], state["rows"]))
+		} else {
+			events = append(events, string(data))
+		}
+	})
+	data := []byte("中")
+	s.take(data[:1])
+	s.Resize(100, 40, data[:1])
+	s.take(data[1:])
+	s.finishOutput()
+	same(t, "events", events, []string{"true 100 40", "中"})
+	same(t, "screen", strings.TrimSpace(s.Snapshot().Screen), "中")
+}
