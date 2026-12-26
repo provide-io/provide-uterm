@@ -6,7 +6,7 @@
 
 #![cfg(test)]
 // Reason: a module that test binaries share.
-#![allow(unreachable_pub)]
+#![allow(dead_code, unreachable_pub)]
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;

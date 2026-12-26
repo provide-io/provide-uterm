@@ -56,6 +56,10 @@ const WINDOW_BYTES: u32 = 64 * 1024;
 const MAX_PACKET_BYTES: u32 = 32 * 1024;
 /// Longest description of a terminal that is looked at.
 const MAX_NAME_BYTES: usize = 256;
+/// What a connection may send of its environment: so many variables, and so
+/// many bytes of names and values.
+const MAX_ENVIRONMENT_VARIABLES: usize = 32;
+const MAX_ENVIRONMENT_BYTES: usize = 1024;
 const TOO_MANY_KEYS: &str = "Too many authentication failures";
 
 /// What a gateway allows. Other than the default in tests alone.
@@ -221,6 +225,7 @@ impl Shared {
             known: HashMap::new(),
             guest: None,
             started: HashSet::new(),
+            environment: Allowance::default(),
         };
         let deadline = Instant::now() + self.rules.login_timeout;
         let start = server::start_stream(Arc::clone(&self.config), stream, handler);
@@ -337,6 +342,23 @@ fn is_wanted(name: &str) -> bool {
     name == "COLORTERM"
 }
 
+/// What is left to a connection of its environment, in all its shells together.
+/// A client may send variables at any time.
+#[derive(Default)]
+struct Allowance {
+    variables: usize,
+    bytes: usize,
+}
+
+impl Allowance {
+    /// Whether one more variable is taken; also one that was sent before counts.
+    fn take(&mut self, name: &str, value: &str) -> bool {
+        self.variables = self.variables.saturating_add(1);
+        self.bytes = self.bytes.saturating_add(name.len() + value.len());
+        self.variables <= MAX_ENVIRONMENT_VARIABLES && self.bytes <= MAX_ENVIRONMENT_BYTES
+    }
+}
+
 struct ChannelReader {
     reader: ChannelReadHalf,
     rows: Arc<AtomicU32>,
@@ -377,6 +399,7 @@ struct Handler {
     guest: Option<Guest>,
     /// Channels that have their shell.
     started: HashSet<ChannelId>,
+    environment: Allowance,
 }
 
 impl Handler {
@@ -539,9 +562,14 @@ impl server::Handler for Handler {
         &mut self,
         channel: ChannelId,
         name: &str,
-        _: &str,
+        value: &str,
         session: &mut server::Session,
     ) -> Result<(), Self::Error> {
+        if !self.environment.take(name, value) {
+            get_logger(Some(LOGGER)).warn("gateway_too_much_environment");
+            // Ends the connection.
+            return Err(russh::Error::RequestDenied);
+        }
         Self::answer(channel, is_wanted(name), session)
     }
 
