@@ -307,7 +307,18 @@ type ServerBindConfig struct {
 	NodeID         string   `json:"node_id" toml:"node_id"`
 	AllowedOrigins []string `json:"allowed_origins" toml:"allowed_origins"`
 	MaxSessions    *int     `json:"max_sessions" toml:"max_sessions"`
+	// assumedBaseURL is the PublicBaseURL that nobody has written.
+	assumedBaseURL string
 }
+
+// AssumePublicBaseURL takes url for the server's address, though nobody has said that it
+// is.
+func (s *ServerBindConfig) AssumePublicBaseURL(url string) {
+	s.PublicBaseURL, s.assumedBaseURL = url, url
+}
+
+// NamesPublicAddress reports whether PublicBaseURL was written out.
+func (s *ServerBindConfig) NamesPublicAddress() bool { return s.PublicBaseURL != s.assumedBaseURL }
 
 func defaultServerBindConfig() ServerBindConfig {
 	return ServerBindConfig{

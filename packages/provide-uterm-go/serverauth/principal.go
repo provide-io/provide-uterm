@@ -94,6 +94,9 @@ type Principal struct {
 	// and, for a control link, driving it. Everything else is judged by who the
 	// caller is, so whatever does not ask about a link does not honour one.
 	Link *Principal
+	// Gateway is the SSH gateway that they came through, "" for everybody else. What it
+	// opened is good for the one session it names.
+	Gateway string
 }
 
 // IsOnlyALink reports whether the caller holds a tunnel link and did not sign in.

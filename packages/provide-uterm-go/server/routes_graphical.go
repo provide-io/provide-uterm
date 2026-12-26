@@ -39,7 +39,7 @@ func (s *Server) registerGraphicalTargetRoutes(mux *routetable.Table) {
 func (s *Server) resolveGraphicalScope(
 	w http.ResponseWriter, r *http.Request, capability string,
 ) (graphical.Scope, *serverauth.Principal, bool) {
-	p := s.resolvePrincipal(r)
+	p := principalOf(r)
 	if !s.deps.Authz.HasCapability(p, capability) {
 		detailError(w, http.StatusForbidden, "graphical target access denied")
 		return graphical.Scope{}, nil, false

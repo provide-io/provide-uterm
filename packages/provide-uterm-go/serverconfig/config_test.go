@@ -189,6 +189,26 @@ func TestServerBindDerivesURL(t *testing.T) {
 	}
 }
 
+// What a server is called by others is known only if somebody wrote it out.
+func TestNamesPublicAddress(t *testing.T) {
+	derived := DefaultServerConfig().Server.PublicBaseURL
+	for _, row := range []struct {
+		server map[string]any
+		named  bool
+	}{
+		{nil, false}, {map[string]any{"host": "0.0.0.0"}, false}, {map[string]any{"public_base_url": ""}, false},
+		{map[string]any{"public_base_url": derived}, true}, {map[string]any{"public_base_url": "https://uterm.example.com"}, true},
+	} {
+		cfg := mustConfig(t, map[string]any{"server": row.server})
+		if cfg.Server.NamesPublicAddress() != row.named {
+			t.Errorf("%v: named is not %t", row.server, row.named)
+		}
+		if cfg.Server.AssumePublicBaseURL("http://10.0.0.1:1"); cfg.Server.NamesPublicAddress() {
+			t.Error("a made-up address is a named one")
+		}
+	}
+}
+
 func TestCleanPath(t *testing.T) {
 	cases := map[[2]string]string{
 		{"admin", "/fallback"}:    "/admin",

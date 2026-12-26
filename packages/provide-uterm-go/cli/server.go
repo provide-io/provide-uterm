@@ -98,7 +98,7 @@ func applyServerOverrides(cfg *serverconfig.UtermServerConfig, host string, port
 		if strings.HasPrefix(cfg.Server.PublicBaseURL, "https://") {
 			scheme = "https"
 		}
-		cfg.Server.PublicBaseURL = scheme + "://" + cfg.Server.Host + ":" + strconv.Itoa(cfg.Server.Port)
+		cfg.Server.AssumePublicBaseURL(scheme + "://" + cfg.Server.Host + ":" + strconv.Itoa(cfg.Server.Port))
 	}
 }
 
@@ -327,6 +327,7 @@ func buildServerFromConfig(
 		Recording:        recordings,
 		CaptureState:     captureState,
 		Profiles:         serverconfig.NewFileProfileStore(cfg.Profiles.Directory),
+		ControlPlane:     engine,
 		Reap:             engine.Reap,
 		FrontendDir:      frontendDir,
 		// The one boot step: bring up the auto_start sessions once the socket is

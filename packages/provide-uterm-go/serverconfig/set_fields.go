@@ -31,10 +31,14 @@ func settingError(at string, why InputError) error { return fmt.Errorf("%s: %w",
 func setFields(dst reflect.Value, values map[string]any, at string) error {
 	unknown := maps.Clone(values)
 	for i := range dst.NumField() {
-		name := dst.Type().Field(i).Tag.Get("json")
+		field := dst.Type().Field(i)
+		if !field.IsExported() {
+			continue
+		}
+		name := field.Tag.Get("json")
 		value, given := values[name]
 		if !given {
-			if dst.Type().Field(i).Tag.Get("required") != "" {
+			if field.Tag.Get("required") != "" {
 				return settingError(at+name, "Field required")
 			}
 			continue

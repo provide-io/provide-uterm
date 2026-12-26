@@ -87,6 +87,9 @@ func ConfigFromMapping(data map[string]any) (*UtermServerConfig, error) {
 
 	// Post-decode normalizers (Pydantic model/field validators).
 	normalizeUI(&cfg.UI)
+	if server, _ := data["server"].(map[string]any); server["public_base_url"] != nil {
+		cfg.Server.assumedBaseURL = "" // the one from the defaults, which was not taken
+	}
 	deriveServerURL(&cfg.Server)
 	cfg.Recording.Directory = pyPath(cfg.Recording.Directory)
 	cfg.Profiles.Directory = pyPath(cfg.Profiles.Directory)

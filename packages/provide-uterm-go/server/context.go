@@ -20,6 +20,7 @@ type ctxKey int
 const (
 	ctxKeyPrincipal ctxKey = iota
 	ctxKeyRequestID
+	ctxKeyLogin
 )
 
 // withPrincipal returns a copy of ctx carrying the resolved principal. The

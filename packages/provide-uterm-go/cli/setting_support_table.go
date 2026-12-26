@@ -79,6 +79,8 @@ var settingSupports = map[string]settingSupport{
 	"auth.webhook_idp_forward_headers":         applied("which headers the identity webhook is told"),
 	"auth.webhook_idp_forward_cookies":         applied("which cookies the identity webhook is told"),
 	"auth.allow_adhoc_browser_observers":       applied("whether a session nobody defined may be watched"),
+	"auth.gateways":                            applied("the SSH gateways that people may log in through"),
+	"auth.ssh_key_max_idle_days":               applied("how long the SSH keys of somebody who does not sign in are good"),
 
 	"control_plane.backend":          applied("where its state is kept"),
 	"control_plane.database_url":     applied("the database its state is kept in"),

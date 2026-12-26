@@ -16,6 +16,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/deckmux"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 // wsBase serializes writes to a coder/websocket connection, which requires that
@@ -71,6 +72,8 @@ type browserConn struct {
 	// person is not of. Set when its role is resolved.
 	onlyWatches bool
 	sourceIP    string // where it was opened from, for the audit log
+	// visit is what ends it from outside.
+	visit withdrawal.Visit
 	// outbox takes what is sent to it. One without is only who somebody is.
 	outbox *browserOutbox
 	// closeGrace overrides browserCloseGrace for this connection when it is
@@ -126,6 +129,25 @@ func (c *browserConn) closeSocket(code int, reason string) error {
 		return err
 	case <-time.After(c.grace()):
 		return errBrowserCloseTimedOut
+	}
+}
+
+// closesWithVisit closes the socket as its visit ends. The caller has stop called once it
+// is done with the socket, which waits for a close that has begun.
+func (c *browserConn) closesWithVisit() (stop func()) {
+	done, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		select {
+		case <-c.visit.Ended():
+			end := c.visit.End()
+			_ = c.Close(context.Background(), end.Code, end.Reason)
+		case <-done:
+		}
+	}()
+	return func() {
+		close(done)
+		<-stopped
 	}
 }
 
