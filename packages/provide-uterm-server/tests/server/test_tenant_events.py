@@ -39,7 +39,7 @@ WRITTEN: list[tuple[str, dict[str, Any], dict[str, Any] | None]] = [
     ("hijack_released", {"hijack_id": "h", "owner": "alice"}, {"hijack_id": "h"}),
     ("input_send", {"owner": "dashboard_ws", "keys": "ls"}, {"keys": "ls"}),
     ("annotation", {"label": "here", "principal": "alice"}, {"label": "here"}),
-    ("something_new", {"principal": "alice", "n": 1}, {"n": 1}),
+    ("something_new", {"principal": "alice", "tenant_id": "acme", "n": 1}, {"n": 1}),
     ("terminal.fanout.hold", {"command": "reboot", "principal": "alice", "request_id": "r"}, None),
     ("approval_resolved", {"request_id": "r", "outcome": "denied", "detail": "not today"}, None),
     ("hijack_step", {"hijack_id": "h"}, {"hijack_id": "h"}),
@@ -141,10 +141,10 @@ def test_a_stream_of_events_to_an_outsider_does_not_say_who(tmp_path: Path) -> N
 
 def test_the_record_of_a_session_does_not_tell_an_outsider_whose_it_is(tmp_path: Path) -> None:
     with shared_server(tmp_path) as client:
-        for who, owner in ((NAMESAKE, None), (ALICE, "alice"), (ROOT, "alice")):
-            assert client.get(f"/api/sessions/{PUBLIC}", headers=who).json()["owner"] == owner
-            listed = {one["session_id"]: one["owner"] for one in client.get("/api/sessions", headers=who).json()}
-            assert listed[PUBLIC] == owner
+        for who, *whose in ((NAMESAKE, None, None), (ALICE, "alice", "acme"), (ROOT, "alice", "acme")):
+            records = {one["session_id"]: one for one in client.get("/api/sessions", headers=who).json()}
+            for record in (records[PUBLIC], client.get(f"/api/sessions/{PUBLIC}", headers=who).json()):
+                assert [record["owner"], record["tenant_id"]] == whose
 
 
 @pytest.mark.parametrize("decision", ["deny", "expire"])

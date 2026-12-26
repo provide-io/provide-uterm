@@ -280,6 +280,7 @@ after which change, and how; every implementation is held to it.
 | Item | Current | Note |
 |---|:---:|---|
 | Secrets in environment, not on disk | ✅ | Tunnel tokens are in-memory only. |
+| Files with tokens or logins | ✅ | The control-plane database (with its `-wal` and `-shm`), the dev token, the telnet gateway's token and the connection profiles are mode `0600`. One that others may use is put right when the server starts; one of another user is left as it is and named in the log. Windows has no such mode. |
 | Secret rotation hooks | ✅ | Token rotation per-session. |
 | Encryption in transit | ⚠ | Depends on deployment-time TLS; document. |
 | Encryption at rest for recordings | 📋 spec'd | Enterprise tier; see §6 and the referenced monetization spec. |

@@ -165,6 +165,7 @@ Opt-in feature. Enabled on FastAPI by passing `resume_store` to `TermHub`; alway
 | WS frame `{"type":"resume","token":"…"}` | served (first message after connect) | served (any browser message) |
 | Token TTL | configurable via `resume_ttl_s` (default 300s) | configurable via `resume_ttl_s` (default 300s) |
 | Token storage | `InMemoryResumeStore` (default) or pluggable | DO SQLite `resume_tokens` table |
+| Who a token is good for | the person (issuer, tenant, subject) it was given to, or the link of somebody who did not sign in; shown by anybody else it is used up | not checked |
 | Token lifetime after disconnect | preserved until TTL | preserved until TTL |
 | Invalid/expired token behavior | silently ignored, fresh session stands | silently ignored, fresh session stands |
 | Hijack ownership recovery | yes, if lease still active and no new owner | yes, if lease still active and no new owner |
@@ -177,9 +178,9 @@ Opt-in feature. Enabled on FastAPI by passing `resume_store` to `TermHub`; alway
 - Unsupported WS control paths must degrade to REST when `hijack_control=rest`.
 - If `hello.resume_supported` is `true` and a stored token exists, the client must send `{"type":"resume","token":"…"}` as its first message after connect.
 - The client must update its stored token on every hello (initial and resumed) — tokens are rotated on each resume.
-- FastAPI resume tokens are opaque session handles. By default they restore the
-  prior browser role from the token; consumers that need identity-aware resume
-  checks must provide `on_resume` validation when constructing `TermHub`.
+- FastAPI resume tokens are opaque session handles. They restore the lower of the
+  token's role and the browser's own, and only for whoever they were given to;
+  consumers with further conditions provide `on_resume` when constructing `TermHub`.
 
 ### Transport close (client side)
 

@@ -539,12 +539,21 @@ async def test_there_is_room_for_so_many(tmp_path: Path, monkeypatch: pytest.Mon
         writer.close()
         waiting.pop()[1].close()
         # Whoever has logged in waits no more, and so makes room for the next.
-        async with Room(at.connect(key)) as first, Room(at.connect(key)) as second:
+        async with Room(let_in(at, key)) as first, Room(let_in(at, key)) as second:
             reader, writer = await asyncio.open_connection(LOOPBACK, at.port)
             assert await reader.read() == b""
             writer.close()
             assert first is not second
         waiting.pop()[1].close()
+
+
+async def let_in(at: Any, key: Any) -> Any:
+    """Log in as soon as the server has seen that somebody before left."""
+    while True:
+        try:
+            return await at.connect(key)
+        except (OSError, asyncssh.Error):
+            await asyncio.sleep(0.01)
 
 
 class Room:

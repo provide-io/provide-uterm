@@ -62,10 +62,10 @@
    "has_state": true,
    "rest_expiry": null,
    "has_owner": true,
-   "prev_was_hijacked": true,
+   "prev_was_hijacked": false,
    "session_cleared": true,
    "session_after": null,
-   "owner_cleared": true,
+   "owner_cleared": false,
    "worker_attached": true
   },
   {
@@ -84,10 +84,10 @@
    "has_state": true,
    "rest_expiry": 940.0,
    "has_owner": true,
-   "prev_was_hijacked": true,
+   "prev_was_hijacked": false,
    "session_cleared": true,
    "session_after": null,
-   "owner_cleared": true,
+   "owner_cleared": false,
    "worker_attached": true
   }
  ],

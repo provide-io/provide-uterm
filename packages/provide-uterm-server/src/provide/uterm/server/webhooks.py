@@ -625,7 +625,7 @@ async def route_to_public(
     url: str,
     *,
     egress_proxy_url: str | None,
-    allow_loopback_destinations: bool = False,
+    allow_loopback_destinations: bool,
     resolver: Resolver | None = None,
 ) -> EgressRoute | None:
     """How a request to *url* may leave, or ``None`` when its destination is refused.
