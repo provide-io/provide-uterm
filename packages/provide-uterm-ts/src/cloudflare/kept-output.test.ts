@@ -5,6 +5,7 @@
 
 /** What is kept of a session's output, by the corpora of the hosted server's redaction. */
 
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_EVENT_DATA_CHARS } from "../defaults/defaults.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
@@ -17,6 +18,10 @@ const { tunnel_data: TUNNELLED, event_chars: CHARS_OF_THE_CORPUS } = loadGolden<
   event_chars: number;
   tunnel_data: { name: string; frames: { channel: number; flags: number; hex: string }[]; kept: string }[];
 }>("workerframes_golden.json");
+
+const { rows: LONG_ONES } = loadGolden<{
+  rows: { name: string; input: [string, number][]; chars: number; end: string; sha256: string }[];
+}>("cfkept_golden.json");
 
 const HOOK = "https://hooks.example.test/in";
 const SECRET = "password=hunter2"; // pragma: allowlist secret
@@ -168,6 +173,13 @@ describe("what is kept of a session's output", () => {
       const wanted = `[JWT_REDACTED]${separator}`.repeat(count);
       expect(text).toBe(separator === "|" ? wanted.slice(0, -1) : wanted);
     }
+  });
+
+  it.each(LONG_ONES)("is of a long text as in the reference: $name", async ({ input, chars, end, sha256 }) => {
+    const text = await keptOfPrinted(input.map(([piece, times]) => piece.repeat(times)).join(""));
+    const characters = Array.from(text);
+    expect([characters.length, characters.slice(-Array.from(end).length).join("")]).toEqual([chars, end]);
+    expect(createHash("sha256").update(text).digest("hex")).toBe(sha256);
   });
 
   it("has nothing of a word that is cut, if there is no end before it", async () => {

@@ -377,10 +377,17 @@ public sealed partial class UtermServer
         return fields;
     }
 
-    private static object? ConfigValue(JsonElement value) => value.ValueKind switch
+    /// <summary>A whole number as one: the branches of one conditional would all become a double.</summary>
+    private static object Number(JsonElement value)
+    {
+        if (value.TryGetInt32(out var small)) return small;
+        return value.TryGetInt64(out var large) ? (object)large : value.GetDouble();
+    }
+
+    internal static object? ConfigValue(JsonElement value) => value.ValueKind switch
     {
         JsonValueKind.String => value.GetString(),
-        JsonValueKind.Number => value.TryGetInt32(out var i) ? i : value.GetDouble(),
+        JsonValueKind.Number => Number(value),
         JsonValueKind.True => true,
         JsonValueKind.False => false,
         JsonValueKind.Null => null,
