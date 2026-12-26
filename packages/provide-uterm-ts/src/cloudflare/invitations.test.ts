@@ -47,6 +47,7 @@ describe("a token that is sealed with an invitation", () => {
   ])("is none when it was never sealed: %j", (stored) => {
     const opened = unseal(stored, "welcome");
     expect(opened).not.toBe(stored || "none");
-    expect(opened.length).toBeLessThanOrEqual(64);
+    // What is no text is no token, however it is opened.
+    expect(opened.length).toBeLessThanOrEqual(typeof stored === "string" ? 64 : 0);
   });
 });
