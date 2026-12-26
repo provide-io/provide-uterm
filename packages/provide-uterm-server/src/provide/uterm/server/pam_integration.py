@@ -377,12 +377,13 @@ async def _on_open(
     if instances is not None:
         _remember_login(instances, _login_key(ev), session_id)
 
+    made = False
     if cfg.mode == "capture" and ev.capture_socket:
-        await _create_capture_session(
+        made = await _create_capture_session(
             ev, cfg, registry, session_id, on_metric=on_metric, adopted=adopted, egress_proxy_url=egress_proxy_url
         )
     elif cfg.auto_session:
-        await _create_notify_session(ev, cfg, registry, session_id)
+        made = await _create_notify_session(ev, cfg, registry, session_id)
 
     display_name = f"{ev.username} ({ev.tty or 'pam'})"
 
@@ -399,6 +400,8 @@ async def _on_open(
             cfg.relay_token,
             egress_proxy_url=egress_proxy_url,
         )
+        if not made:
+            return  # Nothing is shown that a tunnel could carry.
         result = await _create_relay_tunnel(
             cfg.relay_url, cfg.relay_token, session_id, display_name, egress_proxy_url=egress_proxy_url
         )
@@ -465,7 +468,8 @@ async def _on_close(
 
 async def _create_notify_session(
     event: PamEvent, pam_cfg: PamConfig, registry: SessionRegistry, session_id: str | None = None
-) -> None:
+) -> bool:
+    """Whether a session was made of the login."""
     ev = event
     cfg = pam_cfg
 
@@ -489,7 +493,7 @@ async def _create_notify_session(
         "tags": ["pam", "notify", ev.username],
         "visibility": "operator",
     }
-    await _safe_create(registry, payload)
+    return await _safe_create(registry, payload)
 
 
 # ── capture mode ──────────────────────────────────────────────────────────────
@@ -504,13 +508,14 @@ async def _create_capture_session(
     on_metric: Callable[[str, int], None] | None = None,
     adopted: bool = False,
     egress_proxy_url: str | None = None,
-) -> None:
+) -> bool:
+    """Whether a session was made of what is captured of the login."""
     ev = event
     if ev.capture_socket is None:
-        return
+        return False
 
     if not capture_socket_allowed(ev.capture_socket, pam_cfg):
-        return
+        return False
 
     session_id = session_id if session_id is not None else _session_id(ev)
 
@@ -565,6 +570,7 @@ async def _create_capture_session(
         )
         _hook_tasks.add(task)
         task.add_done_callback(_hook_tasks.discard)
+    return created
 
 
 # ── hook (capture_owner = "hook") ────────────────────────────────────────────

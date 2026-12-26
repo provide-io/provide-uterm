@@ -127,6 +127,7 @@ async def test_on_open_forwards_to_cf_when_configured() -> None:
         notify_socket="/run/x.sock",
         relay_url="https://cf.example.com",
         relay_token="tok",
+        auto_session=True,
     )
     registry = MagicMock()
     registry.create_session = AsyncMock()
@@ -527,6 +528,7 @@ async def test_on_open_bridge_start_failure_cleans_up() -> None:
         notify_socket="/run/x.sock",
         relay_url="https://cf.example.com",
         relay_token="tok",
+        auto_session=True,
     )
     registry = MagicMock()
     registry.create_session = AsyncMock()

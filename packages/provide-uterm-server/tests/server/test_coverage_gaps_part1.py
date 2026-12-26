@@ -138,6 +138,7 @@ class TestPamIntegrationGaps:
             notify_socket="/run/x.sock",
             relay_url="https://cf.example.com",
             relay_token="tok",
+            auto_session=True,
         )
         registry = MagicMock()
         registry.create_session = AsyncMock()
@@ -280,6 +281,7 @@ class TestPamIntegrationGaps:
             notify_socket="/run/x.sock",
             relay_url="https://cf.example.com",
             relay_token="tok",
+            auto_session=True,
         )
         registry = MagicMock()
         registry.create_session = AsyncMock()

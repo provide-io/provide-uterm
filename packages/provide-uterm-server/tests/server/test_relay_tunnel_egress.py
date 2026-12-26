@@ -168,18 +168,19 @@ async def test_a_login_is_bridged_through_the_configured_proxy(
     monkeypatch.setattr(pam_integration, "_get_connector", lambda *_args: MagicMock())
     answered = AsyncMock(return_value=("t0ken", f"ws://{_NAME}/t?key=hunter2"))
     monkeypatch.setattr(pam_integration, "_create_relay_tunnel", answered)
-    config = PamConfig(relay_url="https://localhost", relay_token="t" * 32)
+    config = PamConfig(relay_url="https://localhost", relay_token="t" * 32, auto_session=True)
+    registry = MagicMock(create_session=AsyncMock())
     bridges: dict[str, object] = {}
     async with _relay() as relay:
         proxy = Proxy(relay)
         async with listening(proxy):
             url = f"http://127.0.0.1:{proxy.port}"
-            await pam_integration._on_open(login, config, MagicMock(), bridges, egress_proxy_url=url)
+            await pam_integration._on_open(login, config, registry, bridges, egress_proxy_url=url)
             [bridge] = bridges.values()
             await bridge.stop()  # type: ignore[attr-defined]
             # A relay may name anything; what it names is logged without the credentials.
             answered.return_value = ("t0ken", "ws://169.254.169.254/t?key=hunter2")
-            await pam_integration._on_open(login, config, MagicMock(), bridges, egress_proxy_url=url)
+            await pam_integration._on_open(login, config, registry, bridges, egress_proxy_url=url)
     assert len(relay.requests) == len(proxy.requests) == 1
     assert "pam_tunnel_start_failed" in caplog.text
     assert "hunter2" not in caplog.text
