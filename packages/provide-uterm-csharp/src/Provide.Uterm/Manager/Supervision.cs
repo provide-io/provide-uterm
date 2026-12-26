@@ -252,6 +252,17 @@ public sealed partial class AgentManager
             agent.Fields["stopped_at"] = Now;
             agent.Fields["error_message"] = $"No heartbeat in {_cfg.HeartbeatTimeoutS:F0}s - agent process may have crashed or is stuck";
         }
+        if (_bust && !_paused)
+        {
+            foreach (var agent in List().Where(a => a.State == "running"
+                && string.Equals(a.Fields["activity_context"]?.ToString(), "BUST", StringComparison.OrdinalIgnoreCase)))
+            {
+                await StopWorkerAsync(agent.AgentId).ConfigureAwait(false);
+                agent.State = "stopped";
+                agent.Fields["exit_reason"] = "bust_respawn";
+                agent.Fields["stopped_at"] = Now;
+            }
+        }
         await PendingAsync().ConfigureAwait(false);
         if (_desired > 0 && !_paused)
         {

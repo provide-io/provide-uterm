@@ -147,7 +147,7 @@ public sealed partial class AgentRecord
         if (register)
         {
             Fields["session_id"] = (string?)body["session_id"] is { Length: > 0 } id ? id : (string?)Fields["session_id"] ?? AgentId;
-            foreach (var field in new[] { "completed_at", "respawned_from", "status_reported_at" })
+            foreach (var field in new[] { "completed_at", "respawned_from", "status_reported_at", "activity_context" })
                 if (body.TryGetPropertyValue(field, out var value)) Fields[field] = value?.DeepClone();
             return Reply.Ok(new { ok = true, created });
         }

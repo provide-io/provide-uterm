@@ -157,3 +157,30 @@ public sealed class ManagerAuthRuntimeTests
         finally { root.Delete(true); }
     }
 }
+
+public sealed class ManagerAuthMonitorTests
+{
+    [Fact]
+    public async Task Toggle_bust_replacement_and_wait_for_resume_before_stopping_a_bust_agent()
+    {
+        await using var server = new ManagerServer(new AgentManager(new ManagerConfig { Port = 0, HealthCheckIntervalS = 0 }));
+        await server.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
+        using var registered = await http.PostAsJsonAsync("/agent/a/register", new { state = "running", activity_context = "bUsT" });
+        registered.EnsureSuccessStatusCode();
+        await server.Manager.RoundAsync();
+        Assert.Equal("running", server.Manager.Get("a")!.State);
+        using var enabled = await http.PostAsJsonAsync("/swarm/bust-respawn", new { });
+        enabled.EnsureSuccessStatusCode();
+        using var pause = await http.PostAsync("/swarm/pause", null);
+        pause.EnsureSuccessStatusCode();
+        await server.Manager.RoundAsync();
+        Assert.Equal("running", server.Manager.Get("a")!.State);
+        using var resume = await http.PostAsync("/swarm/resume", null);
+        resume.EnsureSuccessStatusCode();
+        await server.Manager.RoundAsync();
+        var status = await http.GetFromJsonAsync<JsonNode>("/agent/a/status");
+        Assert.Equal("stopped", (string?)status!["state"]);
+        Assert.Equal("bust_respawn", (string?)status["exit_reason"]);
+    }
+}
