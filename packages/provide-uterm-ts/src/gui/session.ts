@@ -18,7 +18,7 @@
  * not this one.
  */
 
-import { constants, deflateSync } from "node:zlib";
+import { encodePngData } from "./png-data.ts";
 
 /**
  * The largest a single side may be.
@@ -132,11 +132,7 @@ export function encodeRgbaPng(width: number, height: number, pixels: Uint8Array)
     raw.set(pixels.subarray(y * rowLength, (y + 1) * rowLength), y * (rowLength + 1) + 1);
   }
 
-  // A zlib stream — header, deflate, adler32 — is exactly the IDAT payload.
-  // Z_RLE matches the Python reference and the C# port byte for byte; the
-  // default strategy does not, because node's zlib on Linux makes different
-  // match choices from CPython's (see gui_session.py for the full note).
-  const idat = new Uint8Array(deflateSync(raw, { level: 9, strategy: constants.Z_RLE }));
+  const idat = encodePngData(raw);
 
   const header = new Uint8Array(13);
   const view = new DataView(header.buffer);
