@@ -217,10 +217,11 @@ public sealed partial class WebhookManager : IAsyncDisposable
         {
             while (true)
             {
-                Dictionary<string, object?>? evt;
+                Dictionary<string, object?> evt;
                 try
                 {
-                    evt = await sub.Channel.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+                    // Nothing marks the end here: the subscription goes beyond the worker.
+                    evt = (await sub.Channel.Reader.ReadAsync(cancellationToken).ConfigureAwait(false))!;
                 }
                 catch (OperationCanceledException)
                 {
@@ -233,9 +234,10 @@ public sealed partial class WebhookManager : IAsyncDisposable
 
                 if (view is not null)
                 {
+                    Dictionary<string, object?>? shown;
                     try
                     {
-                        evt = await view.ShowAsync(evt, cancellationToken).ConfigureAwait(false);
+                        shown = await view.ShowAsync(evt, cancellationToken).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
@@ -248,7 +250,8 @@ public sealed partial class WebhookManager : IAsyncDisposable
                         continue;
                     }
 
-                    if (evt is null) continue; // not what the pattern asks for
+                    if (shown is null) continue; // not what the pattern asks for
+                    evt = shown;
                 }
 
                 await DeliverAsync(cfg, evt, worker, cancellationToken).ConfigureAwait(false);
