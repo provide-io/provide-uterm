@@ -53,7 +53,7 @@ class _Runtime(Reader):
     async def browser_role_for_request(self, request: object) -> str:
         return self._role
 
-    async def browser_subject_for_request(self, request: object) -> str | None:
+    async def identity_for_request(self, request: object) -> str | None:
         return self._subject
 
     def persist_lease(self, session: object) -> None:
@@ -228,7 +228,7 @@ async def test_handle_sessions_get_filters_for_non_admin() -> None:
 
     with patch(
         "provide.uterm.cloudflare.entry.auth._decode_jwt_principal",
-        new=AsyncMock(return_value=Principal(subject_id="alice", roles=("viewer",))),
+        new=AsyncMock(return_value=Principal(subject_id="alice", roles=frozenset({"viewer"}))),
     ):
         with patch("provide.uterm.cloudflare.entry.list_kv_sessions", new=AsyncMock(return_value=sessions)):
             resp = await _handle_sessions(
@@ -251,7 +251,7 @@ async def test_handle_sessions_get_admin_sees_all() -> None:
 
     with patch(
         "provide.uterm.cloudflare.entry.auth._decode_jwt_principal",
-        new=AsyncMock(return_value=Principal(subject_id="admin-user", roles=("admin",))),
+        new=AsyncMock(return_value=Principal(subject_id="admin-user", roles=frozenset({"admin"}))),
     ):
         with patch("provide.uterm.cloudflare.entry.list_kv_sessions", new=AsyncMock(return_value=sessions)):
             resp = await _handle_sessions(
@@ -274,7 +274,7 @@ async def test_handle_sessions_get_viewer_sees_public_sessions() -> None:
 
     with patch(
         "provide.uterm.cloudflare.entry.auth._decode_jwt_principal",
-        new=AsyncMock(return_value=Principal(subject_id="alice", roles=("viewer",))),
+        new=AsyncMock(return_value=Principal(subject_id="alice", roles=frozenset({"viewer"}))),
     ):
         with patch("provide.uterm.cloudflare.entry.list_kv_sessions", new=AsyncMock(return_value=sessions)):
             resp = await _handle_sessions(
@@ -297,7 +297,7 @@ async def test_handle_sessions_get_operator_sees_operator_sessions() -> None:
 
     with patch(
         "provide.uterm.cloudflare.entry.auth._decode_jwt_principal",
-        new=AsyncMock(return_value=Principal(subject_id="alice", roles=("operator",))),
+        new=AsyncMock(return_value=Principal(subject_id="alice", roles=frozenset({"operator"}))),
     ):
         with patch("provide.uterm.cloudflare.entry.list_kv_sessions", new=AsyncMock(return_value=sessions)):
             resp = await _handle_sessions(

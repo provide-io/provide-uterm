@@ -59,6 +59,9 @@ class _Runtime:
     def input_delivery_guard(self):
         return nullcontext()
 
+    def _meets_people(self, _ws: object) -> bool:
+        return bool(self.meta.get("presence"))
+
     async def _send_worker_frame(self, payload: dict) -> bool:
         if self.worker_ws is not None:
             await self.send_ws(self.worker_ws, payload)

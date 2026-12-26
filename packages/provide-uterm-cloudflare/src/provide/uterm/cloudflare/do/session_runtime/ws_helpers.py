@@ -73,6 +73,7 @@ class _WsHelperMixin:
         worker_generation: str | None = None,
         hijack_id: str | None = None,
         is_tunnel: bool = False,
+        only_watches: bool = False,
     ) -> None:
         value = {
             "role": role,
@@ -83,6 +84,7 @@ class _WsHelperMixin:
             "worker_generation": worker_generation,
             "hijack_id": hijack_id,
             "transport": "tunnel" if is_tunnel else None,
+            "only_watches": "yes" if only_watches else None,
         }
         ws.serializeAttachment(_ATTACHMENT_PREFIX + json.dumps(value, separators=(",", ":"), sort_keys=True))
 
@@ -105,6 +107,7 @@ class _WsHelperMixin:
                 or data.get("resume_token")
                 or self.browser_resume_tokens.get(self.ws_key(ws)),
                 hijack_id=hijack_id,
+                only_watches=self._only_watches(ws),
             )
 
     def _socket_worker_generation(self, ws: CFWebSocket) -> str | None:
@@ -117,6 +120,14 @@ class _WsHelperMixin:
     def _is_tunnel(self, ws: CFWebSocket) -> bool:
         """Whether the agent of a tunnel is at the other end, which reads tunnel frames only."""
         return self._attachment_data(ws).get("transport") == "tunnel" or getattr(ws, "_ut_is_tunnel", None) is True
+
+    def _only_watches(self, ws: CFWebSocket) -> bool:
+        """Whether a browser watches a public session that is of another tenant than its person."""
+        return self._attachment_data(ws).get("only_watches") == "yes" or getattr(ws, "_ut_only_watches", None) is True
+
+    def _meets_people(self, ws: CFWebSocket) -> bool:
+        """Whether a browser is told of the other people in the session, and they of it."""
+        return bool(self.meta.get("presence")) and not self._only_watches(ws)
 
     def _restore_browser_identity(self, ws: CFWebSocket) -> None:
         """Rebuild browser token and ownership maps from durable attachment state."""
@@ -303,7 +314,7 @@ class _WsHelperMixin:
 
     async def _maybe_send_presence_sync(self, ws: CFWebSocket) -> None:
         """Tell an arriving browser who else is there, if the session has presence enabled."""
-        if not self.meta.get("presence"):
+        if not self._meets_people(ws):
             return
         connected_ids = self._get_presence_browser_ids(exclude_ws=ws)
         await self.send_ws(
@@ -321,11 +332,11 @@ class _WsHelperMixin:
         )
 
     def _get_presence_browser_ids(self, *, exclude_ws: CFWebSocket) -> list[str]:
-        """Return ws_key IDs of every other browser socket that is connected."""
+        """Return ws_key IDs of every other browser that is connected and to be told of."""
         exclude_key = self.ws_key(exclude_ws)
         ids: list[str] = []
         for candidate in self._all_live_sockets():
-            if self._socket_role(candidate) != "browser":
+            if self._socket_role(candidate) != "browser" or self._only_watches(candidate):
                 continue
             key = self.ws_key(candidate)
             if key == exclude_key:

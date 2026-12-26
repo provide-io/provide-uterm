@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from provide.uterm.cloudflare.do.session_runtime.auth import _AuthMixin
 
+from provide.uterm.server.bridge.identity import Principal
+
 
 class Reader:
     """Somebody without a name and without a link, unless the double says otherwise."""
@@ -21,11 +23,18 @@ class Reader:
     def _share_role_for_request(self, _request: object) -> str | None:
         return None
 
+    async def _who_signed_in(self, request: object) -> Principal | None:
+        subject = await self.identity_for_request(request)
+        return None if subject is None else Principal(subject)
+
+    async def is_of_the_tenant(self, _request: object) -> bool:
+        return True
+
     async def may_manage_session(self, request: object) -> bool:
         """As the real one, for a caller who has no link."""
-        subject = await self.browser_subject_for_request(request)
+        subject = await self.identity_for_request(request)
         owns = subject is not None and subject == self.meta.get("owner")
         return owns or await self.browser_role_for_request(request) == "admin"
 
-    async def browser_subject_for_request(self, _request: object) -> str | None:
+    async def identity_for_request(self, _request: object) -> str | None:
         return None

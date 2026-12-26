@@ -89,7 +89,7 @@ class _Runtime:
     async def may_manage_session(self, request: object) -> bool:
         return self._role == "admin"
 
-    async def browser_subject_for_request(self, request: object) -> str:
+    async def identity_for_request(self, request: object) -> str:
         return self.hijack.session.owner if self.hijack.session is not None else "test-admin"
 
     async def end_expired_lease(self) -> bool:

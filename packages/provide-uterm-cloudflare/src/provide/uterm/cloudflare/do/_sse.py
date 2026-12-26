@@ -32,6 +32,7 @@ import json
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
+from provide.uterm.cloudflare.api._as_shown import as_shown
 from provide.uterm.cloudflare.api._numbers import int_or
 
 if TYPE_CHECKING:
@@ -94,4 +95,4 @@ async def route_sse(
     after_seq = int_or(0, qs.get("after_seq", [last_event_id])[0], min_val=0)
 
     events = runtime.store.list_events_since(runtime.worker_id, after_seq, _MAX_EVENTS)
-    return build_sse_response(events)
+    return build_sse_response(list(await as_shown(runtime, request, events)))

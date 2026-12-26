@@ -100,12 +100,14 @@
         "tags": [
           "a"
         ],
+        "tenant_id": null,
         "visibility": "private"
       },
       {
         "connected": false,
         "owner": null,
         "session_id": "w2",
+        "tenant_id": null,
         "visibility": "private"
       }
     ],
@@ -200,6 +202,7 @@
           "x",
           "y"
         ],
+        "tenant_id": null,
         "visibility": "private"
       }
     },

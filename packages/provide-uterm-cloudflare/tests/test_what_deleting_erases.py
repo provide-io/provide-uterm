@@ -15,7 +15,7 @@ import asyncio
 import json
 
 import pytest
-from cf_session_doubles import Edge, Registry, signed_in
+from cf_session_doubles import Edge, Fleet, Registry, signed_in
 
 from provide.uterm.tunnel.token_hash import hash_token
 
@@ -125,3 +125,12 @@ async def test_a_session_that_cannot_be_erased_is_not_deleted(monkeypatch: pytes
         await edge.ask("/api/sessions/s1", method="DELETE", headers=signed_in())
     assert (await edge.ask("/api/sessions/s1", headers=signed_in()))[0] == 200
     assert json.loads(edge.registry.data["session:s1"])["owner"] == "the-owner"
+
+
+async def test_an_object_that_was_asked_for_nothing_before_is_deleted_like_any_other() -> None:
+    fleet = Fleet()
+    fleet.registry.say("s1", owner="alice", visibility="private")
+    answer = await fleet.ask("/api/sessions/s1", signed_in(), "DELETE")
+    assert (answer.status, fleet.registry.data) == (200, {})
+    assert (await fleet.ask("/api/sessions/s1", signed_in())).status == 404
+    assert fleet.objects["s1"].rows() == {"session_state": 1}

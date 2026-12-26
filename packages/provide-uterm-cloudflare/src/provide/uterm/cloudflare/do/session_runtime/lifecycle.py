@@ -74,6 +74,7 @@ class _LifecycleMixin:
         browser_resume_tokens: dict[str, str]
         send_ws: Any
         _maybe_send_presence_sync: Any
+        _meets_people: Any
         send_hijack_state: Any
         _ushell: Any
         lifecycle_state: str
@@ -97,18 +98,21 @@ class _LifecycleMixin:
         broadcast_hijack_state: Any
         tell_worker_flow: Any
 
-    async def join(self, ws: CFWebSocket, role: str, browser_role: str, *, is_tunnel: bool = False) -> bool:
+    async def join(
+        self, ws: CFWebSocket, role: str, browser_role: str, *, is_tunnel: bool = False, only_watches: bool = False
+    ) -> bool:
         """Take in a socket that was just accepted, and tell it and everybody else.
 
         All of that is done before the upgrade is answered: workerd calls
         nothing when a socket of an object opens. The answer is whether the
         socket was taken in, which a worker is not when the session is hijacked
-        and it cannot be told so.
+        and it cannot be told so. A browser *only_watches* a public session that
+        is of another tenant than its person.
         """
         if role == "worker":
             return await self._join_worker(ws, browser_role, is_tunnel=is_tunnel)
         token = secrets.token_urlsafe(32) if role == "browser" and self.config.resume_enabled else None
-        self._attach(ws, role, browser_role, token)
+        self._attach(ws, role, browser_role, token, only_watches=only_watches)
         if role == "raw":
             self._register_socket(ws, role)
             screen = (self.last_snapshot or {}).get("screen")
@@ -122,7 +126,9 @@ class _LifecycleMixin:
             self.store.create_resume_token(token, self.worker_id, browser_role, self.config.resume_ttl_s)
             self.browser_resume_tokens[self.ws_key(ws)] = token
         try:
-            await self.send_ws(ws, hello_frame(cast("RuntimeProtocol", self), browser_role, token))
+            await self.send_ws(
+                ws, hello_frame(cast("RuntimeProtocol", self), browser_role, token, presence=self._meets_people(ws))
+            )
             await self._maybe_send_presence_sync(ws)
             await self.send_hijack_state(ws)
             if self.last_snapshot is not None:
@@ -145,7 +151,14 @@ class _LifecycleMixin:
         return True
 
     def _attach(
-        self, ws: Any, role: str, browser_role: str, resume_token: str | None, *, is_tunnel: bool = False
+        self,
+        ws: Any,
+        role: str,
+        browser_role: str,
+        resume_token: str | None,
+        *,
+        is_tunnel: bool = False,
+        only_watches: bool = False,
     ) -> None:
         """Write down on a socket what it is, for a runtime that did not see it arrive."""
         try:
@@ -156,12 +169,14 @@ class _LifecycleMixin:
                 socket_id=secrets.token_urlsafe(18),
                 resume_token=resume_token,
                 is_tunnel=is_tunnel,
+                only_watches=only_watches,
             )
         except Exception as exc:
             logger.warning("attachment not written, lost with a hibernation worker_id=%s: %s", self.worker_id, exc)
             ws._ut_role = role
             ws._ut_browser_role = browser_role
             ws._ut_is_tunnel = is_tunnel
+            ws._ut_only_watches = only_watches
 
     def recall_sockets(self) -> None:
         """Take up the sockets again that were open before this runtime was started."""
@@ -249,7 +264,7 @@ class _LifecycleMixin:
         # the socket arrive does not have it as its worker_ws.
         role = self._socket_role(ws)
         if role == "browser":
-            if self.meta.get("presence") and not deleted:
+            if self._meets_people(ws) and not deleted:
                 await self.broadcast_to_browsers(
                     {"type": "presence_leave", "user_id": self.ws_key(ws), "ts": time.time()}
                 )
