@@ -534,7 +534,7 @@ source_paths = [
     #   and its verifier, the reading of a public key, whom a key stands for and
     #   for how long, the three doors, and what a server needs before it has them.
     #   Every line of them decides who gets in. Bound by the suites of
-    #   OWN_SUITES in scripts/mutation_gate_config.py; the
+    #   OWN_SUITES in scripts/mutation_own_suites.py; the
     #   routes are on the perimeter with routes/ above.
     "src/provide/uterm/server/config_schema_gateway.py",
     "src/provide/uterm/server/gateway_pass.py",
@@ -847,6 +847,15 @@ pytest_add_cli_args_test_selection = [
     # pins the capability, authorize-before-revoke ordering and the audit record;
     # the end-to-end suite drives live share-viewer sockets through the real app.
     "packages/provide-uterm-server/tests/server/test_routes_viewers_mutation_killing.py",
+    # Who may know of a session of another tenant, and who decides a command.
+    "packages/provide-uterm-server/tests/server/test_tenant_sessions.py",
+    "packages/provide-uterm-server/tests/server/test_resume_after_a_restart.py",
+    "packages/provide-uterm-server/tests/server/test_tenant_approvals.py",
+    "packages/provide-uterm-server/tests/server/test_approval_endpoints.py",
+    "packages/provide-uterm-server/tests/server/test_tenancy_foundation.py",
+    "packages/provide-uterm-server/tests/server/test_api_keys_part1.py",
+    "packages/provide-uterm-server/tests/server/test_api_keys_part2.py",
+    "packages/provide-uterm-server/tests/server/test_webhooks_of_a_deleted_session.py",
     "packages/provide-uterm-server/tests/server/test_viewer_revocation.py",
     # The per-subject revoke ({"subject": ...}): its body refusals and caps.
     "packages/provide-uterm-server/tests/server/test_viewer_subject_revocation.py",
