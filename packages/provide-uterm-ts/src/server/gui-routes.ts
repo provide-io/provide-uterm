@@ -109,10 +109,10 @@ function route(method: FeatureRoute["method"], path: string, answer: Answer): Fe
       const { worker_id: workerId, hijack_id: hijackId } = call.params as { worker_id: string; hijack_id: string };
       const { tenant_id: tenantId, subject_id: subjectId } = call.principal;
       const request = { principal: { ...call.principal, tenantId, subjectId }, body: await jsonBody(call.request) };
-      if (method === "POST") {
+      const { status, body } = await answer(depsOf(app), request, workerId, hijackId);
+      if (method === "POST" && status === 200) {
         carryOver(app, call);
       }
-      const { status, body } = await answer(depsOf(app), request, workerId, hijackId);
       return Response.json(body, { status });
     },
   };

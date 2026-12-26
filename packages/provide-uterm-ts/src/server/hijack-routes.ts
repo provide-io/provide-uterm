@@ -177,7 +177,7 @@ export interface HijackRouteOptions {
   clientAddress?: string | undefined;
   /** Told of a lease that the caller has just been given, before they are. */
   taken?: ((workerId: string, hijackId: string) => Promise<void>) | undefined;
-  /** Told that the caller does something with a lease that is there. */
+  /** Told that the caller has done something with a lease that is there. */
   used?: (() => void) | undefined;
 }
 
@@ -587,19 +587,33 @@ async function throughLease(
   if (held === undefined) {
     return leaseError(404, INVALID_LEASE_ERROR);
   }
-  if (verb !== "release") {
+  if (verb === "release") {
+    return await release(workerId, hijackId, held, options);
+  }
+  const answer = await use(request, workerId, held, verb, options);
+  // Not when it was refused, or waits for somebody's decision.
+  if (answer.status === 200) {
     options.used?.();
   }
-  if (verb === "heartbeat") {
-    return await heartbeat(request, workerId, hijackId, held.owner, hub);
+  return answer;
+}
+
+/** Do what `verb` says through a lease that is `held`. */
+function use(
+  request: Request,
+  workerId: string,
+  { hijackId, owner, leaseExpiresAt }: HijackSession,
+  verb: string,
+  options: HijackRouteOptions,
+): Promise<Response> {
+  switch (verb) {
+    case "heartbeat":
+      return heartbeat(request, workerId, hijackId, owner, options.hub);
+    case "send":
+      return send(request, workerId, hijackId, leaseExpiresAt, options);
+    default:
+      return step(workerId, hijackId, owner, leaseExpiresAt, options.hub);
   }
-  if (verb === "send") {
-    return await send(request, workerId, hijackId, held.leaseExpiresAt, options);
-  }
-  if (verb === "step") {
-    return await step(workerId, hijackId, held.owner, held.leaseExpiresAt, hub);
-  }
-  return await release(workerId, hijackId, held, options);
 }
 
 /** Keep the lease alive. */

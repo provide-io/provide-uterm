@@ -78,8 +78,8 @@ export class Tunnels {
   readonly #invites: InviteStore = new Map();
   /** Told of a session whose tokens are not what they were. */
   readonly onChanged: ((sessionId: string) => void)[] = [];
-  /** Whether the agent of a session is there that came with its token. Until something knows, none is. */
-  hasAgent: (sessionId: string) => boolean = () => false;
+  /** Whether the agent of a session is there that came with its token. Set by the doors, which every server has. */
+  hasAgent!: (sessionId: string) => boolean;
 
   constructor(app: AppServices) {
     this.#app = app;
