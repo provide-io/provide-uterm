@@ -15,8 +15,10 @@ Last updated: 2026-12-26.
 
 ## Contract
 
-Every module is ported test-first against a committed differential corpus
-generated from CPython. See `packages/provide-uterm-ts/README.md` for the
+The Python reference generates differential corpora. For security limits
+the ports also share reviewed acceptance and rejection cases in `spec/`.
+The [tunnel checks](./protocol-matrix.md#input-limits-and-failure-behavior)
+exercise registration, gateway redirects, inspection and watch controls. See `packages/provide-uterm-ts/README.md` for the
 workflow and `.ci/check_goldens.sh` for the drift gate that keeps the
 corpora honest. That gate covers every port, not just this one.
 
@@ -27,6 +29,19 @@ Definition of done for a module:
 3. Implementation, then 100% line/branch/function coverage.
 4. `tsc` 7 strict clean, biome clean, corpus drift check clean.
 5. Any dialect divergence recorded as an executable assertion, not a comment.
+
+## Cross-language checks
+
+- The SDK server exposes 28 MCP tools through `mcp.createMcpServer`.
+  [Wire tests](../packages/provide-uterm-ts/src/mcp/wire.test.ts) compare
+  the tool schemas, argument order, outgoing requests, returned data and
+  error responses against the [shared corpus](../packages/provide-uterm-ts/testdata/mcpwire_golden.json).
+- The [Telnet tests](../packages/provide-uterm-ts/src/gateway/iac.test.ts)
+  replay 54 streams and 13 colour selections. The Python and TypeScript
+  parsers both recognize a subnegotiation terminator split across reads.
+- The [live matrix](../conformance/live/) checks a TypeScript client against
+  the other servers and the other clients against the TypeScript server.
+  Hosting cases separately check the screen that a late viewer receives.
 
 ## Integrated runtime status
 
@@ -186,7 +201,7 @@ module; the Go column names the sibling package for cross-checking.
 | `vnc` | `vnc` | `vnc` | **done** — the RFB client-input filter, which is the boundary that stops a viewer typing into a session it may only watch, and the human relay with its four orderings: the update driver waits for the client's first request, every write upstream is serialised, teardown stops the driver first, and a shutdown race is reported rather than raised. A live session supplies an asynchronous input filter (and writes through the relay's own `write`); the bundled filter is synchronous and suits a buffered source |
 | `shell` | `shell` | `shell` | **done** — the terminal output formatting, the line buffer, the command dispatcher, the commands `fetch`, `render` and `cast`, and the `ushell` connector that the server runs them in. Their requests go through a sender that the host hands in, which is how `security.ushell_block_private_addresses` holds them to the internet; without one it is the platform's `fetch`. A command runs beside the input, so that what is typed meanwhile is echoed. `kv`, `sessions` and `storage` are about what only a Worker has: its host supplies them, and elsewhere they say that they are not available. No command evaluates code |
 | `manager` | External Management Tier | `manager` | **complete** — the REST API, the WebSockets, the token boundary (a worker's token is bound to its agent id and speaks for no other), the sandbox and the policy webhook of what may be started, the processes and their limits, the supervision of the fleet, the timeseries, the saved state and the tools that ask a manager for one of these. `uterm-ts manager` runs it; the package README lists where it differs from the reference. The reference's `dashboard_html` and `static_dir` are not ported: nothing there reads them |
-| `mcp` | client `ai`/MCP (28 tools) | `mcp` | **partial** — the role ladder and the per-tool policy table, `session_create`'s argument checks (connector allowlist, port range, vetted URL schemes, and the internal-host guard applied to the host *inside* a URL as well as beside it), what a model is shown (a snapshot's three shapes, two of which strip ANSI), and the authorization chokepoint every call passes through: judged on the best of several roles, a principal resolved from the request before the server's default, a lookup that fails treated as having said nothing, and a tool with no policy refused before a principal is even resolved. Also the input guards every tool funnels caller-supplied input through — the structural ReDoS denylist with its length cap, and the `invalid_pattern`/`invalid_id` refusal contracts — and all twenty-eight tool bodies (with `pycompat`'s `pyStr`, so a screen rendered before matching reads as the reference reads it) — the ten hijack and control tools, the eleven session, fan-out and annotation tools with their clamps and their pattern re-check, and the seven that reach a graphical console — each validating before it reaches and folding whatever the client says into one answer shape. The earlier "twenty-nine" was an off-by-one in this row's own sub-count, not a TypeScript-only extra tool: `callHijackTool` and `callSessionTool` (`src/mcp/hijack-tools.ts`, `src/mcp/session-tools.ts`) dispatch exactly the reference's 28 tool names, no more and no fewer |
+| `mcp` | client `ai`/MCP (28 tools) | `mcp` | **partial** — the SDK server implements the catalog, authorization, validation and all tool handlers. Callers supply the SDK transport. See [cross-language checks](#cross-language-checks). |
 | `audit` | server `audit_chain` | — | **done** — the tamper-evident chain: the canonical form a record's hash is taken over, and a verifier that catches a record altered, removed, inserted or reordered, and — given the head somebody remembers — the end cut off, which nothing inside the log can show |
 | `cli` | server CLI (`uterm`) | `cli` | **done** — `uterm share`'s decisions: where the bearer token comes from (flag, named file, default file, nothing), what the session is called, where the WebSocket is once the server's answer is resolved against the server it came from, what is printed, and the bridge that carries bytes both ways until either side closes. and `uterm audit verify`, which is the chain above with a usage rule: a head is a pair, so naming one half of it without the other is an error rather than half a check. and `uterm watch`'s argument, which takes a link or an identifier: the tunnel is read out of the path and never out of the query, so a link whose path names nothing and whose query names a tunnel is not followed to it. and `uterm inspect`'s decisions: where the WebSocket is, a session named after the port being inspected when nobody named it, the tunnel named by whichever field the server used, and what is printed — including that interception is on, since a proxy that pauses requests looks exactly like one that has hung. and the commands themselves, one file each beside those decisions |
 | `cloudflare` | `provide-uterm-cloudflare` | — | **done** — a Worker and its Durable Object that are deployed with `wrangler.toml`: every route, the worker, browser, raw and tunnel sockets with hibernation and resume, the KV registry, the sqlite store, alarms, webhooks, profiles, PAM events, recordings, invitations, the pages and the frontend, and the shell of a session with the `ushell` connector, with `kv`, `sessions` and `storage` |
@@ -464,7 +479,6 @@ in a test so it cannot drift silently.
 | `pycompat` | An integral number renders as a Python `int`; insertion order is not preserved for integer-like object keys | JavaScript has one number type and reorders such keys — neither affects the canonical signing path |
 | `ansi` | Token digit classes are ASCII-only, so a Unicode-digit token is left verbatim | Same `\d` boundary as `redaction`; the patterns spell `[0-9]` to make the intent explicit |
 | `cloudflare` | a request body that is not valid JSON returns nothing, where the reference raises | `request_json` returns an empty object for every other bad input — wrong content type, oversized, empty, not an object — but lets a `JSONDecodeError` escape. Whether that surfaces as a 500 depends on a handler above it this port has not traced; the inconsistency within the function is certain. **Worth checking upstream** |
-| `gateway` | a subnegotiation whose terminating `IAC SE` is split across two reads still completes, where the reference loses it | Inside a subnegotiation the reference appends a dangling `IAC` to the payload as a literal instead of holding it, so the sequence never ends: the terminal type is never learnt and the handshake never completes. A two-byte terminator landing on a segment boundary is ordinary, so this is reachable from a real client. **Worth fixing in the reference** |
 | `gateway` | an option nobody asked about gets silence rather than a refusal | Carried over. RFC 854 asks for `DONT`/`WONT`, and a client that waits for one waits forever; whether any client in practice does is not something this port can answer, so it does what the reference does |
 | `tunnelclient` | a request stops being counted as pending the moment it is decided, where the reference counts it until the coroutine awaiting it resumes | A window this runtime has no equivalent of. The count answers "how many are still undecided", which is what it is read as |
 | `transports` | a missing file, a denied permission and an interrupted call are not retried, where the reference retries all three | All three are `OSError` in Python, so the reference spends the whole budget on them. None is a transport that might come back: the next attempt fails identically, and retrying only delays the report |

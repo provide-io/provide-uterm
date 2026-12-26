@@ -205,6 +205,19 @@ Opt-in feature. Enabled on FastAPI by passing `resume_store` to `TermHub`; alway
   token's role and the browser's own, and only for whoever they were given to;
   consumers on FastAPI with further conditions provide `on_resume` when constructing `TermHub`.
 
+### MCP tools
+
+Python, Rust, Go and TypeScript share the [MCP wire corpus](../packages/provide-uterm-ts/testdata/mcpwire_golden.json).
+It records 28 schemas in argument order, 141 calls and 49 argument cases.
+The Rust crate exposes the server through its `mcp` module and ships the
+`uterm-mcp` program for standard input and output. TypeScript callers attach
+an SDK transport. C# has no `uterm-mcp` program.
+
+The Go SDK includes an empty `annotations` object in tool descriptions.
+Its replay omits that empty field when comparing schemas. An unknown tool
+produces a protocol error in Go before a handler runs. The Python corpus
+represents that refusal as a tool result.
+
 ### Transport close (client side)
 
 No wire bytes change here: this is how every client port *reports* the end of a
