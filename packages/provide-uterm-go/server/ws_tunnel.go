@@ -71,10 +71,11 @@ func (s *Server) handleTunnelWS(w http.ResponseWriter, r *http.Request) {
 		visit.LetIn(withdrawal.Held{TokenHash: tokenHash})
 	}
 	arrival := s.deps.Hub.NextArrival()
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	conn, handled, err := s.sockets.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
 	}
+	defer handled()
 	conn.SetReadLimit(int64(s.deps.Hub.MaxWSMessageBytes()))
 	wc := &tunnelWorkerConn{wsBase: wsBase{conn: conn, visit: visit}}
 	defer wc.tellWhy()

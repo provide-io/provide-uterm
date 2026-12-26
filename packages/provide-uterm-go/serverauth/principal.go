@@ -132,11 +132,17 @@ func (p *Principal) IsOnlyALink() bool {
 	return p != nil && p.Link != nil && p.Link.SubjectID == p.SubjectID
 }
 
+// WithOnly is whoever holds link and did not sign in: they go by its name, and have no
+// role of their own.
+func WithOnly(link *Principal) *Principal {
+	return &Principal{SubjectID: link.SubjectID, Roles: NewSet(), Scopes: NewSet(), Claims: map[string]any{}, Link: link}
+}
+
 // WithLink is whoever signed in as p and holds link; an anonymous caller goes by
 // the link's name and has no role.
 func (p *Principal) WithLink(link *Principal) *Principal {
 	if p.SubjectID == "anonymous" {
-		return &Principal{SubjectID: link.SubjectID, Roles: NewSet(), Scopes: NewSet(), Claims: map[string]any{}, Link: link}
+		return WithOnly(link)
 	}
 	both := *p
 	both.Link = link

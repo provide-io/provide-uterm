@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
@@ -188,7 +189,7 @@ func wholeNumber(value any) (int, bool) {
 	case float64:
 		return int(min(max(v, -math.MaxInt32), math.MaxInt32)), true
 	case string:
-		number, err := strconv.Atoi(strings.TrimSpace(v))
+		number, err := pynumber.Int(v)
 		return number, err == nil || errors.Is(err, strconv.ErrRange)
 	}
 	return 0, false

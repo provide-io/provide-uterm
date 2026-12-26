@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 )
 
 // ExtractKV extracts structured key/value data from screen text using the
@@ -85,7 +87,10 @@ func normalizeConfigs(kvConfig any) ([]map[string]any, bool) {
 // returning (field, value, matched). matched is false when the field/regex is
 // missing, nothing matched, or the type conversion failed.
 func extractSingleField(screen string, config map[string]any) (string, any, bool) {
-	fieldName := patternString(config, "field", "")
+	fieldName := ""
+	if field := config["field"]; pyTruthy(field) {
+		fieldName = asString(field) // a number is one as well
+	}
 	fieldType := patternString(config, "type", "string")
 	pattern := patternString(config, "regex", "")
 
@@ -128,7 +133,7 @@ func convertType(valueStr, targetType string) (any, bool) {
 	case "string":
 		return valueStr, true
 	case "int":
-		n, err := strconv.Atoi(strings.ReplaceAll(valueStr, ",", ""))
+		n, err := pynumber.Int(strings.ReplaceAll(valueStr, ",", ""))
 		if err != nil {
 			return nil, false
 		}
@@ -189,7 +194,14 @@ func validateExtracted(extracted map[string]any, configs []map[string]any) map[s
 func validateNumeric(field string, value any, rules map[string]any, errors *[]string, fieldType string) {
 	wantInt := fieldType == "int"
 	typeOK := false
-	switch value.(type) {
+	number := value
+	switch value := value.(type) {
+	case bool: // is a whole number to the reference
+		typeOK = wantInt
+		number = 0
+		if value {
+			number = 1
+		}
 	case int, int64:
 		typeOK = wantInt
 	case float64:
@@ -199,7 +211,7 @@ func validateNumeric(field string, value any, rules map[string]any, errors *[]st
 		*errors = append(*errors, fmt.Sprintf("%s: expected %s, got %s", field, fieldType, pyTypeName(value)))
 		return
 	}
-	valF, _ := toFloat(value)
+	valF, _ := toFloat(number)
 	if mn, ok := rules["min"]; ok {
 		if mnF, fok := toFloat(mn); fok && valF < mnF {
 			*errors = append(*errors, fmt.Sprintf("%s: value %s below min %s", field, pyNum(value), pyNum(mn)))
@@ -282,6 +294,8 @@ func pyNum(v any) string {
 		return strconv.FormatInt(x, 10)
 	case float64:
 		return strconv.FormatFloat(x, 'g', -1, 64)
+	case bool:
+		return pyBoolStr(x)
 	default:
 		return fmt.Sprintf("%v", v)
 	}
