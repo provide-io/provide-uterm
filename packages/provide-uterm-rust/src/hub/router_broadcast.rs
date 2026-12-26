@@ -3,7 +3,6 @@
 
 //! Fan-out to browsers and sends to workers (Go `hub/router_broadcast.go`).
 
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,6 +19,7 @@ use super::router_events::is_current_snapshot;
 use super::router_redaction::is_content;
 use super::socket::{BrowserConn, SocketError, WorkerConn};
 use super::termhub::TermHub;
+use super::waiting::HIJACK_STATE;
 use crate::deckmux::{
     MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC, MSG_PRESENCE_UPDATE,
 };
@@ -28,14 +28,6 @@ use crate::frames::{make_hijack_state_frame, HijackStateFrame};
 /// Longest wait for one socket to take one frame.
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Most frames held for a browser that is still starting up. At the cap new
-/// ones are dropped: losing the oldest would renumber what the user has seen.
-const STARTUP_BUFFER_MAX_FRAMES: usize = 256;
-
-/// Held without its content, which differs from browser to browser: it is made
-/// when it is sent.
-pub(super) const HIJACK_STATE: &str = "hijack_state";
-
 /// What became of a message for a worker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WorkerSend {
@@ -43,25 +35,6 @@ pub(super) enum WorkerSend {
     /// A tunnel worker has no use for it.
     Unsupported,
     Failed,
-}
-
-/// Whether `msg` must be kept for browsers still starting up, because nothing
-/// in the startup sequence or a later frame would make up for it. Who holds the
-/// session, whether its worker is there and its mode are in the startup
-/// sequence, but as they were when that began.
-fn survives_startup(msg: &Event) -> bool {
-    msg.get("_channel").and_then(Value::as_str) == Some("http")
-        || matches!(
-            kind(msg),
-            "snapshot"
-                | HIJACK_STATE
-                | "worker_connected"
-                | "worker_disconnected"
-                | "input_mode_changed"
-                | MSG_PRESENCE_SYNC
-                | MSG_PRESENCE_LEAVE
-                | MSG_CONTROL_TRANSFER
-        )
 }
 
 /// Whether the browser is one that `msg` is for. All that says who is in the
@@ -83,18 +56,6 @@ fn is_for(ws: &BrowserConn, msg: &Event) -> bool {
 /// Whether the browser does more than watch a session of another tenant.
 fn is_of_the_people(ws: &BrowserConn) -> bool {
     !ws.socket().only_watches()
-}
-
-/// Queues `msg`, keeping only the newest of those that say all there is to say.
-/// Returns whether it fit.
-fn hold_startup_frame(queue: &mut VecDeque<Arc<Event>>, msg: &Arc<Event>) -> bool {
-    if let whole @ ("snapshot" | HIJACK_STATE) = kind(msg) {
-        queue.retain(|held| kind(held) != whole);
-    } else if queue.len() >= STARTUP_BUFFER_MAX_FRAMES {
-        return false;
-    }
-    queue.push_back(Arc::clone(msg));
-    true
 }
 
 /// Sends to one browser, waiting no longer than the limit.
@@ -248,8 +209,9 @@ impl TermHub {
         live.map(|(ws, role)| (ws.clone(), *role)).collect()
     }
 
-    /// Who is to be sent `msg` now, or `None` when it is out of date. Browsers
-    /// still starting up get it queued if they need it.
+    /// Who is to be sent `msg` now, or `None` when it is out of date. It is held
+    /// for browsers that are still being greeted, unless it only says where a
+    /// cursor is.
     fn take_audience(
         &self,
         worker_id: &str,
@@ -257,29 +219,24 @@ impl TermHub {
         is_told: &impl Fn(&BrowserConn) -> bool,
         is_current: &impl Fn(&WorkerTermState) -> bool,
     ) -> Option<Vec<(BrowserConn, Role)>> {
-        let keep = survives_startup(msg).then(|| Arc::new(msg.clone()));
-        let mut dropped = 0_usize;
-        let live = {
-            let mut state = self.registry.lock();
-            let state = &mut *state;
-            let st = state.workers.get(worker_id).filter(|st| is_current(st))?;
-            let mut live = Vec::with_capacity(st.browsers.len());
-            for (ws, role) in st.browsers.iter().filter(|(ws, _)| is_told(ws)) {
-                match state.browsers.get_mut(ws).and_then(|r| r.startup.as_mut()) {
-                    None => live.push((ws.clone(), *role)),
-                    Some(queue) => {
-                        if let Some(msg) = &keep {
-                            dropped += usize::from(!hold_startup_frame(queue, msg));
-                        }
-                    }
+        let is_held = kind(msg) != MSG_PRESENCE_UPDATE;
+        let mut held = None;
+        let mut state = self.registry.lock();
+        let state = &mut *state;
+        let st = state.workers.get(worker_id).filter(|st| is_current(st))?;
+        let mut live = Vec::with_capacity(st.browsers.len());
+        for (ws, role) in st.browsers.iter().filter(|(ws, _)| is_told(ws)) {
+            match state.browsers.get_mut(ws).and_then(|r| r.startup.as_mut()) {
+                None => live.push((ws.clone(), *role)),
+                Some(backlog) if is_held => {
+                    let (frame, characters) = held.get_or_insert_with(|| {
+                        let characters = encode_browser_frame(msg).chars().count();
+                        (Arc::new(msg.clone()), characters)
+                    });
+                    backlog.hold(frame, *characters);
                 }
+                Some(_) => {}
             }
-            live
-        };
-        if dropped > 0 {
-            Self::log().warn(&format!(
-                "startup_frame_buffer_full worker_id={worker_id} cap={STARTUP_BUFFER_MAX_FRAMES}"
-            ));
         }
         Some(live)
     }
@@ -300,6 +257,7 @@ impl TermHub {
     async fn send_hijack_state(&self, worker_id: &str) -> Vec<BrowserConn> {
         let now = self.monotonic();
         let held = Event::from_iter([("type".to_owned(), HIJACK_STATE.into())]);
+        let characters = encode_browser_frame(&held).chars().count();
         let held = Arc::new(held);
         let frames: Vec<(BrowserConn, String)> = {
             let mut state = self.registry.lock();
@@ -309,8 +267,8 @@ impl TermHub {
             };
             for ws in st.browsers.keys() {
                 let record = state.browsers.get_mut(ws);
-                if let Some(queue) = record.and_then(|record| record.startup.as_mut()) {
-                    hold_startup_frame(queue, &held);
+                if let Some(backlog) = record.and_then(|record| record.startup.as_mut()) {
+                    backlog.hold(&held, characters);
                 }
             }
             state

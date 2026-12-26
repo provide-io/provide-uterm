@@ -55,12 +55,6 @@ impl Browser {
         }
     }
 
-    pub(super) fn leave_presence(&self) {
-        let deckmux = &self.state.deckmux;
-        let anonymous = self.anonymous();
-        self.check(deckmux.on_browser_disconnect(&self.worker_id, anonymous));
-    }
-
     pub(super) fn presence(&self, frame: &Event) {
         if !self.is_present() {
             return;

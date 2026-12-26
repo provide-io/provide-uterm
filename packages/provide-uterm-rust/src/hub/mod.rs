@@ -64,6 +64,7 @@ mod store_policy;
 mod termhub;
 #[cfg(test)]
 mod tests;
+mod waiting;
 
 pub use approvals::{
     ApprovalAddError, ApprovalRequest, ApprovalStatus, InMemoryApprovalStore, InvalidFinalStatus,
@@ -109,6 +110,8 @@ pub use router_redaction::redact_frame_fields;
 pub use semantics::split_commands;
 pub use socket::{BrowserConn, BrowserSocket, SocketError, TunnelSender, WorkerConn, WorkerSocket};
 pub use store::clamp_lease;
+pub(crate) use waiting::{Waiting, MAX_WAITING_CHARS, TOO_SLOW, TOO_SLOW_REASON};
+
 pub use termhub::{
     HijackChangedFn, IdFn, TermHub, TermHubConfig, WorkerEmptyFn, WorkerFrameOnInvalid,
 };

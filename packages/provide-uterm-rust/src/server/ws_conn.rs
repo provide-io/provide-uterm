@@ -536,7 +536,7 @@ impl deckmux::Principal for Principal {
 /// handler returns: the hub's role decision looks the caller up through it.
 pub struct AdmittedBrowser {
     admitted: Admitted,
-    anonymous: AnonConn,
+    anonymous: Arc<AnonConn>,
     attended: Attended,
 }
 
@@ -562,7 +562,7 @@ impl AdmittedBrowser {
 
     /// The connection's presence identity, for a caller without a name.
     #[must_use]
-    pub fn anonymous(&self) -> &AnonConn {
+    pub fn anonymous(&self) -> &Arc<AnonConn> {
         &self.anonymous
     }
 }
@@ -606,7 +606,7 @@ impl AppState {
         let conn = BrowserConn::from_arc(socket);
         AdmittedBrowser {
             admitted: self.roles.admit(conn, caller),
-            anonymous: AnonConn::default(),
+            anonymous: Arc::default(),
             attended,
         }
     }

@@ -18,6 +18,7 @@ use crate::frames::{
 };
 use crate::hub::{Arrival, Event, HubError, SocketError, TunnelSender, WorkerConn, WorkerSocket};
 use crate::pycompat::{dumps_map, DumpsOptions};
+use crate::server::ws_worker::see_through;
 use crate::server::{
     log_info, log_warn, AppState, WorkerId, WsMessage, WsReader, WsSender, WsUpgrade,
 };
@@ -119,7 +120,7 @@ async fn serve(
     if let Err(error) = ended {
         log_warn(&format!("tunnel_ws_error worker_id={id} error={error}"));
     }
-    retire(state, id, &worker).await;
+    see_through(hub, retire(state.clone(), id.to_owned(), worker)).await;
     let (code, reason) = if replaced {
         (WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON)
     } else {
@@ -246,9 +247,10 @@ async fn handle(
 
 /// Takes the agent's connection out of the hub and tells who is watching,
 /// unless another connection has taken its place.
-async fn retire(state: &AppState, id: &str, worker: &WorkerConn) {
+async fn retire(state: AppState, id: String, worker: WorkerConn) {
+    let (state, id) = (&state, id.as_str());
     let hub = &state.hub;
-    let removed = hub.deregister_worker(id, worker).await;
+    let removed = hub.deregister_worker(id, &worker).await;
     report(state, id).await;
     let result = match removed {
         Ok(None) => Ok(()),

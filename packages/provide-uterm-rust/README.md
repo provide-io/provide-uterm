@@ -288,6 +288,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `livedriver` | The driver behind `uterm-live-driver` |
 | `manager` | The External Management Tier: a supervised fleet of worker processes and its REST API |
 | `mcp` | The MCP tool server behind `uterm-mcp` |
+| `people` | Tenants, and the persons that quotas, leases, groups and presence tell apart |
 | `policy` | Pure role, lease and session gates shared with the other ports |
 | `pty` | The PTY connector, the capture socket and PAM login notifications (Unix) |
 | `pycompat` | CPython-exact JSON, `repr()` and `round()` |
