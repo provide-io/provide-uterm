@@ -405,6 +405,7 @@ public sealed partial class UtermServer
                 return false;
             }
 
+            await StopPamRelayAsync(sessionId).ConfigureAwait(false);
             var existed = _deps.Registry.Delete(sessionId);
             DropTunnelTokens(sessionId);
             (_deps.Webhooks ?? _lazyWebhooks)?.UnregisterSession(sessionId);

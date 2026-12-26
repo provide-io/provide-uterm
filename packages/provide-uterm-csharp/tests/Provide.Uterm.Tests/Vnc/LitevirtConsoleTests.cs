@@ -142,4 +142,59 @@ public sealed class LitevirtConsoleTests
         }
         Assert.Equal(("machine", "000000000E0A0C524642203030332E3030380A"), await hello.Task.WaitAsync(ct));
     }
+
+    [Fact]
+    public async Task Console_stream_is_sequential_and_preserves_the_unread_tail()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = limit.Token;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0, o => o.Protocols = HttpProtocols.Http2));
+        await using var peer = builder.Build();
+        var received = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        peer.MapPost("/litevirt.v1.LiteVirt/ProxyVNC", async ctx =>
+        {
+            ctx.Response.ContentType = "application/grpc";
+            await ctx.Response.Body.WriteAsync(new byte[] { 0, 0, 0, 0, 5, 10, 3, 1, 2, 3 }, ct);
+            await ctx.Response.Body.FlushAsync(ct);
+            var request = new byte[10];
+            await ctx.Request.Body.ReadExactlyAsync(request, ct);
+            received.TrySetResult(request);
+        });
+        await peer.StartAsync(ct);
+        var port = new Uri(peer.Urls.Single()).Port;
+        using var stream = await Provide.Uterm.Vnc.LitevirtStream.OpenAsync("localhost", port, [IPAddress.Loopback], true, "guest",
+            async (addrs, target, token) =>
+            {
+                var tcp = new TcpClient();
+                await tcp.ConnectAsync(addrs, target, token);
+                return tcp;
+            }, ct);
+        Assert.True(stream.CanRead);
+        Assert.True(stream.CanWrite);
+        Assert.False(stream.CanSeek);
+        Assert.Throws<NotSupportedException>(() => stream.Length);
+        Assert.Throws<NotSupportedException>(() => stream.Position);
+        Assert.Throws<NotSupportedException>(() => stream.Position = 0);
+        Assert.Throws<NotSupportedException>(() => stream.Seek(0, SeekOrigin.Begin));
+        Assert.Throws<NotSupportedException>(() => stream.SetLength(1));
+        var data = new byte[4];
+        Assert.Equal(0, await stream.ReadAsync(data, 1, 0, ct));
+        Assert.Equal(1, await stream.ReadAsync(data, 1, 1, ct));
+        Assert.Equal(2, stream.Read(data, 2, 2));
+        Assert.Equal(new byte[] { 0, 1, 2, 3 }, data);
+        await stream.WriteAsync(data, 1, 3, ct);
+        stream.Flush();
+        Assert.Equal(new byte[] { 0, 0, 0, 0, 5, 10, 3, 1, 2, 3 }, await received.Task.WaitAsync(ct));
+    }
+
+    [Fact]
+    public async Task Dial_without_a_stream_is_closed_on_failure()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var failed = new TcpClient();
+        await Assert.ThrowsAnyAsync<Exception>(() => Provide.Uterm.Vnc.LitevirtStream.OpenAsync("localhost", 80,
+            [IPAddress.Loopback], true, "guest", (_, _, _) => Task.FromResult(failed), limit.Token));
+        Assert.Throws<ObjectDisposedException>(() => failed.GetStream());
+    }
 }

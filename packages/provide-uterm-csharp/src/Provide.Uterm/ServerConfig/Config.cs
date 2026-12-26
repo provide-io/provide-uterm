@@ -540,10 +540,14 @@ public sealed class UtermServerConfig
 public sealed class PamConfig
 {
     public string Mode { get; set; } = "notify";
+    public bool AutoSession { get; set; }
+    public string AutoSessionCommand { get; set; } = "/bin/bash";
     public string? NotifySocket { get; set; }
     public List<long>? RequirePeerUids { get; set; }
     public string? CaptureSocketDir { get; set; }
     public int CaptureSocketMode { get; set; } = 384;
+    public string? RelayUrl { get; set; }
+    public string? RelayToken { get; set; }
     public string? CaptureOwnerHookUrl { get; set; }
     public string? CaptureOwnerHookSecret { get; set; }
     public double CaptureOwnerHookTimeoutS { get; set; } = 1;

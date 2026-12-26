@@ -174,4 +174,64 @@ public sealed class CaptureSocketTests
         }
         finally { folder.Delete(recursive: true); }
     }
+
+    [Fact]
+    public async Task A_capture_reclaims_only_an_abandoned_socket_and_reconnects_after_input_failure()
+    {
+        if (!(OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())) return;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct = limit.Token;
+        var folder = Directory.CreateTempSubdirectory("cap-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "active.sock");
+            var original = Path.Combine(folder.FullName, "old.sock");
+            using (var stale = Unix())
+            {
+                stale.Bind(new UnixDomainSocketEndPoint(original));
+                File.Move(original, path);
+            }
+            var input = Path.Combine(folder.FullName, "input.sock");
+            var config = new Dictionary<string, object?> { ["socket_path"] = path, ["stdin_socket_path"] = input };
+            var capture = new CaptureConnector("demo", config);
+            await capture.OpenAsync(ct);
+            try
+            {
+                var problem = await Assert.ThrowsAsync<ArgumentException>(() => CaptureSocket.BindAsync(path, 384, ct));
+                Assert.Equal("capture socket is in use", problem.Message);
+                Assert.Empty(capture.HandleControl("pause"));
+                Assert.Empty(await capture.AnswerInputAsync("first", ct));
+                using var alive = await CaptureSocket.BindAsync(input, 384, ct);
+                Assert.Empty(await capture.AnswerInputAsync("second", ct));
+                using var accepted = await alive.AcceptAsync(ct);
+                using var reader = new NetworkStream(accepted, ownsSocket: false);
+                var bytes = new byte[6];
+                await reader.ReadExactlyAsync(bytes, ct);
+                Assert.Equal("second", Encoding.UTF8.GetString(bytes));
+            }
+            finally { await capture.EndAsync(); }
+            config["connect_timeout_s"] = "bad";
+            Assert.Throws<ArgumentException>(() => new CaptureConnector("demo", config));
+        }
+        finally { folder.Delete(true); }
+    }
+
+    [Fact]
+    public void Only_the_login_or_its_descendant_can_announce_a_socket()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var pid = Environment.ProcessId;
+        const string path = "/run/session.sock";
+        const string input = "/run/session.stdin.sock";
+        var config = new Dictionary<string, object?> { ["socket_path"] = path };
+        var connector = new CaptureConnector($"pam-ada-capture-{pid}-123", config);
+        void Announce(int from) => connector.Apply([new(6, Encoding.UTF8.GetBytes(input), from)]);
+        Announce(int.MaxValue);
+        Announce(1);
+        Assert.Null(connector.InputPath);
+        Announce(pid);
+        Assert.Equal(input, connector.InputPath);
+        connector.Apply([new(6, [], pid)]);
+        Assert.Null(connector.InputPath);
+    }
 }

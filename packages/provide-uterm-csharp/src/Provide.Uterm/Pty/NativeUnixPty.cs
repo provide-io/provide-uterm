@@ -105,6 +105,12 @@ internal static class NativeUnixPty
     [DllImport("libc", SetLastError = true)]
     private static extern int posix_spawn_file_actions_addclose(IntPtr fileActions, int fildes);
 
+    [DllImport("libc")]
+    private static extern int posix_spawn_file_actions_addchdir_np(IntPtr fileActions, string path);
+
+    [DllImport("libc")]
+    private static extern int posix_spawn_file_actions_addclosefrom_np(IntPtr fileActions, int first);
+
     [DllImport("libc", SetLastError = true)]
     private static extern int posix_spawnattr_init(IntPtr attr);
 
@@ -178,7 +184,7 @@ internal static class NativeUnixPty
     /// </summary>
     /// <exception cref="ProgramStartException">There is no such program, or it cannot be run.</exception>
     internal static SafeUnixFdStream Spawn(
-        string file, string[] args, int cols, int rows, IReadOnlyDictionary<string, string> environment, bool echo = false)
+        string file, string[] args, int cols, int rows, IReadOnlyDictionary<string, string> environment, bool echo = false, bool switching = false)
     {
         var ws = SizeOf(cols, rows);
         if (openpty(out var master, out var slave, IntPtr.Zero, IntPtr.Zero, ref ws) != 0)
@@ -241,6 +247,10 @@ internal static class NativeUnixPty
             {
                 throw new InvalidOperationException("posix_spawn_file_actions setup failed");
             }
+
+            if (switching && (posix_spawn_file_actions_addchdir_np(actionsMem, "/") != 0 ||
+                posix_spawn_file_actions_addclosefrom_np(actionsMem, 3) != 0))
+                throw new InvalidOperationException("cannot isolate the PTY program");
 
             argv = BuildTexts(argTexts);
             envp = BuildTexts(envTexts);

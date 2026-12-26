@@ -19,7 +19,7 @@ internal sealed class ProgramConfig
     internal int Rows { get; }
     internal string Mode { get; }
     internal bool Inject { get; }
-    private readonly bool _switchUser;
+    private readonly IReadOnlyDictionary<string, object?>? _switchUser;
     private readonly Dictionary<string, string> _extra = [];
 
     internal ProgramConfig(IReadOnlyDictionary<string, object?> config)
@@ -32,8 +32,8 @@ internal sealed class ProgramConfig
         ValidateCommand(command);
         Command = command;
         if (config.GetValueOrDefault("username") is string { Length: > 0 } user) ValidateUsername(user);
-        _switchUser = new[] { "username", "password", "run_as", "run_as_uid", "run_as_gid" }
-            .Any(key => config.GetValueOrDefault(key) is not null);
+        if (new[] { "username", "password", "run_as", "run_as_uid", "run_as_gid" }
+            .Any(key => config.GetValueOrDefault(key) is not null)) _switchUser = new Dictionary<string, object?>(config);
         if (config.GetValueOrDefault("env") is { } environment)
         {
             if (environment is not IDictionary map) throw new ArgumentException("env must be a dictionary");
@@ -88,14 +88,16 @@ internal sealed class ProgramConfig
 
     internal IPtyProgram Start()
     {
-        if (_switchUser) throw new NotSupportedException("running a terminal program as another user is unavailable");
+        if (_switchUser?.GetValueOrDefault("password") is not null) throw new NotSupportedException("PAM sign-in is unavailable");
         if (Inject) throw new NotSupportedException("capture library injection is unavailable");
         if (!NativeUnixPty.IsSupported) throw new PlatformNotSupportedException("a local terminal requires Linux or macOS");
         var environment = ChildEnvironment.OfThisProcess();
         foreach (var (key, value) in _extra) environment[key] = value;
         try
         {
-            return new NativeProgram(NativeUnixPty.Spawn(Command, Arguments, Cols, Rows, environment));
+            if (_switchUser is null) return new NativeProgram(NativeUnixPty.Spawn(Command, Arguments, Cols, Rows, environment));
+            var launch = PtyAccount.ForProgram(_switchUser).Launch(Command, Arguments, _extra);
+            return new NativeProgram(NativeUnixPty.Spawn(launch.File, launch.Args, Cols, Rows, launch.Environment, switching: true));
         }
         catch (ProgramStartException error)
         {

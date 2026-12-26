@@ -88,6 +88,10 @@ public static class ConfigLoader
             Take<List<object>>(t, "require_peer_uids", v => cfg.Pam.RequirePeerUids = v.Cast<long>().ToList());
             Take<string>(t, "capture_socket_dir", v => cfg.Pam.CaptureSocketDir = v);
             Take<long>(t, "capture_socket_mode", v => cfg.Pam.CaptureSocketMode = Clamped(v));
+            Take<bool>(t, "auto_session", v => cfg.Pam.AutoSession = v);
+            Take<string>(t, "auto_session_command", v => cfg.Pam.AutoSessionCommand = v);
+            Take<string>(t, "relay_url", v => cfg.Pam.RelayUrl = v);
+            Take<string>(t, "relay_token", v => cfg.Pam.RelayToken = v);
             Take<string>(t, "capture_owner_hook_url", v => cfg.Pam.CaptureOwnerHookUrl = v);
             Take<string>(t, "capture_owner_hook_secret", v => cfg.Pam.CaptureOwnerHookSecret = v);
             Take<double>(t, "capture_owner_hook_timeout_s", v => cfg.Pam.CaptureOwnerHookTimeoutS = v);

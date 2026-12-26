@@ -52,7 +52,9 @@ public sealed class Client : IAsyncDisposable
     internal static bool IsEnd(Exception error) =>
         error is WebSocketException or IOException or InvalidOperationException or OperationCanceledException;
 
-    public async Task ConnectAsync(CancellationToken cancellationToken = default)
+    public Task ConnectAsync(CancellationToken cancellationToken = default) => ConnectPinnedAsync(null, cancellationToken);
+
+    internal async Task ConnectPinnedAsync(HttpMessageInvoker? invoker, CancellationToken cancellationToken)
     {
         var ws = new ClientWebSocket();
         // One that does not answer to that has gone without a word.
@@ -67,7 +69,8 @@ public sealed class Client : IAsyncDisposable
         limit.CancelAfter(TimeSpan.FromSeconds(TerminalDefaults.WsOpenTimeout));
         try
         {
-            await Transports.WebSocketDial.ConnectToldAsync(ws, new Uri(_wsUrl), limit.Token).ConfigureAwait(false);
+            if (invoker is null) await Transports.WebSocketDial.ConnectToldAsync(ws, new Uri(_wsUrl), limit.Token).ConfigureAwait(false);
+            else await ws.ConnectAsync(new Uri(_wsUrl), invoker, limit.Token).ConfigureAwait(false);
         }
         catch
         {

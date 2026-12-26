@@ -392,4 +392,61 @@ public sealed class ServerConfigSettingTableTests
         var root = Directory.GetParent(ServerConfigNestedKeyTests.LocateGolden())!.Parent!.Parent!.Parent!.FullName;
         SettingSupport.Require(ConfigLoader.Load(Path.Combine(root, file)).Unserved, (_, _) => { });
     }
+
+    [Fact]
+    public void Gateway_and_capture_options_are_bound_to_their_own_fields()
+    {
+        const string HookSample = "hook-" + Secret;
+        var cfg = Load($"""
+            [auth]
+            ssh_key_max_idle_days = 19
+            [[auth.gateways]]
+            id = "office"
+            public_key = "{OfficeKey}"
+            allow_admin = true
+            [pam]
+            mode = "capture"
+            notify_socket = "/run/notify"
+            require_peer_uids = [0, 12]
+            capture_socket_dir = "/run/logins"
+            capture_socket_mode = 0o660
+            auto_session = true
+            auto_session_command = "/bin/sh"
+            relay_url = "https://relay.example"
+            relay_token = "{Secret}"
+            capture_owner = "hook"
+            capture_owner_hook_url = "https://owner.example"
+            capture_owner_hook_secret = "{HookSample}"
+            capture_owner_hook_timeout_s = 1.75
+            tenant_id = "lab"
+            [session_persistence]
+            persist_capture = true
+            previous_keep_days = 11
+            previous_scrollback_lines = 231
+            state_dir = "/var/state"
+            """);
+        Assert.Equal(19, cfg.Auth.SshKeyMaxIdleDays);
+        var key = Golden("gatewaypass_golden.json").GetProperty("keys").GetProperty("office").GetProperty("public_pem").GetString()!;
+        Assert.Equal(new GatewayConfig("office", key, true), Assert.Single(cfg.Auth.Gateways));
+        var pam = cfg.Pam;
+        Assert.Equal("capture", pam.Mode);
+        Assert.Equal("/run/notify", pam.NotifySocket);
+        Assert.Equal([0L, 12L], pam.RequirePeerUids);
+        Assert.Equal("/run/logins", pam.CaptureSocketDir);
+        Assert.Equal(432, pam.CaptureSocketMode);
+        Assert.True(pam.AutoSession);
+        Assert.Equal("/bin/sh", pam.AutoSessionCommand);
+        Assert.Equal("https://relay.example", pam.RelayUrl);
+        Assert.Equal(Secret, pam.RelayToken);
+        Assert.Equal("hook", pam.CaptureOwner);
+        Assert.Equal("https://owner.example", pam.CaptureOwnerHookUrl);
+        Assert.Equal(HookSample, pam.CaptureOwnerHookSecret);
+        Assert.Equal(1.75, pam.CaptureOwnerHookTimeoutS);
+        Assert.Equal("lab", pam.TenantId);
+        var kept = cfg.SessionPersistence;
+        Assert.True(kept.PersistCapture);
+        Assert.Equal(11, kept.PreviousKeepDays);
+        Assert.Equal(231, kept.PreviousScrollbackLines);
+        Assert.Equal("/var/state", kept.StateDir);
+    }
 }
