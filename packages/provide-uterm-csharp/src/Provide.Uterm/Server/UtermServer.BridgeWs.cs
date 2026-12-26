@@ -133,8 +133,10 @@ public sealed partial class UtermServer
                 ctx.RequestAborted).ConfigureAwait(false);
 
             // DeckMux: presence_sync on join (+ fan-out when others present).
-            var presenceSync = await _deckMux.OnBrowserConnectAsync(workerId, conn, role, ctx.RequestAborted)
-                .ConfigureAwait(false);
+            // In a browser test every tab is somebody of its own, though all have one login.
+            var known = Environment.GetEnvironmentVariable("UTERM_TEST_MODE") != "1";
+            var presenceSync = await _deckMux.OnBrowserConnectAsync(
+                workerId, conn, role, known ? p.SubjectId : null, p.DisplayName, ctx.RequestAborted).ConfigureAwait(false);
             await conn.SendTextAsync(
                 ControlChannelCodec.EncodeControlFrame(presenceSync),
                 ctx.RequestAborted).ConfigureAwait(false);
