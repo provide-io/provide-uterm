@@ -197,8 +197,8 @@ curl -s -X PATCH -H "Authorization: Bearer $UTERM_JWT" -H "Content-Type: applica
   -d '{"visibility": "private"}' "$UTERM_URL/api/sessions/{id}"
 ```
 
-A browser that is watching already keeps watching. Only
-`DELETE /api/sessions/{id}`, which ends the session for good, closes its socket.
+Whoever is watching and may not any more is closed with
+`4403 your access to this session has changed`.
 
 ## Operator action — sessions deleted before deleting erased them
 
