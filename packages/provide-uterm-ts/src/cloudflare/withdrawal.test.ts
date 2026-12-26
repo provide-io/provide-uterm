@@ -108,7 +108,7 @@ describe("whoever has something open", () => {
       for (const { id, who, link, door, role = "admin", only_watch: outsider = false } of doors) {
         const caller = await callerOf(request("/", await shown(who, link)), () => at);
         expect({ id, role: caller.role, outsider: caller.outsider }).toEqual({ id, role, outsider });
-        const end = endOf(caller, caller.visitor, after, links === "expired" ? NOW + EXPIRES_IN_S : NOW);
+        const end = endOf(caller, caller.visitor, after, links === "expired" ? NOW + EXPIRES_IN_S + 1 : NOW);
         seen[id] = end && { ...end, door };
         const as = ended.find((row) => row.id === id)?.as;
         expected[id] = as && { code: golden.ends[as]?.code, reason: golden.ends[as]?.reason, door };
@@ -196,19 +196,24 @@ describe("a terminal", () => {
   it.each([false, true])("ends when the link expires (after hibernation: %s)", async (sleeps) => {
     const app = deployment();
     let sockets = await everybody(app);
-    expect(app.ctx.alarmAt).toBe((NOW + EXPIRES_IN_S) * 1000);
+    expect(app.ctx.alarmAt).toBe((NOW + EXPIRES_IN_S) * 1000 + 1);
     sockets = sleeps ? hibernate(app, sockets) : sockets;
     // No answer from the registry says nothing of the link, whose end is known.
     app.kv.broken = sleeps;
     vi.advanceTimersByTime((EXPIRES_IN_S - 1) * 1000);
     await app.ring();
     expect(new Set(Object.values(fates(sockets)))).toEqual(new Set(["stays"]));
-    expect(app.ctx.alarmAt).toBe((NOW + EXPIRES_IN_S) * 1000);
+    expect(app.ctx.alarmAt).toBe((NOW + EXPIRES_IN_S) * 1000 + 1);
+    // At that moment it is still good, as at the door.
     vi.advanceTimersByTime(1000);
+    await app.ring();
+    expect(new Set(Object.values(fates(sockets)))).toEqual(new Set(["stays"]));
+    expect(app.ctx.alarmAt).toBe((NOW + EXPIRES_IN_S) * 1000 + 1);
+    vi.advanceTimersByTime(1);
     await app.ring();
     expect(fates(sockets)).toEqual(WITHOUT_LINKS);
     // With nobody left who has a link, it is only woken to write to a registry that did not take it.
-    expect(app.ctx.alarmAt).toBe(sleeps ? (NOW + EXPIRES_IN_S + KV_REFRESH_S) * 1000 : undefined);
+    expect(app.ctx.alarmAt).toBe(sleeps ? (NOW + EXPIRES_IN_S + KV_REFRESH_S) * 1000 + 1 : undefined);
   });
 
   it("ends within two minutes if the object was not told that the links are others", async () => {
@@ -381,8 +386,8 @@ describe("a lease", () => {
     const app = deployment();
     await app.worker();
     await acquire(app, "nobody", "drive");
-    expect(app.ctx.alarmAt).toBe((NOW + EXPIRES_IN_S) * 1000);
-    vi.advanceTimersByTime(EXPIRES_IN_S * 1000);
+    expect(app.ctx.alarmAt).toBe((NOW + EXPIRES_IN_S) * 1000 + 1);
+    vi.advanceTimersByTime(EXPIRES_IN_S * 1000 + 1);
     await app.ring();
     expect(await isHeld(app)).toBe(false);
   });

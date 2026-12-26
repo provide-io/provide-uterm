@@ -38,6 +38,13 @@ export const CHANGED: End = { code: 4403, reason: "your access to this session h
 /** The roles, from the one that may do least. */
 const ROLES: readonly string[] = ["viewer", "operator", "admin"];
 
+/**
+ * A link is good up to the moment that it says, so it is over right after it.
+ *
+ * An alarm is set to a whole millisecond, the one before: this leads past it.
+ */
+const PAST_IT_S = 0.0015;
+
 /** Where a session's object keeps who took the lease. */
 const LEASE_VISITOR = "_lease_visitor";
 
@@ -84,8 +91,8 @@ function visitorOn(socket: RuntimeSocket): Visitor | undefined {
 /** Have the object woken when somebody's link expires. Whoever goes on without it was judged by that. */
 export function wakeForLink({ state }: Session, visitor: Visitor | undefined): void {
   const expiresAt = visitor?.link?.expiresAt;
-  if (expiresAt !== undefined && expiresAt > wallNow()) {
-    state.wakeAt(expiresAt);
+  if (expiresAt !== undefined && expiresAt >= wallNow()) {
+    state.wakeAt(expiresAt + PAST_IT_S);
   }
 }
 

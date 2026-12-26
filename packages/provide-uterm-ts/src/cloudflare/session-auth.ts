@@ -98,11 +98,27 @@ export function sessionAuthContext(
   };
 }
 
+/**
+ * Whether a tunnel's tokens are good for a caller, whichever of them it is.
+ *
+ * They run out together, and are good only from the address that asked for them
+ * where the deployment says so. One that recorded no address has nothing to
+ * compare with.
+ */
+const takesTokensFrom = (
+  request: AuthRequest,
+  { expiresAt, issuedIp, ipBinding }: Pick<SessionAuthContext, "expiresAt" | "issuedIp" | "ipBinding">,
+  now: number,
+): boolean =>
+  now <= (expiresAt ?? Number.POSITIVE_INFINITY) &&
+  (!(ipBinding && issuedIp) || request.headers.get("CF-Connecting-IP") === issuedIp);
+
 /** Whether a request carries the deployment's worker token, or that of this session's tunnel. */
 export function hasWorkerToken(
   request: AuthRequest,
   config: CloudflareConfig,
-  { workerTokenHash }: SessionEntry,
+  { workerTokenHash, expiresAt, issuedIp }: SessionEntry,
+  now: number,
 ): boolean {
   const token = extractBearerOrCookie(request);
   if (token === undefined) {
@@ -110,7 +126,9 @@ export function hasWorkerToken(
   }
   return (
     digestsMatch(token, config.worker_bearer_token as string) ||
-    (workerTokenHash !== undefined && verifyToken(token, workerTokenHash))
+    (workerTokenHash !== undefined &&
+      verifyToken(token, workerTokenHash) &&
+      takesTokensFrom(request, { expiresAt, issuedIp, ipBinding: config.tunnel_ip_binding }, now))
   );
 }
 
@@ -143,18 +161,9 @@ export function shareRoleForRequest(
     role = SHARE_ROLE;
   }
 
-  // Stamped at issuance. A cookie outliving its tunnel would keep a revoked
-  // share working against the object directly.
-  if (now > (context.expiresAt ?? Number.POSITIVE_INFINITY)) {
-    return undefined;
-  }
-
-  // Only enforced where an address was recorded: a tunnel issued before
-  // binding was switched on has nothing to compare against.
-  if (context.ipBinding === true && context.issuedIp !== undefined && context.issuedIp !== "") {
-    return request.headers.get("CF-Connecting-IP") === context.issuedIp ? role : undefined;
-  }
-  return role;
+  // A cookie outliving its tunnel would keep a revoked share working against
+  // the object directly.
+  return takesTokensFrom(request, context, now) ? role : undefined;
 }
 
 /** How a caller's token is turned into a principal. */
@@ -233,7 +242,7 @@ export interface Visitor {
  * That the registry does not answer says nothing against it.
  */
 export const isLinkGood = (link: Link, context: SessionAuthContext, now: number): boolean =>
-  now < (link.expiresAt ?? Number.POSITIVE_INFINITY) &&
+  now <= (link.expiresAt ?? Number.POSITIVE_INFINITY) &&
   (context.unreadable === true ||
     link.digest === (link.role === CONTROL_ROLE ? context.controlTokenHash : context.shareTokenHash));
 

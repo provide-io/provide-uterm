@@ -232,7 +232,7 @@ export class SessionRuntime {
   async #admit(request: Request, kind: SocketKind | undefined): Promise<Response | undefined> {
     const shell = isAShell(this.#session.state.workerId);
     if (kind === "worker" || kind === "raw") {
-      if (!hasWorkerToken(request, this.#config, this.#session.entry)) {
+      if (!hasWorkerToken(request, this.#config, this.#session.entry, wallNow())) {
         return jsonResponse({ error: "worker authentication required" }, 403);
       }
       // Whoever connects as a worker did not say who they are.
