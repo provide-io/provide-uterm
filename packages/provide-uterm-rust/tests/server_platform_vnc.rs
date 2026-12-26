@@ -19,6 +19,7 @@ use provide_uterm::hub::{
     new_real_clock, ManualClock, RestHijackRequest, SharedClock, SocketError, TermHub, WorkerConn,
     WorkerSocket,
 };
+use provide_uterm::people::identity_in;
 use provide_uterm::server::{seed_graphical_targets, MemoryRegistry, ServerBuilder, ServerCore};
 use provide_uterm::serverauth::{validate_startup, DevIdpOptions};
 use provide_uterm::serverconfig::{ConnectorConfig, GraphicalTargetConfig, UtermServerConfig};
@@ -104,7 +105,7 @@ async fn leased_with(
         .test_mode(false)
         .build();
     let server = TestServer::run(server, registry).await;
-    server.add_session(SESSION, Some("oper1"), "private");
+    server.add_session_of("acme", SESSION, Some("oper1"), "private");
     let hub = &server.server.state().hub;
     let worker = WorkerConn::new(Silent);
     assert!(hub.register_worker(SESSION, &worker, false).await.is_ok());
@@ -117,7 +118,7 @@ async fn acquire(server: &TestServer, lease: &str, holder: Option<&str>) {
         owner: "test".to_owned(),
         lease_s: 60,
         hijack_id: lease.to_owned(),
-        acquired_by: holder.map(str::to_owned),
+        acquired_by: holder.map(|name| identity_in(Some("acme"), name)),
     };
     let hub = &server.server.state().hub;
     assert!(hub.try_acquire_rest_hijack(SESSION, request).await.is_ok());
@@ -246,6 +247,7 @@ async fn consoles_out_of_reach_all_look_alike() {
         assert_eq!(refused, unavailable(), "{id}");
     }
     // A caller without a tenant has no targets.
+    let server = leased(config(), &targets, None).await;
     let alone = token("oper1", "admin", json!({}));
     assert_eq!(refusal(&server, &path("dead"), &alone).await, unavailable());
     let none = tokio::time::timeout(Duration::from_millis(50), listener.accept()).await;

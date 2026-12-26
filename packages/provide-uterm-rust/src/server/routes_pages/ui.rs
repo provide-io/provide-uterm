@@ -148,6 +148,8 @@ pub(super) struct Shell<'a> {
     pub(super) data: Value,
     /// Whether the plain script renders a session when React is not there.
     pub(super) terminal: bool,
+    /// Whether it may load anything from another host.
+    pub(super) elsewhere: bool,
 }
 
 impl Ui {
@@ -186,7 +188,7 @@ impl Ui {
              <meta name='viewport' content='width=device-width, initial-scale=1.0'>\
              <title>{}</title>{}{script}{}<body>{root}{NOSCRIPT}{}</body></html>",
             escape(page.title),
-            self.cdn_tags,
+            if page.elsewhere { &self.cdn_tags } else { "" },
             self.react_tags,
             bootstrap_tag(&page.data),
         )

@@ -105,7 +105,7 @@ impl TunnelInfo {
     }
 }
 
-fn expand_user(path: &str) -> PathBuf {
+pub(crate) fn expand_user(path: &str) -> PathBuf {
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty());
     match (home, path.strip_prefix('~')) {
         (Some(home), Some("")) => home.into(),

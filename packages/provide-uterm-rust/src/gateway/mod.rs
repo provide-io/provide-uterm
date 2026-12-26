@@ -1,34 +1,37 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Lets a plain telnet or SSH client use a remote terminal: each connection is
-//! bridged to its own WebSocket on a terminal server.
+//! Lets a plain telnet or SSH client use a remote terminal.
 //!
-//! - [`TelnetWsGateway`] negotiates the client's terminal type and environment,
+//! - [`TelnetWsGateway`] bridges each connection to its own WebSocket on a
+//!   terminal server. It negotiates the client's terminal type and environment,
 //!   takes telnet out of its input, and gives its output telnet line ends.
-//! - [`SshWsGateway`] authenticates by public key where a resolver knows the
-//!   keys, and tells the upstream who connected.
+//!   It reconnects a WebSocket that drops, resumes the session with the token
+//!   the upstream issued, and follows same-origin redirects. It cannot tell its
+//!   clients apart, so it listens on loopback only unless told otherwise.
+//! - [`SshGateway`] lets people into a `uterm` server by the keys they have
+//!   registered there, and is known to that server by [`GatewayKeys`].
 //!
-//! Both reconnect a WebSocket that drops, resume the session with the token the
-//! upstream issued, and follow same-origin redirects. Every client is untrusted:
-//! connections, sessions, credentials, buffers and waits are all bounded, see
-//! [`GatewayLimits`].
-//!
-//! A gateway that cannot tell its clients apart (telnet always, SSH unless it
-//! requires a known key) only listens on loopback unless told otherwise.
+//! Every client is untrusted: connections, sessions, credentials, buffers and
+//! waits are all bounded, see [`GatewayLimits`].
 
+mod ask;
 mod control;
 mod dial;
-mod host_key;
+mod doorway;
 mod iac;
+mod key_files;
 mod limits;
+mod login;
 mod pump;
-mod ssh;
+mod server_client;
 mod telnet;
 mod token_file;
+mod visit;
 
 use std::future::Future;
 use std::io;
+use std::net::IpAddr;
 use std::time::Duration;
 
 use provide_telemetry::get_logger;
@@ -41,11 +44,14 @@ use crate::colors::ColorMode;
 use crate::transports::ws_tls::client_config;
 
 pub use crate::client::wsconn::WsConnectError;
+pub(crate) use ask::Server;
+pub use ask::ServerAddressError;
 pub use control::{apply_redirect, ResumeToken, TextEncoding, UpstreamDecoder, UpstreamEvent};
-pub use host_key::{HostKey, HostKeyError};
 pub use iac::{derive_colormode, strip_iac, IacNegotiator, IacOutput, MAX_SUBNEGOTIATION_BYTES};
+pub use key_files::{GatewayKeys, KeyFileError, HOST_KEY_FILE, PASS_KEY_FILE};
 pub use limits::{is_loopback_bind_host, ConnectionLimiter, ConnectionSlot, GatewayLimits};
-pub use ssh::{SshGatewayOptions, SshWsGateway};
+pub use login::SshGateway;
+pub use server_client::GatewayServerError;
 pub use telnet::{TelnetGatewayOptions, TelnetWsGateway};
 pub use token_file::{parse_token_record, TokenFile};
 
@@ -82,9 +88,6 @@ pub enum GatewayError {
         /// `telnet` or `SSH`.
         protocol: &'static str,
     },
-    /// No host key.
-    #[error(transparent)]
-    HostKey(#[from] HostKeyError),
     /// The address cannot be listened on.
     #[error("cannot listen on {host} port {port}: {source}")]
     Bind {
@@ -200,20 +203,19 @@ async fn bind(
     Ok(listener)
 }
 
-/// Runs `handle` for each connection within the limits, until `shutdown`. Ending
-/// ends every connection.
-async fn serve<F, Fut>(
+/// Runs `handle` for each connection that is given a slot, until `shutdown`.
+/// Ending ends every connection.
+async fn serve<S, F, Fut>(
     listener: TcpListener,
-    limits: &GatewayLimits,
+    admit: impl Fn(IpAddr) -> Option<S>,
     shutdown: impl Future<Output = ()>,
     handle: F,
 ) -> Result<(), GatewayError>
 where
-    F: Fn(TcpStream) -> Fut,
+    F: Fn(TcpStream, S) -> Fut,
     Fut: Future<Output = ()> + Send + 'static,
 {
     let log = get_logger(Some(LOGGER));
-    let limiter = ConnectionLimiter::new(limits.max_connections, limits.max_connections_per_ip);
     let mut connections = JoinSet::new();
     let mut failures = 0;
     tokio::pin!(shutdown);
@@ -227,17 +229,13 @@ where
         match accepted {
             Ok((stream, peer)) => {
                 failures = 0;
-                let Some(slot) = limiter.admit(peer.ip()) else {
+                let Some(slot) = admit(peer.ip()) else {
                     log.warn(&format!("gateway_connection refused, too many: {peer}"));
                     continue;
                 };
                 // Keystrokes must not wait for more. Fails on a dead socket only.
                 let _ = stream.set_nodelay(true);
-                let connection = handle(stream);
-                connections.spawn(async move {
-                    let _slot = slot;
-                    connection.await;
-                });
+                connections.spawn(handle(stream, slot));
             }
             Err(error) => {
                 failures += 1;

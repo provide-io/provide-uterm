@@ -19,11 +19,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use tokio_util::sync::CancellationToken;
 
 use super::errors::WorkerNotFound;
-use super::eventbus::Event;
 use super::ext::Role;
 use super::models::WorkerTermState;
 use super::reservation::Latch;
 use super::socket::BrowserConn;
+use super::waiting::Backlog;
 use crate::gui::GraphicalSession;
 
 /// What the hub remembers about one browser besides its role.
@@ -31,8 +31,8 @@ use crate::gui::GraphicalSession;
 pub(super) struct BrowserRecord {
     /// Token a reconnect can present.
     pub(super) resume_token: Option<String>,
-    /// `Some` until the startup sequence ends: frames to deliver after it.
-    pub(super) startup: Option<VecDeque<Arc<Event>>>,
+    /// `Some` until the browser is greeted: what it is told after that.
+    pub(super) startup: Option<Backlog>,
     /// Revision of the approval request it waits for.
     pub(super) parked: Option<u64>,
     /// Input typed while parked.

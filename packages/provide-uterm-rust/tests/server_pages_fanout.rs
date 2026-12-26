@@ -11,6 +11,7 @@ mod server_support;
 
 use std::sync::Arc;
 
+use provide_uterm::people::identity_in;
 use provide_uterm::server::{MemoryRegistry, ServerCore};
 use provide_uterm::serverauth::AuthorizationService;
 use provide_uterm::serverconfig::UtermServerConfig;
@@ -77,9 +78,12 @@ fn same(reply: &Reply, recorded: &Value) {
 #[tokio::test]
 async fn recorded_answers() {
     let golden = golden("fanout_routes");
-    let fans = Fans::start(config()).await;
+    let mut fans = Fans::start(config()).await;
+    let of_acme = json!({"tenant_id": "acme"});
+    fans.admin = token(CREATOR, "admin", of_acme.clone());
+    let creator = identity_in(Some("acme"), CREATOR);
     for id in ["w1", "w2"] {
-        fans.server.add_session(id, None, "public");
+        fans.server.add_session_of("acme", id, None, "public");
     }
     let admin = &fans.admin;
     let full = json!({"name": "prod fleet", "worker_ids": ["w1", "w2"], "mode": "sequential",
@@ -91,7 +95,7 @@ async fn recorded_answers() {
         same(&reply, &golden[name]["response"]);
         let id = reply.json()["group_id"].as_str().unwrap().to_owned();
         assert!(id.len() == 32 && id.chars().all(|c| c.is_ascii_hexdigit()));
-        let group = controller.get_group(&id, CREATOR).unwrap();
+        let group = controller.get_group(&id, &creator).unwrap();
         let recorded = &golden[name]["group"];
         let made = json!({
             "created_by": group.created_by, "divergence_threshold": group.divergence_threshold,
@@ -105,13 +109,13 @@ async fn recorded_answers() {
             let path = format!("{GROUPS}/{id}");
             let reply = fans.server.send("DELETE", &path, admin, None).await;
             same(&reply, &golden["delete"]);
-            assert!(controller.get_group(&id, CREATOR).is_none());
+            assert!(controller.get_group(&id, &creator).is_none());
         } else {
             same(&fans.server.get(GROUPS, admin).await, &golden["list"]);
             let grant = json!({"grantee": "intruder@example.org"});
             let path = format!("/{id}/grants");
             same(&fans.post(&path, &grant).await, &golden["grant"]);
-            let intruder = token("intruder@example.org", "admin", json!({}));
+            let intruder = token("intruder@example.org", "admin", of_acme.clone());
             let server = &fans.server;
             let path = format!("{GROUPS}/{id}");
             let reply = server.send("DELETE", &path, &intruder, None).await;

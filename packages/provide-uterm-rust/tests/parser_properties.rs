@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use proptest::prelude::*;
 use provide_uterm::client::{BoxFuture, HttpRequest, HttpResponse, HttpTransport, TransportError};
-use provide_uterm::gateway::{HostKey, HostKeyError};
+use provide_uterm::gateway::{GatewayKeys, KeyFileError, HOST_KEY_FILE, PASS_KEY_FILE};
 use provide_uterm::graphical::{Definition, Protocol};
 use provide_uterm::hub::{
     snapshot_matches, BrowserConn, DefaultRulesOutputPolicyGate, Role, SocketError, TermHub,
@@ -187,14 +187,26 @@ proptest! {
         }
     }
 
-    /// Text is a host key or a parse error, whatever is between the armour.
+    /// A file holds a gateway's key or is refused, whatever is between the
+    /// armour.
     #[test]
-    fn host_keys_are_read_or_refused(text in any::<String>(), body in "[A-Za-z0-9+/=\\n]{0,300}") {
-        for label in ["OPENSSH PRIVATE KEY", "RSA PRIVATE KEY", "PRIVATE KEY"] {
-            let pem = format!("-----BEGIN {label}-----\n{body}\n-----END {label}-----\n");
-            prop_assert!(matches!(HostKey::parse(&pem), Err(HostKeyError::Parse(_))));
+    fn gateway_keys_are_read_or_refused(text in any::<String>(), body in "[A-Za-z0-9+/=\\n]{0,300}") {
+        let home = tempfile::tempdir().unwrap();
+        GatewayKeys::create(home.path()).unwrap();
+        let armoured = ["OPENSSH PRIVATE KEY", "RSA PRIVATE KEY", "PRIVATE KEY"]
+            .map(|label| format!("-----BEGIN {label}-----\n{body}\n-----END {label}-----\n"));
+        for name in [HOST_KEY_FILE, PASS_KEY_FILE] {
+            let file = home.path().join(name);
+            let good = std::fs::read(&file).unwrap();
+            for bad in armoured.iter().chain([&text]) {
+                std::fs::write(&file, bad).unwrap();
+                let read = GatewayKeys::load(home.path());
+                let refused = matches!(read, Err(KeyFileError::Content { .. }));
+                prop_assert!(refused);
+            }
+            std::fs::write(&file, good).unwrap();
         }
-        prop_assert!(matches!(HostKey::parse(&text), Err(HostKeyError::Parse(_))));
+        prop_assert!(GatewayKeys::load(home.path()).is_ok());
     }
 
     /// A tunnel registration is read or refused, and what it says of the

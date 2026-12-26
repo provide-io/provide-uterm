@@ -44,7 +44,7 @@ literal! {
         /// Its owner.
         #[default]
         Private = "private",
-        /// Everyone signed in.
+        /// Everybody of the owner's tenant.
         Shared = "shared",
     }
 }
@@ -56,6 +56,9 @@ pub struct ConnectionProfile {
     pub profile_id: String,
     /// Whose it is.
     pub owner: String,
+    /// The owner's tenant, set by the server. People of another do not reach the
+    /// profile.
+    pub tenant_id: Option<String>,
     /// Its name.
     pub name: String,
     /// What it connects to.
@@ -97,6 +100,7 @@ impl Field for ConnectionProfile {
         let mut reader = Reader::new(value, "ConnectionProfile", known)?;
         let profile_id = reader.required("profile_id", Ok);
         let owner = reader.required("owner", Ok);
+        let tenant_id = reader.field("tenant_id", || None, Ok);
         let name = reader.required("name", Ok);
         let connector_type = reader.required("connector_type", Ok);
         let host = reader.field("host", || None, Ok);
@@ -116,6 +120,7 @@ impl Field for ConnectionProfile {
             Some(Self {
                 profile_id: profile_id?,
                 owner: owner?,
+                tenant_id: tenant_id?,
                 name: name?,
                 connector_type: connector_type?,
                 host: host?,
@@ -136,6 +141,7 @@ impl Field for ConnectionProfile {
         let entries = [
             ("profile_id", self.profile_id.dump()),
             ("owner", self.owner.dump()),
+            ("tenant_id", self.tenant_id.dump()),
             ("name", self.name.dump()),
             ("connector_type", self.connector_type.dump()),
             ("host", self.host.dump()),

@@ -132,7 +132,7 @@ pub(super) async fn acquire(
         owner,
         lease_s,
         hijack_id: uuid::Uuid::new_v4().to_string(),
-        acquired_by: Some(principal.subject_id.clone()),
+        acquired_by: Some(principal.person()),
     };
     // On a task of its own, which goes on when this request is dropped. The
     // lease of a client that is gone would hold the worker paused with nobody
@@ -558,14 +558,16 @@ async fn may_release(
     let Some(acquired_by) = &lease.acquired_by else {
         return true;
     };
-    if *acquired_by == principal.subject_id {
+    if *acquired_by == principal.person() {
         return true;
     }
-    let session = state.registry.definition(worker_id).await;
-    let owner = session
-        .as_ref()
-        .and_then(|session| session.owner.as_deref());
-    owner == Some(principal.subject_id.as_str()) || state.authz.is_admin(principal).await
+    let authz = &state.authz;
+    let Some(session) = state.registry.definition(worker_id).await else {
+        return authz.is_admin(principal).await;
+    };
+    // A link lets somebody of another tenant drive, whose admin is none here.
+    authz.belongs(principal, &session).await
+        && (authz.is_owner(principal, &session).await || authz.is_admin(principal).await)
 }
 
 pub(super) async fn release(

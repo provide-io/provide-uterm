@@ -199,6 +199,12 @@ pub trait SshKeyStore {
         tenant_id: Option<&str>,
         subject_id: Option<&str>,
     ) -> Result<Vec<SshKeyRecord>>;
+    /// The keys of all tenants and of none, the oldest first.
+    ///
+    /// # Errors
+    ///
+    /// As [`SessionStore::get`].
+    fn list_every_ssh_key(&self) -> Result<Vec<SshKeyRecord>>;
     /// How many keys there are.
     ///
     /// # Errors

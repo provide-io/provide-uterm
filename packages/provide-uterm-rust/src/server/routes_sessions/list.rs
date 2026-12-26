@@ -6,6 +6,7 @@
 use axum::extract::State;
 use axum::http::{StatusCode, Uri};
 use axum::response::Response;
+use indexmap::IndexMap;
 use serde_json::{json, Map, Value};
 
 use crate::server::audit::{Audit, SourceIp};
@@ -85,9 +86,13 @@ pub(super) async fn list(
     query.check()?;
 
     let mut kept = Vec::new();
-    for item in state.registry.list().await {
-        let readable = state.authz.can_read_session(&principal, &item.definition);
+    let authz = &state.authz;
+    for mut item in state.registry.list().await {
+        let readable = authz.can_read_session(&principal, &item.definition);
         if readable.await && filter.keeps(&item.status) {
+            if !authz.reaches(&principal, &item.definition).await {
+                item.status.hide_owner();
+            }
             kept.push(item.status);
         }
     }
@@ -172,47 +177,52 @@ pub(super) async fn bulk_delete(
     let body = body.object(BodyShape::Dict)?;
     let doomed = Doomed::read(&body)?;
     let now = state.clock.wall();
-    let mut ids = Vec::new();
+    // By tenant: a line of the audit log is about the sessions of one.
+    let mut doomed_ids: IndexMap<Option<String>, Vec<String>> = IndexMap::new();
     for item in state.registry.list().await {
         let definition = &item.definition;
         let authz = &state.authz;
         let allowed = authz.can_mutate_session(&principal, definition, Capability::SessionDelete);
         if allowed.await && doomed.takes(&item.status, now) {
+            let ids = doomed_ids.entry(definition.tenant_id.clone()).or_default();
             ids.push(definition.session_id.clone());
         }
     }
-    let mut failure = None;
-    let mut deleted = Vec::new();
-    for id in ids {
-        match super::crud::remove(&state, &id).await {
-            Ok(()) => deleted.push(id),
-            Err(error) => {
-                failure = Some(error);
-                break;
+    let mut count = 0;
+    for (tenant, ids) in doomed_ids {
+        let mut deleted = Vec::new();
+        let mut failure = None;
+        for id in ids {
+            match super::crud::remove(&state, &id).await {
+                Ok(()) => deleted.push(id),
+                Err(error) => {
+                    failure = Some(error);
+                    break;
+                }
             }
         }
-    }
-    // What was deleted before a failure was deleted all the same.
-    if !deleted.is_empty() {
-        let detail = json!({
-            "count": deleted.len(),
-            "filter": body.get("filter"),
-        });
-        Audit {
-            action: "session.bulk_delete",
-            principal: &principal.subject_id,
-            session_id: &deleted.join(","),
-            source: &source,
-            detail,
+        // What was deleted before a failure was deleted all the same.
+        if !deleted.is_empty() {
+            let detail = json!({
+                "count": deleted.len(),
+                "filter": body.get("filter"),
+            });
+            Audit {
+                action: "session.bulk_delete",
+                principal: &principal.subject_id,
+                tenant_id: principal.tenant_id.as_deref(),
+                session_id: &deleted.join(","),
+                session_tenant_id: tenant.as_deref(),
+                source: &source,
+                detail,
+            }
+            .record(&state)
+            .await;
         }
-        .record(&state)
-        .await;
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        count += deleted.len();
     }
-    match failure {
-        Some(error) => Err(error),
-        None => Ok(json_response(
-            StatusCode::OK,
-            &json!({"deleted": deleted.len()}),
-        )),
-    }
+    Ok(json_response(StatusCode::OK, &json!({"deleted": count})))
 }

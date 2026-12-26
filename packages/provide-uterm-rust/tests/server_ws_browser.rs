@@ -259,7 +259,10 @@ async fn an_owner_that_leaves_releases() {
     // Without a closing handshake.
     drop(admin);
     worker.action("resume").await;
-    assert_eq!(watcher.until("hijack_state").await["hijacked"], false);
+    let told = [watcher.next().await, watcher.next().await];
+    let of = |kind: &str| told.iter().find(|frame| frame["type"] == kind);
+    assert_eq!(of("hijack_state").unwrap()["hijacked"], false);
+    assert!(of("presence_leave").is_some(), "{told:?}");
     let released = json!({"owner": "dashboard_ws_disconnect"});
     let released = ("hijack_released".to_owned(), released);
     eventually("the event", || events(&server, "s").contains(&released)).await;
@@ -433,7 +436,7 @@ async fn commands_to_a_group() {
         .server
         .state()
         .fanout
-        .create_group(group, "admin1")
+        .create_group(group, "/admin1")
         .unwrap();
 
     let (mut viewer, _) = browser(&server, "s", &server.tokens.viewer).await;

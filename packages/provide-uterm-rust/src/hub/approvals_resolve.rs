@@ -125,7 +125,8 @@ impl TermHub {
             let command = redact_credentials(request.command.trim());
             let banner = rejection_banner(&command, reason);
             let msg = object(json!({"type": "term", "data": banner}));
-            if let Err(error) = self.broadcast(&request.worker_id, &msg).await {
+            let told = self.broadcast_to_the_people(&request.worker_id, &msg);
+            if let Err(error) = told.await {
                 Self::log().warn(&format!("approval_banner_failed error={error}"));
             }
             ApprovalResolution {

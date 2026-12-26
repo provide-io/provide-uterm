@@ -13,7 +13,7 @@ use super::tunnelreg::{
     connect, port_display_name, share_line, unless_stopped, Registration, ServerArg, TokenArgs,
 };
 use super::{CliError, Console};
-use crate::tunnelclient::{open_tcp_frame, serve_forward};
+use crate::tunnelclient::{open_tcp_frame, serve_forward, FORWARD_LINGER};
 
 const USER_AGENT: &str = "uterm-tunnel/1.0";
 
@@ -75,7 +75,7 @@ pub(super) async fn run_tunnel(
             "Tunneling localhost:{port}...\n{}\nConnected. Press Ctrl+C to stop.\n",
             share_line(&info)
         ))?;
-        Ok(serve_forward(listener, &client, shutdown.cancelled()).await?)
+        Ok(serve_forward(listener, &client, FORWARD_LINGER, shutdown.cancelled()).await?)
     }
     .await;
     client.close().await;

@@ -5,6 +5,7 @@
 //! to.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use async_trait::async_trait;
@@ -12,9 +13,9 @@ use async_trait::async_trait;
 use super::metrics::Metrics;
 use super::registry::SessionRegistry;
 use crate::hub::{
-    BehavioralAuditGate, BehavioralThresholds, BrowserConn, EventBus, EventBusOptions, PolicyGate,
-    RateError, RoleResolveError, RoleResolver, SharedClock, TelemetrySink, TermHub, TermHubConfig,
-    WebSocketRejection, WorkerFrameOnInvalid,
+    ApprovalRequest, BehavioralAuditGate, BehavioralThresholds, BrowserConn, EventBus,
+    EventBusOptions, PolicyGate, RateError, RoleResolveError, RoleResolver, SharedClock,
+    TelemetrySink, TermHub, TermHubConfig, WebSocketRejection, WorkerFrameOnInvalid,
 };
 use crate::serverauth::{
     authorization_service_from_config, behavioral_gate_from_config, policy_gate_from_config,
@@ -126,6 +127,35 @@ impl ServerCore {
     }
 }
 
+/// Whether the command waits for `principal`, who is an admin: the sessions it is
+/// for are of their tenant.
+///
+/// A session that is gone counts for nothing, and when none is left only an admin
+/// of the whole server decides.
+pub(super) async fn is_for_admin(
+    authz: &AuthorizationService,
+    registry: &dyn SessionRegistry,
+    principal: &Principal,
+    held: &ApprovalRequest,
+) -> bool {
+    let one = std::slice::from_ref(&held.worker_id);
+    let ids = if held.is_fanout {
+        &held.worker_ids
+    } else {
+        one
+    };
+    let mut is_any_there = false;
+    for id in ids {
+        if let Some(session) = registry.definition(id).await {
+            if !authz.belongs(principal, &session).await {
+                return false;
+            }
+            is_any_there = true;
+        }
+    }
+    is_any_there || principal.tenant_id.is_none()
+}
+
 /// Decides the role of each browser the hub registers.
 ///
 /// The hub's own idea of a principal carries no scopes and no tenant, so the
@@ -134,7 +164,16 @@ pub(super) struct BrowserRoles {
     authz: Arc<AuthorizationService>,
     allow_adhoc: bool,
     registry: OnceLock<Arc<dyn SessionRegistry>>,
-    admitted: Mutex<HashMap<BrowserConn, Arc<Principal>>>,
+    admitted: Mutex<HashMap<BrowserConn, Caller>>,
+}
+
+/// Who opened a browser's connection.
+#[derive(Clone)]
+pub(super) struct Caller {
+    pub(super) principal: Arc<Principal>,
+    /// What [`BrowserSocket::only_watches`](crate::hub::BrowserSocket::only_watches)
+    /// says of the connection, known once its role is.
+    pub(super) only_watches: Arc<AtomicBool>,
 }
 
 impl BrowserRoles {
@@ -143,37 +182,35 @@ impl BrowserRoles {
         let _ = self.registry.set(registry);
     }
 
-    pub(super) fn admitted(
-        &self,
-    ) -> std::sync::MutexGuard<'_, HashMap<BrowserConn, Arc<Principal>>> {
+    pub(super) fn admitted(&self) -> std::sync::MutexGuard<'_, HashMap<BrowserConn, Caller>> {
         self.admitted.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(super) fn admit(
-        self: &Arc<Self>,
-        conn: BrowserConn,
-        principal: Arc<Principal>,
-    ) -> Admitted {
-        self.admitted().insert(conn.clone(), principal);
+    pub(super) fn admit(self: &Arc<Self>, conn: BrowserConn, caller: Caller) -> Admitted {
+        self.admitted().insert(conn.clone(), caller);
         Admitted {
             conn,
             roles: Arc::clone(self),
         }
     }
 
-    async fn role_of(&self, principal: &Principal, worker_id: &str) -> Option<Role> {
+    async fn role_of(&self, caller: &Caller, worker_id: &str) -> Option<Role> {
+        let principal = &*caller.principal;
         let definition = match self.registry.get() {
             Some(registry) => registry.definition(worker_id).await,
             None => None,
         };
         let Some(definition) = definition else {
             // A worker that connected on its own has no visibility policy to
-            // consult, so only an admin of everything may watch it.
-            if self.authz.is_admin(principal).await {
+            // consult, so only an admin of everything may watch it. It is of no
+            // tenant, so whoever has one at most watches it.
+            let here = principal.tenant_id.is_none();
+            if here && self.authz.is_admin(principal).await {
                 return Some(Role::Admin);
             }
             return self.allow_adhoc.then(|| {
-                if self.authz.has_role(principal, Role::Operator) {
+                caller.only_watches.store(!here, Ordering::SeqCst);
+                if here && self.authz.has_role(principal, Role::Operator) {
                     Role::Operator
                 } else {
                     Role::Viewer
@@ -183,6 +220,8 @@ impl BrowserRoles {
         if !self.authz.can_read_session(principal, &definition).await {
             return None;
         }
+        let is_within = self.authz.reaches(principal, &definition).await;
+        caller.only_watches.store(!is_within, Ordering::SeqCst);
         Some(
             self.authz
                 .resolve_browser_role(principal, &definition)
@@ -198,9 +237,9 @@ impl RoleResolver for BrowserRoles {
         ws: &BrowserConn,
         worker_id: &str,
     ) -> Result<Option<String>, RoleResolveError> {
-        let principal = self.admitted().get(ws).cloned();
-        let role = match principal {
-            Some(principal) => self.role_of(&principal, worker_id).await,
+        let caller = self.admitted().get(ws).cloned();
+        let role = match caller {
+            Some(caller) => self.role_of(&caller, worker_id).await,
             None => None,
         };
         match role {
@@ -211,12 +250,18 @@ impl RoleResolver for BrowserRoles {
         }
     }
 
-    async fn can_decide(&self, ws: &BrowserConn) -> bool {
-        let principal = self.admitted().get(ws).cloned();
-        match principal {
-            Some(principal) => self.authz.is_admin(&principal).await,
-            None => false,
-        }
+    async fn can_decide(&self, ws: &BrowserConn, held: &ApprovalRequest) -> bool {
+        let caller = self.admitted().get(ws).cloned();
+        let Some((Caller { principal, .. }, registry)) = caller.zip(self.registry.get()) else {
+            return false;
+        };
+        self.authz.is_admin(&principal).await
+            && is_for_admin(&self.authz, &**registry, &principal, held).await
+    }
+
+    async fn session_tenant(&self, worker_id: &str) -> Option<String> {
+        let definition = self.registry.get()?.definition(worker_id).await?;
+        definition.tenant_id.clone()
     }
 }
 

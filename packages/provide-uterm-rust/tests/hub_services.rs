@@ -472,6 +472,7 @@ async fn policy_context() {
             subject_id: "carol".to_owned(),
             roles: std::iter::once("admin".to_owned()).collect(),
             claims: object(claims),
+            tenant_id: None,
         });
         let kit = kit_with(|c| {
             c.delegate_roles = false;

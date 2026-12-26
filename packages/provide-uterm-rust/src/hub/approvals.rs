@@ -57,6 +57,8 @@ pub struct ApprovalRequest {
     pub worker_id: String,
     /// Who typed it.
     pub submitter_id: String,
+    /// The tenant within which that is a name.
+    pub submitter_tenant_id: Option<String>,
     /// The command.
     pub command: String,
     /// Where it stands.

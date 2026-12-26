@@ -36,9 +36,9 @@ fn pending(request: &ApprovalRequest, command: &str) -> String {
 impl TermHub {
     /// Whether the approval routes would let whoever is behind `ws` decide. An
     /// admin of the one session, by a share link say, is not one of them.
-    async fn can_decide(&self, ws: &BrowserConn, role: Role) -> bool {
+    async fn can_decide(&self, ws: &BrowserConn, role: Role, held: &ApprovalRequest) -> bool {
         match &self.config().resolve_browser_role {
-            Some(resolver) if role == Role::Admin => resolver.can_decide(ws).await,
+            Some(resolver) if role == Role::Admin => resolver.can_decide(ws, held).await,
             _ => false,
         }
     }
@@ -51,18 +51,22 @@ impl TermHub {
     }
 
     /// Sends the browsers of `worker_id` one of two frames, by whether they can
-    /// decide. One that still starts up is shown later what waits then.
+    /// decide about `request`. One that still starts up is shown later what waits
+    /// then. Whoever only watches is told nothing.
     async fn tell_browsers(
         &self,
         worker_id: &str,
+        request: &ApprovalRequest,
         deciders: &str,
         others: Option<&str>,
         is_current: impl Fn() -> bool + Send + Sync,
     ) {
         let is_current = &is_current;
-        let sends = self.live_browsers(worker_id).into_iter().map(|(ws, role)| {
+        let mut browsers = self.live_browsers(worker_id);
+        browsers.retain(|(ws, _)| !ws.socket().only_watches());
+        let sends = browsers.into_iter().map(|(ws, role)| {
             async move {
-                let decides = self.can_decide(&ws, role).await;
+                let decides = self.can_decide(&ws, role, request).await;
                 let payload = if decides { Some(deciders) } else { others };
                 // Asking who decides may take its time.
                 let payload = payload.filter(|_| is_current())?;
@@ -79,7 +83,8 @@ impl TermHub {
         let whole = pending(request, &request.command);
         let shown = pending(request, &redact_credentials(&request.command));
         let is_current = || self.still_waits(request);
-        self.tell_browsers(&request.worker_id, &whole, Some(&shown), is_current)
+        let worker_id = &request.worker_id;
+        self.tell_browsers(worker_id, request, &whole, Some(&shown), is_current)
             .await;
     }
 
@@ -88,7 +93,7 @@ impl TermHub {
         let whole = pending(request, &request.command);
         for worker_id in &request.worker_ids {
             let is_current = || self.still_waits(request);
-            self.tell_browsers(worker_id, &whole, None, is_current)
+            self.tell_browsers(worker_id, request, &whole, None, is_current)
                 .await;
         }
     }
@@ -112,7 +117,8 @@ impl TermHub {
         }
         let frame = encode_browser_frame(&msg);
         for worker_id in &request.worker_ids {
-            self.tell_browsers(worker_id, &frame, None, || true).await;
+            self.tell_browsers(worker_id, request, &frame, None, || true)
+                .await;
             self.append_event(worker_id, "approval_resolved", outcome.clone());
         }
     }
@@ -124,10 +130,10 @@ impl TermHub {
         waiting.retain(|request| {
             request.worker_id == worker_id || request.worker_ids.iter().any(|id| id == worker_id)
         });
-        if waiting.is_empty() || !self.can_decide(ws, role).await {
-            return;
-        }
         for request in waiting {
+            if !self.can_decide(ws, role, &request).await {
+                continue;
+            }
             // It may have been decided meanwhile, and the admin was told so then.
             if self.still_waits(&request) {
                 // The route of a dead browser notices on its own.

@@ -20,7 +20,7 @@
 //! alone, or reads nothing for the time after which an idle connection ends, is
 //! closed; when it connects again, it is told everything anew.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -32,15 +32,13 @@ use tokio::task::AbortHandle;
 use tokio::time::timeout;
 
 use crate::controlchannel::{DLE, STX};
-use crate::hub::{BrowserSocket, PrincipalRef, SocketError};
+use crate::hub::{
+    BrowserSocket, PrincipalRef, SocketError, Waiting, MAX_WAITING_CHARS, TOO_SLOW, TOO_SLOW_REASON,
+};
 use crate::server::log_warn;
 
-/// How many characters may wait for one browser.
-pub(in crate::server) const MAX_WAITING_CHARS: usize = 1 << 20;
-/// With how many it is well behind.
+/// With how many characters that wait for it a browser is well behind.
 pub(in crate::server) const FAR_BEHIND_CHARS: usize = MAX_WAITING_CHARS / 4;
-pub(in crate::server) const TOO_SLOW: u16 = 1013;
-pub(in crate::server) const TOO_SLOW_REASON: &str = "reading too slowly";
 /// How long a send is waited for before it is left to the outbox. One to a
 /// browser that keeps up is done at once.
 const PATIENCE: Duration = Duration::from_millis(20);
@@ -144,21 +142,11 @@ pub(in crate::server) trait Screens: Send + Sync {
     async fn ask(&self);
 }
 
-struct Waiting {
-    frame: String,
-    characters: usize,
-    output: bool,
-}
-
 #[derive(Default)]
 struct Queue {
-    waiting: VecDeque<Waiting>,
-    /// Characters in `waiting`.
-    characters: usize,
+    waiting: Waiting<String>,
     /// A send is under way, or left to the writer.
     busy: bool,
-    /// Output was dropped since the last screen.
-    missed: bool,
     ended: bool,
     /// The connection under it is.
     broken: bool,
@@ -175,9 +163,9 @@ struct Queue {
 
 impl Queue {
     fn standing(&self) -> Standing {
-        if self.stuck || self.missed || self.ended {
+        if self.stuck || self.waiting.missed || self.ended {
             Standing::NotReading
-        } else if self.characters > FAR_BEHIND_CHARS {
+        } else if self.waiting.characters() > FAR_BEHIND_CHARS {
             Standing::FarBehind
         } else {
             Standing::KeepsUp
@@ -185,34 +173,16 @@ impl Queue {
     }
 
     fn keep(&mut self, frame: &str) {
-        let output = is_output(frame);
-        if output && self.missed {
-            return;
-        }
         let characters = frame.chars().count();
-        self.waiting.push_back(Waiting {
-            frame: frame.to_owned(),
-            characters,
-            output,
-        });
-        self.characters += characters;
-        if self.characters <= MAX_WAITING_CHARS {
-            return;
-        }
-        let before = self.waiting.len();
-        self.waiting.retain(|waiting| !waiting.output);
-        self.missed |= self.waiting.len() < before;
-        self.characters = self.waiting.iter().map(|waiting| waiting.characters).sum();
-        if self.characters > MAX_WAITING_CHARS {
+        let output = is_output(frame);
+        if !self.waiting.keep(frame.to_owned(), characters, output) {
             self.end();
         }
     }
 
     fn end(&mut self) {
         self.ended = true;
-        self.missed = false;
-        self.waiting.clear();
-        self.characters = 0;
+        self.waiting = Waiting::default();
     }
 }
 
@@ -401,16 +371,15 @@ impl Outbox {
                 if queue.ended {
                     return Err(Stop::Close("too much waited for it".to_owned()));
                 }
-                if queue.missed {
+                if queue.waiting.missed {
                     return Ok(Next::Screen);
                 }
-                let Some(waiting) = queue.waiting.pop_front() else {
+                let Some(frame) = queue.waiting.take() else {
                     queue.busy = false;
                     queue.writer = None;
                     return Ok(Next::Nothing);
                 };
-                queue.characters -= waiting.characters;
-                Ok(Next::Frame(waiting.frame))
+                Ok(Next::Frame(frame))
             });
             match next? {
                 Next::Nothing => return Ok(()),
@@ -418,7 +387,7 @@ impl Outbox {
                 Next::Screen => {
                     let screen = self.0.screens.last().await.map_err(Stop::Close)?;
                     // What comes from here on is newer than that screen.
-                    self.change(|queue| queue.missed = false);
+                    self.change(|queue| queue.waiting.missed = false);
                     if let Some(screen) = screen {
                         self.in_time(self.begin(screen)).await?;
                     }
@@ -448,6 +417,10 @@ impl Outbox {
 
 #[async_trait]
 impl BrowserSocket for Outbox {
+    fn only_watches(&self) -> bool {
+        self.0.under.only_watches()
+    }
+
     async fn send_text(&self, payload: &str) -> Result<(), SocketError> {
         enum Now {
             Refused,
