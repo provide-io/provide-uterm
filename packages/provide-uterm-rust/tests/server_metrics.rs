@@ -35,7 +35,8 @@ async fn who_is(asked: Bytes) -> Response {
     if asked["headers"]["authorization"] != "Bearer vera" {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let vera = json!({"subject_id": "vera", "roles": ["viewer"]}).to_string();
+    let nonce = &asked["nonce"];
+    let vera = json!({"subject_id": "vera", "roles": ["viewer"], "nonce": nonce}).to_string();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
     let now = now.as_secs().to_string();
     let signature = build_webhook_signature(IDP_KEY, vera.as_bytes(), &now);
