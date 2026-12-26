@@ -108,8 +108,6 @@ export function tenantOf(claims: unknown, { jwt_tenant_claim: name }: JwtConfig)
   return tenant;
 }
 
-/** The claim by which an issuer confines an admin to one session. */
-const ADMIN_SESSION_SCOPE_CLAIM = "admin_session_scope";
 const ADMIN_SESSION_SCOPE = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
@@ -118,14 +116,17 @@ const ADMIN_SESSION_SCOPE = /^[A-Za-z0-9_-]{1,128}$/;
  * @throws {JwtValidationError} For a claim that is there, null included, and
  *   names no session: it was meant to confine too.
  */
-export function adminSessionScope(claims: unknown): string | undefined {
-  const raw = claim(claims, ADMIN_SESSION_SCOPE_CLAIM);
+export function adminSessionScope(
+  claims: unknown,
+  { jwt_admin_session_scope_claim: name }: JwtConfig,
+): string | undefined {
+  const raw = claimAt(claims, name);
   if (raw === undefined) {
     return undefined;
   }
   const scope = typeof raw === "string" ? pyStrip(raw) : undefined;
   if (scope === undefined || !ADMIN_SESSION_SCOPE.test(scope)) {
-    throw new JwtValidationError(`invalid ${ADMIN_SESSION_SCOPE_CLAIM} claim`);
+    throw new JwtValidationError(`invalid ${name} claim`);
   }
   return scope;
 }

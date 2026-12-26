@@ -274,6 +274,13 @@ describe("falling back", () => {
     expect(configFromEnv(envWith({ JWT_TENANT_CLAIM: "" })).jwt.jwt_tenant_claim).toBe("tenant_id");
   });
 
+  it("takes the name of the claim that says the one session of an admin", () => {
+    const nameOf = (said: string) =>
+      configFromEnv(envWith({ JWT_ADMIN_SESSION_SCOPE_CLAIM: said })).jwt.jwt_admin_session_scope_claim;
+    expect(nameOf("custom.only")).toBe("custom.only");
+    expect(nameOf("")).toBe("admin_session_scope");
+  });
+
   it("falls back on empty names rather than using an empty one", () => {
     const config = configFromEnv(envWith({ JWT_ROLES_CLAIM: "", JWT_SCOPES_CLAIM: "", JWT_DEFAULT_ROLE: "" }));
     expect(config.jwt.jwt_roles_claim).toBe("roles");
