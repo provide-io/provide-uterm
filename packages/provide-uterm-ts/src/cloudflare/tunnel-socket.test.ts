@@ -18,12 +18,17 @@ import {
   encodeFrame,
   FLAG_EOF,
 } from "../tunnel/protocol.ts";
-import { isTunnel, TUNNEL_SCREEN_CHARS } from "./index.ts";
+import { frameForTunnel, isTunnel, TUNNEL_SCREEN_CHARS } from "./index.ts";
 
 /** What the reference passes on of what an agent says about requests. */
 const { tunnel_http: ABOUT_REQUESTS } = loadGolden<{
   tunnel_http: { name: string; payload: string; viewer: Record<string, unknown>[] }[];
 }>("workerframes_golden.json");
+/** The same of the Python Worker, and how it tells an agent something. */
+const EDGE = loadGolden<{
+  tunnel_http: { name: string; payload: string; sent: Record<string, unknown>[] }[];
+  to_agent: { name: string; message: Record<string, unknown>; frame: string | null }[];
+}>("cfframes_golden.json");
 
 const START = 1_800_000_000;
 const PATH = "/tunnel/s1";
@@ -124,6 +129,24 @@ describe("the agent of a tunnel", () => {
     await send(app, agent, about(seen));
     expect(browser.take()).toEqual([{ ...seen, _channel: "http" }]);
   });
+
+  it.each(EDGE.tunnel_http)("passes on what the Python Worker does of it: $name", async ({ payload, sent }) => {
+    const { app, agent, browser } = await running();
+    await send(app, agent, shows(payload, CHANNEL_HTTP));
+    expect(browser.take()).toEqual(sent);
+    expect(agent.closed).toEqual([]);
+  });
+
+  it.each(EDGE.to_agent)("is told what the Python Worker tells it: $name", ({ message, frame }) => {
+    const told = frameForTunnel(message);
+    expect(told && read(told)).toEqual(frame === null ? undefined : read(Buffer.from(frame, "hex")));
+  });
+
+  /** A frame's header, and what it says: the corpus keeps no order of the fields. */
+  const read = (bytes: Uint8Array): unknown => {
+    const [head, said] = [[...bytes.subarray(0, 2)], Buffer.from(bytes.subarray(2)).toString()];
+    return [head, head[0] === CHANNEL_HTTP ? JSON.parse(said) : said];
+  };
 
   it.each(ABOUT_REQUESTS)("passes on of what comes on the channel of the requests: $name", async (row) => {
     const { app, agent, browser } = await running();
