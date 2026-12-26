@@ -242,21 +242,26 @@ pub(super) async fn relay(
     ended
 }
 
-/// Lets go of what a viewer who left holds down. The console hears of it before
-/// the connection is dropped, which could overtake what is on its way.
+/// Lets go of what a viewer who left holds down and ends the connection in
+/// order. To drop it while the console is still drawing would reset it, and the
+/// console would lose what it has not read yet: his last keys, or their release.
 async fn farewell(pressed: &Pressed, mut input: Input, pump: Option<Pump>, mut screen: Reader) {
     let letting_go = async {
-        let any = pressed.let_go(&mut input).await;
+        // One that takes nothing any more has let go of everything.
+        let _ = pressed.let_go(&mut input).await;
+        // Nothing more comes, which ends the pump, and that this direction.
         drop(input);
-        any
     };
-    let any = match pump {
-        Some(pump) => tokio::join!(letting_go, pump).0,
-        None => letting_go.await,
+    let pumping = async {
+        if let Some(pump) = pump {
+            let _ = pump.await;
+        }
     };
-    if let Ok(true) = any {
+    // Meanwhile, for one that is held up drawing reads nothing.
+    let drawing = async {
         let _ = tokio::io::copy(&mut screen, &mut tokio::io::sink()).await;
-    }
+    };
+    tokio::join!(letting_go, pumping, drawing);
 }
 
 /// Takes the screen to the browser.

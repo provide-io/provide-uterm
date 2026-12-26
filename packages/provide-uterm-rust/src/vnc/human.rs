@@ -97,13 +97,12 @@ where
         }
     };
     // Dropping the call would drop what is on its way; the console ends it.
-    let _ = timeout(FAREWELL, async {
-        if let Ok(true) = pressed.let_go(&mut writer).await {
-            drop(writer);
-            while let Some(Ok(_)) = reader.next().await {}
-        }
-    })
-    .await;
+    let letting_go = async {
+        let _ = pressed.let_go(&mut writer).await;
+        drop(writer);
+    };
+    let drawing = async { while let Some(Ok(_)) = reader.next().await {} };
+    let _ = timeout(FAREWELL, async { tokio::join!(letting_go, drawing) }).await;
     match &result {
         Ok(()) => close(&mut ws, CloseCode::Normal, "eof").await,
         Err(err) => {

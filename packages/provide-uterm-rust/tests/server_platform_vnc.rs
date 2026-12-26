@@ -447,6 +447,42 @@ async fn what_was_pressed_is_let_go_of_when_the_viewer_leaves() {
     }
 }
 
+/// A console that is still drawing hears all that the viewer did last, and then
+/// an orderly end: a reset would throw away what it has not read yet.
+#[tokio::test]
+async fn a_console_that_is_drawing_hears_the_last_of_it() {
+    let up = [4, 0, 0, 0, 0, 0, 0, 0x61];
+    for (lets_go_himself, politely) in [(true, true), (true, false), (false, true), (false, false)]
+    {
+        let (_server, mut socket, console) = watching().await;
+        let (mut console, mut picture) = console.into_split();
+        let (stop, mut stopped) = tokio::sync::oneshot::channel::<()>();
+        let drawing = tokio::spawn(async move {
+            // To the very end it draws, faster than it reads.
+            while stopped.try_recv().is_err() && picture.write_all(&[7; 65_536]).await.is_ok() {}
+        });
+        // The picture is on its way, and more than fits.
+        assert!(!binary(&mut socket).await.is_empty());
+        say(&mut socket, &KEY).await;
+        let mut heard = vec![0; KEY.len()];
+        within(console.read_exact(&mut heard)).await.unwrap();
+        if lets_go_himself {
+            say(&mut socket, &up).await;
+        }
+        if politely {
+            let _ = socket.close(None).await;
+        }
+        drop(socket);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let ended = timeout(Duration::from_secs(3), console.read_to_end(&mut heard)).await;
+        assert!(ended.is_ok_and(|ended| ended.is_ok()), "{politely}");
+        assert_eq!(heard, [KEY, up].concat(), "{lets_go_himself}, {politely}");
+        let _ = stop.send(());
+        drop(console);
+        within(drawing).await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn the_server_does_not_wait_for_viewers() {
     let (server, mut socket, _console) = watching().await;

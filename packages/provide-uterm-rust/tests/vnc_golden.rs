@@ -285,10 +285,10 @@ async fn nobody_holds_more_keys_than_can_be_remembered() {
     assert!(pressed.let_go(&mut sink).await.is_err());
     // The one that failed is still held.
     let mut rest = Sink::default();
-    assert!(pressed.let_go(&mut rest).await.unwrap());
+    pressed.let_go(&mut rest).await.unwrap();
     assert_eq!((sink.writes.len(), rest.writes.len()), (2, 254));
     assert_eq!(rest.writes[0], [4, 0, 0, 0, 0, 0, 0, 2]);
-    assert!(!pressed.let_go(&mut rest).await.unwrap());
+    pressed.let_go(&mut rest).await.unwrap();
     assert_eq!(rest.writes.len(), 254);
 }
 

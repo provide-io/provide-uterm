@@ -57,8 +57,7 @@ impl Held {
         true
     }
 
-    async fn let_go<W: AsyncWrite + Unpin>(&mut self, writer: &mut W) -> Result<bool, VncError> {
-        let any = !self.keys.is_empty() || self.buttons != 0;
+    async fn let_go<W: AsyncWrite + Unpin>(&mut self, writer: &mut W) -> Result<(), VncError> {
         while let Some([k0, k1, k2, k3]) = self.keys.first().copied() {
             let up = [CLIENT_KEY_EVENT, 0, 0, 0, k0, k1, k2, k3];
             wire::send(writer, &up, STEP).await?;
@@ -70,7 +69,7 @@ impl Held {
             wire::send(writer, &up, STEP).await?;
             self.buttons = 0;
         }
-        Ok(any)
+        Ok(())
     }
 }
 
@@ -94,14 +93,13 @@ impl Pressed {
         Ok(())
     }
 
-    /// Lets go of whatever is held, in the viewer's place. Returns whether
-    /// anything was. `writer` takes whole messages, as in
-    /// [`filter_rfb_input`](super::filter_rfb_input).
+    /// Lets go of whatever is held, in the viewer's place. `writer` takes whole
+    /// messages, as in [`filter_rfb_input`](super::filter_rfb_input).
     ///
     /// # Errors
     /// [`VncError::Io`] or [`VncError::Timeout`] for a write that fails; what
     /// was not let go of is still held.
-    pub async fn let_go<W: AsyncWrite + Unpin>(&self, writer: &mut W) -> Result<bool, VncError> {
+    pub async fn let_go<W: AsyncWrite + Unpin>(&self, writer: &mut W) -> Result<(), VncError> {
         self.0.lock().await.let_go(writer).await
     }
 }
