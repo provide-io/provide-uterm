@@ -13,7 +13,7 @@ use crate::serverconfig::{
 
 /// What a create request may set. Its creation time is the server's to say,
 /// and anything else is ignored, as in the reference.
-const CREATE_FIELDS: [&str; 12] = [
+const CREATE_FIELDS: [&str; 16] = [
     "session_id",
     "display_name",
     "connector_type",
@@ -26,6 +26,10 @@ const CREATE_FIELDS: [&str; 12] = [
     "tenant_id",
     "visibility",
     "ephemeral",
+    "presence",
+    "auto_transfer_idle_s",
+    "keystroke_queue",
+    "keystroke_replay_confirm",
 ];
 
 /// What an update may change, never the tenant. Who may change the owner is the
@@ -80,6 +84,23 @@ fn unusable_field(payload: &Map<String, Value>) -> Result<(), RegistryError> {
     };
     if payload.get("tags").is_some_and(|tags| !is_list(tags)) {
         return refused("tags must be a list of strings");
+    }
+    for flag in ["presence", "keystroke_replay_confirm"] {
+        if payload.get(flag).is_some_and(|v| !v.is_boolean()) {
+            return refused(&format!("{flag} must be a boolean"));
+        }
+    }
+    if payload
+        .get("auto_transfer_idle_s")
+        .is_some_and(|v| v.as_i64().is_none_or(|n| n < 0))
+    {
+        return refused("auto_transfer_idle_s must be a non-negative integer");
+    }
+    if payload
+        .get("keystroke_queue")
+        .is_some_and(|v| !matches!(v.as_str(), Some("display" | "replay")))
+    {
+        return refused("keystroke_queue must be 'display' or 'replay'");
     }
     for (field, _, values) in WORDS {
         if payload.get(field).is_some_and(|value| !value.is_string()) {
@@ -182,6 +203,42 @@ mod tests {
 
     fn create(value: Value) -> RegistryResult<SessionDefinition> {
         create_definition(&payload(value), Visibility::Public, &known())
+    }
+
+    #[test]
+    fn collaboration_is_validated_at_creation() {
+        let made = create(json!({"session_id":"team","presence":true,"auto_transfer_idle_s":0,"keystroke_queue":"replay","keystroke_replay_confirm":false})).unwrap();
+        assert!(made.presence);
+        assert_eq!(made.auto_transfer_idle_s, 0);
+        assert_eq!(made.keystroke_queue.as_str(), "replay");
+        assert!(!made.keystroke_replay_confirm);
+        for (name, value, message) in [
+            ("presence", json!("true"), "presence must be a boolean"),
+            (
+                "auto_transfer_idle_s",
+                json!(-1),
+                "auto_transfer_idle_s must be a non-negative integer",
+            ),
+            (
+                "auto_transfer_idle_s",
+                json!(1.5),
+                "auto_transfer_idle_s must be a non-negative integer",
+            ),
+            (
+                "keystroke_queue",
+                json!("automatic"),
+                "keystroke_queue must be 'display' or 'replay'",
+            ),
+            (
+                "keystroke_replay_confirm",
+                json!(null),
+                "keystroke_replay_confirm must be a boolean",
+            ),
+        ] {
+            let mut body = json!({"session_id":"team"});
+            body[name] = value;
+            assert_eq!(create(body).unwrap_err().to_string(), message);
+        }
     }
 
     #[test]

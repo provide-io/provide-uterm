@@ -110,7 +110,7 @@ pub async fn place_with(
     let registry = Arc::new(MemoryRegistry::new());
     let tunnels = Arc::new(MemStore::new());
     for described in rows(&corpus["sessions"]) {
-        let settings = json!({"connector_type": "shell", "auto_start": false});
+        let settings = json!({"connector_type": "shell", "auto_start": false,"presence":true});
         let session = session(described, &settings);
         let record = TokenRecord {
             tunnel_type: "terminal".to_owned(),
