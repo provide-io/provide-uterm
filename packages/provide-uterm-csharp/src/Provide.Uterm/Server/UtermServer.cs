@@ -73,6 +73,9 @@ public sealed partial class UtermServer : IAsyncDisposable
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+
+        // What came from outside may stand a few levels further in, in an answer.
+        MaxDepth = 2 * ControlChannel.JsonNesting.MaxDepth,
     };
 
     private readonly ServerDeps _deps;

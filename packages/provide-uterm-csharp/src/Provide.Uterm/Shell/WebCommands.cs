@@ -200,7 +200,7 @@ internal static partial class WebCommands
             : throw new ShellCommandException($"invalid {flag} value: {value}");
 
     /// <summary>Cut an asciicast v2 recording into frames of equal length, the first of which clears the screen.</summary>
-    private static List<string> Cut(byte[] recording, double fps)
+    internal static List<string> Cut(byte[] recording, double fps)
     {
         // Only at a newline: a line separator may stand in an event's text.
         var lines = Encoding.UTF8.GetString(recording).Split('\n').Where(line => !string.IsNullOrWhiteSpace(line)).ToList();

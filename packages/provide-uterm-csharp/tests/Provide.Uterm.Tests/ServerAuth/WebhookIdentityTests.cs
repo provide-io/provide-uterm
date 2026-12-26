@@ -232,6 +232,18 @@ public sealed class WebhookIdentityTests
         Assert.DoesNotContain("hunter2", said, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(64, "alice")]
+    [InlineData(65, "anonymous")]
+    [InlineData(5000, "anonymous")]
+    [InlineData(30000, "anonymous")]
+    public async Task An_answer_is_read_as_deep_as_it_may_nest(int levels, string who)
+    {
+        await using var service = await Service.StartAsync();
+        service.Raw = Server.JsonNestingTests.Object(levels, fields: """ "subject_id":"alice", """);
+        Assert.Equal(who, (await AskAsync(Asking(service))).Who.SubjectId);
+    }
+
     private const string BadSignature = "webhook IdP response signature verification failed";
 
     public static TheoryData<string, string> Forgeries => new()
