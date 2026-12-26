@@ -8,6 +8,7 @@ using System.Text;
 using Org.BouncyCastle.Asn1.Pkcs;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Utilities;
+using Org.BouncyCastle.Pkcs;
 using Org.BouncyCastle.Security;
 using Provide.Uterm.Transports;
 using Renci.SshNet;
@@ -118,16 +119,16 @@ public sealed class Coverage100SshTests
     [Fact]
     public void An_ed25519_key_is_the_same_in_every_kind_of_file()
     {
-        const string Plain = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB\n-----END PRIVATE KEY-----\n"; // pragma: allowlist secret
-        var key = PrivateKeyFactory.CreateKey(Convert.FromBase64String(Plain.Split('\n')[1]));
+        var key = new Ed25519PrivateKeyParameters([.. Enumerable.Repeat((byte)1, 32)]);
+        var pkcs = PrivateKeyInfoFactory.CreatePrivateKeyInfo(key).GetEncoded();
         using var ssh = SshTransport.PrivateKey(new SshKeyAuth
         {
             PrivateKeyPem = Encoding.ASCII.GetBytes(PemEncoding.WriteString("OPENSSH PRIVATE KEY", OpenSshPrivateKeyUtilities.EncodePrivateKey(key))),
         });
         var expected = ((KeyHostAlgorithm)ssh.HostKeyAlgorithms.First()).Data;
-        Assert.Equal(((Ed25519PrivateKeyParameters)key).GeneratePublicKey().GetEncoded(), expected[^32..]);
+        Assert.Equal(key.GeneratePublicKey().GetEncoded(), expected[^32..]);
 
-        using var plain = SshTransport.PrivateKey(new SshKeyAuth { PrivateKeyPem = Encoding.ASCII.GetBytes(Plain) });
+        using var plain = SshTransport.PrivateKey(new SshKeyAuth { PrivateKeyPem = Encoding.ASCII.GetBytes(PemEncoding.WriteString("PRIVATE KEY", pkcs)) });
         Assert.Equal(expected, ((KeyHostAlgorithm)plain.HostKeyAlgorithms.First()).Data);
 
         var sealedKey = PrivateKeyFactory.EncryptKey(PkcsObjectIdentifiers.PbeWithShaAnd3KeyTripleDesCbc, "pw".ToCharArray(), [1, 2, 3, 4, 5, 6, 7, 8], 1000, key);
