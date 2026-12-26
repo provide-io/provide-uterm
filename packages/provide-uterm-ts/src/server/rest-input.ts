@@ -147,6 +147,7 @@ async function judge(
     id: decision.requestId || crypto.randomUUID(),
     workerId: context.workerId,
     submitterId: context.clientId,
+    submitterTenantId: context.tenantId,
     command,
     status: "pending",
     createdAt,

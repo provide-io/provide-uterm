@@ -42,8 +42,10 @@ export interface ApprovalRequest {
   id: string;
   /** Worker the command would be injected into. */
   workerId: string;
-  /** Who submitted the command. */
+  /** Who submitted the command: a name within `submitterTenantId`. */
   submitterId: string;
+  /** The tenant they are of, if any. */
+  submitterTenantId: string | null;
   /** The command text held for review. */
   command: string;
   /** Current lifecycle state; the store mutates only its internal copy. */

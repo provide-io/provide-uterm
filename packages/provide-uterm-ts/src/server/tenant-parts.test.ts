@@ -183,6 +183,7 @@ function waiting(id: string, sessions: readonly string[]) {
     id,
     workerId: isFanout ? "" : (sessions[0] as string),
     submitterId: "alice",
+    submitterTenantId: "acme",
     command: "reboot",
     status: "pending" as const,
     createdAt: NOW,
