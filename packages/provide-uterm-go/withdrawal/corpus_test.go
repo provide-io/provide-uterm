@@ -6,10 +6,12 @@
 package withdrawal
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"maps"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
@@ -387,9 +390,39 @@ type engine struct {
 
 var yes = map[string]any{"allow": true, "role": "operator"}
 
-func newEngine(t *testing.T) *engine {
+// pipes is a listener whose connections are in memory. Every question to an engine is a
+// connection of its own, and thousands of real ones would use up this machine's ports.
+type pipes struct {
+	net.Listener
+	made chan net.Conn
+	end  chan struct{}
+	once *sync.Once
+}
+
+func (p pipes) dial(context.Context, string, string) (net.Conn, error) {
+	ours, theirs := net.Pipe()
+	p.made <- theirs
+	return ours, nil
+}
+
+func (p pipes) Accept() (net.Conn, error) {
+	select {
+	case conn := <-p.made:
+		return conn, nil
+	case <-p.end:
+		return nil, net.ErrClosed
+	}
+}
+
+func (p pipes) Close() error {
+	p.once.Do(func() { close(p.end) })
+	return p.Listener.Close()
+}
+
+// newEngine starts an engine, and returns it with a guard that leads to it in memory.
+func newEngine(t *testing.T) (*engine, *egress.Guard) {
 	e := &engine{otherwise: yes}
-	e.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var asked struct{ Action string }
 		body, _ := io.ReadAll(r.Body)
 		if err := json.Unmarshal(body, &asked); err != nil {
@@ -406,9 +439,17 @@ func newEngine(t *testing.T) *engine {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(answer)
-	}))
+	})
+	e.Server = httptest.NewServer(handler)
 	t.Cleanup(e.Close)
-	return e
+	inMemory := httptest.NewUnstartedServer(handler)
+	line := pipes{inMemory.Listener, make(chan net.Conn), make(chan struct{}), &sync.Once{}}
+	inMemory.Listener = line
+	inMemory.Start()
+	t.Cleanup(inMemory.Close)
+	guard := egress.NewGuard(nil, nil)
+	guard.Dial = line.dial
+	return e, guard
 }
 
 func (e *engine) says(answers map[string]any, otherwise any) {
@@ -422,9 +463,13 @@ func TestEngineCorpus(t *testing.T) {
 	if len(corpus.Engine) < 1000 {
 		t.Fatalf("%d rows", len(corpus.Engine))
 	}
-	asked := newEngine(t)
-	provider := serverauth.NewWebhookAuthorizationProvider(asked.URL, "", 10, nil)
+	asked, inMemory := newEngine(t)
 	for i, row := range corpus.Engine {
+		guard := inMemory
+		if i%100 == 0 {
+			guard = nil // over a real connection
+		}
+		provider := serverauth.NewWebhookAuthorizationProvider(asked.URL, "", 10, guard)
 		asked.says(nil, yes)
 		w := newWorld(t, corpus, "of the operators", serverauth.NewAuthorizationServiceWith(provider))
 		visit := w.letIn(row.Open.Door, row.Open.Who, row.Open.Link)
