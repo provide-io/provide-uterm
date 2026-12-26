@@ -66,6 +66,11 @@ class Principal:
         ends, before = self.signed_in_until, other.signed_in_until
         return self.person == other.person and ends is not None and before is not None and ends > before
 
+    @classmethod
+    def with_only(cls, link: Principal) -> Principal:
+        """Whoever holds *link* and did not sign in: they go by its name, and have no role of their own."""
+        return cls(subject_id=link.subject_id, link=link)
+
     @property
     def is_only_a_link(self) -> bool:
         """Whether the caller holds a tunnel link and did not sign in."""
