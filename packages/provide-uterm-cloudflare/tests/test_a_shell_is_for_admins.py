@@ -212,9 +212,10 @@ async def test_a_generated_shell_waits_for_its_description_before_sharing_input(
     assert edge.runtime.input_mode == "hijack"
 
 
-async def test_an_unknown_input_mode_is_refused_at_creation() -> None:
+@pytest.mark.parametrize("mode", ["shared", ""])
+async def test_an_unknown_input_mode_is_refused_at_creation(mode: str) -> None:
     fleet = Fleet()
-    answer = await fleet.ask("/api/connect", ADMIN, "POST", {**CONNECTORS, "input_mode": "shared"})
+    answer = await fleet.ask("/api/connect", ADMIN, "POST", {**CONNECTORS, "input_mode": mode})
     assert answer.status == 422
     assert fleet.registry.data == {}
 
