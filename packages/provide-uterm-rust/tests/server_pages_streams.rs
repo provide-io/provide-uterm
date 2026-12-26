@@ -18,7 +18,7 @@ use axum::http::Request;
 use provide_uterm::hub::new_real_clock;
 use provide_uterm::server::{
     MemoryRegistry, RegistryResult, Server, ServerBuilder, ServerCore, SessionAnnotation,
-    SessionListItem, SessionRegistry, SessionStatus, WatchParams,
+    SessionListItem, SessionListener, SessionRegistry, SessionStatus, WatchParams,
 };
 use provide_uterm::serverconfig::{SessionDefinition, UtermServerConfig};
 use serde_json::{json, Map, Value};
@@ -194,59 +194,6 @@ async fn a_stalled_client_is_dropped() {
     assert_eq!(server.state().open_streams("view1"), 0);
 }
 
-#[tokio::test]
-async fn a_revoked_share_viewers_stream_ends() {
-    let server = server(config());
-    connect_worker(&server, "s1").await;
-    let state = server.state();
-    let mut bob = EventStream::open(&server, STREAM, &shared("bob"))
-        .await
-        .ok()
-        .unwrap();
-    let mut owner = EventStream::open(&server, STREAM, &viewer())
-        .await
-        .ok()
-        .unwrap();
-    assert_eq!(state.end_revoked_streams("s1"), 0);
-    let now = state.clock.wall() + 1.0;
-    state.authz.revoke_share_viewers("s1", now, None).unwrap();
-    assert_eq!(state.end_revoked_streams("elsewhere"), 0);
-    assert_eq!(state.end_revoked_streams("s1"), 1);
-    assert_eq!(
-        state.end_revoked_streams("s1"),
-        0,
-        "told once, counted once"
-    );
-    let revoked = json!({"type": "viewer_access_revoked", "reason": "viewer access revoked"});
-    assert_eq!(bob.soon().await, Some(revoked));
-    assert_eq!(bob.soon().await, None);
-    publish(&server, "term", "still here");
-    assert_eq!(owner.soon().await.unwrap()["data"]["data"], "still here");
-    // And no new one is opened.
-    let refusal = EventStream::open(&server, STREAM, &shared("bob"))
-        .await
-        .err()
-        .unwrap();
-    assert_eq!(refusal.0, 403);
-}
-
-/// Whoever revokes them may not have got round to ending the streams.
-#[tokio::test]
-async fn an_event_after_the_revocation_is_not_sent() {
-    let server = server(config());
-    connect_worker(&server, "s1").await;
-    let mut bob = EventStream::open(&server, STREAM, &shared("bob"))
-        .await
-        .ok()
-        .unwrap();
-    let state = server.state();
-    let now = state.clock.wall() + 1.0;
-    state.authz.revoke_share_viewers("s1", now, None).unwrap();
-    publish(&server, "term", "for others");
-    assert_eq!(bob.soon().await.unwrap()["type"], "viewer_access_revoked");
-    assert_eq!(bob.soon().await, None);
-}
-
 /// A server that stops does not wait for the streams to end by themselves.
 #[tokio::test]
 async fn streams_end_when_the_server_stops() {
@@ -286,6 +233,10 @@ impl SessionRegistry for Patient {
 
     async fn list(&self) -> Vec<SessionListItem> {
         self.sessions.list().await
+    }
+
+    fn listen(&self, listener: Arc<dyn SessionListener>) {
+        self.sessions.listen(listener);
     }
 
     async fn status(&self, id: &str) -> Status {
@@ -449,4 +400,10 @@ async fn revoking_viewers_over_http_ends_their_streams() {
     assert_eq!(bob.soon().await, None);
     publish(&server, "term", "still here");
     assert_eq!(other.soon().await.unwrap()["data"]["data"], "still here");
+    // And no new one is opened.
+    let refusal = EventStream::open(&server, STREAM, &shared("bob"))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(refusal.0, 403);
 }

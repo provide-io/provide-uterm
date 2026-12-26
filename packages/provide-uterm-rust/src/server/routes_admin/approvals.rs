@@ -20,6 +20,7 @@ use serde_json::{json, Map, Value};
 use tokio::sync::watch;
 
 use crate::hub::{ApprovalRequest, ApprovalStatus};
+use crate::people::identity_in;
 use crate::server::audit::{Audit, SourceIp};
 use crate::server::core::is_for_admin;
 use crate::server::pathvalidate::path_params;
@@ -81,6 +82,7 @@ fn document(request: &ApprovalRequest) -> Value {
         "group_id": request.group_id,
         "is_fanout": request.is_fanout,
         "submitter_id": request.submitter_id,
+        "submitter_tenant_id": request.submitter_tenant_id,
         "command": request.command,
         "status": request.status.as_str(),
         "created_at": request.created_at,
@@ -136,9 +138,11 @@ async fn decide(
         return Err(unknown());
     }
     // A name means somebody within a tenant alone.
-    if (&request.submitter_id, &request.submitter_tenant_id)
-        == (&principal.subject_id, &principal.tenant_id)
-    {
+    let submitter = identity_in(
+        request.submitter_tenant_id.as_deref(),
+        &request.submitter_id,
+    );
+    if submitter == principal.person() {
         let verb = if approve { "approve" } else { "reject" };
         return Err(ApiError::forbidden(format!(
             "Cannot {verb} your own command"

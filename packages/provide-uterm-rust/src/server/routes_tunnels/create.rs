@@ -214,6 +214,7 @@ fn publish(
     };
     state.tunnels.put_token(id, record);
     state.tunnels.discard_invites_for_session(id);
+    state.visits.session_changed(id);
     let invites = state.tunnels.issue_invites(InviteRequest {
         session_id: id,
         share_token: &tokens.share,
@@ -227,6 +228,7 @@ fn publish(
         Err(error) => {
             // Tokens nobody was given are of no use.
             state.tunnels.delete_token(id);
+            state.visits.session_changed(id);
             Err(ApiError::internal("issue_invites", &error, SERVER_FAILED))
         }
     }
@@ -366,6 +368,7 @@ pub(super) async fn revoke_tokens(
     let session_tenant = session.and_then(|session| session.tenant_id.clone());
     state.tunnels.delete_token(&id);
     state.tunnels.discard_invites_for_session(&id);
+    state.visits.session_changed(&id);
     Audit {
         action: "tunnel.tokens.revoke",
         principal: &principal.subject_id,

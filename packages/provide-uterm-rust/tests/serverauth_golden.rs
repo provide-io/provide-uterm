@@ -394,6 +394,9 @@ async fn jwt_vectors() {
             match name.as_str() {
                 "jwt_algorithms" => auth.jwt_algorithms = strings(value),
                 "clock_skew_seconds" => auth.clock_skew_seconds = value.as_i64().unwrap(),
+                "jwt_roles_claim" => text(value).clone_into(&mut auth.jwt_roles_claim),
+                "jwt_scopes_claim" => text(value).clone_into(&mut auth.jwt_scopes_claim),
+                "jwt_tenant_claim" => text(value).clone_into(&mut auth.jwt_tenant_claim),
                 other => panic!("{other}"),
             }
         }
@@ -417,7 +420,7 @@ async fn jwt_vectors() {
         assert_eq!(result, case["result"], "{}", case["name"]);
         count += 1;
     }
-    assert_eq!(count, 45);
+    assert_eq!(count, 60);
 }
 
 #[test]
