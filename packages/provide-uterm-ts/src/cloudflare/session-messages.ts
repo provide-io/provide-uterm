@@ -156,13 +156,14 @@ async function handleBrowserFrame(session: Session, socket: RuntimeSocket, frame
       }
       break;
     case "presence_update":
+      await session.learnEntry();
     case "queued_input":
       if (session.meets(socket)) {
         session.broadcast(frame, socket);
       }
       break;
     case "control_request":
-      askDriver(session, socket, frame);
+      await askDriver(session, socket, frame);
       break;
     case "http_action":
     case "http_intercept_toggle":
@@ -319,7 +320,8 @@ async function keepHijack(session: Session, socket: RuntimeSocket): Promise<void
 }
 
 /** Ask whoever drives to hand over. */
-function askDriver(session: Session, socket: RuntimeSocket, frame: SessionFrame): void {
+async function askDriver(session: Session, socket: RuntimeSocket, frame: SessionFrame): Promise<void> {
+  await session.learnEntry();
   if (!session.meets(socket)) {
     return;
   }
@@ -384,6 +386,7 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
 
   if (resumed.driving) {
     await session.broadcastHijackState();
+  await session.learnEntry();
   }
   session.send(socket, helloAgain(session, resumed.role, resumed.token, session.meets(socket)));
   session.send(socket, { ...session.hijackState(socket) });

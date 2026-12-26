@@ -44,6 +44,7 @@ import {
   MIN_PROTOCOL_VERSION,
   PREFERRED_PROTOCOL_VERSION,
 } from "../bridge/index.ts";
+import type { CloudflareConfig } from "./config.ts";
 
 /** What a socket is here for. */
 export type SocketRole = "worker" | "browser" | "raw";
@@ -297,3 +298,18 @@ export function lifecycleStateAfter(
   }
   return event === "close" ? "stopped" : "error";
 }
+
+/** What an arriving browser is told of who else is there, and of how they share the keyboard. */
+export const presenceSync = (
+  others: readonly string[],
+  config: Pick<CloudflareConfig, "deckmux_auto_transfer_idle_s" | "deckmux_keystroke_queue">,
+  now: number,
+): Record<string, unknown> => ({
+  type: "presence_sync",
+  users: others.map((id) => ({ user_id: id })),
+  config: {
+    auto_transfer_idle_s: config.deckmux_auto_transfer_idle_s,
+    keystroke_queue: config.deckmux_keystroke_queue,
+  },
+  ts: now,
+});

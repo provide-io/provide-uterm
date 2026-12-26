@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { Deployment, hijacked, hosted, stubWorkerd } from "../testing/cf-session.ts";
-import { attachmentFields } from "./index.ts";
+import { attachmentFields, Session } from "./index.ts";
 
 const START = 1_800_000_000;
 
@@ -16,6 +16,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ now: START * 1000, toFake: ["Date", "performance"] });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -148,10 +149,18 @@ describe("the hijack", () => {
   });
 
   it("is ended once when it is given up by a browser that leaves", async () => {
+    const turns = vi.spyOn(Session.prototype, "exclusive");
     const { app, worker, admin } = await hijacked();
+    // Somebody else has the turn, so both wait for it.
+    let end: () => void = () => undefined;
+    const busy = new Promise<void>((resolve) => (end = resolve));
+    const other = (turns.mock.contexts[0] as Session).exclusive(() => busy);
     const given = app.runtime.webSocketMessage(admin, encodeControlFrame({ type: "hijack_release" }));
     const gone = app.runtime.webSocketClose(admin, 1000);
-    await Promise.all([given, gone]);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(turns).toHaveBeenCalledTimes(4);
+    end();
+    await Promise.all([other, given, gone]);
     await app.ctx.settle();
     expect(worker.take()).toMatchObject([{ type: "control", action: "resume", owner: "browser" }]);
   });

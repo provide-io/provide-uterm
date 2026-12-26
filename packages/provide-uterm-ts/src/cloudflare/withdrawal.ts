@@ -233,10 +233,9 @@ export async function endLapsedLease(session: Session): Promise<boolean> {
  * What became of the tunnel's tokens is asked of the registry, if anybody is there with one.
  */
 export async function lookAfterRights(session: Session): Promise<void> {
-  const { state, entry } = session;
   const visitors = [holderOf(session)?.visitor, ...[...workersOf(session), ...session.browsers].map(visitorOn)];
   if (visitors.some((visitor) => visitor?.link !== undefined || visitor?.tunnel !== undefined)) {
-    await entry.refresh(state.workerId, state.credentialsAt);
+    await session.learnEntry();
   }
   await endWithoutRight(session);
 }

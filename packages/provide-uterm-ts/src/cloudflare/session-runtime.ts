@@ -107,7 +107,7 @@ export class SessionRuntime {
       return await handleInternalRequest(this.#session, request, path);
     }
     // Whoever is not let in changes nothing here, and learns nothing.
-    await entry.refresh(state.workerId, state.credentialsAt);
+    await this.#session.learnEntry();
     const isAgent = kind === "worker" || kind === "raw";
     const agent = isAgent ? workerOf(request, this.#config, entry, wallNow()) : undefined;
     const refusal = isAgent ? this.#refuseAgent(agent) : await this.#admit(request);
