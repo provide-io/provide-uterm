@@ -11,8 +11,8 @@ import { loadGolden } from "../testing/golden.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { FakeSocket, known, settled } from "../testing/socket-harness.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
-import type { AppServices } from "./feature.ts";
-import { resumesInto, terminalRole } from "./terminal-sockets.ts";
+import { terminalStanding } from "./session-access.ts";
+import { resumesInto } from "./terminal-sockets.ts";
 
 const { adhoc_worker: ADHOC, worker_token_refusals: REFUSALS } = loadGolden<{
   adhoc_worker: { role: string; admin_session_scope: string | null; observers: boolean; browser_role: string | null }[];
@@ -159,16 +159,9 @@ describe("a browser", () => {
   });
 
   it.each(ADHOC)("of a worker nobody made a session for: %j", async (row) => {
-    const { hub, registry, auth } = serve();
-    const app = {
-      hub,
-      registry,
-      auth,
-      allowAdhocBrowserObservers: row.observers,
-      revocations: { revoked: () => false },
-    } as unknown as AppServices;
+    const { authorization } = serve().hub;
     const principal = known("somebody", [row.role], row.admin_session_scope ?? undefined);
-    const standing = await terminalRole(app, principal, "w1");
+    const standing = await terminalStanding(authorization, principal, undefined, row.observers);
     expect(standing ?? null).toEqual(row.browser_role && { role: row.browser_role, onlyWatches: false });
   });
 

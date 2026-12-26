@@ -76,6 +76,8 @@ export class Tunnels {
   readonly #app: AppServices;
   readonly #tunnels = new Map<string, Tunnel>();
   readonly #invites: InviteStore = new Map();
+  /** Told of a session whose tokens are not what they were. */
+  readonly onChanged: ((sessionId: string) => void)[] = [];
 
   constructor(app: AppServices) {
     this.#app = app;
@@ -88,13 +90,14 @@ export class Tunnels {
     const expiresAt = now + ttlS;
     const issuedIp = this.#settings.ip_binding ? (clientAddress ?? UNKNOWN_CLIENT) : null;
     const [worker, share, control] = [newToken(), newToken(), newToken()];
-    this.end(sessionId);
+    discardTunnelInvitesForSession(this.#invites, sessionId);
     this.#tunnels.set(sessionId, {
       hashes: { worker: hashToken(worker), share: hashToken(share), control: hashToken(control) },
       expiresAt,
       issuedIp,
       type,
     });
+    this.#tell(sessionId);
     const [shareInvite, controlInvite] = issueTunnelInvites(this.#invites, {
       sessionId,
       shareToken: share,
@@ -109,7 +112,15 @@ export class Tunnels {
   /** Take a session's tokens and invites away, and say whether it had any. */
   end(sessionId: string): boolean {
     discardTunnelInvitesForSession(this.#invites, sessionId);
-    return this.#tunnels.delete(sessionId);
+    const had = this.#tunnels.delete(sessionId);
+    this.#tell(sessionId);
+    return had;
+  }
+
+  #tell(sessionId: string): void {
+    for (const told of this.onChanged) {
+      told(sessionId);
+    }
   }
 
   /** What is shared of a session, or nothing when it is no tunnel. */
@@ -120,6 +131,14 @@ export class Tunnels {
   /** When a session's tokens expire, or nothing when it has none. */
   expiryOf(sessionId: string): number | undefined {
     return this.#tunnels.get(sessionId)?.expiresAt;
+  }
+
+  /** Until when `token` is the one that `holder` has of a session, in wall seconds: long ago when it is not. */
+  goodUntil(sessionId: string, holder: TokenHolder, token: string): number {
+    const tunnel = this.#tunnels.get(sessionId);
+    return tunnel !== undefined && verifyToken(token, tunnel.hashes[holder])
+      ? tunnel.expiresAt
+      : Number.NEGATIVE_INFINITY;
   }
 
   /** Which of a session's tokens `token` is, for one that comes from `clientAddress` now. */

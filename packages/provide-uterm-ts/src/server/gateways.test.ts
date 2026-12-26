@@ -138,6 +138,43 @@ describe("an open terminal", () => {
     await stop();
   });
 
+  it("stays while its key cannot be looked up, but not for ever", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
+    const office = testGateway();
+    const log = recording();
+    const { server, app } = built(() => serveGateways([office], {}, { logger: log.logger }));
+    const stop = await server.app.start();
+    await ask(server, "POST", "/api/ssh-keys", KEY, ALICE);
+    const socket = (await converse(
+      server,
+      "/ws/browser/s1/term",
+      office.pass("open", { sessionId: "s1" }),
+    )) as FakeSocket;
+    await settled();
+    const error = new Error("disk is away");
+    const looked = vi.spyOn(app.controlPlane, "begin").mockRejectedValue(error);
+    const pass = async (seconds: number) => {
+      for (let half = 0; half < seconds * 2; half += 1) {
+        await vi.advanceTimersByTimeAsync(500);
+      }
+    };
+    await pass(4);
+    expect(looked).toHaveBeenCalledTimes(3);
+    // One answer, and it is as patient as before.
+    looked.mockRestore();
+    await pass(4);
+    vi.spyOn(app.controlPlane, "begin").mockRejectedValue(error);
+    await pass(300);
+    expect(socket.closed).toBeUndefined();
+    await pass(1);
+    expect(socket.closed).toEqual({ code: 4403, reason: "this SSH key cannot be checked at the moment" });
+    const waits = log.events("gateway_recheck_failed");
+    expect(waits.map(({ again_in_s }) => again_in_s)).toEqual([1, 2, 4, 1, 2, 4, 8, 16, 32, 60, 60, 60, 57, null]);
+    expect(waits[0]?.error).toBe(error);
+    await socket.leave();
+    await stop();
+  });
+
   it("is not opened where there is no such session, though the pass is good", async () => {
     const office = testGateway();
     const server = serveGateways([office]);

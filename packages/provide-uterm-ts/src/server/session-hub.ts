@@ -56,7 +56,7 @@ import {
   withTimeout,
 } from "../hub/index.ts";
 import { RateLimiter } from "../ratelimit/index.ts";
-import { digestsMatch, type ServerPrincipal } from "../serverauth/index.ts";
+import { digestsMatch } from "../serverauth/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { ApprovalFlow } from "./approval-flow.ts";
 import type { AuthorizableSession } from "./authorization.ts";
@@ -436,21 +436,6 @@ export class SessionHub {
     if ((this.registry.get(workerId)?.browsers.size ?? 0) === 0) {
       this.#options.onBrowsersGone?.(workerId);
     }
-  }
-
-  /** Close the browsers of `workerId` whose principal `chosen` picks, and say how many that were. */
-  closeBrowsers(
-    workerId: string,
-    chosen: (principal: ServerPrincipal) => boolean,
-    code: number,
-    reason: string,
-  ): number {
-    const peers = [...(this.registry.get(workerId)?.browsers.keys() ?? [])] as BrowserPeer[];
-    const leaving = peers.filter((peer) => chosen(peer.principal));
-    for (const peer of leaving) {
-      peer.close(code, reason);
-    }
-    return leaving.length;
   }
 
   /** Tell whoever is told what happens to sessions, if anybody is. */

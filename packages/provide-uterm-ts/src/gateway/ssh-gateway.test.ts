@@ -13,6 +13,7 @@ import { join } from "node:path";
 import ssh2 from "ssh2";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { encodeControlFrame } from "../control-channel/index.ts";
+import type { BrowserPeer } from "../server/ws/browser-peer.ts";
 import { ALICE, call, type Key, live, newKey, ROOT, Shell, scratch } from "../testing/live-gateway.ts";
 import { ask } from "../testing/served.ts";
 import { NoAnswerError, type SocketEnd, type TerminalSocket, type Visitor } from "./server-client.ts";
@@ -174,7 +175,9 @@ describe("a known key", () => {
     const { gateway, key, server } = await withAlice({ times: { ...VISIT_TIMES, reconnectDelayMs: 20 } });
     const shell = await Shell.open((await call(gateway.port, with_(key))).client);
     await shell.until(PROMPT);
-    server.hub.closeBrowsers("lobby", () => true, 1012, "restart");
+    for (const browser of server.hub.registry.get("lobby")?.browsers.keys() ?? []) {
+      (browser as BrowserPeer).close(1012, "restart");
+    }
     await shell.until(LOST);
     await shell.until(PROMPT);
   });

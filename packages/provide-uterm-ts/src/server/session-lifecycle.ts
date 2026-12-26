@@ -73,6 +73,10 @@ export interface SessionLifecycleOptions {
 export class SessionLifecycle {
   /** Told as a session goes, in the same step: no other can have its id yet. */
   readonly onRemoved: ((sessionId: string) => void)[] = [];
+  /** Told in the same step as a session is there. */
+  readonly onCreated: ((sessionId: string) => void)[] = [];
+  /** Told in the same step as a session is somebody else's, or is seen by others. */
+  readonly onChanged: ((sessionId: string) => void)[] = [];
   readonly #options: SessionLifecycleOptions;
   readonly #registry: SessionRegistry;
   readonly #hub: SessionHub;
@@ -183,7 +187,7 @@ export class SessionLifecycle {
       // is not this one's: put aside before anybody can ask for it.
       await retireRecording(this.#runtimes.recordingStore, sessionId);
       this.#hasRoom();
-      this.#registry.add(definition);
+      this.#add(definition);
     } finally {
       release();
     }
@@ -194,6 +198,13 @@ export class SessionLifecycle {
     }
     await written;
     return this.#status(sessionId);
+  }
+
+  #add(definition: SessionDefinition): void {
+    this.#registry.add(definition);
+    for (const told of this.onCreated) {
+      told(definition.session_id);
+    }
   }
 
   /**
@@ -216,7 +227,7 @@ export class SessionLifecycle {
       return false;
     }
     captureState.adopt(record);
-    this.#registry.add(definition);
+    this.#add(definition);
     return true;
   }
 
@@ -248,6 +259,11 @@ export class SessionLifecycle {
       }
     }
     this.#registry.replace(changed);
+    if (change.owner !== undefined || change.visibility !== undefined) {
+      for (const told of this.onChanged) {
+        told(sessionId);
+      }
+    }
     await this.#options.captureState?.saveDefinition(changed);
     return mode === undefined ? this.#status(sessionId) : this.setMode(sessionId, mode);
   }

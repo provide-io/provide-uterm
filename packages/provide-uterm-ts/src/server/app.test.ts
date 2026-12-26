@@ -26,7 +26,7 @@ import { NullRecordingStore } from "../recording/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { stillSessions } from "../testing/sessions.ts";
-import { createServerApp, UNAUTHENTICATED_DETAIL } from "./app.ts";
+import { createServerApp } from "./app.ts";
 import { bootstrapServer, SERVER_VERSION, ServerBootstrapError } from "./bootstrap.ts";
 import { SESSION_HUB_REST_ACQUIRE_RATE, SESSION_HUB_REST_SEND_RATE } from "./session-hub.ts";
 import { SessionRegistry } from "./session-registry.ts";
@@ -206,7 +206,7 @@ describe("the orderings the refusals depend on", () => {
   it("names the refusal exactly once, so no port invents its own wording", async () => {
     const { app } = server();
     expect(await (await app.handle(new Request(`${BASE}/api/sessions`))).json()).toEqual({
-      detail: UNAUTHENTICATED_DETAIL,
+      detail: "authentication required",
     });
   });
 });

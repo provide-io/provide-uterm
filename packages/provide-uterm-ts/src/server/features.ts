@@ -20,6 +20,7 @@ import { GRAPHICAL_TARGETS } from "./graphical-target-routes.ts";
 import { CONSOLES } from "./gui-routes.ts";
 import { LEASES } from "./lease-routes.ts";
 import { NODE_REGISTRY } from "./node-registry.ts";
+import { OPEN_DOORS } from "./open-doors.ts";
 import { OPERATIONS } from "./operations.ts";
 import { PAGES_AND_FILES } from "./page-routes.ts";
 import { PAM_LOGINS } from "./pam/index.ts";
@@ -58,6 +59,8 @@ export const FEATURES: readonly ServerFeature[] = [
   CONTROL_PLANE,
   TUNNEL_TOKENS,
   TUNNELS,
+  // After the tokens, which go with their session.
+  OPEN_DOORS,
   API_KEYS,
   BEHAVIORAL_AUDIT,
   TELEMETRY_WEBHOOK,
