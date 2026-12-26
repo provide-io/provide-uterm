@@ -37,15 +37,9 @@
     "ends": "stopped"
   },
   "pty": {
-    "ends": "stopped",
-    "not_hosted": {
-      "csharp": "the C# server starts no program for a session"
-    }
+    "ends": "stopped"
   },
   "pty_capture": {
-    "ends": "running",
-    "not_hosted": {
-      "csharp": "C# has no capture connector"
-    }
+    "ends": "running"
   }
 }
