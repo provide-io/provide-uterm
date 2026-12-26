@@ -31,7 +31,9 @@ _REAL_DRIVER = REPO_ROOT / "conformance/live/drivers/python/driver.py"
 
 
 def _python() -> DriverSpec:
-    return DriverSpec(language="python", command=(sys.executable, str(_REAL_DRIVER)), cwd=REPO_ROOT)
+    # As the matrix has it, with what it can do: a client that names nothing is
+    # not asked the scenarios that need something.
+    return available(REPO_ROOT, only=["python"]).clients[0]
 
 
 def _server() -> DriverSpec:
@@ -98,6 +100,7 @@ class TestAgainstTheRealServer:
         # satisfy them, they are asserting something nobody implements.
         report = run_matrix(load_scenarios(SCENARIO_DIR), servers=[_server()], clients=[_python()])
         assert report.ok, _why(report)
+        assert [cell.status for cell in report.cells] == ["pass"] * len(load_scenarios(SCENARIO_DIR))
 
     def test_the_registry_can_start_what_it_advertises(self, health_scenario: object) -> None:
         # A registry entry that points at nothing would report a language as

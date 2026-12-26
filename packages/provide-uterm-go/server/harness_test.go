@@ -11,11 +11,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -141,6 +143,9 @@ func (f *fakeRegistry) CreateSessionInternal(ctx context.Context, payload map[st
 func (f *fakeRegistry) CreateSession(_ context.Context, payload map[string]any) (*SessionStatus, error) {
 	if f.createErr != nil {
 		return nil, f.createErr
+	}
+	if kind := stringField(payload, "connector_type"); kind != "" && !slices.Contains(connectors.RegisteredTypes(), kind) {
+		return nil, &SessionValidationError{Msg: "no such connector_type: " + kind}
 	}
 	id, _ := payload["session_id"].(string)
 	if id == "" {

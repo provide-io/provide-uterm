@@ -211,8 +211,9 @@ describe("the session of a gateway's client", () => {
   it("is over when the client cannot be told that the WebSocket has gone", async () => {
     const { url, stop } = await upstream();
     await stop();
-    const who = client(() => Promise.reject(new Error("gone")));
-    await session(who, url, { limits: { reconnectDelayMs: 60_000 } });
+    const tell = vi.fn(() => Promise.reject(new Error("gone")));
+    await session(client(tell), url, { limits: { reconnectDelayMs: 60_000 } });
+    expect(tell).toHaveBeenCalledOnce();
   });
 
   it("does not wait for a server that never answers once the client has left", async () => {

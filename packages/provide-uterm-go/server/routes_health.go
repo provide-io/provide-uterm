@@ -165,7 +165,7 @@ func (s *Server) handleDurability(w http.ResponseWriter, _ *http.Request) {
 		"tunnel_tokens", "webhook_registrations", "fanout_groups", "approvals", "leases",
 		"live_session_arbitration", "session_registry_runtime_state",
 	}
-	kept := "SQLite mode persists only the resume-token store wired into the factory."
+	kept := "SQLite mode persists only the resume-token store."
 	stored := s.controlPlaneBackend() == "sqlite"
 	if stored {
 		durable = append(durable, "resume_tokens")
@@ -187,7 +187,7 @@ func (s *Server) handleDurability(w http.ResponseWriter, _ *http.Request) {
 			kept,
 			"Session records, approvals, and hijack leases are in-memory and are lost on restart.",
 			"Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
-			"Run one active FastAPI control-plane instance, or use the durable backend for HA deployments.",
+			"Run one active instance of this server.",
 		},
 	})
 }

@@ -57,7 +57,8 @@ describe("the address of a server", () => {
     } catch (error) {
       complaint = (error as Error).message;
     }
-    expect(!complaint.includes("written out")).toBe(row.written_out);
+    // Refused for that, or, where others can reach it, for what is asked next.
+    expect(complaint).toMatch(row.written_out ? /^($|auth\.gateways on a non-loopback bind needs)/ : /written out/);
   });
 
   it("is not known before its port is", () => {

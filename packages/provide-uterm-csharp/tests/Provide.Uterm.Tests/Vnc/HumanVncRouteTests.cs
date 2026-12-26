@@ -391,6 +391,7 @@ public class HumanVncRouteTests
         cfg.Security.BlockPrivateConnectorTargets = blockPrivate;
         cfg.Sessions.Add(new SessionDefinition
         {
+            InputMode = "hijack",
             SessionId = WorkerId,
             DisplayName = "Demo",
             ConnectorType = "shell",

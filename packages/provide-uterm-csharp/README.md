@@ -72,6 +72,17 @@ CLI subcommands (real, not stubs): `proxy`, `listen`, `share`, `tunnel`,
 > `WsTerminalProxy` router) is **Python FastAPI only** (permanent de-scope).
 > C# operators use `uterm proxy` for the same browser WS → upstream path.
 
+## Sessions
+
+The server runs sessions of the types `shell`, `ushell`, `telnet`, `ssh` and
+`websocket`. A session that cannot reach its other side tries again, up to five
+seconds apart; one whose other side has ended, or refuses it for good, stops and
+says why in `last_error`. An `ssh` session trusts the host keys of the
+`known_hosts` file it names, and refuses a key that is marked `@revoked` there.
+
+A session of the type `pty` or `pty_capture` can be made, but stops when it is
+started: this port starts no program for a session yet.
+
 ## Settings
 
 The configuration document is the one every backend reads, and

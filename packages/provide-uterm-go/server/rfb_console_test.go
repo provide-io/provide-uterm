@@ -7,6 +7,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -16,11 +17,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc"
 	pb "github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc/gen/litevirt/v1"
 )
 
@@ -155,6 +159,55 @@ func TestAnAttachSecuresAnRfbConsoleThatAsksForIt(t *testing.T) {
 		if refused := strings.Contains(logs.String(), "gui_attach_rfb_failed"); refused != (row.status != http.StatusOK) {
 			t.Errorf("%s: %s", name, logs)
 		}
+	}
+}
+
+// A litevirt host at an IPv6 address is asked for by its address in brackets.
+func TestALitevirtHostIsAskedForByItsEndpoint(t *testing.T) {
+	before := dialConsole
+	t.Cleanup(func() { dialConsole = before })
+	for _, endpoint := range []string{"[::1]:9443", "127.0.0.1:9443"} {
+		listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dialConsole = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return before(ctx, network, listener.Addr().String())
+		}
+		asked := make(chan string, 1)
+		machines := grpc.NewServer(grpc.UnknownServiceHandler(func(_ any, stream grpc.ServerStream) error {
+			said, _ := metadata.FromIncomingContext(stream.Context())
+			asked <- strings.Join(said.Get(":authority"), " ")
+			return nil
+		}))
+		defer machines.Stop()
+		go func() { _ = machines.Serve(listener) }()
+		console, refused := humanVncDial(t.Context(), newTestServer(t, nil).srv, litevirtTarget("vm", "acme", endpoint))
+		if refused != nil {
+			t.Fatal(refused)
+		}
+		if got := <-asked; got != endpoint {
+			t.Errorf("asked for %q, want %q", got, endpoint)
+		}
+		_ = console.Close()
+	}
+}
+
+// A person waits no longer for a console than whoever attaches one.
+func TestAPersonWaitsForAConsoleForAWhile(t *testing.T) {
+	limit, before := attachLimit, humanVncDial
+	attachLimit = 10 * time.Millisecond
+	t.Cleanup(func() { attachLimit, humanVncDial = limit, before })
+	humanVncDial = func(ctx context.Context, _ *Server, _ *graphical.Definition) (vnc.HumanConsole, *consoleRefusal) {
+		<-ctx.Done()
+		return nil, &consoleRefusal{http.StatusBadGateway, ctx.Err().Error()}
+	}
+	ts, lease := humanVncServer(t, litevirtTarget("gt-lv", "acme", "127.0.0.1:1"))
+	base, stop := wsServer(t, ts)
+	defer stop()
+	code, reason := endOfVnc(t, base, vncPath("w1", lease, "gt-lv"), tenantHeaders("admin", "acme"))
+	if code != int(websocket.StatusTryAgainLater) || reason != vncNoUpstream {
+		t.Errorf("%d %q", code, reason)
 	}
 }
 

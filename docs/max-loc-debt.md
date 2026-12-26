@@ -22,7 +22,6 @@ needs splitting instead.
 | `provide-uterm-csharp/tests/.../CoverageTo95Tests.cs` | 1196 | Coverage-driven test batches accreted by wave. Best split along the same batch lines the Makefile already uses. |
 | `provide-uterm-csharp/.../Vt/CharsetTables.cs` | 1051 | Generated character tables. A size cap measures nothing actionable here; a reviewer would never read it. Candidate for a permanent generated-file exclusion rather than a split. |
 | `scripts/record_uterm_vnc_demo_video.py` | 900 | Pre-existing waiver, carried over from when the check was Python-only. |
-| `provide-uterm-go/embed/embed.go` | 831 | Embedded asset wiring. |
 | `provide-uterm-csharp/tests/.../CoverageTo97Wave5Tests.cs` | 783 | Six lines over; the cheapest one to clear. |
 
 ## Paid down (2026-08-01)

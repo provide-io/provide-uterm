@@ -107,9 +107,9 @@ describe("what a section accepts", () => {
         expect(coerced.egress_proxy_url).toBe(record.kwargs.egress_proxy_url);
         coerced.egress_proxy_url = maskEgressProxyUrl(coerced.egress_proxy_url);
       }
-      for (const field of Object.keys(record.kwargs)) {
-        expect(coerced[field]).toEqual(record.accepted?.[field]);
-      }
+      // What it leaves out is a default. Those are compared as a whole elsewhere.
+      expect(Object.keys(coerced)).toEqual(expect.arrayContaining(Object.keys(record.kwargs)));
+      expect(record.accepted).toMatchObject(coerced);
     },
   );
 

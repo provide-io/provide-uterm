@@ -374,7 +374,7 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "target_id": targetID})
 }
 
-// attachLimit is how long attaching to a console may take from looking up its host until
+// attachLimit is how long attaching to a console, or a person to one, may take from looking up its host until
 // it is ready, over all addresses of the host; shorter in tests.
 var attachLimit = 15 * time.Second
 
@@ -409,7 +409,7 @@ const (
 func (s *Server) buildGraphicalSession(
 	ctx context.Context, target *graphical.Definition,
 ) (gui.GraphicalSession, io.Closer, context.CancelFunc, *consoleRefusal) {
-	switch protocol := protocolOf(target); protocol {
+	switch target.Protocol {
 	case graphical.ProtocolMemory:
 		return gui.NewMemoryGraphicalSession(target.Width, target.Height), nil, nil, nil
 	case graphical.ProtocolLitevirt:
@@ -417,7 +417,7 @@ func (s *Server) buildGraphicalSession(
 	case graphical.ProtocolRfb:
 		return s.buildRfbSession(ctx, target)
 	default:
-		return nil, nil, nil, &consoleRefusal{http.StatusNotImplemented, "graphical protocol not supported: " + protocol}
+		return nil, nil, nil, &consoleRefusal{http.StatusNotImplemented, "graphical protocol not supported: " + target.Protocol}
 	}
 }
 
