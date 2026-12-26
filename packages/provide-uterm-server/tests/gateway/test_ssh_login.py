@@ -330,6 +330,17 @@ async def test_a_connection_takes_so_much_of_an_environment(
                     await _until(shell.stdout, "leave: ")
 
 
+async def test_a_log_has_no_whole_fingerprint(tmp_path: Path) -> None:
+    key = new_key()
+    async with live(tmp_path) as at:
+        await at.add_key(key)
+        with mock.patch.object(ssh_server, "logger") as logger:
+            async with at.connect(key):
+                pass
+    [call] = [call for call in logger.info.call_args_list if call.args[0].startswith("gateway_logged_in")]
+    assert call.args[1] == key.get_fingerprint()[: len("SHA256:") + 32] + "..."
+
+
 async def test_a_visit_that_fails_ends_the_shell_as_failed() -> None:
     channel = _Channel()
     shell, _ended = _shell(channel)

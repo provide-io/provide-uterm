@@ -308,6 +308,7 @@ no longer the person's to see (`docs/security-considerations.md`).
 - A connection sends at most 32 variables of its environment and 1,024 bytes of
   their names and values, in all its shells together and whenever it sends them;
   a name that comes again counts again. More ends the connection.
+- A log line has no whole fingerprint, only its first 32 characters.
 - The server allows each gateway 100 key lookups a second and answers 429 beyond
   that. The gateway treats 429 and an unreachable server as "cannot check at the
   moment", never as a known key.
