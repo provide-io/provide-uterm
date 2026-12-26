@@ -186,7 +186,8 @@ func validateConnectorType(value, sessionID string) (string, error) {
 	if ct == "" {
 		ct = "shell"
 	}
-	if _, ok := ServerBuiltinConnectorTypes[ct]; !ok {
+	_, builtin := ServerBuiltinConnectorTypes[ct]
+	if _, host := HostConnectorTypes[ct]; !builtin && !host {
 		label := sessionID
 		if label == "" {
 			label = "<unknown>"

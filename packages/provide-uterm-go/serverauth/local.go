@@ -274,7 +274,7 @@ func (p *LocalIdentityProvider) PrincipalFromJWTToken(token string) (*Principal,
 	if subject == "" {
 		return nil, errors.New("sub claim is required")
 	}
-	rawTenant := strings.TrimSpace(asStr(claims[p.Auth.JWTTenantClaim]))
+	rawTenant := strings.TrimSpace(asStr(claim(claims, p.Auth.JWTTenantClaim)))
 	tenant := CanonicalTenantID(rawTenant)
 	if rawTenant != "" && tenant == nil {
 		return nil, errors.New("invalid tenant_id claim")
@@ -326,8 +326,23 @@ func (p *LocalIdentityProvider) jwtKeyFunc(token *jwt.Token) (any, error) {
 	return nil, errors.New("jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode")
 }
 
+// claim is the claim of that name, which may be the path to one below others, as
+// "custom.roles": Cloudflare Access puts what an identity provider says below
+// "custom". A name may have dots of its own, as that of "https://example.com/roles": a
+// claim whose name is all that is left of the path comes first.
+func claim(claims map[string]any, name string) any {
+	if found, there := claims[name]; there {
+		return found
+	}
+	first, below, dotted := strings.Cut(name, ".")
+	if further, isObject := claims[first].(map[string]any); dotted && isObject {
+		return claim(further, below)
+	}
+	return nil
+}
+
 func (p *LocalIdentityProvider) rolesFromClaims(claims jwt.MapClaims) Set {
-	raw := claims[p.Auth.JWTRolesClaim]
+	raw := claim(claims, p.Auth.JWTRolesClaim)
 	var pieces []string
 	switch v := raw.(type) {
 	case string:
@@ -366,7 +381,7 @@ func (p *LocalIdentityProvider) rolesFromClaims(claims jwt.MapClaims) Set {
 }
 
 func (p *LocalIdentityProvider) scopesFromClaims(claims jwt.MapClaims) Set {
-	raw := claims[p.Auth.JWTScopesClaim]
+	raw := claim(claims, p.Auth.JWTScopesClaim)
 	out := NewSet()
 	switch v := raw.(type) {
 	case string:

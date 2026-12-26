@@ -13,7 +13,7 @@ import (
 )
 
 // Each connector's session decodes with the encoding the reference's does: a
-// local program's output (pty_capture, shell) as UTF-8, a BBS's (telnet,
+// local program's output (pty_capture, pty) as UTF-8, a BBS's (telnet,
 // SSH, websocket) as CP437.
 
 func waitForScreenText(t *testing.T, c *transportConnector, want string) {
@@ -45,8 +45,8 @@ func TestACaptureSessionDecodesUTF8(t *testing.T) {
 	waitForScreenText(t, conn.transportConnector, payload)
 }
 
-func TestAShellSessionDecodesUTF8(t *testing.T) {
-	c, err := newShell("shell-utf8", "Shell", map[string]any{"command": []string{"/bin/sh", "-c", `printf '\344\270\255\303\251!'; sleep 5`}})
+func TestAPTYSessionDecodesUTF8(t *testing.T) {
+	c, err := newPTY("pty-utf8", "PTY", map[string]any{"command": "/bin/sh", "args": []any{"-c", `printf '\344\270\255\303\251!'; sleep 5`}})
 	if err != nil {
 		t.Fatal(err)
 	}

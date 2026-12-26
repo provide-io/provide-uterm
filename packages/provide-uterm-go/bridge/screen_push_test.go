@@ -78,3 +78,13 @@ func TestRepaintSendsTheScreenAtOnce(t *testing.T) {
 		t.Fatalf("%d screens, want 1", n)
 	}
 }
+
+func TestAWorkerSaysFramesOfItsOwn(t *testing.T) {
+	b, _ := pushingBridge(time.Hour)
+	b.Say([]map[string]any{{"type": "worker_hello"}, {"type": "snapshot"}})
+	for _, want := range []string{"worker_hello", "snapshot"} {
+		if f := <-b.sendQ; f.control["type"] != want {
+			t.Errorf("%v, want %s", f.control, want)
+		}
+	}
+}
