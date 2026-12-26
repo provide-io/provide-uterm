@@ -55,6 +55,10 @@ public sealed partial class UtermServer
         Hub.OutputRedaction.WithoutSecrets,
         line => _deps.Hub.Log("warning", $"{line} session_id={sessionId}"));
 
+    // The server owns the socket permissions, including on a session patch.
+    private Dictionary<string, object?> CaptureSettings(IReadOnlyDictionary<string, object?> settings) =>
+        new(settings) { ["socket_mode"] = _deps.Config.Pam.CaptureSocketMode };
+
     /// <summary>
     /// The connector that a session of this kind runs. Only pty starts a local program.
     /// </summary>
@@ -74,7 +78,7 @@ public sealed partial class UtermServer
         return def.ConnectorType switch
         {
             "pty" => new Pty.PtyConnector(config),
-            "pty_capture" => new Pty.CaptureConnector(sessionId, config, _captureState),
+            "pty_capture" => new Pty.CaptureConnector(sessionId, CaptureSettings(config), _captureState),
             "shell" => new ReferenceShellConnector(sessionId, name, config),
             "ushell" => new Shell.UshellConnector(
                 sessionId, new Shell.UshellConnectorConfig { DisplayName = name, InputMode = def.InputMode, HttpClient = _ushellWeb }),

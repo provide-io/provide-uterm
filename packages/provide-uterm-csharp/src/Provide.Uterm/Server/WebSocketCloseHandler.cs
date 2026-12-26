@@ -22,16 +22,8 @@ internal static class WebSocketCloseHandler
         var state = socket.State;
         if (state is WebSocketState.Open or WebSocketState.CloseReceived)
         {
-            Task? closeTask = null;
-            try
-            {
-                closeTask = socket.CloseOutputAsync(status, description, CancellationToken.None);
-                await closeTask.WaitAsync(timeout ?? DefaultTimeout).ConfigureAwait(false);
-            }
-            catch
-            {
-                ObserveEventualFault(closeTask);
-            }
+            if (!await TryCloseOutputAsync(socket, status, description, timeout ?? DefaultTimeout).ConfigureAwait(false))
+                return;
         }
 
         if (socket.State == WebSocketState.CloseSent)
@@ -52,6 +44,25 @@ internal static class WebSocketCloseHandler
         if (socket.State is not (WebSocketState.Closed or WebSocketState.Aborted))
         {
             socket.Abort();
+        }
+    }
+
+    /// <summary>Bound the write without starting a second receive on a live connection.</summary>
+    internal static async Task<bool> TryCloseOutputAsync(
+        WebSocket socket, WebSocketCloseStatus status, string? description, TimeSpan timeout)
+    {
+        Task? close = null;
+        try
+        {
+            close = socket.CloseOutputAsync(status, description, CancellationToken.None);
+            await close.WaitAsync(timeout).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            ObserveEventualFault(close);
+            if (socket.State is not (WebSocketState.Closed or WebSocketState.Aborted)) socket.Abort();
+            return false;
         }
     }
 

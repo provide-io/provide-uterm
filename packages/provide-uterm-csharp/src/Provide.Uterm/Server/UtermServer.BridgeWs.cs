@@ -591,9 +591,8 @@ public sealed partial class UtermServer
             {
                 if (_ws.State == WebSocketState.Open)
                 {
-                    await _ws.CloseOutputAsync(status, reason, CancellationToken.None)
-                        .ContinueWith(static t => _ = t.Exception, TaskScheduler.Default)
-                        .ConfigureAwait(false);
+                    if (!await WebSocketCloseHandler.TryCloseOutputAsync(_ws, status, reason, BrowserOutbox.LastWords)
+                            .ConfigureAwait(false)) return;
                     // A peer that ignores the close never completes the handshake;
                     // abort it after the grace so its receive loop ends and it is
                     // unregistered.
