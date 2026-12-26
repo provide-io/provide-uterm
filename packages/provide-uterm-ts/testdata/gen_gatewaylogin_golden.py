@@ -486,6 +486,19 @@ def spoiled() -> dict[str, Any]:
         return at.said
 
 
+def just_started() -> dict[str, Any]:
+    with Scenario("the first seconds") as at:
+        at.now = STARTED_AT
+        at.add(ALICE)
+        for at.now in (STARTED_AT, STARTED_AT + 2, STARTED_AT + 3):
+            at.every_door()
+            # Whether the key is known makes no difference, and only a gateway is told.
+            at.ask_sessions("nobody")
+            forged = at.make_pass("sessions")[0][:-4] + "AAAA"
+            at.step("forged", authorization=[forged], method="GET", path="/api/gateway/sessions")
+        return at.said
+
+
 def registering() -> dict[str, Any]:
     with Scenario("who may register what") as at:
         for field in GIVEN:
@@ -600,7 +613,7 @@ def scenarios() -> list[dict[str, Any]]:
     return [
         make()
         for make in (
-            one_key, roles, tenants, idle, expired, follows, spoiled, registering, seeing, closing, without,
+            one_key, roles, tenants, idle, expired, follows, spoiled, just_started, registering, seeing, closing, without,
         )
     ]  # fmt: skip
 
