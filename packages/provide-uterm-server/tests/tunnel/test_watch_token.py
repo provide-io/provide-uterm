@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import threading
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -100,7 +101,6 @@ async def test_it_asks_once_wherever_it_is_sent(status: int) -> None:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         port = server.socket.getsockname()[1]
         app = WatchApp(f"ws://127.0.0.1:{port}/first", "t1", headers={"Authorization": "Bearer typed"})
-        async with app.run_test():
+        async with asyncio.timeout(30), app.run_test():
             await app.workers.wait_for_complete()
-        server.shutdown()
     assert asked == [("/first", "Bearer typed")]
