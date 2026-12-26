@@ -187,6 +187,11 @@ class Visits:
             if visit.end is None:
                 visit.watch = asyncio.create_task(self._keep_watching(visit, patience, wait_s))
 
+    def look_again_in_time(self, visit: Visit) -> None:
+        """It is known who is there, and they may wait for long before anything is said to them."""
+        wait_s = self._until_next(visit, RECHECK_EVERY_S)
+        visit.when_over.append(asyncio.get_running_loop().call_later(wait_s, visit.changed.set).cancel)
+
     def close(self, visit: Visit) -> None:
         """It is over."""
         visits = self._open.get(visit.session_id, {})

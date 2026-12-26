@@ -20,6 +20,8 @@ import json
 import re
 from typing import TYPE_CHECKING, Any
 
+from starlette.requests import HTTPConnection  # noqa: TC002 -- FastAPI reads the annotation
+
 from provide.uterm.server.withdrawal import LINK_ENDED_CLOSE_CODE
 from provide.uterm.server.withdrawal_judge import CONSOLE, READER, TERMINAL
 
@@ -38,6 +40,13 @@ _REQUESTS = (
     (re.compile(r"/api/sessions/([\w\-]+)/(?:events/stream|events/watch|snapshot)"), READER),
     (re.compile(r"/worker/([\w\-]+)/hijack/[0-9a-f\-]+/snapshot"), READER),
 )
+
+
+async def somebody_came(connection: HTTPConnection) -> None:
+    """A dependency behind the one that finds out who it is."""
+    visit = getattr(connection.state, VISIT, None)
+    if visit is not None and connection.scope["type"] == "http":
+        connection.app.state.uterm_visits.look_again_in_time(visit)
 
 
 def route_path(scope: Any) -> str:
