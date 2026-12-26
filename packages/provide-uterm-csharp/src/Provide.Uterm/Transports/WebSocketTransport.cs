@@ -18,6 +18,13 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
     /// <summary>Hard cap on a single reassembled message (bytes).</summary>
     public const int DefaultMaxMessageBytes = 1 * 1024 * 1024;
 
+    internal const int MaxConfiguredBytes = 1 << 24;
+
+    internal static int MessageLimit(int maxMessageBytes) =>
+        maxMessageBytes is >= 1 and <= MaxConfiguredBytes
+            ? maxMessageBytes
+            : throw new ArgumentOutOfRangeException(nameof(maxMessageBytes));
+
     /// <summary>What comes at once, at most.</summary>
     private const int MostAtOnce = 16 * 1024;
 

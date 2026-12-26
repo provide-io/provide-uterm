@@ -199,16 +199,26 @@ async fn a_dead_connection_is_noticed_by_keepalive() {
 }
 
 #[tokio::test]
-async fn oversized_messages_end_the_connection() {
-    let (client, mut peer) = connected("").await;
-    let send = async {
-        peer.try_send(vec![0; MAX_MESSAGE_BYTES + 1]).await;
-    };
-    let receive = async { within(client.recv()).await };
-    let send = tokio::time::timeout(Duration::from_secs(5), send);
-    let (_sent, received) = tokio::join!(send, receive);
-    assert!(matches!(received, Err(ClientError::Transport(_))));
-    assert!(!client.connected());
+async fn receive_limits_include_the_whole_tunnel_header() {
+    let corpus: Value = serde_json::from_str(include_str!(
+        "../../provide-uterm-ts/testdata/tunnelclient_golden.json"
+    ))
+    .expect("tunnel corpus");
+    let rows = corpus["receive_limits"].as_array().expect("receive limits");
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        let count: usize = serde_json::from_value(row["bytes"].clone()).expect("byte count");
+        let (client, mut peer) = connected("").await;
+        let send = peer.try_send(vec![0; count]);
+        let (_, received) = tokio::join!(within(send), within(client.recv()));
+        if row["accepted"].as_bool().expect("acceptance") {
+            assert_eq!(received.expect("complete frame").payload.len(), count - 2);
+            assert!(client.connected());
+        } else {
+            assert!(matches!(received, Err(ClientError::Transport(_))));
+            assert!(!client.connected());
+        }
+    }
 }
 
 #[tokio::test]

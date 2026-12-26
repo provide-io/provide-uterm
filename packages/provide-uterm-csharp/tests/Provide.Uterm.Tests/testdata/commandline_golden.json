@@ -335,6 +335,14 @@
           ]
         },
         {
+          "name": "--max-message-bytes",
+          "short": null,
+          "takes": "value",
+          "required": false,
+          "default": "1048576",
+          "choices": null
+        },
+        {
           "name": "--token",
           "short": null,
           "takes": "value",

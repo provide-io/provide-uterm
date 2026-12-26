@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Globalization;
 using System.Net;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
@@ -27,6 +28,7 @@ internal static partial class WatchCommand
             new("TUNNEL", "tunnel ID or URL"),
             new("--server", "tunnel server URL", "URL", "-s"),
             new("--layout", "initial layout mode", Default: "horizontal", Choices: WatchModel.Layouts),
+            new("--max-message-bytes", "maximum inbound WebSocket message in bytes (1 to 16777216)", Default: "1048576"),
             new("--token", "bearer token for auth", "TOKEN"),
             new("--token-file", "path to token file (default: ~/.uterm/session_token, but not for a link to another machine without --server)", "FILE"),
         ],
@@ -73,10 +75,13 @@ internal static partial class WatchCommand
         value.Contains("://", StringComparison.Ordinal) && TunnelInUrl().Match(value.Split('?')[0]) is { Success: true } found ? found.Groups[1].Value : value;
 
     /// <summary>What is watched, and as whom.</summary>
-    internal sealed record Target(string Id, string Url, string? Token);
+    internal sealed record Target(string Id, string Url, string? Token, int MaxMessageBytes);
 
     internal static Target TargetOf(Given given)
     {
+        if (!int.TryParse(given.Needed("--max-message-bytes"), NumberStyles.None, CultureInfo.InvariantCulture, out var limit)
+            || limit is < 1 or > WebSocketTransport.MaxConfiguredBytes)
+            throw new InvalidOperationException("--max-message-bytes must be an integer between 1 and 16777216");
         var tunnel = given.Needed("TUNNEL");
         var link = tunnel.Contains("://", StringComparison.Ordinal) && Uri.TryCreate(tunnel, UriKind.Absolute, out var url) ? url : null;
         var server = given.Said("--server") ?? link?.GetLeftPart(UriPartial.Authority)
@@ -91,7 +96,7 @@ internal static partial class WatchCommand
         var (token, file) = (given.Said("--token"), given.Said("--token-file"));
         var isTrusted = given.Said("--server") is not null || token is not null || file is not null || IsThisMachine(link!.Host);
         var origin = new UriBuilder(at) { Scheme = at.Scheme == "https" ? "wss" : "ws", UserName = "", Password = "" };
-        return new(id, $"{origin.Uri.GetLeftPart(UriPartial.Path).TrimEnd('/')}/ws/browser/{id}/term", isTrusted ? TunnelRegistration.Token(token, file) : null);
+        return new(id, $"{origin.Uri.GetLeftPart(UriPartial.Path).TrimEnd('/')}/ws/browser/{id}/term", isTrusted ? TunnelRegistration.Token(token, file) : null, limit);
     }
 
     private static bool IsThisMachine(string host) =>
@@ -178,7 +183,7 @@ internal static partial class WatchCommand
     /// <summary>Follow the tunnel until it or the watching ends. Then whoever watches still wants to look at what there was.</summary>
     private static async Task FollowAsync(Target target, WatchModel model, Action<Action> change, CancellationToken over)
     {
-        await using var tunnel = new Agent(target.Url, target.Token ?? "");
+        await using var tunnel = new Agent(target.Url, target.Token ?? "", target.MaxMessageBytes);
         var http = new HttpFrames();
         var trouble = "";
         try

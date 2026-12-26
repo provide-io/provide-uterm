@@ -33,6 +33,32 @@ public sealed class CliWatchTests : IDisposable
     private static WatchCommand.Target TargetOf(params string[] args) => WatchCommand.TargetOf(CommandLine.Read(WatchCommand.Spec, args)!);
 
     [Fact]
+    public async Task Watch_and_control_accept_the_shared_message_limits()
+    {
+        var url = new UriBuilder { Host = System.Net.IPAddress.Loopback.ToString(), Path = "/s/t" }.Uri.AbsoluteUri;
+        Assert.Equal(1 << 20, TargetOf(url, "--token", "test").MaxMessageBytes);
+        foreach (var row in Rows("tunnelclient_golden.json", "message_limits", 5))
+        {
+            int limit = row.GetProperty("bytes").GetInt32();
+            string[] args = [url, "--token", "test", "--max-message-bytes", row.GetProperty("bytes").GetRawText()];
+            if (row.GetProperty("valid").GetBoolean())
+            {
+                Assert.Equal(limit, TargetOf(args).MaxMessageBytes);
+                await using var worker = new Uterm.Bridge.TermBridge(limit);
+                Assert.Equal(limit, worker.MaxMessageBytes);
+                await using var client = new Uterm.TunnelClient.Client(url, maxMessageBytes: limit);
+                Assert.Equal(limit, client.MaxMessageBytes);
+            }
+            else
+            {
+                Assert.Throws<InvalidOperationException>(() => TargetOf(args));
+                Assert.Throws<ArgumentOutOfRangeException>(() => new Uterm.Bridge.TermBridge(limit));
+                Assert.Throws<ArgumentOutOfRangeException>(() => new Uterm.TunnelClient.Client(url, maxMessageBytes: limit));
+            }
+        }
+    }
+
+    [Fact]
     public void Tunnels_are_found_in_links_as_in_the_reference()
     {
         foreach (var row in Rows("watch_golden.json", "extracted", 24))

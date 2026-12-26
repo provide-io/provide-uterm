@@ -177,6 +177,11 @@ public interface IWorkerLink
 /// <summary>Worker-side terminal and control output to the hub.</summary>
 public sealed class TermBridge : IWorkerLink, IAsyncDisposable
 {
+    public int MaxMessageBytes { get; }
+
+    public TermBridge(int maxMessageBytes = WebSocketTransport.DefaultMaxMessageBytes) =>
+        MaxMessageBytes = WebSocketTransport.MessageLimit(maxMessageBytes);
+
     private WebSocketTransport? _link;
     private Task _reading = Task.CompletedTask;
 
@@ -185,7 +190,7 @@ public sealed class TermBridge : IWorkerLink, IAsyncDisposable
     public async Task ConnectAsync(Uri hubUri, CancellationToken cancellationToken = default)
     {
         await DisconnectAsync(cancellationToken).ConfigureAwait(false);
-        var link = new WebSocketTransport();
+        var link = new WebSocketTransport { MaxMessageBytes = MaxMessageBytes };
         var options = new ConnectOptions { Ws = new WsOptions { Url = hubUri.AbsoluteUri } };
         await link.ConnectAsync("", 0, options, cancellationToken).ConfigureAwait(false);
         _link = link;

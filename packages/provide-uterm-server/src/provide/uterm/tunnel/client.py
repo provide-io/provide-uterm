@@ -22,6 +22,7 @@ from provide.uterm.tunnel.protocol import (
 
 log = logging.getLogger(__name__)
 
+MAX_MESSAGE_BYTES = 1 << 20
 BACKOFF_SCHEDULE: tuple[int, ...] = (1, 2, 5, 10, 30)
 
 
@@ -73,6 +74,8 @@ class TunnelClient:
             await connect_checked(
                 self._ws_url,
                 egress_proxy_url=self._egress_proxy_url,
+                compression=None,
+                max_size=MAX_MESSAGE_BYTES,
                 additional_headers={"Authorization": f"Bearer {self._token}"},
             ),
         )

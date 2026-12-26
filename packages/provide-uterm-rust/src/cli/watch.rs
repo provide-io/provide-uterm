@@ -28,8 +28,20 @@ pub(super) struct WatchArgs {
     /// initial layout mode
     #[arg(long, value_enum, default_value = "horizontal")]
     pub(super) layout: Layout,
+    /// Maximum bytes in an inbound WebSocket message, including fragments.
+    #[arg(long, default_value_t = crate::client::DEFAULT_WS_MESSAGE_BYTES, value_parser = message_limit)]
+    pub(super) max_message_bytes: usize,
     #[command(flatten)]
     pub(super) token: TokenArgs,
+}
+
+fn message_limit(value: &str) -> Result<usize, String> {
+    let max = crate::client::MAX_WS_MESSAGE_BYTES;
+    value
+        .parse::<usize>()
+        .ok()
+        .filter(|limit| (1..=max).contains(limit))
+        .ok_or_else(|| format!("expected an integer between 1 and {max}"))
 }
 
 /// What a tunnel's page is found under. `None` only if the pattern were wrong.
@@ -117,7 +129,15 @@ pub(super) async fn run_watch(
 ) -> Result<(), CliError> {
     let (id, url) = target(&args)?;
     let token = token(&args, &token_file_default());
-    super::watchterm::watch(id, &url, args.layout, &token, shutdown).await
+    super::watchterm::watch(
+        id,
+        &url,
+        args.layout,
+        &token,
+        args.max_message_bytes,
+        shutdown,
+    )
+    .await
 }
 
 /// `uterm watch` draws on a Unix terminal only.
@@ -180,6 +200,24 @@ mod tests {
     struct Command {
         #[command(flatten)]
         watch: WatchArgs,
+    }
+
+    #[test]
+    fn watch_and_control_message_limits() {
+        let golden = golden("tunnelclient_golden.json");
+        let rows = golden["message_limits"].as_array().expect("limits");
+        assert_eq!(rows.len(), 5);
+        assert_eq!(crate::client::DEFAULT_WS_MESSAGE_BYTES, 1 << 20);
+        let defaults = Command::try_parse_from(["watch", "t"]).expect("defaults");
+        assert_eq!(defaults.watch.max_message_bytes, 1 << 20);
+        for row in rows {
+            let count = row["bytes"].to_string();
+            let parsed = Command::try_parse_from(["watch", "t", "--max-message-bytes", &count]);
+            assert_eq!(parsed.is_ok(), row["valid"], "{count}");
+            if let Ok(command) = parsed {
+                assert_eq!(command.watch.max_message_bytes, row["bytes"]);
+            }
+        }
     }
 
     /// The WebSocket that `argv` asks for, and the token it is sent.

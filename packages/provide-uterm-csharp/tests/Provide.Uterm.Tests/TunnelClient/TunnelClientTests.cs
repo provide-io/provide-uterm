@@ -4,12 +4,35 @@
 //
 
 using System.Text;
+using Provide.Uterm.Tests.Cli;
 using Provide.Uterm.TunnelClient;
 
 namespace Provide.Uterm.Tests.TunnelClient;
 
 public class TunnelClientTests
 {
+    [Fact]
+    public async Task Receive_counts_the_whole_message_including_the_header()
+    {
+        foreach (var row in SecurityCorpus.Rows("tunnelclient_golden.json", "receive_limits", 2))
+        {
+            await using var desk = await TunnelDesk.OpenAsync();
+            await using var client = new Uterm.TunnelClient.Client(desk.Url.Replace("http", "ws", StringComparison.Ordinal) + "/tunnel/t-1", "worker-token");
+            await client.ConnectAsync();
+            var peer = await desk.Opened;
+            var count = row.GetProperty("bytes").GetInt32();
+            var receive = client.RecvAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            await peer.SendAsync(new byte[count]);
+            if (row.GetProperty("accepted").GetBoolean())
+                Assert.Equal(count - 2, (await receive).Payload.Length);
+            else
+            {
+                await Assert.ThrowsAsync<IOException>(() => receive);
+                Assert.False(client.Connected);
+            }
+        }
+    }
+
     [Fact]
     public void Codec_RoundTrip_AllChannels()
     {
