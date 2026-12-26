@@ -341,6 +341,17 @@ class TestAttach:
         assert closed == ["closed"]
         assert isinstance(existing.graphical_session, MemoryGraphicalSession)
 
+    async def test_a_console_that_answers_is_the_sessions(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        hub = _hub(worker_state=WorkerTermState())
+        console = MagicMock()
+        monkeypatch.setattr(RfbGraphicalSession, "connect", lambda *_dial: console)
+        req = _FakeRequest(
+            principal=_principal(), authz=_authz(), targets=_seeded_targets(), body={"target_id": "gt-rfb"}
+        )
+        assert await _endpoint(hub, ATTACH)(req, WID) == {"ok": True, "target_id": "gt-rfb"}
+        assert hub.registry.get(WID).graphical_session is console
+        console.close.assert_not_called()
+
     async def test_a_session_deleted_while_its_console_is_dialled_gets_none(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
