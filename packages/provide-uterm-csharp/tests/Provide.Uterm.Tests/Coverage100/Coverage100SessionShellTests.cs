@@ -179,4 +179,27 @@ public sealed class Coverage100SessionShellTests
         Assert.Contains("y", frames);
         connector.Stop();
     }
+
+    /// <summary>One that is still between two frames when the next begins ends there, with a prompt as at its end.</summary>
+    [Fact]
+    public async Task An_animation_that_another_one_replaces_ends_with_a_prompt()
+    {
+        using var http = new HttpClient(new CastHandler("{\"version\":2}\n[0.0,\"o\",\"x\"]\n[0.002,\"o\",\"y\"]\n"));
+        var connector = new UshellConnector("c100-shell", new UshellConnectorConfig { HttpClient = http, PollDelay = TimeSpan.FromMilliseconds(1) });
+        IConnector ic = connector;
+        connector.Start();
+        Assert.Equal(2, ic.Events().Count); // welcome
+        await ic.HandleInputAsync("cast --loop --fps 0.01 http://example.test/c.cast\r");
+        await ic.HandleInputAsync("cast --fps 1000 http://example.test/c.cast\r");
+        var frames = new List<string>();
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (frames.Count(f => f == ShellOutput.Prompt) < 2)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "one of them never ended: " + string.Join("|", frames));
+            frames.AddRange(ic.Events().Select(e => e.GetValueOrDefault("data")?.ToString() ?? ""));
+            await Task.Delay(5);
+        }
+
+        connector.Stop();
+    }
 }

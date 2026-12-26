@@ -54,19 +54,6 @@ public class CoverageTo99Wave9Tests : IDisposable
             },
             o, e);
         Assert.True(code is 0 or 1);
-
-        Assert.Equal(1, Root.Execute(
-            new[] { "listen", "ws://127.0.0.1:9/ws", "--protocol", "ftp", "--once" }, o, e));
-        Assert.Contains("protocol", e.ToString(), StringComparison.OrdinalIgnoreCase);
-
-        // listen ssh without --once hits WaitCancel then Stop (L373-374,380)
-        Assert.Equal(0, Root.Execute(
-            new[]
-            {
-                "listen", "ws://127.0.0.1:9/ws", "--protocol", "ssh",
-                "--host", "127.0.0.1", "--port", FreePort().ToString(),
-            },
-            o, e));
     }
 
     [Fact]

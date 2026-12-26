@@ -16,6 +16,9 @@ public interface IFanoutHub
     Task BroadcastAsync(string workerId, IReadOnlyDictionary<string, object?> msg, CancellationToken ct = default);
     IFanoutOutputSubscription SubscribeOutput(string workerId) => EmptyFanoutOutputSubscription.Instance;
 
+    /// <summary>The tenant of a session; null when it has none or nothing describes it.</summary>
+    string? TenantOf(string workerId) => null;
+
     /// <summary>A member's output, as the output policy lets <paramref name="reader"/> see it.</summary>
     Task<string> ShownToAsync(string workerId, string output, Principal reader, CancellationToken ct) => Task.FromResult(output);
 
@@ -25,7 +28,7 @@ public interface IFanoutHub
     /// it would type in. Returns the id of the request, or null where nobody can approve.
     /// </summary>
     Task<string?> HoldAsync(
-        string groupId, IReadOnlyList<string> members, string command, string submitter,
+        string groupId, IReadOnlyList<string> members, string command, Principal submitter,
         Func<CancellationToken, Task<ApprovalDelivery>> release, CancellationToken ct) => Task.FromResult<string?>(null);
 }
 
@@ -282,7 +285,7 @@ public sealed partial class Controller
             throw new FanoutAuthorizationException("fanout requires a global admin principal");
         }
         ct.ThrowIfCancellationRequested();
-        var group = AuthorizedGroup(groupId, principal.SubjectId);
+        var group = AuthorizedGroup(groupId, principal.Identity);
         if (group is null)
         {
             return Refusal(groupId, data, "fan-out group not found");

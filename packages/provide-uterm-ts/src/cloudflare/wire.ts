@@ -41,10 +41,6 @@ export function tellWorker(worker: RuntimeSocket, frame: Record<string, unknown>
   return message === undefined || trySend(worker, message);
 }
 
-/** Whether what is behind a session is a tunnel. */
-export const hasTunnel = ({ worker }: { worker: RuntimeSocket | undefined }): boolean =>
-  worker !== undefined && isTunnel(worker);
-
 /** Close a socket that may be closed already. */
 export function tryClose(socket: RuntimeSocket, code: number, reason: string): void {
   try {

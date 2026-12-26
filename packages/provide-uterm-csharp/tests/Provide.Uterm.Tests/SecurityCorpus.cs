@@ -28,7 +28,7 @@ internal static class SecurityCorpus
     /// <summary>As the recorder sends it: the body's exact bytes, and no length declared.</summary>
     private static HttpRequestMessage Request(string method, string path, string? body) => new(new HttpMethod(method), path)
     {
-        Content = body is null ? null : new StreamContent(new MemoryStream(Encoding.UTF8.GetBytes(body))),
+        Content = body is null ? null : new StreamContent(new MemoryStream(Encoding.UTF8.GetBytes(body))) { Headers = { ContentType = new("application/json") } },
         Headers = { TransferEncodingChunked = body is null ? null : true },
     };
 

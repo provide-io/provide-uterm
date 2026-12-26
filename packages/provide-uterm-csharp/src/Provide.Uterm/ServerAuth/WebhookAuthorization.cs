@@ -52,6 +52,12 @@ public sealed class WebhookAuthorizationProvider : IAuthorizationProvider, IDisp
     public bool CanMutateSession(Principal p, SessionDefinition session, string action) =>
         Check(p, action, ContextSession(session));
 
+    public bool CanReadProfile(Principal p, Server.ConnectionProfile profile) =>
+        Check(p, "profile.read", new() { ["profile_id"] = profile.ProfileId });
+
+    public bool CanMutateProfile(Principal p, Server.ConnectionProfile profile) =>
+        Check(p, "profile.mutate", new() { ["profile_id"] = profile.ProfileId });
+
     public StringSet CapabilitiesFor(Principal p)
     {
         if (p is null)
@@ -64,6 +70,7 @@ public sealed class WebhookAuthorizationProvider : IAuthorizationProvider, IDisp
             var payload = new Dictionary<string, object?>
             {
                 ["subject_id"] = p.SubjectId,
+                ["tenant_id"] = p.TenantId,
                 ["action"] = "capabilities",
             };
             var body = JsonSerializer.SerializeToUtf8Bytes(payload);
@@ -111,6 +118,7 @@ public sealed class WebhookAuthorizationProvider : IAuthorizationProvider, IDisp
                 ["principal"] = new Dictionary<string, object?>
                 {
                     ["subject_id"] = p.SubjectId,
+                    ["tenant_id"] = p.TenantId,
                     ["roles"] = p.Roles.ToList(),
                 },
                 ["session_id"] = session.SessionId,
@@ -158,6 +166,7 @@ public sealed class WebhookAuthorizationProvider : IAuthorizationProvider, IDisp
                 ["principal"] = new Dictionary<string, object?>
                 {
                     ["subject_id"] = p.SubjectId,
+                    ["tenant_id"] = p.TenantId,
                     ["roles"] = p.Roles.ToList(),
                     ["scopes"] = p.Scopes.ToList(),
                     ["claims"] = p.Claims,

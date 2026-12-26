@@ -35,10 +35,16 @@ const MAX_WAITING_MESSAGES = 16;
 const CLOSE_TIMEOUT_MS = 1000;
 const NORMAL_CLOSURE = 1000;
 const SWITCHING_PROTOCOLS = 101;
+const NOT_FOUND = 404;
 
 /** The server could not be asked, or what it said is no answer. */
 export class NoAnswerError extends Error {
   override name = "NoAnswerError";
+}
+
+/** The server knows no such doors: a Worker at the edge, or nothing of ours. */
+export class NoSshLoginError extends NoAnswerError {
+  override name = "NoSshLoginError";
 }
 
 /** The server does not let this person in, or no longer. */
@@ -129,6 +135,20 @@ export function agentFor(origin: string, caFile?: string): ServerAgent {
     : new http.Agent();
 }
 
+/** The JSON that `chunks` hold. */
+function jsonIn(chunks: readonly Buffer[]): unknown {
+  return parseJson(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+}
+
+/** The same, or nothing if it is no JSON. */
+function jsonOrNothing(chunks: readonly Buffer[]): unknown {
+  try {
+    return jsonIn(chunks);
+  } catch {
+    return undefined;
+  }
+}
+
 /** One question. */
 export interface Question {
   method: string;
@@ -139,7 +159,7 @@ export interface Question {
 }
 
 /**
- * The status and the JSON of an answer.
+ * The status and the JSON of an answer. What is not found need not say so in JSON.
  *
  * @throws {NoAnswerError} If there is none.
  */
@@ -175,8 +195,11 @@ export async function ask(
       }
       chunks.push(chunk);
     }
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
-    return { status: answer.statusCode as number, body: parseJson(text) };
+    const status = answer.statusCode as number;
+    if (status === NOT_FOUND) {
+      return { status, body: jsonOrNothing(chunks) };
+    }
+    return { status, body: jsonIn(chunks) };
   } catch (error) {
     // Not the message, which may quote what was said.
     logger().warn({ error: (error as NodeJS.ErrnoException).code ?? (error as Error).name }, "gateway_no_answer");
@@ -241,12 +264,17 @@ export class ServerClient {
   async #ask(method: string, path: string, authorization: string) {
     const question = { method, url: this.url + path, authorization };
     const { status, body } = await ask(this.#agent, question, this.#options.answerTimeoutMs);
+    if (status === NOT_FOUND) {
+      logger().warn({}, "gateway_no_ssh_login");
+      throw new NoSshLoginError();
+    }
     return { status, body: isRecord(body) ? body : {} };
   }
 
   /**
    * Whether the key opens anything.
    *
+   * @throws {NoSshLoginError} If the server has no such door.
    * @throws {NoAnswerError} If the server does not say.
    */
   async isKnown(visitor: Visitor): Promise<boolean> {
@@ -263,6 +291,7 @@ export class ServerClient {
    * Who the holder of the key is, and what they may open.
    *
    * @throws {NotLetInError} If the server lets them in no more.
+   * @throws {NoSshLoginError} If the server has no such door.
    * @throws {NoAnswerError} If it does not say.
    */
   async person(visitor: Visitor): Promise<Person> {

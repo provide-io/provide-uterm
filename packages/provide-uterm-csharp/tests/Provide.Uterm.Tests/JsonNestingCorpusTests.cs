@@ -16,6 +16,7 @@ using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Shell;
 using Provide.Uterm.Tests.Coverage100;
 using Provide.Uterm.TunnelClient;
+using Provide.Uterm.Tunnel;
 using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests;
@@ -78,7 +79,7 @@ public sealed class JsonNestingCorpusTests
                 server.Hub.Conn.RegisterWorker("tw", worker);
                 var seen = server.Hub.Registry.Get("tw")!.Events.Count;
                 Assert.True(await server.Server.ProcessTunnelFrameAsync(
-                    "tw", worker, new TunnelFrame { Channel = TunnelProtocol.ChannelHttp, Payload = Encoding.UTF8.GetBytes(text) }));
+                    "tw", worker, new TunnelFrame { Channel = TunnelProtocol.ChannelHttp, Payload = Encoding.UTF8.GetBytes(text) }, new TunnelText()));
                 return server.Hub.Registry.Get("tw")!.Events.Skip(seen).Select(kept => new { type = kept["type"]!.ToString() }).SingleOrDefault();
             case "token_header":
                 return await SubjectAsync(row, text, Text(row, "claims")!);

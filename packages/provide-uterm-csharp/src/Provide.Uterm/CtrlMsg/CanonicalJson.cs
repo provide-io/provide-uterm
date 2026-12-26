@@ -12,14 +12,14 @@ namespace Provide.Uterm.CtrlMsg;
 /// <summary>
 /// Serialises values exactly as CPython's
 /// json.dumps(v, sort_keys=True, separators=(",", ":")).
-/// Load-bearing for identity-frame HMAC signatures.
+/// The audit chain hashes what it writes.
 /// </summary>
 public static class CanonicalJson
 {
     /// <param name="v">The value to write.</param>
     /// <param name="ensureAscii">
-    /// CPython's <c>ensure_ascii</c>. The identity frames are signed with it on;
-    /// the audit chain is hashed with it off, so its text stays as it was written.
+    /// CPython's <c>ensure_ascii</c>. The audit chain is hashed with it off, so
+    /// its text stays as it was written.
     /// </param>
     public static string Serialize(object? v, bool ensureAscii = true)
     {

@@ -109,7 +109,8 @@ internal sealed class C100Server : IAsyncDisposable
     public static ServerDeps Default(
         UtermServerConfig cfg, TermHub hub, ApiKeyStore? keys = null, IClock? clock = null, AuthorizationService? authz = null,
         IRecordingStore? recording = null, MemoryTunnelStore? tunnels = null, TimeSpan? recordingSweep = null,
-        WebhookManager? webhooks = null, AuditTrail? audit = null, IEngine? controlPlane = null)
+        WebhookManager? webhooks = null, AuditTrail? audit = null, IEngine? controlPlane = null,
+        Func<Task>? browserSetup = null)
     {
         keys ??= new ApiKeyStore();
         return new ServerDeps
@@ -129,6 +130,7 @@ internal sealed class C100Server : IAsyncDisposable
             Webhooks = webhooks,
             Audit = audit ?? new AuditTrail(),
             ControlPlane = controlPlane ?? new MemoryEngine(),
+            BrowserSetupHook = browserSetup,
         };
     }
 
@@ -182,14 +184,29 @@ internal sealed class C100Server : IAsyncDisposable
     }
 
     /// <summary>A browser's socket on <paramref name="worker"/>, past the upgrade.</summary>
-    public async Task<ClientWebSocket> BrowserAsync(string token, string worker = Session)
+    /// <summary>
+    /// A browser. One with <paramref name="smallWindow"/> has little sent to it that it does not read:
+    /// by itself the system takes many megabytes for it, and more on one machine than on another.
+    /// </summary>
+    public async Task<ClientWebSocket> BrowserAsync(string token, string worker = Session, bool smallWindow = false)
     {
         var ws = new ClientWebSocket();
         _browsers.Add(ws);
         ws.Options.SetRequestHeader("Authorization", "Bearer " + token);
-        await ws.ConnectAsync(new Uri($"ws{BaseUrl[4..]}/ws/browser/{worker}/term"), CancellationToken.None);
+        var uri = new Uri($"ws{BaseUrl[4..]}/ws/browser/{worker}/term");
+        await ws.ConnectAsync(uri, smallWindow ? SmallWindow : null, CancellationToken.None);
         return ws;
     }
+
+    private static readonly HttpMessageInvoker SmallWindow = new(new SocketsHttpHandler
+    {
+        ConnectCallback = async (to, given) =>
+        {
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true, ReceiveBufferSize = 1 << 14 };
+            await socket.ConnectAsync(to.DnsEndPoint, given);
+            return new NetworkStream(socket, ownsSocket: true);
+        },
+    });
 
     /// <summary>The next message a socket gets, or null once it is closed.</summary>
     public static async Task<string?> NextMessageAsync(WebSocket ws)

@@ -174,42 +174,6 @@ public class LiveParityPhase2Tests
     }
 
     [Fact]
-    public async Task SshWsGateway_StartStop_And_AcceptAuth()
-    {
-        var port = FreePort();
-        await using var gw = new SshWsGateway("ws://127.0.0.1:9/ws/terminal", allowUnauthenticated: false);
-        gw.Start("127.0.0.1", port);
-        Assert.Equal(port, gw.Port);
-
-        // Client connect with insecure host key should authenticate (password any).
-        // Upstream WS will fail; we only prove SSH handshake reaches shell open.
-        try
-        {
-            using var client = new SshClient("127.0.0.1", port, "u", "p");
-            client.ConnectionInfo.Timeout = TimeSpan.FromSeconds(3);
-            client.HostKeyReceived += (_, e) => e.CanTrust = true;
-            client.Connect();
-            Assert.True(client.IsConnected);
-            // Create shell — may fail when pump cannot reach WS; connection itself is success.
-            try
-            {
-                using var shell = client.CreateShellStream("xterm", 80, 24, 0, 0, 1024);
-                await Task.Delay(100);
-            }
-            catch
-            {
-                // upstream WS down is expected
-            }
-
-            client.Disconnect();
-        }
-        finally
-        {
-            await gw.StopAsync();
-        }
-    }
-
-    [Fact]
     public async Task WebSocketTransport_RejectsBadScheme()
     {
         var tr = new WebSocketTransport();
@@ -218,53 +182,6 @@ public class LiveParityPhase2Tests
             {
                 Ws = new WsOptions { Url = "http://example.com" },
             }));
-    }
-
-    [Fact]
-    public void Root_ListenSsh_Once_Ready()
-    {
-        var port = FreePort();
-        var o = new StringWriter();
-        var e = new StringWriter();
-        var code = Root.Execute(
-            new[]
-            {
-                "listen", "ws://127.0.0.1:9/ws", "--protocol", "ssh",
-                "--host", "127.0.0.1", "--port", port.ToString(), "--once",
-            },
-            o,
-            e);
-        Assert.Equal(0, code);
-        Assert.Contains("ssh gateway", o.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("listen ready", o.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Root_Listen_BadProtocol_Fails()
-    {
-        var e = new StringWriter();
-        var code = Root.Execute(
-            new[] { "listen", "ws://127.0.0.1:9/ws", "--protocol", "ftp", "--once" },
-            new StringWriter(),
-            e);
-        Assert.Equal(1, code);
-        Assert.Contains("telnet or ssh", e.ToString(), StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
-    public void Root_ListenSsh_PortZero_Ephemeral_Once()
-    {
-        var o = new StringWriter();
-        var code = Root.Execute(
-            new[]
-            {
-                "listen", "ws://127.0.0.1:9/ws", "--protocol", "ssh",
-                "--host", "127.0.0.1", "--port", "0", "--once",
-            },
-            o,
-            new StringWriter());
-        Assert.Equal(0, code);
-        Assert.Contains("listen ready", o.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -27,12 +27,12 @@ import { Doorway, type DoorwayLimits, peerAddress, type Room } from "./ssh-doorw
 import { refuseMoreKeys, sendBanner } from "./ssh-packets.ts";
 import { accept, isSignedByItsKey, usesSha1 } from "./ssh-signature.ts";
 import {
-  CANNOT_ASK,
   VISIT_TIMES,
   type VisitedServer,
   VisitorLeftError,
   type VisitorTerminal,
   visit,
+  whyNotAsked,
 } from "./ssh-visit.ts";
 
 /** What one gateway allows. */
@@ -190,7 +190,7 @@ class GatewayConnection {
       if (!(error instanceof NoAnswerError)) {
         logger().error({ error }, "gateway_key_check_failed");
       }
-      sendBanner(this.#client, `${CANNOT_ASK}\r\n`);
+      sendBanner(this.#client, `${whyNotAsked(error)}\r\n`);
       return false;
     }
     if (!known) {

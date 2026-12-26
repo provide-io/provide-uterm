@@ -16,9 +16,9 @@ public sealed class ConnectionAdmissionTests
         var first = new CaptureSocket();
         var rejected = new CaptureSocket();
 
-        hub.Conn.RegisterBrowser("w", first, "viewer", principalSubjectId: "alice");
+        hub.Conn.RegisterBrowser("w", first, "viewer", principal: "alice");
         var error = Assert.Throws<BrowserRegistrationException>(() =>
-            hub.Conn.RegisterBrowser("w", rejected, "viewer", principalSubjectId: "alice"));
+            hub.Conn.RegisterBrowser("w", rejected, "viewer", principal: "alice"));
 
         Assert.Equal(1008, error.CloseCode);
         Assert.Equal("too many connections", error.Message);
@@ -26,7 +26,7 @@ public sealed class ConnectionAdmissionTests
 
         hub.Conn.CleanupBrowser("w", first);
         hub.Conn.CleanupBrowser("w", first); // idempotent: no double decrement
-        hub.Conn.RegisterBrowser("w", rejected, "viewer", principalSubjectId: "alice");
+        hub.Conn.RegisterBrowser("w", rejected, "viewer", principal: "alice");
         Assert.Contains(rejected, hub.Registry.Get("w")!.Browsers.Keys);
     }
 
@@ -36,8 +36,8 @@ public sealed class ConnectionAdmissionTests
     public void BrowserQuota_ExemptsOnlyReferenceAnonymousSubjects(string subjectId)
     {
         var hub = new TermHub(new TermHubConfig { MaxConnectionsPerPrincipal = 1 });
-        hub.Conn.RegisterBrowser("w", new CaptureSocket(), "viewer", principalSubjectId: subjectId);
-        hub.Conn.RegisterBrowser("w", new CaptureSocket(), "viewer", principalSubjectId: subjectId);
+        hub.Conn.RegisterBrowser("w", new CaptureSocket(), "viewer", principal: subjectId);
+        hub.Conn.RegisterBrowser("w", new CaptureSocket(), "viewer", principal: subjectId);
     }
 
     [Fact]
@@ -56,9 +56,10 @@ public sealed class ConnectionAdmissionTests
         Assert.Single(active.Messages);
 
         await hub.Conn.ActivateBrowserBroadcastsAsync("w", pending);
+        Assert.Equal(active.Messages, pending.Messages);
         await hub.Conn.BroadcastToBrowsersAsync(
             "w", new Dictionary<string, object?> { ["type"] = "worker_connected" });
-        Assert.Single(pending.Messages);
+        Assert.Equal(2, pending.Messages.Count);
     }
 
     [Fact]
@@ -68,10 +69,10 @@ public sealed class ConnectionAdmissionTests
         var stale = new CaptureSocket();
         var replacement = new CaptureSocket();
         hub.Conn.RegisterWorker("w", new CaptureSocket());
-        hub.Conn.RegisterBrowser("w", stale, "admin", principalSubjectId: "alice");
+        hub.Conn.RegisterBrowser("w", stale, "admin", principal: "alice");
 
         hub.Conn.CleanupBrowser("w", stale);
-        hub.Conn.RegisterBrowser("w", replacement, "admin", principalSubjectId: "alice");
+        hub.Conn.RegisterBrowser("w", replacement, "admin", principal: "alice");
 
         Assert.False(hub.Lease.TryAcquireWs("w", stale).Ok);
         Assert.False(hub.Lease.PrepareBrowserInput("w", stale));

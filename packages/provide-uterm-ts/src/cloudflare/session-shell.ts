@@ -15,6 +15,7 @@
  * nor its bindings.
  */
 
+import { MAX_EVENT_DATA_CHARS } from "../defaults/defaults.ts";
 import { UshellConnector } from "../shell/connector.ts";
 import { CLEAR_SCREEN, PROMPT } from "../shell/output.ts";
 import { RequestError, type Send, sendByFetch } from "../shell/web.ts";
@@ -27,8 +28,8 @@ import { loadDecoder, reading, SHELL_PICTURES } from "./shell-media.ts";
 import { showOutput } from "./tunnel-socket.ts";
 import { type NamedValues, type WorkerEnv, wallNow } from "./workerd.ts";
 
-/** The most of the shell's output that goes into one frame, in characters. */
-export const SHELL_FRAME_CHARS = 65_536;
+/** The most of the shell's output that goes into one frame, in characters: as much as an event keeps of it. */
+export const SHELL_FRAME_CHARS = MAX_EVENT_DATA_CHARS;
 
 /** How much of what a shell showed is kept for whoever arrives next, in characters. A picture has to fit in. */
 export const SHELL_SCREEN_CHARS = 262_144;

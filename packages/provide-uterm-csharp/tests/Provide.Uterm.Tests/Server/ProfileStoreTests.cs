@@ -18,6 +18,7 @@ public sealed class ProfileStoreTests : IDisposable
           {
             "profile_id": "p1",
             "owner": "ops",
+            "tenant_id": null,
             "name": "R\u00e4ck \"1\"",
             "connector_type": "ssh",
             "host": "h.example",
@@ -104,6 +105,8 @@ public sealed class ProfileStoreTests : IDisposable
 
         Assert.Equal(["p1", "p2"], store.ListProfiles(null).Select(p => p.ProfileId));
         Assert.Equal(["p2"], store.ListProfiles("eve").Select(p => p.ProfileId));
+        store.UpdateProfile("p1", p => p.Visibility = "shared");
+        Assert.Equal(["p1", "p2"], store.ListProfiles("eve").Select(p => p.ProfileId));
         var changed = store.UpdateProfile("p2", p => p.Name = "two")!;
         Assert.True(changed.UpdatedAt > 0);
         Assert.Equal(("two", changed.UpdatedAt), (new FileProfileStore(_dir).GetProfile("p2")!.Name, store.GetProfile("p2")!.UpdatedAt));
@@ -130,5 +133,36 @@ public sealed class ProfileStoreTests : IDisposable
 
         System.IO.File.WriteAllText(File, "null");
         Assert.Empty(store.ListProfiles(null));
+    }
+
+    /// <summary>What an owner may change of a profile: not what it connects by, for that was judged when it was made.</summary>
+    [Theory]
+    [InlineData("""{"connector_type":"telnet"}""", 200, "ssh", false)]
+    [InlineData("""{"recording_enabled":true}""", 200, "ssh", true)]
+    [InlineData("""{"recording_enabled":"yes"}""", 200, "ssh", true)]
+    [InlineData("""{"recording_enabled":2}""", 422, "ssh", false)]
+    [InlineData("""{"recording_enabled":null}""", 422, "ssh", false)]
+    public async Task An_update_changes_what_the_reference_changes(string body, int status, string connector, bool recorded)
+    {
+        await using var s = await C100Server.StartAsync();
+        using var http = s.Http(s.AdminToken);
+        var (_, made) = await SecurityCorpus.SendAsync(http, "POST", "/api/profiles", """{"name":"p","connector_type":"ssh"}""");
+        var path = "/api/profiles/" + made.GetProperty("profile_id").GetString();
+        Assert.Equal(status, (await SecurityCorpus.SendAsync(http, "PUT", path, body)).Status);
+        var (_, stored) = await SecurityCorpus.SendAsync(http, "GET", path);
+        Assert.Equal((connector, recorded), (stored.GetProperty("connector_type").GetString(), stored.GetProperty("recording_enabled").GetBoolean()));
+    }
+
+    [Theory]
+    [InlineData("""{"connector_type":"serial"}""", 422, false)]
+    [InlineData("""{"connector_type":"pty"}""", 422, false)]
+    [InlineData("""{"recording_enabled":1}""", 200, true)]
+    [InlineData("""{"recording_enabled":""}""", 200, false)]
+    public async Task A_new_profile_is_of_a_connector_there_is(string body, int status, bool recorded)
+    {
+        await using var s = await C100Server.StartAsync();
+        using var http = s.Http(s.AdminToken);
+        var (answered, made) = await SecurityCorpus.SendAsync(http, "POST", "/api/profiles", body);
+        Assert.Equal((status, recorded), (answered, answered == 200 && made.GetProperty("recording_enabled").GetBoolean()));
     }
 }

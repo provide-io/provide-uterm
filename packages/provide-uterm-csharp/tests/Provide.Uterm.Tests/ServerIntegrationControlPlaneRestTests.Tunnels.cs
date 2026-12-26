@@ -551,13 +551,13 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
             WorkerIds = new List<string> { "w1", "w2" },
             QuiesceMs = 10,
             MaxResponseMs = 20,
-        }, "creator");
+        }, FanoutAdmin("creator").Identity);
         var sent = await ctrl.SendAsync(gid, "look", FanoutAdmin("creator"), quiesceMs: 1, maxResponseMs: 1);
         Assert.Equal(2, sent.FailedSessions.Count);
 
         // No hub → ok=false for each worker
         var noHub = new Controller(null, new ControllerConfig { Authorizer = new AllowFanoutAuthorizer() });
-        var gid2 = noHub.CreateGroup(new Group { Name = "n", WorkerIds = new List<string> { "a" } }, "c");
+        var gid2 = noHub.CreateGroup(new Group { Name = "n", WorkerIds = new List<string> { "a" } }, FanoutAdmin("c").Identity);
         var sent2 = await noHub.SendAsync(gid2, "x", FanoutAdmin("c"));
         Assert.Single(sent2.FailedSessions);
 

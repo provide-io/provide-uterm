@@ -845,6 +845,9 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/server/test_route_defs_mutation_killing.py",
     "packages/provide-uterm-server/tests/server/test_routes_profiles_mutation_killing.py",
     "packages/provide-uterm-server/tests/server/test_routes_webhooks_mutation_killing.py",
+    # Who may say what runs on the server, at every door: the suites above have a
+    # double for the authorizer that lets everybody.
+    "packages/provide-uterm-server/tests/server/test_programs_on_the_server.py",
     # routes/viewers.py — POST /api/sessions/{id}/viewers/revoke. The mocked suite
     # pins the capability, authorize-before-revoke ordering and the audit record;
     # the end-to-end suite drives live share-viewer sockets through the real app.

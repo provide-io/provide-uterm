@@ -530,15 +530,20 @@ public sealed class SessionHijackParityTests
         await using (server)
         using (http)
         {
-            // One that cannot be read, or says no mode, asks for none: the session keeps its own.
+            // One that cannot be read, or says no mode, changes nothing: the session keeps its own.
             (await http.PostAsync("/worker/provide-shell/input_mode", Json("""{"input_mode": "open"}"""))).EnsureSuccessStatusCode();
-            foreach (var body in new[] { """{"input_mode": "sideways"}""", """{"input_mode": null}""", "{}", "{", "[]", "" })
+            const string mode = "input_mode must be 'open' or 'hijack'", unreadable = "request body must be a JSON object";
+            foreach (var (body, refusal) in new[]
+                     {
+                         ("""{"input_mode": "sideways"}""", mode), ("""{"input_mode": null}""", mode), ("{}", mode),
+                         ("{", unreadable), ("[]", unreadable), ("", unreadable),
+                     })
             {
                 var nonsense = await http.PostAsync("/worker/provide-shell/input_mode", Json(body));
 
                 Assert.Equal((body, HttpStatusCode.UnprocessableEntity), (body, nonsense.StatusCode));
                 Assert.Equal(
-                    "input_mode must be 'open' or 'hijack'",
+                    refusal,
                     (await nonsense.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
             }
 

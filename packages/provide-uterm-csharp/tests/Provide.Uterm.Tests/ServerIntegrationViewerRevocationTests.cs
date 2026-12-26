@@ -171,9 +171,10 @@ public sealed class ServerIntegrationViewerRevocationTests
             }
 
             // The revoked token can neither reconnect nor read.
-            var refused = await Assert.ThrowsAsync<WebSocketException>(
-                () => ConnectAsync(port, "share:bb:blackbetty:7", "viewer", 100));
-            Assert.Contains("403", refused.Message, StringComparison.Ordinal);
+            using var refused = await ConnectAsync(port, "share:bb:blackbetty:7", "viewer", 100);
+            Assert.Null(await ReadUntilAsync(refused, "never-sent"));
+            Assert.Equal(
+                (WebSocketCloseStatus.PolicyViolation, "insufficient privileges"), (refused.CloseStatus, refused.CloseStatusDescription));
 
             // A token issued after the cutoff watches again.
             using var fresh = await ConnectAsync(port, "share:bb:blackbetty:7", "viewer", revokedAt + 1);
@@ -414,7 +415,7 @@ public sealed class ServerIntegrationViewerRevocationTests
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             for (var i = 0; i < AuthorizationService.ShareViewerRevocationsPerPrincipalMax; i++)
             {
-                authz.RevokeShareViewers("mine-" + i, now, "owner1");
+                authz.RevokeShareViewers("mine-" + i, now, Principal.IdentityIn(null, "owner1"));
             }
             Assert.Equal(HttpStatusCode.OK, (await PostRevokeAsync(port, "admin1", "admin")).StatusCode);
             Assert.NotNull(authz.ShareViewerRevocation("mine-0"));
@@ -444,7 +445,7 @@ public sealed class ServerIntegrationViewerRevocationTests
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             for (var i = 0; i < AuthorizationService.ShareViewerRevocationsPerPrincipalMax; i++)
             {
-                authz.RevokeShareViewers("mine-" + i, now, "owner1");
+                authz.RevokeShareViewers("mine-" + i, now, Principal.IdentityIn(null, "owner1"));
             }
             Assert.Equal(HttpStatusCode.OK, (await PostRevokeAsync(port, "owner1", "operator")).StatusCode);
             var record = Assert.Single(records, one => (string)one["action"]! == "session.viewers.cutoff_evicted");

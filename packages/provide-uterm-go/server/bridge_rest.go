@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -149,7 +150,10 @@ func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
 		s.refuseRate(w, r, workerID, "rest_acquire")
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := optionalBody(w, r)
+	if !ok {
+		return
+	}
 	owner := strings.TrimSpace(stringField(body, "owner"))
 	if owner == "" {
 		owner = "operator"
@@ -205,7 +209,10 @@ func (s *Server) handleHijackHeartbeat(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := optionalBody(w, r)
+	if !ok {
+		return
+	}
 	leaseS := hubClampLease(intField(body, "lease_s", 90))
 	newExpires := s.deps.Hub.ExtendHijackLease(workerID, hijackID, hs.Owner, leaseS, s.clock.Monotonic())
 	if newExpires == nil {
@@ -316,7 +323,7 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, _ := decodeJSONBody(r)
+	body, _ := anyObject(r) // none is an empty one here
 	targetID := strings.TrimSpace(stringField(body, "target_id"))
 	if targetID == "" {
 		detailError(w, http.StatusUnprocessableEntity, "target_id is required for gui attach")
@@ -344,8 +351,15 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	session, closer, cancel, ready := s.buildGraphicalSession(w, r, target)
-	if !ready {
+	attaching, attached := context.WithTimeout(r.Context(), attachLimit)
+	defer attached()
+	session, closer, cancel, refused := s.buildGraphicalSession(attaching, target)
+	if refused != nil {
+		if errors.Is(attaching.Err(), context.DeadlineExceeded) {
+			s.logger.Info("gui_attach_timed_out", "target", target.TargetID)
+			refused = &consoleRefusal{http.StatusBadGateway, attachHandshakeFailed}
+		}
+		detailError(w, refused.status, refused.detail)
 		return
 	}
 
@@ -358,8 +372,12 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "target_id": targetID})
 }
 
-// How long an rfb console has to answer before attach gives up.
-const rfbDialTimeout = 10 * time.Second
+// attachLimit is how long attaching to a console may take from looking up its host until
+// it is ready, over all addresses of the host; shorter in tests.
+var attachLimit = 15 * time.Second
+
+// consoleDialTimeout is how much of that one address of the console has to answer.
+const consoleDialTimeout = 10 * time.Second
 
 // What a refused or failed attach tells the caller, matching the reference's
 // ATTACH_EGRESS_REFUSED / ATTACH_RFB_FAILED. Fixed text on purpose: the caller
@@ -378,8 +396,8 @@ const (
 )
 
 // buildGraphicalSession dispatches on the target protocol, returning the live
-// session or writing the error response and returning ready=false. memory,
-// litevirt and rfb are wired; anything else is 501.
+// session or why there is none. memory, litevirt and rfb are wired; anything else is
+// 501.
 //
 // rfb was 501 here until vnc.RFBClient landed, described then as "a documented
 // gap mirroring C#'s 501 for litevirt". That mirror held while the two ports
@@ -387,81 +405,73 @@ const (
 // this the only served backend that could register an rfb target and never open
 // it. litevirt remains the protocol only this port speaks.
 func (s *Server) buildGraphicalSession(
-	w http.ResponseWriter, r *http.Request, target *graphical.Definition,
-) (gui.GraphicalSession, io.Closer, context.CancelFunc, bool) {
+	ctx context.Context, target *graphical.Definition,
+) (gui.GraphicalSession, io.Closer, context.CancelFunc, *consoleRefusal) {
 	protocol := strings.ToLower(strings.TrimSpace(target.Protocol))
 	switch protocol {
 	case graphical.ProtocolMemory:
-		return gui.NewMemoryGraphicalSession(target.Width, target.Height), nil, nil, true
+		return gui.NewMemoryGraphicalSession(target.Width, target.Height), nil, nil, nil
 	case graphical.ProtocolLitevirt:
-		return s.buildLitevirtSession(w, r, target)
+		return s.buildLitevirtSession(ctx, target)
 	case graphical.ProtocolRfb:
-		return s.buildRfbSession(w, r, target)
+		return s.buildRfbSession(ctx, target)
 	default:
-		detailError(w, http.StatusNotImplemented, "graphical protocol not supported: "+protocol)
-		return nil, nil, nil, false
+		return nil, nil, nil, &consoleRefusal{http.StatusNotImplemented, "graphical protocol not supported: " + protocol}
 	}
 }
 
 // buildRfbSession dials an RFB console for a target, guarding egress first.
 func (s *Server) buildRfbSession(
-	w http.ResponseWriter, r *http.Request, target *graphical.Definition,
-) (gui.GraphicalSession, io.Closer, context.CancelFunc, bool) {
+	ctx context.Context, target *graphical.Definition,
+) (gui.GraphicalSession, io.Closer, context.CancelFunc, *consoleRefusal) {
 	host, port, err := graphical.ParseRfbEndpoint(target.Endpoint)
 	if err != nil {
-		detailError(w, http.StatusForbidden, "invalid endpoint: "+err.Error())
-		return nil, nil, nil, false
+		return nil, nil, nil, &consoleRefusal{http.StatusForbidden, "invalid endpoint: " + err.Error()}
 	}
 
-	addresses, refused := s.checkedConsoleAddresses(r.Context(), target, host)
+	addresses, refused := s.checkedConsoleAddresses(ctx, target, host)
 	if refused != nil {
-		detailError(w, refused.status, refused.detail)
-		return nil, nil, nil, false
+		return nil, nil, nil, refused
 	}
 
-	client, err := vnc.DialRFB(host, port, rfbDialTimeout,
-		func(network, address string, timeout time.Duration) (net.Conn, error) {
-			return egress.DialFirst(r.Context(), dialConsole, network, address, addresses, timeout)
-		})
+	client, err := vnc.DialRFB(ctx, host, port, func(ctx context.Context, network, address string) (net.Conn, error) {
+		return egress.DialFirst(ctx, dialConsole, network, address, addresses, consoleDialTimeout)
+	})
 	if err != nil {
 		// The registry entry is valid and the console is not answering, so this
 		// is a gateway failure rather than a bad request.
 		s.logger.Info("gui_attach_rfb_failed", "target", target.TargetID, "error", err.Error())
-		detailError(w, http.StatusBadGateway, attachRfbFailed)
-		return nil, nil, nil, false
+		return nil, nil, nil, &consoleRefusal{http.StatusBadGateway, attachRfbFailed}
 	}
-	return client, client, nil, true
+	return client, client, nil, nil
 }
 
 // buildLitevirtSession dials the target's gRPC endpoint and starts the headless
 // AI VNC client, now driven entirely from the registry-backed target (endpoint +
 // config.vm_name) rather than from client-supplied request fields.
 func (s *Server) buildLitevirtSession(
-	w http.ResponseWriter, r *http.Request, target *graphical.Definition,
-) (gui.GraphicalSession, io.Closer, context.CancelFunc, bool) {
-	cc, vmName, refused := s.dialLitevirtTarget(r.Context(), target)
+	ctx context.Context, target *graphical.Definition,
+) (gui.GraphicalSession, io.Closer, context.CancelFunc, *consoleRefusal) {
+	cc, vmName, refused := s.dialLitevirtTarget(ctx, target)
 	if refused != nil {
-		detailError(w, refused.status, refused.detail)
-		return nil, nil, nil, false
+		return nil, nil, nil, refused
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	client, err := newLitevirtSession(ctx, cc, vmName)
+	running, cancel := context.WithCancel(context.Background())
+	inTime := context.AfterFunc(ctx, cancel)
+	client, err := newLitevirtSession(running, cc, vmName)
 	if err != nil {
 		cancel()
 		_ = cc.Close()
 		s.logger.Info("gui_attach_litevirt_failed", "target", target.TargetID, "error", err.Error())
-		detailError(w, http.StatusInternalServerError, attachLitevirtFailed)
-		return nil, nil, nil, false
+		return nil, nil, nil, &consoleRefusal{http.StatusInternalServerError, attachLitevirtFailed}
 	}
 	done := make(chan error, 1)
 	go func() {
 		done <- client.RunHandshakeAndLoop()
 	}()
 	// Wait for RFB ServerInit readiness (or early failure) before returning ok.
-	readyCtx, readyCancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer readyCancel()
-	if err := client.WaitReady(readyCtx); err != nil {
+	if err := client.WaitReady(ctx); err != nil || !inTime() {
 		cancel()
 		_ = cc.Close()
 		// Drain the loop goroutine.
@@ -469,9 +479,8 @@ func (s *Server) buildLitevirtSession(
 		case <-done:
 		case <-time.After(litevirtDrainTimeout):
 		}
-		s.logger.Info("gui_attach_handshake_failed", "target", target.TargetID, "error", err.Error())
-		detailError(w, http.StatusBadGateway, attachHandshakeFailed)
-		return nil, nil, nil, false
+		s.logger.Info("gui_attach_handshake_failed", "target", target.TargetID, "error", errors.Join(err, ctx.Err()))
+		return nil, nil, nil, &consoleRefusal{http.StatusBadGateway, attachHandshakeFailed}
 	}
 	// Keep the loop running; cancel closes the stream. Connection close is
 	// owned by GraphicalSessionManager via the returned closer.
@@ -482,7 +491,7 @@ func (s *Server) buildLitevirtSession(
 		}
 		cancel()
 	}()
-	return client, cc, cancel, true
+	return client, cc, cancel, nil
 }
 
 func (s *Server) handleHijackGUIScreenshot(w http.ResponseWriter, r *http.Request) {
@@ -561,7 +570,7 @@ func (s *Server) handleHijackGUIClick(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, _ := anyObject(r) // none is an empty one here
 	x := intField(body, "x", 0)
 	y := intField(body, "y", 0)
 	button := stringField(body, "button")
@@ -597,7 +606,7 @@ func (s *Server) handleHijackGUIType(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, _ := anyObject(r) // none is an empty one here
 	text := stringField(body, "text")
 	for _, r := range text {
 		// Basic uint32 translation for standard ASCII
@@ -622,7 +631,7 @@ func (s *Server) handleHijackGUIKey(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, _ := anyObject(r) // none is an empty one here
 	keyName := stringField(body, "key_name")
 	var sym uint32
 	switch keyName {
@@ -665,7 +674,7 @@ func (s *Server) handleHijackGUIDrag(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, _ := anyObject(r) // none is an empty one here
 	startX := intField(body, "start_x", 0)
 	startY := intField(body, "start_y", 0)
 	endX := intField(body, "end_x", 0)

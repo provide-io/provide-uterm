@@ -29,10 +29,12 @@ const { inactive } = loadGolden<{
 const {
   worker: FRAMES,
   still_here: STILL_HERE,
+  activity: ACTIVITY,
   now: NOW,
 } = loadGolden<{
   worker: { name: string; payload: string; closed: number | null; viewer: Record<string, unknown>[] }[];
   still_here: string;
+  activity: { door: string; name: string; sent: string | null; counts: boolean }[];
   now: number;
 }>("workerframes_golden.json");
 
@@ -48,6 +50,23 @@ function build(options: SessionHubOptions = {}) {
   });
   return { hub, metrics, hijacks };
 }
+
+it.each(ACTIVITY.filter(({ door }) => door === "worker"))("keeps its session, or does not: $name", async (row) => {
+  let clock = 0;
+  const { hub } = build({ now: () => clock });
+  const browser = await joinBrowser(hub);
+  const last = () => hub.registry.get("w1")?.lastActivityAt;
+  clock = 1;
+  const worker = await joinWorker(hub);
+  expect(last()).toBe(1);
+  clock = 2;
+  if (row.sent !== null) {
+    await worker.type(row.sent);
+  }
+  expect(last() === clock || row.sent === null).toBe(row.counts);
+  await worker.leave();
+  await browser.leave();
+});
 
 const hello = { type: "worker_hello", input_mode: "hijack", protocol_version: 1 };
 

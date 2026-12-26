@@ -96,9 +96,7 @@ func TestSpawnFailureIsLoggedNotReturned(t *testing.T) {
 	}
 
 	// A config that passes the sandbox check but is gone by spawn time.
-	// Resolved first: a missing leaf is not symlink-resolved, and on macOS the
-	// temp dir sits behind /var -> /private/var.
-	gone := filepath.Join(realpath(m.Config.SpawnConfigDir), "gone.yaml")
+	gone := filepath.Join(m.Config.SpawnConfigDir, "gone.yaml")
 	code, body = postBody(h, "/swarm/spawn?config_path="+url.QueryEscape(gone), "")
 	assertOnlyError(t, code, body, "agent spawn failed; the manager log has the cause", "gone.yaml", "Config not found")
 

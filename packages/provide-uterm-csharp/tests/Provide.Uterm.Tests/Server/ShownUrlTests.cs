@@ -168,7 +168,6 @@ public sealed class ShownUrlTests
 
     [Theory]
     [InlineData("listen", "ws://user:hunter2@127.0.0.1:9/ws?key=hunter2")] // pragma: allowlist secret
-    [InlineData("listen", "ws://user:hunter2@127.0.0.1:9/ws?key=hunter2", "--protocol", "ssh")] // pragma: allowlist secret
     [InlineData("proxy", "--transport", "websocket", "--url", "ws://user:hunter2@127.0.0.1:9/ws?key=hunter2")] // pragma: allowlist secret
     public void A_command_prints_its_target_without_the_credentials(params string[] args)
     {

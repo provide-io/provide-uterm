@@ -4,6 +4,7 @@
 //
 
 using System.Text.RegularExpressions;
+using Provide.Uterm.Frames;
 using Provide.Uterm.Patterns;
 using Provide.Uterm.Redaction;
 
@@ -38,24 +39,41 @@ public sealed partial class TermHub
             : snapshot;
     }
 
-    /// <summary>The session's recent events, as the policy lets <paramref name="context"/> see them. It is asked once for all.</summary>
+    /// <summary>Whether a frame shows what the output policy is for.</summary>
+    internal static bool IsForThePolicy(Dictionary<string, object?> frame) =>
+        frame.GetValueOrDefault("type") is FrameTypeNames.Term or FrameTypeNames.Snapshot or FrameTypeNames.Analysis;
+
+    /// <summary>Whether a frame says who is in the session, or who types in it from elsewhere.</summary>
+    internal static bool IsForPeople(Dictionary<string, object?> frame) => frame.GetValueOrDefault("type") is
+        FrameTypeNames.PresenceSync or FrameTypeNames.PresenceUpdate or FrameTypeNames.PresenceLeave
+        or FrameTypeNames.ControlTransfer or "fanout_input";
+
+    /// <summary>Whether a browser is one that a frame is for, which may be for the people of the session alone.</summary>
+    internal static bool IsFor(object browser, bool forPeople) => !forPeople || browser is not IPolicySubject { OnlyWatches: true };
+
+    /// <summary>
+    /// The session's recent events, as the policy lets <paramref name="context"/> see them.
+    /// It is asked once for all. Whoever <paramref name="onlyWatches"/> is not told of the
+    /// people in the session.
+    /// </summary>
     public async Task<List<Dictionary<string, object?>>> GetRecentEventsForAsync(
-        PolicyContext context, int limit, int afterSeq = 0, CancellationToken cancellationToken = default)
+        PolicyContext context, int limit, int afterSeq = 0, bool onlyWatches = false, CancellationToken cancellationToken = default)
     {
         var events = Router.GetRecentEvents(context.WorkerId, limit, afterSeq);
+        if (onlyWatches) events = events.Select(OutputRedaction.WithoutPeople).OfType<Dictionary<string, object?>>().ToList();
         return await RedactorForAsync(context, cancellationToken).ConfigureAwait(false) is { } redactor
             ? events.Select(evt => OutputRedaction.Event(evt, redactor)).ToList()
             : events;
     }
 
     /// <summary>
-    /// How <paramref name="context"/> sees events as they happen; null without a policy.
-    /// With one, the pattern has to be given here and not to the bus: matched against
+    /// How <paramref name="context"/> sees events as they happen; null if as they are.
+    /// If not, the pattern has to be given here and not to the bus: matched against
     /// the stored event, it would tell the reader what its own copy hides.
     /// </summary>
     /// <exception cref="ArgumentException">The pattern is refused.</exception>
-    public EventView? EventViewFor(PolicyContext context, string? pattern) =>
-        OutputPolicyGate is null ? null : new EventView(this, context, pattern);
+    public EventView? EventViewFor(PolicyContext context, string? pattern, bool onlyWatches = false) =>
+        OutputPolicyGate is null && !onlyWatches ? null : new EventView(this, context, pattern, onlyWatches);
 }
 
 /// <summary>What one reader may see of a session's events as they happen. Port of <c>event_view.EventView</c>.</summary>
@@ -69,17 +87,26 @@ public sealed class EventView
     private readonly PolicyContext _context;
     private readonly Regex? _pattern;
 
-    internal EventView(TermHub hub, PolicyContext context, string? pattern)
+    private readonly bool _onlyWatches;
+
+    internal EventView(TermHub hub, PolicyContext context, string? pattern, bool onlyWatches)
     {
+        _onlyWatches = onlyWatches;
         _hub = hub;
         _context = context;
         _pattern = pattern is null ? null : BoundedPattern.Compile(pattern, BoundedPattern.DefaultMaxLength);
     }
 
-    /// <summary>The event as the reader may see it; null when its pattern does not match that.</summary>
+    /// <summary>The event as the reader may see it; null if it is not for him, or his pattern does not match that.</summary>
     public async Task<Dictionary<string, object?>?> ShowAsync(
         Dictionary<string, object?> evt, CancellationToken cancellationToken = default)
     {
+        if (_onlyWatches)
+        {
+            if (OutputRedaction.WithoutPeople(evt) is not { } seen) return null;
+            evt = seen;
+        }
+
         if (OutputRedaction.IsContent(evt["type"] as string)
             && await _hub.RedactorForAsync(_context, cancellationToken).ConfigureAwait(false) is { } redactor)
         {

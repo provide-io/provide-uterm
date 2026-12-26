@@ -40,7 +40,7 @@ public sealed partial class UtermServer
             return DetailError(403, "insufficient privileges");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var targetId = Str(body, "target_id");
         if (string.IsNullOrWhiteSpace(targetId))
         {
@@ -92,10 +92,12 @@ public sealed partial class UtermServer
                 }
 
                 var client = new Vnc.RfbClient();
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+                limit.CancelAfter(ConsoleHandshakeTimeout);
                 try
                 {
-                    var tcp = await RfbDialer(addresses, rfbPort, ctx.RequestAborted).ConfigureAwait(false);
-                    await client.StartAsync(tcp, ctx.RequestAborted).ConfigureAwait(false);
+                    var tcp = await RfbDialer(addresses, rfbPort, limit.Token).ConfigureAwait(false);
+                    await client.StartAsync(tcp, limit.Token).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -170,7 +172,7 @@ public sealed partial class UtermServer
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var x = Int(body, "x", 0);
         var y = Int(body, "y", 0);
         var button = Str(body, "button", "left");
@@ -195,7 +197,7 @@ public sealed partial class UtermServer
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var text = Str(body, "text");
         foreach (var ch in text)
         {
@@ -210,7 +212,7 @@ public sealed partial class UtermServer
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var keyName = Str(body, "key_name");
         uint sym = keyName switch
         {
@@ -233,7 +235,7 @@ public sealed partial class UtermServer
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
         var startX = Int(body, "start_x", 0);
         var startY = Int(body, "start_y", 0);
         var endX = Int(body, "end_x", 0);
@@ -268,7 +270,7 @@ public sealed partial class UtermServer
             return (default, BridgeError(404, "Invalid or expired hijack session."));
         }
 
-        if (hs.AcquiredBy is not null && hs.AcquiredBy != p.SubjectId)
+        if (hs.AcquiredBy is not null && hs.AcquiredBy != p.Identity)
         {
             return (default, BridgeError(403, "hijack lease not owned by caller"));
         }

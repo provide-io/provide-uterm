@@ -40,29 +40,7 @@ public sealed class TelnetGateway : IAsyncDisposable
 }
 
 /// <summary>
-/// SSH gateway TCP accept loop. Callers attach <see cref="OnAccept"/> to run
-/// SSH.NET handshakes (same layering as Go gateway/ssh.go).
-/// </summary>
-public sealed class SshGateway : IAsyncDisposable
-{
-    private readonly TcpAcceptLoop _loop = new();
-    public Func<TcpClient, CancellationToken, Task>? OnAccept { get; set; }
-    public int Port { get; private set; }
-
-    public Task StartAsync(string host = TerminalDefaults.BindAll, int port = 0, CancellationToken cancellationToken = default)
-    {
-        var bindPort = port == 0 ? TerminalDefaults.GatewaySshPort : port;
-        Port = _loop.Start(host, bindPort, () => OnAccept, cancellationToken);
-        return Task.CompletedTask;
-    }
-
-    public Task StopAsync() => _loop.StopAsync();
-
-    public ValueTask DisposeAsync() => new(StopAsync());
-}
-
-/// <summary>
-/// The accept loop both gateways share: hand each accepted client to the
+/// The accept loop of the gateway: hand each accepted client to the
 /// current handler (read per accept, so it may be set after start), or close
 /// it when there is none — which still proves the bind/accept path works.
 /// </summary>
