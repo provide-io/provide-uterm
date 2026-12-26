@@ -9,7 +9,8 @@ from typing import cast
 import pytest
 
 from provide.uterm.server.app import create_server_app
-from provide.uterm.server.authorization import AuthorizationService, WebhookAuthorizationProvider
+from provide.uterm.server.authorization import AuthorizationService
+from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.config import default_server_config
 
 

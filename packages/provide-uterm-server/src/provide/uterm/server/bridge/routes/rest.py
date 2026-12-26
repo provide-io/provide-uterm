@@ -83,6 +83,7 @@ from provide.uterm.server.bridge.rest_helpers import (
     build_hijack_snapshot_response,
     extract_prompt_id,
 )
+from provide.uterm.server.bridge.routes.lease_end import end_lease, end_with_the_right
 from provide.uterm.server.bridge.routes.rest_gui import register_gui_routes
 from provide.uterm.server.bridge.routes.rest_input import admit_rest_input
 from provide.uterm.server.bridge.routes.rest_workerctl import register_workerctl_routes
@@ -237,6 +238,7 @@ async def _hijack_acquire(
             worker_id, "hijack_acquired", {"hijack_id": hijack_id, "owner": request.owner, "lease_s": lease_s}
         )
         await hub.broadcast_hijack_state(worker_id)
+        await end_with_the_right(hub, http_request, worker_id, hijack_id)
         session_committed = True
         return {
             "ok": True,
@@ -504,34 +506,8 @@ async def _hijack_release(
     # route via shared-session can_mutate_session.
     if not await _may_release_lease(http_request, worker_id, hs):
         return JSONResponse({"error": "Not the lease owner."}, status_code=403)
-    released, should_resume = await hub.release_rest_hijack(worker_id, hijack_id)
-    if not released:
+    if not await end_lease(hub, worker_id, hs):
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
-    if should_resume and await hub.check_still_hijacked(worker_id):
-        # Re-check under lock: a concurrent hijack_acquire may have written a
-        # new session between release_rest_hijack and _send_worker below.
-        should_resume = False
-    if should_resume:
-        await hub.send_worker_if_unowned(
-            worker_id, {"type": "control", "action": "resume", "owner": hs.owner, "lease_s": 0, "ts": time.time()}
-        )
-    # Always notify subscribers (e.g. bbsbot SwarmManager's bot.is_hijacked
-    # mirror) that THIS rest hijack is gone, regardless of whether a
-    # ``resume`` worker-frame was sent. ``should_resume`` only gates the
-    # worker-frame because a concurrent dashboard hijack or new REST
-    # acquire wants the worker to stay paused — but our specific REST
-    # lease IS released either way. Pre-fix, ``notify_hijack_changed``
-    # sat inside the ``if should_resume`` block, leaving downstream
-    # mirrors stuck on ``is_hijacked=True``. bbsbot then 409'd the next
-    # ``/swarm/compare/acquire`` with "Worker is already hijacked" even
-    # though the actual hub state had no REST session (caught in
-    # uwarp 2026-05-24 compare-iter wedge cycles).
-    hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
-    hub.metric("hijack_releases_total")
-    logger.info("rest_release_ok worker_id=%s hijack_id=%s owner=%s", worker_id, hijack_id, hs.owner)
-    await hub.append_event(worker_id, "hijack_released", {"hijack_id": hijack_id, "owner": hs.owner})
-    await hub.broadcast_hijack_state(worker_id)
-    await hub.prune_if_idle(worker_id)
     return {"ok": True, "worker_id": worker_id, "hijack_id": hijack_id}
 
 

@@ -802,13 +802,13 @@ class TestPassThroughReads:
         """
         from types import SimpleNamespace
 
-        from provide.uterm.server import registry as registry_module
+        from provide.uterm.server import snapshot_freshness
 
         snapshot_ts = 1_700_000_000.0
         reg = _make_registry()
         reg._hub.get_last_snapshot = AsyncMock(return_value={"snap": 1, "ts": snapshot_ts})
         frozen = SimpleNamespace(time=lambda: snapshot_ts + 12.5)
-        with patch.object(registry_module, "time", frozen):
+        with patch.object(snapshot_freshness, "time", frozen):
             result = await reg.last_snapshot("a")
 
         assert result is not None

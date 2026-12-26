@@ -67,6 +67,7 @@ def _request(request_id: str = "r1", *, expires_at: float = _NOW + 60.0) -> Appr
         id=request_id,
         worker_id="w1",
         submitter_id="u1",
+        submitter_tenant_id=None,
         command="rm -rf /",
         status=ApprovalStatus.PENDING,
         created_at=_NOW,

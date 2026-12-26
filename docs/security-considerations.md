@@ -77,7 +77,11 @@ The columns map to:
 A session and a connection profile store the `tenant_id` of whoever makes them.
 The server sets it, from the sign-in (`auth.jwt_tenant_claim`,
 `auth.tenant_header`, an API key's tenant, or `tenant_id` in the answer of an
-identity webhook); a request that names one is refused with 422.
+identity webhook); a request that names one is refused with 422. The setting may
+be the path to a claim below others, as `custom.tenant_id`, which is where
+Cloudflare Access puts what an identity provider says; so may
+`auth.jwt_roles_claim` and `auth.jwt_scopes_claim`. A claim whose whole name is
+what is left of the path comes first.
 
 - A name means somebody within a tenant: an owner is the same subject of the
   same tenant. So are the holder of a lease, whoever a connection counts for,
@@ -86,7 +90,9 @@ identity webhook); a request that names one is refused with 422.
   the audit log and the request to a policy webhook have `tenant_id`, that of
   the person, and `session_tenant_id`, that of the session. For a fan-out, whose
   members may be of several, the request has `session_tenant_ids` in its
-  `metadata`.
+  `metadata`. A command that waits for approval names both of who typed it,
+  `submitter_id` and `submitter_tenant_id`: nobody decides their own command,
+  and their namesake in another tenant is somebody else.
 - Whoever has a tenant reaches what is of it, and nothing else, whatever their
   role and whatever a session's visibility: `operator` means the operators of
   the tenant, and `shared` everybody of it.
@@ -118,6 +124,49 @@ identity webhook); a request that names one is refused with 422.
 
 `packages/provide-uterm-ts/testdata/tenantaccess_golden.json` has what each
 person gets at every door; every implementation is held to it.
+
+### What is open ends with the right to it
+
+A right is checked at the door, and again for as long as something is open that
+came through it: a terminal, a graphical console, an event stream, a request
+that waits for events or for the screen, and a lease taken over HTTP.
+
+- It is judged at once when a share or control link is revoked or rotated, when
+  the owner or the visibility of the session changes, and when an API key is
+  revoked; at the moment when the link or the API key expires; and every 60
+  seconds, which is how a policy engine that has changed its mind is heard.
+  What is open goes on until there is a verdict, which is at once unless a policy
+  engine has to be asked, and then when it answers. After the verdict nothing
+  more is sent or read. Whoever is only just being let in when something changes
+  gets nothing before they are judged by it. SSH keys are looked up every second
+  (`docs/ard-ssh-gateway-login.md`).
+- Whoever has no right left is closed: with **4410** `viewer access revoked` if
+  it was a link that gave it, after which a browser does not come back, else
+  with **4403**. Whoever has less than before, a lower role or only the sight of
+  a public session, is closed with 4403 too, and gets what is left on coming
+  back. Whoever has more keeps what they have until they come again.
+- An event stream says why in a last event, `viewer_access_revoked` or
+  `access_changed`. A request that waits is answered 401, 403 or 404, as the
+  next one will be. A lease is given back, and the worker goes on.
+- A link that is gone takes nothing from whoever needs none, and an API key that
+  is gone takes nothing that a link gave.
+- A policy engine that gives **no answer** has not said no. It is asked again
+  after 1, 2, 4 seconds and so on, at most 60 apart; after 5 minutes without any
+  answer what waits for it is closed with 4403 `your access to this session
+  cannot be checked`. A no in the meantime counts at once. Whoever comes anew,
+  and every keystroke and change that is asked for by itself, is refused as long
+  as there is no answer. When a link or an API key is gone and nobody answers
+  for the rest, it ends at once.
+- A session that is deleted takes its links with it, and what they opened is
+  closed. The terminals of other people stay open, and nothing more comes of
+  them. When a session is made under the same id, they are closed: it is another
+  session.
+- The end of a sign-in with a JWT closes nothing by itself, and an agent's own
+  tunnel socket is not covered: `DELETE /api/tunnels/{id}/tokens` keeps it from
+  coming back.
+
+`packages/provide-uterm-ts/testdata/withdrawn_golden.json` has who has to go
+after which change, and how; every implementation is held to it.
 
 ## 4. Transport security
 

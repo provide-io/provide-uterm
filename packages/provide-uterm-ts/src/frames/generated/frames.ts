@@ -174,6 +174,7 @@ export type Users =
       [k: string]: unknown;
     }[]
   | null;
+export type YourId = string | null;
 export type Ts19 = number | null;
 export type Type30 = "presence_leave";
 export type UserId1 = string;
@@ -426,6 +427,7 @@ export interface PresenceSyncFrame {
   owner_id?: OwnerId;
   type: Type29;
   users?: Users;
+  your_id?: YourId;
   [k: string]: unknown;
 }
 export interface PresenceLeaveFrame {

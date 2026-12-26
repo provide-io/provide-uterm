@@ -92,6 +92,7 @@ async def test_input_playback_on_approval_resolve() -> None:
             id="req1",
             worker_id="w1",
             submitter_id="operator",
+            submitter_tenant_id=None,
             command="sudo rm -rf /\r",
             status=ApprovalStatus.PENDING,
             created_at=time.time(),

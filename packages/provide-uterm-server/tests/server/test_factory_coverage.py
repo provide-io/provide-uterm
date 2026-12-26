@@ -322,6 +322,7 @@ async def test_approval_sweep_times_out_expired_pending(monkeypatch: pytest.Monk
         id="req-expired",
         worker_id="w1",
         submitter_id="s1",
+        submitter_tenant_id=None,
         command="ls",
         status=ApprovalStatus.PENDING,
         created_at=now - 100,

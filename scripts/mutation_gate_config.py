@@ -150,6 +150,23 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/server/test_gateway_login.py",
         "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
     ),
+    "src/provide/uterm/server/withdrawal.py": ("packages/provide-uterm-server/tests/server/test_withdrawal.py",),
+    "src/provide/uterm/server/withdrawal_judge.py": (
+        "packages/provide-uterm-server/tests/server/test_withdrawal_judge.py",
+    ),
+    "src/provide/uterm/server/app/open_doors.py": ("packages/provide-uterm-server/tests/server/test_open_doors.py",),
+    "src/provide/uterm/server/bridge/routes/lease_end.py": (
+        "packages/provide-uterm-server/tests/server/test_withdrawn_leases.py",
+        "packages/provide-uterm-server/tests/bridge/test_rest_hijack_release_mutation_killing.py",
+    ),
+    "src/provide/uterm/server/authorization_webhook.py": (
+        "packages/provide-uterm-server/tests/server/test_authorization_webhook.py",
+        "packages/provide-uterm-server/tests/server/test_auth_part2.py",
+        "packages/provide-uterm-server/tests/server/test_app_governance.py",
+        "packages/provide-uterm-server/tests/server/test_webhook_browser_role_signature.py",
+        "packages/provide-uterm-server/tests/server/test_webhook_egress.py",
+        "packages/provide-uterm-server/tests/server/test_webhook_extensions.py",
+    ),
     "src/provide/uterm/server/routes/gateway.py": ("packages/provide-uterm-server/tests/server/test_gateway_login.py",),
     "src/provide/uterm/server/routes/ssh_keys.py": (
         "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",

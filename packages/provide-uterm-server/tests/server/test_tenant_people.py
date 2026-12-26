@@ -214,6 +214,25 @@ def test_a_namesake_from_elsewhere_is_somebody_else_in_a_session(tmp_path: Path)
         assert heard(admin, is_type("control_transfer"))[-1]["to_user_id"] == "acme/alice"
 
 
+def test_every_tab_is_told_which_of_the_people_it_is(tmp_path: Path) -> None:
+    """The second tab of somebody is no newcomer, so the last of the list is somebody else."""
+
+    def me(tab: Any) -> list[Any]:
+        return [sync.get("your_id") for sync in heard(tab, is_type("presence_sync")) if is_type("presence_sync")(sync)]
+
+    at = "/ws/browser/acmes/term"
+    with (
+        shared_server(tmp_path) as client,
+        client.websocket_connect(at, headers=ALICE) as first,
+        client.websocket_connect(at, headers=BOSS) as boss,
+    ):
+        assert (me(first), me(boss)) == (["acme/alice"], ["acme/boss"])
+        with client.websocket_connect(at, headers=ALICE) as second:
+            assert me(second) == ["acme/alice"]
+            # What everybody hears says it of nobody.
+            assert (me(first), me(boss)) == ([None], [None])
+
+
 # -- sessions that have ended ----------------------------------------------------
 
 

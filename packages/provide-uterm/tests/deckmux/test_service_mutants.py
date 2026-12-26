@@ -234,6 +234,8 @@ async def test_second_connect_broadcasts_exact_sync_to_worker() -> None:
     assert result is not None
     assert result["config"] == {"auto_transfer_idle_s": 30, "keystroke_queue": "display"}
     assert [user["user_id"] for user in result["users"]] == ["acme/sre:alice", "acme/sre:bob"]
+    # It alone is told who it is.
+    assert result.pop("your_id") == "acme/sre:bob"
     hub.broadcast.assert_awaited_once_with("w1", result)
 
 
