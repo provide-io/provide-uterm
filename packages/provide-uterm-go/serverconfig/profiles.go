@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fileio"
 )
 
 // ConnectionProfile ports profiles.ConnectionProfile — a saved connection
@@ -89,7 +91,9 @@ type FileProfileStore struct {
 
 // NewFileProfileStore creates a store rooted at directory.
 func NewFileProfileStore(directory string) *FileProfileStore {
-	return &FileProfileStore{directory: directory}
+	s := &FileProfileStore{directory: directory}
+	fileio.KeepToOwner(s.path()) // Profiles hold logins.
+	return s
 }
 
 func (s *FileProfileStore) path() string { return filepath.Join(s.directory, "profiles.json") }
@@ -120,7 +124,7 @@ func (s *FileProfileStore) writeSync(profiles []ConnectionProfile) error {
 		return err
 	}
 	tmp := s.path() + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil {
+	if err := fileio.WritePrivate(tmp, body); err != nil {
 		return err
 	}
 	return os.Rename(tmp, s.path())

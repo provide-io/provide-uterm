@@ -6,11 +6,14 @@
 package fileio
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -371,5 +374,97 @@ func TestLoadPaletteCorpus(t *testing.T) {
 		if sgr := ansi.UpgradeTo256("\x1b[30m\x1b[31m", got); sgr != c.SGR {
 			t.Errorf("%s: sgr = %q, want %q", c.Name, sgr, c.SGR)
 		}
+	}
+}
+
+func modeOf(t *testing.T, path string) os.FileMode {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info.Mode().Perm()
+}
+
+func fileOfMode(t *testing.T, mode os.FileMode) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(path, []byte("a longer one than the next"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestWritePrivate(t *testing.T) {
+	made := filepath.Join(t.TempDir(), "made")
+	there := fileOfMode(t, 0o644)
+	for _, path := range []string{made, there} {
+		if err := WritePrivate(path, []byte("next")); err != nil {
+			t.Fatal(err)
+		}
+		if raw, _ := os.ReadFile(path); string(raw) != "next" || modeOf(t, path) != 0o600 {
+			t.Errorf("%s: %q, %o", path, raw, modeOf(t, path))
+		}
+	}
+	if err := WritePrivate(filepath.Join(made, "below a file"), nil); err == nil {
+		t.Error("written below a file")
+	}
+}
+
+// What others can read is not written before they are kept out.
+func TestWritePrivateKeepsOthersOutFirst(t *testing.T) {
+	path := fileOfMode(t, 0o644)
+	change := chmodFile
+	t.Cleanup(func() { chmodFile = change })
+	refused := errors.New("not yours")
+	chmodFile = func(*os.File, os.FileMode) error { return refused }
+	if err := WritePrivate(path, []byte("next")); !errors.Is(err, refused) {
+		t.Errorf("%v", err)
+	}
+	if raw, _ := os.ReadFile(path); string(raw) != "a longer one than the next" {
+		t.Errorf("%q", raw)
+	}
+}
+
+func TestKeepToOwner(t *testing.T) {
+	for before, after := range map[os.FileMode]os.FileMode{
+		0o644: 0o600, 0o640: 0o600, 0o604: 0o600, 0o666: 0o600, 0o755: 0o600, 0o610: 0o600, 0o601: 0o600,
+		0o400: 0o400, 0o700: 0o700,
+	} {
+		path := fileOfMode(t, before)
+		KeepToOwner(path)
+		if got := modeOf(t, path); got != after {
+			t.Errorf("%o: %o, want %o", before, got, after)
+		}
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil { //nolint:gosec // others may, which is the point
+		t.Fatal(err)
+	}
+	KeepToOwner(dir)
+	if got := modeOf(t, dir); got != 0o755 {
+		t.Errorf("a directory: %o", got)
+	}
+}
+
+func TestKeepToOwnerSaysWhatItCannotChange(t *testing.T) {
+	change, before := chmodPath, logger
+	t.Cleanup(func() { chmodPath, logger = change, before })
+	if logger() == nil {
+		t.Fatal("nobody is told")
+	}
+	chmodPath = func(string, os.FileMode) error { return errors.New("not yours") }
+	var log bytes.Buffer
+	logger = func() *slog.Logger { return slog.New(slog.NewTextHandler(&log, nil)) }
+	KeepToOwner(filepath.Join(t.TempDir(), "missing"))
+	if log.Len() > 0 {
+		t.Errorf("a missing file is told of: %s", log.String())
+	}
+	KeepToOwner(fileOfMode(t, 0o644))
+	if !strings.Contains(log.String(), "others_may_use_private_file") {
+		t.Errorf("%s", log.String())
 	}
 }
