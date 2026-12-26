@@ -13,7 +13,7 @@
 import { pyJsonDumps, pyStr } from "../pycompat/index.ts";
 
 /** Which page. */
-export type PageKind = "dashboard" | "connect" | "session" | "operator" | "replay" | "inspect";
+export type PageKind = "dashboard" | "connect" | "session" | "operator" | "replay" | "inspect" | "ssh-keys";
 
 /** The section `[ui]` of the configuration. */
 export interface UiSettings {
@@ -158,7 +158,9 @@ export function renderPage(page: Page, ui: UiSettings, build: FrontendBuild): st
     "<!DOCTYPE html><html><head><meta charset='UTF-8'>",
     "<meta name='viewport' content='width=device-width, initial-scale=1.0'>",
     `<title>${escapeHtml(kind === "replay" ? `${title} Replay` : title)}</title>`,
-    cdnTags(ui),
+    // What runs in the page of the keys can open the server to somebody else for
+    // good, so it loads nothing from another host. It shows no terminal either.
+    kind === "ssh-keys" ? "" : cdnTags(ui),
     plain ? scriptTag(ui.assets_path, pyStr(file)) : "",
     react,
     "<body>",

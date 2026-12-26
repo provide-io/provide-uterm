@@ -30,15 +30,14 @@ over HTTP and WebSockets, but for what is named below the table:
 | Session webhooks | `POST`, `GET` and `DELETE` under `/api/sessions/{id}/webhooks`; signed deliveries under [the egress rules](../conformance/EGRESS_GUARD.md) |
 | Connection profiles | the six routes under `/api/profiles`, kept in `profiles.directory` |
 | Graphical targets | the five routes under `/api/graphical-targets`, with those of `[[graphical_targets]]` |
-| Consoles | `POST /worker/{id}/gui/attach`; `gui/screenshot`, `click`, `type`, `key`, `drag` and the `gui/vnc` relay under a hijack lease; RFB only |
+| Consoles | `POST /worker/{id}/gui/attach`; `gui/screenshot`, `click`, `type`, `key`, `drag` and the `gui/vnc` relay under a hijack lease; RFB and litevirt |
 | Web interface | the six pages below `ui.app_path`; with `--frontend-dir`, the frontend's files below `ui.assets_path` |
 | Probes | `/api/health`, `/healthz`, `/readyz` |
 | Tunnels and share links | `POST /api/connect`, `POST /api/tunnels`, `DELETE` and `POST …/rotate` of `/api/tunnels/{id}/tokens`, and `/s/{id}`, which exchanges a link for a cookie; `WS /tunnel/{id}`, with the exchanges of a web server that is inspected or intercepted |
 | Operations | `/api/metrics`, `/api/metrics/prometheus`, `/api/security-posture`; the counters need credentials too |
 
 Sessions run on the `shell`, `telnet`, `ssh`, `websocket`, `pty` and `ushell`
-connectors. It does not serve litevirt consoles, sessions kept across a restart,
-or PAM logins and their capture. It authenticates in every mode of the
+connectors. It does not serve sessions kept across a restart, or PAM logins and their capture. It authenticates in every mode of the
 reference, webhook included. It refuses to start with a setting whose protection
 it does not implement; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.
@@ -598,6 +597,11 @@ Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 ## DeckMux (collaborative presence)
 
 Real-time collaborative presence for terminal sessions. Enabled per session with `presence: true`.
+
+On the server, `user_id` is the tenant, a slash and the subject of whoever signed in
+(`acme/alice`; `/alice` for somebody without a tenant), and `name` is what to show. It
+is one person however many tabs they have. A browser without an identity gets an id of
+its own. The Worker names connections, not people.
 
 | Capability | FastAPI backend | Cloudflare backend |
 |---|---|---|

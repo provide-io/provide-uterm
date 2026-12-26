@@ -9,6 +9,7 @@
  * Port of `provide.uterm.shell.commands.render`.
  */
 
+import type { LoadCodec } from "../render/codecs.ts";
 import { imageToAnsiFrames } from "../render/picture.ts";
 import type { CommandResult } from "./dispatcher.ts";
 import { answered, CommandError, fetched, MAX_FPS, parseFlags } from "./flags.ts";
@@ -18,10 +19,11 @@ import type { Send } from "./web.ts";
 const USAGE = "render [--mode truecolor|256|16] [--cols N] [--rows N] [--fps N] [--loop] <url>";
 
 /** Fetch a picture and draw it. */
-export function render(argument: string, send?: Send): Promise<CommandResult> {
+export function render(argument: string, send?: Send, codec?: LoadCodec): Promise<CommandResult> {
   return answered(async () => {
     const flags = parseFlags(argument, USAGE, true);
-    const picture = await imageToAnsiFrames(await fetched(flags.url, send), flags).catch((error: Error) => {
+    const file = await fetched(flags.url, send);
+    const picture = await imageToAnsiFrames(file, { ...flags, codec }).catch((error: Error) => {
       throw new CommandError(`cannot decode image: ${error.message}`);
     });
     const fps = flags.fps ?? Math.min(picture.fps, MAX_FPS);

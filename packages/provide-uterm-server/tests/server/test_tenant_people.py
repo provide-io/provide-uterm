@@ -19,9 +19,10 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 
+from provide.uterm.control_channel import encode_control_frame
 from provide.uterm.pty.pam_listener import PamEvent
 from provide.uterm.server.authorization import AuthorizationService
-from provide.uterm.server.bridge.identity import Principal, identity_in, identity_of, only_watches
+from provide.uterm.server.bridge.identity import Principal, only_watches
 from provide.uterm.server.capture_state import CaptureStateStore
 from provide.uterm.server.config_schema_session import SessionDefinition
 from provide.uterm.server.models import PamConfig
@@ -195,11 +196,22 @@ async def test_a_grant_for_one_session_reaches_that_one_in_any_tenant() -> None:
     assert not await az.belongs(Principal("share:s:viewer", tenant_id="globex"), _definition())
 
 
-def test_who_somebody_is_among_all_tenants() -> None:
-    assert identity_of(Principal("alice", tenant_id="acme")) == identity_in("acme", "alice") == "acme/alice"
-    assert identity_of(Principal("acme/alice")) == identity_in(None, "acme/alice") == "/acme/alice"
-    assert identity_of(None) is identity_of(object()) is None
+def test_a_browser_that_nobody_judged_is_no_watcher_from_outside() -> None:
     assert not only_watches(object())
+
+
+def test_a_namesake_from_elsewhere_is_somebody_else_in_a_session(tmp_path: Path) -> None:
+    """Whoever runs the server had the name of the owner, and was the owner among the people in the session."""
+    root = person("alice", "admin", None)
+    with (
+        shared_server(tmp_path) as client,
+        client.websocket_connect("/ws/browser/acmes/term", headers=ALICE) as alice,
+        client.websocket_connect("/ws/browser/acmes/term", headers=root) as admin,
+    ):
+        users = heard(admin, is_type("presence_sync"))[-1]["users"]
+        assert [(user["user_id"], user["name"]) for user in users] == [("acme/alice", "alice"), ("/alice", "alice")]
+        alice.send_text(encode_control_frame({"type": "control_request"}))
+        assert heard(admin, is_type("control_transfer"))[-1]["to_user_id"] == "acme/alice"
 
 
 # -- sessions that have ended ----------------------------------------------------

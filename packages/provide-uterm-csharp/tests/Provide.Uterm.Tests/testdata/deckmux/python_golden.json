@@ -256,7 +256,7 @@
   "presence_update_wire": [
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -274,14 +274,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 3.7}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -299,14 +299,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 3.0}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -324,14 +324,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 3}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -349,14 +349,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": \"abc\"}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -374,14 +374,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": null}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -402,14 +402,14 @@
         ],
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"total_lines\": [1, \"a\"]}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": true,
         "initials": "AL",
         "is_owner": true,
@@ -427,14 +427,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"cols\": true}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 123456789012345678901234567890,
         "initials": "AL",
         "is_owner": true,
@@ -452,14 +452,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"cols\": 123456789012345678901234567890}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -479,14 +479,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"rows\": {\"a\": 1}}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -504,14 +504,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": 1,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"typing\": 1}",
       "warning_reset": true
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -529,14 +529,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": 0,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"typing\": 0}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -554,14 +554,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": "yes",
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"typing\": \"yes\"}",
       "warning_reset": true
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -579,14 +579,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": "",
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"typing\": \"\"}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -604,14 +604,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": null,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"typing\": null}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -629,14 +629,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": [],
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"typing\": []}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -656,14 +656,14 @@
         "typing": {
           "a": 1
         },
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"typing\": {\"a\": 1}}",
       "warning_reset": true
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -681,14 +681,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": true,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"typing\": true}",
       "warning_reset": true
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -706,14 +706,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": [1, 2]}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -728,14 +728,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": []}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -753,14 +753,14 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": \"aé\"}",
       "warning_reset": false
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -778,7 +778,7 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": {\"a\": 1, \"b\": 2}}",
       "warning_reset": false
@@ -810,7 +810,7 @@
     },
     {
       "broadcast": {
-        "color": "#3498db",
+        "color": "#00bcd4",
         "cols": 0,
         "initials": "AL",
         "is_owner": true,
@@ -828,7 +828,7 @@
         "total_lines": 0,
         "type": "presence_update",
         "typing": false,
-        "user_id": "u1"
+        "user_id": "/u1"
       },
       "raw": "{\"type\": \"presence_update\", \"selection\": {}}",
       "warning_reset": false

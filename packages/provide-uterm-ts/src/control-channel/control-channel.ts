@@ -113,9 +113,6 @@ export function encodeTerminalData(data: string): string {
   return data.replaceAll(DLE, DLE + DLE);
 }
 
-/** Frames whose numbers keep the spelling Python reads and writes them with. */
-const EXACT_NUMBER_FRAMES: ReadonlySet<unknown> = new Set(["identity", "presence_update"]);
-
 /**
  * Encode a control payload for the inline stream.
  *
@@ -294,11 +291,10 @@ export class ControlFrameDecoder {
     } catch (error) {
       throw this.#reportError((error as Error).message);
     }
-    // An identity frame is signed over its numbers as Python prints them, and a
-    // presence update is measured and sent on that way, but `JSON.parse` has
-    // already lost whether a 3 was written 3.0. Every other frame's consumers
-    // want plain numbers.
-    return EXACT_NUMBER_FRAMES.has(record.type) ? (pyJsonLoads(raw) as Record<string, unknown>) : record;
+    // A presence update is measured and sent on with its numbers as Python
+    // prints them, but `JSON.parse` has already lost whether a 3 was written
+    // 3.0. Every other frame's consumers want plain numbers.
+    return record.type === "presence_update" ? (pyJsonLoads(raw) as Record<string, unknown>) : record;
   }
 
   /**

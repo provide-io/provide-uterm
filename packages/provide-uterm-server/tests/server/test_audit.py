@@ -60,7 +60,9 @@ def test_audit_event_emits_structured_log() -> None:
         audit_event(
             "session.create",
             principal="user1",
+            tenant_id="globex",
             session_id="s-123",
+            session_tenant_id="acme",
             source_ip="10.0.0.1",
             detail={"connector_type": "ssh"},
         )
@@ -68,13 +70,13 @@ def test_audit_event_emits_structured_log() -> None:
     args, kwargs = mock_log.info.call_args
     assert "audit action=%s" in args[0]
     assert args[1] == "session.create"
-    assert args[2] == "user1"
-    assert args[3] == "s-123"
-    assert args[4] == "10.0.0.1"
+    assert args[2:7] == ("user1", "globex", "s-123", "acme", "10.0.0.1")
     extra = kwargs["extra"]
     assert extra["audit"] is True
     assert extra["action"] == "session.create"
     assert extra["principal"] == "user1"
+    assert extra["tenant_id"] == "globex"
+    assert extra["session_tenant_id"] == "acme"
     assert extra["session_id"] == "s-123"
     assert extra["source_ip"] == "10.0.0.1"
     assert extra["detail"] == {"connector_type": "ssh"}
@@ -86,6 +88,7 @@ def test_audit_event_default_empty_fields() -> None:
         audit_event("auth.failure")
     extra = mock_log.info.call_args[1]["extra"]
     assert extra["principal"] == ""
+    assert extra["tenant_id"] is extra["session_tenant_id"] is None
     assert extra["session_id"] == ""
     assert extra["source_ip"] == ""
     assert extra["detail"] == {}

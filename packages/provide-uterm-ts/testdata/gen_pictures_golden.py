@@ -176,6 +176,9 @@ def _noise(size: tuple[int, int]) -> Image.Image:
 SIZES = [(7, 3), (16, 9)]
 #: The two directions, one at a time.
 LINES = [(12, 5), (12, 8), (5, 5)]
+#: Which direction comes first goes by how many lines go: of 10 x 20 pixels, the rows when
+#: there go more than twice as many of them as of the columns. The noise shows it.
+ORDERS = [(8, 7), (8, 8), (12, 9), (12, 10), (12, 11), (14, 3), (4, 3), (4, 4)]
 
 
 def _row(name: str, data: bytes, cols: int, rows: int) -> dict[str, Any]:
@@ -191,6 +194,9 @@ def _build() -> dict[str, Any]:
             rows.append(_row(f"{name}: {cols}x{height}", data, cols, height))
     for cols, height in LINES:
         rows.append(_row(f"12x10 pixels: {cols}x{height}", _saved(_slope("RGBA", (12, 10)), "PNG"), cols, height))
+    for cols, height in ORDERS:
+        noise = Image.merge("RGB", [_noise((10, 60)).crop((0, 20 * i, 10, 20 * i + 20)) for i in range(3)])
+        rows.append(_row(f"10x20 pixels: {cols}x{height}", _saved(noise, "PNG"), cols, height))
     return {"rows": rows}
 
 

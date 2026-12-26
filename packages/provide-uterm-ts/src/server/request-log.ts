@@ -22,8 +22,8 @@ export async function loggedRequest(
   { store }: Pick<SessionHub, "store">,
   logger: Logger,
 ): Promise<Response> {
-  const sent = request.headers.get("x-request-id") ?? "";
-  const requestId = REQUEST_ID.test(sent) ? sent : crypto.randomUUID();
+  const sent = request.headers.get("x-request-id");
+  const requestId = sent !== null && REQUEST_ID.test(sent) ? sent : crypto.randomUUID();
   // The path is as sent, percent-encoded.
   const line = { request_id: requestId, method: request.method, path: new URL(request.url).pathname };
   const started = performance.now();

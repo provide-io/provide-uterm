@@ -217,6 +217,19 @@ describe("StateStore worker lifecycle", () => {
     expect(state.lastActivityAt).toBe(424242);
   });
 
+  it("tells the workers nobody watches that have been silent for longer", () => {
+    let clock = NOW;
+    const registry = new WorkerRegistry<WorkerTermState>();
+    const store = new StateStore({ registry, maxBufferChars: golden.max_buffer_chars, now: () => clock });
+    store.getOrCreate("silent");
+    store.getOrCreate("watched").browsers.set({} as never, "viewer");
+    clock = NOW + 1;
+    store.getOrCreate("younger");
+    clock = NOW + 60;
+    expect(store.idleFor(59)).toEqual([{ workerId: "silent", idleS: 60 }]);
+    expect(store.idleFor(60)).toEqual([]);
+  });
+
   it("does nothing when stamping an unknown worker", () => {
     // The worker can disconnect between a frame arriving and being handled,
     // so this must not create state for a worker that has gone.

@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 ALICE = person("alice")
 BOB = person("bob", "viewer")
 ROOT = person("root", "admin")
+SYSTEM = person("root", "admin", None)
 STRANGER = person("root", "admin", "globex")
 # Only the line that a private key begins with.
 NO_PUBLIC_KEY = "-----BEGIN PRIVATE KEY-----"  # pragma: allowlist secret
@@ -69,10 +70,12 @@ def test_a_person_adds_their_own_key(server: Server) -> None:
         {
             "action": "ssh_key.add",
             "principal": "alice",
+            "tenant_id": "acme",
             "source_ip": "testclient",
             "detail": {
                 "fingerprint": fingerprint("laptop"),
                 "subject": "alice",
+                "tenant_id": "acme",
                 "name": "my laptop",
                 "role": "operator",
                 "expires_at": None,
@@ -95,6 +98,7 @@ def test_an_admin_gives_somebody_a_key(server: Server) -> None:
     )
     assert server.audited[0]["principal"] == "root"
     assert server.audited[0]["detail"]["subject"] == "deploy"
+    assert server.audited[0]["detail"]["tenant_id"] == "acme"
 
 
 @pytest.mark.parametrize("field", ["subject", "role", "expires_in_s"])
@@ -232,13 +236,20 @@ def test_who_sees_which_keys(server: Server) -> None:
     assert _list(server, ROOT) == []
     assert sorted(_list(server, ROOT, everybody=True)) == [("alice", "a"), ("bob", "b")]
     assert _list(server, STRANGER, everybody=True) == [("root", "c")]
-    # An admin without a tenant is not an admin of every tenant.
-    assert _list(server, person("root", "admin", None), everybody=True) == [("alice", "d")]
+    # An admin without a tenant is one of the whole server.
+    assert sorted(_list(server, SYSTEM, everybody=True)) == [
+        ("alice", "a"),
+        ("alice", "d"),
+        ("bob", "b"),
+        ("root", "c"),
+    ]
+    assert _list(server, SYSTEM) == []
+    assert server.client.get("/api/ssh-keys?all=true", headers=person("eve", tenant=None)).status_code == 403
     answer = server.client.get("/api/ssh-keys?all=true", headers=ALICE)
     assert (answer.status_code, answer.json()) == (403, {"detail": "admin role required"})
 
 
-@pytest.mark.parametrize("who", [ALICE, ROOT], ids=["the person", "an admin of the tenant"])
+@pytest.mark.parametrize("who", [ALICE, ROOT, SYSTEM], ids=["the person", "an admin of the tenant", "a system admin"])
 def test_who_removes_a_key(server: Server, who: dict[str, str]) -> None:
     server.add_key(ALICE)
     answer = _remove(server, who)
@@ -248,8 +259,14 @@ def test_who_removes_a_key(server: Server, who: dict[str, str]) -> None:
         {
             "action": "ssh_key.remove",
             "principal": who["x-uterm-principal"],
+            "tenant_id": who.get("x-uterm-tenant"),
             "source_ip": "testclient",
-            "detail": {"fingerprint": fingerprint("laptop"), "subject": "alice", "name": "laptop"},
+            "detail": {
+                "fingerprint": fingerprint("laptop"),
+                "subject": "alice",
+                "tenant_id": "acme",
+                "name": "laptop",
+            },
         }
     ]
 

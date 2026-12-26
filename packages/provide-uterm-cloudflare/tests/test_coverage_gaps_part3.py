@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import provide.uterm.cloudflare.cf_types  # noqa: F401
+import pytest
 from cf_js_values import JsNull
 from cf_tokens import JWKS_URL
 
@@ -204,6 +205,7 @@ class TestEntryDispatchGaps:
         resp = await d.fetch(req)
         assert resp.status == 404
 
+    @pytest.mark.usefixtures("frontend_is_built")
     async def test_share_page_with_context(self) -> None:
         """Lines 344-345: SPA response for share page with context."""
         d = _make_dev_default()

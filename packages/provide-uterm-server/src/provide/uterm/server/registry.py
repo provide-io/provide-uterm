@@ -348,6 +348,10 @@ class SessionRegistry:
         async with self._lock:
             return self._sessions.get(session_id)
 
+    def tenant_of(self, session_id: str) -> str | None:
+        session = self._sessions.get(session_id)
+        return None if session is None else session.tenant_id
+
     async def unknown_sessions(self, session_ids: Iterable[str]) -> list[str]:
         """The ids in ``session_ids`` with no definition, in one lock acquisition."""
         async with self._lock:
@@ -610,11 +614,7 @@ class SessionRegistry:
     ) -> dict[str, Any]:
         """Annotate a snapshot with how old it is and where it came from.
 
-        A snapshot carries a ``ts`` and nothing else about its provenance, so a
-        client polling this endpoint sees a screen with no way to distinguish
-        "the terminal is idle" from "the worker stopped answering an hour ago".
-        Both render as the same unchanging screen. The three fields added here
-        are the whole difference:
+        Its ``ts`` alone does not tell an idle terminal from a worker that is gone:
 
         * ``snapshot_age_ms``   -- how stale, or ``None`` if the snapshot has no
           usable ``ts`` (an old worker, or a hand-built one in tests).

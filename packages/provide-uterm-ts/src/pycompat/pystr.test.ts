@@ -121,6 +121,9 @@ describe("a string as the reference writes it down", () => {
     expect(pyRepr("\x1b[31m")).toBe("'\\x1b[31m'");
     expect(pyRepr("\x00")).toBe("'\\x00'");
     expect(pyRepr("\x7f")).toBe("'\\x7f'");
+    expect(pyRepr("\x9b31m\xa0\xad")).toBe("'\\x9b31m\\xa0\\xad'");
+    expect(pyRepr("\u200b\u2028\u202e\ufeff\u0378")).toBe("'\\u200b\\u2028\\u202e\\ufeff\\u0378'");
+    expect(pyRepr("\ud800\u{e0001}\u{10ffff}")).toBe("'\\ud800\\U000e0001\\U0010ffff'");
   });
 
   it("pads a one-digit escape to two", () => {

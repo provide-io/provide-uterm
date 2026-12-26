@@ -215,18 +215,6 @@ describe("the auth configuration", () => {
     expect(refused(() => validateAuthConfig(record.kwargs))).toBe(record.error);
   });
 
-  it("refuses to require a secret it was not given", () => {
-    // A server that starts here would reject every upstream identity frame at
-    // runtime instead.
-    for (const name of ["a proxy secret that is required and missing", "a proxy secret that is required and blank"]) {
-      expect(golden.auth.find((entry) => entry.name === name)?.error).toContain("upstream_proxy_secret is required");
-    }
-  });
-
-  it("does not mind a secret nobody asked for", () => {
-    expect(golden.auth.find((entry) => entry.name === "a proxy secret nobody required")?.error).toBeNull();
-  });
-
   it("refuses a combination that can never succeed", () => {
     // Verifying an IdP response signature without a shared secret is not
     // possible. Refusing at load time beats failing every request, or

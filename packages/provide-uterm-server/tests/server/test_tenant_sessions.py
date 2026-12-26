@@ -311,14 +311,16 @@ def test_who_watches_a_public_session_types_nothing_and_meets_nobody(client: Tes
         ):
             hello = heard(colleague, is_type("hello"))[-1]
             assert (hello["role"], hello["presence_enabled"]) == ("operator", True)
-            assert [user["user_id"] for user in heard(colleague, is_type("presence_sync"))[-1]["users"]] == ["carol"]
+            assert [user["user_id"] for user in heard(colleague, is_type("presence_sync"))[-1]["users"]] == [
+                "acme/carol"
+            ]
             for kind in ("presence_update", "queued_input", "control_request"):
                 watcher.send_text(encode_control_frame({"type": kind, "typing": True, "keys": "x"}))
             watcher.send_text(encode_terminal_data("rm -rf\r"))
             watcher.send_text(encode_control_frame({"type": "hijack_request"}))
             refused = heard(watcher, is_type("error"))
             colleague.send_text(encode_control_frame({"type": "presence_update", "typing": True}))
-            assert heard(colleague, is_type("presence_update"))[-1]["user_id"] == "carol"
+            assert heard(colleague, is_type("presence_update"))[-1]["user_id"] == "acme/carol"
             colleague.send_text(encode_terminal_data("ls\r"))
             typed = heard(worker, lambda frame: "ls" in str(frame))
             worker.send_text(encode_terminal_data("a screen for everybody"))

@@ -11,6 +11,7 @@
  * `session-output-routes.ts`.
  */
 
+import { SESSION_LIFECYCLES } from "../bridge/index.ts";
 import type { InputMode } from "../hub/index.ts";
 import { pyStr, pyStrip } from "../pycompat/index.ts";
 import { auditEvent } from "./audit-event.ts";
@@ -155,6 +156,38 @@ async function remove(app: AppServices, call: RouteCall): Promise<Response> {
   return Response.json({ ok: true });
 }
 
+/** What there is to choose the sessions of a bulk delete by. */
+const BULK_FIELDS: ReadonlySet<string> = new Set(["state", "older_than_s"]);
+
+const STATES: readonly unknown[] = SESSION_LIFECYCLES.toSorted();
+
+/**
+ * The filter of a bulk delete, or the refusal when it is not all understood.
+ *
+ * Passing over a field, or taking a value that says nothing for no value, would
+ * delete more than was asked for. An empty filter is every session.
+ */
+function bulkFilter(body: Readonly<Record<string, unknown>>): Record<string, unknown> | Response {
+  const { filter, ...others } = body;
+  if (typeof filter !== "object" || filter === null || Array.isArray(filter)) {
+    return refusal(422, "filter must be an object");
+  }
+  if (Object.keys(others).length > 0) {
+    return refusal(422, "nothing but filter may be given");
+  }
+  if (Object.keys(filter).some((field) => !BULK_FIELDS.has(field))) {
+    return refusal(422, "sessions can only be filtered by state and older_than_s");
+  }
+  const chosen = filter as Record<string, unknown>;
+  if ("state" in chosen && !STATES.includes(chosen.state)) {
+    return refusal(422, `state must be one of ${STATES.join(", ")}`);
+  }
+  if ("older_than_s" in chosen && chosen.older_than_s === null) {
+    return refusal(422, "older_than_s must be a finite number");
+  }
+  return chosen;
+}
+
 /** Remove every session in a state, or stopped for so long, or both. */
 async function bulkRemove(app: AppServices, call: RouteCall): Promise<Response> {
   if (!(await app.hub.authorization.isAdmin(call.principal))) {
@@ -164,20 +197,19 @@ async function bulkRemove(app: AppServices, call: RouteCall): Promise<Response> 
   if (body instanceof Response) {
     return body;
   }
-  const { filter = {} } = body;
-  if (typeof filter !== "object" || filter === null || Array.isArray(filter)) {
-    return refusal(422, "filter must be an object");
+  const filter = bulkFilter(body);
+  if (filter instanceof Response) {
+    return filter;
   }
-  const { state: wanted = "" } = filter as Record<string, unknown>;
-  const state = pyStrip(pyStr(wanted));
-  const olderThanS = finiteNumber(filter as Record<string, unknown>, "older_than_s");
+  const { state } = filter;
+  const olderThanS = finiteNumber(filter, "older_than_s");
   if (olderThanS instanceof Response) {
     return olderThanS;
   }
   const now = app.clock();
   const chosen = app.registry
     .statuses()
-    .filter((status) => state === "" || status.lifecycle_state === state)
+    .filter((status) => state === undefined || status.lifecycle_state === state)
     .filter(({ stopped_at }) => olderThanS === undefined || (stopped_at !== null && now - stopped_at >= olderThanS))
     .map((status) => status.session_id);
   for (const sessionId of chosen) {

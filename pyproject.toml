@@ -632,6 +632,9 @@ source_paths = [
     "src/provide/uterm/bridge/coordinator.py",
     # DeckMux presence service — split out of DeckMuxMixin in #6 follow-up.
     "src/provide/uterm/deckmux/_service.py",
+    # Who somebody is among the people of every tenant: owners, leases, quotas,
+    # fan-out groups and presence are all compared by it.
+    "src/provide/uterm/identity.py",
     # pam_owner_hook.py — the capture-owner hook client (Decision 1 of the
     #   capture-session-ownership ARD). Security-critical: it signs the hook
     #   request, verifies the response, fingerprints SSH keys, and validates the
@@ -664,6 +667,7 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm/tests/deckmux/test_edge.py",
     "packages/provide-uterm/tests/deckmux/test_service_mutants.py",
     "packages/provide-uterm/tests/deckmux/test_connections.py",
+    "packages/provide-uterm/tests/test_identity.py",
     "packages/provide-uterm-platform/tests/pty/test_validate.py",
     "packages/provide-uterm-platform/tests/pty/test_uid_map.py",
     "packages/provide-uterm-platform/tests/pty/test_capture.py",

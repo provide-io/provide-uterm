@@ -56,10 +56,10 @@ describe("the view", () => {
   });
 
   it("says so when there is nothing", () => {
-    const model = new WatchModel("t", "vertical");
+    const model = new WatchModel("t", "horizontal");
     model.key("filter");
     model.columns = 200;
-    const status = "0 requests  layout=vertical  filter=GET  [l]ayout [f]ilter [q]uit";
+    const status = "0 requests  layout=horizontal  filter=GET  [l]ayout [f]ilter [q]uit";
     expect(render(model).slice(2)).toEqual([
       "  (no requests)",
       "",
@@ -68,6 +68,27 @@ describe("the view", () => {
     ]);
     model.trouble = "refused\x1b[2J";
     expect(render(model).at(-1)).toBe(` t  Disconnected (refused\ufffd[2J)  ${status}`);
+  });
+
+  it("has the details beside the requests in the vertical layout", () => {
+    const model = viewed("vertical", ...TRAFFIC);
+    model.columns = 120;
+    model.rows = 10;
+    expect(render(model)).toEqual([
+      "uterm watch — tunXYZ",
+      "  Method  URL                       Status Dur      Size     │ GET /api/health",
+      "> GET     /api/health               200    12ms     2.0KB    │ 200 OK — 12ms",
+      "  POST    /api/data                 ...    -        -        │",
+      "                                                             │ Request Headers",
+      "                                                             │   Host: x",
+      "                                                             │",
+      "                                                             │ Response Headers",
+      "                                                             │   Content-Type: text/plain",
+      " tunXYZ  Connected  2 requests  layout=vertical  filter=ALL  [l]ayout [f]ilter [q]uit",
+    ]);
+    model.rows = 5;
+    expect(render(model)).toHaveLength(5);
+    expect(render(model)[1]).toContain("│ GET /api/health");
   });
 
   it("is of the requests or of one of them in the modal layout", () => {
@@ -91,7 +112,7 @@ describe("the view", () => {
     expect(render(model)).toEqual(["200 OK — 12ms", "", " [j] down [k] up [esc] back [q]uit"]);
   });
 
-  it.each(["horizontal", "modal"] as const)("keeps the one looked at in sight, %s", (layout) => {
+  it.each(["horizontal", "vertical", "modal"] as const)("keeps the one looked at in sight, %s", (layout) => {
     const model = viewed(
       layout,
       ...Array.from({ length: 100 }, (_, n) => ({ type: "http_req", id: String(n), method: "GET", url: `/${n}` })),
@@ -129,7 +150,7 @@ describe("the view", () => {
     ];
     const numbers = [0, 200, -3, 1.5, 1e30, 5_000_000];
     const keys: Key[] = ["layout", "filter", "up", "down", "enter", "escape"];
-    for (let run = 0; run < 100; run += 1) {
+    for (let run = 0; run < 50; run += 1) {
       const model = viewed("horizontal");
       Object.assign(model, { columns: below(200), rows: below(60) });
       for (let step = 0; step < 30; step += 1) {

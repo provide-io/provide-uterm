@@ -24,6 +24,7 @@ class _FakeHub(DeckMuxMixin):
 class _FakePrincipal:
     subject_id: str
     display_name: str = ""
+    tenant_id: str = "acme"
 
 
 class _FakeWS:
@@ -345,7 +346,7 @@ async def test_authenticated_disconnect_uses_subject_id() -> None:
     hub.broadcast.assert_called_once()
     msg = hub.broadcast.call_args[0][1]
     assert msg["type"] == "presence_leave"
-    assert msg["user_id"] == "alice"
+    assert msg["user_id"] == "acme/alice"
 
 
 @pytest.mark.asyncio

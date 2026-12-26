@@ -11,6 +11,7 @@
  * it calls applied is shown to be in `setting-applied.test.ts`.
  */
 
+import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -48,9 +49,14 @@ const named = (handling: SettingHandling): string[] =>
 /** A value that would betray itself in a message. */
 const TELLTALE = "https://telltale.example/x";
 
+const GATEWAY_KEY = generateKeyPairSync("ec", {
+  namedCurve: "P-256",
+  publicKeyEncoding: { type: "spki", format: "pem" },
+}).publicKey;
+
 /** What some settings have to be, or be next to, to pass the schema. */
 const PARTICULAR: Readonly<Record<string, Document>> = {
-  "auth.require_upstream_proxy_secret": { require_upstream_proxy_secret: true, upstream_proxy_secret: TELLTALE },
+  "auth.gateways": { gateways: [{ id: "office", public_key: GATEWAY_KEY }] },
   "control_plane.backend": { backend: "sqlite", database_url: TELLTALE },
   "session_persistence.persist_capture": { persist_capture: true, state_dir: "/telltale" },
   "session_persistence.previous_keep_days": { previous_keep_days: 1, state_dir: "/telltale" },
@@ -142,7 +148,7 @@ describe("a setting that must not be ignored", () => {
     const warn = vi.fn<Logger["warn"]>();
     const document = {
       server: { title: "x" },
-      recording: { retention_s: 60 },
+      recording: { screen_interval_s: 60 },
       control_plane: { backend: "sqlite", database_url: "sqlite:///x" },
     };
     let message = "";
@@ -153,7 +159,7 @@ describe("a setting that must not be ignored", () => {
     }
     expect(message.split("\n").map((line) => line.split(":")[0])).toEqual([
       "control_plane.backend",
-      "recording.retention_s",
+      "recording.screen_interval_s",
     ]);
     expect(warn).not.toHaveBeenCalled();
   });

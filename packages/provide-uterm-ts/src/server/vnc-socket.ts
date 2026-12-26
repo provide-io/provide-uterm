@@ -77,7 +77,7 @@ async function refused(
   workerId: string,
   hijackId: string,
 ): Promise<string | undefined> {
-  if (!(await mayAttach(app, principal, workerId)) || highestRole(principal) === "viewer") {
+  if (highestRole(principal) === "viewer") {
     return INSUFFICIENT;
   }
   const lease = app.hub.liveLease(workerId, hijackId);
@@ -87,7 +87,8 @@ async function refused(
   if (lease.acquiredBy !== undefined && lease.acquiredBy !== principal.subject_id) {
     return "hijack lease not owned by caller";
   }
-  return undefined;
+  // The lease does not stand for the rights: it outlives the one that it was taken by.
+  return (await mayAttach(app, principal, workerId)) ? undefined : INSUFFICIENT;
 }
 
 /** What a browser sends, as the bytes they are and however it cut them up. */

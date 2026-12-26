@@ -69,6 +69,18 @@ def _the_key_set_is_known(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(worker_jwt._JWKS_CACHE, JWKS_URL, (float("inf"), JWKS))
 
 
+@pytest.fixture
+def frontend_is_built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Have a build of the frontend in the deployment, and no other. @returns its folder."""
+    from cf_frontend_build import write_build
+    from provide.uterm.cloudflare.ui import assets
+
+    folder = tmp_path / "frontend"
+    write_build(folder)
+    monkeypatch.setattr(assets, "_folders", lambda: iter([folder]))
+    return folder
+
+
 def _have_doubles_answer_as_the_edge_does() -> list[str]:
     """Take down every key that a double of the registry answers with ``None``.
 

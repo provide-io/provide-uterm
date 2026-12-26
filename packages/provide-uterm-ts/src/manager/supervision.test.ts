@@ -247,3 +247,21 @@ describe("an id fit to name a path, a log file and a command argument", () => {
     expect(() => scopeWorkerTokens(environment, id, "fleet-secret")).toThrow("Invalid agent id");
   });
 });
+
+describe("an id with a number nobody counts to", () => {
+  it("does not use up the names there are", () => {
+    expect(parseAgentIndex("agent_1000000000000")).toBe(1e12);
+    const huge = "agent_99999999999999999999999";
+    expect(parseAgentIndex(huge)).toBeUndefined();
+    const namer = new AgentNamer();
+    namer.noteAgentId(huge);
+    expect(namer.allocate({ agents: [huge], processes: [] })).toBe("agent_000");
+  });
+
+  it("is given out in a row", () => {
+    const namer = new AgentNamer();
+    const registry = { agents: ["agent_004"], processes: [] };
+    expect(namer.reserve(registry, 3)).toBe(5);
+    expect(namer.allocate(registry)).toBe("agent_008");
+  });
+});

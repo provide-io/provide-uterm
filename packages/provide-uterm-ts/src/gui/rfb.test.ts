@@ -492,10 +492,10 @@ describe("the colours of a screenshot", () => {
   });
 });
 
-describe("connect", () => {
+describe("the handshake over a stream", () => {
   it("completes the handshake and asks for a full update first", async () => {
     const stream = new ScriptedStream(handshake(8, 4));
-    const session = await RfbGraphicalSession.connect("host", 5900, { dial: () => stream });
+    const session = await RfbGraphicalSession.over(stream);
 
     expect([session.width, session.height]).toEqual([8, 4]);
     const sent = stream.sent();
@@ -506,16 +506,8 @@ describe("connect", () => {
 
   it("destroys the stream when the handshake fails", async () => {
     const stream = new ScriptedStream(Buffer.from("HTTP/1.1 200", "ascii"));
-    await expect(RfbGraphicalSession.connect("host", 5900, { dial: () => stream })).rejects.toThrow(
-      "not an RFB server",
-    );
+    await expect(RfbGraphicalSession.over(stream)).rejects.toThrow("not an RFB server");
     expect(stream.destroyed).toBe(true);
-  });
-
-  it("dials for real when no dial is injected", async () => {
-    // Nothing listens on port 1, so this exercises the default netConnect path
-    // and its failure, without a fixture standing in for the socket.
-    await expect(RfbGraphicalSession.connect("127.0.0.1", 1)).rejects.toThrow();
   });
 
   it("does not ask for another update once closed mid-batch", async () => {

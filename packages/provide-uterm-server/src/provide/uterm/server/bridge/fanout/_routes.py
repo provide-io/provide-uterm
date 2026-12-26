@@ -26,11 +26,11 @@ except ImportError as _e:  # pragma: no cover
     raise ImportError("fastapi is required for fanout routes: pip install 'provide-uterm[websocket]'") from _e
 
 from provide.telemetry import get_logger
+from provide.uterm.identity import identity_in
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.bridge.fanout._controller import FanOutGroupRejectedError
 from provide.uterm.server.bridge.fanout._models import FanOutGroup, FanOutResult
 from provide.uterm.server.bridge.hub.ext import without_secrets
-from provide.uterm.server.bridge.identity import identity_in
 from provide.uterm.server.bridge.rest_helpers import PromptRegexError
 from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES, is_session_id_text
 from provide.uterm.server.routes._helpers import finite_number, whole_number
@@ -121,15 +121,16 @@ def _get_controller(hub: TermHub) -> FanOutController:
     return ctrl
 
 
-def record_send(group_id: str, data: str, result: FanOutResult, *, principal: str) -> None:
+def record_send(group_id: str, data: str, result: FanOutResult, *, principal: Principal) -> None:
     """Put into the audit log what was sent to a group, over whichever way it came."""
     command = without_secrets(data)[:120]
     audit_event(
         "fanout.send",
-        principal=principal,
+        principal=principal.subject_id,
+        tenant_id=principal.tenant_id,
         detail={"group_id": group_id, "send_id": result.send_id, "command": command},
     )
-    logger.info("fanout_send group_id=%s send_id=%s principal=%s", group_id, result.send_id, principal)
+    logger.info("fanout_send group_id=%s send_id=%s principal=%s", group_id, result.send_id, principal.subject_id)
 
 
 def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
@@ -207,7 +208,12 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             return JSONResponse({"error": exc.public_message}, status_code=400)
         except PromptRegexError as exc:
             return JSONResponse({"error": exc.message}, status_code=400)
-        audit_event("fanout.create_group", principal=principal.subject_id, detail={"group_id": group_id, "name": name})
+        audit_event(
+            "fanout.create_group",
+            principal=principal.subject_id,
+            tenant_id=principal.tenant_id,
+            detail={"group_id": group_id, "name": name},
+        )
         logger.info("fanout_group_created group_id=%s principal=%s", group_id, principal.subject_id)
         return {"group_id": group_id, "name": name, "session_count": len(worker_ids)}
 
@@ -230,7 +236,12 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
         if existing.created_by != _identity(principal):
             return JSONResponse({"error": "only the group creator can delete it"}, status_code=403)
         await ctrl.delete_group(group_id, principal=_identity(principal))
-        audit_event("fanout.delete_group", principal=principal.subject_id, detail={"group_id": group_id})
+        audit_event(
+            "fanout.delete_group",
+            principal=principal.subject_id,
+            tenant_id=principal.tenant_id,
+            detail={"group_id": group_id},
+        )
         logger.info("fanout_group_deleted group_id=%s principal=%s", group_id, principal.subject_id)
         return JSONResponse(status_code=204, content=None)
 
@@ -252,7 +263,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             quiesce_ms=quiesce_ms,
             max_response_ms=max_response_ms,
         )
-        record_send(group_id, data, result, principal=principal.subject_id)
+        record_send(group_id, data, result, principal=principal)
         return {
             "group_id": result.group_id,
             "send_id": result.send_id,
@@ -283,6 +294,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
         audit_event(
             "fanout.grant_access",
             principal=principal.subject_id,
+            tenant_id=principal.tenant_id,
             detail={"group_id": group_id, "grantee": grantee},
         )
         logger.info("fanout_grant group_id=%s grantee=%s principal=%s", group_id, grantee, principal.subject_id)

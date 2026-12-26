@@ -235,7 +235,9 @@ async def update_previous_session(request: Request, session_id: SessionId) -> di
     audit_event(
         "previous_session.update",
         principal=p.subject_id,
+        tenant_id=p.tenant_id,
         session_id=session_id,
+        session_tenant_id=kept.definition.tenant_id,
         source_ip=source_ip(request),
         detail=changes,
     )

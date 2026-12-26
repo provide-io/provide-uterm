@@ -112,6 +112,8 @@ async def test_keys_are_listed_by_tenant_and_subject_the_oldest_first(plane: Any
     # No tenant is not every tenant.
     assert await listed(None) == ["f"]
     assert await listed("") == []
+    everyone = [record.fingerprint[-1] for record in await _do(plane, "list_every_ssh_key")]
+    assert everyone == ["d", "c", "a", "b", "e", "f"]
 
 
 async def test_a_key_is_removed_once(plane: Any) -> None:

@@ -250,8 +250,10 @@ Tools include `session_create`, `session_read`, `session_subscribe`, `hijack_beg
 Orchestrate fleets of terminal workers:
 
 ```bash
-uterm-manager --config swarm.yaml
+uterm-manager --host 127.0.0.1 --port 2272
 ```
+
+By itself it watches the agents that register with it. To start agents as well, build the manager with `create_manager_app` and a `worker_registry` that names your worker modules.
 
 Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, timeseries metrics, and WebSocket status broadcasting. See [provide-uterm-platform](https://github.com/provide-io/provide-uterm/tree/main/packages/provide-uterm-platform).
 
@@ -317,9 +319,9 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 **Served server backends** — Python (FastAPI), Go, C#, Rust, and Cloudflare
 Workers/Durable Objects. The TypeScript package `provide-uterm-ts` is a
 **partial** backend: `uterm-ts server` serves what the reference serves, but not
-yet PAM logins and their capture, any state but the recordings and connection
-profiles that outlives the process, or litevirt consoles, and it has no
-`uterm-manager`. `served`, `unserved`, `unsupported`, `partial`, and `N/A`
+yet PAM logins and their capture, or any state but the recordings and connection
+profiles that outlives the process. Its manager is
+`uterm-ts manager`. `served`, `unserved`, `unsupported`, `partial`, and `N/A`
 mean one thing each across every parity table — see
 [Parity Labels](https://github.com/provide-io/provide-uterm/blob/main/docs/parity-labels.md).
 

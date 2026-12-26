@@ -40,6 +40,9 @@ What the verifier has to catch, and what this records:
   very end and nowhere else, so a last line with any other byte that is no UTF-8
   is no torn record. It stays, and the alarm is raised.
 
+* **A name without its tenant.** A record says of which tenant its person and
+  its session are, ``null`` for none, and is no record without saying it.
+
 * **What is written verifies.** ``written`` is one event on an empty log, its
   strings and its ``detail`` as JSON text, and the ``line`` it becomes, in any order of its fields. A lone
   surrogate is replaced by U+FFFD. A detail that a verifier could not read back
@@ -90,7 +93,10 @@ def _chain(count: int) -> list[dict[str, Any]]:
             # such characters as themselves and a serialiser that escaped them
             # would hash differently.
             "principal": ["ada", "bob", "ådæ ☃"][index % 3],
+            # The first is of a tenant in a session of another, the second of none.
+            "tenant_id": ["acme", None, "globex"][index % 3],
             "session_id": f"sess-{index + 1}",
+            "session_tenant_id": ["globex", "acme", None][index % 3],
             "source_ip": "203.0.113.7",
             "detail": {"note": f"record {index + 1} — ☃", "n": index},
             "prev_hash": prev,
@@ -152,6 +158,19 @@ def _tampered() -> list[tuple[str, list[dict[str, Any]]]]:
     genesis = copy.deepcopy(_chain(3))
     genesis[0]["prev_hash"] = "f" * 64
     cases.append(("the first record unlinked", genesis))
+
+    tenant = copy.deepcopy(_chain(3))
+    tenant[0]["tenant_id"] = "globex"
+    cases.append(("somebody of another tenant", tenant))
+
+    session_tenant = copy.deepcopy(_chain(3))
+    session_tenant[1]["session_tenant_id"] = None
+    cases.append(("a session of no tenant", session_tenant))
+
+    for field in ("tenant_id", "session_tenant_id"):
+        untold = copy.deepcopy(_chain(3))
+        del untold[2][field]
+        cases.append((f"no {field}", untold))
 
     missing = copy.deepcopy(_chain(2))
     del missing[1]["principal"]
@@ -274,13 +293,27 @@ WRITTEN: list[tuple[str, str, str]] = [
     ("a detail one deeper", '"ada"', '{"\u00e9":' + "[" * 63 + "0" + "]" * 63 + "}"),
     ("a detail far deeper", '"ada"', '{"a":' + "[" * 200 + '"\u2603"' + "]" * 200 + "}"),
 ]
+#: ``(name, tenant_id, session_tenant_id)`` of one more event each, by ada and without a detail.
+WRITTEN_OF: list[tuple[str, str | None, str | None]] = [
+    ("somebody of a tenant", "acme", None),
+    ("a session of a tenant", None, "globex"),
+    ("both of one", "acme", "acme"),
+]
 
 
-def _written_case(name: str, principal: str, detail: str) -> dict[str, Any]:
+def _written_case(
+    name: str, principal: str, detail: str, tenant_id: str | None = None, session_tenant_id: str | None = None
+) -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "audit.log"
         chain = audit_chain.AuditChain(path, clock=lambda: 1_700_000_000.5, mono=lambda: 1000)
-        chain.append("session.bulk_delete", principal=json.loads(principal), detail=json.loads(detail))
+        chain.append(
+            "session.bulk_delete",
+            principal=json.loads(principal),
+            tenant_id=tenant_id,
+            session_tenant_id=session_tenant_id,
+            detail=json.loads(detail),
+        )
         assert audit_chain.verify_audit_log(path).ok
         return {
             "name": name,
@@ -288,6 +321,8 @@ def _written_case(name: str, principal: str, detail: str) -> dict[str, Any]:
             "mono_ns": 1000,
             "action": "session.bulk_delete",
             "principal_json": principal,
+            "tenant_id": tenant_id,
+            "session_tenant_id": session_tenant_id,
             "detail_json": detail,
             "line": path.read_text(encoding="utf-8"),
         }
@@ -402,7 +437,9 @@ def main() -> None:
             mono_ns=1000,
             action="session_create",
             principal="ada",
+            tenant_id="acme",
             session_id="sess-1",
+            session_tenant_id=None,
             source_ip="203.0.113.7",
             detail={"z": 1, "a": {"nested": True}},
             prev_hash=audit_chain.GENESIS_HASH,
@@ -482,7 +519,8 @@ def main() -> None:
         ],
         "torn": [{"name": name, **asyncio.run(_start(text, head))} for name, text, head in _torn_logs()],
         "torn_bytes": [{"name": name, **asyncio.run(_start_bytes(data, head))} for name, data, head in _torn_bytes()],
-        "written": [_written_case(*case) for case in WRITTEN],
+        "written": [_written_case(*case) for case in WRITTEN]
+        + [_written_case(name, '"ada"', "{}", *tenants) for name, *tenants in WRITTEN_OF],
         "max_record_depth": audit_chain.MAX_RECORD_DEPTH,
         "unreadable": [
             {"name": name, "bytes_hex": data.hex(), "result": _verify_bytes(data)} for name, data in _unreadable_logs()

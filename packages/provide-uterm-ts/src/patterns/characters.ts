@@ -98,7 +98,7 @@ export function charactersOf(part: Single, flags: number): bigint {
     return (flags & DOTALL) === 0 ? EVERY & ~NEWLINE : EVERY;
   }
   const isSet = part.op === "in";
-  const members: readonly Member[] = isSet ? part.members : [{ op: "literal", code: part.code }];
+  const members: readonly Member[] = isSet ? part.members : [{ op: "range", first: part.code, last: part.code }];
   let may = NOTHING;
   let surely = NOTHING;
   for (const member of members) {

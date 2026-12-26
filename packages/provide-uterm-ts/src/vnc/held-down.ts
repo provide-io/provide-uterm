@@ -25,11 +25,6 @@ export class HeldDown implements ByteSink {
     this.#upstream = upstream;
   }
 
-  /** Whether there is anything to let go of. */
-  get anything(): boolean {
-    return this.#keys.size > 0 || this.#pointer !== undefined;
-  }
-
   /** Pass on a message of the client's, which comes whole. */
   write(message: Uint8Array): Promise<void> {
     // Noted before it is written: a release is then behind what it releases.

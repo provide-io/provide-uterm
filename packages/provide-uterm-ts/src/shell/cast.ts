@@ -55,7 +55,7 @@ function outputEvent(line: string): [number, string] | undefined {
   try {
     event = readLine(line);
   } catch {
-    return undefined; // no event: skipped like any other line that is not output
+    // No event: skipped like any other line that is not output.
   }
   if (!Array.isArray(event) || event.length < 3 || event[1] !== "o") {
     return undefined;

@@ -10,6 +10,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.entry import Default
 
@@ -116,6 +117,7 @@ def _make_default(env_attrs: dict | None = None) -> Default:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_inspect_page_with_valid_share_cookie_gets_inspect_kind() -> None:
     """F3: /app/inspect/{id} with a share cookie renders page_kind='inspect'."""
     import json as _json
@@ -137,6 +139,7 @@ async def test_inspect_page_with_valid_share_cookie_gets_inspect_kind() -> None:
     assert bootstrap["page_kind"] == "inspect"
 
 
+@pytest.mark.usefixtures("frontend_is_built")
 async def test_replay_page_with_valid_share_cookie_gets_replay_kind() -> None:
     """F3: /app/replay/{id} with a share cookie renders page_kind='replay'."""
     import json as _json

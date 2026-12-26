@@ -84,7 +84,7 @@ async function attach(endpoint: string, config: Record<string, unknown>, more: P
       authz: { hasCapability: async () => true },
       targets: { get: () => target },
       resolve: async () => ["127.0.0.1"],
-      rfbCa: certificate.cert,
+      ca: certificate.cert,
       ...more,
     },
     { principal: { tenantId: "acme", subjectId: "alice" }, body: { target_id: "t" } },
@@ -118,14 +118,14 @@ describe("a console behind TLS", () => {
   it("has to be the one its target names", async () => {
     const { seen, port } = await consoleThat("tls");
     expect(await attach(`other.example:${port}`, { tls: true })).toEqual(FAILED);
-    expect(await attach(`${NAME}:${port}`, { tls: true }, { rfbCa: undefined })).toEqual(FAILED);
+    expect(await attach(`${NAME}:${port}`, { tls: true }, { ca: undefined })).toEqual(FAILED);
     expect(seen.first).toEqual([]);
   });
 
   it.each(["tls_insecure", "ssl_insecure"])("may be anybody when the target says %s", async (key) => {
     const { seen, port } = await consoleThat("tls");
     const config = { tls: true, [key]: true };
-    expect(await attach(`other.example:${port}`, config, { rfbCa: undefined })).toMatchObject(ATTACHED);
+    expect(await attach(`other.example:${port}`, config, { ca: undefined })).toMatchObject(ATTACHED);
     await expect.poll(() => seen.first).toEqual(["RFB"]);
   });
 

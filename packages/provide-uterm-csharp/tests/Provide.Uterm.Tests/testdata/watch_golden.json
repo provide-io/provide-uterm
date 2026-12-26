@@ -408,5 +408,369 @@
       "host": "mine.example",
       "token": "typed"
     }
+  ],
+  "frames": [
+    {
+      "name": "nothing",
+      "messages": [
+        ""
+      ],
+      "read": [
+        []
+      ]
+    },
+    {
+      "name": "terminal output",
+      "messages": [
+        "output"
+      ],
+      "read": [
+        []
+      ]
+    },
+    {
+      "name": "one request",
+      "messages": [
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/a",
+            "method": "GET",
+            "url": "/a"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "requests one after the other",
+      "messages": [
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/a",
+            "method": "GET",
+            "url": "/a"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a request after characters of two bytes",
+      "messages": [
+        "\u0010\u00020000004f:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/üü\",\"method\":\"GET\",\"url\":\"/üü\"}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/üü",
+            "method": "GET",
+            "url": "/üü"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a request after characters of three bytes",
+      "messages": [
+        "\u0010\u000200000053:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/→→\",\"method\":\"GET\",\"url\":\"/→→\"}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/→→",
+            "method": "GET",
+            "url": "/→→"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a request after characters of four bytes",
+      "messages": [
+        "\u0010\u000200000057:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/😀😀\",\"method\":\"GET\",\"url\":\"/😀😀\"}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/😀😀",
+            "method": "GET",
+            "url": "/😀😀"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "terminal output between requests",
+      "messages": [
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}ü→\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/a",
+            "method": "GET",
+            "url": "/a"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "an escaped byte between requests",
+      "messages": [
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}\u0010\u0010\u0002\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/a",
+            "method": "GET",
+            "url": "/a"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "frames of others between requests",
+      "messages": [
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}\u0010\u00020000001d:{\"type\":\"hello\",\"title\":\"ü\"}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/a",
+            "method": "GET",
+            "url": "/a"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a request in two messages",
+      "messages": [
+        "\u0010\u00020000004b:{\"_channel\":\"http\",",
+        "\"type\":\"http_req\",\"id\":\"/ü\",\"method\":\"GET\",\"url\":\"/ü\"}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/ü",
+            "method": "GET",
+            "url": "/ü"
+          },
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a request whose length is in two messages",
+      "messages": [
+        "\u0010\u0002000",
+        "00049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/a",
+            "method": "GET",
+            "url": "/a"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a length that is no number, and what follows",
+      "messages": [
+        "\u0010\u0002zzzzzzzz:{}\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}",
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a length in capitals, and what follows",
+      "messages": [
+        "\u0010\u00020000000A:0123456789\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}",
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a frame that is no object, and what follows",
+      "messages": [
+        "\u0010\u000200000002:[]\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}",
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a frame that is no JSON, and what follows",
+      "messages": [
+        "\u0010\u000200000004:nope\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}",
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "a length that ends inside a character, and what follows",
+      "messages": [
+        "\u0010\u000200000001:ü\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}",
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    },
+    {
+      "name": "an escape that is none, and what follows",
+      "messages": [
+        "\u0010x\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/a\",\"method\":\"GET\",\"url\":\"/a\"}",
+        "\u0010\u000200000049:{\"_channel\":\"http\",\"type\":\"http_req\",\"id\":\"/b\",\"method\":\"GET\",\"url\":\"/b\"}"
+      ],
+      "read": [
+        [],
+        [
+          {
+            "_channel": "http",
+            "type": "http_req",
+            "id": "/b",
+            "method": "GET",
+            "url": "/b"
+          }
+        ]
+      ]
+    }
   ]
 }

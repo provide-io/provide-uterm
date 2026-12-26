@@ -41,14 +41,16 @@ logger = get_logger(__name__)
 HIJACK_STATE = "hijack_state"
 #: The frames that the output policy is for.
 OUTPUT_POLICY_FRAME_TYPES = frozenset({"term", "snapshot", "analysis"})
-#: All that says who is in the session: for the people of its tenant, and not for
-#: whoever only watches it.
-_WHO_IS_THERE = frozenset({MSG_PRESENCE_SYNC, MSG_PRESENCE_UPDATE, MSG_PRESENCE_LEAVE, MSG_CONTROL_TRANSFER})
+#: All that says who is in the session, or who types in it from elsewhere: for the
+#: people of its tenant, and not for whoever only watches it.
+_FRAMES_OF_THE_PEOPLE = frozenset(
+    {MSG_PRESENCE_SYNC, MSG_PRESENCE_UPDATE, MSG_PRESENCE_LEAVE, MSG_CONTROL_TRANSFER, "fanout_input"}
+)
 
 
 def is_for(ws: Any, frame: dict[str, Any]) -> bool:
     """Whether the browser is one that *frame* is for."""
-    return frame.get("type") not in _WHO_IS_THERE or not only_watches(ws)
+    return frame.get("type") not in _FRAMES_OF_THE_PEOPLE or not only_watches(ws)
 
 
 class StartupBacklog:

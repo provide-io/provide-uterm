@@ -61,8 +61,9 @@ It serves:
   and sent to an endpoint, for as long as the session exists;
 - connection profiles under `/api/profiles`, and a session from one of them;
 - graphical targets under `/api/graphical-targets`, and through the lease of a
-  session an RFB console of theirs: its screen and input under `gui/`, and the
-  console itself for a browser on `gui/vnc`;
+  session a console of theirs, reached as RFB or through a litevirt host: its
+  screen and input under `gui/`, and the console itself for a browser on
+  `gui/vnc`;
 - the web interface below `ui.app_path`, for whoever the server knows, and the
   built frontend's files below `ui.assets_path`, for anybody, from the directory
   `--frontend-dir` names;
@@ -81,19 +82,41 @@ it was not running.
 
 A session runs on the `shell`, `telnet`, `ssh`, `websocket`, `pty` or `ushell`
 connector, and reaches only the hosts the egress rules of `[security]` allow.
-`ushell` is for admins alone; its `render` reads PNG, APNG and GIF. The `pty`
+`ushell` is for admins alone; its `render` reads PNG, APNG, GIF, JPEG, WebP, BMP and
+TIFF, but no CMYK, YCbCr or Lab colours, no JPEG inside a TIFF and no fax. The `pty`
 connector starts programs as the server's own user: another account, a PAM
 sign-in and the capture library are refused.
 
 It does **not** serve:
 
-- litevirt consoles;
 - PAM logins and their capture;
 - previous sessions, or any state that outlives the process except the
-  recordings, the audit log and the connection profiles;
-- a fleet of agents: there is no counterpart of `uterm-manager`.
+  recordings, the audit log and the connection profiles.
 
 Some of these exist here as tested libraries.
+
+### The manager
+
+`uterm-ts manager [--host HOST] [--port PORT]` starts agents, watches them,
+starts them again and ends them, and serves the REST API, the WebSockets and the
+environment variables of the reference's `uterm-manager`. By itself it knows no
+kind of worker, so it only watches the agents that register with it. Whoever has
+workers builds it instead with `createManagerApp` and `serveManager` of
+`provide-uterm-ts/manager`, which take them, the settings and the hooks; the
+manager's MCP tools are there as `callManagerTool`.
+
+It differs from the reference where that would lose an agent or start one that
+nobody wants:
+
+- ending or forgetting the whole fleet asks for none, so that the next round does
+  not start all of them again;
+- there are never more than `max_agents`, however they are started;
+- the agents end with the manager, and a restarted one starts with a clean record;
+- a command has a number of its own that is not used again;
+- an option it does not know is an error, and there is no `--log-level`: that is
+  the level of the web server the reference runs on;
+- without a token, it answers only what is asked for under a name of this machine,
+  and no web page that is not in `cors_origins`.
 
 ### The other commands
 
@@ -158,14 +181,12 @@ refused:
 
 | Setting | Because the server |
 |---|---|
-| `auth.require_upstream_proxy_secret` | checks no upstream proxy's signature, and neither does another server |
+| `auth.gateways` | lets nobody in through an SSH gateway |
 | `control_plane.backend` | keeps its state in memory only |
 | `recording.store_type` other than `local`, `memory` and `null` | delivers no recording to a webhook |
-| `recording.retention_s` | deletes no old recording |
 | `recording.screen_interval_s` | samples no screens between those a session sends |
 | `session_persistence.persist_capture`, `session_persistence.previous_keep_days` | keeps no captured sessions |
 | `pam.notify_socket` | listens for no logins |
-| `session_idle_timeout_s` | disconnects no idle session |
 
 It starts only with the `[auth]` settings the reference starts with, and says why
 in the same words: a shared secret, for instance, may not be blank or a public
