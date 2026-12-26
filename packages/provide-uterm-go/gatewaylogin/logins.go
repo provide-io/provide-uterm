@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"sync"
 	"time"
 
@@ -122,7 +123,13 @@ type Logins struct {
 
 	mu       sync.Mutex // guards all below
 	verifier *gatewaypass.Verifier
-	open     map[*Login]*withdrawal.Visit
+	open     []opening // in the order in which they came
+}
+
+// opening is a connection that somebody who came in has open.
+type opening struct {
+	login *Login
+	visit *withdrawal.Visit
 }
 
 // New are the logins of a server that starts now.
@@ -132,7 +139,7 @@ func New(config Config) (*Logins, error) {
 		return nil, fmt.Errorf("auth.gateways: server.public_base_url %w", err)
 	}
 	logins := &Logins{
-		Keys: config.Keys, config: config, admins: map[string]bool{}, open: map[*Login]*withdrawal.Visit{},
+		Keys: config.Keys, config: config, admins: map[string]bool{},
 		verifier: &gatewaypass.Verifier{
 			Gateways: map[string]*ecdsa.PublicKey{}, Audience: audience, SkewS: config.ClockSkewSeconds,
 			StartedAt: config.Clock(), Allow: config.Allow, Used: gatewaypass.NewUsed(gatewaypass.MaxUsed),
@@ -224,13 +231,22 @@ func (l *Logins) record(action string, said *gatewaypass.Pass, record *cp.SSHKey
 // Opened watches the key of login, with which visit was opened, until that is over.
 func (l *Logins) Opened(login *Login, visit *withdrawal.Visit) {
 	l.mu.Lock()
-	l.open[login] = visit
+	l.open = append(l.open, opening{login, visit})
 	l.mu.Unlock()
-	visit.WhenOver(func() {
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		delete(l.open, login)
-	})
+	visit.WhenOver(func() { l.forget(login) })
+}
+
+// forget no longer watches login, and returns the visit if it still was.
+func (l *Logins) forget(login *Login) *withdrawal.Visit {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i := slices.IndexFunc(l.open, func(one opening) bool { return one.login == login })
+	if i < 0 {
+		return nil
+	}
+	visit := l.open[i].visit
+	l.open = slices.Delete(l.open, i, i+1)
+	return visit
 }
 
 // opened are the logins that have something open.
@@ -238,8 +254,8 @@ func (l *Logins) opened() []*Login {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	logins := make([]*Login, 0, len(l.open))
-	for login := range l.open {
-		logins = append(logins, login)
+	for _, one := range l.open {
+		logins = append(logins, one.login)
 	}
 	return logins
 }
@@ -267,11 +283,7 @@ func (l *Logins) Recheck(ctx context.Context) error {
 }
 
 func (l *Logins) end(login *Login, why string) {
-	l.mu.Lock()
-	visit, isOpen := l.open[login]
-	delete(l.open, login)
-	l.mu.Unlock()
-	if isOpen {
+	if visit := l.forget(login); visit != nil {
 		visit.Finish(withdrawal.Changed(ended[why]))
 		l.record("gateway.closed", login.said, &login.record, "", "reason", why)
 	}
