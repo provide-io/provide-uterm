@@ -13,7 +13,7 @@ import (
 
 func TestInMemoryStoreCRUD(t *testing.T) {
 	s := NewInMemoryStore()
-	g := &Group{GroupID: "g1", CreatedBy: "admin", CreatedAt: 1.0}
+	g := &Group{GroupID: "g1", CreatedBy: "/admin", CreatedAt: 1.0}
 	s.Save(g)
 
 	got, ok := s.Get("g1")
@@ -34,7 +34,7 @@ func TestInMemoryStoreCRUD(t *testing.T) {
 
 func TestInMemoryStoreClonesSavedAndReturnedGroups(t *testing.T) {
 	s := NewInMemoryStore()
-	original := &Group{GroupID: "g1", Name: "original", WorkerIDs: []string{"w1"}, Grants: []string{"alice"}}
+	original := &Group{GroupID: "g1", Name: "original", WorkerIDs: []string{"w1"}, Grants: []string{"/alice"}}
 	s.Save(original)
 	original.Name = "mutated-input"
 	original.WorkerIDs[0] = "mutated-input-worker"
@@ -44,13 +44,13 @@ func TestInMemoryStoreClonesSavedAndReturnedGroups(t *testing.T) {
 	if !ok {
 		t.Fatal("saved group missing")
 	}
-	if got.Name != "original" || got.WorkerIDs[0] != "w1" || got.Grants[0] != "alice" {
+	if got.Name != "original" || got.WorkerIDs[0] != "w1" || got.Grants[0] != "/alice" {
 		t.Fatalf("saved state aliased input: %+v", got)
 	}
 	got.Name = "mutated-get"
 	got.WorkerIDs[0] = "mutated-get-worker"
 	got.Grants[0] = "mutated-get-grant"
-	listed := s.ListForPrincipal("alice")
+	listed := s.ListForPrincipal("/alice")
 	if len(listed) != 1 {
 		t.Fatalf("list = %+v", listed)
 	}
@@ -59,7 +59,7 @@ func TestInMemoryStoreClonesSavedAndReturnedGroups(t *testing.T) {
 	listed[0].Grants[0] = "mutated-list-grant"
 
 	again, _ := s.Get("g1")
-	if again.Name != "original" || again.WorkerIDs[0] != "w1" || again.Grants[0] != "alice" {
+	if again.Name != "original" || again.WorkerIDs[0] != "w1" || again.Grants[0] != "/alice" {
 		t.Fatalf("stored state aliased returned group: %+v", again)
 	}
 }
@@ -70,7 +70,7 @@ func TestGrantAccessPreservesConcurrentDistinctGrants(t *testing.T) {
 	_, _ = controller.CreateGroup(&Group{GroupID: "g1"}, "owner")
 	start := make(chan struct{})
 	var wg sync.WaitGroup
-	for _, grantee := range []string{"alice", "bob"} {
+	for _, grantee := range []string{"/alice", "/bob"} {
 		grantee := grantee
 		wg.Add(1)
 		go func() {
@@ -83,7 +83,7 @@ func TestGrantAccessPreservesConcurrentDistinctGrants(t *testing.T) {
 	wg.Wait()
 
 	group, ok := store.Get("g1")
-	if !ok || !contains(group.Grants, "alice") || !contains(group.Grants, "bob") {
+	if !ok || !contains(group.Grants, "/alice") || !contains(group.Grants, "/bob") {
 		t.Fatalf("concurrent grants = %v, want alice and bob", group.Grants)
 	}
 }
@@ -126,12 +126,12 @@ func TestInMemoryStoreCanListWhileGranting(t *testing.T) {
 
 func TestInMemoryStoreListForPrincipal(t *testing.T) {
 	s := NewInMemoryStore()
-	s.Save(&Group{GroupID: "a", CreatedBy: "alice", CreatedAt: 1.0})
-	s.Save(&Group{GroupID: "b", CreatedBy: "bob", CreatedAt: 2.0, Grants: []string{"alice"}})
-	s.Save(&Group{GroupID: "c", CreatedBy: "carol", CreatedAt: 3.0})
+	s.Save(&Group{GroupID: "a", CreatedBy: "/alice", CreatedAt: 1.0})
+	s.Save(&Group{GroupID: "b", CreatedBy: "/bob", CreatedAt: 2.0, Grants: []string{"/alice"}})
+	s.Save(&Group{GroupID: "c", CreatedBy: "/carol", CreatedAt: 3.0})
 
 	// alice is creator of "a" and grantee on "b"; not visible: "c".
-	got := s.ListForPrincipal("alice")
+	got := s.ListForPrincipal("/alice")
 	if len(got) != 2 {
 		t.Fatalf("alice sees %d groups, want 2: %+v", len(got), got)
 	}

@@ -32,7 +32,7 @@ function route(method: FeatureRoute["method"], path: string, door?: Door): Featu
         authenticated: true,
         clientAddress,
         taken: (workerId, hijackId) => endWithTheRight(app, call, workerId, hijackId),
-        used: (hijackId) => carryOver(app, call, hijackId),
+        used: () => carryOver(app, call),
       })) as Response;
     },
   };

@@ -111,6 +111,14 @@ func TestProxyBidirectional(t *testing.T) {
 	}
 	readUntil(t, conn, []byte("PING"))
 
+	// A character whose bytes the remote sends one after the other is whole.
+	for _, half := range [][2]string{{"PONG\xe2\x82", "PONG"}, {"\xac", "\u20ac"}} {
+		if err := conn.Write(context.Background(), websocket.MessageBinary, []byte(half[0])); err != nil {
+			t.Fatalf("ws write: %v", err)
+		}
+		readUntil(t, conn, []byte(half[1]))
+	}
+
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 	cancel()
 	if err := <-serveErr; err != nil {

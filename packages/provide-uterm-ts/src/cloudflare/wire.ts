@@ -13,6 +13,9 @@ import { frameForWire } from "./ws-send.ts";
 /** What the owner of a browser's lease begins with. */
 export const BROWSER_OWNER = "browser:";
 
+/** What a step is answered in the session of a tunnel, whose agent has nothing that could be held. */
+export const NO_STEP = "a tunnel cannot be stepped";
+
 /** `readyState` of a socket that is open. */
 const OPEN = 1;
 
@@ -37,6 +40,10 @@ export function tellWorker(worker: RuntimeSocket, frame: Record<string, unknown>
   const message = isTunnel(worker) ? frameForTunnel(frame) : frameForWire(frame);
   return message === undefined || trySend(worker, message);
 }
+
+/** Whether what is behind a session is a tunnel. */
+export const hasTunnel = ({ worker }: { worker: RuntimeSocket | undefined }): boolean =>
+  worker !== undefined && isTunnel(worker);
 
 /** Close a socket that may be closed already. */
 export function tryClose(socket: RuntimeSocket, code: number, reason: string): void {

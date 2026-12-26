@@ -14,32 +14,6 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
-func TestCanonicalTenantID(t *testing.T) {
-	cases := []struct {
-		in   string
-		want *string
-	}{
-		{"", nil},
-		{"   ", nil},
-		{"bad tenant!", nil},
-		{"-leading", nil},
-		{"acme", strPtr("acme")},
-		{"  acme  ", strPtr("acme")},
-		{"a.b-c_9", strPtr("a.b-c_9")},
-	}
-	for _, tc := range cases {
-		got := CanonicalTenantID(tc.in)
-		switch {
-		case tc.want == nil && got != nil:
-			t.Errorf("CanonicalTenantID(%q) = %q, want nil", tc.in, *got)
-		case tc.want != nil && (got == nil || *got != *tc.want):
-			t.Errorf("CanonicalTenantID(%q) = %v, want %q", tc.in, got, *tc.want)
-		}
-	}
-}
-
-func strPtr(s string) *string { return &s }
-
 func TestApiKeyTenantScoping(t *testing.T) {
 	store := NewApiKeyStore()
 

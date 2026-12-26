@@ -284,7 +284,7 @@ func TestBrowserFanoutSendAsksThePolicyWebhook(t *testing.T) {
 func TestBrowserFanoutSendControllerFailure(t *testing.T) {
 	ts := fanoutWSServer(t, nil)
 	ts.srv.fanout = fanout.NewController(ts.hub, fanout.Config{})
-	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}}, "admin1"); err != nil {
+	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}}, "/admin1"); err != nil {
 		t.Fatal(err)
 	}
 	bc, client := wsPair(t, adminPrincipal())

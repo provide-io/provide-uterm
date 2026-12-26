@@ -14,7 +14,7 @@ function store() {
 describe("InMemoryResumeStore", () => {
   it("keeps what a connection was, under a token nobody can guess", async () => {
     const { clock, tokens } = store();
-    const token = await tokens.create("w", "admin");
+    const token = await tokens.create("w", "admin", "ann");
     expect(token).toMatch(/^[0-9a-f]{64}$/);
     expect(await tokens.create("w", "admin")).not.toBe(token);
     expect(await tokens.get(token)).toEqual({
@@ -23,6 +23,7 @@ describe("InMemoryResumeStore", () => {
       role: "admin",
       expiresAt: clock.mono + RESUME_TTL_S,
       createdAt: clock.wall,
+      holder: "ann",
       wasHijackOwner: false,
     });
   });
@@ -101,10 +102,11 @@ describe("ResumeTokens", () => {
     expect(order).toEqual(["written", "ready true true"]);
   });
 
-  it("writes nothing for a connection that held nothing, or no token", async () => {
+  it("writes nothing but whose it is for a connection that held nothing, or no token", async () => {
     const tokens = new ResumeTokens(store().tokens);
-    const ws = {};
+    const ws = { holder: "ann" };
     const token = await tokens.issue("w", "admin", ws);
+    expect((await tokens.store.get(token))?.holder).toBe("ann");
     await tokens.release({}, true);
     await tokens.release(ws, false);
     expect((await tokens.store.get(token))?.wasHijackOwner).toBe(false);

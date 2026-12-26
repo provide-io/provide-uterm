@@ -81,6 +81,7 @@ class _Request:
     """As much of a Starlette request as these handlers touch."""
 
     def __init__(self, *, principal: Any, authz: Any, targets: Any, body: Any, bad_json: bool) -> None:
+        self.scope: dict[str, Any] = {}
         self.state = SimpleNamespace(uterm_principal=principal)
         self.app = SimpleNamespace(state=SimpleNamespace(uterm_authz=authz, uterm_graphical_targets=targets))
         self._body = body

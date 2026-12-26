@@ -183,9 +183,7 @@ export class Bridge {
       logger: hub.logger,
     });
     this.#peer = new BrowserPeer(this.#outbox, {
-      ...anonymousPrincipal(),
-      subject_id: `pam-relay:${sessionId}`,
-      roles: new Set(["admin"]),
+      principal: { ...anonymousPrincipal(), subject_id: `pam-relay:${sessionId}`, roles: new Set(["admin"]) },
     });
   }
 

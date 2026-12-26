@@ -146,9 +146,9 @@ export async function mayAttachConsole(
   );
 }
 
-/** What `reader` is told of a session. Whose it is, is for the people of its tenant. */
+/** What `reader` is told of a session. Whose it is and of which tenant is for the people of that tenant. */
 export function shownTo(reader: Reader, status: SessionRuntimeStatus): SessionRuntimeStatus {
-  return reader.onlyWatches === true ? { ...status, owner: null } : status;
+  return reader.onlyWatches === true ? { ...status, owner: null, tenant_id: null } : status;
 }
 
 /** The session a request changes, which takes `capability`. */

@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -543,13 +544,14 @@ func (s *Store) Prune() {
 }
 
 // ownerKey is whose previous sessions rec counts among: its owner, else the
-// PAM user its id names.
+// PAM user its id names, in its tenant.
 func ownerKey(rec *Record) string {
+	tenant := rec.Definition.TenantID
 	if owner := rec.Definition.Owner; owner != nil {
-		return "owner:" + *owner
+		return "owner:" + identity.In(tenant, *owner)
 	}
 	user, _ := PamUser(rec.SessionID())
-	return "pam_user:" + user
+	return "pam_user:" + identity.In(tenant, user)
 }
 
 // pruneOwnerLocked drops owner's records past the cap from the listing and

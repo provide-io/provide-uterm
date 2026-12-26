@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"os/signal"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -22,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
@@ -172,6 +172,7 @@ func bridgeProxy(ctx context.Context, cancel context.CancelFunc, conn *websocket
 	go func() {
 		defer wg.Done()
 		defer cancel()
+		var decoder screen.UTF8Decoder
 		for {
 			if ctx.Err() != nil {
 				return
@@ -186,10 +187,9 @@ func bridgeProxy(ctx context.Context, cancel context.CancelFunc, conn *websocket
 			// The Python WsTerminalProxy sends TEXT frames (send_text with UTF-8
 			// replace semantics) and the shared browser frontend renders ONLY
 			// string payloads — terminal-element.ts discards a non-string
-			// (binary) WS message. Mirror Python for drop-in parity: sanitize to
-			// valid UTF-8, then send a TEXT frame. Valid UTF-8 (all real terminal
-			// text) passes through byte-identical.
-			text := strings.ToValidUTF8(string(data), "�")
+			// (binary) WS message. A character whose bytes come in two reads is sent
+			// once it is whole.
+			text := decoder.Decode(data)
 			if err := conn.Write(ctx, websocket.MessageText, []byte(text)); err != nil {
 				return
 			}

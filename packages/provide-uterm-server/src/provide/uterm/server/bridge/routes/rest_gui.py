@@ -46,6 +46,7 @@ from provide.telemetry import get_logger
 from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub.registry import close_console
 from provide.uterm.server.bridge.models import WorkerTermState
+from provide.uterm.server.bridge.routes.lease_end import carry_over
 from provide.uterm.server.graphical_targets import PROTOCOL_MEMORY, scope_for_tenant
 from provide.uterm.server.gui_session import GraphicalSession, MemoryGraphicalSession, encode_rgba_png
 from provide.uterm.server.vnc_upstream import dial_config_from_target
@@ -263,7 +264,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         mask = _BUTTON_MASKS[button]
         gui.inject_pointer(x, y, mask)
         gui.inject_pointer(x, y, 0)
-        return {"ok": True}
+        return _used(request, worker_id, hijack_id)
 
     @router.post("/worker/{worker_id}/hijack/{hijack_id}/gui/type")
     async def gui_type(
@@ -278,7 +279,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         for ch in _str_field(body, "text"):
             gui.inject_key(ord(ch), True)
             gui.inject_key(ord(ch), False)
-        return {"ok": True}
+        return _used(request, worker_id, hijack_id)
 
     @router.post("/worker/{worker_id}/hijack/{hijack_id}/gui/key")
     async def gui_key(
@@ -293,7 +294,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         sym = _KEY_SYMS.get(_str_field(body, "key_name"), 0)
         gui.inject_key(sym, True)
         gui.inject_key(sym, False)
-        return {"ok": True}
+        return _used(request, worker_id, hijack_id)
 
     @router.post("/worker/{worker_id}/hijack/{hijack_id}/gui/drag")
     async def gui_drag(
@@ -312,7 +313,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         gui.inject_pointer(start_x, start_y, 1)
         gui.inject_pointer(end_x, end_y, 1)
         gui.inject_pointer(end_x, end_y, 0)
-        return {"ok": True}
+        return _used(request, worker_id, hijack_id)
 
 
 def _graphical_session(hub: TermHub, worker_id: str) -> GraphicalSession | None:
@@ -327,6 +328,12 @@ async def _require_graphical_session(
     """The graphical session behind the caller's own lease, else an error response."""
     leased = await _leased_graphical_session(hub, request, worker_id, hijack_id)
     return leased if isinstance(leased, JSONResponse) else leased[1]
+
+
+def _used(request: Request, worker_id: str, hijack_id: str) -> dict[str, bool]:
+    """The answer to whoever drove the console, whose lease lasts as long as the sign-in they came with."""
+    carry_over(request, worker_id, hijack_id)
+    return {"ok": True}
 
 
 async def _leased_graphical_session(

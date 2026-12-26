@@ -207,6 +207,7 @@ func (p *PamIntegration) createNotifySession(ctx context.Context, ev pty.PamEven
 	}
 	p.safeCreate(ctx, map[string]any{
 		"session_id":     sessionID,
+		"tenant_id":      nullable(p.cfg.TenantID),
 		"display_name":   ev.Username + " (" + ttyOrPam(ev.TTY) + ")",
 		"connector_type": "pty",
 		"connector_config": map[string]any{
@@ -233,6 +234,7 @@ func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEve
 	}
 	payload := map[string]any{
 		"session_id":       sessionID,
+		"tenant_id":        nullable(p.cfg.TenantID),
 		"display_name":     ev.Username + " (" + ttyOrPam(ev.TTY) + ") [live]",
 		"connector_type":   "pty_capture",
 		"connector_config": map[string]any{"socket_path": ev.CaptureSocket},

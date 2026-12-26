@@ -120,7 +120,7 @@ function withoutPeople(event: Record<string, unknown>): Record<string, unknown>[
   if (EVENTS_OF_THE_PEOPLE.has(event.type)) {
     return [];
   }
-  const { owner: _holder, principal: _person, ...data } = event.data as Record<string, unknown>;
+  const { owner: _holder, principal: _person, tenant_id: _tenant, ...data } = event.data as Record<string, unknown>;
   return [{ ...event, data }];
 }
 

@@ -52,6 +52,8 @@ export interface WorkerSocket extends Connection {
   sendText(payload: string): Promise<void>;
   /** End the connection, where there is one to end. */
   close?(code: number, reason: string): void;
+  /** Whether a tunnel is behind it, which has no agent to pause or step. */
+  readonly isTunnel?: boolean;
 }
 
 /** A live REST hijack lease. */
@@ -335,14 +337,6 @@ export class WorkerTermState {
   lastActivityAt: number;
   /** Protocol version agreed at the worker handshake. */
   protocolVersion: number | undefined;
-  /**
-   * Whether the worker arrived over the binary-framed tunnel.
-   *
-   * Tunnel workers take raw PTY bytes rather than a framed JSON envelope, so
-   * the send path branches on this.
-   */
-  isTunnelWorker = false;
-
   constructor(options: WorkerTermStateOptions = {}) {
     this.lastActivityAt = (options.now ?? monotonicNow)();
   }
@@ -369,6 +363,11 @@ export class WorkerTermState {
       this.#workerWs = socket;
       this.#ownershipGeneration += 1;
     }
+  }
+
+  /** Whether the worker that is connected is a tunnel. */
+  get isTunnelWorker(): boolean {
+    return this.#workerWs?.isTunnel ?? false;
   }
 
   /** Dashboard WebSocket holding the hijack lease. */

@@ -623,6 +623,19 @@ describe.each(BACKENDS)("in the backend %s", (backend) => {
       expect(await sshKeys.deleteSshKey("a")).toBe(false);
       expect(await sshKeys.countSshKeys()).toBe(0);
     });
+
+    it("has dropped a key for whoever comes after", async () => {
+      const plane = await begun();
+      const adding = await plane.begin();
+      await adding.sshKeys.addSshKey(sshKey("a", "ann"));
+      await adding.commit();
+      const dropping = await plane.begin();
+      await dropping.sshKeys.deleteSshKey("a");
+      await dropping.commit();
+      const { sshKeys } = await plane.begin();
+      expect(await sshKeys.listSshKeys()).toStrictEqual([]);
+      expect(await sshKeys.countSshKeys()).toBe(0);
+    });
   });
 });
 

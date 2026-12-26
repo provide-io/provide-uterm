@@ -33,12 +33,21 @@ func (c *Controller) ask(ctx context.Context, d *dispatch) hub.PolicyDecision {
 		return hub.AllowDecision()
 	}
 	role, action := strongestRole(d.principal), "fanout_send"
+	// A group is of its maker, and what it types in is of the tenant of each member.
+	tenants := make(map[string]any, len(d.group.WorkerIDs))
+	for _, workerID := range d.group.WorkerIDs {
+		tenants[workerID] = nil
+		if tenant := c.hub.SessionTenant(workerID); tenant != nil {
+			tenants[workerID] = *tenant
+		}
+	}
 	return c.policy.InterceptFanout(ctx, d.command, hub.PolicyContext{
 		WorkerID: approvalWorker(d.group.GroupID),
 		ClientID: d.principal.SubjectID,
+		TenantID: d.principal.TenantID,
 		Role:     &role,
 		Action:   &action,
-		Metadata: map[string]any{"is_fanout": true, "group_id": d.group.GroupID},
+		Metadata: map[string]any{"is_fanout": true, "group_id": d.group.GroupID, "session_tenant_ids": tenants},
 	}, d.group.GroupID)
 }
 
@@ -66,7 +75,8 @@ func (c *Controller) hold(ctx context.Context, d *dispatch) Result {
 	now := c.clock.Wall()
 	request := &hub.ApprovalRequest{
 		ID: c.newID(), WorkerID: approvalWorker(d.group.GroupID), SubmitterID: d.principal.SubjectID,
-		Command: d.command, Status: hub.ApprovalPending, CreatedAt: now, ExpiresAt: now + approvalTimeoutS,
+		SubmitterTenantID: d.principal.TenantID,
+		Command:           d.command, Status: hub.ApprovalPending, CreatedAt: now, ExpiresAt: now + approvalTimeoutS,
 		GroupID: &d.group.GroupID, IsFanout: true, WorkerIDs: d.group.WorkerIDs, Held: d,
 	}
 	if c.approvals == nil || !c.approvals.Add(request) {

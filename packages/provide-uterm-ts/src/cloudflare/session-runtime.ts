@@ -22,7 +22,13 @@ import { requirePrincipal } from "./principal.ts";
 import { KV_REFRESH_S } from "./registry.ts";
 import { Session } from "./session.ts";
 import { type Caller, callerOf, mayRead } from "./session-access.ts";
-import { hasWorkerToken, type SessionAuthContext, sessionAuthContext, shareRoleForRequest } from "./session-auth.ts";
+import {
+  type SessionAuthContext,
+  sessionAuthContext,
+  shareRoleForRequest,
+  type Visitor,
+  workerOf,
+} from "./session-auth.ts";
 import { INVITE_REDEEM_PREFIX, lazyWorkerId } from "./session-fetch.ts";
 import { isAShell, pathOf } from "./session-id.ts";
 import { handleInternalRequest } from "./session-internal.ts";
@@ -30,7 +36,7 @@ import { handleMessage } from "./session-messages.ts";
 import { handleSessionRequest } from "./session-routes.ts";
 import { handleTunnelMessage } from "./tunnel-socket.ts";
 import { tryClose } from "./wire.ts";
-import { lookAfterLinks, wakeForLink } from "./withdrawal.ts";
+import { lookAfterRights, wakeFor } from "./withdrawal.ts";
 import { type DurableObjectContext, type RuntimeSocket, type WorkerEnv, wallAt, wallNow } from "./workerd.ts";
 
 /** The status of an answer that turns a request into a WebSocket. */
@@ -62,7 +68,7 @@ const SOCKET_PATHS: ReadonlyArray<readonly [string, SocketKind]> = [
 ];
 
 /** Whoever is at the other end of a worker's socket. */
-const AGENT: Caller = {
+const AGENT: Omit<Caller, "visitor"> = {
   role: "admin",
   name: undefined,
   owner: false,
@@ -70,7 +76,6 @@ const AGENT: Caller = {
   admin: false,
   there: true,
   outsider: false,
-  visitor: {},
 };
 
 const forbidden = (): Response => jsonResponse({ error: "forbidden" }, 403);
@@ -103,12 +108,14 @@ export class SessionRuntime {
     }
     // Whoever is not let in changes nothing here, and learns nothing.
     await entry.refresh(state.workerId, state.credentialsAt);
-    const refusal = await this.#admit(request, kind);
+    const isAgent = kind === "worker" || kind === "raw";
+    const agent = isAgent ? workerOf(request, this.#config, entry, wallNow()) : undefined;
+    const refusal = isAgent ? this.#refuseAgent(agent) : await this.#admit(request);
     if (refusal !== undefined) {
       return refusal;
     }
     state.describe(entry);
-    const caller = kind === "worker" || kind === "raw" ? AGENT : await callerOf(request, () => this.#auth());
+    const caller = agent ? { ...AGENT, visitor: agent } : await callerOf(request, () => this.#auth());
     // Last, for until here somebody may still have deleted it.
     if (state.deleted || !caller.there) {
       return notFound(path);
@@ -199,7 +206,7 @@ export class SessionRuntime {
     if (expired !== undefined) {
       await session.broadcastHijackState();
     }
-    await lookAfterLinks(session);
+    await lookAfterRights(session);
     const active = state.hijack.session;
     if (active !== undefined) {
       state.wakeAt(wallAt(active.leaseExpiresAt));
@@ -228,16 +235,17 @@ export class SessionRuntime {
     return sessionAuthContext(state.workerId, this.#config, entry, state.meta);
   }
 
-  /** The answer for a caller who is not let in, or nothing. */
-  async #admit(request: Request, kind: SocketKind | undefined): Promise<Response | undefined> {
-    const shell = isAShell(this.#session.state.workerId);
-    if (kind === "worker" || kind === "raw") {
-      if (!hasWorkerToken(request, this.#config, this.#session.entry, wallNow())) {
-        return jsonResponse({ error: "worker authentication required" }, 403);
-      }
-      // Whoever connects as a worker did not say who they are.
-      return shell ? forbidden() : undefined;
+  /** The answer for a worker that is not let in, or nothing. */
+  #refuseAgent(agent: Visitor | undefined): Response | undefined {
+    if (agent === undefined) {
+      return jsonResponse({ error: "worker authentication required" }, 403);
     }
+    // Whoever connects as a worker did not say who they are.
+    return isAShell(this.#session.state.workerId) ? forbidden() : undefined;
+  }
+
+  /** The answer for a caller who is not let in, or nothing. */
+  async #admit(request: Request): Promise<Response | undefined> {
     // No link opens a shell.
     if (shareRoleForRequest(request, this.#auth(), wallNow()) !== undefined) {
       return undefined;
@@ -247,14 +255,14 @@ export class SessionRuntime {
       return refusal;
     }
     // One reaches the whole deployment, so an admin of a session or a tenant is not enough.
-    return shell && !isAdmin(principal) ? forbidden() : undefined;
+    return isAShell(this.#session.state.workerId) && !isAdmin(principal) ? forbidden() : undefined;
   }
 
   /** Answer with the other end of a socket that is taken in here. */
   async #upgrade(kind: SocketKind, { role, outsider, visitor }: Caller, tunnel: boolean): Promise<Response> {
     const { WebSocketPair } = globalThis as unknown as WorkerdGlobals;
     const { 0: client, 1: server } = new WebSocketPair();
-    wakeForLink(this.#session, visitor);
+    wakeFor(this.#session, visitor);
     if (!(await this.#session.join(server, kind, role, { tunnel, outsider, visitor: JSON.stringify(visitor) }))) {
       return jsonResponse({ error: "worker replacement rejected" }, 409);
     }

@@ -17,8 +17,10 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fanout"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -175,26 +177,27 @@ func (s *Server) handleFanoutCreate(w http.ResponseWriter, r *http.Request) {
 	// opt-in, while known members always require current session access.
 	for _, wid := range group.WorkerIDs {
 		def, ok := s.deps.Registry.GetDefinition(r.Context(), wid)
-		if !ok {
+		// One that the caller may not know of is not there, and a send refuses it.
+		if !ok || !s.deps.Authz.CanKnowOf(p, def) {
 			if !s.cfg.FanoutAllowUnknownMembers {
 				bridgeError(w, http.StatusBadRequest, "unknown fan-out session: "+wid)
 				return
 			}
 			continue
 		}
-		if !s.deps.Authz.CanReadSession(p, def) {
+		if !s.deps.Authz.Belongs(p, def) || !s.deps.Authz.CanReadSession(p, def) {
 			bridgeError(w, http.StatusForbidden, "forbidden: no read access to session "+wid)
 			return
 		}
 	}
 
-	group.GroupID, group.CreatedBy, group.CreatedAt = randHex(32), p.SubjectID, s.clock.Wall()
-	groupID, err := s.fanout.CreateGroup(group, p.SubjectID)
+	group.GroupID, group.CreatedBy, group.CreatedAt = randHex(32), identityOf(p), s.clock.Wall()
+	groupID, err := s.fanout.CreateGroup(group, identityOf(p))
 	if err != nil {
 		s.writeCreateGroupError(w, err)
 		return
 	}
-	s.audit(r, "fanout.create_group", "", map[string]any{"group_id": groupID, "name": group.Name})
+	s.audit(r, "fanout.create_group", "", nil, map[string]any{"group_id": groupID, "name": group.Name})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"group_id":      groupID,
 		"name":          group.Name,
@@ -220,7 +223,7 @@ func (s *Server) writeCreateGroupError(w http.ResponseWriter, err error) {
 // handleFanoutList lists the groups visible to the caller. Port of GET /groups.
 func (s *Server) handleFanoutList(w http.ResponseWriter, r *http.Request) {
 	p := principalOf(r)
-	groups := s.fanout.ListGroups(p.SubjectID)
+	groups := s.fanout.ListGroups(identityOf(p))
 	out := make([]map[string]any, 0, len(groups))
 	for _, g := range groups {
 		out = append(out, map[string]any{
@@ -237,17 +240,17 @@ func (s *Server) handleFanoutList(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleFanoutDelete(w http.ResponseWriter, r *http.Request) {
 	p := principalOf(r)
 	groupID := r.PathValue("group_id")
-	existing := s.fanout.GetGroup(groupID, p.SubjectID)
+	existing := s.fanout.GetGroup(groupID, identityOf(p))
 	if existing == nil {
 		bridgeError(w, http.StatusNotFound, "group not found")
 		return
 	}
-	if existing.CreatedBy != p.SubjectID {
+	if existing.CreatedBy != identityOf(p) {
 		bridgeError(w, http.StatusForbidden, "only the group creator can delete it")
 		return
 	}
-	s.fanout.DeleteGroup(groupID, p.SubjectID)
-	s.audit(r, "fanout.delete_group", "", map[string]any{"group_id": groupID})
+	s.fanout.DeleteGroup(groupID, identityOf(p))
+	s.audit(r, "fanout.delete_group", "", nil, map[string]any{"group_id": groupID})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -259,7 +262,7 @@ const auditedCommandMax = 120
 func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 	p := principalOf(r)
 	groupID := r.PathValue("group_id")
-	group := s.fanout.GetGroup(groupID, p.SubjectID)
+	group := s.fanout.GetGroup(groupID, identityOf(p))
 	if group == nil {
 		bridgeError(w, http.StatusNotFound, "group not found")
 		return
@@ -285,17 +288,17 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.recordFanoutSend(p.SubjectID, sourceIP(r), data, result)
+	s.recordFanoutSend(p, sourceIP(r), data, result)
 	writeJSON(w, http.StatusOK, result.Map())
 }
 
-// recordFanoutSend puts into the audit log what subject sent to a group, over
+// recordFanoutSend puts into the audit log what p sent to a group, over
 // whichever way it came. Port of record_send.
-func (s *Server) recordFanoutSend(subject, sourceIP, data string, result fanout.Result) {
+func (s *Server) recordFanoutSend(p *serverauth.Principal, sourceIP, data string, result fanout.Result) {
 	// Redacted whole: a cut could leave part of a secret that no rule knows.
 	command := screen.FirstChars(hub.WithoutSecrets(data), auditedCommandMax)
 	s.deps.Audit.Record(audit.Event{
-		Action: "fanout.send", Principal: subject, SourceIP: sourceIP,
+		Action: "fanout.send", Principal: p.SubjectID, TenantID: p.TenantID, SourceIP: sourceIP,
 		Detail: map[string]any{"group_id": result.GroupID, "send_id": result.SendID, "command": command},
 	})
 }
@@ -305,12 +308,12 @@ func (s *Server) recordFanoutSend(subject, sourceIP, data string, result fanout.
 func (s *Server) handleFanoutGrant(w http.ResponseWriter, r *http.Request) {
 	p := principalOf(r)
 	groupID := r.PathValue("group_id")
-	existing := s.fanout.GetGroup(groupID, p.SubjectID)
+	existing := s.fanout.GetGroup(groupID, identityOf(p))
 	if existing == nil {
 		bridgeError(w, http.StatusNotFound, "group not found")
 		return
 	}
-	if existing.CreatedBy != p.SubjectID {
+	if existing.CreatedBy != identityOf(p) {
 		bridgeError(w, http.StatusForbidden, "only the group creator can grant access")
 		return
 	}
@@ -323,7 +326,8 @@ func (s *Server) handleFanoutGrant(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	s.fanout.GrantAccess(groupID, grantee, p.SubjectID)
-	s.audit(r, "fanout.grant_access", "", map[string]any{"group_id": groupID, "grantee": grantee})
+	// Somebody of the creator's own tenant: a name says nothing about another's.
+	s.fanout.GrantAccess(groupID, identity.In(p.TenantID, grantee), identityOf(p))
+	s.audit(r, "fanout.grant_access", "", nil, map[string]any{"group_id": groupID, "grantee": grantee})
 	w.WriteHeader(http.StatusNoContent)
 }

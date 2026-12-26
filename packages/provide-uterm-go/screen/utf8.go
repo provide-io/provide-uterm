@@ -57,6 +57,14 @@ func (d *UTF8Decoder) Decode(data []byte) string {
 	return string(out[:o]) + d.decodeFrom(data[pos-held:])
 }
 
+// End is what stands for the bytes that are held, for they will not be completed: a
+// U+FFFD, or "" if there are none. The decoder begins anew.
+func (d *UTF8Decoder) End() string {
+	held := d.held[:d.n]
+	d.n = 0
+	return DecodeUTF8(held)
+}
+
 // decodeFrom decodes data with nothing held, holding its incomplete tail.
 func (d *UTF8Decoder) decodeFrom(data []byte) string {
 	// The tail is held only when the last lead byte begins a sequence that

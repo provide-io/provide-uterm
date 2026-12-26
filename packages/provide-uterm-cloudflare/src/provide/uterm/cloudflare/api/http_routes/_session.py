@@ -196,7 +196,7 @@ async def delete_session(runtime: RuntimeProtocol) -> None:
 
 
 async def make_room(runtime: RuntimeProtocol) -> None:
-    """End the session that had this id before, and forget it: the next one is of another tenant."""
+    """End the session that had this id before, if it has not ended, and forget it: the next one is another."""
 
     def forget() -> None:
         runtime.store.forget()
@@ -218,6 +218,8 @@ async def _end(runtime: RuntimeProtocol, forget: Callable[[], None]) -> None:
             *getattr(runtime, "raw_sockets", {}).values(),
         ]
         runtime.worker_ws = None
+        # Its worker still says that it is gone, which is nothing to whoever comes next.
+        runtime._worker_generation = None  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
         for sockets_by_id in (getattr(runtime, "browser_sockets", None), getattr(runtime, "raw_sockets", None)):
             if sockets_by_id is not None:
                 sockets_by_id.clear()

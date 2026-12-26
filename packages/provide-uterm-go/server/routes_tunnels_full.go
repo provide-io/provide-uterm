@@ -40,10 +40,9 @@ func (s *Server) registerTunnelLifecycleRoutes(mux *routetable.Table) {
 }
 
 // canManageTunnel reports whether the principal may revoke/rotate a tunnel's
-// tokens: an admin, or the owner of the tunnel session. Mirrors the Python
-// (is_admin or is_owner) guard.
+// tokens: an admin of its tenant, or the owner of the tunnel session. Port of _manages.
 func (s *Server) canManageTunnel(p *serverauth.Principal, def *serverconfig.SessionDefinition) bool {
-	return s.deps.Authz.IsAdmin(p) || s.deps.Authz.IsOwner(p, def)
+	return s.deps.Authz.Belongs(p, def) && (s.deps.Authz.IsAdmin(p) || s.deps.Authz.IsOwner(p, def))
 }
 
 // tunnelSharePage maps a tunnel type to its default share landing page.
@@ -92,6 +91,9 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if refusesTenant(w, body) {
+		return
+	}
 	requestedTTL, err := wholeNumber(body, "ttl_s")
 	if err != nil {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())
@@ -126,6 +128,7 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		// Tunnels rely on one-time invite URLs that bootstrap an HttpOnly cookie;
 		// the session itself is private and owned by the creator.
 		"owner":             p.SubjectID,
+		"tenant_id":         nullable(p.TenantID),
 		"visibility":        "private",
 		"recording_enabled": true,
 	}
@@ -157,7 +160,7 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		tunnelID, shareToken, controlToken, expiresAt, now, issuedIP,
 	)
 
-	s.audit(r, "tunnel.create", tunnelID, map[string]any{"tunnel_type": tunnelType, "ttl_s": ttlS})
+	s.audit(r, "tunnel.create", tunnelID, p.TenantID, map[string]any{"tunnel_type": tunnelType, "ttl_s": ttlS})
 	base := s.tunnelBaseURL(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"tunnel_id":    tunnelID,
@@ -173,18 +176,27 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 
 // handleRevokeTunnelTokens ports revoke_tunnel_tokens: owner/admin (when the
 // session still exists) drops all tokens + invites. Idempotent — an unknown
-// tunnel returns 200.
+// tunnel returns 200. One that the caller may not know of is answered as one that is
+// gone, and keeps its tokens.
 func (s *Server) handleRevokeTunnelTokens(w http.ResponseWriter, r *http.Request) {
 	tunnelID := r.PathValue("tunnel_id")
 	p := principalOf(r)
 	def, ok := s.deps.Registry.GetDefinition(r.Context(), tunnelID)
+	if ok && !s.deps.Authz.CanKnowOf(p, def) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": tunnelID})
+		return
+	}
 	if ok && !s.canManageTunnel(p, def) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
+	var tenant *string
+	if ok {
+		tenant = def.TenantID
+	}
 	s.deps.TunnelStore.DeleteToken(tunnelID)
 	s.deps.TunnelStore.DiscardInvitesForSession(tunnelID)
-	s.audit(r, "tunnel.tokens.revoke", tunnelID, nil)
+	s.audit(r, "tunnel.tokens.revoke", tunnelID, tenant, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": tunnelID})
 }
 
@@ -193,9 +205,8 @@ func (s *Server) handleRevokeTunnelTokens(w http.ResponseWriter, r *http.Request
 func (s *Server) handleRotateTunnelTokens(w http.ResponseWriter, r *http.Request) {
 	tunnelID := r.PathValue("tunnel_id")
 	p := principalOf(r)
-	def, ok := s.deps.Registry.GetDefinition(r.Context(), tunnelID)
+	def, ok := s.definitionOr404(w, r, tunnelID)
 	if !ok {
-		detailError(w, http.StatusNotFound, "unknown session: "+tunnelID)
 		return
 	}
 	if !s.canManageTunnel(p, def) {
@@ -246,7 +257,7 @@ func (s *Server) handleRotateTunnelTokens(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	s.audit(r, "tunnel.tokens.rotate", tunnelID, nil)
+	s.audit(r, "tunnel.tokens.rotate", tunnelID, def.TenantID, nil)
 	base := s.tunnelBaseURL(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"tunnel_id":    tunnelID,
@@ -259,16 +270,16 @@ func (s *Server) handleRotateTunnelTokens(w http.ResponseWriter, r *http.Request
 }
 
 // handleListTunnels lists tunnel metadata (never tokens) for the caller's
-// tunnels; admins see all. This has NO Python parity route — it is a Go-only
+// tunnels, and an admin those of their tenant; one of no tenant sees all. This has NO Python parity route — it is a Go-only
 // convenience over the token store, gated by owner/admin like the mutate routes.
 func (s *Server) handleListTunnels(w http.ResponseWriter, r *http.Request) {
 	p := principalOf(r)
-	isAdmin := s.deps.Authz.IsAdmin(p)
+	system := p.TenantID == nil && s.deps.Authz.IsAdmin(p)
 	out := make([]map[string]any, 0)
 	for id, rec := range s.deps.TunnelStore.ListTokens() {
-		if !isAdmin {
+		if !system {
 			def, ok := s.deps.Registry.GetDefinition(r.Context(), id)
-			if !ok || !s.deps.Authz.IsOwner(p, def) {
+			if !ok || !s.canManageTunnel(p, def) {
 				continue
 			}
 		}

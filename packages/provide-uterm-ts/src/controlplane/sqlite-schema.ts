@@ -126,4 +126,19 @@ CREATE TABLE IF NOT EXISTS cp_ssh_keys (
 CREATE INDEX IF NOT EXISTS ix_cp_ssh_keys_subject
     ON cp_ssh_keys(tenant_id, subject_id);
 `,
+  // Whom a resume token was given to. Those given out before do not say, and are good for minutes only: they go.
+  `
+DROP TABLE IF EXISTS cp_resume_tokens;
+
+CREATE TABLE cp_resume_tokens (
+    token_value TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    was_hijack_owner INTEGER NOT NULL DEFAULT 0,
+    revoked_at REAL,
+    holder TEXT
+);
+`,
 ];

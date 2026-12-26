@@ -16,7 +16,7 @@ import { visitsOf } from "./open-doors.ts";
 import { type Tunnels, tunnelsOf } from "./tunnels.ts";
 import type { SocketHandler } from "./ws/connection.ts";
 
-const { agents, ends } = WITHDRAWN;
+const { agents, ends, forgotten } = WITHDRAWN;
 const HERE = "192.0.2.7";
 const ELSEWHERE = "192.0.2.8";
 const TTL_S = 60;
@@ -76,12 +76,27 @@ describe("the agent of a tunnel", () => {
     expect(socket.closed).toBeUndefined();
     must(HAPPENS[row.change], row.change)(tunnels, clock, open);
     await settled();
-    // Whoever is there may stay when the token has only run out, and share for longer than that.
-    const isEnded = ["the tokens are revoked", "the tokens are rotated"].includes(row.change);
-    const ended = row.came_with === "tunnel" && isEnded ? { code, reason } : undefined;
-    expect(socket.closed).toEqual(ended);
+    expect(socket.closed).toEqual(row.as === null ? undefined : { code, reason });
     const again = await agent(token);
     expect(again.closed).toEqual(row.let_in ? undefined : { code: 1008, reason: "authentication required" });
+  });
+
+  it.each(
+    // Every tunnel here has an end.
+    forgotten.filter(({ expires_in_s: left }) => left !== null),
+  )("keeps its token from being forgotten: %j", async (row) => {
+    const { clock, tunnels, open, agent } = sharing();
+    const { workerToken } = open();
+    const other = tunnels.open("s2", { type: "terminal", ttlS: 2 * TTL_S, clientAddress: HERE });
+    if (row.agent !== null) {
+      await agent(row.agent === "tunnel" ? workerToken : WORKER_TOKEN);
+    }
+    clock.now = NOW + TTL_S - (row.expires_in_s as number);
+    tunnels.sweep();
+    expect(tunnels.typeOf("s1")).toBe(row.forgotten ? undefined : "terminal");
+    if (row.expires_in_s === -1) {
+      expect(tunnels.expiryOf("s2")).toBe(other.expiresAt);
+    }
   });
 
   it("is let in from the address alone that its token was given to", async () => {

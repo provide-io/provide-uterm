@@ -31,13 +31,13 @@ func TestSetWorkerHelloLegacyProtocolWarn(t *testing.T) {
 }
 
 func TestBrowserPrincipalEmptySubjectExempt(t *testing.T) {
-	mustEqual(t, browserPrincipalSubjectID(newBrowserWS("x")), (*string)(nil), "no principal exempt")
+	mustEqual(t, browserPrincipal(newBrowserWS("x")), (*Principal)(nil), "no principal exempt")
 	ws := newBrowserWS("y")
 	ws.principal = &Principal{SubjectID: ""}
-	mustEqual(t, browserPrincipalSubjectID(ws), (*string)(nil), "empty subject exempt")
+	mustEqual(t, browserPrincipal(ws), (*Principal)(nil), "empty subject exempt")
 	ws2 := newBrowserWS("z")
 	ws2.principal = "not-a-principal"
-	mustEqual(t, browserPrincipalSubjectID(ws2), (*string)(nil), "non-principal exempt")
+	mustEqual(t, browserPrincipal(ws2), (*Principal)(nil), "non-principal exempt")
 }
 
 // countingFailStore succeeds on the first Create then fails, to drive the
@@ -69,7 +69,7 @@ func TestRollbackBrowserQuotaRemainingPositive(t *testing.T) {
 		t.Fatal("second register should fail")
 	}
 	h.lock.Lock()
-	count := h.principalBrowserCounts["p"]
+	count := h.principalBrowserCounts["/p"]
 	h.lock.Unlock()
 	mustEqual(t, count, 1, "rollback leaves the first connection counted")
 }
@@ -86,7 +86,7 @@ func TestUpdateLockStatePrincipalRemainingPositive(t *testing.T) {
 	// Disconnect one -> remaining count 1 (>0 branch).
 	_, _ = h.Conn.CleanupBrowserDisconnect(bg(), "w1", a, false)
 	h.lock.Lock()
-	count := h.principalBrowserCounts["p"]
+	count := h.principalBrowserCounts["/p"]
 	h.lock.Unlock()
 	mustEqual(t, count, 1, "one same-principal connection remains")
 }
