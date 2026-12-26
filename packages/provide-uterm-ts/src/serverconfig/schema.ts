@@ -476,6 +476,9 @@ const TOP_LEVEL_RULES: Readonly<Record<string, FieldRule>> = {
   rest_send_rate_limit_per_sec: (value) => rateComplaint("rest_send_rate_limit_per_sec", value),
 };
 
+/** The types whose commands work with the server's own rights: `ushell` fetches whatever address it is told. */
+export const ADMIN_ONLY_CONNECTOR_TYPES: ReadonlySet<string> = new Set(["ushell"]);
+
 /** The connector types every server has, whatever else is registered. */
 export const BUILTIN_CONNECTOR_TYPES: readonly string[] = ["shell", "ssh", "telnet", "ushell", "websocket"];
 

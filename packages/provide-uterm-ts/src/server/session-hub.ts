@@ -396,8 +396,15 @@ export class SessionHub {
 
   /** Whether a worker that presents `token` is let in. A blank one is none. */
   admitsWorker(token: string): boolean {
-    const expected = this.#options.workerToken?.trim() ? this.#options.workerToken : undefined;
-    return expected === undefined ? (this.#options.allowWorkersWithoutToken ?? false) : digestsMatch(token, expected);
+    return this.#options.workerToken?.trim()
+      ? this.isWorkerToken(token)
+      : (this.#options.allowWorkersWithoutToken ?? false);
+  }
+
+  /** Whether `token` is the one all workers have. It is never when there is none. */
+  isWorkerToken(token: string): boolean {
+    const { workerToken } = this.#options;
+    return Boolean(workerToken?.trim()) && digestsMatch(token, workerToken as string);
   }
 
   /** Whether a browser may come back to the session `kept` was made for. */
@@ -553,6 +560,16 @@ export class SessionHub {
     expectedWorker?: WorkerSocket,
   ): Promise<Record<string, unknown> | undefined> {
     return this.events.commitSnapshot(workerId, snapshot, expectedWorker);
+  }
+
+  /** Take the screen `worker` sent, and show it to its browsers. Nothing when another has its place by then. */
+  async showSnapshot(workerId: string, snapshot: Record<string, unknown>, worker: WorkerSocket): Promise<void> {
+    // Stored before it is announced, so that nobody can see the event
+    // without the screen.
+    const committed = await this.commitSnapshotEvent(workerId, snapshot, worker);
+    if (committed !== undefined) {
+      await this.router.broadcast(workerId, committed, worker, Number(committed.event_seq));
+    }
   }
 
   /** Store the most recent screen a worker sent. */
