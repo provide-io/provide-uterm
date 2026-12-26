@@ -364,6 +364,8 @@ export class WorkerTermState {
 
   set workerWs(socket: WorkerSocket | undefined) {
     if (socket !== this.#workerWs) {
+      // A shared screen belongs only to the connection that supplied it.
+      if (this.isTunnelWorker || socket?.isTunnel) this.lastSnapshot = undefined;
       this.#workerWs = socket;
       this.#ownershipGeneration += 1;
     }

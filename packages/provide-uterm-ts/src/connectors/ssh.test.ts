@@ -175,6 +175,9 @@ function stepsFor(record: DriveCase): Step[] {
       connector.setMode(value) as Promise<Record<string, unknown>[]>;
   const scripts: Record<string, Step[]> = {
     "a session that says nothing": [],
+    "UTF-8 across reads": [poll, poll, poll],
+    "incomplete UTF-8 at EOF": [poll, poll],
+    "CP437 input": [input("é界🙂")],
     "one chunk of output": [poll],
     "output with high-byte drawing characters": [poll],
     "output that arrives as text": [poll],
@@ -306,6 +309,7 @@ describe("the settings an SSH session takes", () => {
       "client_key_data",
       "client_key_path",
       "client_keys",
+      "encoding",
       "host",
       "hub_overlay",
       "input_mode",
@@ -389,41 +393,65 @@ describe("an SSH session in use", () => {
     expect(await connector.getAnalysis()).toBe(record.analysis);
   });
 
-  it("reads high bytes as CP437", async () => {
-    const record = golden.drive_cases.find(
-      (entry) => entry.name === "output with high-byte drawing characters",
-    ) as DriveCase;
-    expect(((await drive(record)).messages[0] as { data: string }).data).toBe("╔═╗\n");
-  });
+  it.each(["UTF-8", "utf8", "cp-437", " cp437", "", null, 0, [], {}].map((encoding) => ({ encoding })))(
+    "rejects an encoding of $encoding before dialing",
+    ({ encoding }) => {
+      expect(() => connectorFor({ encoding })).toThrow("ssh connector_config.encoding must be 'utf-8' or 'cp437'");
+    },
+  );
 
-  it("keeps the last character latin-1 can hold", async () => {
-    // The boundary is inclusive, so `ÿ` is a byte and not a question mark —
-    // and CP437 reads that byte as a non-breaking space.
-    const record = golden.drive_cases.find(
-      (entry) => entry.name === "output as text at the last character latin-1 can hold",
-    ) as DriveCase;
-    expect(((await drive(record)).messages[0] as { data: string }).data).toBe("\u00a0\n");
-  });
+  it.each([{}, { encoding: "utf-8" }])(
+    "streams multibyte output and types it back in UTF-8 with %j",
+    async (config) => {
+      const text = "é界🙂";
+      const payload = new TextEncoder().encode(text);
+      const session = new ScriptedSession([...payload].map((byte) => ({ binary: true, data: Uint8Array.of(byte) })));
+      const connector = connectorFor(config, session);
+      await connector.start();
+      const received = [];
+      for (const _byte of payload) {
+        const messages = await connector.pollMessages();
+        received.push(...messages.filter((m) => m.type === "term").map((m) => m.data));
+      }
+      expect(received).toEqual([...text]);
+      expect((await connector.getSnapshot()).screen).toContain(text);
+      await connector.handleInput(text);
+      expect(session.written).toEqual([payload]);
+    },
+  );
 
-  it("replaces a character latin-1 cannot hold, as the reference does", async () => {
-    // Text is put back into bytes before it is read as CP437, so a snowman
-    // becomes a question mark rather than passing through.
-    const record = golden.drive_cases.find(
-      (entry) => entry.name === "output as text with a character latin-1 cannot hold",
-    ) as DriveCase;
-    const { messages, connector } = await drive(record);
-    expect((messages[0] as { data: string }).data).toBe("snow ?\n");
-    expect(await connector.getAnalysis()).toContain("bytes_received: 7");
-  });
-
-  it("sends what was typed as UTF-8", async () => {
-    // Unlike telnet's CP437: a modern shell reads UTF-8, and this connector's
-    // own overlay is the only thing here that speaks CP437.
-    const session = new ScriptedSession();
+  it("flushes an incomplete character once at EOF", async () => {
+    const session = new ScriptedSession([
+      { binary: true, data: Uint8Array.of(0xe2, 0x82) },
+      { binary: true, data: new Uint8Array() },
+    ]);
     const connector = connectorFor({}, session);
     await connector.start();
-    await connector.handleInput("naïve");
-    expect([...(session.written[0] as Uint8Array)]).toEqual([...new TextEncoder().encode("naïve")]);
+    expect(await connector.pollMessages()).toEqual([]);
+    expect((await connector.pollMessages())[0]).toMatchObject({ type: "term", data: "�" });
+    expect(await connector.pollMessages()).toEqual([]);
+    expect(connector.isConnected()).toBe(false);
+  });
+
+  it("uses CP437 in both directions on request", async () => {
+    const payload = Uint8Array.of(201, 205, 187, 130);
+    const session = new ScriptedSession([{ binary: true, data: payload }]);
+    const connector = connectorFor({ encoding: "cp437" }, session);
+    await connector.start();
+    expect((await connector.pollMessages())[0]).toMatchObject({ type: "term", data: "╔═╗é" });
+    await connector.handleInput("╔═╗é界");
+    expect(session.written).toEqual([Uint8Array.of(...payload, 63)]);
+  });
+
+  it.each([
+    ["utf-8", 6, "é界!"],
+    ["cp437", 3, "é?!"],
+  ])("round trips text through %s", async (encoding, length, expected) => {
+    const session = new ScriptedSession([{ binary: false, data: "é界!" }]);
+    const connector = connectorFor({ encoding }, session);
+    await connector.start();
+    expect((await connector.pollMessages())[0]).toMatchObject({ type: "term", data: expected });
+    expect(await connector.getAnalysis()).toContain(`bytes_received: ${length}`);
   });
 
   it("says nothing at all when there is nothing to read", async () => {
