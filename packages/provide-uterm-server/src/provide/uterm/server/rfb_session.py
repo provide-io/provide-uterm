@@ -33,11 +33,11 @@ from typing import TYPE_CHECKING, BinaryIO
 
 from provide.telemetry import get_logger
 from provide.uterm.server.gui_session import MAX_DIMENSION, RgbaImage
-from provide.uterm.server.vnc_upstream import dial_checked, dial_config_from_target, hung_up_at
+from provide.uterm.server.vnc_upstream import hung_up_at, open_console
 from provide.uterm.vnc import MAX_CUT_TEXT, hang_up
 
 if TYPE_CHECKING:
-    from provide.uterm.server.graphical_targets import GraphicalTargetDefinition
+    from provide.uterm.server.vnc_upstream import LitevirtDialConfig, RfbDialConfig
 
 logger = get_logger(__name__)
 
@@ -57,6 +57,10 @@ _MSG_SERVER_CUT_TEXT = 3
 #: Refuse absurd values from a hostile or broken server before allocating.
 _MAX_RECTS = 4096
 _MAX_DESKTOP_NAME = 4096
+
+
+class HandshakeError(ConnectionError):
+    """The console was reached, and did not agree on a session."""
 
 
 def _read_exact(stream: BinaryIO, count: int) -> bytes:
@@ -193,18 +197,15 @@ class RfbGraphicalSession:
 
     @classmethod
     def connect(
-        cls, target: GraphicalTargetDefinition, addresses: tuple[str, ...], deadline: float
+        cls, dial: RfbDialConfig | LitevirtDialConfig, addresses: tuple[str, ...], deadline: float
     ) -> RfbGraphicalSession:
-        """Dial *target* and complete the handshake by *deadline*, on the monotonic clock, or raise.
+        """Dial *dial* and complete the handshake by *deadline*, on the monotonic clock, or raise.
 
         Only *addresses* are dialled, the ones the egress guard checked for the
         target's host: the name is not resolved again. Blocks until the console has
         answered or the time is up.
         """
-        dial = dial_config_from_target(target)
-        if dial is None:
-            raise ConnectionError(f"target {target.target_id!r} is not a dialable rfb target")
-        reader, writer = dial_checked(dial, addresses, deadline)
+        reader, writer = open_console(dial, addresses, deadline)
         try:
             with hung_up_at(reader, deadline):
                 client_version = _negotiate_version(reader, writer)
@@ -214,11 +215,11 @@ class RfbGraphicalSession:
                 _send_set_pixel_format(writer)
                 _send_set_encodings(writer)
                 _send_update_request(writer, width, height, incremental=False)
-        except Exception:
+        except Exception as exc:
             reader.close()
             writer.close()
-            raise
-        logger.info("rfb_session_connected target=%s size=%dx%d", target.target_id, width, height)
+            raise HandshakeError(str(exc)) from exc
+        logger.info("rfb_session_connected target=%s size=%dx%d", dial.target_id, width, height)
         return cls(reader, writer, width, height)
 
     def _read_loop(self) -> None:

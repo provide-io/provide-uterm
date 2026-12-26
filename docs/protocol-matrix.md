@@ -142,7 +142,7 @@ them positionally.
 | `hello.hijack_step_supported` | `true` | `true` |
 | `hello.mcp_supported` | `true` | key omitted |
 | `hello.vnc_supported` | `true` | key omitted |
-| Human VNC relay (browser RFB proxy) | `WS …/hijack/{id}/gui/vnc` (authz + RFB filter; upstream dial optional) | N/A |
+| Human VNC relay (browser RFB proxy) | `WS …/hijack/{id}/gui/vnc` (authz + RFB filter; litevirt or RFB console) | N/A |
 | WS frame `hijack_request` | served | served |
 | WS frame `hijack_release` | served | served |
 | WS frame `hijack_step` | served | served |

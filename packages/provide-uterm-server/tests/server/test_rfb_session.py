@@ -373,18 +373,10 @@ def test_close_survives_a_stream_that_raises() -> None:
     assert session._closed.is_set()
 
 
-def test_connect_refuses_a_target_it_cannot_dial(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("provide.uterm.server.rfb_session.dial_config_from_target", lambda _t: None)
-    target = type("T", (), {"target_id": "nope"})()
-    with pytest.raises(ConnectionError, match="not a dialable rfb target"):
-        RfbGraphicalSession.connect(target, ("10.0.0.1",), IN_TIME)  # type: ignore[arg-type]
-
-
 def test_connect_completes_the_handshake_and_requests_a_full_update(monkeypatch: pytest.MonkeyPatch) -> None:
     script = b"RFB 003.008\n" + bytes([1, 1]) + struct.pack(">I", 0) + _server_init(8, 4)
     reader, writer = BytesIO(script), BytesIO()
-    monkeypatch.setattr("provide.uterm.server.rfb_session.dial_config_from_target", lambda _t: object())
-    monkeypatch.setattr("provide.uterm.server.rfb_session.dial_checked", lambda _d, _a, _until: (reader, writer))
+    monkeypatch.setattr("provide.uterm.server.rfb_session.open_console", lambda _d, _a, _until: (reader, writer))
 
     target = type("T", (), {"target_id": "lab"})()
     session = RfbGraphicalSession.connect(target, ("10.0.0.1",), IN_TIME)  # type: ignore[arg-type]
@@ -410,8 +402,7 @@ def test_connect_closes_both_streams_when_the_handshake_fails(monkeypatch: pytes
             super().close()
 
     reader, writer = _Tracked(b"HTTP/1.1 200", "r"), _Tracked(b"", "w")
-    monkeypatch.setattr("provide.uterm.server.rfb_session.dial_config_from_target", lambda _t: object())
-    monkeypatch.setattr("provide.uterm.server.rfb_session.dial_checked", lambda _d, _a, _until: (reader, writer))
+    monkeypatch.setattr("provide.uterm.server.rfb_session.open_console", lambda _d, _a, _until: (reader, writer))
 
     target = type("T", (), {"target_id": "lab"})()
     with pytest.raises(ConnectionError, match="not an RFB server"):

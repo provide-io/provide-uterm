@@ -6,20 +6,20 @@
 
 from __future__ import annotations
 
+import dataclasses
 import socket
 import ssl
 import struct
 import threading
 import time
 from io import BytesIO
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, call
 
 import pytest
 
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server import vnc_upstream
-from provide.uterm.server.graphical_targets import GraphicalTargetDefinition
 from provide.uterm.server.rfb_session import RfbGraphicalSession
 from provide.uterm.server.vnc_upstream import RfbDialConfig, dial_checked, hung_up_at
 
@@ -41,14 +41,12 @@ def console(monkeypatch: pytest.MonkeyPatch) -> Iterator[socket.socket]:
         yield theirs
 
 
-def _target(**config: Any) -> GraphicalTargetDefinition:
-    return GraphicalTargetDefinition(
-        target_id="t", protocol="rfb", endpoint="console:5900", config={"connect_timeout_s": LONG_S, **config}
-    )
+def _dial(*, tls: bool = False) -> RfbDialConfig:
+    return dataclasses.replace(DIAL, tls=tls, tls_insecure=tls)
 
 
-def _connect(limit: float, **config: Any) -> RfbGraphicalSession:
-    return RfbGraphicalSession.connect(_target(**config), ("192.0.2.1",), time.monotonic() + limit)
+def _connect(limit: float, **config: bool) -> RfbGraphicalSession:
+    return RfbGraphicalSession.connect(_dial(**config), ("192.0.2.1",), time.monotonic() + limit)
 
 
 def test_the_limit_is_that_of_every_port() -> None:
@@ -61,7 +59,7 @@ def test_a_console_that_stops_answering_is_let_go(console: socket.socket, greeti
     console.sendall(b"" if tls else greeting)
     began = time.monotonic()
     with pytest.raises(OSError, match=r"."):
-        _connect(SOON_S, tls=tls, tls_insecure=tls)
+        _connect(SOON_S, tls=tls)
     assert SOON_S <= time.monotonic() - began < LONG_S / 2
     console.settimeout(LONG_S)
     while console.recv(4096):
