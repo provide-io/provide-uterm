@@ -73,7 +73,7 @@ func TestNestingDoorsCorpus(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("s1", "admin1", "public")
 	for _, row := range rows {
-		if row.Method == "" || row.Door == "body_pam_event" {
+		if row.Method == "" {
 			continue
 		}
 		for body, want := range map[string]any{nesting(row.Lists): row.Result, "[": row.Malformed} {
