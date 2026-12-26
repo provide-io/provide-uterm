@@ -383,3 +383,72 @@ def test_fresh_login_learns_turn_options_without_prior_registry_read() -> None:
     rt._learn_what_it_is({"visibility": "public", "presence": True, "keystroke_queue": "replay"})
     assert rt.meta["presence"]
     assert rt.turns.settings()["keystroke_queue"] == "replay"
+
+
+async def test_manual_turn_ignores_viewers_and_owner_queues() -> None:
+    from cf_session_doubles import Edge, for_everybody
+
+    edge = Edge(registry=for_everybody(presence=True, auto_transfer_idle_s=0))
+    owner = await edge.browser()
+    other = await edge.browser(subject="other")
+    viewer = await edge.browser(role="viewer", subject="viewer")
+    take = {"type": "control_request"}
+    await edge.say(viewer, take)
+    turns = edge.runtime.turns
+    assert not turns.owner
+    await edge.say(owner, take)
+    await edge.say(owner, {"type": "queued_input", "keys": "ignored"})
+    await edge.say(other, {"type": "queued_input", "keys": ""})
+    assert not turns.waiting
+    await edge.say(other, take)
+    await edge.say(other, {"type": "queued_input", "keys": "x\r"})
+    assert turns.timer is None
+    await edge.say(owner, take)
+    await edge.say(other, take)
+    assert _decode_sent(other.sent[-1])["queued_keys"] == "x↵"
+    assert _decode_sent(owner.sent[-1])["queued_keys"] == ""
+    await edge.hang_up(other)
+    assert not turns.owner
+
+
+async def test_timer_rechecks_activity_and_departing_sockets(monkeypatch) -> None:
+    from cf_session_doubles import Edge, for_everybody
+    from provide.uterm.cloudflare import turns
+
+    now = 1.0
+    monkeypatch.setattr(turns, "clock", lambda: now)
+    edge = Edge(registry=for_everybody(presence=True, auto_transfer_idle_s=10))
+    owner = await edge.browser()
+    waiting = await edge.browser(subject="waiting")
+    take = {"type": "control_request"}
+    await edge.say(owner, take)
+    await edge.say(waiting, take)
+    turn = edge.runtime.turns
+    assert turn.timer is not None
+    await turn.timer
+    assert _decode_sent(owner.sent[-1])["seconds_remaining"] == 10
+    now += 2
+    await turn.tick()
+    await edge.say(waiting, {"type": "presence_update", "typing": True})
+    assert turn.warned
+    await edge.say(owner, {"type": "presence_update", "typing": True})
+    assert not turn.warned and turn.started == now
+    waiting.close(1000, "gone")
+    await turn.tick()
+    assert not turn.waiting and not turn.timer
+    owner.close(1000, "gone")
+    await turn.tick()
+    assert not turn.owner
+
+
+async def test_failed_turn_delivery_cancels_the_obsolete_broadcast() -> None:
+    from cf_session_doubles import Edge, for_everybody
+
+    edge = Edge(registry=for_everybody(presence=True))
+    owner = await edge.browser()
+    next_browser = await edge.browser(subject="other")
+    next_browser.sent.clear()
+    owner.fails = True
+    await edge.say(owner, {"type": "control_request"})
+    assert not edge.runtime.turns.owner
+    assert not next_browser.sent
