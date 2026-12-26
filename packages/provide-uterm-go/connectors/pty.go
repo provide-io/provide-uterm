@@ -90,11 +90,23 @@ func (t *PTYTransport) readLoop(master io.Reader, rxCh chan []byte, closed, quit
 }
 
 // Disconnect closes the PTY master and ends the program. Idempotent.
-func (t *PTYTransport) Disconnect(_ context.Context) error {
+func (t *PTYTransport) Disconnect(context.Context) error {
 	t.mu.Lock()
+	quit := t.quit
+	t.mu.Unlock()
+	t.hangUp(quit)
+	return nil
+}
+
+// hangUp ends the terminal that quit is of, if that is the one still.
+func (t *PTYTransport) hangUp(quit chan struct{}) {
+	t.mu.Lock()
+	if t.quit != quit {
+		t.mu.Unlock()
+		return
+	}
 	master := t.master
 	stop := t.stop
-	quit := t.quit
 	t.master = nil
 	t.stop = nil
 	t.quit = nil
@@ -109,19 +121,20 @@ func (t *PTYTransport) Disconnect(_ context.Context) error {
 	if stop != nil {
 		stop()
 	}
-	return nil
 }
 
-// Send writes data to the PTY master (delivered to the child's stdin).
-func (t *PTYTransport) Send(ctx context.Context, data []byte) error {
+// Send writes data to the PTY master (delivered to the child's stdin). After one that
+// fails, Receive still hands out what the program printed before, for
+// transports.LastOutputFor at most.
+func (t *PTYTransport) Send(_ context.Context, data []byte) error {
 	t.mu.Lock()
-	master := t.master
+	master, quit := t.master, t.quit
 	t.mu.Unlock()
 	if master == nil {
 		return fmt.Errorf("%w: pty send", transports.ErrNotConnected)
 	}
 	if _, err := master.Write(data); err != nil {
-		_ = t.Disconnect(ctx)
+		time.AfterFunc(transports.LastOutputFor, func() { t.hangUp(quit) })
 		return fmt.Errorf("pty send failed: %w", err)
 	}
 	return nil
