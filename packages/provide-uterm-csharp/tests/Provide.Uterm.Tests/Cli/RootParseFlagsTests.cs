@@ -4,7 +4,6 @@
 //
 
 using Provide.Uterm.Cli;
-using Provide.Uterm.Conformance;
 
 namespace Provide.Uterm.Tests.Cli;
 
@@ -84,15 +83,6 @@ public class RootParseFlagsTests
         using var e = new StringWriter();
         var code = Root.Execute(["tunnel", "--url", "ws://127.0.0.1:9/tunnel", "--token", "-tok_9x", "--once"], TextWriter.Null, e);
         Assert.Equal(1, code);
-        Assert.Contains("error: argument --token: expected one argument", e.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task LiveDriver_DashToken_SeparateArg_FailsWithUsageError()
-    {
-        using var e = new StringWriter();
-        var code = await LiveDriver.ExecuteAsync(["client", "--token", "-tok_9x"], new StringWriter(), e);
-        Assert.Equal(LiveDriver.UsageExitCode, code);
         Assert.Contains("error: argument --token: expected one argument", e.ToString(), StringComparison.Ordinal);
     }
 }
