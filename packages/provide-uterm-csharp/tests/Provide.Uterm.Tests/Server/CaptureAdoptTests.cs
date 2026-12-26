@@ -213,8 +213,17 @@ public sealed class CaptureAdoptTests
             await client.ConnectAsync(new UnixDomainSocketEndPoint(path), ct);
             using var stream = new NetworkStream(client, ownsSocket: false);
             await stream.WriteAsync(new byte[] { 1, 0, 0, 0, 3, 97, 98, 99 }, ct);
-            while (Assert.Single(store.LoadLive()).Screen is null) await Task.Delay(30, ct);
-            Assert.Contains("abc", Assert.Single(store.LoadLive()).Screen, StringComparison.Ordinal);
+            // LoadLive is startup recovery and removes unfinished writes. A live observer
+            // must read only the published file, leaving the writer's temporary file alone.
+            var published = Path.Combine(state, "live", first.SessionId + ".json");
+            CaptureRecord saved;
+            do
+            {
+                await Task.Delay(30, ct);
+                saved = CaptureRecord.Parse(RecordFiles.Read(published), first.SessionId, "live");
+            }
+            while (saved.Screen is null);
+            Assert.Contains("abc", saved.Screen, StringComparison.Ordinal);
             await world.Server.ReapLoginsAsync(_ => null);
             Assert.Empty(store.LoadLive());
             store.Load();
