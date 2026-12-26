@@ -70,9 +70,11 @@ class SessionDefinition(ServerBaseModel):
     tenant_id: str | None = None
     visibility: Visibility = "public"
     ephemeral: bool = False
+    # Workers without a definition still meet each other. A configured session opts in.
     presence: bool = False
     auto_transfer_idle_s: int = 30
     keystroke_queue: Literal["display", "replay"] = "display"
+    keystroke_replay_confirm: bool = True
 
     def __repr_args__(self) -> Iterable[tuple[str | None, Any]]:
         """Print the connector config without the credentials it holds."""

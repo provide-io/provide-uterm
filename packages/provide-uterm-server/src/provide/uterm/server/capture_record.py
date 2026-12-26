@@ -111,6 +111,7 @@ _SESSION_FIELDS: dict[str, Any] = {
     "ephemeral": lambda v: isinstance(v, bool),
     "presence": lambda v: isinstance(v, bool),
     "auto_transfer_idle_s": _is_int,
+    "keystroke_replay_confirm": lambda v: isinstance(v, bool),
     "keystroke_queue": lambda v: v in ("display", "replay"),
 }
 
