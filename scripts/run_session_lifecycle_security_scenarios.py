@@ -95,14 +95,11 @@ def semantic_status(scenario: dict[str, Any], backend: str) -> str:
     """Derive support from the served surface and scenario semantics."""
     input_data = _dict(scenario.get("input"))
     operation = input_data.get("operation")
-    if backend == "typescript":
-        # The Node server has no tunnel route.
-        return "unserved" if input_data.get("transport") == "tunnel" else "served"
     if backend in {"cloudflare", "cloudflare_typescript"}:
         # Only the Worker in Python has no tunnel transport behind that route.
         if input_data.get("transport") == "tunnel":
             return "unserved" if backend == "cloudflare" else "served"
-        # Neither Worker has no approvals surface at all -- no route, no store, no
+        # Neither Worker has an approvals surface at all -- no route, no store, no
         # pending-command state -- so there is nothing to refuse and nothing to
         # claim late. That is "unserved" (no route exists), not "unsupported"
         # (a route exists and says no), which is the distinction the governance

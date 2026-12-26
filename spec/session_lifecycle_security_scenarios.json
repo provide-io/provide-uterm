@@ -211,10 +211,8 @@
           "expected": {}
         },
         "typescript": {
-          "status": "unserved",
-          "expected": {
-            "error": "no_server_surface"
-          }
+          "status": "served",
+          "expected": {}
         },
         "cloudflare": {
           "status": "unserved",

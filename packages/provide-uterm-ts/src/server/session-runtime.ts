@@ -512,6 +512,16 @@ export class SessionRuntimes {
     }
   }
 
+  /** Say whether the program that shares a session by a tunnel is there: such a session has no connector here. */
+  setTunnelConnected(sessionId: string, connected: boolean): void {
+    this.#registry.setState(
+      sessionId,
+      connected
+        ? { lifecycle_state: "running", connected, last_error: null, stopped_at: null }
+        : { lifecycle_state: "stopped", connected, stopped_at: this.#now() },
+    );
+  }
+
   /**
    * Forget a session that is deleted. Another with its id begins afresh, even
    * when this one has still not stopped.

@@ -66,7 +66,7 @@ describe("the claim confining an admin to one session", () => {
 
   it("holds the admin to that session", () => {
     const principal = principalFromJwtToken(adminToken({ admin_session_scope: "mine" }), JWT_SETTINGS, now);
-    const session = { session_id: "mine", owner: null, visibility: "private" };
+    const session = { session_id: "mine", owner: null, visibility: "private", connector_type: "shell" };
     expect(isAdmin(principal)).toBe(false);
     expect(canMutateSession(principal, session, "session.control.delete")).toBe(true);
     expect(canMutateSession(principal, { ...session, session_id: "other" }, "session.control.delete")).toBe(false);

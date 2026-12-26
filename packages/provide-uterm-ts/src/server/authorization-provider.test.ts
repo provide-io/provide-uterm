@@ -45,8 +45,8 @@ beforeEach(() => {
 });
 
 const URL_ = "https://authz.example/may?key=hunter2";
-const SESSION = { session_id: "s1", owner: "ada", visibility: "public" };
-const PROFILE = { profile_id: "p1", owner: "ada", visibility: "private" };
+const SESSION = { session_id: "s1", owner: "ada", visibility: "public", connector_type: "shell" };
+const PROFILE = { profile_id: "p1", owner: "ada", visibility: "private", connector_type: "shell" };
 const ADA = { ...known("ada", ["viewer"]), scopes: new Set(["session.read"]), claims: { team: "a" } };
 const OUTBOUND = { resolve: async () => ["10.0.0.1"], dial: wire.dialler(true), ca: wire.ca };
 
@@ -173,7 +173,9 @@ describe("the server's own rules", () => {
 describe("a server with a policy engine", () => {
   const SERVED = { governance: { authz_webhook_url: "https://authz.example/may", authz_webhook_timeout_s: 0.2 } };
   const served = () =>
-    serve([{ session_id: "s1", owner: "ada", visibility: "public" }], SERVED, { outbound: OUTBOUND });
+    serve([{ session_id: "s1", owner: "ada", visibility: "public", connector_type: "shell" }], SERVED, {
+      outbound: OUTBOUND,
+    });
   const browser = async (server: ReturnType<typeof serve>, headers = VIEWER) => {
     const upgrade = new Request("http://127.0.0.1/ws/browser/s1/term", { headers });
     return new FakeSocket().serve((await server.app.upgrade(upgrade)) as SocketHandler);
