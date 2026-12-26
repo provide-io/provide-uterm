@@ -177,7 +177,7 @@ internal sealed class TcpForward(Client tunnel)
             await tunnel.SendFrameAsync(TunnelCodec.EncodeFrame(TunnelProtocol.ChannelTcp, [], TunnelProtocol.FlagEof), ct).ConfigureAwait(false);
             if (!turn.Connection.Connected) return;
             turn.SaidAll(Linger);
-            await Task.Delay(Timeout.InfiniteTimeSpan, either.Token).ConfigureAwait(false);
+            await Task.Delay(Timeout.InfiniteTimeSpan, either.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
         catch (Exception error) when (Client.IsEnd(error))
         {
