@@ -104,11 +104,84 @@ describe("the agent of a tunnel", () => {
     expect(app.ctx.db.prepare("SELECT last_snapshot_json FROM session_state").get()?.last_snapshot_json).toBeNull();
   });
 
+  it("may send a character in two frames, wherever it is split", async () => {
+    const { app, agent, browser } = await running();
+    for (const character of ["\u00e9", "\u20ac", "\u{1f600}", "\ufeff"]) {
+      const bytes = Buffer.from(`a${character}b`);
+      for (let at = 0; at <= bytes.length; at += 1) {
+        await send(app, agent, encodeFrame(CHANNEL_DATA, bytes.subarray(0, at)));
+        // What another channel carries is none of its bytes.
+        await send(app, agent, shows("-", CHANNEL_TCP));
+        await send(app, agent, encodeFrame(CHANNEL_DATA, bytes.subarray(at)));
+        const shown = browser.take().map(({ data }) => data);
+        expect(shown).not.toContain("");
+        expect(shown.join("").replace("-", "")).toBe(`a${character}b`);
+      }
+    }
+  });
+
+  it("may begin with a mark that says how bytes are ordered, which is a character like others", async () => {
+    const { app, agent, browser } = await running();
+    await send(app, agent, shows("\ufeffa"));
+    expect(browser.take()).toEqual([{ type: "term", data: "\ufeffa" }]);
+  });
+
+  it("has what is no character shown as one that is not known", async () => {
+    const { app, agent, browser } = await running();
+    const raw = async (...bytes: number[]) => {
+      await send(app, agent, encodeFrame(CHANNEL_DATA, Uint8Array.from(bytes)));
+      return browser.take().map(({ data }) => data);
+    };
+    expect(await raw(0xff, 0x61)).toEqual(["\ufffda"]);
+    expect(await raw(0xe2, 0x82)).toEqual([]);
+    expect(await raw(0x61)).toEqual(["\ufffda"]);
+  });
+
+  it("has a character shown that it did not finish, once the channel or the connection ends", async () => {
+    const { app, agent, browser } = await running();
+    const half = encodeFrame(CHANNEL_DATA, Buffer.from("\u20ac").subarray(0, 2));
+    await send(app, agent, half);
+    await send(app, agent, encodeFrame(CHANNEL_TCP, new Uint8Array(), FLAG_EOF));
+    expect(browser.take()).toEqual([]);
+    await send(app, agent, encodeFrame(CHANNEL_DATA, new Uint8Array(), FLAG_EOF));
+    expect(browser.take()).toEqual([{ type: "term", data: "\ufffd" }]);
+    await send(app, agent, shows("\u20ac"));
+    expect(browser.take()).toEqual([{ type: "term", data: "\u20ac" }]);
+    await send(app, agent, half);
+    // Another one takes its place, and is not told to go on with it.
+    const second = await app.connect(PATH, { token: WORKER_TOKEN });
+    expect(browser.take()).toMatchObject([{ type: "term", data: "\ufffd" }, { type: "worker_connected" }]);
+    await app.hangUp(agent);
+    await send(app, second, shows("x"));
+    expect(browser.take()).toEqual([{ type: "term", data: "x" }]);
+    await send(app, second, half);
+    await app.hangUp(second);
+    expect(browser.take()).toMatchObject([{ type: "term", data: "\ufffd" }, { type: "worker_disconnected" }]);
+  });
+
+  it("has nothing missed by a browser that is just connecting", async () => {
+    for (let turns = 0; turns < 40; turns += 1) {
+      const { app, agent } = await running();
+      await send(app, agent, shows("before "));
+      const connecting = app.browser("viewer", "viewer-2");
+      for (let turn = 0; turn < turns; turn += 1) {
+        await (turn % 4 === 0 ? new Promise((resolve) => setImmediate(resolve)) : undefined);
+      }
+      await send(app, agent, shows("meanwhile "));
+      const browser = await connecting;
+      await send(app, agent, shows("after"));
+      const frames = browser.take();
+      expect(frames.slice(0, 2).map(({ type }) => type)).toEqual(["hello", "hijack_state"]);
+      expect(frames.map(({ screen, data }) => screen ?? data ?? "").join("")).toBe("before meanwhile after");
+    }
+  });
+
   it("says when a channel ends, which nobody is told", async () => {
     const { app, agent, browser } = await running();
     const before = app.ctx.rows("session_events");
     await send(app, agent, encodeFrame(CHANNEL_DATA, Buffer.from("rest"), FLAG_EOF));
     await send(app, agent, shows(""));
+    await send(app, agent, shows("", CHANNEL_HTTP));
     await send(app, agent, encodeControl({ type: "close", channel: 1 }));
     await send(app, agent, encodeControl({ type: "resize", cols: 80, rows: 24 }));
     expect(browser.take()).toEqual([]);

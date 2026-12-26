@@ -376,7 +376,9 @@ public sealed partial class UtermServer
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.mode").ConfigureAwait(false);
         if (authError is not null) return authError;
         var body = await ReadJson(ctx).ConfigureAwait(false);
-        var mode = Str(body, "input_mode", InputModes.Hijack);
+        // Asked for by name: a body that cannot be read, or says no mode, is no wish for one.
+        var mode = Str(body, "input_mode");
+        if (mode is not (InputModes.Open or InputModes.Hijack)) return DetailError(422, "input_mode must be 'open' or 'hijack'");
         var (ok, reason) = await _deps.Hub.Router.SetInputModeAsync(workerId, mode, ctx.RequestAborted).ConfigureAwait(false);
         if (!ok) return InputModeError(reason);
         return Results.Json(new { ok = true, worker_id = workerId, input_mode = mode }, JsonOpts);
@@ -388,16 +390,9 @@ public sealed partial class UtermServer
     /// registered, 409 for the one refusal the hub makes on its own — a switch
     /// to <c>open</c> under a live lease — and both in the hub routes'
     /// <c>error</c> envelope rather than the <c>detail</c> one.
-    ///
-    /// A mode that is neither <c>open</c> nor <c>hijack</c> never reaches the
-    /// hub there: the request body is a model whose <c>input_mode</c> is
-    /// validated on the way in (<c>bridge/models.py InputModeRequest</c>), so
-    /// it is answered as a malformed request, in the validation envelope, with
-    /// the same wording the session route uses for the same mistake.
     /// </summary>
     private static IResult InputModeError(string reason) => reason switch
     {
-        "invalid_mode" => DetailError(422, "input_mode must be 'open' or 'hijack'"),
         "no_worker" => BridgeError(404, "No worker registered."),
         _ => BridgeError(409, "Cannot switch to open while hijack is active."),
     };

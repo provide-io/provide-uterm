@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { Deployment, hijacked, hosted, stubWorkerd, WORKER_TOKEN } from "../testing/cf-session.ts";
-import { BROWSER_FRAMES_PER_S, configFromEnv, Session } from "./index.ts";
+import { BROWSER_FRAMES_PER_S, BROWSER_IDLE_S, configFromEnv, Session } from "./index.ts";
 
 const START = 1_800_000_000;
 
@@ -395,11 +395,12 @@ describe("what else a browser says", () => {
 
 describe("a browser that does not keep up", () => {
   /** With 2 KiB on their way at most, and somebody 2 KiB behind. */
-  async function behind(screen = true) {
+  async function behind(screen = true, settings: Record<string, string> = {}) {
     const { app, worker } = await hosted({
       BACKPRESSURE_HIGH_WATER_BYTES: "2048",
       BACKPRESSURE_LOW_WATER_BYTES: "1024",
       BACKPRESSURE_ACK_GRACE_S: "30",
+      ...settings,
     });
     if (screen) {
       await app.say(worker, { type: "snapshot", screen: "$ ", cols: 80, ts: 1 });
@@ -438,6 +439,77 @@ describe("a browser that does not keep up", () => {
     ]);
     expect(slow.take()).toEqual([{ type: "snapshot", screen: "$ ", cols: 80, ts: 1 }]);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe("and has fallen silent for good", () => {
+    const LIMIT = 2048 + 4096;
+    const screen = { type: "snapshot", screen: "$ ", cols: 80, ts: 1 };
+    /** One that is sent as much as is ever sent to somebody who does not say that it arrived. */
+    async function full() {
+      const { app, worker, slow } = await behind(true, { MAX_BUFFER_BYTES: "4096" });
+      later(31);
+      const quick = await app.browser("viewer", "viewer-2");
+      let sent = 0;
+      for (; sent < 20; sent += 1) {
+        await app.say(worker, "y".repeat(500));
+      }
+      quick.take();
+      return { app, worker, slow, quick };
+    }
+
+    it("is sent no more output than it has room for, which nobody else notices", async () => {
+      const { app, worker, slow, quick } = await full();
+      const unread = Buffer.byteLength(slow.sent.join(""));
+      expect(unread).toBeGreaterThan(LIMIT - 2048 - 1000);
+      expect(unread).toBeLessThan(LIMIT);
+      slow.take();
+      await app.say(worker, "more");
+      await app.say(worker, screen);
+      await app.say(worker, { type: "analysis", formatted: "kept", ts: 1 });
+      expect(slow.take()).toMatchObject([{ type: "analysis" }]);
+      expect(quick.take()).toMatchObject([typed("more"), { type: "snapshot" }, { type: "analysis" }]);
+    });
+
+    it("is shown the screen first when it reads again", async () => {
+      const { app, worker, slow } = await full();
+      slow.take();
+      // Some of it is not enough.
+      await app.say(slow, { type: "ack", bytes: 4096 });
+      await app.say(worker, "left out");
+      expect(slow.take()).toEqual([]);
+      await app.say(slow, { type: "ack", bytes: 100_000 });
+      expect(slow.take()).toEqual([screen]);
+      await app.say(worker, "next");
+      expect(slow.take()).toEqual([typed("next")]);
+      later(100);
+      await app.say(worker, "and next");
+      expect(slow.take()).toEqual([typed("and next")]);
+    });
+
+    it("is hung up on when what cannot be left out is too much as well", async () => {
+      const { app, worker, slow, quick } = await full();
+      const note = { type: "analysis", formatted: "z".repeat(1000), ts: 1 };
+      for (let sent = 0; sent < 3; sent += 1) {
+        await app.say(worker, note);
+      }
+      expect(slow.closed).toEqual([]);
+      quick.take();
+      await app.say(worker, note);
+      await app.say(worker, note);
+      expect(slow.closed).toEqual([{ code: 1013, reason: "reading too slowly" }]);
+      expect(quick.take()).toHaveLength(2);
+      expect(quick.closed).toEqual([]);
+    });
+
+    it("is hung up on after as long as an idle connection lasts", async () => {
+      const { app, worker, slow } = await full();
+      later(BROWSER_IDLE_S - 1);
+      await app.say(worker, "y");
+      expect(slow.closed).toEqual([]);
+      later(2);
+      await app.say(worker, "y");
+      expect(slow.closed).toEqual([{ code: 1013, reason: "reading too slowly" }]);
+    });
   });
 
   it("is shown the screen before what comes next", async () => {

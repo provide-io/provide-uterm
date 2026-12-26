@@ -48,8 +48,8 @@ pub(super) struct Address {
 /// Why a delivery loop ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Ended {
-    /// The session's worker is gone.
-    WorkerGone,
+    /// There will be no more events: the server is stopping.
+    Over,
     /// The destination was refused too often.
     Blocked,
 }
@@ -75,7 +75,7 @@ impl Courier {
         let mut blocked = 0;
         loop {
             let Some(event) = events.recv().await else {
-                return Ended::WorkerGone;
+                return Ended::Over;
             };
             let event = match events.show(event).await {
                 Ok(Some(event)) => event,

@@ -165,6 +165,16 @@ describe("an invitation", () => {
   });
 });
 
+describe("a session that is to end", () => {
+  it("is ended if there is one", async () => {
+    const app = new Deployment();
+    app.kv.entries.clear();
+    expect(await tell(app, "end", { listed: false })).toEqual(REFUSED);
+    expect(await tell(app, "end", { listed: true })).toEqual([200, { ok: true }]);
+    expect(await tell(app, "end", { listed: false })).toEqual(REFUSED);
+  });
+});
+
 describe("tokens that are changed", () => {
   it("end at once, and stay ended while the registry shows the old ones", async () => {
     const app = tunnel();

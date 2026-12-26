@@ -4,6 +4,7 @@
 //
 
 using System.Collections.Concurrent;
+using Provide.Uterm.Connectors;
 using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
@@ -21,9 +22,9 @@ namespace Provide.Uterm.Server;
 public sealed partial class UtermServer
 {
     /// <summary>
-    /// Live connectors started by profile/quick connect (shell/ushell/pty → ushell).
+    /// The connectors of the sessions that run here.
     /// </summary>
-    private readonly ConcurrentDictionary<string, Connectors.IConnector> _liveConnectors =
+    private readonly ConcurrentDictionary<string, IHostedConnector> _liveConnectors =
         new(StringComparer.Ordinal);
 
     /// <summary>
@@ -38,7 +39,7 @@ public sealed partial class UtermServer
 
     /// <summary>
     /// Start session lifecycle, copy connector_config onto status, register hub worker,
-    /// and for shell/ushell/pty start a real Ushell connector that pumps term events.
+    /// and for shell/ushell/pty start the connector and present it as the worker.
     /// </summary>
     private async Task<SessionStatus?> ActivateSessionAsync(
         string sessionId, SessionDefinition def, CancellationToken cancellationToken = default)
@@ -62,7 +63,10 @@ public sealed partial class UtermServer
         if (ct is "shell" or "ushell" or "pty")
         {
             // Awaited, not spawned, so REST tests / cover exercise the live path before return.
-            await StartShellConnectorAsync(sessionId, def, cancellationToken).ConfigureAwait(false);
+            if (!await StartHostedConnectorAsync(sessionId, def, cancellationToken).ConfigureAwait(false))
+            {
+                return _deps.Registry.TryGetStatus(sessionId, out var failed) ? failed : st;
+            }
         }
         else
         {
@@ -78,25 +82,48 @@ public sealed partial class UtermServer
     }
 
     /// <summary>
-    /// Start a live ushell connector, pump welcome/term frames onto the EventBus,
-    /// and hand the connector to the hub as this session's worker.
-    /// Ushell is process-free and deterministic (no PTY / external process).
+    /// The connector a session of this kind runs, or null and a session that says why when
+    /// its configuration is none. <c>shell</c> starts no program and reaches nothing; the
+    /// commands are <c>ushell</c>'s, and a <c>pty</c>'s as long as it starts no program either.
+    /// </summary>
+    private IHostedConnector? HostedConnectorFor(string sessionId, SessionDefinition def)
+    {
+        if (!def.ConnectorType.Trim().Equals("shell", StringComparison.OrdinalIgnoreCase))
+        {
+            return new Shell.UshellConnector(sessionId, new Shell.UshellConnectorConfig
+            {
+                DisplayName = def.DisplayName,
+                HttpClient = _ushellWeb,
+            });
+        }
+
+        try
+        {
+            return new ReferenceShellConnector(sessionId, def.DisplayName, def.ConnectorConfig);
+        }
+        catch (ArgumentException refused)
+        {
+            RecordSessionStartFailure(sessionId, refused);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Start a session's connector, put its welcome onto the EventBus,
+    /// and hand it to the hub as this session's worker.
     ///
     /// The attachment is the part that matters to a client: the reference's
     /// runtime bridges its connector to the hub over <c>/ws/worker/{id}/term</c>,
     /// so a configured session can be leased, snapshotted and typed at through
     /// the hijack routes. Starting the connector without attaching it leaves
     /// every one of those answering "No worker connected for this session."
+    /// Returns whether there is a connector.
     /// </summary>
-    private async Task StartShellConnectorAsync(
+    private async Task<bool> StartHostedConnectorAsync(
         string sessionId, SessionDefinition def, CancellationToken cancellationToken = default)
     {
-        var connector = new Shell.UshellConnector(sessionId, new Shell.UshellConnectorConfig
-        {
-            DisplayName = def.DisplayName,
-            HttpClient = _ushellWeb,
-        });
-        connector.Start();
+        if (HostedConnectorFor(sessionId, def) is not { } connector) return false;
+        var welcome = connector.Open();
         _liveConnectors[sessionId] = connector;
         _deps.Hub.AppendEventData(sessionId, "session_started", new Dictionary<string, object?>
         {
@@ -105,10 +132,7 @@ public sealed partial class UtermServer
             ["shell"] = true,
             ["live"] = true,
         });
-        // A fresh connector's first poll is its welcome (worker_hello + banner),
-        // returned immediately: it never reaches the idle sleep, and neither
-        // frame nests its payload under a `data` dictionary.
-        foreach (var frame in connector.PollMessages())
+        foreach (var frame in welcome)
         {
             var et = frame.TryGetValue("type", out var t) ? t?.ToString() ?? "term" : "term";
             _deps.Hub.AppendEventData(sessionId, et, frame);
@@ -132,6 +156,8 @@ public sealed partial class UtermServer
         {
             _workerLinks[sessionId] = link;
         }
+
+        return true;
     }
 
     /// <summary>
@@ -147,9 +173,9 @@ public sealed partial class UtermServer
             await link.DetachAsync().ConfigureAwait(false);
         }
 
-        if (_liveConnectors.TryRemove(sessionId, out var connector) && connector is Shell.UshellConnector ushell)
+        if (_liveConnectors.TryRemove(sessionId, out var connector))
         {
-            ushell.Stop();
+            connector.Stop();
         }
     }
 }

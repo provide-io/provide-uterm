@@ -309,3 +309,24 @@ fn json_from_outside_may_nest_64_deep() {
     assert!(loads_deep(&nested(PARSER_MAX_NESTING)).is_ok());
     assert!(loads_deep(&nested(PARSER_MAX_NESTING + 1)).is_err());
 }
+
+#[test]
+fn nesting_is_counted_as_the_reference_counts_it() {
+    let corpus = super::nestingcorpus::corpus();
+    assert_eq!(corpus["limits"]["other"], json!(super::MAX_NESTING));
+    let texts = corpus["texts"].as_array().unwrap();
+    assert_eq!(texts.len(), 35);
+    for row in texts {
+        let (name, text) = (&row["name"], row["text"].as_str().unwrap());
+        let limit = usize::try_from(row["limit"].as_u64().unwrap()).unwrap();
+        assert_eq!(
+            json!(nesting(text.as_bytes()) <= limit),
+            row["ok"],
+            "{name}"
+        );
+        if limit == super::MAX_NESTING {
+            let read = row["ok"] == true && row["valid"] == true;
+            assert_eq!(loads(text).is_ok(), read, "{name}");
+        }
+    }
+}

@@ -221,7 +221,7 @@ export class SessionState {
    *
    * It is put together anew with every piece, which is too often to store it.
    */
-  showing(snapshot: Snapshot): void {
+  showing(snapshot: Snapshot | undefined): void {
     this.#snapshot = snapshot;
   }
 

@@ -18,7 +18,22 @@ pub struct GraphicalTargetBody {
     pub names_target: bool,
     /// Whether the client named a tenant, which is not its to choose.
     pub names_tenant: bool,
+    /// The fields that no answer shows and that the client left out.
+    left_out: Vec<&'static str>,
 }
+
+/// What [`Definition::public_copy`] takes off every answer.
+type Hidden = (&'static str, fn(&Definition) -> &Option<String>);
+const NEVER_SHOWN: [Hidden; 4] = [
+    ("secret", |target| &target.secret),
+    ("ca_secret_ref", |target| &target.ca_secret_ref),
+    ("client_cert_secret_ref", |target| {
+        &target.client_cert_secret_ref
+    }),
+    ("client_key_secret_ref", |target| {
+        &target.client_key_secret_ref
+    }),
+];
 
 impl GraphicalTargetBody {
     /// Reads a request body's JSON.
@@ -57,7 +72,24 @@ impl GraphicalTargetBody {
             definition,
             names_target: body.contains_key("target_id"),
             names_tenant: body.contains_key("tenant_id"),
+            left_out: NEVER_SHOWN
+                .iter()
+                .map(|(name, _)| *name)
+                .filter(|name| !body.contains_key(*name))
+                .collect(),
         })
+    }
+
+    /// What `current` has and an update with this body would remove without a
+    /// word. Whoever sends back what they were shown leaves it out unknowingly:
+    /// dropped, everybody would be locked out of the console; kept, it would go
+    /// to the address in the update, which may be another.
+    pub(super) fn forgotten(&self, current: &Definition) -> Vec<&'static str> {
+        NEVER_SHOWN
+            .iter()
+            .filter(|(name, value)| self.left_out.contains(name) && value(current).is_some())
+            .map(|(name, _)| *name)
+            .collect()
     }
 }
 

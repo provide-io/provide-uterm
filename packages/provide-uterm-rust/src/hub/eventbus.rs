@@ -17,9 +17,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use tokio::sync::Notify;
 
-use super::patternsafety::{
-    compile_pattern, PatternError, DEFAULT_MAX_MATCH_INPUT_CHARS, DEFAULT_MAX_PATTERN_LENGTH,
-};
+use crate::patterns::{compile, Flags, PatternError, MAX_SEARCHED_CHARS};
 
 #[path = "eventbus_item.rs"]
 mod item;
@@ -31,6 +29,10 @@ pub const DEFAULT_MAX_QUEUE_DEPTH: usize = 500;
 pub const DEFAULT_MAX_SUBSCRIBERS_PER_WORKER: usize = 100;
 /// Default serialized bytes buffered per subscriber.
 pub const DEFAULT_MAX_QUEUE_BYTES: usize = 1024 * 1024;
+/// Default longest watch pattern, in characters.
+pub const DEFAULT_MAX_PATTERN_LENGTH: usize = 256;
+/// Default number of screen characters a watch pattern is matched against.
+pub const DEFAULT_MAX_MATCH_INPUT_CHARS: usize = MAX_SEARCHED_CHARS;
 const DROP_METRIC: &str = "event_bus_subscriber_drop_total";
 
 /// An event: a JSON object.
@@ -61,7 +63,7 @@ pub enum EventBusError {
         worker_id: String,
     },
     /// The watch pattern was refused.
-    #[error(transparent)]
+    #[error("invalid pattern: {0}")]
     Pattern(#[from] PatternError),
 }
 
@@ -117,11 +119,21 @@ impl ScreenPattern {
     }
 }
 
+/// How long a watcher is told of events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Until {
+    /// Until the worker that is there, or comes first, goes.
+    WorkerGone,
+    /// Whichever workers come and go, for as long as it wants.
+    Removed,
+}
+
 struct Sub {
     id: u64,
     worker_id: String,
     event_types: Option<Vec<String>>,
     pattern: Option<ScreenPattern>,
+    until: Until,
     queue: Mutex<Queue>,
     ready: Notify,
 }
@@ -384,10 +396,20 @@ impl EventBus {
         self.inner.metric(drops);
     }
 
-    /// Sends the sentinel to every subscriber of `worker_id` and forgets them.
+    /// Sends the sentinel to the subscribers of `worker_id` and forgets them,
+    /// but for those that stay for its next worker.
     pub fn close_worker(&self, worker_id: &str) {
-        let subs = lock(&self.inner.registry).subs.remove(worker_id);
-        for sub in subs.unwrap_or_default() {
+        let leaving = {
+            let subs = &mut lock(&self.inner.registry).subs;
+            let all = subs.remove(worker_id).unwrap_or_default();
+            let ends = |sub: &Arc<Sub>| sub.until == Until::WorkerGone;
+            let (leaving, staying): (Vec<_>, Vec<_>) = all.into_iter().partition(ends);
+            if !staying.is_empty() {
+                subs.insert(worker_id.to_owned(), staying);
+            }
+            leaving
+        };
+        for sub in leaving {
             self.inner.push_sentinel(&sub);
         }
     }
@@ -405,7 +427,7 @@ impl EventBus {
         }
     }
 
-    /// Subscribes to `worker_id`. `event_types` of `None` accepts every type;
+    /// Subscribes to `worker_id` until its worker goes. `event_types` of `None` accepts every type;
     /// `pattern` of `None` skips screen filtering.
     ///
     /// # Errors
@@ -415,6 +437,20 @@ impl EventBus {
         worker_id: &str,
         event_types: Option<&[&str]>,
         pattern: Option<&str>,
+    ) -> Result<Subscription, EventBusError> {
+        self.watch_until(worker_id, event_types, pattern, Until::WorkerGone)
+    }
+
+    /// As [`watch`](Self::watch), but for as long as `until` says.
+    ///
+    /// # Errors
+    /// As for [`watch`](Self::watch).
+    pub fn watch_until(
+        &self,
+        worker_id: &str,
+        event_types: Option<&[&str]>,
+        pattern: Option<&str>,
+        until: Until,
     ) -> Result<Subscription, EventBusError> {
         let max = self.inner.max_subscribers_per_worker;
         let full = |registry: &Registry| {
@@ -434,6 +470,7 @@ impl EventBus {
             worker_id: worker_id.to_owned(),
             event_types: event_types.map(|t| t.iter().map(|&s| s.to_owned()).collect()),
             pattern,
+            until,
             queue: Mutex::default(),
             ready: Notify::new(),
         });
@@ -459,7 +496,7 @@ impl EventBus {
 
     /// A pattern to filter on the screen by, within the limits of the bus.
     pub(super) fn compile(&self, pattern: &str) -> Result<ScreenPattern, PatternError> {
-        let regex = compile_pattern(pattern, self.inner.max_pattern_length)?;
+        let regex = compile(pattern, self.inner.max_pattern_length, Flags::NONE)?;
         let max_chars = self.inner.max_match_input_chars;
         Ok(ScreenPattern { regex, max_chars })
     }

@@ -29,7 +29,15 @@ fuzz_target!(|data: (bool, bool, &[u8])| {
     runtime.block_on(async {
         let mut out = Vec::new();
         let policy = Some(&StrictPolicyEngine as _);
-        let _ = filter_rfb_input(&mut out, &input[..], policy, &who, &Pressed::default(), || ()).await;
+        let _ = filter_rfb_input(
+            &mut out,
+            &input[..],
+            policy,
+            &who,
+            &Pressed::default(),
+            || (),
+        )
+        .await;
         assert!(out.len() <= input.len());
         if !leased {
             // What got through is a stream of reading messages only, so with
@@ -39,10 +47,26 @@ fuzz_target!(|data: (bool, bool, &[u8])| {
                 ..who
             };
             let mut again = Vec::new();
-            let _ = filter_rfb_input(&mut again, &out[..], policy, &who, &Pressed::default(), || ()).await;
+            let _ = filter_rfb_input(
+                &mut again,
+                &out[..],
+                policy,
+                &who,
+                &Pressed::default(),
+                || (),
+            )
+            .await;
             assert_eq!(again, out);
             let mut unleased = Vec::new();
-            let _ = filter_rfb_input(&mut unleased, &out[..], None, &who, &Pressed::default(), || ()).await;
+            let _ = filter_rfb_input(
+                &mut unleased,
+                &out[..],
+                None,
+                &who,
+                &Pressed::default(),
+                || (),
+            )
+            .await;
             assert_eq!(unleased, out);
         }
     });

@@ -191,3 +191,18 @@ replacement = "<"
 hangs = true
 reason = "The first signature recorded is evicted, and an empty cache stays below its bound for ever."
 
+[[equivalent]]
+file = "src/processgroup.rs"
+function = "group::signal"
+code = "Err(io::Error::from(io::ErrorKind::Unsupported))"
+original = "<body>"
+replacement = "Ok(())"
+reason = "The part for systems without process groups, which the gate does not build."
+
+[[equivalent]]
+file = "src/processgroup.rs"
+function = "group::is_alive"
+code = "false"
+original = "<body>"
+replacement = "true"
+reason = "The part for systems without process groups, which the gate does not build."

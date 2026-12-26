@@ -1,0 +1,629 @@
+{
+  "cases": [
+    {
+      "body": "{\"filter\": {}}",
+      "deleted": 5,
+      "detail": null,
+      "left": [],
+      "name": "everything",
+      "status": 200
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"stopped\"}}",
+      "deleted": 2,
+      "detail": null,
+      "left": [
+        "running",
+        "starting",
+        "failed"
+      ],
+      "name": "the stopped ones",
+      "status": 200
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"running\"}}",
+      "deleted": 1,
+      "detail": null,
+      "left": [
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "the running ones",
+      "status": 200
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"starting\"}}",
+      "deleted": 1,
+      "detail": null,
+      "left": [
+        "running",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "the starting ones",
+      "status": 200
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"error\"}}",
+      "deleted": 1,
+      "detail": null,
+      "left": [
+        "running",
+        "starting",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "the failed ones",
+      "status": 200
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": 3600}}",
+      "deleted": 1,
+      "detail": null,
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now"
+      ],
+      "name": "by age",
+      "status": 200
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": 0.5}}",
+      "deleted": 2,
+      "detail": null,
+      "left": [
+        "running",
+        "starting",
+        "failed"
+      ],
+      "name": "by age, a fraction",
+      "status": 200
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": \"3600\"}}",
+      "deleted": 1,
+      "detail": null,
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now"
+      ],
+      "name": "by age, as text",
+      "status": 200
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": 0}}",
+      "deleted": 2,
+      "detail": null,
+      "left": [
+        "running",
+        "starting",
+        "failed"
+      ],
+      "name": "by age, all that stopped",
+      "status": 200
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"stopped\", \"older_than_s\": 3600}}",
+      "deleted": 1,
+      "detail": null,
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now"
+      ],
+      "name": "by both",
+      "status": 200
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"running\", \"older_than_s\": 1}}",
+      "deleted": 0,
+      "detail": null,
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "by both, which none is",
+      "status": 200
+    },
+    {
+      "body": "",
+      "deleted": null,
+      "detail": null,
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "no body",
+      "status": 422
+    },
+    {
+      "body": "{",
+      "deleted": null,
+      "detail": null,
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a body that is no JSON",
+      "status": 422
+    },
+    {
+      "body": "null",
+      "deleted": null,
+      "detail": null,
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a null body",
+      "status": 422
+    },
+    {
+      "body": "[]",
+      "deleted": null,
+      "detail": null,
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a list for a body",
+      "status": 422
+    },
+    {
+      "body": "{}",
+      "deleted": null,
+      "detail": "filter must be an object",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "an empty body object",
+      "status": 422
+    },
+    {
+      "body": "{\"filters\": {\"state\": \"stopped\"}}",
+      "deleted": null,
+      "detail": "filter must be an object",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a filter with a typo",
+      "status": 422
+    },
+    {
+      "body": "{\"Filter\": {\"state\": \"stopped\"}}",
+      "deleted": null,
+      "detail": "filter must be an object",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a filter in capitals",
+      "status": 422
+    },
+    {
+      "body": "{\"state\": \"stopped\"}",
+      "deleted": null,
+      "detail": "filter must be an object",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "the state without a filter",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {}, \"state\": \"stopped\"}",
+      "deleted": null,
+      "detail": "nothing but filter may be given",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "the state beside an empty filter",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"stopped\"}, \"dry_run\": true}",
+      "deleted": null,
+      "detail": "nothing but filter may be given",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "another field beside a filter",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": null}",
+      "deleted": null,
+      "detail": "filter must be an object",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a null filter",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": []}",
+      "deleted": null,
+      "detail": "filter must be an object",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a list for a filter",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": \"stopped\"}",
+      "deleted": null,
+      "detail": "filter must be an object",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "text for a filter",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"sate\": \"stopped\"}}",
+      "deleted": null,
+      "detail": "sessions can only be filtered by state and older_than_s",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a state with a typo",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"State\": \"stopped\"}}",
+      "deleted": null,
+      "detail": "sessions can only be filtered by state and older_than_s",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a state in capitals",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than\": 3600}}",
+      "deleted": null,
+      "detail": "sessions can only be filtered by state and older_than_s",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "an age with a typo",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"stopped\", \"older_than\": 3600}}",
+      "deleted": null,
+      "detail": "sessions can only be filtered by state and older_than_s",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a state, and an age with a typo",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"session_id\": \"running\"}}",
+      "deleted": null,
+      "detail": "sessions can only be filtered by state and older_than_s",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a session id",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"stoped\"}}",
+      "deleted": null,
+      "detail": "state must be one of error, running, starting, stopped",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a state that there is not",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"deleted\"}}",
+      "deleted": null,
+      "detail": "state must be one of error, running, starting, stopped",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a state of a session that is gone",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"Stopped\"}}",
+      "deleted": null,
+      "detail": "state must be one of error, running, starting, stopped",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a state written in capitals",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"stopped \"}}",
+      "deleted": null,
+      "detail": "state must be one of error, running, starting, stopped",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a state with a blank",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"\"}}",
+      "deleted": null,
+      "detail": "state must be one of error, running, starting, stopped",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "an empty state",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": \" \"}}",
+      "deleted": null,
+      "detail": "state must be one of error, running, starting, stopped",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a blank state",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": null}}",
+      "deleted": null,
+      "detail": "state must be one of error, running, starting, stopped",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a null state",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": [\"stopped\", \"error\"]}}",
+      "deleted": null,
+      "detail": "state must be one of error, running, starting, stopped",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a list of states",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": 0}}",
+      "deleted": null,
+      "detail": "state must be one of error, running, starting, stopped",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a number for a state",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": false}}",
+      "deleted": null,
+      "detail": "state must be one of error, running, starting, stopped",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a boolean for a state",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": null}}",
+      "deleted": null,
+      "detail": "older_than_s must be a finite number",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a null age",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": \"\"}}",
+      "deleted": null,
+      "detail": "older_than_s must be a finite number",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "an empty age",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": \"1h\"}}",
+      "deleted": null,
+      "detail": "older_than_s must be a finite number",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "an age in words",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": false}}",
+      "deleted": null,
+      "detail": "older_than_s must be a finite number",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "a boolean for an age",
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": 1e999}}",
+      "deleted": null,
+      "detail": "older_than_s must be a finite number",
+      "left": [
+        "running",
+        "starting",
+        "failed",
+        "stopped-now",
+        "stopped-long-ago"
+      ],
+      "name": "an age that is no finite number",
+      "status": 422
+    }
+  ],
+  "sessions": [
+    {
+      "session_id": "running",
+      "state": "running",
+      "stopped_ago_s": null
+    },
+    {
+      "session_id": "starting",
+      "state": "starting",
+      "stopped_ago_s": null
+    },
+    {
+      "session_id": "failed",
+      "state": "error",
+      "stopped_ago_s": null
+    },
+    {
+      "session_id": "stopped-now",
+      "state": "stopped",
+      "stopped_ago_s": 10
+    },
+    {
+      "session_id": "stopped-long-ago",
+      "state": "stopped",
+      "stopped_ago_s": 7200
+    }
+  ]
+}

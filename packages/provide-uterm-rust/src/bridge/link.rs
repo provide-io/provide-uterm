@@ -3,6 +3,7 @@
 
 //! One connection of the bridge, and the loop that reopens it.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ use tokio_tungstenite::tungstenite::protocol::Message;
 use tokio_tungstenite::tungstenite::Error as WsError;
 
 use super::worker_link::{now_ts, Inner, Outbound, Queues};
-use super::BoxError;
+use super::{BoxError, WORKER_REPLACED_CLOSE_CODE};
 use crate::client::wsconn::{self, ClientStream};
 use crate::client::{error_chain, WsConnectError};
 use crate::controlchannel::{
@@ -56,6 +57,10 @@ pub enum LinkError {
         /// The close reason, chosen by the hub.
         reason: String,
     },
+    /// The hub closed the connection because another of the same worker
+    /// arrived later.
+    #[error("another worker took over this session")]
+    Replaced,
     /// The hub stopped answering.
     #[error("{0} timed out")]
     Timeout(&'static str),
@@ -84,13 +89,29 @@ impl From<WsError> for LinkError {
 
 type Writer = Mutex<SplitSink<ClientStream, Message>>;
 
-/// Resolves when the bridge is asked to stop, or was dropped.
-async fn stopped(stop: &mut watch::Receiver<bool>) {
-    let _ = stop.wait_for(|stop| *stop).await;
+/// What the bridge was asked to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Stop {
+    /// Nothing: it goes on.
+    No,
+    /// To stop once what is queued has been sent.
+    Finish,
+    /// To stop.
+    Now,
+}
+
+/// Resolves when the bridge is to stop at once, or was dropped.
+async fn stopped(stop: &mut watch::Receiver<Stop>) {
+    let _ = stop.wait_for(|stop| *stop == Stop::Now).await;
+}
+
+/// Resolves when the bridge is to stop, be it after what is queued.
+async fn finishing(stop: &mut watch::Receiver<Stop>) {
+    let _ = stop.wait_for(|stop| *stop != Stop::No).await;
 }
 
 /// Keeps the bridge connected until stopped or refused for good.
-pub(super) async fn run(bridge: Arc<Inner>, mut stop: watch::Receiver<bool>) {
+pub(super) async fn run(bridge: Arc<Inner>, mut stop: watch::Receiver<Stop>) {
     // Held for the whole run: only one connection ever drains the queues.
     let mut queues = bridge.queues.lock().await;
     let address = format!(
@@ -107,6 +128,11 @@ pub(super) async fn run(bridge: Arc<Inner>, mut stop: watch::Receiver<bool>) {
         let Err(error) = outcome else {
             return;
         };
+        if matches!(error, LinkError::Replaced) {
+            // Coming back would displace the other, and that this one, for ever.
+            bridge.warn("term_bridge_replaced", []);
+            return;
+        }
         let text = Value::from(error.to_string());
         if let LinkError::Connect(WsConnectError::Refused(status)) = &error {
             if PERMANENT_STATUSES.contains(status) {
@@ -124,7 +150,7 @@ pub(super) async fn run(bridge: Arc<Inner>, mut stop: watch::Receiver<bool>) {
         let delay = bridge.backoff.get(attempt).or(bridge.backoff.last());
         attempt = attempt.saturating_add(1);
         tokio::select! {
-            () = stopped(&mut stop) => return,
+            () = finishing(&mut stop) => return,
             () = tokio::time::sleep(delay.copied().unwrap_or_default()) => {}
         }
     }
@@ -134,7 +160,7 @@ pub(super) async fn run(bridge: Arc<Inner>, mut stop: watch::Receiver<bool>) {
 async fn connect_and_serve(
     bridge: &Arc<Inner>,
     queues: &mut Queues,
-    stop: &mut watch::Receiver<bool>,
+    stop: &mut watch::Receiver<Stop>,
     attempt: &mut usize,
 ) -> Result<(), LinkError> {
     let dial = wsconn::connect(
@@ -145,7 +171,7 @@ async fn connect_and_serve(
     );
     let socket = tokio::select! {
         biased;
-        () = stopped(stop) => return Ok(()),
+        () = finishing(stop) => return Ok(()),
         socket = dial => socket?,
     };
     bridge.observer.connected().map_err(LinkError::Observer)?;
@@ -171,7 +197,7 @@ async fn connect_and_serve(
 async fn serve(
     bridge: &Arc<Inner>,
     queues: &mut Queues,
-    stop: &mut watch::Receiver<bool>,
+    stop: &mut watch::Receiver<Stop>,
     socket: ClientStream,
 ) -> Result<(), LinkError> {
     bridge.attach_session();
@@ -179,17 +205,24 @@ async fn serve(
     let writer = Mutex::new(writer);
     let (inbound_tx, inbound_rx) = mpsc::channel(READ_AHEAD_MESSAGES);
     let (alive_tx, alive_rx) = watch::channel(());
+    let replaced = AtomicBool::new(false);
+    let mut finish = stop.clone();
     // Each loop only ends with what ended the connection; the first one wins.
     let end = tokio::select! {
         biased;
         () = stopped(stop) => Ok(()),
         error = act(bridge, inbound_rx) => Err(error),
-        error = send(bridge, &mut queues.frames, &writer) => Err(error),
+        end = send(bridge, &mut queues.frames, &writer, &mut finish) => end,
         error = keep_alive(bridge, &writer, alive_rx) => Err(error),
         error = record_screens(bridge) => Err(error),
-        never = read(reader, inbound_tx, alive_tx) => match never {},
+        never = read(reader, inbound_tx, alive_tx, &replaced) => match never {},
         never = beat(bridge) => match never {},
         never = push_snapshots(bridge, &mut queues.changes) => match never {},
+    };
+    // Whichever loop noticed first that the connection is over.
+    let end = match end {
+        Err(_) if replaced.load(Ordering::Relaxed) => Err(LinkError::Replaced),
+        end => end,
     };
     if timeout(RESUME_TIMEOUT, bridge.set_hijacked(false))
         .await
@@ -211,24 +244,25 @@ async fn write(writer: &Writer, message: Message) -> Result<(), LinkError> {
         .map_err(LinkError::from)
 }
 
-/// Sends the greeting, then drains the queue.
+/// Sends the greeting, then drains the queue. `Ok` once it is empty and the
+/// bridge is finishing.
 async fn send(
     bridge: &Arc<Inner>,
     frames: &mut mpsc::Receiver<Outbound>,
     writer: &Writer,
-) -> LinkError {
+    stop: &mut watch::Receiver<Stop>,
+) -> Result<(), LinkError> {
     for message in bridge.greeting() {
-        if let Err(error) = send_one(bridge, message, writer).await {
-            return error;
+        send_one(bridge, message, writer).await?;
+    }
+    loop {
+        tokio::select! {
+            biased;
+            // Never `None`: `bridge` holds a sender.
+            Some(message) = frames.recv() => send_one(bridge, message, writer).await?,
+            () = finishing(stop) => return Ok(()),
         }
     }
-    while let Some(message) = frames.recv().await {
-        if let Err(error) = send_one(bridge, message, writer).await {
-            return error;
-        }
-    }
-    // Unreachable: `bridge` holds a sender.
-    LinkError::Transport("send queue closed".to_owned())
 }
 
 async fn send_one(
@@ -267,6 +301,7 @@ async fn read(
     mut reader: SplitStream<ClientStream>,
     inbound: mpsc::Sender<Inbound>,
     alive: watch::Sender<()>,
+    replaced: &AtomicBool,
 ) -> std::convert::Infallible {
     loop {
         let item = match reader.next().await {
@@ -275,10 +310,15 @@ async fn read(
                 match message {
                     Message::Text(text) => Ok(text.as_str().to_owned()),
                     Message::Binary(raw) => Ok(ws_bytes_to_channel_str(&raw)),
-                    Message::Close(frame) => Err(LinkError::Closed {
-                        code: frame.as_ref().map(|f| f.code.into()),
-                        reason: frame.map(|f| f.reason.to_string()).unwrap_or_default(),
-                    }),
+                    Message::Close(frame) => {
+                        let code = frame.as_ref().map(|f| f.code.into());
+                        let code_of_replaced = Some(WORKER_REPLACED_CLOSE_CODE);
+                        replaced.store(code == code_of_replaced, Ordering::Relaxed);
+                        Err(LinkError::Closed {
+                            code,
+                            reason: frame.map(|f| f.reason.to_string()).unwrap_or_default(),
+                        })
+                    }
                     _ => continue,
                 }
             }

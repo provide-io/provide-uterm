@@ -187,8 +187,9 @@ impl WorkerSocket for FakeWorker {
         self.wire.write(payload).await
     }
 
-    async fn close(&self) -> Result<(), SocketError> {
-        self.wire.closed.lock().unwrap().push((0, String::new()));
+    async fn close(&self, code: u16, reason: &str) -> Result<(), SocketError> {
+        let close = (code, reason.to_owned());
+        self.wire.closed.lock().unwrap().push(close);
         if self.wire.fail.load(Ordering::SeqCst) {
             return Err(SocketError("dead".to_owned()));
         }

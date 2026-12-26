@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use serde_json::{Map, Value};
 
 use super::models::{SessionAnnotation, SessionListItem, SessionStatus, WatchParams};
-use crate::hub::BrowserConn;
+use crate::hub::{BrowserConn, PolicyGateError};
 use crate::serverconfig::SessionDefinition;
 
 /// Why the registry refused. [`ApiError::from_registry`](super::ApiError::from_registry)
@@ -30,9 +30,13 @@ pub enum RegistryError {
     /// There is no such session (404).
     #[error("session not found")]
     NotFound,
-    /// The session is not running (404).
-    #[error("no active runtime")]
-    NoRuntime,
+    /// As many watch the session as may (429).
+    #[error("too many watchers of this session")]
+    TooManyWatchers,
+    /// Nobody could say what must be hidden from the caller, so nothing can be
+    /// shown (503). The cause is logged and never sent.
+    #[error("output policy unavailable")]
+    PolicyUnavailable(#[from] PolicyGateError),
     /// Anything else (500). The message is logged and never sent.
     #[error("{0}")]
     Internal(String),
@@ -135,10 +139,20 @@ pub trait SessionRegistry: Send + Sync {
     ) -> RegistryResult<(f64, u64)>;
 }
 
-/// Why a webhook was refused. The message is shown to the caller.
+/// Why a webhook was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{0}")]
-pub struct WebhookRejected(pub String);
+pub enum WebhookRejected {
+    /// What was sent makes no webhook (422). The message is shown to the
+    /// caller.
+    #[error("{0}")]
+    Invalid(String),
+    /// As many watch the session as may, and a webhook is a watcher (429).
+    #[error("too many watchers of this session")]
+    TooManyWatchers,
+    /// Nobody could say what must be hidden from the caller (503).
+    #[error("output policy unavailable")]
+    PolicyUnavailable(#[from] PolicyGateError),
+}
 
 /// A webhook to register.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

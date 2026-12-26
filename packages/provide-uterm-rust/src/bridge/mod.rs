@@ -34,7 +34,7 @@ pub use config::{
 pub use contracts::{
     negotiate, negotiate_from_hello, negotiate_protocol_version, parse_client_range,
     ProtocolMismatchError, CURRENT_PROTOCOL_VERSION, MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION,
-    PREFERRED_PROTOCOL_VERSION,
+    PREFERRED_PROTOCOL_VERSION, WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON,
 };
 pub use coordinator::{Grant, HijackCoordinator, HijackSession, LeaseError, Refusal};
 pub use hijackable::{Hijackable, StuckCallback, WatchdogOptions, DEFAULT_STEP_CHECKPOINTS};
