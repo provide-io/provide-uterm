@@ -57,11 +57,16 @@ function keepLastOutput(terminal: IPty): void {
 
 /** Hand over what `socket` has read, and then what is left at `fd`. Neither waits for more. */
 function handOver(socket: Readable, fd: number): void {
-  for (let left = MOST_BYTES; left > 0; ) {
+  let left = MOST_BYTES;
+  for (;;) {
     while (socket.read() !== null) {
       // Told like everything else that comes.
     }
-    const chunk = Buffer.alloc(CHUNK_BYTES);
+    // Deliver even the chunk that exhausted the budget before destroying the stream.
+    if (left === 0) {
+      return;
+    }
+    const chunk = Buffer.alloc(Math.min(CHUNK_BYTES, left));
     let size: number;
     try {
       size = readSync(fd, chunk);
