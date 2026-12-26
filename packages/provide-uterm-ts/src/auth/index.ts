@@ -4,9 +4,9 @@
 //
 
 /**
- * The boundary between transport and identity.
+ * What names an SSH key.
  *
  * Port of the Python module `provide.uterm.auth`.
  */
 
-export * from "./identity.ts";
+export * from "./fingerprint.ts";
