@@ -410,11 +410,6 @@
         "optional": false,
         "required": false
       },
-      "metrics_require_auth": {
-        "kind": "bool",
-        "optional": false,
-        "required": false
-      },
       "default_session_visibility": {
         "kind": "literal",
         "choices": [
@@ -1061,7 +1056,6 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": null
       }
@@ -1083,7 +1077,6 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": null
       }
@@ -1169,7 +1162,6 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": false,
         "default_session_visibility": "private",
         "egress_proxy_url": null
       }
@@ -1178,7 +1170,7 @@
       "model": "SecurityConfig",
       "name": "a boolean written as a word",
       "kwargs": {
-        "metrics_require_auth": "no"
+        "block_private_connector_targets": "no"
       },
       "accepted": {
         "mode": "strict",
@@ -1191,7 +1183,6 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": null
       }
@@ -1200,7 +1191,7 @@
       "model": "SecurityConfig",
       "name": "a boolean written as the string true",
       "kwargs": {
-        "metrics_require_auth": "true"
+        "block_private_connector_targets": "true"
       },
       "accepted": {
         "mode": "strict",
@@ -1211,9 +1202,8 @@
         "x_content_type_options": null,
         "referrer_policy": null,
         "permissions_policy": null,
-        "block_private_connector_targets": false,
+        "block_private_connector_targets": true,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": true,
         "default_session_visibility": "public",
         "egress_proxy_url": null
       }
@@ -1222,7 +1212,7 @@
       "model": "SecurityConfig",
       "name": "a boolean written as a number",
       "kwargs": {
-        "metrics_require_auth": 1
+        "block_private_connector_targets": 1
       },
       "accepted": {
         "mode": "strict",
@@ -1233,9 +1223,8 @@
         "x_content_type_options": null,
         "referrer_policy": null,
         "permissions_policy": null,
-        "block_private_connector_targets": false,
+        "block_private_connector_targets": true,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": true,
         "default_session_visibility": "public",
         "egress_proxy_url": null
       }
@@ -1244,13 +1233,13 @@
       "model": "SecurityConfig",
       "name": "a boolean given a list",
       "kwargs": {
-        "metrics_require_auth": []
+        "block_private_connector_targets": []
       },
       "errors": [
         {
           "type": "bool_type",
           "loc": [
-            "metrics_require_auth"
+            "block_private_connector_targets"
           ],
           "msg": "Input should be a valid boolean"
         }
@@ -1260,13 +1249,13 @@
       "model": "SecurityConfig",
       "name": "a boolean given a number outside the set",
       "kwargs": {
-        "metrics_require_auth": 2
+        "block_private_connector_targets": 2
       },
       "errors": [
         {
           "type": "bool_parsing",
           "loc": [
-            "metrics_require_auth"
+            "block_private_connector_targets"
           ],
           "msg": "Input should be a valid boolean, unable to interpret input"
         }
@@ -1276,13 +1265,13 @@
       "model": "SecurityConfig",
       "name": "a boolean given a word that is not one",
       "kwargs": {
-        "metrics_require_auth": "maybe"
+        "block_private_connector_targets": "maybe"
       },
       "errors": [
         {
           "type": "bool_parsing",
           "loc": [
-            "metrics_require_auth"
+            "block_private_connector_targets"
           ],
           "msg": "Input should be a valid boolean, unable to interpret input"
         }
@@ -1292,7 +1281,7 @@
       "model": "SecurityConfig",
       "name": "a boolean written in capitals",
       "kwargs": {
-        "metrics_require_auth": "TRUE"
+        "block_private_connector_targets": "TRUE"
       },
       "accepted": {
         "mode": "strict",
@@ -1303,9 +1292,8 @@
         "x_content_type_options": null,
         "referrer_policy": null,
         "permissions_policy": null,
-        "block_private_connector_targets": false,
+        "block_private_connector_targets": true,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": true,
         "default_session_visibility": "public",
         "egress_proxy_url": null
       }
@@ -1314,7 +1302,7 @@
       "model": "SecurityConfig",
       "name": "a boolean written as off",
       "kwargs": {
-        "metrics_require_auth": "off"
+        "block_private_connector_targets": "off"
       },
       "accepted": {
         "mode": "strict",
@@ -1327,7 +1315,6 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": null
       }
@@ -1336,13 +1323,13 @@
       "model": "SecurityConfig",
       "name": "a boolean given null",
       "kwargs": {
-        "metrics_require_auth": null
+        "block_private_connector_targets": null
       },
       "errors": [
         {
           "type": "bool_type",
           "loc": [
-            "metrics_require_auth"
+            "block_private_connector_targets"
           ],
           "msg": "Input should be a valid boolean"
         }
@@ -1365,7 +1352,6 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "ushell_block_private_addresses": true,
-        "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": null
       }
@@ -1388,15 +1374,31 @@
     },
     {
       "model": "SecurityConfig",
-      "name": "a field nobody defined",
+      "name": "a setting that is gone",
       "kwargs": {
-        "metrics_require_authh": true
+        "metrics_require_auth": true
       },
       "errors": [
         {
           "type": "extra_forbidden",
           "loc": [
-            "metrics_require_authh"
+            "metrics_require_auth"
+          ],
+          "msg": "Extra inputs are not permitted"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "a field nobody defined",
+      "kwargs": {
+        "block_private_connector_targetsh": true
+      },
+      "errors": [
+        {
+          "type": "extra_forbidden",
+          "loc": [
+            "block_private_connector_targetsh"
           ],
           "msg": "Extra inputs are not permitted"
         }
@@ -1407,7 +1409,7 @@
       "name": "two things wrong at once",
       "kwargs": {
         "mode": "relaxed",
-        "metrics_require_auth": []
+        "block_private_connector_targets": []
       },
       "errors": [
         {
@@ -1420,7 +1422,7 @@
         {
           "type": "bool_type",
           "loc": [
-            "metrics_require_auth"
+            "block_private_connector_targets"
           ],
           "msg": "Input should be a valid boolean"
         }
@@ -1446,7 +1448,7 @@
       "model": "SecurityConfig",
       "name": "two things wrong, written the other way round",
       "kwargs": {
-        "metrics_require_auth": [],
+        "block_private_connector_targets": [],
         "mode": "relaxed"
       },
       "errors": [
@@ -1460,7 +1462,7 @@
         {
           "type": "bool_type",
           "loc": [
-            "metrics_require_auth"
+            "block_private_connector_targets"
           ],
           "msg": "Input should be a valid boolean"
         }
@@ -1470,7 +1472,7 @@
       "model": "SecurityConfig",
       "name": "a name nobody defined alongside a bad value",
       "kwargs": {
-        "metrics_require_authh": true,
+        "block_private_connector_targetsh": true,
         "mode": "relaxed"
       },
       "errors": [
@@ -1484,7 +1486,7 @@
         {
           "type": "extra_forbidden",
           "loc": [
-            "metrics_require_authh"
+            "block_private_connector_targetsh"
           ],
           "msg": "Extra inputs are not permitted"
         }
@@ -1507,7 +1509,6 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": null
       }
@@ -1545,7 +1546,6 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": "http://proxy.example:3128"
       }
@@ -1567,7 +1567,6 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": "https://10.0.0.5:3129/"
       }
@@ -1589,7 +1588,6 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": "http://[::1]:3128"
       }
@@ -1611,7 +1609,6 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": "http://***@proxy.example:3128"
       }
@@ -1633,7 +1630,6 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "ushell_block_private_addresses": false,
-        "metrics_require_auth": false,
         "default_session_visibility": "public",
         "egress_proxy_url": "http://***@proxy.example:3128"
       }
@@ -4398,7 +4394,6 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "ushell_block_private_addresses": false,
-          "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
         },
@@ -4609,7 +4604,6 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "ushell_block_private_addresses": false,
-          "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
         },
@@ -4820,7 +4814,6 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "ushell_block_private_addresses": false,
-          "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
         },
@@ -5016,7 +5009,6 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "ushell_block_private_addresses": false,
-          "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
         },
@@ -5212,7 +5204,6 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "ushell_block_private_addresses": false,
-          "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
         },
@@ -5408,7 +5399,6 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "ushell_block_private_addresses": false,
-          "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
         },
@@ -5604,7 +5594,6 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "ushell_block_private_addresses": false,
-          "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
         },
@@ -5800,7 +5789,6 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "ushell_block_private_addresses": false,
-          "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
         },
@@ -6203,7 +6191,6 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "ushell_block_private_addresses": false,
-          "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
         },
@@ -6441,7 +6428,6 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "ushell_block_private_addresses": false,
-          "metrics_require_auth": false,
           "default_session_visibility": "public",
           "egress_proxy_url": null
         },

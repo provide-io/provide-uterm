@@ -170,9 +170,9 @@ class TestFieldToHeaderMapping:
         """Ensure every header-related config field has a mapping.
 
         Behavioral flags (``mode``, ``dev_mode_acknowledged``,
-        ``block_private_connector_targets``, ``metrics_require_auth``,
-        ``default_session_visibility``, ``ushell_block_private_addresses``,
-        ``egress_proxy_url``) are excluded because they control egress, mode selection, metrics access,
+        ``block_private_connector_targets``, ``default_session_visibility``,
+        ``ushell_block_private_addresses``,
+        ``egress_proxy_url``) are excluded because they control egress, mode selection,
         session default visibility, or outbound requests — not HTTP response
         headers.
         """
@@ -180,7 +180,6 @@ class TestFieldToHeaderMapping:
             "mode",
             "dev_mode_acknowledged",
             "block_private_connector_targets",
-            "metrics_require_auth",
             "default_session_visibility",
             "ushell_block_private_addresses",
             "egress_proxy_url",
