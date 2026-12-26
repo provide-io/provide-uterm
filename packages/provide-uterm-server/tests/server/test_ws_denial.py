@@ -15,7 +15,7 @@ from starlette.routing import WebSocketRoute
 from starlette.testclient import TestClient, WebSocketDenialResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from provide.uterm.server.app.ws_denial import (
+from provide.uterm.server.ws_denial import (
     _UVICORN_INCOMPLETE_HANDSHAKE,
     WebSocketAuthDenied,
     _denial_sent,

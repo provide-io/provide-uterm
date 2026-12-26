@@ -156,7 +156,7 @@ func startKept(t *testing.T, r keptRegistry, id string) string {
 	if _, err := r.CreateSession(ctx, capturePayload(id, socket)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.StartSession(ctx, id); err != nil {
+	if _, err := startSession(ctx, r.SessionRegistryImpl, id); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = r.StopSession(context.Background(), id) })
@@ -410,7 +410,7 @@ func TestALiveLoginComesBackUnderItsIdWithItsScreen(t *testing.T) {
 	if !ok || def.Visibility != "private" || def.ConnectorConfig["socket_path"] != socket {
 		t.Fatalf("restored %+v %v", def, ok)
 	}
-	if _, err := r.StartSession(ctx, id); err != nil {
+	if _, err := startSession(ctx, r.SessionRegistryImpl, id); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { r.Shutdown(context.Background()) })
@@ -531,14 +531,15 @@ func TestARestoredScreenSurvivesAStartThatFailed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st, err := r.StartSession(ctx, id); err != nil || st.LifecycleState != server.LifecycleStopped {
+	if st, err := startSession(ctx, r.SessionRegistryImpl, id); err != nil || st.LifecycleState != server.LifecycleError {
 		t.Fatalf("started on a socket another process serves: %v %v", st, err)
 	}
-	_ = held.Close()
-	if _, err := r.StartSession(ctx, id); err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() { r.Shutdown(context.Background()) })
+	_ = held.Close()
+	waitFor(t, "the retry", func() bool {
+		st, _ := r.GetSession(ctx, id)
+		return st.LifecycleState == server.LifecycleRunning
+	})
 	r.mu.Lock()
 	e := r.entries[id]
 	r.mu.Unlock()
@@ -562,7 +563,7 @@ func TestTheScrollbackCarriesOverAStopAndStart(t *testing.T) {
 	r.RestoreCaptureSessions(ctx, func(string) bool { return true })
 	t.Cleanup(func() { r.Shutdown(context.Background()) })
 	for attach := range 2 {
-		if _, err := r.StartSession(ctx, id); err != nil {
+		if _, err := startSession(ctx, r.SessionRegistryImpl, id); err != nil {
 			t.Fatal(err)
 		}
 		r.mu.Lock()

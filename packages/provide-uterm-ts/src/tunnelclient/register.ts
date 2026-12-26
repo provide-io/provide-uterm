@@ -40,12 +40,12 @@ export function shownOnTerminal(text: string): string {
   return text.replace(CONTROLS, "");
 }
 
-/** What `response` says, or nothing when that is more than anybody should say. */
-async function bodyOf(response: Response): Promise<string | undefined> {
+/** What `body` says, or nothing when that is more than anybody should say. */
+async function textOf(body: AsyncIterable<Uint8Array>): Promise<string | undefined> {
   const decoder = new TextDecoder();
   let text = "";
   let size = 0;
-  for await (const chunk of response.body ?? []) {
+  for await (const chunk of body) {
     size += chunk.length;
     if (size > MAX_ANSWER_BYTES) {
       return undefined;
@@ -65,6 +65,12 @@ function objectOf(text: string): Record<string, unknown> | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The reason that a server gives in `body` for a refusal, as it can be shown; nothing if it gives none. */
+export async function reasonOf(body: AsyncIterable<Uint8Array>): Promise<string> {
+  const detail = objectOf((await textOf(body)) ?? "")?.detail;
+  return typeof detail === "string" ? shownOnTerminal(detail).trim() : "";
 }
 
 /** Whether `server` can be asked: a credential in a URL would be lost without a word. */
@@ -104,7 +110,7 @@ export async function createTunnel(request: TunnelRequest, signal: AbortSignal):
       signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
     });
     status = response.status;
-    text = await bodyOf(response);
+    text = response.body === null ? "" : await textOf(response.body);
   } catch (error) {
     const { message, cause } = error as Error;
     throw new Error(`cannot reach server: ${cause instanceof Error ? cause.message : message}`);

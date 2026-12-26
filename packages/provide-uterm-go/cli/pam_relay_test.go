@@ -104,10 +104,7 @@ func tellPam(t *testing.T, socket string, event map[string]any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := net.Dial("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn := dialSocket(t, socket)
 	defer func() { _ = conn.Close() }()
 	if _, err := conn.Write(append(line, '\n')); err != nil {
 		t.Fatal(err)
@@ -169,7 +166,9 @@ func TestACapturedLoginIsSeenOnTheRelay(t *testing.T) {
 	relay.mu.Lock()
 	session, shown := relay.asked[0], relay.shown
 	relay.mu.Unlock()
-	if strings.Count(shown, "first line") != 1 {
+	// The screen that was asked for on joining is drawn over what had come meanwhile.
+	drawn := shown[max(0, strings.LastIndex(shown, "\x1b[2J")):]
+	if strings.Count(drawn, "first line") != 1 {
 		t.Errorf("the first line is there more than once: %q", shown)
 	}
 	if screen, err := bundle.hub.GetLastSnapshot(t.Context(), session, nil); err != nil || screen == nil {

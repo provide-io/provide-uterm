@@ -151,8 +151,9 @@ const maxSnapshotWaitMS = 10_000
 // wait_ms the worker is asked for a new one first; one that does not come in
 // time leaves the reader with the last. Port of registry.last_snapshot.
 func (s *Server) handleSessionSnapshot(w http.ResponseWriter, r *http.Request) {
-	waitMS, ok := boundedQueryInt(w, r, "wait_ms", 0, 0, maxSnapshotWaitMS)
-	if !ok {
+	a := asked{r: r}
+	waitMS := a.number("wait_ms", 0, 0, maxSnapshotWaitMS)
+	if a.refused(w) {
 		return
 	}
 	id, ok := s.readableSession(w, r)

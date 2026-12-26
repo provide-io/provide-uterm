@@ -117,8 +117,9 @@ describe("a worker", () => {
   });
 
   it("is not let in with an operator's own token", async () => {
-    const { socket } = await ask(serve(), WORKER, bearer(token("alice", ["admin"])));
-    expect(socket?.closed).toEqual({ code: 1008, reason: "authentication required" });
+    const { status, body, headers } = await ask(serve(), WORKER, bearer(token("alice", ["admin"])));
+    expect([status, body]).toEqual([401, { detail: "authentication required" }]);
+    expect(headers?.get("WWW-Authenticate")).toBe("Bearer");
   });
 
   it.each([
@@ -153,8 +154,8 @@ describe("a browser", () => {
     const headers = bearer(token("vera", ["viewer"]));
     const hidden = await ask(server, BROWSER, headers);
     const missing = await ask(server, "/ws/browser/none/term", headers);
-    expect(hidden.socket?.closed).toEqual({ code: 1008, reason: "insufficient privileges" });
-    expect(missing.socket?.closed).toEqual(hidden.socket?.closed);
+    expect([hidden.status, hidden.body]).toEqual([403, { detail: "insufficient privileges" }]);
+    expect([missing.status, missing.body]).toEqual([hidden.status, hidden.body]);
     expect(server.hub.registry.get("none")).toBeUndefined();
   });
 
@@ -188,7 +189,7 @@ describe("a browser", () => {
     expect(await revoke.json()).toMatchObject({ closed: 1, close_code: 4410 });
     expect(viewer.socket?.closed).toEqual({ code: 4410, reason: "viewer access revoked" });
     expect(other.socket?.closed).toBeUndefined();
-    expect((await ask(server, BROWSER, shared)).socket?.closed?.code).toBe(1008);
+    expect((await ask(server, BROWSER, shared)).status).toBe(403);
     await viewer.socket?.leave();
     await other.socket?.leave();
   });

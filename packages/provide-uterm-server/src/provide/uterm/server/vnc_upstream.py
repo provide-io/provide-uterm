@@ -2,52 +2,70 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""RFB upstream dial for the human VNC WebSocket relay.
+"""Dial of a console, for the human VNC WebSocket relay and for ``gui/attach``.
 
-Resolves a seeded/runtime :class:`GraphicalTargetDefinition` (protocol ``rfb``)
-to a duplex binary stream pair for :func:`run_human_relay_streams`.
+Resolves a seeded/runtime :class:`GraphicalTargetDefinition` (protocol ``rfb`` or
+``litevirt``) to a duplex binary stream pair of RFB.
 
-TLS is opt-in via target ``config`` keys (or ``rfbs://`` endpoint form before
+For ``rfb`` TLS is opt-in via target ``config`` keys (or ``rfbs://`` endpoint form before
 normalization):
 
 * ``tls`` / ``ssl`` (bool) — wrap the TCP socket with TLS (default False).
 * ``tls_insecure`` / ``ssl_insecure`` (bool) — skip cert verify + hostname
   check (lab self-signed only). Default **False** (fail-closed verify-on).
 
+For ``litevirt``, where the console comes over gRPC
+(:mod:`provide.uterm.litevirt`, an extra of ``provide-uterm-platform``):
+
+* ``vm_name`` — the machine whose console it is.
+* ``insecure_no_tls`` (``true``, no other spelling) — without TLS, which is only
+  for a host that is this machine. There is no TLS without verification.
+
 A target is looked up in the caller's own tenant, and its host is checked by the
 connector egress guard before the dial, which then connects to the address that
-was checked. Dial failures, refused hosts and non-RFB / missing targets return ``None`` so the WS route
+was checked. Dial failures, refused hosts and targets that are missing or no console return ``None`` so the WS route
 closes with 1013 ``upstream unavailable``.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import ipaddress
 import socket
 import ssl
+import threading
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 from provide.telemetry import get_logger
+from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.egress import EgressBlockedError, assert_connector_target_allowed
 from provide.uterm.server.graphical_targets import (
+    PROTOCOL_LITEVIRT,
     PROTOCOL_RFB,
     GraphicalTargetDefinition,
     InMemoryGraphicalTargetRegistry,
+    parse_litevirt_endpoint,
     parse_rfb_endpoint,
     scope_for_tenant,
 )
+from provide.uterm.vnc import shut_down
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
 
     from provide.uterm.server.bridge.routes.ws_gui_vnc import UpstreamDuplexFactory
+    from provide.uterm.vnc.human_relay import SupportsFileno
 
 logger = get_logger(__name__)
 
 # Default TCP connect timeout (seconds). Lab and production RFB peers should
 # answer quickly; keep this short so a dead target fails closed promptly.
 DEFAULT_CONNECT_TIMEOUT_S = 5.0
+
+NOT_IN_TIME = "the console was not ready in time"
 
 _TRUE_STRINGS = frozenset({"1", "true", "yes", "on"})
 _FALSE_STRINGS = frozenset({"0", "false", "no", "off"})
@@ -67,6 +85,24 @@ class RfbDialConfig:
     def endpoint_label(self) -> str:
         scheme = "rfbs" if self.tls else "rfb"
         return f"{scheme}://{self.host}:{self.port}"
+
+
+@dataclass(frozen=True, slots=True)
+class LitevirtDialConfig:
+    """How the console of a machine on a litevirt host is reached."""
+
+    host: str
+    port: int
+    vm_name: str = ""
+    plain: bool = False
+    target_id: str = ""
+
+    def endpoint_label(self) -> str:
+        return f"litevirt://{self.host}:{self.port}"
+
+
+class ConsoleUnsupportedError(Exception):
+    """This server is installed without what it takes to speak to the console."""
 
 
 def _as_bool(value: object, *, default: bool = False) -> bool:
@@ -90,14 +126,30 @@ def _config_map(target: GraphicalTargetDefinition) -> dict[str, object]:
     return {str(k): v for k, v in raw.items()}
 
 
-def dial_config_from_target(target: GraphicalTargetDefinition) -> RfbDialConfig | None:
-    """Build :class:`RfbDialConfig` from a graphical target, or ``None`` if not RFB.
+def _litevirt_dial(target: GraphicalTargetDefinition) -> LitevirtDialConfig:
+    cfg = _config_map(target)
+    host, port = parse_litevirt_endpoint(target.endpoint)
+    vm_name = cfg.get("vm_name")
+    return LitevirtDialConfig(
+        host=host,
+        port=port,
+        vm_name=vm_name if isinstance(vm_name, str) else "",
+        # No other spelling of it: this is what keeps a console off the network.
+        plain=cfg.get("insecure_no_tls") is True,
+        target_id=target.target_id,
+    )
 
-    Endpoint may still be the pre-validate form ``rfbs://host:port``; after
+
+def dial_config_from_target(target: GraphicalTargetDefinition) -> RfbDialConfig | LitevirtDialConfig | None:
+    """How the console of *target* is dialled, or ``None`` when it has none on the network.
+
+    An RFB endpoint may still be the pre-validate form ``rfbs://host:port``; after
     :meth:`GraphicalTargetDefinition.validate` it is normalized to ``host:port``
     and TLS flags live only in ``config``.
     """
     protocol = (target.protocol or "").strip().lower()
+    if protocol == PROTOCOL_LITEVIRT:
+        return _litevirt_dial(target)
     if protocol != PROTOCOL_RFB:
         return None
 
@@ -144,12 +196,35 @@ def _ssl_context(*, tls_insecure: bool) -> ssl.SSLContext:
     return ctx
 
 
+@contextlib.contextmanager
+def hung_up_at(connection: SupportsFileno, deadline: float) -> Generator[None, None, None]:
+    """End *connection* when the block is not through by *deadline*, on the monotonic clock.
+
+    What reads from it then finds the end of it. A time limit of the socket's own
+    would be one for each read, and a console that sends a byte now and then would
+    never reach it.
+    """
+    timer = threading.Timer(deadline - time.monotonic(), shut_down, (connection, socket.SHUT_RD, socket.SHUT_WR))
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
+    # Read after the timer is cancelled: if it is not too late now, it never fired.
+    if time.monotonic() >= deadline:
+        raise TimeoutError(NOT_IN_TIME)
+
+
 def open_rfb_upstream(
     dial: RfbDialConfig,
+    deadline: float,
     *,
     create_connection: Callable[..., socket.socket] | None = None,
 ) -> tuple[BinaryIO, BinaryIO]:
     """TCP(+TLS) dial *dial* and return ``(makefile_rb, makefile_wb)``.
+
+    A TLS handshake is given up at *deadline*, on the monotonic clock.
 
     *create_connection* is injectable for unit tests (signature of
     :func:`socket.create_connection`). The returned streams share the same
@@ -166,8 +241,10 @@ def open_rfb_upstream(
             ctx = _ssl_context(tls_insecure=dial.tls_insecure)
             # server_hostname required for SNI / verify when hostname is a name;
             # for IP + insecure lab mode, pass host anyway (check_hostname off).
-            sock = ctx.wrap_socket(raw, server_hostname=dial.host)
+            sock = ctx.wrap_socket(raw, server_hostname=dial.host, do_handshake_on_connect=False)
             owned = None  # ownership transferred to sock
+            with hung_up_at(sock, deadline):
+                sock.do_handshake()
         sock.settimeout(None)
         # Unbuffered binary makefiles: RFB peers send ProtocolVersion then wait
         # (no EOF). Default buffered makefile("rb") can block a large read until
@@ -208,20 +285,54 @@ def resolve_rfb_target(
 def dial_checked(
     dial: RfbDialConfig,
     addresses: tuple[str, ...],
+    deadline: float,
     create_connection: Callable[..., socket.socket] | None = None,
 ) -> tuple[BinaryIO, BinaryIO]:
-    """Dial *dial*, connecting only to the already-checked *addresses*."""
+    """Dial *dial*, connecting only to the already-checked *addresses*, until *deadline*."""
 
     def connect(target: tuple[str, int], timeout: float) -> socket.socket:
         refused: OSError = OSError("no address to dial")
         for address in addresses:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError(NOT_IN_TIME)
             try:
-                return (create_connection or socket.create_connection)((address, target[1]), timeout)
+                return (create_connection or socket.create_connection)((address, target[1]), min(timeout, left))
             except OSError as exc:
                 refused = exc
         raise refused
 
-    return open_rfb_upstream(dial, create_connection=connect)
+    return open_rfb_upstream(dial, deadline, create_connection=connect)
+
+
+async def checked_addresses(dial: RfbDialConfig | LitevirtDialConfig, *, block_private: bool) -> tuple[str, ...]:
+    """The addresses of the console's host, or :class:`EgressBlockedError` when one is out of bounds."""
+    addresses = await assert_connector_target_allowed(dial.host, block_private=block_private)
+    if isinstance(dial, LitevirtDialConfig) and dial.plain:
+        for address in addresses:
+            parsed = ipaddress.ip_address(address)
+            if not (getattr(parsed, "ipv4_mapped", None) or parsed).is_loopback:
+                raise EgressBlockedError("insecure_no_tls is only for a host that is this machine")
+    return addresses
+
+
+def open_console(
+    dial: RfbDialConfig | LitevirtDialConfig,
+    addresses: tuple[str, ...],
+    deadline: float,
+    create_connection: Callable[..., socket.socket] | None = None,
+) -> tuple[BinaryIO, BinaryIO]:
+    """Open the console's stream of RFB at the already-checked *addresses*, until *deadline*."""
+    if isinstance(dial, RfbDialConfig):
+        return dial_checked(dial, addresses, deadline, create_connection)
+    try:
+        # An extra of another package, and with a library of its own.
+        from provide.uterm import litevirt
+    except ImportError as exc:
+        raise ConsoleUnsupportedError(
+            "litevirt consoles need the extra provide-uterm-platform[litevirt] on the server"
+        ) from exc
+    return litevirt.open_console(dial.host, dial.port, addresses, dial.vm_name, plain=dial.plain, deadline=deadline)
 
 
 def make_vnc_upstream_factory(
@@ -230,7 +341,7 @@ def make_vnc_upstream_factory(
     block_private: bool = False,
     create_connection: Callable[..., socket.socket] | None = None,
 ) -> UpstreamDuplexFactory:
-    """Return a ``hub.vnc_upstream_factory`` that dials RFB targets from *registry*.
+    """Return a ``hub.vnc_upstream_factory`` that dials the consoles of *registry*.
 
     *block_private* is the deployment's ``block_private_connector_targets``;
     cloud-metadata addresses are refused either way.
@@ -246,19 +357,23 @@ def make_vnc_upstream_factory(
         dial = dial_config_from_target(target)
         if dial is None:
             logger.info(
-                "vnc_upstream_not_rfb target_id=%s protocol=%s",
+                "vnc_upstream_no_console target_id=%s protocol=%s",
                 target.target_id,
                 target.protocol,
             )
             return None
+        deadline = time.monotonic() + TerminalDefaults.CONSOLE_HANDSHAKE_S
         try:
-            addresses = await assert_connector_target_allowed(dial.host, block_private=block_private)
+            addresses = await checked_addresses(dial, block_private=block_private)
         except EgressBlockedError as exc:
             logger.warning("vnc_upstream_egress_blocked target_id=%s error=%s", dial.target_id, exc)
             return None
         try:
             # The dial blocks for up to connect_timeout_s per address.
-            streams = await asyncio.to_thread(dial_checked, dial, addresses, create_connection)
+            streams = await asyncio.to_thread(open_console, dial, addresses, deadline, create_connection)
+        except ConsoleUnsupportedError as exc:
+            logger.warning("vnc_upstream_unsupported target_id=%s error=%s", dial.target_id, exc)
+            return None
         except ssl.SSLError as exc:
             # ssl.SSLError subclasses OSError, so this must precede the OSError
             # handler or TLS failures would be misreported as generic dial errors.
@@ -278,11 +393,10 @@ def make_vnc_upstream_factory(
             )
             return None
         logger.info(
-            "vnc_upstream_dial_ok target_id=%s endpoint=%s tls=%s insecure=%s",
+            "vnc_upstream_dial_ok target_id=%s endpoint=%s dial=%s",
             dial.target_id,
             dial.endpoint_label(),
-            dial.tls,
-            dial.tls_insecure,
+            dial,
         )
         return streams
 

@@ -156,7 +156,6 @@ def test_a_listing_leaves_it_out(client: TestClient, who: dict[str, str]) -> Non
     [
         ("/api/sessions", {"session_id": "three", "connector_type": "ushell"}),
         ("/api/connect", {"connector_type": "ushell"}),
-        ("/api/connect", {"connector_type": " ushell "}),
         ("/api/profiles", {"name": "mine", "connector_type": "ushell"}),
     ],
 )
@@ -166,6 +165,14 @@ def test_only_an_admin_makes_one(client: TestClient, path: str, body: dict[str, 
         assert (answer.status_code, answer.json()) == (403, {"detail": "insufficient privileges"})
     assert len(client.get("/api/sessions", headers=ADMIN).json()) == 2
     assert client.post(path, json=body, headers=ADMIN).status_code == 200
+
+
+def test_one_spelled_with_blanks_is_as_little_for_others_and_nothing_to_an_admin(client: TestClient) -> None:
+    body = {"connector_type": " ushell "}
+    for who in (VIEWER, OPERATOR, OWNER):
+        answer = client.post("/api/connect", json=body, headers=who)
+        assert (answer.status_code, answer.json()) == (403, {"detail": "insufficient privileges"})
+    assert client.post("/api/connect", json=body, headers=ADMIN).status_code == 422
 
 
 def test_only_an_admin_uses_a_profile_of_one(client: TestClient) -> None:

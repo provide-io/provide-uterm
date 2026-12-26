@@ -4,9 +4,9 @@
 #
 """Tests for WebSocketException propagation in ws_browser_term.
 
-ws_browser_term catches BrowserRoleResolutionError and closes cleanly.
+ws_browser_term catches BrowserRoleResolutionError and answers 503.
 WebSocketException (raised by the resolve_browser_role callback) must propagate
-rather than being silently swallowed — FastAPI closes with the socket's code.
+rather than being silently swallowed — FastAPI refuses the handshake with it.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from __future__ import annotations
 import pytest
 from fastapi import FastAPI, WebSocketException
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
 from starlette.websockets import WebSocketDisconnect
 
 from provide.uterm.client import connect_test_ws
@@ -42,12 +43,13 @@ class TestWebSocketExceptionPropagation:
         hub = TermHub(resolve_browser_role=_reject)
         client = _make_client(hub)
 
-        with connect_test_ws(client, "/ws/browser/test-w/term") as ws, pytest.raises(WebSocketDisconnect):
-            # WebSocketException causes close; receiving should raise.
-            ws.receive_text()
+        with pytest.raises(WebSocketDisconnect) as refused:
+            connect_test_ws(client, "/ws/browser/test-w/term").__enter__()
+        # Before the upgrade, which a server answers with 403.
+        assert (refused.value.code, refused.value.reason) == (1008, "insufficient privileges")
 
     def test_browser_role_resolution_error_still_handled(self) -> None:
-        """BrowserRoleResolutionError is still caught and results in a close.
+        """BrowserRoleResolutionError is still caught and answered.
 
         Verifies that adding the WebSocketException catch didn't break the existing
         BrowserRoleResolutionError handling.
@@ -59,5 +61,6 @@ class TestWebSocketExceptionPropagation:
         hub = TermHub(resolve_browser_role=_reject)
         client = _make_client(hub)
 
-        with connect_test_ws(client, "/ws/browser/test-w/term") as ws, pytest.raises(WebSocketDisconnect):
-            ws.receive_text()
+        with pytest.raises(WebSocketDenialResponse) as refused:
+            connect_test_ws(client, "/ws/browser/test-w/term").__enter__()
+        assert (refused.value.status_code, refused.value.json()) == (503, {"detail": "browser role resolution failed"})

@@ -232,6 +232,23 @@ func (s *provenServer) do(a ask) reply {
 	return out
 }
 
+// at makes a request as a says, without a connection: for a test that makes thousands.
+func (s *provenServer) at(method, path string, a ask, body any) reply {
+	var sent []byte
+	if body != nil {
+		sent, _ = json.Marshal(body)
+	}
+	req := httptest.NewRequest(method, path, bytes.NewReader(sent))
+	req.RemoteAddr, req.Host = "127.0.0.1:1", strings.TrimPrefix(s.url, "http://")
+	req.Header = a.headers()
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	s.srv.Handler().ServeHTTP(rec, req)
+	out := reply{status: rec.Code, header: rec.Header(), body: rec.Body.String()}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out.object)
+	return out
+}
+
 // from asks for path with cookie as somebody at another address.
 func (s *provenServer) from(address, path string, cookie *http.Cookie) int {
 	req := httptest.NewRequest(http.MethodGet, path, nil)

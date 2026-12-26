@@ -136,7 +136,7 @@ func TestARunningConnectorIsOfferedItsNewConfig(t *testing.T) {
 		t.Errorf("a stopped session: %+v, offered %v", st, conn.given)
 	}
 	ctx := context.Background()
-	if _, err := r.StartSession(ctx, "s"); err != nil {
+	if _, err := startSession(ctx, r, "s"); err != nil {
 		t.Fatal(err)
 	}
 	if st := updated(t, r, "s", change("/c")); st.ConfigPendingRestart {
@@ -177,7 +177,10 @@ func TestARestartIsOwedForAConfigNotRunning(t *testing.T) {
 	}
 	plainSession(t, r, map[string]any{"session_id": "s"})
 	for i, want := range []bool{true, false} {
-		if st, err := r.RestartSession(ctx, "s"); err != nil || st.ConfigPendingRestart != want {
+		if _, err := r.RestartSession(ctx, "s"); err != nil {
+			t.Fatal(err)
+		}
+		if st, err := attempted(ctx, r, "s"); err != nil || st.ConfigPendingRestart != want {
 			t.Errorf("start %d: %+v, %v", i+1, st, err)
 		}
 	}
@@ -201,7 +204,7 @@ func TestAnUpdateOfTheModeReachesTheHubAndTheConnector(t *testing.T) {
 	h.Registry.Put("s", attached)
 	plainSession(t, r, map[string]any{"session_id": "s"})
 	ctx := context.Background()
-	if _, err := r.StartSession(ctx, "s"); err != nil {
+	if _, err := startSession(ctx, r, "s"); err != nil {
 		t.Fatal(err)
 	}
 	conn.mode = "untouched"

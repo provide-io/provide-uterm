@@ -332,7 +332,8 @@ func TestWithdrawnAgentCorpus(t *testing.T) {
 		if row.Tokens != nil {
 			ends := math.Inf(1)
 			if row.Tokens.ExpiresInS != nil {
-				ends = ts.srv.clock.Wall() + *row.Tokens.ExpiresInS
+				// The clock of the reference goes on until they come again.
+				ends = ts.srv.clock.Wall() + *row.Tokens.ExpiresInS - 0.001
 			}
 			ts.srv.deps.TunnelStore.PutToken("s1", tunnel.TokenRecord{
 				WorkerTokenHash: tunnel.HashToken(row.Tokens.Worker), ExpiresAt: ends, IssuedIP: row.Tokens.IssuedTo,

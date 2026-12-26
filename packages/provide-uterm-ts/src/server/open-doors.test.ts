@@ -343,17 +343,31 @@ describe("a socket", () => {
     expect(visitsOf(app).all()).toEqual([]);
   });
 
-  it("is not begun for somebody whose right ends while it is looked up", async () => {
+  it.each([
+    ["the session is hidden", [["PATCH", "/api/sessions/s1", hide]]],
+    [
+      "another has its place",
+      [
+        ["DELETE", "/api/sessions/s1", undefined],
+        ["POST", "/api/sessions", { session_id: "s1", connector_type: "shell", auto_start: false, ...hide }],
+      ],
+    ],
+  ] as const)("is not begun for somebody whose right ends while it is looked up: %s", async (_what, steps) => {
     const { server } = await scenario();
     const { authorization } = server.hub;
+    const changed: number[] = [];
     const role = authorization.browserRole.bind(authorization);
     vi.spyOn(authorization, "browserRole").mockImplementationOnce(async (...asked) => {
       const found = await role(...asked);
-      await ask(server, "PATCH", "/api/sessions/s1", hide, ALICE);
+      for (const [method, path, body] of steps) {
+        const boss = headersOf({ subject: "boss", role: "admin", tenant: "acme" });
+        changed.push((await ask(server, method, path, body, boss)).status);
+      }
       return found;
     });
     const socket = (await converse(server, "/ws/browser/s1/term", BOB)) as FakeSocket;
     await settled();
+    expect(Math.max(...changed)).toBeLessThan(300);
     expect(socket.closed).toEqual({ code: 4403, reason: ENDED.reason });
     expect(socket.received).toEqual([]);
     await socket.leave();

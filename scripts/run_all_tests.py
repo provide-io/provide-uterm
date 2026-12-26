@@ -79,6 +79,19 @@ _PYTEST_SUITES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
         ),
     ),
     (
+        "provide-uterm-platform/litevirt",
+        ("--package", "provide-uterm-platform", "--extra", "dev"),
+        (
+            "packages/provide-uterm-platform/tests/litevirt/",
+            "--timeout=60",
+            "-o",
+            "addopts=--import-mode=importlib",
+            "--cov=provide.uterm.litevirt",
+            "--cov-branch",
+            "--cov-fail-under=100",
+        ),
+    ),
+    (
         "conformance (FastAPI ↔ Cloudflare parity)",
         (),
         ("tests/conformance/", "-o", "addopts=--import-mode=importlib"),

@@ -15,6 +15,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/deckmux"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -106,7 +107,7 @@ func buildCursor(msg map[string]any) (any, error) {
 // frameString is str() of a part of a frame, "" when it is missing.
 func frameString(msg map[string]any, key string) string {
 	if value, said := msg[key]; said {
-		return PythonStr(value)
+		return screen.PyStr(value)
 	}
 	return ""
 }

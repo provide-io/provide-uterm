@@ -46,7 +46,7 @@ def create_api_keys_router() -> APIRouter:
         scopes_raw = payload.get("scopes")
         if not isinstance(scopes_raw, list):
             raise HTTPException(status_code=422, detail="scopes must be a list of role scopes")
-        scopes = frozenset(str(s).strip() for s in scopes_raw if str(s).strip())
+        scopes = frozenset(str(s) for s in scopes_raw)
         if not scopes:
             raise HTTPException(status_code=422, detail="scopes must include at least one role scope")
         invalid_scopes = sorted(scope for scope in scopes if scope not in _ALLOWED_ROLE_SCOPES)
