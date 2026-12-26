@@ -117,6 +117,12 @@ export default {
   // in mutation_equivalents.toml, not silently dropped here.
   ignoreStatic: true,
 
+  // Run every test that covers a mutant, also after the first has failed. With
+  // Stryker's own stop at the first failure, vitest 4 ends the other files that
+  // run, and the failure is lost with them: a mutant that several test files
+  // cover comes back as survived although a test has failed for it.
+  disableBail: true,
+
   // inPlace (mutate the working tree, restore afterwards) rather than Stryker's
   // default sandbox copy. The sandbox contains only this package, but
   // src/fanout/security-scenarios.test.ts loads the SHARED cross-language corpus
