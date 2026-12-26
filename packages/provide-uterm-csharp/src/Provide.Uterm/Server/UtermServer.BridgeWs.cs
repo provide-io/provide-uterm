@@ -227,6 +227,8 @@ public sealed partial class UtermServer
         finally
         {
             await PutAwayAsync(workerId, conn).ConfigureAwait(false);
+            // A session is idle from when the last one left, however long nothing was said.
+            _deps.Hub.State.TouchActivity(workerId);
             var ownershipVersion = _deps.Hub.Conn.CleanupBrowser(workerId, conn);
             // Make the single-use token reclaimable before the worker resume
             // can block. A matching reclaim coordinates with that in-flight
@@ -320,6 +322,7 @@ public sealed partial class UtermServer
             }
         }
 
+        if (mtype is "input" or "hijack_request" or "hijack_release") _deps.Hub.State.TouchActivity(workerId);
         switch (mtype)
         {
             case "input" when message.GetValueOrDefault("data")?.ToString() is { Length: > 0 } typed:

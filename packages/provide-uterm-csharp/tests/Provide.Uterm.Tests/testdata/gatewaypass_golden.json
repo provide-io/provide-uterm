@@ -4,6 +4,7 @@
   "lifetime_s": 30,
   "max_lifetime_s": 60,
   "max_skew_s": 15,
+  "max_ahead_s": 3,
   "max_used": 100000,
   "max_chars": 4096
  },
@@ -412,7 +413,7 @@
    "other_credentials": false,
    "act": "key",
    "session_id": null,
-   "now": 1799999985,
+   "now": 1799999997,
    "server": {},
    "pass": {
     "gateway": "office",
@@ -434,8 +435,47 @@
    "other_credentials": false,
    "act": "key",
    "session_id": null,
-   "now": 1799999984.999,
+   "now": 1799999996.999,
    "server": {},
+   "refused": "not_yet",
+   "proved": true
+  },
+  {
+   "name": "a small skew: a clock that is ahead",
+   "authorization": [
+    "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.s62-YKnKvo4OkVFre0eCIt2pVRGIm1nmcI1zvIaf4zJrTeFmaSkyz8PMcnjvhFCHAG-3IMBENPVzPBUaREjpvA"
+   ],
+   "other_credentials": false,
+   "act": "key",
+   "session_id": null,
+   "now": 1799999998,
+   "server": {
+    "clock_skew_seconds": 2
+   },
+   "pass": {
+    "gateway": "office",
+    "audience": "https://uterm.example.com",
+    "issued_at": 1800000000,
+    "expires_at": 1800000030,
+    "pass_id": "d74ff0ee8da3b9806b18c877dbf29bbd",
+    "act": "key",
+    "fingerprint": "SHA256:N10r7Ux2f+reltADXOWzELOqpn0JJ0C29NU/W/GhqSE",
+    "address": "192.0.2.7",
+    "session_id": null
+   }
+  },
+  {
+   "name": "a small skew: too far ahead",
+   "authorization": [
+    "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.s62-YKnKvo4OkVFre0eCIt2pVRGIm1nmcI1zvIaf4zJrTeFmaSkyz8PMcnjvhFCHAG-3IMBENPVzPBUaREjpvA"
+   ],
+   "other_credentials": false,
+   "act": "key",
+   "session_id": null,
+   "now": 1799999997.999,
+   "server": {
+    "clock_skew_seconds": 2
+   },
    "refused": "not_yet",
    "proved": true
   },
@@ -524,7 +564,22 @@
    "proved": true
   },
   {
-   "name": "made in the second the server started",
+   "name": "made before the server started",
+   "authorization": [
+    "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.s62-YKnKvo4OkVFre0eCIt2pVRGIm1nmcI1zvIaf4zJrTeFmaSkyz8PMcnjvhFCHAG-3IMBENPVzPBUaREjpvA"
+   ],
+   "other_credentials": false,
+   "act": "key",
+   "session_id": null,
+   "now": 1800000005,
+   "server": {
+    "started_at": 1800000001
+   },
+   "refused": "before_start",
+   "proved": true
+  },
+  {
+   "name": "made at its start",
    "authorization": [
     "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.s62-YKnKvo4OkVFre0eCIt2pVRGIm1nmcI1zvIaf4zJrTeFmaSkyz8PMcnjvhFCHAG-3IMBENPVzPBUaREjpvA"
    ],
@@ -533,7 +588,37 @@
    "session_id": null,
    "now": 1800000000,
    "server": {
-    "started_at": 1800000000.9
+    "started_at": 1800000000
+   },
+   "refused": "before_start",
+   "proved": true
+  },
+  {
+   "name": "the last that the clock furthest ahead has made before the start",
+   "authorization": [
+    "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.s62-YKnKvo4OkVFre0eCIt2pVRGIm1nmcI1zvIaf4zJrTeFmaSkyz8PMcnjvhFCHAG-3IMBENPVzPBUaREjpvA"
+   ],
+   "other_credentials": false,
+   "act": "key",
+   "session_id": null,
+   "now": 1800000000,
+   "server": {
+    "started_at": 1799999997.001
+   },
+   "refused": "before_start",
+   "proved": true
+  },
+  {
+   "name": "the first that no clock can have made before the start",
+   "authorization": [
+    "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.s62-YKnKvo4OkVFre0eCIt2pVRGIm1nmcI1zvIaf4zJrTeFmaSkyz8PMcnjvhFCHAG-3IMBENPVzPBUaREjpvA"
+   ],
+   "other_credentials": false,
+   "act": "key",
+   "session_id": null,
+   "now": 1800000000,
+   "server": {
+    "started_at": 1799999997
    },
    "pass": {
     "gateway": "office",
@@ -548,19 +633,86 @@
    }
   },
   {
-   "name": "made before the server started",
+   "name": "a small skew: the last from before the start",
    "authorization": [
     "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.s62-YKnKvo4OkVFre0eCIt2pVRGIm1nmcI1zvIaf4zJrTeFmaSkyz8PMcnjvhFCHAG-3IMBENPVzPBUaREjpvA"
    ],
    "other_credentials": false,
    "act": "key",
    "session_id": null,
-   "now": 1800000005,
+   "now": 1800000000,
    "server": {
-    "started_at": 1800000001
+    "started_at": 1799999998.001,
+    "clock_skew_seconds": 2
    },
    "refused": "before_start",
    "proved": true
+  },
+  {
+   "name": "a small skew: the first from after it",
+   "authorization": [
+    "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.s62-YKnKvo4OkVFre0eCIt2pVRGIm1nmcI1zvIaf4zJrTeFmaSkyz8PMcnjvhFCHAG-3IMBENPVzPBUaREjpvA"
+   ],
+   "other_credentials": false,
+   "act": "key",
+   "session_id": null,
+   "now": 1800000000,
+   "server": {
+    "started_at": 1799999998,
+    "clock_skew_seconds": 2
+   },
+   "pass": {
+    "gateway": "office",
+    "audience": "https://uterm.example.com",
+    "issued_at": 1800000000,
+    "expires_at": 1800000030,
+    "pass_id": "d74ff0ee8da3b9806b18c877dbf29bbd",
+    "act": "key",
+    "fingerprint": "SHA256:N10r7Ux2f+reltADXOWzELOqpn0JJ0C29NU/W/GhqSE",
+    "address": "192.0.2.7",
+    "session_id": null
+   }
+  },
+  {
+   "name": "no skew: earlier in the second the server started",
+   "authorization": [
+    "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.s62-YKnKvo4OkVFre0eCIt2pVRGIm1nmcI1zvIaf4zJrTeFmaSkyz8PMcnjvhFCHAG-3IMBENPVzPBUaREjpvA"
+   ],
+   "other_credentials": false,
+   "act": "key",
+   "session_id": null,
+   "now": 1800000000.9,
+   "server": {
+    "started_at": 1800000000.9,
+    "clock_skew_seconds": 0
+   },
+   "refused": "before_start",
+   "proved": true
+  },
+  {
+   "name": "no skew: made at its start",
+   "authorization": [
+    "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxODAwMDAwMDAwLCJleHAiOjE4MDAwMDAwMzAsImp0aSI6ImQ3NGZmMGVlOGRhM2I5ODA2YjE4Yzg3N2RiZjI5YmJkIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6TjEwcjdVeDJmK3JlbHRBRFhPV3pFTE9xcG4wSkowQzI5TlUvVy9HaHFTRSIsImlwIjoiMTkyLjAuMi43In0.s62-YKnKvo4OkVFre0eCIt2pVRGIm1nmcI1zvIaf4zJrTeFmaSkyz8PMcnjvhFCHAG-3IMBENPVzPBUaREjpvA"
+   ],
+   "other_credentials": false,
+   "act": "key",
+   "session_id": null,
+   "now": 1800000000,
+   "server": {
+    "started_at": 1800000000,
+    "clock_skew_seconds": 0
+   },
+   "pass": {
+    "gateway": "office",
+    "audience": "https://uterm.example.com",
+    "issued_at": 1800000000,
+    "expires_at": 1800000030,
+    "pass_id": "d74ff0ee8da3b9806b18c877dbf29bbd",
+    "act": "key",
+    "fingerprint": "SHA256:N10r7Ux2f+reltADXOWzELOqpn0JJ0C29NU/W/GhqSE",
+    "address": "192.0.2.7",
+    "session_id": null
+   }
   },
   {
    "name": "a key pass at the list",

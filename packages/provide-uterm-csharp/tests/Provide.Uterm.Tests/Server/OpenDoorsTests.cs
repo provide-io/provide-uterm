@@ -183,6 +183,24 @@ public sealed class OpenDoorsTests
         }
     }
 
+    [Fact]
+    public async Task What_a_program_no_longer_reads_ends_no_tunnel()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        await using var server = await StartAsync();
+        await using var tunnel = new Uterm.TunnelClient.Client($"ws{server.BaseUrl[4..]}/tunnel/{Session}", "run");
+        await tunnel.ConnectAsync();
+        await using var share = new Uterm.TunnelClient.PtyShareSession("true");
+        await share.StartAsync(tunnel);
+        await share.Ended.WaitAsync(Soon);
+        await UntilAsync(() => server.Hub.Registry.Get(Session)?.WorkerWs is not null);
+        for (var i = 0; i < 3; i++) await server.Hub.Conn.SendWorkerAsync(Session, new() { ["type"] = "input", ["data"] = "x" }, CancellationToken.None);
+        Assert.False(share.TunnelEnded.IsCompleted);
+        Assert.Single(server.Server.OpenVisits.Of(Session)).Finish(End.Tunnel);
+        await share.TunnelEnded.WaitAsync(Soon);
+        Assert.Equal(End.Tunnel.Reason, tunnel.WhyEnded);
+    }
+
     // -- whoever judges ---------------------------------------------------------------------
 
     private sealed class Judge : IJudge

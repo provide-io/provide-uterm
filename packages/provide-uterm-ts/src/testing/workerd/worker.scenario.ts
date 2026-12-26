@@ -11,14 +11,12 @@
  * session outlives the runtime it is in. Run with `npm run test:workerd`.
  */
 
-import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ORIGIN, tokenFor, WORKER_TOKEN } from "../cf-callers.ts";
 import { LocalWorkerd, type Peer } from "./local-workerd.ts";
 
-/** How long workerd keeps an object in memory that nobody has asked for anything. */
-const EVICTED_AFTER_MS = 10_000;
-const EVICTION_MARGIN_MS = 4_000;
+/** A lease that is longer than it takes an object to fall asleep. */
+const BRIEF_LEASE_S = 20;
 
 let app: LocalWorkerd;
 beforeAll(async () => {
@@ -259,7 +257,7 @@ describe("a session", () => {
     const before = await browser.next("heartbeat");
     expect(before).toMatchObject({ runtime_activation_seq: 1 });
 
-    await sleep(EVICTED_AFTER_MS + EVICTION_MARGIN_MS);
+    await app.asleep();
 
     browser.say("pwd\r");
     expect(await worker.next("term")).toMatchObject({ data: "pwd\r" });
@@ -279,7 +277,7 @@ describe("a session", () => {
 describe("a lease that runs out", () => {
   let brief: LocalWorkerd;
   beforeAll(async () => {
-    brief = await LocalWorkerd.start({ HIJACK_LEASE_S: "15" });
+    brief = await LocalWorkerd.start({ HIJACK_LEASE_S: String(BRIEF_LEASE_S) });
   });
   afterAll(async () => await brief?.stop());
 
@@ -288,10 +286,13 @@ describe("a lease that runs out", () => {
     const browser = await brief.connect("/ws/browser/w5/term", await admin());
     await browser.next("hijack_state");
     browser.say({ type: "hijack_request" });
-    expect(await worker.next("control")).toMatchObject({ action: "pause", lease_s: 15 });
+    expect(await worker.next("control")).toMatchObject({ action: "pause", lease_s: BRIEF_LEASE_S });
     expect(await browser.next("hijack_state")).toMatchObject({ hijacked: true });
-    await sleep(EVICTED_AFTER_MS);
-    expect(await worker.next("control")).toMatchObject({ action: "resume", owner: "lease_expired" });
+    await brief.asleep();
+    expect(await worker.next("control", BRIEF_LEASE_S * 1000)).toMatchObject({
+      action: "resume",
+      owner: "lease_expired",
+    });
     expect(await browser.next("hijack_state")).toMatchObject({ hijacked: false });
     browser.say({ type: "ping" });
     expect(await browser.next("heartbeat")).toMatchObject({ runtime_activation_seq: 2 });
