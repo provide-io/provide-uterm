@@ -373,17 +373,8 @@ public sealed partial class UtermServer
         var (sub, unsub) = _deps.Hub.EventBus.Watch(sessionId, eventTypes, view is null ? pattern : null);
         try
         {
-            // Snapshot recent ring buffer first (matches Python stream bootstrap).
-            foreach (var evt in _deps.Hub.Router.GetRecentEvents(sessionId, 50))
-            {
-                var shown = view is null ? evt : await view.ShowAsync(evt, ctx.RequestAborted).ConfigureAwait(false);
-                if (shown is null) continue; // not what the pattern asks for
-                var json = JsonSerializer.Serialize(shown, JsonOpts);
-                await ctx.Response.WriteAsync("data: " + json + "\n\n", ctx.RequestAborted).ConfigureAwait(false);
-                await ctx.Response.Body.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
-            }
-
-            // Immediate heartbeat so clients/tests see a first chunk without waiting 15s.
+            // From here on every event is told once; what was before is for /events to tell.
+            // The heartbeat says so at once, rather than after 15 s.
             await ctx.Response.WriteAsync("data: {\"type\":\"heartbeat\"}\n\n", ctx.RequestAborted)
                 .ConfigureAwait(false);
             await ctx.Response.Body.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
