@@ -27,6 +27,24 @@ mod sink {
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("chmod");
     }
 
+    /// Nothing to put right is no reason to stop, nor is what cannot be.
+    #[test]
+    fn a_file_is_kept_to_its_owner() {
+        let dir = temp();
+        let file = dir.path().join("secrets");
+        keep_to_owner(&file);
+        assert!(!file.exists());
+        keep_to_owner(&file.join("below"));
+        for (loose, kept) in [(0o644, 0o600), (0o660, 0o600), (0o400, 0o400)] {
+            fs::write(&file, "x").expect("write");
+            set_perm(&file, loose);
+            keep_to_owner(&file);
+            assert_eq!(perm(&file), kept);
+            set_perm(&file, 0o600);
+        }
+        keep_to_owner(&file.join("below"));
+    }
+
     #[test]
     fn creates_owner_only() {
         let dir = temp();

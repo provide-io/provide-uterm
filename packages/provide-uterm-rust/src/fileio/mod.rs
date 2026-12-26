@@ -12,6 +12,8 @@ use serde_json::Value;
 
 use crate::ansi::DEFAULT_PALETTE;
 
+const LOGGER: &str = "uterm.fileio";
+
 /// Default mode of a recording sink.
 pub const DEFAULT_FILE_MODE: u32 = 0o600;
 /// Default mode of the directory holding recording sinks.
@@ -108,6 +110,19 @@ pub(crate) fn make_private(path: &Path) -> io::Result<()> {
         return Ok(());
     }
     fs::set_permissions(path, fs::Permissions::from_mode(private))
+}
+
+/// [`make_private`] if there is such a file. What stays open to others, such as
+/// a file of somebody else's, is told in the log.
+pub(crate) fn keep_to_owner(path: &Path) {
+    match make_private(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            let path = path.display();
+            let warning = format!("others_may_use_private_file path={path} error={error}");
+            provide_telemetry::get_logger(Some(LOGGER)).warn(&warning);
+        }
+        _ => {}
+    }
 }
 
 /// The files have no POSIX modes here.
