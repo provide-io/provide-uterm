@@ -62,6 +62,7 @@ import { ApprovalFlow } from "./approval-flow.ts";
 import type { AuthorizableSession } from "./authorization.ts";
 import type { AuthorizationProvider } from "./authorization-provider.ts";
 import { Authorization } from "./authorization-service.ts";
+import { errorText } from "./error-text.ts";
 import { EventLog, type StoredEvent } from "./event-log.ts";
 import { HeldInput } from "./held-input.ts";
 import type { InputPolicyGate } from "./input-policy.ts";
@@ -392,8 +393,11 @@ export class SessionHub {
         isDashboardHijackActive: (state) => this.store.isDashboardHijackActive(state),
         hasValidRestLease: (state) => this.store.hasValidRestLease(state),
         requestSnapshot: (workerId) => this.presence.requestSnapshot(workerId),
+        pauseFailed: (workerId, error) =>
+          this.logger.debug({ worker_id: workerId, error: errorText(error) }, "pause_worker_failed"),
       },
       now,
+      wallNow,
       createResumeToken: (workerId, role, ws) => this.resume.issue(workerId, role, ws as BrowserPeer),
     });
   }
@@ -693,11 +697,11 @@ export class SessionHub {
     }
   }
 
-  /** Attach `socket` as the worker for `workerId`, and say whether the one before was held. */
+  /** Attach `socket` as the worker for `workerId`, and say whether a lease has run out with that. */
   joinWorker(workerId: string, socket: WorkerSocket, arrival?: number): boolean {
-    const wasHijacked = this.connections.registerWorker(workerId, socket, arrival);
+    const leaseEnded = this.connections.registerWorker(workerId, socket, arrival);
     this.report("session.registered", workerId, { metadata: { session_type: "worker" } });
-    return wasHijacked;
+    return leaseEnded;
   }
 
   /** Take the dashboard lease from `peer`, if it holds it. */
@@ -709,10 +713,10 @@ export class SessionHub {
     return released;
   }
 
-  /** Attach `socket` as the worker for `workerId`, in `mode`, and say whether the one before was held. */
+  /** Attach `socket` as the worker for `workerId`, in `mode`, and say whether a lease has run out with that. */
   registerWorker(workerId: string, socket: WorkerSocket, mode: InputMode): boolean {
-    const wasHijacked = this.joinWorker(workerId, socket);
+    const leaseEnded = this.joinWorker(workerId, socket);
     this.connections.setWorkerHello(workerId, mode);
-    return wasHijacked;
+    return leaseEnded;
   }
 }

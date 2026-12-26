@@ -81,7 +81,7 @@
 
 import { identityOf } from "../auth/tenancy.ts";
 import { parseJson } from "../control-channel/index.ts";
-import { extractPromptId, type HijackSession, type InputMode } from "../hub/index.ts";
+import { extractPromptId, type HijackSession, type InputMode, TUNNEL_NOT_STEPPED } from "../hub/index.ts";
 import type { AuthorizableSession } from "./authorization.ts";
 import { inputContext } from "./browser-input.ts";
 import { typedKeys } from "./event-log.ts";
@@ -695,6 +695,9 @@ async function step(
 ): Promise<Response> {
   if (!(await hub.lease.checkValid(workerId, hijackId))) {
     return leaseError(404, INVALID_LEASE_ERROR);
+  }
+  if (hub.registry.get(workerId)?.isTunnelWorker) {
+    return leaseError(409, TUNNEL_NOT_STEPPED);
   }
   const sent = await hub.sendWorker(workerId, {
     type: "control",

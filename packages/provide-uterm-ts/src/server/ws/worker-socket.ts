@@ -45,13 +45,13 @@ export async function serveWorker(
 export async function attachWorker(
   hub: SessionHub,
   workerId: string,
-  socket: Required<WorkerSocket>,
+  socket: WorkerSocket & Required<Pick<WorkerSocket, "close">>,
   arrival: number | undefined,
   serve: () => Promise<void>,
 ): Promise<void> {
-  let wasHijacked: boolean;
+  let leaseEnded: boolean;
   try {
-    wasHijacked = hub.joinWorker(workerId, socket, arrival);
+    leaseEnded = hub.joinWorker(workerId, socket, arrival);
   } catch (error) {
     if (error instanceof WorkerReplacedError) {
       hub.logger.info({ worker_id: workerId }, "worker_replaced_before_registration");
@@ -66,7 +66,7 @@ export async function attachWorker(
   }
   const stopWatching = watchLeases(hub, workerId);
   try {
-    await workerJoined(hub, workerId, wasHijacked);
+    await workerJoined(hub, workerId, leaseEnded);
     await serve();
   } finally {
     stopWatching();
