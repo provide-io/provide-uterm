@@ -144,8 +144,8 @@ class AgentProcessManager:
         self._worker_registry = worker_registry or {}
         self._log_dir = log_dir
         self._spawn_tasks: list[asyncio.Task[Any]] = []
-        #: The agents whose process is being started.
-        self._starting: set[str] = set()
+        #: The agents whose process is being started, each until it is entered.
+        self._starting: dict[str, asyncio.Task[str]] = {}
         #: What waits for an agent to end, to start it again.
         self._restarting: dict[str, asyncio.Task[None]] = {}
         self._queued_since: dict[str, float] = {}
@@ -223,12 +223,21 @@ class AgentProcessManager:
     async def cancel_spawn(self) -> bool:
         tasks = [t for t in self._spawn_tasks if not t.done()]
         self._spawn_tasks = []
-        if not tasks:
-            return False
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        return True
+        await self._settled(*self._starting)
+        return bool(tasks)
+
+    async def _settled(self, *agent_ids: str) -> None:
+        """Wait until none of the agents is being started any more."""
+        starts = [self._starting[agent_id] for agent_id in agent_ids if agent_id in self._starting]
+        if starts:
+            await asyncio.wait(starts)
+
+    def is_coming(self, agent_id: str) -> bool:
+        """Whether an agent is being started, or will be once it has ended."""
+        return agent_id in self._starting or agent_id in self._restarting
 
     async def start_spawn_swarm(
         self,
@@ -454,6 +463,7 @@ class AgentProcessManager:
     async def kill_agent(self, agent_id: str) -> None:
         logger.info(EVENT_AGENT_KILLED, agent_id=agent_id)
         self.cancel_restarts(agent_id)
+        await self._settled(agent_id)
         async with self.manager._state_lock:
             process = self.manager.processes.get(agent_id)
 
@@ -466,6 +476,12 @@ class AgentProcessManager:
             self.manager.processes.pop(agent_id, None)
         self.release_agent_account(agent_id)
         await self.manager.broadcast_status()
+
+    async def end_process(self, agent_id: str) -> None:
+        """End what runs under an id, if anything does. The agent stays registered as it is."""
+        process = self.manager.processes.pop(agent_id, None)
+        if process is not None and process.poll() is None:
+            await self._stop_process_tree(agent_id=agent_id, process=process)
 
     def release_agent_account(self, agent_id: str) -> None:
         pool = self.manager.account_pool

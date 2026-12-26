@@ -413,9 +413,13 @@ async def kill(agent_id: str, request: Request, manager: AgentManager = Depends(
     if agent_id not in manager.agents:
         return JSONResponse({"error": f"Agent {agent_id} not found"}, status_code=404)
     plugin = get_managed_agent_plugin(request)
-    if manager.agents[agent_id].state in TERMINAL_STATES or agent_id not in manager.processes:
-        manager.agent_process_manager.release_agent_account(agent_id)
-        del manager.agents[agent_id]
+    pm = manager.agent_process_manager
+    is_running = agent_id in manager.processes and manager.agents[agent_id].state not in TERMINAL_STATES
+    if not is_running and not pm.is_coming(agent_id):
+        # A worker may say that it has finished before its process has.
+        await pm.end_process(agent_id)
+        pm.release_agent_account(agent_id)
+        manager.agents.pop(agent_id, None)
         await manager.broadcast_status()
         return _build_action_response(
             agent_id,

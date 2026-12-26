@@ -360,6 +360,8 @@ async def _respawn_after_restart_exit(
             timeout_s=exit_timeout_s,
         )
         return
+    # A worker may say that it has finished before its process has.
+    await manager.agent_process_manager.end_process(agent_id)
     # Clear the pending command fields so the freshly-respawned process
     # doesn't read the same "restart" command on its first status poll
     # and immediately exit again — the manager's spawn_agent reuses the
