@@ -133,6 +133,20 @@ public sealed class CliShareTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task An_empty_message_ends_sharing_while_the_socket_is_still_open()
+    {
+        await using var desk = await TunnelDesk.OpenAsync();
+        await using var tunnel = new Uterm.TunnelClient.Client(desk.Url.Replace("http", "ws", StringComparison.Ordinal) + "/tunnel/t-1");
+        await tunnel.ConnectAsync();
+        var far = await desk.Opened;
+        await using var terminal = new Scripted([], isOver: false);
+        var running = ShareBridge.RunAsync(tunnel, terminal, Task.Delay(Timeout.Infinite));
+        await far.SendAsync([]);
+        Assert.True(await running.WaitAsync(RunningCommand.Soon));
+        Assert.Empty(terminal.Typed.ToString());
+    }
+
     // --- the command ---
 
     [Fact]
@@ -300,7 +314,24 @@ public sealed class CliShareTests : IDisposable
         Assert.True(await running.WaitAsync(RunningCommand.Soon));
     }
 
-    private sealed class Deaf : ISharedTerminal
+    [Fact]
+    public async Task Closing_the_client_releases_a_full_input_queue()
+    {
+        await using var desk = await TunnelDesk.OpenAsync();
+        await using var tunnel = new Uterm.TunnelClient.Client(desk.Url.Replace("http", "ws", StringComparison.Ordinal) + "/tunnel/t-1");
+        await tunnel.ConnectAsync();
+        var far = await desk.Opened;
+        await using var terminal = new Deaf(block: true);
+        var running = ShareBridge.RunAsync(tunnel, terminal, Task.Delay(Timeout.Infinite));
+        for (var i = 0; i < 1030; i++) await far.SendAsync(TunnelProtocol.ChannelData, "x");
+        await terminal.Asked.Task.WaitAsync(RunningCommand.Soon);
+        await Task.Delay(300);
+        Assert.False(running.IsCompleted);
+        await tunnel.CloseAsync();
+        Assert.True(await running.WaitAsync(RunningCommand.Soon));
+    }
+
+    private sealed class Deaf(bool block = false) : ISharedTerminal
     {
         private int _typed;
 
@@ -314,6 +345,12 @@ public sealed class CliShareTests : IDisposable
 
         public Task WriteAsync(ReadOnlyMemory<byte> data, CancellationToken ct)
         {
+            if (block)
+            {
+                Asked.TrySetResult();
+                return Task.Delay(Timeout.Infinite, ct);
+            }
+
             if (++_typed == 3) Asked.SetResult();
             throw new IOException("nobody takes it");
         }
