@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,5 +152,95 @@ func TestWebhookLifetimeCorpus(t *testing.T) {
 			}
 			return nil
 		}}.answer(t, document{"sessions": []any{session}, "webhooks": document{"allow_loopback_destinations": true}})
+	}
+}
+
+// idleWorker is a worker that only is there, and is not another one.
+type idleWorker struct{ _ byte }
+
+func (*idleWorker) SendText(context.Context, string) error { return nil }
+
+// screens are the ones that the endpoint was told of, in their order.
+func (e *endpoint) screens() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	told := []string{}
+	for _, one := range e.seen {
+		if event := one.object["event"].(document); event["type"] == "snapshot" {
+			told = append(told, event["data"].(document)["screen"].(string))
+		}
+	}
+	return told
+}
+
+// TestWebhookLivesCorpus replays sessionwebhooks_golden § lives: a webhook is its
+// session's, whichever worker the events come from.
+func TestWebhookLivesCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/sessionwebhooks_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Lives []struct {
+			Name       string
+			EventTypes any `json:"event_types"`
+			Steps      []string
+			Delivered  []string
+			Listed     bool
+		}
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Lives) == 0 {
+		t.Fatalf("%d rows, %v", len(corpus.Lives), err)
+	}
+	for _, row := range corpus.Lives {
+		proof{ask: func(s *provenServer) any {
+			ctx, hook := t.Context(), newEndpoint(t, says{})
+			if answer := s.do(ask{path: sessionsPath + "/s1/webhooks", body: document{"url": hook.URL, "event_types": row.EventTypes}}); answer.status != http.StatusOK {
+				t.Fatalf("%s: %d %s", row.Name, answer.status, answer.body)
+			}
+			var worker *idleWorker
+			for _, step := range row.Steps {
+				var failed error
+				shown, shows := strings.CutPrefix(step, "show ")
+				switch {
+				case shows:
+					_, failed = s.hub.AppendEventData(ctx, "s1", "snapshot", document{"screen": shown})
+				case step == "connect":
+					worker = &idleWorker{}
+					_, failed = s.hub.RegisterWorker(ctx, "s1", worker)
+				case step == "disconnect":
+					s.hub.DeregisterWorker(ctx, "s1", worker)
+				case step == "disconnect at once":
+					s.hub.DeregisterWorker(ctx, "s1", worker)
+					worker = &idleWorker{}
+					_, failed = s.hub.RegisterWorker(ctx, "s1", worker)
+				case step == "kick":
+					_, failed = s.hub.DisconnectWorker(ctx, "s1")
+				case step == "delete":
+					if answer := s.do(ask{method: http.MethodDelete, path: sessionsPath + "/s1"}); answer.status != http.StatusOK {
+						failed = errors.New(answer.body)
+					}
+				case step != "wait":
+					t.Fatalf("%s: what is %q", row.Name, step)
+				}
+				if failed != nil {
+					t.Fatalf("%s: %s: %v", row.Name, step, failed)
+				}
+			}
+			if len(row.Delivered) == 0 {
+				holds(aWhile, func() bool { return len(hook.screens()) > 0 })
+			} else {
+				holds(patience, func() bool { return len(hook.screens()) >= len(row.Delivered) })
+			}
+			delivered := hook.screens()
+			listed := s.do(ask{method: http.MethodGet, path: sessionsPath + "/s1/webhooks"})
+			if there := strings.Contains(listed.body, hook.URL); there != row.Listed || !reflect.DeepEqual(delivered, row.Delivered) {
+				t.Errorf("%s: delivered %v, listed %v, want %+v", row.Name, delivered, there, row)
+			}
+			return nil
+		}}.answer(t, document{
+			"sessions": []any{document{"session_id": "s1", "connector_type": "shell", "auto_start": false}},
+			"webhooks": document{"allow_loopback_destinations": true},
+		})
 	}
 }
