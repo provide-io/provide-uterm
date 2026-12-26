@@ -86,6 +86,7 @@ public sealed class SlowBrowserGoldenTests
         private int _mayRead;
 
         public List<string> Got { get; } = [];
+        public List<string> Logged { get; } = [];
         public (WebSocketCloseStatus, string)? Closed { get; private set; }
         public int Asked { get; set; }
 
@@ -157,7 +158,7 @@ public sealed class SlowBrowserGoldenTests
                 return Task.CompletedTask;
             },
             IdleLimit = Idle,
-            Log = _ => { },
+            Log = reader.Logged.Add,
             Time = time,
         });
 
@@ -437,6 +438,7 @@ public sealed class SlowBrowserGoldenTests
         await time.SettledAsync();
         await Assert.ThrowsAsync<WebSocketException>(() => outbox.SendAsync("3|"));
         Assert.Empty(reader.Got);
+        Assert.Equal(["browser_outbox_ended reason=WebSocketException"], reader.Logged);
     }
 
     [Fact]
@@ -487,15 +489,20 @@ public sealed class SlowBrowserGoldenTests
         Assert.Equal((fails, asked, got), (reader.Closed is not null, reader.Asked, string.Join(' ', reader.Got)));
     }
 
+    /// <summary>The frame on its way to a browser that has gone may end as if it had arrived: nothing is sent after it.</summary>
     [Fact]
     public async Task A_browser_that_leaves_holds_up_nobody()
     {
-        var (_, pace, outbox, time) = Alone();
+        var (reader, pace, outbox, time) = Alone();
         var sent = Task.WhenAll(outbox.SendAsync("1|"), outbox.SendAsync(Frame(2, "term", BrowserOutbox.FarBehindChars + 1)));
         await time.PassAsync(2 * BrowserOutbox.Patience);
         Assert.False(sent.IsCompleted);
         await outbox.StopAsync();
         await sent.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.True(pace.IsEmpty);
+        reader.Reads(null);
+        await time.SettledAsync();
+        Assert.Equal(["1"], reader.Got);
+        Assert.Equal(["browser_outbox_ended reason=it was stopped"], reader.Logged);
     }
 }

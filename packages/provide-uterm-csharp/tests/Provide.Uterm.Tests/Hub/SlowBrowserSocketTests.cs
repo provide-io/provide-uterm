@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.WebSockets;
 using Provide.Uterm.ControlChannel;
@@ -33,6 +32,15 @@ public sealed class SlowBrowserSocketTests
         }
 
         return got;
+    }
+
+    /// <summary>A browser that has been greeted: from here on it is sent all that the session prints.</summary>
+    private static async Task<WebSocket> GreetedAsync(C100Server server, string token, bool smallWindow = false)
+    {
+        var browser = await server.BrowserAsync(token, smallWindow: smallWindow);
+        await ReadToAsync(browser, IsScreen);
+        await server.Hub.BrowsersStartedAsync();
+        return browser;
     }
 
     private static bool IsScreen(string message) => message.Contains("\"type\":\"snapshot\"", StringComparison.Ordinal);
@@ -77,12 +85,23 @@ public sealed class SlowBrowserSocketTests
         var worker = new RecordingWorker();
         server.Hub.Conn.RegisterWorker(Session, worker);
         Shows(server, "$ ls");
-        var (slow, quick) = (await server.BrowserAsync(server.AdminToken), await server.BrowserAsync(server.AdminToken));
-        await ReadToAsync(slow, IsScreen);
-        var reading = ReadToAsync(quick, message => message == "the end");
+        var slow = await GreetedAsync(server, server.AdminToken, smallWindow: true);
+        var quick = await GreetedAsync(server, server.AdminToken);
         var line = new string('.', 1 << 16);
+        // The session prints no faster than the quick one reads, which is never as much behind as is dropped.
+        using var room = new SemaphoreSlim(WaitingFrames<string>.MaxChars / line.Length / 2);
+        var reading = ReadToAsync(quick, message =>
+        {
+            if (message == line) room.Release();
+            return message == "the end";
+        });
         var watch = Stopwatch.StartNew();
-        for (var i = 0; i < 400; i++) await server.Hub.Conn.BroadcastToBrowsersAsync(Session, Output(line));
+        for (var i = 0; i < 400; i++)
+        {
+            Assert.True(await room.WaitAsync(TimeSpan.FromSeconds(10)), $"the quick one waits for line {i}");
+            await server.Hub.Conn.BroadcastToBrowsersAsync(Session, Output(line));
+        }
+
         Shows(server, "$ the last");
         await server.Hub.Conn.BroadcastToBrowsersAsync(Session, Output("the end"));
         Assert.Equal(400, (await reading).Count(message => message == line));
@@ -102,9 +121,8 @@ public sealed class SlowBrowserSocketTests
         await using var server = await C100Server.StartAsync();
         server.Hub.Conn.RegisterWorker(Session, new RecordingWorker());
         Shows(server, "$ ls");
-        var slow = await server.BrowserAsync(server.Token("share:demo:amy", "viewer"));
-        await ReadToAsync(slow, IsScreen);
-        var reading = ReadToAsync(await server.BrowserAsync(server.AdminToken), message => message == "the end");
+        var slow = await GreetedAsync(server, server.Token("share:demo:amy", "viewer"), smallWindow: true);
+        var reading = ReadToAsync(await GreetedAsync(server, server.AdminToken), message => message == "the end");
         for (var i = 0; i < 200; i++) await server.Hub.Conn.BroadcastToBrowsersAsync(Session, Output(new string('.', 1 << 16)));
         await server.Hub.Conn.BroadcastToBrowsersAsync(Session, Output("the end"));
         await reading;
@@ -119,16 +137,14 @@ public sealed class SlowBrowserSocketTests
     [Fact]
     public async Task One_that_goes_while_something_waits_for_it_is_put_away()
     {
-        var said = new ConcurrentQueue<string>();
-        await using var server = await C100Server.StartAsync(new() { Hub = hub => hub.OnLog = (_, line) => said.Enqueue(line) });
+        await using var server = await C100Server.StartAsync();
         server.Hub.Conn.RegisterWorker(Session, new RecordingWorker());
-        var slow = await server.BrowserAsync(server.AdminToken);
-        var reading = ReadToAsync(await server.BrowserAsync(server.AdminToken), message => message == "the end");
+        Shows(server, "$ ls");
+        var slow = await GreetedAsync(server, server.AdminToken, smallWindow: true);
+        var reading = ReadToAsync(await GreetedAsync(server, server.AdminToken), message => message == "the end");
         for (var i = 0; i < 200; i++) await server.Hub.Conn.BroadcastToBrowsersAsync(Session, Output(new string('.', 1 << 16)));
         slow.Abort();
-        Assert.True(SpinWait.SpinUntil(
-            () => said.Any(line => line.StartsWith("browser_outbox_ended ", StringComparison.Ordinal)) && server.Hub.Conn.BrowsersOf(Session).Count == 1,
-            TimeSpan.FromSeconds(10)));
+        Assert.True(SpinWait.SpinUntil(() => server.Hub.Conn.BrowsersOf(Session).Count == 1, TimeSpan.FromSeconds(10)));
         await server.Hub.Conn.BroadcastToBrowsersAsync(Session, Output("the end"));
         await reading;
     }
