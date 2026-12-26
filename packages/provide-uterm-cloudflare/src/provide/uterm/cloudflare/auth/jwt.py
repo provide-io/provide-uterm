@@ -62,8 +62,9 @@ class JwtValidationError(ValueError):
 
 # What a number of JSON is exact up to.
 _MAX_SAFE_INTEGER = (1 << 53) - 1
-_ADMIN_SESSION_SCOPE_CLAIM = "admin_session_scope"
 _ADMIN_SESSION_SCOPE = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# No claim, which is something else than one of null.
+_NOT_SAID = object()
 
 
 def _b64url_decode(data: str) -> bytes:
@@ -405,7 +406,7 @@ def _principal_from_claims(claims: dict[str, Any], config: JwtConfig) -> Princip
         roles = _extract_roles(claims, config)
         if _is_an_admin_by_address(claims, config):
             roles = (*roles, "admin")
-    scope = _admin_session_scope(claims)
+    scope = _admin_session_scope(claims, config)
     # What somebody is everywhere. Whoever is an admin of one session only is none there.
     everywhere = frozenset(roles) - ({"admin"} if scope is not None else set())
     issuer = claims.get("iss")
@@ -435,19 +436,19 @@ def _is_an_admin_by_address(claims: dict[str, Any], config: JwtConfig) -> bool:
     )
 
 
-def _claim(claims: object, name: str) -> Any:
-    """The claim of that *name*, which may be the path to one below others, as ``custom.roles``.
+def _claim(claims: object, name: str, *, missing: Any = None) -> Any:
+    """The claim of that *name*, which may be the path to one below others, as ``custom.roles``, or *missing*.
 
     Cloudflare Access puts what an identity provider says below ``custom``. A
     name may have dots of its own, as that of ``https://example.com/roles``: a
     claim whose name is all that is left of the path comes first.
     """
     if not isinstance(claims, dict):
-        return None
+        return missing
     if name in claims:
         return claims[name]
     first, dot, below = name.partition(".")
-    return _claim(claims.get(first), below) if dot else None
+    return _claim(claims.get(first), below, missing=missing) if dot else missing
 
 
 def _tenant(claims: dict[str, Any], config: JwtConfig) -> str | None:
@@ -464,18 +465,19 @@ def _tenant(claims: dict[str, Any], config: JwtConfig) -> str | None:
     return tenant
 
 
-def _admin_session_scope(claims: dict[str, Any]) -> str | None:
+def _admin_session_scope(claims: dict[str, Any], config: JwtConfig) -> str | None:
     """The only session that a token's admin role is for, or ``None`` if it is for all.
 
     As on the hosted server. A claim that cannot be read was meant to confine
-    the role too, so the token is refused.
+    the role too, so the token is refused, also if it is null.
     """
-    if _ADMIN_SESSION_SCOPE_CLAIM not in claims:
+    name = config.jwt_admin_session_scope_claim
+    raw = _claim(claims, name, missing=_NOT_SAID)
+    if raw is _NOT_SAID:
         return None
-    raw = claims[_ADMIN_SESSION_SCOPE_CLAIM]
     scope = raw.strip() if isinstance(raw, str) else ""
     if not _ADMIN_SESSION_SCOPE.fullmatch(scope):
-        raise JwtValidationError(f"invalid {_ADMIN_SESSION_SCOPE_CLAIM} claim")
+        raise JwtValidationError(f"invalid {name} claim")
     return scope
 
 

@@ -300,6 +300,36 @@ async fn a_tunnel_that_the_server_ends_is_an_error() {
     }
 }
 
+/// Nobody may know better than the server why it opens none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tunnel_that_is_never_opened_says_why() {
+    let detail = json!({"detail": "authentication\u{1b}[2J required"}).to_string();
+    for (body, why) in [
+        (detail.as_str(), "authentication[2J required"),
+        ("not for us", "HTTP 401"),
+    ] {
+        let (there, _asked) = registrar("401 Unauthorized", body).await;
+        let endpoint = there.replacen("http", "ws", 1);
+        let info = json!({"tunnel_id": "t1", "ws_endpoint": endpoint, "worker_token": "worker"});
+        let (server, _requests) = registrar("200 OK", &info.to_string()).await;
+        let port = free_port().await;
+        for command in ["tunnel", "share", "inspect"] {
+            if command == "share" && !cfg!(unix) {
+                continue;
+            }
+            let subject = if command == "share" {
+                &["--", "/bin/sleep", "60"][..]
+            } else {
+                &[port.as_str()]
+            };
+            let args = [&[command, "-s", &server, "--token", "x"][..], subject].concat();
+            let (code, _, err) = start(&args).ends().await;
+            let want = format!("error: the server does not open the tunnel: {why}\n");
+            assert_eq!((code, err), (1, want), "{command}");
+        }
+    }
+}
+
 const ANSWER: &str = "HTTP/1.1 200 OK\r\nset-cookie: a=1; Expires=Wed, 01 Jan 2031\r\n\
                       set-cookie: b=2\r\ncontent-length: 2\r\n\r\nok";
 

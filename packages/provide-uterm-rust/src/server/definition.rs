@@ -1,13 +1,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A session's definition: read from a request, changed by one, and turned
-//! into what its connector is given.
+//! A session's definition as a request may make and change it.
 
 use serde_json::{Map, Value};
 
-use crate::pycompat::{str_repr, truthy};
-use crate::server::{RegistryError, RegistryResult};
+use super::registry::{RegistryError, RegistryResult};
+use crate::pycompat::str_repr;
 use crate::serverconfig::{
     session_id_fault, ConfigValue, ConnectorTypes, SessionDefinition, Table, Visibility,
 };
@@ -28,8 +27,6 @@ const CREATE_FIELDS: [&str; 12] = [
     "visibility",
     "ephemeral",
 ];
-
-const BLOCK_PRIVATE: &str = "block_private_connector_targets";
 
 /// What an update may change, never the tenant. Who may change the owner is the
 /// routes' to decide.
@@ -53,9 +50,6 @@ const WORDS: [(&str, &[&str], &str); 2] = [
         "'public', 'operator', or 'private'",
     ),
 ];
-
-/// The connectors that dial a remote host.
-const REMOTE: [&str; 3] = ["ssh", "telnet", "websocket"];
 
 fn read(table: Table) -> RegistryResult<SessionDefinition> {
     SessionDefinition::from_value(&ConfigValue::Table(table), &ConnectorTypes::default())
@@ -171,39 +165,6 @@ pub fn update_definition(
     read(table).map(Some)
 }
 
-/// What the server decides about every connector, whatever its session says.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct ConnectorRules {
-    /// `security.block_private_connector_targets`.
-    pub(super) block_private: bool,
-    /// `pam.capture_socket_mode`: who may connect to a socket this server
-    /// binds.
-    pub(super) capture_socket_mode: u32,
-}
-
-/// The settings a session's connector is built from: the stored ones, its
-/// input mode, and the server's own rules over both.
-pub(super) fn connector_settings(
-    definition: &SessionDefinition,
-    rules: ConnectorRules,
-) -> Map<String, Value> {
-    let mut settings = definition.connector_config.0.clone();
-    let mode = definition.input_mode.as_str();
-    settings.insert("input_mode".to_owned(), mode.into());
-    let kind = definition.connector_type.as_str();
-    if REMOTE.contains(&kind) {
-        // A session may ask for the block; it cannot lift the server's.
-        let own = settings.get(BLOCK_PRIVATE).is_some_and(truthy);
-        let block = Value::from(rules.block_private || own);
-        settings.insert(BLOCK_PRIVATE.to_owned(), block);
-    }
-    if kind == "pty_capture" {
-        let mode = Value::from(rules.capture_socket_mode);
-        settings.insert("socket_mode".to_owned(), mode);
-    }
-    settings
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -299,65 +260,5 @@ mod tests {
         assert!(after.tags.is_empty());
         assert_eq!(after.created_at, made.created_at);
         assert!(update_definition(&made, &payload(json!({"input_mode": "x"}))).is_err());
-    }
-
-    /// The reference's corpus: a session may ask for the block, not lift it.
-    #[test]
-    fn a_session_can_only_be_stricter_than_the_server() {
-        let corpus = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../provide-uterm-ts/testdata/security_connectors_golden.json"
-        );
-        let corpus = std::fs::read_to_string(corpus).expect("the corpus");
-        let corpus: Value = serde_json::from_str(&corpus).expect("JSON");
-        let cases = corpus["session_private_block"].as_array().expect("cases");
-        assert_eq!(cases.len(), 18);
-        for case in cases {
-            let mut config = Map::new();
-            if !case["session"].is_null() {
-                let own = case["session"].clone();
-                config.insert("block_private_connector_targets".to_owned(), own);
-            }
-            let made = create(json!({
-                "session_id": "a", "connector_config": config,
-                "connector_type": case["connector_type"],
-            }))
-            .expect("valid");
-            let rules = ConnectorRules {
-                block_private: case["server"] == true,
-                capture_socket_mode: 0o600,
-            };
-            let given = connector_settings(&made, rules);
-            let block = &given["block_private_connector_targets"];
-            assert_eq!(*block, case["effective"], "{case}");
-        }
-    }
-
-    #[test]
-    fn the_servers_rules_win_over_the_sessions() {
-        let rules = ConnectorRules {
-            block_private: true,
-            capture_socket_mode: 0o600,
-        };
-        let made = create(json!({
-            "session_id": "a", "connector_type": "telnet", "input_mode": "hijack",
-            "connector_config": {
-                "host": "h", "block_private_connector_targets": false, "input_mode": "open",
-            },
-        }))
-        .expect("valid");
-        assert_eq!(
-            Value::Object(connector_settings(&made, rules)),
-            json!({
-                "host": "h", "block_private_connector_targets": true, "input_mode": "hijack",
-            })
-        );
-        let mut capture = made.clone();
-        capture.connector_type = "pty_capture".to_owned();
-        capture.connector_config.0 = payload(json!({"socket_mode": 0o666}));
-        assert_eq!(
-            Value::Object(connector_settings(&capture, rules)),
-            json!({"socket_mode": 0o600, "input_mode": "hijack"})
-        );
     }
 }

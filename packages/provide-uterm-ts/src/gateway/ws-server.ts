@@ -19,6 +19,7 @@
 import { createServer, type Server as HttpServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { BIND_ALL } from "../defaults/index.ts";
+import { listenOn } from "../transports/listen.ts";
 
 /** The largest message a connection may send, matching the Worker's own cap. */
 export const DEFAULT_MAX_PAYLOAD_BYTES = 1_048_576;
@@ -212,13 +213,7 @@ export async function startWebSocketServer(
     });
   });
 
-  const port = await new Promise<number>((resolve, reject) => {
-    http.once("error", reject);
-    http.listen(wantedPort, host, () => {
-      http.off("error", reject);
-      resolve((http.address() as { port: number }).port);
-    });
-  });
+  const { port } = await listenOn(http, wantedPort, host);
   report("server_started", { host, port });
 
   return {

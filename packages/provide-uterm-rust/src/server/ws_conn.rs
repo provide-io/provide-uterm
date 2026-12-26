@@ -40,7 +40,8 @@ use super::ws_browser::{Attended, Outbox, Screens};
 use crate::controlchannel::ws_bytes_to_channel_str;
 use crate::deckmux::{self, AnonConn};
 use crate::hub::{
-    BrowserConn, BrowserSocket, PrincipalRef, SocketError, TermHub, WorkerConn, WorkerSocket,
+    BrowserConn, BrowserSocket, HubError, PrincipalRef, Role as BrowserRole, SocketError, TermHub,
+    WorkerConn, WorkerSocket,
 };
 use crate::serverauth::gateway_pass::KEY_ENDED_CLOSE_CODE;
 use crate::serverauth::Principal;
@@ -157,6 +158,15 @@ impl FromRequestParts<AppState> for WsUpgrade {
 }
 
 impl WsUpgrade {
+    /// Who asks for it: `principal`, and what they count as while they have it.
+    pub(super) fn caller(&self, principal: &AuthPrincipal) -> Caller {
+        Caller {
+            visit: self.open.as_deref().map(|open| Visitor::clone(open)),
+            principal: Arc::clone(&principal.0),
+            only_watches: Arc::default(),
+        }
+    }
+
     /// Accepts the handshake and runs `run` with the open connection. When it
     /// returns the connection is dropped, whoever still holds a [`WsSender`].
     pub fn accept<F, Fut>(self, run: F) -> Response
@@ -516,20 +526,39 @@ impl WsReader {
 }
 
 struct BrowserConnection {
-    sender: WsSender,
+    /// `None` while it is decided whether there will be a connection.
+    sender: Option<WsSender>,
     principal: PrincipalRef,
     holder: String,
     only_watches: Arc<AtomicBool>,
 }
 
+impl BrowserConnection {
+    fn new(caller: &Caller, sender: Option<WsSender>) -> Self {
+        // Test mode notes no visits, and knows no links.
+        let holder = caller.visit.as_ref().and_then(|visit| visit.holder());
+        Self {
+            sender,
+            holder: holder.unwrap_or_else(|| caller.principal.holder(None)),
+            principal: PrincipalRef::Principal((&*caller.principal).into()),
+            only_watches: Arc::clone(&caller.only_watches),
+        }
+    }
+
+    fn sender(&self) -> Result<&WsSender, SocketError> {
+        let sender = self.sender.as_ref();
+        sender.ok_or_else(|| SocketError("there is no connection yet".to_owned()))
+    }
+}
+
 #[async_trait]
 impl BrowserSocket for BrowserConnection {
     async fn send_text(&self, payload: &str) -> Result<(), SocketError> {
-        self.sender.send_text(payload).await
+        self.sender()?.send_text(payload).await
     }
 
     async fn close(&self, code: u16, reason: &str) -> Result<(), SocketError> {
-        self.sender.close(code, reason).await
+        self.sender()?.close(code, reason).await
     }
 
     fn principal(&self) -> Option<PrincipalRef> {
@@ -632,30 +661,38 @@ impl AdmittedBrowser {
 }
 
 impl AppState {
+    /// As what `caller` gets the terminal of `worker_id`, before there is a
+    /// connection.
+    ///
+    /// # Errors
+    ///
+    /// [`HubError::Rejected`] when they do not get it, any other when that could
+    /// not be decided.
+    pub(super) async fn role_of_browser(
+        &self,
+        worker_id: &str,
+        caller: &Caller,
+    ) -> Result<BrowserRole, HubError> {
+        if self.test_mode {
+            return Ok(BrowserRole::Admin);
+        }
+        let asking = BrowserConn::new(BrowserConnection::new(caller, None));
+        let asking = self.roles.admit(asking, caller.clone());
+        let role = self.hub.resolve_role_for_browser(&asking.conn, worker_id);
+        role.await
+    }
+
     /// Ties an open connection to its caller and to the session it is to
     /// follow, ready for
     /// [`TermHub::register_browser`](crate::hub::TermHub::register_browser).
     /// Send through its handle from here on, so that the order is kept.
-    #[must_use]
-    pub fn admit_browser(
+    pub(super) fn admit_browser(
         &self,
         worker_id: &str,
         sender: WsSender,
-        principal: &AuthPrincipal,
+        caller: Caller,
     ) -> AdmittedBrowser {
-        let caller = Caller {
-            visit: sender.0.visitor.clone(),
-            principal: Arc::clone(&principal.0),
-            only_watches: Arc::default(),
-        };
-        // Test mode notes no visits, and knows no links.
-        let holder = caller.visit.as_ref().and_then(|visit| visit.holder());
-        let under = BrowserConnection {
-            sender,
-            holder: holder.unwrap_or_else(|| principal.holder(None)),
-            principal: PrincipalRef::Principal((&**principal).into()),
-            only_watches: Arc::clone(&caller.only_watches),
-        };
+        let under = BrowserConnection::new(&caller, Some(sender));
         let screens = Arc::new(SessionScreens {
             hub: self.hub.clone(),
             worker_id: worker_id.to_owned(),

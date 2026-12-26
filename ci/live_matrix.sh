@@ -10,8 +10,9 @@
 # prove each port decides the same things and prove nothing about wiring.
 #
 # Every driver that is not built is printed by --list-drivers before the run,
-# so a short matrix is visible rather than implied. The run fails if any cell
-# failed or errored; a cell that reported an unsupported capability does not
+# and fails it unless --servers or --clients leave the language out. The run
+# also fails if any cell failed or errored, or if no client could run a scenario
+# on a server; a single cell that reported an unsupported capability does not
 # fail it, but is printed.
 
 set -euo pipefail

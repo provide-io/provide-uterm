@@ -14,6 +14,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // enqueueHello queues the worker_hello handshake frame. Port of the
@@ -163,7 +164,7 @@ func (b *TermBridge) recvLoop(ctx context.Context, cancel context.CancelFunc, co
 
 	decoder := controlchannel.NewDecoder(controlchannel.DecoderOptions{MaxControlPayloadBytes: b.maxWSMessageBytes})
 	for {
-		msgType, raw, err := conn.Read(ctx)
+		msgType, raw, err := wsalive.Read(ctx, conn)
 		if err != nil {
 			b.logger.Debug("recv_loop_read_error", "worker_id", b.workerID, "error", err.Error())
 			if websocket.CloseStatus(err) == WorkerReplacedCloseCode {

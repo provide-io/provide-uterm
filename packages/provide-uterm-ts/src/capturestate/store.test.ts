@@ -28,6 +28,8 @@ vi.mock("node:fs", async (original) => {
 
 const DAY = 86_400;
 const NOW = 100 * DAY;
+/** For a test that has a whole allowance of sessions live and end: hundreds of files, on a disk that others use. */
+const MANY_FILES = { timeout: 30_000 };
 let home: string;
 let log: ReturnType<typeof recording>;
 let now: number;
@@ -300,7 +302,7 @@ describe("a session that ended", () => {
     expect([ids(second), names("previous")]).toEqual([[], []]);
   });
 
-  it("is one of so many of its owner, or of its user, in its tenant", async () => {
+  it("is one of so many of its owner, or of its user, in its tenant", MANY_FILES, async () => {
     const kept = store();
     for (let pid = 1; pid <= PREVIOUS_PER_OWNER; pid += 1) {
       await lived(kept, session(idOf("ann", pid)), NOW + pid);
@@ -380,7 +382,7 @@ describe("changing one that ended", () => {
     expect(await kept.updatePrevious(ANN, { owner: "ann:1" })).toBeDefined();
   });
 
-  it("drops it when its new owner has enough that are newer", async () => {
+  it("drops it when its new owner has enough that are newer", MANY_FILES, async () => {
     const kept = store();
     await lived(kept, session(ANN));
     for (let pid = 1; pid <= PREVIOUS_PER_OWNER; pid += 1) {

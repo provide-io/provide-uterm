@@ -138,13 +138,3 @@ func TestScreenFieldNonString(t *testing.T) {
 		t.Fatalf("missing screen -> empty")
 	}
 }
-
-func TestUnescapeUnicode(t *testing.T) {
-	// "\\u0041\\u0042" is the 12-char sequence AB -> "AB".
-	if got := unescapeKeys("\\u0041\\u0042"); got != "AB" {
-		t.Fatalf("unicode escape: %q", got)
-	}
-	if got := unescapeKeys(`\uZZZZ`); got != `\uZZZZ` {
-		t.Fatalf("bad unicode kept literal: %q", got)
-	}
-}

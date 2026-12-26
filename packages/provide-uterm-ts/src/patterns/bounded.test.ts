@@ -50,12 +50,9 @@ describe("a pattern that a caller gives", () => {
 });
 
 describe("a pattern that was taken", () => {
-  it.each(patterns.filter(({ error }) => error === null))(
+  it.each(patterns.filter(({ name, error }) => error === null && !CONDITIONS.has(name as string)))(
     "does not take long in this engine either: $name",
     (row) => {
-      if (CONDITIONS.has(row.name as string)) {
-        return;
-      }
       const pattern = compileBounded(row.pattern, MAX_LENGTH);
       const began = performance.now();
       for (const screen of ["a", "ab", " ", "0"]) {

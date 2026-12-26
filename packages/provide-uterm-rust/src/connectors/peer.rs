@@ -103,19 +103,19 @@ impl std::fmt::Display for BlockedKind {
     }
 }
 
-fn within_v4(ip: Ipv4Addr, (net, prefix): (Ipv4Addr, u32)) -> bool {
+pub(super) fn within_v4(ip: Ipv4Addr, (net, prefix): (Ipv4Addr, u32)) -> bool {
     let mask = u32::MAX.checked_shl(32 - prefix).unwrap_or(0);
     ip.to_bits() & mask == net.to_bits() & mask
 }
 
-fn within_v6(ip: Ipv6Addr, (net, prefix): (Ipv6Addr, u32)) -> bool {
+pub(super) fn within_v6(ip: Ipv6Addr, (net, prefix): (Ipv6Addr, u32)) -> bool {
     let mask = u128::MAX.checked_shl(128 - prefix).unwrap_or(0);
     ip.to_bits() & mask == net.to_bits() & mask
 }
 
 /// The IPv4 address an IPv6 one leads to: IPv4-mapped, 6to4, NAT64 or the
 /// deprecated IPv4-compatible form.
-fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+pub(super) fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
     let v4 = |high: u16, low: u16| Ipv4Addr::from_bits(u32::from(high) << 16 | u32::from(low));
     match ip.segments() {
         [0x2002, high, low, ..] => Some(v4(high, low)),
@@ -152,12 +152,14 @@ fn bare(text: &str) -> &str {
 
 /// The address `text` is, if it is one. An IPv6 zone names the interface to go
 /// by, not another destination, so it is left out.
-fn literal(text: &str) -> Option<IpAddr> {
+pub(super) fn literal(text: &str) -> Option<IpAddr> {
     if let Ok(ip) = text.parse() {
         return Some(ip);
     }
-    let (address, _) = text.split_once('%')?;
-    address.parse().ok().map(IpAddr::V6)
+    let (address, zone) = text.split_once('%')?;
+    let named = !zone.is_empty() && !zone.contains('%');
+    let address = address.parse().ok()?;
+    named.then_some(IpAddr::V6(address))
 }
 
 /// Checks the address a connection reached.

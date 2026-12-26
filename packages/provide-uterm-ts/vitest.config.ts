@@ -9,6 +9,10 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    // A test that asks nothing is green, whatever was broken: a corpus without
+    // rows, or a server that did not start.
+    setupFiles: ["src/testing/asks-something.ts"],
+    expect: { requireAssertions: true },
     // "hanging-process" stays silent on a normal run and names what kept the
     // process alive when one does not exit. A synchronous call that blocks --
     // the last one to do this was a recursive mkdir under /proc -- cannot be

@@ -130,6 +130,7 @@ fn encoded_messages() {
 
 #[tokio::test]
 async fn security_headers_on_every_answer() {
+    let mut asked = 0;
     for case in golden("securityheaders")["resolved"].as_array().unwrap() {
         let mode = match case["mode"].as_str() {
             Some("strict") => SecurityMode::Strict,
@@ -152,7 +153,9 @@ async fn security_headers_on_every_answer() {
             }
         }
         server.stop().await;
+        asked += 1;
     }
+    assert_eq!(asked, 2);
 }
 
 fn mask(value: &mut Value, recorded: &Value) {

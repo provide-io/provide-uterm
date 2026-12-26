@@ -8,6 +8,7 @@
 use serde_json::{json, Value};
 
 use super::models::{object, truncate, Object};
+use crate::pycompat::lax_int_text;
 
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
@@ -139,26 +140,13 @@ fn read_integer(value: &Value) -> Result<i64, Problem> {
             // Python's integers go on past 64 bits; no field here needs to.
             _ => Err(OVERSIZED_INTEGER),
         },
-        Value::String(text) => parse_integer(text.trim()),
+        // Only the size can be wrong with what is one.
+        Value::String(text) => lax_int_text(text)
+            .ok_or(UNREADABLE_INTEGER)?
+            .parse()
+            .map_err(|_| OVERSIZED_INTEGER),
         _ => Err(NOT_INTEGER),
     }
-}
-
-/// Digits with an optional sign, underscores between them, and any number of
-/// zeros after a decimal point.
-fn parse_integer(text: &str) -> Result<i64, Problem> {
-    let integer = match text.split_once('.') {
-        Some((integer, zeros)) if !zeros.is_empty() && zeros.bytes().all(|b| b == b'0') => integer,
-        Some(_) => return Err(UNREADABLE_INTEGER),
-        None => text,
-    };
-    let digits = without_underscores(integer).ok_or(UNREADABLE_INTEGER)?;
-    let unsigned = digits.strip_prefix(['+', '-']).unwrap_or(&digits);
-    if unsigned.is_empty() || !unsigned.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(UNREADABLE_INTEGER);
-    }
-    // Only the size can be wrong by now.
-    digits.parse().map_err(|_| OVERSIZED_INTEGER)
 }
 
 fn read_float(value: &Value) -> Result<f64, Problem> {

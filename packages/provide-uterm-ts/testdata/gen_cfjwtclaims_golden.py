@@ -33,10 +33,12 @@ addresses in lower case. A token whose ``email_verified`` is not true, at the to
 or below ``custom``, has no address, and neither has one with a ``common_name``.
 Such an admin is confined by the token as any other is.
 
-**An issuer can confine the admin role to one session** with the claim
-``admin_session_scope``, as on the hosted server. Such a principal is an admin
+**An issuer can confine the admin role to one session** with the claim that
+``jwt_admin_session_scope_claim`` names, ``admin_session_scope`` as on the hosted
+server unless it is set. Such a principal is an admin
 of that session (``admin_session_scope``) and has no admin role anywhere else. A claim that
-cannot be read was meant to confine too, so the token is refused.
+cannot be read was meant to confine too, so the token is refused; null is such a
+claim, wherever it stands.
 
 **A tenant confines too.** The claim that ``jwt_tenant_claim`` names says of
 which one the caller is, as on the hosted server, and one that is no tenant id
@@ -428,6 +430,23 @@ PRINCIPAL_CASES: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
         )
     ),
     ("no address, and none is an admin", {"sub": "u1", "email": ""}, {}),
+    *(
+        (
+            f"one session below another claim: {name}",
+            {**_ADMIN, **claims},
+            {"jwt_admin_session_scope_claim": "custom.only"},
+        )
+        for name, claims in (
+            ("said", {"custom": {"only": "s1"}, "admin_session_scope": "s2"}),
+            ("no id", {"custom": {"only": "a/b"}}),
+            ("null", {"custom": {"only": None}}),
+            ("not said", {"custom": {"other": "s1"}}),
+            ("not said, but at the top", {"admin_session_scope": "s1"}),
+            ("no object", {"custom": "only"}),
+            ("the name with its dot comes first", {"custom.only": "s1", "custom": {"only": "s2"}}),
+            ("the name with its dot, null", {"custom.only": None, "custom": {"only": "s2"}}),
+        )
+    ),
     ("a tenant and one session", {**_ADMIN, "tenant_id": "acme", "admin_session_scope": "s1"}, {}),
     ("a service token of a tenant", {"common_name": "ci", "tenant_id": "acme"}, {"jwt_service_token_admin": True}),
 ]

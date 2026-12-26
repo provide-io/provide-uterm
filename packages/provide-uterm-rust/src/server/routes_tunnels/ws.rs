@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::extract::State;
-use axum::response::Response;
+use axum::response::{IntoResponse as _, Response};
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
 use super::frame::TunnelMessage;
@@ -21,14 +21,14 @@ use crate::hub::{Arrival, Event, HubError, SocketError, TunnelSender, WorkerConn
 use crate::pycompat::{dumps_map, DumpsOptions};
 use crate::server::ws_worker::see_through;
 use crate::server::{
-    log_info, log_warn, AppState, WorkerId, WsMessage, WsReader, WsSender, WsUpgrade,
+    log_info, log_warn, ApiError, AppState, WorkerId, WsMessage, WsReader, WsSender, WsUpgrade,
 };
 use crate::transports::Utf8Decoder;
 use crate::tunnelclient::{encode_frame, CHANNEL_DATA, CHANNEL_HTTP, FLAG_DATA};
 
 /// How often lapsed leases on the session are looked for.
 const LEASE_SWEEP: Duration = Duration::from_secs(1);
-/// The close code for a connection whose credentials do not do.
+/// The close code for a tunnel that there is no room for.
 const POLICY: u16 = 1008;
 
 struct TunnelSocket(WsSender);
@@ -70,14 +70,12 @@ pub(super) async fn connect(
     caller: Credentials,
     upgrade: WsUpgrade,
 ) -> Response {
-    let allowed = agent_of(&state, &id, &caller.0).is_some();
+    if agent_of(&state, &id, &caller.0).is_none() {
+        return ApiError::unauthenticated_websocket().into_response();
+    }
     let arrival = Arrival::now();
     upgrade.accept(move |sender, reader| async move {
-        if allowed {
-            serve(&state, &id, arrival, sender, reader).await;
-        } else {
-            reader.close(POLICY, "authentication required").await;
-        }
+        serve(&state, &id, arrival, sender, reader).await;
     })
 }
 

@@ -128,13 +128,14 @@ Worker ([row 24](./cloudflare-divergence-matrix.md)).
 A pass is `Authorization: UtermGateway TOKEN`; the corpora are `gatewaypass`,
 `sshkeys` and `gatewaylogin`.
 
-## Where the Go server differs from the reference
+## Where a port's server differs from the reference
 
-| Surface | Python | Go |
+| Surface | Python | Elsewhere |
 |---|---|---|
-| `uterm gateway` against a server without an SSH login | begins to listen, and tells each visitor | says so and does not start |
-| Half of a character in what a client sends (`"\ud800"` in JSON) | becomes `?` | becomes U+FFFD |
-| `render` in a `ushell` session | PNG, APNG, GIF, JPEG, WebP, BMP, TIFF and more | PNG, APNG, GIF and JPEG; the others are refused by name |
+| `/docs`, `/redoc` and `/openapi.json` | served; they come with the web framework | not there |
+| A host name to listen on that has several addresses, as `localhost` has | listens on all of them | TypeScript: on its IPv4 address |
+| Half of a character in what a client sends (`"\ud800"` in JSON) | becomes `?` | Go: becomes U+FFFD |
+| `render` in a `ushell` session | PNG, APNG, GIF, JPEG, WebP, BMP, TIFF and more | Go: PNG, APNG, GIF and JPEG. Rust: all but a TIFF in YCbCr or Lab colours. TypeScript: also WebP, BMP and TIFF, with the exceptions its README names. What is not read is refused by name |
 
 ## Hijack control
 

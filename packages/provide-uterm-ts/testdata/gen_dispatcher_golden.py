@@ -19,6 +19,9 @@ because that is the part that is the same on every runtime.
   three.
 * **`sessions kill` is a subcommand, not a command**, and `kill` on its own
   is the same subcommand with nothing to kill.
+* **`kv get` shows an entry without what its tunnel is opened with**, under
+  ``registry``. What a shell shows is recorded. An entry is written anew,
+  compact and in its own order, and what is no entry is shown as it is.
 
 The commands that reach out — a fetch, a key-value store, a Durable Object —
 are driven with those replaced, so what is recorded is the routing rather
@@ -37,6 +40,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from provide.uterm.shell._output import PROMPT
@@ -70,6 +74,38 @@ LINES: list[tuple[str, str]] = [
 ]
 
 
+GETS = ("kv get s1", "KV Get session:s1", "kv get s2")
+# What is stored, and is shown by ``kv get``.
+STORED: dict[str, str] = {
+    "a session": '{"session_id": "s1", "display_name": "a name", "connected": true, "tags": ["b", "a"]}',
+    "a tunnel": json.dumps(
+        {"session_id": "s1", "worker_token_hash": "d1", "share_token_hash": "d2", "control_token_hash": "d3"}
+        | {"share_invite_hash": "d4", "share_invite_token": "sealed 1", "share_invite_expires_at": 1700000000.5}
+        | {"control_invite_hash": "d5", "control_invite_token": "sealed 2", "token_expires_at": 1700003600.5}
+    ),
+    "a tunnel with its tokens as they are": json.dumps(
+        {"worker_token": "one", "share_token": "two", "control_token": "three", "connector_type": "tunnel"}
+    ),
+    "a tunnel that was ended": '{"session_id": "s1", "worker_token_hash": null, "share_token_hash": null}',
+    "a name like a secret's in another place": '{"meta": {"share_token": "of something else"}, "Share_Token": 1}',
+    "nothing but secrets": '{"share_token": "two"}',
+    "text that is no ASCII": '{"display_name": "\\u00e9 <&> \\ud83d\\ude00 \\u001b[2J"}',
+    "no entry but text": "two  words",
+    "no entry but a list": '["share_token", 1]',
+    "half an entry": '{"session_id": "s1"',
+}
+
+
+class Registry:
+    """The registry of a deployment, with one session in it."""
+
+    def __init__(self, stored: str) -> None:
+        self.entries = {"session:s1": stored}
+
+    async def get(self, key: str) -> str | None:
+        return self.entries.get(key)
+
+
 class FakeEnv:
     """Stands in for the Worker's bindings."""
 
@@ -99,6 +135,15 @@ async def _env_cases() -> list[dict[str, Any]]:
     return cases
 
 
+async def _registry_cases() -> list[dict[str, Any]]:
+    """What is said of an entry, by the lines that ask for it."""
+    cases: list[dict[str, Any]] = []
+    for name, stored in STORED.items():
+        ctx = {"env": SimpleNamespace(SESSION_REGISTRY=Registry(stored))}
+        cases += [{"stored": stored} | await _run(f"{name}, by {line}", line, ctx) for line in GETS]
+    return cases
+
+
 async def main_async() -> None:
     corpus = {
         "prompt": PROMPT,
@@ -106,6 +151,7 @@ async def main_async() -> None:
         "command_help": dict(sorted(_COMMAND_HELP.items())),
         "lines": [await _run(name, line, {}) for name, line in LINES],
         "env": await _env_cases(),
+        "registry": await _registry_cases(),
     }
     OUT.write_text(json.dumps(corpus, indent=2, ensure_ascii=False) + "\n")
     print(f"wrote {OUT} ({len(corpus['lines'])} lines)")

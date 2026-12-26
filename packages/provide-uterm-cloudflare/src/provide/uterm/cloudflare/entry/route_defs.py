@@ -7,6 +7,7 @@ from typing import Any
 
 from provide.uterm.api_routes import API_ROUTE_REGISTRY, API_ROUTES, RouteDef, RouteScope
 from provide.uterm.cloudflare._session_ids import names_a_session
+from provide.uterm.cloudflare.api._body import TOO_LONG, BodyTooLongError
 from provide.uterm.cloudflare.entry import auth as _auth_mod
 from provide.uterm.cloudflare.entry.admission import turn_away
 from provide.uterm.cloudflare.entry.auth import _require_jwt
@@ -170,7 +171,10 @@ async def dispatch_api_route(request: object, env: object, config: CloudflareCon
 
             await delete_kv_session(env, match.params["session_id"])
         return response
-    return await GLOBAL_CAPABILITIES[match.route.capability](request, env, config, match.params)
+    try:
+        return await GLOBAL_CAPABILITIES[match.route.capability](request, env, config, match.params)
+    except BodyTooLongError:
+        return json_response({"error": TOO_LONG}, status=413)
 
 
 __all__ = ["GLOBAL_CAPABILITIES", "dispatch_api_route"]

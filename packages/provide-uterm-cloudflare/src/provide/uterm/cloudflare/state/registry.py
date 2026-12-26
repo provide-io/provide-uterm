@@ -14,6 +14,8 @@ import json
 import logging
 from typing import TYPE_CHECKING, Any
 
+from provide.uterm.session_entry import TUNNEL_SECRETS, without_secrets
+
 from provide.uterm.json_nesting import loads
 
 if TYPE_CHECKING:
@@ -111,7 +113,7 @@ async def update_kv_session(
     if connected is False and not existing:
         return True
     m = meta or {}
-    if connected is False and not (is_described(m) or is_described(existing) or _LIST_REDACT_KEYS & existing.keys()):
+    if connected is False and not (is_described(m) or is_described(existing) or TUNNEL_SECRETS & existing.keys()):
         await delete_kv_session(env, worker_id)
         return True
     if connected is None:
@@ -235,32 +237,12 @@ async def delete_kv_session(env: Any, worker_id: str) -> None:
         logger.debug("kv delete %s failed: %s", key, exc)
 
 
-# Fields that must never appear on the public fleet list API (tokens, hashes,
-# invite secrets). Internal KV may still store them for tunnel bootstrap.
-_LIST_REDACT_KEYS = frozenset(
-    {
-        "share_invite_token",
-        "control_invite_token",
-        "share_token",
-        "control_token",
-        "worker_token",
-        "worker_token_hash",
-        "share_token_hash",
-        "control_token_hash",
-        "share_invite_hash",
-        "control_invite_hash",
-    }
-)
-
-
 def _public_session_row(entry: dict[str, Any]) -> dict[str, Any]:
     """Project a KV session document to a public list/get DTO.
 
     A session that nobody described is of no tenant, and an admin's only.
     """
-    return {"owner": None, "tenant_id": None, "visibility": "private"} | {
-        k: v for k, v in entry.items() if k not in _LIST_REDACT_KEYS
-    }
+    return {"owner": None, "tenant_id": None, "visibility": "private"} | without_secrets(entry)
 
 
 async def list_kv_sessions(env: Any) -> list[dict[str, Any]]:

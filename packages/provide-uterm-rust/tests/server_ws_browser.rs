@@ -10,10 +10,13 @@ mod server_ws_kit;
 
 use std::sync::Arc;
 
+use async_trait::async_trait;
 use proptest::prelude::*;
 use provide_uterm::fanout::FanOutGroup;
 use provide_uterm::frames::make_hello_frame_with_defaults;
-use provide_uterm::hub::{ManualClock, TermHubConfig};
+use provide_uterm::hub::{
+    BrowserConn, ManualClock, RoleResolveError, RoleResolver, TermHubConfig, WebSocketRejection,
+};
 use provide_uterm::server::encode_message;
 use serde_json::{json, Value};
 use server_support::{object, token, TestServer};
@@ -118,10 +121,14 @@ async fn refused_browsers_leave_no_trace() {
         let path = format!("/ws/browser/{id}/term");
         Peer::new(server.websocket(&path, token).await.unwrap())
     };
-    let refusal = |reason: &str| Some((1008, reason.to_owned()));
     for id in ["p", "unknown"] {
-        let mut stranger = open(id, &server.tokens.viewer).await;
-        assert_eq!(stranger.end().await, refusal("insufficient privileges"));
+        let path = format!("/ws/browser/{id}/term");
+        let refused = server.websocket(&path, &server.tokens.viewer).await;
+        let (status, body) = refused.unwrap_err();
+        assert_eq!(
+            (status, body.as_str()),
+            (403, r#"{"detail":"insufficient privileges"}"#)
+        );
         assert!(!hub(&server).registry().contains(id), "{id}");
     }
     let (first, _) = browser(&server, "s", &server.tokens.viewer).await;
@@ -136,6 +143,48 @@ async fn refused_browsers_leave_no_trace() {
     .await;
     assert_eq!(metric(&server, "ws_disconnect_browser_total"), 1);
     server.stop().await;
+}
+
+/// Whoever knows the roles.
+struct Oracle(Result<Option<String>, RoleResolveError>);
+
+#[async_trait]
+impl RoleResolver for Oracle {
+    async fn resolve_role(
+        &self,
+        browser: &BrowserConn,
+        _worker_id: &str,
+    ) -> Result<Option<String>, RoleResolveError> {
+        // Whom it is about is known, and nothing can be said to them yet.
+        let browser = browser.socket();
+        assert!(browser.principal().is_some());
+        assert!(browser.holder().is_some());
+        assert!(browser.send_text("x").await.is_err());
+        assert!(browser.close(1000, "").await.is_err());
+        self.0.clone()
+    }
+}
+
+/// It may be another time, so it is no 403.
+#[tokio::test]
+async fn a_role_that_cannot_be_decided_is_no_refusal() {
+    let failed = RoleResolveError::Failed("down".to_owned());
+    let not_you = RoleResolveError::Rejected(WebSocketRejection::policy("not you"));
+    for (says, status, detail) in [
+        (failed, 503, "browser role resolution failed"),
+        (not_you, 403, "not you"),
+    ] {
+        let setup = Setup::new().hub(move |hub| {
+            hub.resolve_browser_role = Some(Arc::new(Oracle(Err(says))));
+        });
+        let server = setup.start().await;
+        let path = "/ws/browser/s/term";
+        let refused = server.websocket(path, &server.tokens.admin).await;
+        let body = json!({"detail": detail}).to_string();
+        assert_eq!(refused.unwrap_err(), (status, body));
+        assert!(!hub(&server).registry().contains("s"));
+        server.stop().await;
+    }
 }
 
 /// The whole life of a takeover from the dashboard.

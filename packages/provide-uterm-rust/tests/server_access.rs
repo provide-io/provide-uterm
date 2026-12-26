@@ -229,7 +229,7 @@ async fn a_stranger_is_answered_as_by_the_reference() {
     let frontend = tempfile::tempdir().unwrap();
     let root = frontend.path().to_path_buf();
     let server = TestServer::start_with(config(), |builder| builder.frontend_dir(root)).await;
-    let mut differ = Vec::new();
+    let (mut differ, mut asked) = (Vec::new(), 0);
     for row in rows {
         let (method, route) = (&row["method"], row["path"].as_str().unwrap());
         if is_about_itself(route) {
@@ -248,8 +248,10 @@ async fn a_stranger_is_answered_as_by_the_reference() {
         if row["status"] != status {
             differ.push(format!("{status} for {row}"));
         }
+        asked += 1;
     }
     assert!(differ.is_empty(), "{}", differ.join("\n"));
+    assert_eq!(asked, 110);
     server.stop().await;
 }
 

@@ -120,8 +120,8 @@ func (g *EgressGuard) CheckWebhookDestination(
 
 // webhookAddressAllowed classifies one resolved address for a webhook
 // destination. Port of webhooks._address_allowed, in its exact order, over the
-// canonical CIDR union in server_egress.go (blockedPrivateV4 /
-// blockedPrivateV6 / egress.IsMetadata) rather than a second copy of it.
+// classification in server_egress.go (isBlockedPrivate,
+// egress.IsMetadata) rather than a second copy of it.
 //
 // Returns (isLoopback, allowed). The loopback bit is reported separately
 // because §4 needs it even when the address is allowed.
