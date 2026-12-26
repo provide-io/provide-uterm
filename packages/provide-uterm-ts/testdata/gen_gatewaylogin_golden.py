@@ -26,6 +26,10 @@ The design is ``docs/ard-ssh-gateway-login.md``.
   names, and ``answer`` the ``error`` it gets. After each step the server looks at the keys of the open sockets
   again, and ``closed`` says which it ended and how. ``audit`` is what was written down,
   without the address of the TCP peer.
+* ``terminals``: the ``columns`` and ``rows`` that an SSH client says its terminal has,
+  when it asks for one and again when its window changes, and the ``taken`` size that
+  the gateway goes by. ``scrolled`` is how many empty lines it writes before the first
+  screen of a session, so that what it has written itself moves out of sight.
 
 # uv-package: provide-uterm-server
 
@@ -41,6 +45,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 from urllib.parse import quote
@@ -50,6 +55,8 @@ from gen_gatewaypass_golden import claims, token
 from starlette.testclient import TestClient, WebSocketDenialResponse
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, encode_control_frame
+from provide.uterm.gateway.ssh_server import Shell
+from provide.uterm.gateway.ssh_visit import Screen
 from provide.uterm.server import gateway_login
 from provide.uterm.server.app import create_server_app, factory_impl
 from provide.uterm.server.app.gateways import _build_gateway_logins, _validate_gateways
@@ -628,8 +635,35 @@ def sign_ins() -> list[dict[str, Any]]:
     return made
 
 
+def terminals() -> list[dict[str, Any]]:
+    most = 2**32 - 1
+    made = []
+    for columns, rows in (
+        (80, 24), (0, 0), (1, 1), (1000, 1000), (1001, 24), (80, 1001), (5000, 5000), (65_536, 65_536),
+        (2**31, 2**31), (most, most), (most, 24), (80, most),
+    ):  # fmt: skip
+        channel = SimpleNamespace(get_terminal_size=lambda size=(columns, rows, most, most): size)
+        shell = Shell(None, None, "", None)  # type: ignore[arg-type]
+        shell.connection_made(channel)  # type: ignore[arg-type]
+        shown = Screen(shell).paint(ControlChunk({"type": "snapshot", "screen": ""}))
+        made.append(
+            {
+                "columns": columns,
+                "rows": rows,
+                "taken": dict(zip(("columns", "rows"), shell.size, strict=True)),
+                "scrolled": shown.count(b"\r\n"),
+            }
+        )
+    return made
+
+
 def main() -> None:
-    corpus = {"startup": startup(), "sign_ins": sign_ins(), "scenarios": scenarios()}
+    corpus = {
+        "startup": startup(),
+        "sign_ins": sign_ins(),
+        "terminals": terminals(),
+        "scenarios": scenarios(),
+    }
     OUT.write_text(json.dumps(corpus, indent=1, ensure_ascii=True) + "\n", encoding="utf-8")
 
 

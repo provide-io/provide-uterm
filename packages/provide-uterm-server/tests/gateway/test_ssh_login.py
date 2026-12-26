@@ -192,10 +192,14 @@ class _Channel:
 
     def __init__(self, terminal: str | None = "xterm", **environment: str) -> None:
         self.terminal, self.environment = terminal, environment
+        self.size = (80, 24, 0, 0)
         self.done: list[Any] = []
 
     def get_terminal_type(self) -> str | None:
         return self.terminal
+
+    def get_terminal_size(self) -> tuple[int, int, int, int]:
+        return self.size
 
     def get_environment_bytes(self) -> dict[bytes, bytes]:
         return {name.encode(): value.encode() for name, value in self.environment.items()}
@@ -233,6 +237,49 @@ async def test_the_terminal_says_which_colours_it_has(
         await shell._visit
     assert shell.color_mode == color_mode
     assert channel.done == [("exit", 7)]
+
+
+HUGE = 2**32 - 1
+
+
+@pytest.mark.parametrize(
+    ("said", "taken"),
+    [
+        ((80, 24), (80, 24)),
+        ((0, 0), (0, 0)),
+        ((1000, 1000), (1000, 1000)),
+        ((1001, 24), (1000, 24)),
+        ((80, 1001), (80, 1000)),
+        ((HUGE, HUGE), (1000, 1000)),
+    ],
+)
+def test_a_terminal_is_no_larger_than_one_can_be(said: tuple[int, int], taken: tuple[int, int]) -> None:
+    channel = _Channel()
+    shell, _ended = _shell(channel)
+    # Said when the terminal is asked for, or later when its window changes.
+    channel.size = (*said, HUGE, HUGE)
+    assert (shell.size, shell.rows) == (taken, taken[1])
+
+
+@pytest.mark.parametrize("resized", [False, True])
+async def test_a_client_that_says_it_is_huge_gets_its_screen(tmp_path: Path, resized: bool) -> None:
+    key = new_key()
+    # No larger, or this would take all memory once it fails.
+    huge = (5000, 5000)
+    async with live(tmp_path) as at:
+        await at.add_key(key)
+        # The list waits for a choice, so that the size changes before the first screen.
+        async with (
+            at.connect(key, user="") as conn,
+            conn.create_process(term_type="xterm-256color", term_size=(80, 24) if resized else huge) as shell,
+        ):
+            await _until(shell.stdout, "leave: ")
+            if resized:
+                shell.change_terminal_size(*huge)
+            shell.stdin.write("2\r")
+            shown = await _until(shell.stdout, PROMPT)
+    before, _, _ = shown.partition("\x1b[!p")
+    assert before == "2" + "\r\n" * (1 + 1000)
 
 
 async def test_a_visit_that_fails_ends_the_shell_as_failed() -> None:

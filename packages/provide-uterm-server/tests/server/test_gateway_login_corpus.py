@@ -16,12 +16,10 @@ from typing import Any
 
 import pytest
 
-SCENARIOS: dict[str, dict[str, Any]] = {
-    scenario["name"]: scenario
-    for scenario in json.loads(
-        (Path(__file__).parents[3] / "provide-uterm-ts" / "testdata" / "gatewaylogin_golden.json").read_text("utf-8")
-    )["scenarios"]
-}
+CORPUS = json.loads(
+    (Path(__file__).parents[3] / "provide-uterm-ts" / "testdata" / "gatewaylogin_golden.json").read_text("utf-8")
+)
+SCENARIOS: dict[str, dict[str, Any]] = {scenario["name"]: scenario for scenario in CORPUS["scenarios"]}
 STEPS = [step for scenario in SCENARIOS.values() for step in scenario["steps"] if "answer" in step and "path" in step]
 
 
@@ -71,3 +69,10 @@ def test_every_connection_ends_once_and_is_not_to_come_back() -> None:
     assert sorted(entry["socket"] for entry in closed) == sorted(kept)
     assert {entry["code"] for entry in closed} == {4403}
     assert sum(event["action"] == "gateway.closed" for step in steps for event in step["audit"]) == len(kept)
+
+
+def test_no_terminal_is_taken_to_be_larger_than_one_can_be() -> None:
+    assert max(row["rows"] for row in CORPUS["terminals"]) == 2**32 - 1
+    for row in CORPUS["terminals"]:
+        assert row["taken"] == {side: min(row[side], 1000) for side in ("columns", "rows")}
+        assert row["scrolled"] == row["taken"]["rows"]
