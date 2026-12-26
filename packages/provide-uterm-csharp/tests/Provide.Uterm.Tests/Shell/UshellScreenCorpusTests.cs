@@ -21,8 +21,8 @@ public sealed class UshellScreenCorpusTests
     [Fact]
     public void The_limits_are_those_of_the_reference()
     {
-        Assert.Equal(Golden(Screens, "lines").GetInt32(), KeptScreen.MaxLines);
-        Assert.Equal(Golden(Screens, "chars").GetInt32(), KeptScreen.MaxCharacters);
+        Assert.Equal(KeptScreen.MaxLines, Golden(Screens, "lines").GetInt32());
+        Assert.Equal(KeptScreen.MaxCharacters, Golden(Screens, "chars").GetInt32());
         Assert.Equal(Golden(Screens, "clear").GetString(), ShellOutput.ClearScreen);
     }
 

@@ -110,6 +110,7 @@ public sealed partial class TermHub : ILeaseHub
     public MessageRouter Router { get; }
     public ConnectionManager Conn { get; }
     public PresenceManager Presence { get; }
+    internal ScreenForOne Screens { get; }
     /// <summary>Live event fanout for SSE/watch long-poll (Python/Go EventBus).</summary>
     public EventBus EventBus { get; }
 
@@ -235,6 +236,7 @@ public sealed partial class TermHub : ILeaseHub
         Router = new MessageRouter(this, config.EventDequeMaxlen <= 0 ? 2000 : config.EventDequeMaxlen);
         Conn = new ConnectionManager(this);
         Presence = new PresenceManager(this);
+        Screens = new ScreenForOne(this);
         Polling = new PollingCoordinator(this);
     }
 

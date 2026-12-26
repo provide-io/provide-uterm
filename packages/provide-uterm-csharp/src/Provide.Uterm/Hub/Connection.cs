@@ -164,6 +164,7 @@ public sealed partial class ConnectionManager
                             }
 
                             st.WorkerWs = ws;
+                            ScreenForOne.ForgetWhoWaits(st); // It is asked for a screen for everybody.
                             st.WorkerArrival = arrived;
                             st.LastActivityAt = _hub.Clock.Monotonic();
                             break;

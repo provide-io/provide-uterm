@@ -27,7 +27,7 @@ public sealed partial class UtermServer
                 Deliver = conn.DeliverAsync,
                 Close = conn.CloseUnderAsync,
                 LastScreen = () => ScreenForAsync(workerId, conn),
-                AskForScreen = () => _deps.Hub.Presence.RequestSnapshotAsync(workerId),
+                AskForScreen = () => _deps.Hub.Screens.RequestAsync(workerId, conn),
                 IdleLimit = _deps.Hub.WsIdleTimeout,
                 Log = said => _deps.Hub.Log("info", $"{said} worker_id={workerId}"),
             });

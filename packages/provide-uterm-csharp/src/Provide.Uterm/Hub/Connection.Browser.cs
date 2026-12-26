@@ -126,7 +126,7 @@ public sealed partial class ConnectionManager
             }
 
             if (!await TellAsync(workerId, ws, frames.ToList(), ct).ConfigureAwait(false)) return;
-            if (backlog.Waiting.Missed) await _hub.Presence.RequestSnapshotAsync(workerId, ct).ConfigureAwait(false);
+            if (backlog.Waiting.Missed) await _hub.Screens.RequestAsync(workerId, ws, ct).ConfigureAwait(false);
         }
     }
 
@@ -158,11 +158,12 @@ public sealed partial class ConnectionManager
     }
 
     /// <summary>Hold a frame for the browsers of a session that are still being greeted. Caller holds SharedLock.</summary>
-    private void HoldForStartingBrowsers(WorkerTermState st, Dictionary<string, object?> frame, bool forPeople)
+    private void HoldForStartingBrowsers(
+        WorkerTermState st, Dictionary<string, object?> frame, bool forPeople, IReadOnlySet<object>? only = null)
     {
         if (frame.GetValueOrDefault("type") as string == FrameTypeNames.PresenceUpdate) return;
         int? chars = null;
-        foreach (var ws in st.Browsers.Keys.Where(ws => _hub.StartupPendingBrowsers.Contains(ws) && TermHub.IsFor(ws, forPeople)))
+        foreach (var ws in st.Browsers.Keys.Where(ws => _hub.StartupPendingBrowsers.Contains(ws) && TermHub.IsFor(ws, forPeople) && only?.Contains(ws) != false))
         {
             chars ??= StartupBacklog.Encode(frame).Length;
             if (!_hub.StartupPendingFrames.TryGetValue(ws, out var backlog)) _hub.StartupPendingFrames[ws] = backlog = new StartupBacklog();
@@ -580,8 +581,13 @@ public sealed partial class ConnectionManager
     /// Under an output policy each role gets its own copy of what the terminal shows.
     /// A policy that fails keeps the frame from everybody.
     /// </remarks>
+    /// <param name="workerId">The session.</param>
+    /// <param name="msg">The frame.</param>
+    /// <param name="ct">Ends the sending.</param>
+    /// <param name="forPeople">Whether those who only watch are left out.</param>
+    /// <param name="only">Those who are meant, if it is not for everybody.</param>
     public async Task BroadcastToBrowsersAsync(
-        string workerId, Dictionary<string, object?> msg, CancellationToken ct = default, bool forPeople = false)
+        string workerId, Dictionary<string, object?> msg, CancellationToken ct = default, bool forPeople = false, IReadOnlySet<object>? only = null)
     {
         List<(object Ws, string Role)> browsers = new();
         lock (_hub.SharedLock)
@@ -589,9 +595,9 @@ public sealed partial class ConnectionManager
             var st = _hub.Registry.Get(workerId);
             if (st is null) return;
             forPeople |= TermHub.IsForPeople(msg);
-            browsers.AddRange(st.Browsers.Where(b => !_hub.StartupPendingBrowsers.Contains(b.Key) && TermHub.IsFor(b.Key, forPeople))
+            browsers.AddRange(st.Browsers.Where(b => !_hub.StartupPendingBrowsers.Contains(b.Key) && TermHub.IsFor(b.Key, forPeople) && only?.Contains(b.Key) != false)
                 .Select(b => (b.Key, b.Value)));
-            HoldForStartingBrowsers(st, msg, forPeople);
+            HoldForStartingBrowsers(st, msg, forPeople, only);
         }
 
         // The policy is asked once for each role of a tenant and not for each browser.
