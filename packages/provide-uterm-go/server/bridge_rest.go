@@ -283,6 +283,17 @@ func (s *Server) handleHijackEvents(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// authorizeConsole asks for what a graphical console takes, whether it is attached to
+// a session or watched and driven by a person: the right to attach one at all, and to
+// drive this session, which a control link gives too. On refusal it has answered.
+func (s *Server) authorizeConsole(w http.ResponseWriter, r *http.Request, workerID string) bool {
+	if !s.deps.Authz.HasCapability(principalOf(r), "graphical.session.attach") {
+		detailError(w, http.StatusForbidden, "insufficient privileges")
+		return false
+	}
+	return s.authorizeHubRoute(w, r, workerID, hubHijack)
+}
+
 // handleGUIAttach is the canonical registry-backed, tenant-isolated graphical
 // attach. Port of C# UtermServer.Gui.cs HandleGuiAttach. The legacy path that
 // dialed a litevirt gRPC target straight from the request body (no registry, no
@@ -294,17 +305,10 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Gate 1: the graphical.session.attach capability (RBAC), independent of the
-	// per-session hijack grant below.
+	if !s.authorizeConsole(w, r, workerID) {
+		return
+	}
 	p := principalOf(r)
-	if !s.deps.Authz.HasCapability(p, "graphical.session.attach") {
-		detailError(w, http.StatusForbidden, "insufficient privileges")
-		return
-	}
-	// Gate 2: session.control.hijack on this worker's session.
-	if !s.authorizeHubRoute(w, r, workerID, hubHijack) {
-		return
-	}
 
 	body, _ := decodeJSONBody(r)
 	targetID := strings.TrimSpace(stringField(body, "target_id"))

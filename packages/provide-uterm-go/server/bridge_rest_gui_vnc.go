@@ -111,14 +111,12 @@ func (s *Server) resolveHumanVnc(w http.ResponseWriter, r *http.Request) (*human
 	if !ok {
 		return nil, false
 	}
-	// Same capability gate as GUI inject (session.control.hijack).
-	if !s.authorizeHubRoute(w, r, workerID, hubHijack) {
-		return nil, false
-	}
-
 	p := principalOf(r)
 	if p == nil {
 		detailError(w, http.StatusUnauthorized, "authentication required")
+		return nil, false
+	}
+	if !s.authorizeConsole(w, r, workerID) { // as POST gui/attach asks
 		return nil, false
 	}
 
