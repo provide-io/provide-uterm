@@ -5,11 +5,13 @@
 
 use std::collections::HashSet;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::deckmux::names::{ADJECTIVES, ANIMALS, COLORS};
+use crate::deckmux::presence::{MAX_PRESENCE_DICT_BYTES, MAX_PRESENCE_DICT_KEYS};
 use crate::deckmux::*;
 
+const PRESENCE: &str = include_str!("../../../../provide-uterm-ts/testdata/deckmux_golden.json");
 const NAMES: &str = include_str!("../../../../provide-uterm-ts/testdata/deckmux_names_golden.json");
 const TRANSFER: &str =
     include_str!("../../../../provide-uterm-ts/testdata/deckmux_transfer_golden.json");
@@ -87,6 +89,159 @@ fn edges() {
         let center = scroll_center_line(number(row, "scroll_top"), number(row, "visible_lines"));
         assert_eq!(json!(center), row["center"], "{row}");
     }
+}
+
+fn fields(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(fields) => fields,
+        other => panic!("not an object: {other}"),
+    }
+}
+
+fn somebody() -> PresenceStore {
+    let store = PresenceStore::new();
+    store.add("u1", "Alice", "#ff0000", "operator", "AL");
+    store
+}
+
+#[test]
+fn what_a_browser_says_of_itself() {
+    let corpus: Value = serde_json::from_str(PRESENCE).unwrap();
+    for row in rows(&corpus, "keys", 16) {
+        let shown = encode_keys_display(text(row, "raw"));
+        assert_eq!(shown, text(row, "display"), "{}", row["name"]);
+    }
+    let symbols = corpus["key_symbols"].as_object().unwrap();
+    assert_eq!(symbols.len(), 10);
+    for (keys, symbol) in symbols {
+        assert_eq!(json!(encode_keys_display(keys)), *symbol, "{keys:?}");
+    }
+    let mut judged = 0;
+    for row in rows(&corpus, "validation", 16) {
+        // An object of Python's, which no JSON holds.
+        if row["value"] == "<unserialisable>" {
+            continue;
+        }
+        let (store, field) = (somebody(), text(row, "field"));
+        let refused = store.update("u1", &fields(json!({field: row["value"]})));
+        let refused = refused.err().map(|error| error.to_string());
+        assert_eq!(json!(refused), row["error"], "{}", row["name"]);
+        let kept = &store.get("u1").unwrap().to_dict()[field];
+        let unchanged = kept.is_null();
+        assert_eq!(unchanged, row["stored_is_unchanged"], "{}", row["name"]);
+        judged += 1;
+    }
+    assert_eq!(judged, 15);
+
+    let want = &corpus["partial_update"];
+    let store = somebody();
+    let both = json!({"scroll_line": 42, "pin": {"a": "x".repeat(4000)}});
+    let refused = store.update("u1", &fields(both)).unwrap_err();
+    let kept = store.get("u1").unwrap();
+    let got = json!({
+        "error": refused.to_string(),
+        "scroll_line_after": kept.scroll_line,
+        "pin_after": kept.pin,
+    });
+    assert_eq!(got, *want);
+    let limits = [MAX_PRESENCE_DICT_BYTES, MAX_PRESENCE_DICT_KEYS];
+    let want = json!([corpus["max_dict_bytes"], corpus["max_dict_keys"]]);
+    assert_eq!(json!(limits), want);
+}
+
+#[test]
+fn who_is_there() {
+    let corpus: Value = serde_json::from_str(PRESENCE).unwrap();
+    let id = |user: Option<UserPresence>| user.map(|user| user.user_id);
+    let store = somebody();
+    store.add("u2", "Bob", "#00ff00", "viewer", "");
+    let count = store.count();
+    let mut colors: Vec<_> = store.taken_colors().into_iter().collect();
+    colors.sort();
+    store.set_owner("u1");
+    let first = id(store.get_owner());
+    store.set_owner("u2");
+    let second = id(store.get_owner());
+    let owners = store.get_all().into_iter().filter(|user| user.is_owner);
+    let owners: Vec<_> = owners.map(|user| user.user_id).collect();
+    store.clear_owner();
+    let unknown = store.update("u1", &fields(json!({"nonsense": 1})));
+    let absent = store.update("nobody", &fields(json!({"typing": true})));
+    let got = json!({
+        "count": count,
+        "colors": colors,
+        "first_owner": first,
+        "second_owner": second,
+        "owners_after_set": owners,
+        "owner_after_clear": id(store.get_owner()),
+        "unknown_field": unknown.unwrap_err().to_string(),
+        "update_a_user_that_is_not_there": id(absent.unwrap()),
+        "remove_returns_the_user": id(store.remove("u2")),
+        "remove_a_user_that_is_not_there": id(store.remove("nobody")),
+        "count_after_remove": store.count(),
+        "get_a_user_that_is_not_there": id(store.get("nobody")),
+    });
+    assert_eq!(got, corpus["store"]);
+
+    let store = PresenceStore::new();
+    // The clock runs on between here and the question, so whoever is exactly
+    // at the threshold is a little before it.
+    let ages = [("fresh", 0.0), ("stale", 100.0), ("exact", 59.0)];
+    for (user, age) in ages {
+        store.add(user, "A", "#f00", "viewer", "");
+        store.backdate(user, age);
+    }
+    let idle = |user| store.get(user).unwrap().is_idle(60.0);
+    let idle = json!({
+        "fresh": idle("fresh"),
+        "stale": idle("stale"),
+        "exactly_at_the_threshold": idle("exact"),
+    });
+    let pruned = store.prune_idle(60.0);
+    let mut remaining: Vec<_> = store.get_all().into_iter().map(|u| u.user_id).collect();
+    remaining.sort();
+    let got = json!({"idle_states": idle, "pruned": pruned, "remaining": remaining});
+    assert_eq!(got, corpus["idle"]);
+}
+
+#[test]
+fn what_is_told_of_who_is_there() {
+    let corpus: Value = serde_json::from_str(PRESENCE).unwrap();
+    let default = UserPresence::new("u", "n", "c", "r").to_dict();
+    assert_eq!(Value::Object(default), corpus["default_user"]);
+    let update =
+        |given: Value| make_presence_update("u1", "Alice", "#ff0000", "operator", &fields(given));
+    let config = json!({"idle_threshold_s": 60});
+    let full = json!({
+        "scroll_line": 10,
+        "scroll_range": [0, 24],
+        "total_lines": 100,
+        "selection": {"start": 1},
+        "pin": {"row": 2},
+        "typing": true,
+        "queued_keys": "ls",
+        "is_owner": true,
+    });
+    let got = json!({
+        "types": {
+            "presence_update": MSG_PRESENCE_UPDATE,
+            "presence_sync": MSG_PRESENCE_SYNC,
+            "presence_leave": MSG_PRESENCE_LEAVE,
+            "control_transfer": MSG_CONTROL_TRANSFER,
+            "queued_input": MSG_QUEUED_INPUT,
+            "control_request": MSG_CONTROL_REQUEST,
+            "auto_transfer_warning": MSG_AUTO_TRANSFER_WARNING,
+        },
+        "bare_update": update(json!({})),
+        "full_update": update(full),
+        "update_ignores_unknown_fields": update(json!({"nonsense": 1, "cols": 80})),
+        "leave": make_presence_leave("u1"),
+        "transfer": make_control_transfer("u1", "u2", TransferReason::Handover, "ls"),
+        "transfer_without_queue": make_control_transfer("u1", "u2", TransferReason::AutoIdle, ""),
+        "sync": somebody().get_sync_payload(fields(config)),
+        "empty_sync": make_presence_sync(Vec::new(), Map::new()),
+    });
+    assert_eq!(got, corpus["messages"]);
 }
 
 /// The reference's window, in seconds.
