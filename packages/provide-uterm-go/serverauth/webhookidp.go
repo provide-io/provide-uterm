@@ -204,34 +204,68 @@ func (w *WebhookIdentityProvider) verifyResponse(
 	return data, nil
 }
 
+// principalFromResponse is who the answer says it is. What is not as described is
+// refused, not guessed at: a list of scopes that went missing would be a grant
+// nobody meant. Port of _principal_in.
 func principalFromResponse(data map[string]any) (*Principal, error) {
 	subject, ok := data["subject_id"].(string)
+	if !ok || strings.TrimSpace(subject) == "" {
+		return nil, errors.New("webhook IdP response subject_id must be a name")
+	}
+	claims, ok := valueOr(data, "claims", map[string]any{}).(map[string]any)
 	if !ok {
-		return nil, errors.New("webhook IdP response missing subject_id")
-	}
-	roles := stringList(data["roles"])
-	if roles == nil {
-		roles = []string{defaultRole}
-	}
-	scopes := NewSet()
-	for _, s := range stringList(data["scopes"]) {
-		scopes[s] = struct{}{}
-	}
-	claims, _ := data["claims"].(map[string]any)
-	if claims == nil {
-		claims = map[string]any{}
+		return nil, errors.New("webhook IdP response claims must be an object")
 	}
 	var displayName *string
-	if dn, ok := data["display_name"].(string); ok {
-		displayName = &dn
+	if said := data["display_name"]; said != nil {
+		name, ok := said.(string)
+		if !ok {
+			return nil, errors.New("webhook IdP response display_name must be a string")
+		}
+		displayName = &name
+	}
+	roles, err := stringsIn(data, "roles", defaultRole)
+	if err != nil {
+		return nil, err
+	}
+	scopes, err := stringsIn(data, "scopes")
+	if err != nil {
+		return nil, err
 	}
 	return &Principal{
 		SubjectID:   subject,
-		Roles:       FilterKnownRoles(roles),
-		Scopes:      scopes,
+		Roles:       FilterKnownRoles(roles), // another role is no grant
+		Scopes:      NewSet(scopes...),
 		Claims:      claims,
 		DisplayName: displayName,
 	}, nil
+}
+
+// valueOr is what data says of name, or absent if it does not name it at all.
+func valueOr(data map[string]any, name string, absent any) any {
+	if value, there := data[name]; there {
+		return value
+	}
+	return absent
+}
+
+// stringsIn is the list of strings that data has as name, or absent.
+func stringsIn(data map[string]any, name string, absent ...string) ([]string, error) {
+	value, there := data[name]
+	if !there {
+		return absent, nil
+	}
+	items, isList := value.([]any)
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if text, isText := item.(string); isText {
+			out = append(out, text)
+		}
+	}
+	if !isList || len(out) != len(items) {
+		return nil, fmt.Errorf("webhook IdP response %s must be a list of strings", name)
+	}
+	return out, nil
 }
 
 func filterMap(m map[string]string, keep func(string) bool) map[string]string {
@@ -240,18 +274,6 @@ func filterMap(m map[string]string, keep func(string) bool) map[string]string {
 		if keep(k) {
 			out[k] = v
 		}
-	}
-	return out
-}
-
-func stringList(v any) []string {
-	items, ok := v.([]any)
-	if !ok {
-		return nil
-	}
-	out := make([]string, 0, len(items))
-	for _, it := range items {
-		out = append(out, asStr(it))
 	}
 	return out
 }
