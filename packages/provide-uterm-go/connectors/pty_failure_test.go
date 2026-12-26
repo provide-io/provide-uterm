@@ -16,27 +16,11 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
-// TestPTYResolveCommandShellDefault covers the $SHELL / /bin/sh fallback chain
-// for an empty command.
-func TestPTYResolveCommandShellDefault(t *testing.T) {
-	t.Setenv("SHELL", "/usr/bin/fakesh")
-	if got := NewPTYTransport(nil).resolveCommand(); len(got) != 1 || got[0] != "/usr/bin/fakesh" {
-		t.Fatalf("with $SHELL: %v", got)
-	}
-	t.Setenv("SHELL", "")
-	if got := NewPTYTransport(nil).resolveCommand(); len(got) != 1 || got[0] != "/bin/sh" {
-		t.Fatalf("without $SHELL: %v", got)
-	}
-	if got := NewPTYTransport([]string{"cat", "-u"}).resolveCommand(); len(got) != 2 {
-		t.Fatalf("explicit command: %v", got)
-	}
-}
-
 // TestPTYConnectSpawnFailure drives a real spawn failure (a command that does
 // not exist) rather than stubbing the pty package.
 func TestPTYConnectSpawnFailure(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "definitely-not-a-binary")
-	tr := NewPTYTransport([]string{missing})
+	tr := programTransport(t, missing)
 	err := tr.Connect(context.Background(), "", 0, transports.ConnectOptions{})
 	if err == nil {
 		t.Fatal("Connect to a missing binary should fail")
@@ -57,7 +41,7 @@ func TestPTYSendOnClosedMaster(t *testing.T) {
 	if err := f.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
-	tr := NewPTYTransport([]string{"cat"})
+	tr := &PTYTransport{}
 	tr.mu.Lock()
 	tr.master = f
 	tr.mu.Unlock()
@@ -74,7 +58,7 @@ func TestPTYSendOnClosedMaster(t *testing.T) {
 // returns an empty slice, not an error.
 func TestPTYReceiveTimeout(t *testing.T) {
 	ctx := context.Background()
-	tr := NewPTYTransport([]string{"cat"})
+	tr := programTransport(t, "/bin/cat")
 	if err := tr.Connect(ctx, "", 0, transports.ConnectOptions{}); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}

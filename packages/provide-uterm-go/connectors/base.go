@@ -20,13 +20,13 @@ import (
 type buildFunc func() *termsession.TransportSession
 
 // transportConnector is the shared Connector implementation for every transport
-// (shell/ssh/telnet/websocket). The only per-kind differences are the buildFunc,
+// (ssh/telnet/websocket/pty). The only per-kind differences are the buildFunc,
 // the kind label, the upstream URL string and the analysis extras — all injected
 // at construction. It satisfies Connector.
 type transportConnector struct {
 	sessionID   string
 	displayName string
-	kind        string // "shell" | "ssh" | "telnet" | "websocket"
+	kind        string // "ssh" | "telnet" | "websocket" | "pty"
 	upstream    string // e.g. "ssh://user@host:22" — for analysis
 	build       buildFunc
 

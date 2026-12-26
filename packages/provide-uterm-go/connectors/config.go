@@ -8,6 +8,9 @@ package connectors
 import (
 	"fmt"
 	"sort"
+	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // validateKeys rejects connector_config keys outside the allowed set, mirroring
@@ -23,7 +26,10 @@ func validateKeys(config map[string]any, kind string, allowed map[string]struct{
 		return nil
 	}
 	sort.Strings(unknown)
-	return fmt.Errorf("unknown %s connector_config keys: %v", kind, unknown)
+	for i, key := range unknown {
+		unknown[i] = screen.PyStrRepr(key)
+	}
+	return fmt.Errorf("unknown %s connector_config keys: [%s]", kind, strings.Join(unknown, ", "))
 }
 
 // keySet builds an allowed-key set from a list.
@@ -71,34 +77,4 @@ func configBool(config map[string]any, key string, fallback bool) bool {
 		return v
 	}
 	return fallback
-}
-
-// configStrList reads an argv-style string list. It accepts a []string, a
-// []any of strings, or a single string (as a one-element argv). Returns nil
-// when absent, so callers can apply their own default.
-func configStrList(config map[string]any, key string) []string {
-	if config == nil {
-		return nil
-	}
-	switch v := config[key].(type) {
-	case []string:
-		return append([]string(nil), v...)
-	case []any:
-		out := make([]string, 0, len(v))
-		for _, item := range v {
-			if s, ok := item.(string); ok {
-				out = append(out, s)
-			}
-		}
-		if len(out) == 0 {
-			return nil
-		}
-		return out
-	case string:
-		if v == "" {
-			return nil
-		}
-		return []string{v}
-	}
-	return nil
 }

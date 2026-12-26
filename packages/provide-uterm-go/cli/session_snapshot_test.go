@@ -45,14 +45,14 @@ func TestTheAPIShowsWhatAHostedSessionPrinted(t *testing.T) {
 		s.registry.mu.Lock()
 		conn := s.registry.entries["s1"].conn
 		s.registry.mu.Unlock()
-		if err := conn.HandleInput(t.Context(), "help\r"); err != nil {
+		if err := conn.HandleInput(t.Context(), "good morning\r"); err != nil {
 			t.Fatal(err)
 		}
-		if !s.eventually(func() bool { return shows("help") }) {
+		if !s.eventually(func() bool { return shows("good morning") }) {
 			t.Error("what was printed is not shown")
 		}
 		s.do(ask{path: "/api/sessions/s1/clear", method: http.MethodPost})
-		if !s.eventually(func() bool { return !shows("help") }) {
+		if !s.eventually(func() bool { return !shows("good morning") }) {
 			t.Error("what was cleared is still shown")
 		}
 		return nil
