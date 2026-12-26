@@ -12,7 +12,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 
-use super::apikeys::{canonical_tenant_id, ApiKeyStore};
+use super::apikeys::ApiKeyStore;
 use super::jwks::JwksClient;
 use super::jwt::{JwtError, JwtOptions, JwtVerifier, UnverifiedToken};
 use super::principal::{
@@ -23,6 +23,7 @@ use super::roles::{filter_known_roles, Role};
 use super::route::Egress;
 use super::{object, warn};
 use crate::hub::SharedClock;
+use crate::people::canonical_tenant_id;
 use crate::pycompat::{str_repr, str_value, strip, words};
 use crate::serverconfig::AuthConfig;
 
@@ -118,11 +119,12 @@ impl LocalIdentityProvider {
         }
     }
 
-    fn record(&self, action: &'static str, principal: Option<&str>, detail: Value) {
+    fn record(&self, action: &'static str, by: Option<(&str, Option<&str>)>, detail: Value) {
         if let Some(audit) = &self.audit {
             audit(AuditEvent {
                 action,
-                principal: principal.map(str::to_owned),
+                principal: by.map(|(principal, _)| principal.to_owned()),
+                tenant_id: by.and_then(|(_, tenant)| tenant).map(str::to_owned),
                 detail: object(detail).unwrap_or_default(),
             });
         }
@@ -297,7 +299,7 @@ impl LocalIdentityProvider {
         };
         self.record(
             "auth.success",
-            Some(&key.key_id),
+            Some((&key.key_id, Some(tenant))),
             json!({"method": "api_key"}),
         );
         let mut principal = Principal::new(format!("apikey:{}", key.key_id), [role]);
@@ -362,7 +364,11 @@ impl LocalIdentityProvider {
         };
         match self.principal_from_jwt(token).await {
             Ok(principal) => {
-                self.record("auth.success", Some(&principal.subject_id), json!({}));
+                let by = (
+                    principal.subject_id.as_str(),
+                    principal.tenant_id.as_deref(),
+                );
+                self.record("auth.success", Some(by), json!({}));
                 principal
             }
             Err(error) => {

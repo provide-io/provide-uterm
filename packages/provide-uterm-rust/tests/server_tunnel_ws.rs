@@ -306,7 +306,7 @@ async fn a_lease_outlives_a_change_of_agent() {
         owner: "test".to_owned(),
         lease_s: 60,
         hijack_id: "abc".to_owned(),
-        acquired_by: Some("admin1".to_owned()),
+        acquired_by: Some("/admin1".to_owned()),
     };
     assert!(hub.try_acquire_rest_hijack("tun", request).await.is_ok());
     let _agent = connect(&server, "tun").await;

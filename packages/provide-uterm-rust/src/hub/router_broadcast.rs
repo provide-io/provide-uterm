@@ -20,7 +20,9 @@ use super::router_events::is_current_snapshot;
 use super::router_redaction::is_content;
 use super::socket::{BrowserConn, SocketError, WorkerConn};
 use super::termhub::TermHub;
-use crate::deckmux::{MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC};
+use crate::deckmux::{
+    MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC, MSG_PRESENCE_UPDATE,
+};
 use crate::frames::{make_hijack_state_frame, HijackStateFrame};
 
 /// Longest wait for one socket to take one frame.
@@ -60,6 +62,27 @@ fn survives_startup(msg: &Event) -> bool {
                 | MSG_PRESENCE_LEAVE
                 | MSG_CONTROL_TRANSFER
         )
+}
+
+/// Whether the browser is one that `msg` is for. All that says who is in the
+/// session, or who types in it from elsewhere, is for the people of its tenant,
+/// and not for whoever only watches it.
+fn is_for(ws: &BrowserConn, msg: &Event) -> bool {
+    let of_the_people = matches!(
+        kind(msg),
+        MSG_PRESENCE_SYNC
+            | MSG_PRESENCE_UPDATE
+            | MSG_PRESENCE_LEAVE
+            | MSG_CONTROL_TRANSFER
+            | "fanout_input"
+            | "approval_resolved"
+    );
+    !of_the_people || is_of_the_people(ws)
+}
+
+/// Whether the browser does more than watch a session of another tenant.
+fn is_of_the_people(ws: &BrowserConn) -> bool {
+    !ws.socket().only_watches()
 }
 
 /// Queues `msg`, keeping only the newest of those that say all there is to say.
@@ -113,7 +136,21 @@ impl TermHub {
     /// # Errors
     /// When an output policy cannot be decided; nobody is sent anything then.
     pub async fn broadcast(&self, worker_id: &str, msg: &Event) -> Result<(), HubError> {
-        self.broadcast_while(worker_id, msg, |_| true).await
+        self.broadcast_while(worker_id, msg, |ws| is_for(ws, msg), |_| true)
+            .await
+    }
+
+    /// Broadcasts what is no output of the session but said to its people.
+    ///
+    /// # Errors
+    /// As [`broadcast`](Self::broadcast).
+    pub(super) async fn broadcast_to_the_people(
+        &self,
+        worker_id: &str,
+        msg: &Event,
+    ) -> Result<(), HubError> {
+        self.broadcast_while(worker_id, msg, is_of_the_people, |_| true)
+            .await
     }
 
     /// Broadcasts a snapshot returned by
@@ -129,19 +166,19 @@ impl TermHub {
         worker: &WorkerConn,
     ) -> Result<(), HubError> {
         let seq = snapshot.get("event_seq");
-        self.broadcast_while(worker_id, snapshot, |st| {
-            is_current_snapshot(st, worker, seq)
-        })
-        .await
+        let is_current = |st: &WorkerTermState| is_current_snapshot(st, worker, seq);
+        self.broadcast_while(worker_id, snapshot, |_| true, is_current)
+            .await
     }
 
     async fn broadcast_while(
         &self,
         worker_id: &str,
         msg: &Event,
+        is_told: impl Fn(&BrowserConn) -> bool + Send + Sync,
         is_current: impl Fn(&WorkerTermState) -> bool + Send + Sync,
     ) -> Result<(), HubError> {
-        let Some(browsers) = self.take_audience(worker_id, msg, &is_current) else {
+        let Some(browsers) = self.take_audience(worker_id, msg, &is_told, &is_current) else {
             return Ok(());
         };
         let gated = self.config().output_policy_gate.is_some() && is_content(kind(msg));
@@ -217,6 +254,7 @@ impl TermHub {
         &self,
         worker_id: &str,
         msg: &Event,
+        is_told: &impl Fn(&BrowserConn) -> bool,
         is_current: &impl Fn(&WorkerTermState) -> bool,
     ) -> Option<Vec<(BrowserConn, Role)>> {
         let keep = survives_startup(msg).then(|| Arc::new(msg.clone()));
@@ -226,7 +264,7 @@ impl TermHub {
             let state = &mut *state;
             let st = state.workers.get(worker_id).filter(|st| is_current(st))?;
             let mut live = Vec::with_capacity(st.browsers.len());
-            for (ws, role) in &st.browsers {
+            for (ws, role) in st.browsers.iter().filter(|(ws, _)| is_told(ws)) {
                 match state.browsers.get_mut(ws).and_then(|r| r.startup.as_mut()) {
                     None => live.push((ws.clone(), *role)),
                     Some(queue) => {

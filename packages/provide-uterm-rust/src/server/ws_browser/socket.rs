@@ -240,7 +240,11 @@ impl Browser {
                 CURRENT_PROTOCOL_VERSION.into(),
             ),
             ("protocol".to_owned(), protocol),
-            ("presence_enabled".to_owned(), true.into()),
+        ]);
+        if self.is_present() {
+            hello.insert("presence_enabled".to_owned(), true.into());
+        }
+        hello.extend([
             ("mcp_supported".to_owned(), true.into()),
             ("vnc_supported".to_owned(), true.into()),
         ]);

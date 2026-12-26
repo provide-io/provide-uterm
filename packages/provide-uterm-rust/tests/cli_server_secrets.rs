@@ -359,7 +359,8 @@ async fn credentials_that_are_taken_are_not_written_down() {
          behavioral_audit_{}\nbehavioral_audit_secret = \"{}\"\n\
          telemetry_webhook_{}\ntelemetry_webhook_secret = \"{}\"\n\
          registry_webhook_{}\nregistry_webhook_secret = \"{}\"\n\
-         [[sessions]]\nsession_id = \"main\"\nconnector_type = \"shell\"\ninput_mode = \"open\"\n",
+         [[sessions]]\nsession_id = \"main\"\nconnector_type = \"shell\"\ninput_mode = \"open\"\n\
+         tenant_id = \"dev-user\"\n",
         home.path().display(),
         secret("database"),
         home.path().display(),

@@ -42,7 +42,7 @@ impl FanOutAuthorizer for Rules {
         principal.roles.contains(&Role::Admin) && !*self.refuse_everyone.lock().unwrap()
     }
 
-    async fn can_read_member(&self, _: &Principal, worker_id: &str) -> bool {
+    async fn can_type_in(&self, _: &Principal, worker_id: &str) -> bool {
         !self.unreadable.lock().unwrap().contains(worker_id)
     }
 }
@@ -113,7 +113,7 @@ async fn rig_of(decision: Result<PolicyDecision, PolicyGateError>, members: &[&s
     let controller = FanOutController::new(Arc::new(hub.clone()), config);
     let members = members.iter().map(|&id| id.to_owned()).collect();
     let group = FanOutGroup::new("g1", "fleet", members, 1000.0);
-    controller.create_group(group, "alice").unwrap();
+    controller.create_group(group, "/alice").unwrap();
     Rig {
         hub,
         clock,
@@ -180,7 +180,10 @@ async fn the_gate_allows_denies_or_fails() {
     assert_eq!(context.client_id, "alice");
     assert_eq!(context.role.unwrap().as_str(), "admin");
     assert_eq!(context.action.as_deref(), Some("fanout_send"));
-    let metadata = json!({"is_fanout": true, "group_id": "g1"});
+    let metadata = json!({
+        "is_fanout": true, "group_id": "g1",
+        "session_tenant_ids": {"w1": null, "w2": null},
+    });
     assert_eq!(json!(context.metadata), metadata);
 
     let mut with_reason = PolicyDecision::new(PolicyAction::Deny);

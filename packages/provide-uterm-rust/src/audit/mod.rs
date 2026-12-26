@@ -70,26 +70,37 @@ pub(crate) fn legible_fingerprints(text: &str) -> String {
     legible
 }
 
+/// A tenant in the text of a log line, or that there is none.
+fn named(tenant_id: Option<&String>) -> String {
+    tenant_id.map_or_else(|| "None".to_owned(), |id| id.escape_debug().to_string())
+}
+
 /// Writes an event to the log. Names come from callers, so whatever could forge
 /// a line is escaped in the text; the fields hold them as they are.
 pub(crate) fn announce(event: &AuditEvent, now: f64) {
     let AuditEvent {
         action,
         principal,
+        tenant_id,
         session_id,
+        session_tenant_id,
         source_ip,
         detail,
     } = event;
     let message = format!(
-        "audit action={action} principal={} session_id={} source_ip={source_ip}",
+        "audit action={action} principal={} tenant_id={} session_id={} session_tenant_id={} source_ip={source_ip}",
         principal.escape_debug(),
+        named(tenant_id.as_ref()),
         session_id.escape_debug(),
+        named(session_tenant_id.as_ref()),
     );
     let fields = [
         ("audit", json!(true)),
         ("action", json!(action)),
         ("principal", json!(principal)),
+        ("tenant_id", json!(tenant_id)),
         ("session_id", json!(session_id)),
+        ("session_tenant_id", json!(session_tenant_id)),
         ("source_ip", json!(source_ip)),
         ("detail", legible(detail)),
         ("ts", json!(now)),

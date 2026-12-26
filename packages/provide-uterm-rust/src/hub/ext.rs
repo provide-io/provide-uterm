@@ -10,6 +10,7 @@ use std::str::FromStr;
 use async_trait::async_trait;
 use serde_json::{Map, Value};
 
+use super::approvals::ApprovalRequest;
 use super::errors::{InvalidRole, PolicyGateError, RoleResolveError};
 use super::socket::BrowserConn;
 use crate::redaction::{default_rules, RedactionRule};
@@ -62,6 +63,8 @@ impl FromStr for Role {
 pub struct Principal {
     /// Stable id.
     pub subject_id: String,
+    /// The tenant within which that is a name.
+    pub tenant_id: Option<String>,
     /// Roles granted by the identity layer.
     pub roles: BTreeSet<String>,
     /// Raw claims; read only when roles are not delegated, never forwarded.
@@ -103,10 +106,15 @@ pub trait RoleResolver: Send + Sync {
         worker_id: &str,
     ) -> Result<Option<String>, RoleResolveError>;
 
-    /// Whether whoever connected may decide about held commands. Everybody else
-    /// is shown them without their secrets.
-    async fn can_decide(&self, _ws: &BrowserConn) -> bool {
+    /// Whether whoever connected may decide about the held command. Everybody
+    /// else is shown it without its secrets.
+    async fn can_decide(&self, _ws: &BrowserConn, _held: &ApprovalRequest) -> bool {
         false
+    }
+
+    /// The tenant of the session at that worker.
+    async fn session_tenant(&self, _worker_id: &str) -> Option<String> {
+        None
     }
 }
 
@@ -117,6 +125,10 @@ pub struct PolicyContext {
     pub worker_id: String,
     /// The subject, or `anonymous`.
     pub client_id: String,
+    /// The subject's tenant; two people of one name may be of two.
+    pub tenant_id: Option<String>,
+    /// The tenant of the session at that worker.
+    pub session_tenant_id: Option<String>,
     /// The browser's role, when known.
     pub role: Option<Role>,
     /// `input`, `output` or `behavioral_audit`.

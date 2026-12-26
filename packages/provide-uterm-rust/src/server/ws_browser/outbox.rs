@@ -448,6 +448,10 @@ impl Outbox {
 
 #[async_trait]
 impl BrowserSocket for Outbox {
+    fn only_watches(&self) -> bool {
+        self.0.under.only_watches()
+    }
+
     async fn send_text(&self, payload: &str) -> Result<(), SocketError> {
         enum Now {
             Refused,

@@ -69,6 +69,8 @@ impl BehavioralAuditGate for WebhookBehavioralAuditGate {
         let question = json!({
             "worker_id": context.worker_id,
             "client_id": context.client_id,
+            "tenant_id": context.tenant_id,
+            "session_tenant_id": context.session_tenant_id,
             "heuristics": {
                 "cps": heuristics.cps,
                 "jitter": heuristics.jitter,

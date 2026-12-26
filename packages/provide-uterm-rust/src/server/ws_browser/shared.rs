@@ -29,8 +29,17 @@ impl Browser {
         }
     }
 
+    /// Whether it is there with the others of the session, and not for watching
+    /// it from another tenant only.
+    pub(super) fn is_present(&self) -> bool {
+        !self.conn().socket().only_watches()
+    }
+
     /// Joins the others, returning who is there.
     pub(super) fn join_presence(&self) -> Option<Message> {
+        if !self.is_present() {
+            return None;
+        }
         let roster = self.state.deckmux.on_browser_connect(
             &self.worker_id,
             self.anonymous(),
@@ -53,6 +62,9 @@ impl Browser {
     }
 
     pub(super) fn presence(&self, frame: &Event) {
+        if !self.is_present() {
+            return;
+        }
         let deckmux = &self.state.deckmux;
         let anonymous = self.anonymous();
         self.check(deckmux.handle_message(&self.worker_id, anonymous, frame, self.present_as()));
@@ -82,7 +94,7 @@ impl Browser {
         // Nothing is said about a group that is not the caller's.
         if state
             .fanout
-            .get_group(group_id, &principal.subject_id)
+            .get_group(group_id, &principal.person())
             .is_none()
         {
             return Ok(());
@@ -93,8 +105,8 @@ impl Browser {
             () = state.stopping() => None,
         };
         let send_id = result.as_ref().map(|result| result.send_id.as_str());
-        let (by, source) = (&principal.subject_id, &self.source);
-        record_fanout(state, by, source, group_id, send_id, command).await;
+        let source = &self.source;
+        record_fanout(state, principal, source, group_id, send_id, command).await;
         let Some(result) = result else {
             // The reader ends the connection.
             return Ok(());

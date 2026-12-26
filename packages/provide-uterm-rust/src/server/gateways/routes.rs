@@ -123,7 +123,8 @@ fn failed(error: &dyn std::fmt::Display) -> ApiError {
     ApiError::internal("ssh_keys_failed", error, SERVER_FAILED)
 }
 
-/// The caller's own keys or, for an admin who asks, those of their tenant.
+/// The caller's own keys or, for an admin who asks, those of their tenant: all,
+/// if they have none.
 async fn list(
     State(state): State<AppState>,
     Extension(logins): Extension<Arc<GatewayLogins>>,
@@ -135,9 +136,8 @@ async fn list(
     if everybody && !state.authz.is_admin(&caller).await {
         return Err(ApiError::forbidden("admin role required"));
     }
-    let subject = (!everybody).then(|| caller.subject_id.clone());
     let keys = &logins.keys;
-    let records = keys.list_for(caller.tenant_id.clone(), subject).await;
+    let records = keys.list_for(&caller, everybody).await;
     let records = records.map_err(|error| failed(&error))?;
     let shown = records.iter().map(|record| shown(keys, record)).collect();
     Ok(json_response(StatusCode::OK, &Value::Array(shown)))
@@ -288,6 +288,7 @@ async fn note(
     let mut detail = json!({
         "fingerprint": record.fingerprint,
         "subject": record.subject_id,
+        "tenant_id": record.tenant_id,
         "name": record.name,
     });
     if let (Some(detail), Value::Object(more)) = (detail.as_object_mut(), more) {
@@ -296,7 +297,9 @@ async fn note(
     Audit {
         action,
         principal: &caller.subject_id,
+        tenant_id: caller.tenant_id.as_deref(),
         session_id: "",
+        session_tenant_id: None,
         source,
         detail,
     }

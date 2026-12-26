@@ -5,7 +5,7 @@
 
 use super::error::ErrorDetail;
 use super::field::{Field, Read, Secret};
-use super::session::ConnectorTypes;
+use super::session::{configured_tenant_id, ConnectorTypes};
 use super::url::require_secure_url;
 use super::value::ConfigValue;
 use crate::pycompat::{float_repr, strip};
@@ -95,6 +95,10 @@ model! {
         capture_socket_dir: Option<String> = None,
         /// How a capture session's owner is found.
         capture_owner: CaptureOwner = CaptureOwner::PamUser,
+        /// The tenant that the sessions of this machine's logins are of. Without
+        /// it they are of none: their owner without a tenant and the admins of the
+        /// whole server reach them.
+        tenant_id: Option<String> = None => configured_tenant_id,
         /// The service that names the owner.
         capture_owner_hook_url: Option<String> = None,
         /// The secret that signs both directions of that call.

@@ -173,6 +173,7 @@ impl Entry {
                 recording_enabled: recorded,
                 recording_available: recorded && self.recorder.is_some(),
                 owner: definition.owner.clone(),
+                tenant_id: definition.tenant_id.clone(),
                 visibility: definition.visibility.as_str().to_owned(),
                 stopped_at: state.stopped_at,
                 last_error: if away {

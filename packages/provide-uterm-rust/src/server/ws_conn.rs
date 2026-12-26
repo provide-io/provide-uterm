@@ -29,7 +29,7 @@ use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::WebSocketStream;
 
 use super::auth::AuthPrincipal;
-use super::core::Admitted;
+use super::core::{Admitted, Caller};
 use super::encode_message;
 use super::error::ApiError;
 use super::gateways::{GatewayLogin, Visit};
@@ -459,6 +459,7 @@ impl WsReader {
 struct BrowserConnection {
     sender: WsSender,
     principal: PrincipalRef,
+    only_watches: Arc<AtomicBool>,
 }
 
 #[async_trait]
@@ -473,6 +474,10 @@ impl BrowserSocket for BrowserConnection {
 
     fn principal(&self) -> Option<PrincipalRef> {
         Some(self.principal.clone())
+    }
+
+    fn only_watches(&self) -> bool {
+        self.only_watches.load(Ordering::SeqCst)
     }
 }
 
@@ -516,6 +521,10 @@ impl WorkerSocket for WorkerConnection {
 impl deckmux::Principal for Principal {
     fn subject_id(&self) -> &str {
         &self.subject_id
+    }
+
+    fn person(&self) -> String {
+        Self::person(self)
     }
 
     fn display_name(&self) -> Option<&str> {
@@ -570,9 +579,14 @@ impl AppState {
         sender: WsSender,
         principal: &AuthPrincipal,
     ) -> AdmittedBrowser {
+        let caller = Caller {
+            principal: Arc::clone(&principal.0),
+            only_watches: Arc::default(),
+        };
         let under = BrowserConnection {
             sender,
             principal: PrincipalRef::Principal((&**principal).into()),
+            only_watches: Arc::clone(&caller.only_watches),
         };
         let screens = Arc::new(SessionScreens {
             hub: self.hub.clone(),
@@ -591,7 +605,7 @@ impl AppState {
         screens.browser.get_or_init(|| Arc::downgrade(&socket));
         let conn = BrowserConn::from_arc(socket);
         AdmittedBrowser {
-            admitted: self.roles.admit(conn, Arc::clone(&principal.0)),
+            admitted: self.roles.admit(conn, caller),
             anonymous: AnonConn::default(),
             attended,
         }

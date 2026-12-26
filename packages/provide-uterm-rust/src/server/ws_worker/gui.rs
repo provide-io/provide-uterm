@@ -250,7 +250,7 @@ async fn leased(
 ) -> Result<(HijackSession, Arc<dyn GraphicalSession>), ApiError> {
     let held = lease(state, path).await?;
     let taker = held.acquired_by.as_deref();
-    if taker.is_some_and(|taker| taker != principal.subject_id) {
+    if taker.is_some_and(|taker| taker != principal.person()) {
         return Err(ApiError::error(
             StatusCode::FORBIDDEN,
             "hijack lease not owned by caller",

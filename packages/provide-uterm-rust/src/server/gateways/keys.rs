@@ -244,20 +244,26 @@ impl SshKeys {
         Ok(self.transact(work).await?.0)
     }
 
-    /// The keys of one person, or of a whole tenant.
+    /// The caller's own keys or, `as_admin`, all that they answer for: their
+    /// tenant's, or everybody's if they have none.
     pub(super) async fn list_for(
         &self,
-        tenant_id: Option<String>,
-        subject_id: Option<String>,
+        caller: &Principal,
+        as_admin: bool,
     ) -> Result<Vec<SshKeyRecord>, ControlPlaneError> {
+        let (tenant_id, subject_id) = who(caller);
         let work = move |keys: &mut dyn SshKeyStore| {
-            keys.list_ssh_keys(tenant_id.as_deref(), subject_id.as_deref())
+            if as_admin && tenant_id.is_none() {
+                return keys.list_every_ssh_key();
+            }
+            let subject = (!as_admin).then_some(subject_id.as_str());
+            keys.list_ssh_keys(tenant_id.as_deref(), subject)
         };
         Ok(self.transact(work).await?.0)
     }
 
-    /// Removes a key that is the caller's own or, `as_admin`, of their tenant;
-    /// `None` if there is none.
+    /// Removes a key that is the caller's own or, `as_admin`, one that they
+    /// answer for; `None` if there is none.
     pub(super) async fn remove(
         &self,
         fingerprint: &str,
@@ -268,7 +274,9 @@ impl SshKeys {
         let fingerprint = fingerprint.to_owned();
         let work = move |keys: &mut dyn SshKeyStore| {
             let record = keys.get_ssh_key(&fingerprint)?.filter(|record| {
-                record.tenant_id == tenant_id && (as_admin || record.subject_id == subject_id)
+                let is_of_tenant = record.tenant_id == tenant_id;
+                is_of_tenant && record.subject_id == subject_id
+                    || as_admin && (is_of_tenant || tenant_id.is_none())
             });
             if record.is_some() {
                 keys.delete_ssh_key(&fingerprint)?;

@@ -11,6 +11,7 @@ use serde_json::{json, Map, Value};
 
 use crate::pycompat::{loads, str_value, truthy};
 use crate::server::error::{json_response, ApiError};
+use crate::server::routes_sessions::refuse_tenant;
 use crate::server::{read_body, AppState, AuthPrincipal, RegistryError, MAX_BODY_BYTES};
 use crate::serverauth::Role;
 
@@ -52,6 +53,7 @@ pub(super) async fn ingest(
         return Err(ApiError::with_body(StatusCode::BAD_REQUEST, body));
     };
     let unprocessable = |body| ApiError::with_body(StatusCode::UNPROCESSABLE_ENTITY, body);
+    refuse_tenant(&body)?;
     let event = text(&body, "event", "");
     if event != "open" && event != "close" {
         let body = json!({"error": "unknown_event", "event": event});
@@ -63,8 +65,20 @@ pub(super) async fn ingest(
     }
     let tty = text(&body, "tty", "");
     let session_id = format!("pam-{username}-{}", tty_slug(&tty));
+    let is_theirs = || async {
+        match state.registry.definition(&session_id).await {
+            Some(login) => state.authz.belongs(&principal, &login).await,
+            None => false,
+        }
+    };
     let action = if event == "close" {
-        match state.remove_session(&session_id).await {
+        // One of another tenant is not there: its login has not ended.
+        let result = if is_theirs().await {
+            state.remove_session(&session_id).await
+        } else {
+            Err(RegistryError::NotFound)
+        };
+        match result {
             Ok(()) | Err(RegistryError::NotFound) => "deleted",
             Err(error) => return Err(ApiError::from_registry(&session_id, &error)),
         }
@@ -82,14 +96,14 @@ pub(super) async fn ingest(
             "tags": ["pam", text(&body, "mode", "notify"), username],
             "recording_enabled": false,
             "owner": username,
+            "tenant_id": principal.tenant_id,
             "visibility": "operator",
         });
         let session = session.as_object().cloned().unwrap_or_default();
         match state.registry.create(session).await {
             Ok(_) => {}
             // The login is known already.
-            Err(RegistryError::Conflict(_))
-                if state.registry.definition(&session_id).await.is_some() => {}
+            Err(RegistryError::Conflict(_)) if is_theirs().await => {}
             Err(error) => return Err(ApiError::from_registry(&session_id, &error)),
         }
         "created"

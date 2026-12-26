@@ -323,7 +323,7 @@ async fn a_name_is_resolved_by_the_given_resolver() {
 fn an_answer_names_somebody_as_in_the_reference() {
     let golden = document("webhookanswers_golden.json");
     let rows = golden["idp_principal"].as_array().unwrap();
-    assert_eq!(rows.len(), 50);
+    assert_eq!(rows.len(), 62);
     let mut differ = Vec::new();
     for row in rows {
         let read = principal_from_answer(row["answer"].to_string().as_bytes(), "n", false);
@@ -333,7 +333,7 @@ fn an_answer_names_somebody_as_in_the_reference() {
             json!({
                 "claims": one.claims, "display_name": one.display_name,
                 "roles": roles, "scopes": one.scopes,
-                "subject_id": one.subject_id,
+                "subject_id": one.subject_id, "tenant_id": one.tenant_id,
             })
         });
         if got != row["principal"] {

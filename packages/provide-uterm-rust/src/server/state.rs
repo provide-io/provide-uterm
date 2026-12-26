@@ -29,7 +29,7 @@ use crate::controlplane::memory::MemoryEngine;
 use crate::controlplane::{Config as PlaneConfig, Engine};
 use crate::deckmux::DeckMuxPresence;
 use crate::fanout::{FanOutController, FanOutControllerConfig, FanOutPolicyGate};
-use crate::hub::{PrincipalRef, SharedClock, TermHub};
+use crate::hub::{BrowserConn, PrincipalRef, SharedClock, TermHub};
 use crate::serverauth::{
     identity_provider_from_config, operator_egress, policy_gate_from_config, ApiKeyStore,
     AuthorizationService, Capability, Egress, IdentityProvider, Principal, WebhookTelemetrySink,
@@ -180,14 +180,14 @@ impl ServerState {
     ///
     /// # Errors
     ///
-    /// 404 when there is no such session, 403 when it is not the caller's to
-    /// see.
+    /// 404 when there is no such session or it is another tenant's, 403 when it
+    /// is not the caller's to see.
     pub async fn readable_session(
         &self,
         principal: &Principal,
         session_id: &str,
     ) -> Result<Arc<SessionDefinition>, ApiError> {
-        let definition = self.session(session_id).await?;
+        let definition = self.known_session(principal, session_id).await?;
         if self.authz.can_read_session(principal, &definition).await {
             Ok(definition)
         } else {
@@ -207,7 +207,7 @@ impl ServerState {
         session_id: &str,
         capability: Capability,
     ) -> Result<Arc<SessionDefinition>, ApiError> {
-        let definition = self.session(session_id).await?;
+        let definition = self.known_session(principal, session_id).await?;
         let authz = &self.authz;
         let allowed = authz.can_drive_session(principal, &definition, capability);
         if allowed.await {
@@ -228,7 +228,7 @@ impl ServerState {
         principal: &Principal,
         session_id: &str,
     ) -> Result<Arc<SessionDefinition>, ApiError> {
-        let definition = self.session(session_id).await?;
+        let definition = self.known_session(principal, session_id).await?;
         let authz = &self.authz;
         let allowed = authz.can_read_session_without_link(principal, &definition);
         if allowed.await {
@@ -250,7 +250,7 @@ impl ServerState {
         session_id: &str,
         capability: Capability,
     ) -> Result<Arc<SessionDefinition>, ApiError> {
-        let definition = self.session(session_id).await?;
+        let definition = self.known_session(principal, session_id).await?;
         let allowed = self
             .authz
             .can_mutate_session(principal, &definition, capability)
@@ -281,9 +281,33 @@ impl ServerState {
         Ok(())
     }
 
-    async fn session(&self, session_id: &str) -> Result<Arc<SessionDefinition>, ApiError> {
-        let definition = self.registry.definition(session_id).await;
-        definition.ok_or_else(|| ApiError::unknown_session(session_id))
+    /// The definition of a session that is there for the caller. One that is not,
+    /// another tenant's say, is answered as one that does not exist.
+    pub(super) async fn known_session(
+        &self,
+        principal: &Principal,
+        session_id: &str,
+    ) -> Result<Arc<SessionDefinition>, ApiError> {
+        if let Some(definition) = self.registry.definition(session_id).await {
+            if self.authz.can_know_of(principal, &definition).await {
+                return Ok(definition);
+            }
+        }
+        Err(ApiError::unknown_session(session_id))
+    }
+
+    /// The caller as somebody the hub shows a session to.
+    pub(super) async fn reader(
+        &self,
+        principal: &Principal,
+        session: &SessionDefinition,
+    ) -> BrowserConn {
+        let who = Some(self.hub_principal(principal));
+        if self.authz.reaches(principal, session).await {
+            BrowserConn::recipient(who)
+        } else {
+            BrowserConn::onlooker(who)
+        }
     }
 
     /// A caller as the hub knows them, to redact a REST answer by

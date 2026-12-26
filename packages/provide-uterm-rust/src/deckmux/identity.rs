@@ -15,6 +15,7 @@ use super::presence::UserPresence;
 use super::service::Principal;
 use super::MAX_JSON_DEPTH;
 use crate::ctrlmsg::SignedIdentity;
+use crate::people::identity_in;
 use crate::pycompat::{dumps_map_bounded, is_py_space, DumpsLimits, DumpsOptions};
 
 /// Largest canonical claims encoding accepted: the reference's 1 MiB control
@@ -169,6 +170,10 @@ impl IdentityPrincipal {
 }
 
 impl Principal for IdentityPrincipal {
+    fn person(&self) -> String {
+        identity_in(None, self.subject_id())
+    }
+
     fn subject_id(&self) -> &str {
         &self.identity.subject
     }

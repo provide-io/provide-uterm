@@ -13,6 +13,7 @@ use crate::deckmux::{
 };
 #[cfg(not(mutation_core))]
 use crate::hub::encode_worker_frame;
+use crate::people::identity_in;
 use crate::pycompat::loads;
 
 #[derive(Default)]
@@ -65,6 +66,9 @@ impl Principal for Named {
     fn subject_id(&self) -> &str {
         self.0
     }
+    fn person(&self) -> String {
+        identity_in(Some("acme"), self.0)
+    }
     fn display_name(&self) -> Option<&str> {
         self.1
     }
@@ -75,6 +79,9 @@ struct SubjectOnly;
 impl Principal for SubjectOnly {
     fn subject_id(&self) -> &'static str {
         "svc-456"
+    }
+    fn person(&self) -> String {
+        "/svc-456".to_owned()
     }
 }
 
@@ -129,12 +136,12 @@ fn connect_principal_variants() {
     let u = user("w1", &Named("user-123", Some("Alice Smith")));
     assert_eq!(
         (&u["name"], &u["user_id"], &u["initials"]),
-        (&json!("Alice Smith"), &json!("user-123"), &json!("AS"))
+        (&json!("Alice Smith"), &json!("acme/user-123"), &json!("AS"))
     );
     let u = user("w2", &SubjectOnly);
     assert_eq!(
         (&u["name"], &u["user_id"]),
-        (&json!("svc-456"), &json!("svc-456"))
+        (&json!("svc-456"), &json!("/svc-456"))
     );
     assert_eq!(
         user("w3", &Named("sre:carol", Some("")))["name"],
@@ -149,7 +156,7 @@ fn connect_principal_variants() {
     assert_eq!(
         (&u["user_id"], &u["name"], &u["initials"], &u["role"]),
         (
-            &json!("sre:alice"),
+            &json!("/sre:alice"),
             &json!("Alice Smith"),
             &json!("AS"),
             &json!("admin")
@@ -205,7 +212,7 @@ fn disconnect_authenticated_and_ghost() {
         .expect("ghost");
     assert_eq!(hub.count(), 0);
     d.on_browser_disconnect("w1", &ws).expect("leave");
-    assert_eq!(hub.last().1["user_id"], "sre:alice");
+    assert_eq!(hub.last().1["user_id"], "acme/sre:alice");
 }
 
 #[test]
@@ -223,11 +230,14 @@ fn presence_update_broadcasts_all_cursor_fields() {
     d.handle_message("w1", &ws, &msg, Some(&ALICE)).expect("ok");
     let sent = hub.last().1;
     assert_eq!(sent["type"], "presence_update");
-    assert_eq!(sent["user_id"], "sre:alice");
+    assert_eq!(sent["user_id"], "acme/sre:alice");
     for (key, value) in obj(fields) {
         assert_eq!(sent[&key], value, "{key}");
     }
-    let stored = d.get_presence_store("w1").get("sre:alice").expect("alice");
+    let stored = d
+        .get_presence_store("w1")
+        .get("acme/sre:alice")
+        .expect("alice");
     assert_eq!(stored.total_lines, json!(9));
 }
 
@@ -585,4 +595,60 @@ fn nothing_is_kept_once_nobody_is_left() {
     assert_eq!(json!(sync), golden["sync_again"]);
     say(&again, json!({"type": "control_request"}));
     assert_eq!(wire(&hub), golden["broadcast_on_grant"]);
+}
+
+struct Namesake(Option<&'static str>, &'static str);
+
+impl Principal for Namesake {
+    fn subject_id(&self) -> &str {
+        self.1
+    }
+    fn person(&self) -> String {
+        identity_in(self.0, self.1)
+    }
+}
+
+/// People of one name who are of two tenants, or of none, are not each other.
+#[test]
+fn namesakes_are_told_apart() {
+    let golden = &read_golden()["namesakes"];
+    let (d, hub) = service();
+    let people = [
+        Namesake(Some("acme"), "alice"),
+        Namesake(Some("globex"), "alice"),
+        Namesake(None, "alice"),
+        Namesake(None, "acme/alice"),
+    ];
+    let tabs = [Numbered(1), Numbered(2), Numbered(3), Numbered(4)];
+    let mut last = None;
+    for (tab, person) in tabs.iter().zip(&people) {
+        last = Some(d.on_browser_connect("w1", tab, "viewer", Some(person)));
+    }
+    assert_eq!(json!(last.unwrap().unwrap()), golden["last_sync"]);
+    hub.reset();
+    let steps = [
+        ("asks", 0, json!({"type": "control_request"})),
+        ("a_namesake_asks", 1, json!({"type": "control_request"})),
+        (
+            "one_without_a_tenant_asks",
+            2,
+            json!({"type": "control_request"}),
+        ),
+        (
+            "a_namesake_moves",
+            1,
+            json!({"type": "presence_update", "scroll_line": 7}),
+        ),
+        ("types", 2, json!({"type": "queued_input", "keys": "ls"})),
+        ("gives_it_back", 0, json!({"type": "control_request"})),
+    ];
+    assert_eq!(golden["steps"].as_object().unwrap().len(), steps.len());
+    for (name, index, message) in steps {
+        let person = Some(&people[index] as &dyn Principal);
+        d.handle_message("w1", &tabs[index], &obj(message), person)
+            .unwrap();
+        assert_eq!(wire(&hub), golden["steps"][name], "{name}");
+    }
+    d.on_browser_disconnect("w1", &tabs[2]).unwrap();
+    assert_eq!(wire(&hub), golden["broadcast_on_leave"]);
 }

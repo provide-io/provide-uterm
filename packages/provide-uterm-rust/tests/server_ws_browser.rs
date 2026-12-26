@@ -433,7 +433,7 @@ async fn commands_to_a_group() {
         .server
         .state()
         .fanout
-        .create_group(group, "admin1")
+        .create_group(group, "/admin1")
         .unwrap();
 
     let (mut viewer, _) = browser(&server, "s", &server.tokens.viewer).await;

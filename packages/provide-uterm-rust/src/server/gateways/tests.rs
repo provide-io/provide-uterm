@@ -336,6 +336,8 @@ impl Server {
                 "action": record["action"],
                 "session_id": record["session_id"],
                 "principal": record["principal"],
+                "tenant_id": record["tenant_id"],
+                "session_tenant_id": record["session_tenant_id"],
                 "detail": record["detail"],
             })
         });
@@ -376,7 +378,13 @@ async fn replay(scenario: &Value) {
         };
         assert_eq!(answer, step["answer"], "{what}");
         assert_eq!(server.closed(&order).await, step["closed"], "{what}");
-        assert_eq!(server.audited(), step["audit"], "{what}");
+        let mut audit = step["audit"].clone();
+        for record in audit.as_array_mut().unwrap() {
+            // It is left out there where the reference says nothing of a session.
+            let record = record.as_object_mut().unwrap();
+            record.entry("session_tenant_id").or_insert(Value::Null);
+        }
+        assert_eq!(server.audited(), audit, "{what}");
     }
     server.end().await;
 }
@@ -385,7 +393,7 @@ async fn replay(scenario: &Value) {
 async fn scenarios_golden() {
     let corpus = corpus();
     let scenarios = corpus["scenarios"].as_array().unwrap();
-    assert_eq!(scenarios.len(), 10);
+    assert_eq!(scenarios.len(), 11);
     for scenario in scenarios {
         Box::pin(replay(scenario)).await;
     }

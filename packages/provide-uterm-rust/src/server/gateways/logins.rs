@@ -475,12 +475,15 @@ async fn record(
             "act": said.act.as_str(),
         })));
     }
+    let session_id = said.and_then(|said| said.session_id.as_deref());
+    let session_id = session_id.unwrap_or("");
+    let session_tenant = state.hub.session_tenant(session_id).await;
     Audit {
         action,
         principal: key.map_or("", |key| &key.subject_id),
-        session_id: said
-            .and_then(|said| said.session_id.as_deref())
-            .unwrap_or(""),
+        tenant_id: key.and_then(|key| key.tenant_id.as_deref()),
+        session_id,
+        session_tenant_id: session_tenant.as_deref(),
         source: peer,
         detail: Value::Object(detail),
     }

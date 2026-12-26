@@ -43,6 +43,13 @@ pub trait BrowserSocket: Send + Sync {
     fn principal(&self) -> Option<PrincipalRef> {
         None
     }
+
+    /// Whether it is there to watch a public session of a tenant that its person
+    /// is not of. It gets the terminal, and neither meets the people in the
+    /// session nor hears what they are about to do.
+    fn only_watches(&self) -> bool {
+        false
+    }
 }
 
 /// The worker side of a terminal session.
@@ -148,7 +155,10 @@ handle!(
     WorkerSocket
 );
 
-struct Recipient(Option<PrincipalRef>);
+struct Recipient {
+    principal: Option<PrincipalRef>,
+    only_watches: bool,
+}
 
 #[async_trait]
 impl BrowserSocket for Recipient {
@@ -157,7 +167,11 @@ impl BrowserSocket for Recipient {
     }
 
     fn principal(&self) -> Option<PrincipalRef> {
-        self.0.clone()
+        self.principal.clone()
+    }
+
+    fn only_watches(&self) -> bool {
+        self.only_watches
     }
 }
 
@@ -166,6 +180,19 @@ impl BrowserConn {
     /// by the policy of its requester. Nothing can be sent to it.
     #[must_use]
     pub fn recipient(principal: Option<PrincipalRef>) -> Self {
-        Self::new(Recipient(principal))
+        Self::new(Recipient {
+            principal,
+            only_watches: false,
+        })
+    }
+
+    /// As [`Self::recipient`], for somebody who only watches the session
+    /// ([`BrowserSocket::only_watches`]).
+    #[must_use]
+    pub fn onlooker(principal: Option<PrincipalRef>) -> Self {
+        Self::new(Recipient {
+            principal,
+            only_watches: true,
+        })
     }
 }

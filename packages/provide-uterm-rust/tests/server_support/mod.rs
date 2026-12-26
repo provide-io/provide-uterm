@@ -191,6 +191,13 @@ impl TestServer {
         self.registry.insert(session(id, owner, visibility));
     }
 
+    /// A session of a tenant.
+    pub fn add_session_of(&self, tenant: &str, id: &str, owner: Option<&str>, visibility: &str) {
+        let mut session = session(id, owner, visibility);
+        session.tenant_id = Some(tenant.to_owned());
+        self.registry.insert(session);
+    }
+
     /// GET as the holder of `token`; an empty one is nobody.
     pub async fn get(&self, path: &str, token: &str) -> Reply {
         self.send("GET", path, token, None).await

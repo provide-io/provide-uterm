@@ -539,6 +539,7 @@ fn profile(id: &str, owner: &str, visibility: ProfileVisibility) -> ConnectionPr
     ConnectionProfile {
         profile_id: id.to_owned(),
         owner: owner.to_owned(),
+        tenant_id: None,
         name: "P".to_owned(),
         connector_type: ProfileConnector::Ssh,
         host: None,

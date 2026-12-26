@@ -106,6 +106,12 @@ impl TermHub {
         }
     }
 
+    /// The tenant of the session at `worker_id`, for a gate and the audit log.
+    pub async fn session_tenant(&self, worker_id: &str) -> Option<String> {
+        let resolver = self.config().resolve_browser_role.as_ref()?;
+        resolver.session_tenant(worker_id).await
+    }
+
     /// Describes `ws` to a gate. A full principal's roles override the role
     /// the browser connected with. Only the subject and role names are passed
     /// on, never claims.
@@ -130,6 +136,7 @@ impl TermHub {
             None => ws.socket().principal(),
         };
         let mut client_id = ANONYMOUS.to_owned();
+        let mut tenant_id = None;
         let mut metadata = Map::new();
         match principal {
             Some(PrincipalRef::Principal(principal)) => {
@@ -143,6 +150,7 @@ impl TermHub {
                     json!({"subject_id": principal.subject_id, "roles": principal.roles}),
                 );
                 client_id = principal.subject_id;
+                tenant_id = principal.tenant_id;
             }
             Some(PrincipalRef::Name(name)) if !name.is_empty() => {
                 metadata.insert("principal".to_owned(), Value::String(name.clone()));
@@ -153,6 +161,8 @@ impl TermHub {
         Ok(PolicyContext {
             worker_id: worker_id.to_owned(),
             client_id,
+            tenant_id,
+            session_tenant_id: self.session_tenant(worker_id).await,
             role,
             action: action.map(str::to_owned),
             metadata,

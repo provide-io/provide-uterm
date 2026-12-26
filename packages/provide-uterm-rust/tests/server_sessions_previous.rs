@@ -227,7 +227,7 @@ async fn a_listing_has_the_summary_and_a_read_the_screen() {
     let ended_at = entry["ended_at"].take();
     assert!(ended_at.as_f64().unwrap() > 0.0);
     let expected = json!({"id": BOB_PRIVATE, "display_name": "bob (pts/1) [live]",
-        "owner": "bob", "cols": 90, "rows": 30, "ended_at": null});
+        "owner": "bob", "tenant_id": null, "cols": 90, "rows": 30, "ended_at": null});
     assert_eq!(entry, expected);
 
     let read = kept
@@ -236,7 +236,7 @@ async fn a_listing_has_the_summary_and_a_read_the_screen() {
         .json();
     assert_eq!(read["screen"], "alice's private secret");
     assert_eq!(read["scrollback"], json!(["one", "two"]));
-    assert_eq!(read.as_object().unwrap().len(), 8);
+    assert_eq!(read.as_object().unwrap().len(), 9);
     kept.server.stop().await;
 }
 

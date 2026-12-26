@@ -302,11 +302,22 @@ async fn worker_access(
     let worker_id = worker_id.unwrap_or_default();
     let (denied, reason) = match access {
         WorkerAccess::Admin => {
-            if state.authz.is_admin(&principal).await {
+            let refused = || ApiError::forbidden("admin role required");
+            if !state.authz.is_admin(&principal).await {
+                (refused(), "admin_required")
+            } else if principal.tenant_id.is_none() {
+                // The hub knows workers that no session describes, and says
+                // which it does not.
                 return Ok(());
+            } else {
+                match state.known_session(&principal, worker_id).await {
+                    Ok(session) if state.authz.belongs(&principal, &session).await => {
+                        return Ok(());
+                    }
+                    Ok(_) => (refused(), "admin_required"),
+                    Err(unknown) => (unknown, "unknown_session"),
+                }
             }
-            let denied = ApiError::forbidden("admin role required");
-            (denied, "admin_required")
         }
         WorkerAccess::Read => match state.readable_session(&principal, worker_id).await {
             Ok(_) => return Ok(()),

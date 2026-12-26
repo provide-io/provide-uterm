@@ -24,6 +24,7 @@ use super::router_redaction::is_content;
 use super::socket::BrowserConn;
 use super::termhub::TermHub;
 use crate::bridge::InputMode;
+use crate::people::identity_in;
 
 /// Longest wait for a socket to close, and for a token to become ready.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -90,13 +91,13 @@ fn scan_events_for_resume(events: &VecDeque<Arc<Event>>) -> bool {
         .unwrap_or(true)
 }
 
-/// The subject whose connections are counted. Anonymous connections are not.
+/// The person whose connections are counted. Anonymous connections are not.
 fn quota_subject(ws: &BrowserConn) -> Option<String> {
     match ws.socket().principal() {
         Some(PrincipalRef::Principal(p))
             if !p.subject_id.is_empty() && p.subject_id != "anonymous" =>
         {
-            Some(p.subject_id)
+            Some(identity_in(p.tenant_id.as_deref(), &p.subject_id))
         }
         _ => None,
     }
