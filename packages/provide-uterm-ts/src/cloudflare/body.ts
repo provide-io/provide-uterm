@@ -12,6 +12,7 @@
  */
 
 import { parseJson } from "../control-channel/index.ts";
+import { pyStrip } from "../pycompat/str.ts";
 import { jsonResponse } from "./http.ts";
 
 /** The most of a body that is read, in bytes, whatever it says of its length. What every server has. */
@@ -64,7 +65,7 @@ export function bodyProblem(body: unknown, fields: BodyFields): string | undefin
 }
 
 /**
- * Read a body. One that is missing, or not JSON, says nothing.
+ * Read a body. One that is missing says nothing; one that is not JSON was to say something, so it is refused.
  *
  * @param said - What a refusal's text is called in the answer.
  */
@@ -73,16 +74,20 @@ export async function readBody(request: Request, fields: BodyFields, said = "err
   if (text === undefined) {
     return { refusal: jsonResponse({ [said]: "request body too large" }, 413) };
   }
-  let body: unknown;
-  try {
-    body = parseJson(text);
-  } catch {
-    return { fields: {} };
-  }
+  const body = pyStrip(text) === "" ? {} : parsed(text);
   const problem = bodyProblem(body, fields);
   return problem === undefined
     ? { fields: body as Record<string, unknown> }
     : { refusal: jsonResponse({ [said]: problem }, 422) };
+}
+
+/** What a text says, or nothing if it is not JSON, and so no object either. */
+export function parsed(text: string): unknown {
+  try {
+    return parseJson(text);
+  } catch {
+    return undefined;
+  }
 }
 
 /** A body's text, or nothing of one that is too long. */

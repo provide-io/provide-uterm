@@ -351,11 +351,25 @@ describe("the sessions there are", () => {
       status,
       status === 200
         ? { ok: true, deleted: row.deleted }
-        : { error: said?.replace(" and older_than_s", "") ?? "request body must be a JSON object" },
+        : {
+            error:
+              said?.replace(" and older_than_s", "").replace(/stopped$/, "stopped, waiting") ??
+              "request body must be a JSON object",
+          },
     ]);
     const left = status === 200 ? row.left : everybody;
     expect([...edge.kv.entries.keys()]).toEqual(left.map((id) => `session:${id}`));
     expect(edge.asked.map(({ name }) => name)).toEqual(everybody.filter((id) => !left.includes(id)));
+  });
+
+  it("are deleted while they wait for a worker, which is a state of the edge alone", async () => {
+    const edge = new Edge();
+    edge.answer = async () => Response.json({ ok: true });
+    for (const state of ["waiting", "stopped"]) {
+      edge.kv.entries.set(`session:${state}`, JSON.stringify({ session_id: state, lifecycle_state: state }));
+    }
+    expect(await remove(edge, { filter: { state: "waiting" } })).toEqual([200, { ok: true, deleted: 1 }]);
+    expect([...edge.kv.entries.keys()]).toEqual(["session:stopped"]);
   });
 
   it("are all kept when more is said than is read", async () => {
@@ -406,13 +420,17 @@ describe("a session that is asked for", () => {
     const [, made] = (await connect(edge, body, "admin")) as [number, Record<string, unknown>];
     expect(made).toMatchObject(body);
     expect(made.session_id).toMatch(/^ushell-/);
-    const [status] = (await connect(edge, "not JSON")) as [number];
-    expect(status).toBe(200);
+    for (const blank of ["", " \n"]) {
+      expect(await connect(edge, blank)).toMatchObject([200, { connector_type: "shell" }]);
+    }
   });
 
   it.each([
     [[], "request body must be a JSON object"],
     ["null", "request body must be a JSON object"],
+    ["not JSON", "request body must be a JSON object"],
+    ['{"tags": NaN}', "request body must be a JSON object"],
+    ['{"tags": -Infinity}', "request body must be a JSON object"],
     [{ connector_type: 1 }, "connector_type must be a string"],
     [{ display_name: {} }, "display_name must be a string"],
     [{ input_mode: true }, "input_mode must be a string"],

@@ -10,9 +10,8 @@
  * Whoever gets here has been let in; what they may see is decided here.
  */
 
-import { parseJson } from "../control-channel/index.ts";
 import { validateGlobalCapabilities } from "./api-dispatch.ts";
-import { bodyProblem, readBody, readText } from "./body.ts";
+import { bodyProblem, parsed, readBody, readText } from "./body.ts";
 import { createSession, type GlobalHandler, type GlobalRequest, mayConnectBy, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
 import { isAdmin, isAdminOf, isOwnerOf, mayMake, type Principal, reaches } from "./jwt.ts";
@@ -51,8 +50,8 @@ const listSessions: GlobalHandler = async ({ env, principal }) => {
 const makeSession: GlobalHandler = async () =>
   jsonResponse({ error: "session_create_unsupported", supported: false }, 501);
 
-/** The states that sessions can be chosen by. */
-const STATES = ["error", "running", "starting", "stopped"];
+/** The states that sessions can be chosen by: the hosted server's, and that of one that no worker has come to yet. */
+const STATES = ["error", "running", "starting", "stopped", "waiting"];
 
 /**
  * The state that the sessions are in which are to go, or an empty one for all of them.
@@ -66,12 +65,7 @@ async function chosenState(request: Request): Promise<string | Response> {
   if (text === undefined) {
     return refuse("request body too large", 413);
   }
-  let body: unknown;
-  try {
-    body = parseJson(text);
-  } catch {
-    // Nor is it an object then.
-  }
+  const body = parsed(text);
   const problem = bodyProblem(body, {});
   if (problem !== undefined) {
     return refuse(problem);

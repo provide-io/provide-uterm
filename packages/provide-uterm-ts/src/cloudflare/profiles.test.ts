@@ -81,13 +81,14 @@ describe("a new profile", () => {
     expect(profile).toEqual({ ...DEFAULTS, ...asked, profile_id: expect.stringMatching(/^profile-/) });
   });
 
-  it("is a plain one when what is sent is not JSON", async () => {
-    expect((await as("ann", "POST", "", "{"))[1]).toMatchObject(DEFAULTS);
+  it("is a plain one when nothing is sent", async () => {
+    expect((await as("ann", "POST", "", " "))[1]).toMatchObject(DEFAULTS);
   });
 
   it.each([
     [[], "request body must be a JSON object"],
     ['"text"', "request body must be a JSON object"],
+    ["{", "request body must be a JSON object"],
     [{ name: 1 }, "name must be a string"],
     [{ port: "22" }, "port must be a port number"],
     [{ port: -1 }, "port must be a port number"],
