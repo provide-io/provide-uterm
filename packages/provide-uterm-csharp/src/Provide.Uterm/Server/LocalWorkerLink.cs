@@ -31,10 +31,10 @@ namespace Provide.Uterm.Server;
 /// makes. Nothing here fakes a lease: a hub that has no link registered still
 /// refuses with <c>no_worker</c>.
 ///
-/// <para>The one thing it is not is a poll loop. The reference's bridge also
-/// drains <c>connector.poll_messages()</c> in the background; ushell produces
-/// nothing there but the welcome frames (already drained at start-up) and the
-/// frames of an animation, which the connector hands over as they come.</para>
+/// <para>A connector with another side is read as long as it has one
+/// (<see cref="ServeAsync"/>), in turn with what is answered, so that all frames go out in
+/// their order. The others say nothing by themselves but the frames of an animation, which
+/// they hand over as they come.</para>
 ///
 /// <para>As with a socket, the hub does not wait for what a payload makes the worker
 /// do: a send that waited for a command that asks the web would pass the hub's time limit
@@ -66,6 +66,7 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     private Task _answered = Task.CompletedTask;
     private long _waitingChars;
     private volatile bool _isActive;
+    private volatile bool _isReplaced;
 
     internal Func<string, CancellationToken, Task>? SendOverride { get; set; }
 
@@ -142,6 +143,75 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
 
     public bool IsActive => _isActive;
 
+    /// <summary>Another worker of the session stands now.</summary>
+    void IWorkerWs.Replaced()
+    {
+        _isReplaced = true;
+        Abort();
+    }
+
+    /// <summary>Show what the connector's other side says until something ends that, and return what.</summary>
+    internal async Task<LinkEnd> ServeAsync(CancellationToken cancellationToken)
+    {
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _ended.Token);
+        try
+        {
+            if (_connector is not IPolledConnector polled) await Task.Delay(Timeout.Infinite, over.Token).ConfigureAwait(false);
+            else
+            {
+                do await polled.WaitForOutputAsync(over.Token).ConfigureAwait(false);
+                while (await TellAsync(_ => polled.Poll()).ConfigureAwait(false));
+                return LinkEnd.UpstreamEnded;
+            }
+        }
+        catch (OperationCanceledException) when (over.IsCancellationRequested)
+        {
+            // By whom is said below.
+        }
+
+        return cancellationToken.IsCancellationRequested ? LinkEnd.Stopped : _isReplaced ? LinkEnd.Replaced : LinkEnd.Dropped;
+    }
+
+    /// <summary>
+    /// Ask the connector for something when what came before is answered, and show what it
+    /// gives. Returns whether it still has another side.
+    /// </summary>
+    internal async Task<bool> TellAsync(Func<IHostedConnector, IReadOnlyList<Dictionary<string, object?>>> ask)
+    {
+        var (before, turn) = TakeTurn();
+        await before.ConfigureAwait(false);
+        try
+        {
+            await PublishAsync(ask(_connector), CancellationToken.None).ConfigureAwait(false);
+            return _connector.IsConnected();
+        }
+        finally
+        {
+            turn.SetResult();
+        }
+    }
+
+    /// <summary>Record what ended this connection of a session that goes on.</summary>
+    internal async Task RecordFailureAsync(string error)
+    {
+        if (_recorder is null) return;
+        var entries = new List<Event>();
+        _recorder.Failed(error, entries);
+        await _recorder.WriteAsync(entries).ConfigureAwait(false);
+    }
+
+    /// <summary>The next place in the order of what is answered: what it comes after, and what to end it with.</summary>
+    private (Task Before, TaskCompletionSource Turn) TakeTurn()
+    {
+        var turn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            var before = _answered;
+            _answered = turn.Task;
+            return (before, turn);
+        }
+    }
+
     /// <summary>The worker is gone: a command under way ends, and its answer goes nowhere.</summary>
     public void Abort()
     {
@@ -162,14 +232,7 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
 
     private async Task HandOverAsync(string payload, CancellationToken cancellationToken)
     {
-        Task before;
-        var turn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (_gate)
-        {
-            before = _answered;
-            _answered = turn.Task;
-        }
-
+        var (before, turn) = TakeTurn();
         var crowded = Interlocked.Add(ref _waitingChars, payload.Length) > MaxWaitingChars;
         var published = AnswerAndPublishAsync(before, turn, payload);
         try
@@ -305,4 +368,20 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
 
         return true;
     }
+}
+
+/// <summary>What ended a <see cref="LocalWorkerLink"/>.</summary>
+internal enum LinkEnd
+{
+    /// <summary>The session was stopped.</summary>
+    Stopped,
+
+    /// <summary>The other side of the connector has ended, and all it said was shown.</summary>
+    UpstreamEnded,
+
+    /// <summary>Another worker took the session over.</summary>
+    Replaced,
+
+    /// <summary>The hub let go of it.</summary>
+    Dropped,
 }

@@ -13,7 +13,7 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import type { ReadStream, WriteStream } from "node:tty";
-import { keepLastOutput, nodePty, TerminalInput } from "../pty/index.ts";
+import { spawnInTerminal, TerminalInput } from "../pty/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import type { BridgeSource } from "./share.ts";
 
@@ -132,14 +132,12 @@ export async function spawnTerminal(
   [file, ...args]: readonly [string, ...string[]],
   env: Environment,
 ): Promise<SharedTerminal> {
-  const pty = await nodePty();
-  const child = pty.spawn(file, args, {
+  const child = await spawnInTerminal(file, args, {
     env: Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
     cwd: process.cwd(),
     // Bytes, and not text it decoded.
     encoding: null,
   });
-  keepLastOutput(child);
   const unread = new Unread((room) => void (room ? child.resume() : child.pause()));
   child.onData((data) => unread.add(data as unknown as Uint8Array));
   const input = new TerminalInput(child, getLogger("provide.uterm.cli"));

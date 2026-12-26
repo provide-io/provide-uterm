@@ -299,6 +299,9 @@ public sealed class SessionDefinition
     /// </summary>
     public static readonly IReadOnlyList<string> HostConnectorTypes = ["pty", "pty_capture"];
 
+    /// <summary>Whether a session of this type is a connection to another server.</summary>
+    internal static bool ConnectsElsewhere(string connectorType) => connectorType is "ssh" or "telnet" or "websocket";
+
     /// <summary>What <see cref="ConnectorType"/> may be.</summary>
     public static readonly IReadOnlyList<string> ConnectorTypes = ["pty", "shell", "ssh", "telnet", "ushell", "websocket"];
 

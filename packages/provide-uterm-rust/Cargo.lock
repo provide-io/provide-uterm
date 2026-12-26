@@ -2579,6 +2579,7 @@ dependencies = [
  "tower",
  "url",
  "uuid",
+ "weezl",
  "zeroize",
 ]
 

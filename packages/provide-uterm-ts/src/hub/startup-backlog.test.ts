@@ -265,8 +265,10 @@ describe("a browser that is being greeted", () => {
 
   it("asks its own worker for a screen in place of the output it lost", async () => {
     await register();
+    state().lastSnapshot = { screen: "last" };
     await print("a".repeat(2 ** 20 + 1));
     await greeted();
+    expect(browser.got).toEqual([{ type: "snapshot", screen: "last" }]);
     expect(hub.asked).toEqual([[WORKER, browser]]);
   });
 

@@ -146,7 +146,7 @@ public sealed class SessionLifecycleParityTests
         }
     }
 
-    /// <summary>An <see cref="ISessionRegistry"/> whose <c>StartSession</c> throws for one id.</summary>
+    /// <summary>An <see cref="ISessionRegistry"/> whose <c>Report</c> throws for one id.</summary>
     private sealed class FailingStartRegistry : ISessionRegistry
     {
         private readonly InMemorySessionRegistry _inner;
@@ -160,8 +160,8 @@ public sealed class SessionLifecycleParityTests
             _message = message;
         }
 
-        public SessionStatus? StartSession(string sessionId) =>
-            sessionId == _failingId ? throw new InvalidOperationException(_message) : _inner.StartSession(sessionId);
+        public SessionStatus? Report(string sessionId, Action<SessionStatus> change) =>
+            sessionId == _failingId ? throw new InvalidOperationException(_message) : _inner.Report(sessionId, change);
 
         public bool TryGetDefinition(string sessionId, out SessionDefinition definition) =>
             _inner.TryGetDefinition(sessionId, out definition);
@@ -176,8 +176,6 @@ public sealed class SessionLifecycleParityTests
         public bool Delete(string sessionId) => _inner.Delete(sessionId);
 
         public SessionStatus? StopSession(string sessionId) => _inner.StopSession(sessionId);
-
-        public SessionStatus? RestartSession(string sessionId) => _inner.RestartSession(sessionId);
 
         public SessionStatus? ClearSession(string sessionId) => _inner.ClearSession(sessionId);
 
@@ -221,9 +219,7 @@ public sealed class SessionLifecycleParityTests
 
         registry.TryGetStatus("provide-shell", out var initial);
         seen.Add(initial.LifecycleState);
-        seen.Add(registry.StartSession("provide-shell")?.LifecycleState);
         seen.Add(registry.StopSession("provide-shell")?.LifecycleState);
-        seen.Add(registry.RestartSession("provide-shell")?.LifecycleState);
         registry.MarkWorker("provide-shell", online: false, isHijacked: false, inputMode: "open");
         registry.TryGetStatus("provide-shell", out var offline);
         seen.Add(offline.LifecycleState);

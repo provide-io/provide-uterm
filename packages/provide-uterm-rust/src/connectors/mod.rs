@@ -6,10 +6,11 @@
 //!
 //! [`build`] makes a [`Connector`] of a named type from its
 //! `connector_config`: `telnet`, `ssh` and `websocket` dial a remote host,
-//! `shell` is a demonstration that lives in memory, `pty` runs a program of this
-//! machine, and `pty_capture` watches a shell somebody else runs. All but the
-//! demonstration drive a [`TransportSession`]. A server lets only its admins set
-//! up the last two.
+//! `shell` is a demonstration that lives in memory, `ushell` runs a few commands
+//! of its own ([`crate::shell`]), `pty` runs a program of this machine, and
+//! `pty_capture` watches a shell somebody else runs. All but the first two drive
+//! a [`TransportSession`]. A server lets only its admins set up `ushell` and the
+//! last two.
 //!
 //! [`register`] adds a type of your own. A [`TransportConnector`] around a
 //! [`ConnectionTransport`](crate::transports::ConnectionTransport) does all of
@@ -30,6 +31,7 @@ pub mod peer;
 mod registry;
 mod remote;
 mod shell;
+mod ushell;
 mod wsurl;
 
 #[cfg(unix)]
@@ -65,6 +67,8 @@ pub use capturetransport::{CaptureTransport, ResizeHook, MAX_REDRAW_BYTES};
 pub use peer::EgressBlocked;
 #[cfg(unix)]
 pub use ptytransport::PtyTransport;
+pub(crate) use ushell::ushell;
+
 pub use registry::{build, register, registered_types, Factory};
 
 #[cfg(unix)]
@@ -91,6 +95,9 @@ pub enum ConnectorError {
     /// A configuration value that cannot be used. Never quotes a credential.
     #[error("{0}")]
     InvalidConfig(String),
+    /// More was typed than the session can still hear.
+    #[error("the session is busy: what was typed is lost")]
+    Busy,
     /// An input mode other than `open` or `hijack`.
     #[error("invalid mode: {0}")]
     InvalidMode(String),
@@ -150,6 +157,8 @@ pub struct OutputEvent {
 pub enum Notice<'a> {
     /// Bytes off the wire, before the emulator has seen them.
     Output(&'a [u8]),
+    /// Text put out by what has no emulator.
+    Text(&'a str),
     /// The screen is another one, and no output says so.
     Repaint,
     /// Somebody typed a command that says who may type from now on.

@@ -61,12 +61,15 @@ public sealed class Principal
     /// <summary>Whether the caller holds a tunnel link and did not sign in.</summary>
     public bool IsOnlyALink => Link is not null && Link.SubjectId == SubjectId;
 
+    /// <summary>Whoever holds <paramref name="link"/> and did not sign in: they go by its name, and have no role of their own.</summary>
+    public static Principal WithOnly(Principal link) => new() { SubjectId = link.SubjectId, Link = link };
+
     /// <summary>
     /// Whoever signed in as this one and holds <paramref name="link"/>, or none. Somebody
     /// who did not sign in goes by the link's name, and by that alone.
     /// </summary>
     public Principal With(Principal? link) => link is not null && SubjectId == "anonymous"
-        ? new() { SubjectId = link.SubjectId, Link = link }
+        ? WithOnly(link)
         : new()
         {
             SubjectId = SubjectId,

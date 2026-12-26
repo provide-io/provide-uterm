@@ -124,20 +124,25 @@ async fn snapshot() {
     let mut snapshot = Value::Object(requested[0].clone());
     assert!(snapshot["ts"].take().as_f64().unwrap() > 1.6e9);
     let hash = snapshot["screen_hash"].take();
-    let screen = format!("ushell my-session\r\n{PROMPT}");
+    // The welcome was not polled, and nothing is said of it.
     assert_eq!(
         snapshot,
         json!({
-            "type": "snapshot", "screen": screen, "screen_hash": null,
-            "cursor": {"x": PROMPT.chars().count(), "y": 1}, "cols": 80, "rows": 24,
+            "type": "snapshot", "screen": "", "screen_hash": null,
+            "cursor": {"x": 0, "y": 0}, "cols": 80, "rows": 24,
             "cursor_at_end": true, "has_trailing_space": false,
             "prompt_detected": {"prompt_id": "ushell_prompt"}, "ts": null,
         })
     );
     assert_eq!(hash.as_str().unwrap().len(), 16);
-    assert_ne!(connector("other").snapshot()["screen_hash"], hash);
+    assert_eq!(connector("other").snapshot()["screen_hash"], hash);
 
-    // The last output is what a late viewer sees.
+    // A late viewer sees what the others see.
+    c.poll_messages().await;
+    let welcome = c.snapshot();
+    assert_eq!(welcome["screen"], json!(format!("{BANNER}{PROMPT}")));
+    assert_eq!(welcome["cursor"]["x"], json!(PROMPT.chars().count()));
+    assert_ne!(welcome["screen_hash"], hash);
     c.handle_input("clear\rab").await;
     let snapshot = c.snapshot();
     assert_eq!(snapshot["screen"], json!(format!("{CLEAR_SCREEN}{PROMPT}")));
@@ -174,7 +179,8 @@ async fn animations_play_at_their_speed() {
         assert_eq!(data(&c.poll_messages().await), ["f1"], "{fps}");
         sleep(delay).await;
         assert_eq!(data(&c.poll_messages().await), ["f2", PROMPT], "{fps}");
-        assert_eq!(c.snapshot()["screen"], json!("f2"));
+        let shown = c.snapshot()["screen"].as_str().unwrap().to_owned();
+        assert!(shown.ends_with(&format!("f1f2{PROMPT}")), "{shown:?}");
         sleep(delay * 5).await;
         assert!(c.poll_messages().await.is_empty());
     }
@@ -188,7 +194,15 @@ async fn a_new_animation_replaces_the_old() {
     assert_eq!(data(&c.poll_messages().await), ["a", "a"]);
     c.animate(frames(&["b"], 10.0, false));
     sleep(Duration::from_secs(1)).await;
-    assert_eq!(data(&c.poll_messages().await), [PROMPT, "b", PROMPT]);
+    assert_eq!(data(&c.poll_messages().await), ["b", PROMPT]);
+    // What the old one drew and nobody has seen goes with it, and so at Ctrl+C.
+    c.animate(frames(&["a"], 10.0, true));
+    sleep(Duration::from_millis(250)).await;
+    c.animate(frames(&["b"], 10.0, true));
+    sleep(Duration::from_millis(150)).await;
+    assert_eq!(data(&c.handle_input("\x03").await), ["^C\r\n", PROMPT]);
+    sleep(Duration::from_secs(1)).await;
+    assert!(c.poll_messages().await.is_empty());
 }
 
 #[tokio::test(start_paused = true)]
@@ -197,8 +211,10 @@ async fn stop_and_drop_cancel_an_animation() {
     c.animate(frames(&["a"], 10.0, true));
     c.stop();
     sleep(Duration::from_secs(1)).await;
+    c.animate(frames(&["a"], 10.0, true));
+    sleep(Duration::from_secs(1)).await;
     c.start();
-    assert_eq!(data(&c.poll_messages().await), [PROMPT]);
+    assert!(c.poll_messages().await.is_empty());
 
     c.animate(frames(&["a"], 10.0, true));
     drop(c);
@@ -240,15 +256,6 @@ async fn flow_control_bounds_the_queue() {
     let all = [data(&first), data(&rest)].concat();
     assert_eq!(all[..count], texts);
     assert_eq!(all[count..], [PROMPT]);
-
-    // The prompts of replaced animations are bounded too.
-    for _ in 0..3 * MAX_PENDING_FRAMES {
-        c.animate(frames(&["x"], 1000.0, true));
-    }
-    c.stop();
-    sleep(Duration::from_secs(1)).await;
-    c.start();
-    assert_eq!(c.poll_messages().await.len(), 2 * MAX_PENDING_FRAMES);
 }
 
 #[tokio::test]

@@ -350,9 +350,8 @@ public sealed class ServerRecordingRetireTests : IDisposable
             return inner.Delete(sessionId);
         }
 
-        public SessionStatus? StartSession(string sessionId) => inner.StartSession(sessionId);
+        public SessionStatus? Report(string sessionId, Action<SessionStatus> change) => inner.Report(sessionId, change);
         public SessionStatus? StopSession(string sessionId) => inner.StopSession(sessionId);
-        public SessionStatus? RestartSession(string sessionId) => inner.RestartSession(sessionId);
         public SessionStatus? ClearSession(string sessionId) => inner.ClearSession(sessionId);
         public SessionStatus? SetMode(string sessionId, string inputMode) => inner.SetMode(sessionId, inputMode);
 
