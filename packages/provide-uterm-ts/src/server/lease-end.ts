@@ -10,8 +10,10 @@
  * Port of the Python module `provide.uterm.server.bridge.routes.lease_end`.
  */
 
+import { identityOf } from "../auth/tenancy.ts";
 import type { HijackSession } from "../hub/index.ts";
-import type { AppServices, RouteCall } from "./feature.ts";
+import type { ServerPrincipal } from "../serverauth/index.ts";
+import { type AppServices, perApp, type RouteCall } from "./feature.ts";
 import { visitsOf } from "./open-doors.ts";
 import type { SessionHub } from "./session-hub.ts";
 import { Visit } from "./withdrawal.ts";
@@ -46,6 +48,29 @@ export async function endLease(
   return true;
 }
 
+/** The visit that each lease is, by the id of the lease. */
+const leasesOf = perApp(() => new Map<string, Visit>());
+
+/** Whether two callers are one person, whom an issuer of sign-ins knows by one name. */
+const isSamePerson = (one: ServerPrincipal, other: ServerPrincipal): boolean =>
+  identityOf(one) === identityOf(other) && one.claims.iss === other.claims.iss;
+
+/**
+ * Have a lease last as long as the sign-in of `call`, if that is a newer one of whoever took it.
+ *
+ * Another person's never does that, though they may use the lease.
+ */
+export function carryOver(app: AppServices, { principal, share }: RouteCall, hijackId: string): void {
+  const visit = leasesOf(app).get(hijackId);
+  if (visit === undefined || !isSamePerson(principal, visit.visitor.principal)) {
+    return;
+  }
+  const { signed_in_until: until = Number.POSITIVE_INFINITY } = visit.visitor.principal;
+  if ((principal.signed_in_until ?? 0) > until) {
+    visit.visitor = { principal, share };
+  }
+}
+
 /** Have a lease end when whoever took it with `call` may no longer drive the session. */
 export async function endWithTheRight(
   app: AppServices,
@@ -69,6 +94,8 @@ export async function endWithTheRight(
       .catch((error: unknown) => hub.logger.error({ error, worker_id: workerId }, "lease_end_failed"))
       .finally(() => visits.close(visit));
   });
+  const leases = leasesOf(app).set(hijackId, visit);
+  visit.whenOver.push(() => leases.delete(hijackId));
   visits.open(visit);
   await visits.settle(visit);
   // Something may have changed while the lease was being taken.

@@ -6,10 +6,16 @@
 /** `uterm-ts watch`: the HTTP traffic of a tunnel, in a terminal. */
 
 import { parseArgs } from "node:util";
-import { bytesOf, connectTunnelSocket, isServerUrl, TunnelEnded } from "../tunnelclient/index.ts";
+import {
+  bytesOf,
+  connectTunnelSocket,
+  isServerUrl,
+  type NodeTunnelSocket,
+  TunnelEnded,
+} from "../tunnelclient/index.ts";
 import { type Command, type Console, parsed, type Surroundings, UsageError } from "./command.ts";
 import { resolveToken } from "./share.ts";
-import { shareEnvironment, stopSignal, TUNNEL_OPTIONS, whenStopped } from "./tunnel-common.ts";
+import { shareEnvironment, stopSignal, TUNNEL_OPTIONS, whenStopped, whyEnded } from "./tunnel-common.ts";
 import { extractTunnelId } from "./watch.ts";
 import { HttpFrames, type Key, LAYOUTS, type Layout, WatchModel } from "./watch-model.ts";
 import { render } from "./watch-view.ts";
@@ -128,26 +134,28 @@ function painter({ output }: Console, model: WatchModel): () => void {
 /** Follow the tunnel until it or the watching ends. */
 async function follow({ url, token }: WatchTarget, model: WatchModel, draw: () => void, stop: AbortSignal) {
   const http = new HttpFrames();
+  let socket: NodeTunnelSocket | undefined;
   try {
-    const socket = await connectTunnelSocket(url, token ? { Authorization: `Bearer ${token}` } : {}, stop);
+    const opened = await connectTunnelSocket(url, token ? { Authorization: `Bearer ${token}` } : {}, stop);
+    socket = opened;
     try {
-      whenStopped(stop, () => void socket.close());
+      whenStopped(stop, () => void opened.close());
       model.connected = true;
       draw();
       for (;;) {
-        const message = await socket.recv();
+        const message = await opened.recv();
         for (const frame of http.read(Buffer.from(bytesOf(message)).toString("utf8"))) {
           model.frame(frame);
         }
         draw();
       }
     } finally {
-      await socket.close();
+      await opened.close();
     }
   } catch (error) {
     // Whoever watches still wants to look at what there was.
     model.connected = false;
-    model.trouble = error instanceof TunnelEnded ? "" : (error as Error).message;
+    model.trouble = error instanceof TunnelEnded && socket ? whyEnded(socket) : (error as Error).message;
     draw();
   }
 }

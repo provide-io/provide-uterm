@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 The TypeScript port of the provide-uterm terminal session platform: libraries
 that are wire-compatible with the Python reference, held to 100% line, branch,
 and function coverage, and on top of them the command `uterm-ts` and a server
-(`partial`; [what it serves and what not](#the-server)). It runs on Node.js >= 26
+(`served`; [what it serves](#the-server)). It runs on Node.js >= 26
 (`engines.node`) and is built with TypeScript 7.
 
 Label vocabulary (`served`, `unserved`, `unsupported`, `partial`, `N/A`):
@@ -107,7 +107,9 @@ TIFF, but no CMYK, YCbCr or Lab colours, no JPEG inside a TIFF and no fax. The `
 connector starts programs as the server's own user: another account, a PAM
 sign-in and the capture library are refused. Only an admin of the whole server, who is
 of no tenant, says what a `pty` or `pty_capture` session runs; others may watch it,
-type into it and share it as they may any session.
+type into it and share it as they may any session. Whoever may type into a `pty`
+session runs what they like on the server's machine, as the server's own user: give
+it only to people who may do that.
 
 On macOS, `node-pty` starts every program through its `spawn-helper`, which npm
 unpacks without the permission to run it, and by default npm does not run the

@@ -18,7 +18,7 @@
  */
 
 import { canonicalTenantId } from "../auth/tenancy.ts";
-import { PY_SPACE_CLASS, pyStr, pyStrip } from "../pycompat/index.ts";
+import { PY_SPACE_CLASS, pyInt, pyStr, pyStrip } from "../pycompat/index.ts";
 import { decodeJwt, type JwtClaims, JwtError } from "./jwt.ts";
 import { HMAC_ALGORITHMS, isPublicKeyText } from "./public-key.ts";
 import { filterKnownRoles, KNOWN_ROLES } from "./roles.ts";
@@ -85,6 +85,11 @@ export interface ServerPrincipal {
   link?: ServerPrincipal | undefined;
   /** The SSH gateway this person came through, by its configured id. */
   gateway?: string | undefined;
+  /**
+   * When the sign-in runs out that this came with, in seconds since 1970, and
+   * opens nothing more. Not there where the server knows of no end.
+   */
+  signed_in_until?: number | undefined;
 }
 
 /**
@@ -215,6 +220,9 @@ export function principalFromJwtToken(
   if (key === null || (typeof key === "string" && pyStrip(key) === "")) {
     throw new JwtError("ValueError", "jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode");
   }
+  // The reference floors a negative skew at zero rather than letting it
+  // shorten a token's life.
+  const leeway = Math.max(0, Math.trunc(settings.clock_skew_seconds));
   const claims = decodeJwt(token, {
     key,
     // A public key's text signs nothing: whoever has read it could sign with it.
@@ -226,9 +234,7 @@ export function principalFromJwtToken(
     // deployment cannot switch either check off by leaving one unset.
     issuer: settings.jwt_issuer,
     audience: settings.jwt_audience,
-    // The reference floors a negative skew at zero rather than letting it
-    // shorten a token's life.
-    leeway: Math.max(0, Math.trunc(settings.clock_skew_seconds)),
+    leeway,
     require: REQUIRED_JWT_CLAIMS,
     now,
   });
@@ -251,6 +257,8 @@ export function principalFromJwtToken(
     scopes: scopesFromClaims(claims, settings),
     claims,
     admin_session_scope: adminSessionScope(claims),
+    // To the moment when it is taken no more. A number: that was checked.
+    signed_in_until: (pyInt(claims.exp) as number) + leeway,
   };
 }
 
