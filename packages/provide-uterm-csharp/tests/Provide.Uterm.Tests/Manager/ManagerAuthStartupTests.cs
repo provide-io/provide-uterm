@@ -120,3 +120,40 @@ public sealed class ManagerAuthStartupTests
         }
     }
 }
+
+public sealed class ManagerAuthListeningTests
+{
+    [Fact]
+    public void The_shipping_command_serves_until_cancelled()
+    {
+        var port = FreePort();
+        var before = ManagerProgram.WaitForCancel;
+        try
+        {
+            ManagerProgram.WaitForCancel = () =>
+            {
+                using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+                using var request = new HttpRequestMessage(HttpMethod.Get, "/health");
+                using var response = http.Send(request);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            };
+            Assert.Equal(0, ManagerHost.Run(["--port", port.ToString()], _ => null, TextWriter.Null));
+        }
+        finally { ManagerProgram.WaitForCancel = before; }
+    }
+
+    [Fact]
+    public async Task Foreign_pages_and_large_bodies_are_refused_before_processing()
+    {
+        await using var server = new ManagerServer(new AgentManager(new ManagerConfig { Port = FreePort() }));
+        await server.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
+        using var foreign = new HttpRequestMessage(HttpMethod.Get, "/health");
+        foreign.Headers.Add("Origin", "https://foreign.invalid");
+        using var result = await http.SendAsync(foreign);
+        Assert.Equal(HttpStatusCode.Forbidden, result.StatusCode);
+        using var huge = new ByteArrayContent(new byte[Provide.Uterm.Server.RequestBodyLimit.MaxBodyBytes + 1]);
+        using var refused = await http.PostAsync("/swarm/agents", huge);
+        Assert.Equal(413, (int)refused.StatusCode);
+    }
+}

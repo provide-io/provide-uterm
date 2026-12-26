@@ -170,7 +170,7 @@ public sealed class Coverage100CliTests
 
             if (status == 500)
             {
-                ctx.Response.Abort(); // the client sees the connection drop
+                ctx.Abort(); // the client sees the connection drop
             }
 
             throw new IOException("write failed");
