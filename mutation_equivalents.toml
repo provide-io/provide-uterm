@@ -683,58 +683,58 @@ reason = "StreamingResponse header-NAME case mutation -- Starlette lowercases he
 #    checkers. Nulling or mangling that string cannot change behaviour. Same
 #    reasoning as the connection.py / connection_hijack.py cast() entries above.
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_296"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_300"
 reason = "cast(None, uterm_tunnel_tokens) in create_tunnel — typing.cast is a runtime no-op; the type arg is ignored."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_301"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_305"
 reason = 'cast(<mangled type string>, uterm_tunnel_tokens) — runtime no-op; the type string (XX-wrapped or upper-cased) is ignored.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_300"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_304"
 reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_tokens) — runtime no-op; type-string case has no effect.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_303"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_307"
 reason = "cast(None, uterm_tunnel_invites) in create_tunnel — typing.cast runtime no-op."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_308"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_312"
 reason = 'cast(<mangled type string>, uterm_tunnel_invites) — runtime no-op.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_307"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_311"
 reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_invites) — runtime no-op.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_513"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_517"
 reason = "cast(None, uterm_tunnel_tokens) in revoke_tunnel_tokens — typing.cast runtime no-op."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_518"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_522"
 reason = 'cast(<mangled type string>, uterm_tunnel_tokens) in revoke — runtime no-op.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_517"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_521"
 reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_tokens) in revoke — runtime no-op.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_525"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_529"
 reason = "cast(None, uterm_tunnel_invites) in revoke_tunnel_tokens — typing.cast runtime no-op."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_530"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_534"
 reason = 'cast(<mangled type string>, uterm_tunnel_invites) in revoke — runtime no-op.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_529"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_533"
 reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_invites) in revoke — runtime no-op.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_592"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_596"
 reason = "cast(None, uterm_tunnel_tokens) in rotate_tunnel_tokens — typing.cast runtime no-op."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_597"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_601"
 reason = 'cast(<mangled type string>, uterm_tunnel_tokens) in rotate — runtime no-op.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_596"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_600"
 reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_tokens) in rotate — runtime no-op.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_599"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_603"
 reason = "cast(None, uterm_tunnel_invites) in rotate_tunnel_tokens — typing.cast runtime no-op. Sits between two mutants that are NOT equivalent (563 replaces the variable with None, 565 replaces the cast's value argument); both are killed by the invite-store assertions."
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_604"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_608"
 reason = 'cast(<mangled type string>, uterm_tunnel_invites) in rotate — runtime no-op.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_603"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_607"
 reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_invites) in rotate — runtime no-op.'
 # NOTE: the sibling mutants that replace the cast's *value* argument
 # (``= None``, ``cast(type, None)``) are NOT listed — those change behaviour and
@@ -746,10 +746,10 @@ reason = 'cast("DICT[STR, DICT[STR, OBJECT]]", uterm_tunnel_invites) in rotate �
 #    key yields [] whether the default is [], None, or absent entirely. The
 #    default is defensive style, not behaviour.
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_50"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_54"
 reason = 'payload.get("tags", None) — the isinstance(tags_raw, list) guard maps both None and [] to the same empty tag list.'
 [[equivalent]]
-mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_52"
+mutant = "provide.uterm.server.routes.tunnels.x_tunnel_capability_handlers__mutmut_56"
 reason = 'payload.get("tags") with the default dropped — identical: get returns None, the isinstance guard yields [].'
 
 # ---------------------------------------------------------------------------
