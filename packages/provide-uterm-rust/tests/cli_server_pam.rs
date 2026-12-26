@@ -13,10 +13,12 @@
 
 mod hosted_kit;
 
-use hosted_kit::{until, Home, Hosted};
+use futures_util::StreamExt as _;
+use hosted_kit::{until, within, Home, Hosted};
 use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt as _;
-use tokio::net::UnixStream;
+use tokio::net::{TcpStream, UnixStream};
+use tokio_tungstenite::WebSocketStream;
 
 const ID: &str = "pam-nobody-3";
 
@@ -49,6 +51,18 @@ async fn shows(server: &Hosted, id: &str, wanted: &str) {
         shown["screen"].as_str().is_some_and(|s| s.contains(wanted))
     })
     .await;
+}
+
+/// Reads on until a browser was sent `wanted`.
+async fn told(browser: &mut WebSocketStream<TcpStream>, wanted: &str) {
+    let mut all = String::new();
+    let reading = async {
+        while !all.contains(wanted) {
+            let message = browser.next().await.expect("open").expect("a message");
+            all += message.to_text().unwrap_or_default();
+        }
+    };
+    within(reading).await;
 }
 
 #[tokio::test]
@@ -88,6 +102,9 @@ async fn a_login_gets_a_terminal_of_its_user() {
             tunnel = found["session_id"].clone();
         }
         let tunnel = tunnel.as_str().expect("an id");
+        // A tunnel is watched; the server draws no screen of it.
+        let watched = format!("/ws/browser/{tunnel}/term");
+        let mut watcher = far.websocket(&watched, &far.token).await;
         let lease = json!({"owner": "ann", "lease_s": 60});
         let path = format!("/worker/{ID}/hijack/acquire");
         let (status, lease) = near.call("POST", &path, Some(lease)).await;
@@ -98,7 +115,7 @@ async fn a_login_gets_a_terminal_of_its_user() {
         let (status, sent) = near.call("POST", &path, Some(keys)).await;
         assert_eq!(status, 200, "{sent}");
         shows(&near, ID, "nobody-42").await;
-        shows(&far, tunnel, "nobody-42").await;
+        told(&mut watcher, "nobody-42").await;
     } else {
         until("the refusal", || async {
             let made = session(&near, ID).await;
