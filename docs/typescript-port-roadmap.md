@@ -60,7 +60,7 @@ the standard library alone.
 | `@modelcontextprotocol/sdk` | MCP tools | The protocol's own SDK |
 | `smol-toml` | TOML server config | Spec-complete and dependency-free |
 | `js-yaml` (added 2026-12-25) | Configurations of the manager's workers | They are YAML 1.1 as PyYAML reads it. `manager/worker-setup.ts` narrows its schema to that |
-| `node-pty` (approved 2026-07-29) | PTY connector | Native. npm extracts its `spawn-helper` without the execute bit, so every spawn fails with `posix_spawnp failed`; `npm run ensure:pty` (also a `pretest`) restores it |
+| `node-pty` (approved 2026-07-29) | PTY connector | Native, with ready builds. Pinned to a beta, see below |
 | `react` / `react-dom` (19) | React bindings | The goal names React. Kept off the default entry, so a CLI or a worker never loads a user-interface library; reachable as `provide-uterm-ts/react` |
 | `@noble/hashes` | Tunnel token hashing | Node's `createHash` offers only BLAKE2b-512, and truncating it gives a different digest — BLAKE2b mixes the output length into its parameter block. Audited and dependency-free |
 
@@ -89,11 +89,13 @@ is part of BLAKE2b's parameter block, so the two disagree from the first byte.
 is pinned against CPython for eighteen inputs, including either side of the
 128-byte block boundary. `serverauth/token-hash` is the store on top of it.
 
-**`node-pty` is approved and working** (2026-07-29). npm extracts its
-prebuilt `spawn-helper` without the execute bit, so every spawn failed with
-`posix_spawnp failed` — a message that names nothing. `src/pty/spawn-helper.ts`
-restores it before a terminal is started, as npm runs no install scripts by
-default.
+**`node-pty` is approved and working** (2026-07-29). It is pinned to exactly
+`1.2.0-beta.19`, and goes to `1.2.0` when that is released. The last release,
+`1.1.0`, leaves three descriptors open on macOS for every program it starts, one of
+them a terminal. macOS has 511 of those for all programs together, so a server that
+had started some 500 sessions left none for anybody. `src/pty/spawn.test.ts` counts
+them. The beta has ready builds for Linux as well, and its `spawn-helper` may be run
+as it is unpacked, so that no install script is needed.
 
 **React.** There is no React anywhere in the reference: the Python frontend
 is vanilla TypeScript with xterm.js, and neither the Go nor the C# port has a

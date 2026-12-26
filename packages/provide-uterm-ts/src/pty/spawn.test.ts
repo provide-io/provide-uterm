@@ -3,19 +3,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-/** What a terminal still holds when node-pty lets go of it. */
+/** Starting programs with node-pty, and what a terminal still holds when it lets go of it. */
 
+import { readdirSync } from "node:fs";
 import type { Readable } from "node:stream";
 import type { IPty } from "node-pty";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { nodePty } from "./index.ts";
-import { keepLastOutput } from "./last-output.ts";
+import { spawnInTerminal } from "./index.ts";
 
 vi.setConfig({ testTimeout: 30_000 });
 
 /** A terminal that is not read, with a program that runs `script`, and what it has handed over. */
 async function unread(script: string) {
-  const terminal = (await nodePty()).spawn("/bin/sh", ["-c", script], {}) as IPty & { _socket: Readable };
+  const terminal = (await spawnInTerminal("/bin/sh", ["-c", script], {})) as IPty & { _socket: Readable };
   onTestFinished(() => terminal.kill("SIGKILL"));
   const seen: string[] = [];
   terminal.onData((text) => seen.push(text));
@@ -30,7 +30,6 @@ it("is handed over in its order, and only once", async () => {
   const { terminal, socket, seen } = await unread(
     "stty raw; echo first; read x; head -c 500 /dev/zero; echo é; sleep 60",
   );
-  keepLastOutput(terminal);
   terminal.resume();
   await expect.poll(() => seen.join(""), { timeout: 10_000 }).toBe("first\n");
   terminal.pause();
@@ -45,8 +44,7 @@ it("is handed over in its order, and only once", async () => {
 });
 
 it("has an end, though something goes on writing", async () => {
-  const { terminal, socket, seen } = await unread("exec cat /dev/zero");
-  keepLastOutput(terminal);
+  const { socket, seen } = await unread("exec cat /dev/zero");
   await later();
   const began = performance.now();
   socket.destroy();
@@ -55,9 +53,26 @@ it("has an end, though something goes on writing", async () => {
   expect(seen.join("").length).toBeGreaterThan(0);
 });
 
-it("is not looked for where a terminal has no descriptor", () => {
-  const destroy = () => undefined;
-  const terminal = { _socket: { destroy } };
-  keepLastOutput(terminal as unknown as IPty);
-  expect(terminal._socket.destroy).toBe(destroy);
+/** How many files and terminals this process has open. */
+const open = () => readdirSync(process.platform === "linux" ? "/proc/self/fd" : "/dev/fd").length;
+
+it("leaves nothing open of a program that has ended", async () => {
+  const run = async () => {
+    const terminal = await spawnInTerminal("/bin/echo", ["shown"], {});
+    let shown = "";
+    terminal.onData((text) => {
+      shown += text;
+    });
+    await new Promise((resolve) => terminal.onExit(resolve));
+    return shown;
+  };
+  // The first loads what the others share.
+  await run();
+  const before = open();
+  const ran: string[] = [];
+  for (let count = 0; count < 30; count += 1) {
+    ran.push(await run());
+  }
+  expect(ran).toEqual(Array(30).fill("shown\r\n"));
+  await expect.poll(open, { timeout: 5000 }).toBeLessThanOrEqual(before);
 });

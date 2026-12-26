@@ -111,11 +111,10 @@ type into it and share it as they may any session. Whoever may type into a `pty`
 session runs what they like on the server's machine, as the server's own user: give
 it only to people who may do that.
 
-On macOS, `node-pty` starts every program through its `spawn-helper`, which npm
-unpacks without the permission to run it, and by default npm does not run the
-install script that gives it one. The first local terminal, of the `pty` connector or
-of `uterm-ts share`, does so if the file belongs to the account it runs as.
-Otherwise the terminal fails and names the `chmod` command that is needed.
+Local terminals, of the `pty` connector and of `uterm-ts share`, come from
+`node-pty`, which has ready builds for macOS, Windows and Linux with glibc. No
+install script has to run for them. Elsewhere, on Alpine for one, it has to be
+compiled with `npm rebuild node-pty`.
 
 ### The manager
 
