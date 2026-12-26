@@ -114,6 +114,18 @@ describe("a terminal on the relay", () => {
     await bridge.stop();
   });
 
+  it("shows what was on the screen before there was a tunnel", async () => {
+    const other = await tunnelServer({ body: TUNNEL });
+    const { hub, runtimes } = serve([{ session_id: "one" }], {});
+    await runtimes.start("one");
+    const screen = () => hub.registry.get("one")?.lastSnapshot?.screen;
+    await vi.waitFor(() => expect(screen()).toEqual(expect.stringMatching(/\S/)));
+    const first = String(screen()).trim().split("\n")[0] as string;
+    const bridge = await new Relay(wayTo(other.url), hub).bridge("one", "x", true);
+    await saw(await other.tunnel(), first.trim());
+    await bridge.stop();
+  });
+
   it("takes keystrokes, in pieces too, and only from the terminal's channel", async () => {
     const { tunnel, typed, bridge } = await shown();
     const [first, second] = [Buffer.from("aé").subarray(0, 2), Buffer.from("é").subarray(1)];
@@ -207,7 +219,7 @@ describe("a relay that is slow", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     await print(hub, "x".repeat(MAX_WAITING_CHARS + 1));
     go();
-    await vi.waitFor(() => expect(asked).toHaveBeenCalledWith("one"));
+    await vi.waitFor(() => expect(asked.mock.calls).toEqual([["one"], ["one"]]));
     await hub.router.broadcast("one", { ...screen, screen: "c" });
     await hub.router.broadcast("one", { ...screen, screen: "d" });
     await print(hub, "after");

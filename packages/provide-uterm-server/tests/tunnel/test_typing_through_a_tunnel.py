@@ -7,10 +7,10 @@
 from __future__ import annotations
 
 import asyncio
-import socket
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
+from unittest.mock import AsyncMock
 
 import uvicorn
 from fastapi import FastAPI
@@ -18,10 +18,12 @@ from fastapi import FastAPI
 from provide.uterm.cli.share import _run_share
 from provide.uterm.client import connect_async_ws
 from provide.uterm.server.bridge.hub import TermHub
+from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.pam_tunnel import PamTunnelBridge
 from provide.uterm.tunnel.client import TunnelClient
 from provide.uterm.tunnel.fastapi_routes import register_tunnel_routes
 from provide.uterm.tunnel.protocol import CHANNEL_DATA, TunnelFrame
+from tests.helpers.control_channel import decode_chunk
 
 TYPED = ["ls -la\r", "x", "é☃", "\x02\x00GET / HTTP/1.1\r\n", "\x01\x01"]
 
@@ -92,21 +94,22 @@ async def test_a_shared_terminal_gets_what_was_typed_and_nothing_else() -> None:
 
 
 async def test_a_relayed_login_gets_what_was_typed() -> None:
-    near, far = socket.socketpair()
-    far.setblocking(False)
-    connector = type("PTYConnector", (), {"_master_fd": near.fileno()})()
+    here = TermHub()
+    session = AsyncMock()
+    here.registry._workers["login"] = WorkerTermState(worker_ws=session)
+    got = ""
     async with asyncio.timeout(20), _tunnel() as (hub, address):
-        relay = PamTunnelBridge(f"{address}/tunnel/w1", "", connector)
+        relay = PamTunnelBridge(f"{address}/tunnel/w1", "", here, "login", writable=True)
         await relay.start()
         async with _viewer(hub, address) as browser:
             typed = await _type(browser)
-            got = b""
-            while len(got) < len(typed):
-                got += await asyncio.get_running_loop().sock_recv(far, 4096)
+            while len(got.encode()) < len(typed):
+                await asyncio.sleep(0.01)
+                sent = [call.args[0] for call in session.send_text.await_args_list]
+                frames = [frame for text in sent for frame in decode_chunk(text, data_type="input")]
+                got = "".join(frame["data"] for frame in frames if frame["type"] == "input")
         await relay.stop()
-    near.close()
-    far.close()
-    assert got == typed
+    assert got.encode() == typed
 
 
 async def test_nobody_types_a_frame_for_another_channel() -> None:
