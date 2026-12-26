@@ -162,6 +162,17 @@ describe("a manager somewhere else", () => {
     ]);
   });
 
+  it("sends its token nowhere else", async () => {
+    wire.answer = () => ({
+      status: 307,
+      headers: { Location: "http://elsewhere.example/" },
+      body: '{"moved": "http://elsewhere.example/"}',
+    });
+    const ask = askOverHttp({ baseUrl, token: "operator", ...way }); // pragma: allowlist secret
+    expect(await callManagerTool(ask, "swarm_pause", {})).toEqual({ error: "redirect refused: HTTP 307" });
+    expect(wire.arrived).toHaveLength(1);
+  });
+
   it("may have no token, and may not be there", async () => {
     wire.answer = () => ({ body: "{}" });
     const ask = askOverHttp({ baseUrl: "http://u:hunter2@manager.example", ...way }); // pragma: allowlist secret

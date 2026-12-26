@@ -13,6 +13,8 @@ import (
 	"net/netip"
 	"syscall"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 type peerCheckKey struct{}
@@ -39,12 +41,13 @@ func dialer(ctx context.Context, timeout time.Duration) *net.Dialer {
 	return d
 }
 
-// httpClient returns a client whose connections are made by [dialer].
+// httpClient returns a client whose connections are made by [dialer]. It follows no
+// redirect.
 func httpClient(ctx context.Context) *http.Client {
-	return &http.Client{Transport: &http.Transport{
+	return egress.NamedClient(&http.Transport{
 		Proxy:       http.ProxyFromEnvironment,
 		DialContext: dialer(ctx, 0).DialContext,
 		// One client serves one handshake; what is left of a refused one goes.
 		DisableKeepAlives: true,
-	}}
+	})
 }

@@ -122,6 +122,8 @@ describe("whoever only watches a public session", () => {
     const { owner, stranger } = await watched();
     owner.news();
     await stranger.say({ type: "presence_update", scroll_line: 3 });
+    await stranger.say({ type: "queued_input", keys: "ls" });
+    await stranger.say({ type: "control_request" });
     await stranger.leave();
     await settled();
     expect(owner.received).toEqual([]);
@@ -183,6 +185,7 @@ function waiting(id: string, sessions: readonly string[]) {
     id,
     workerId: isFanout ? "" : (sessions[0] as string),
     submitterId: "alice",
+    submitterTenantId: "acme",
     command: "reboot",
     status: "pending" as const,
     createdAt: NOW,

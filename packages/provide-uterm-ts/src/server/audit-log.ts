@@ -12,6 +12,7 @@
  */
 
 import { AuditChain, type AuditEvent, type AuditHead } from "../audit/index.ts";
+import { legibleFingerprints } from "../sshlogin/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { every } from "./background.ts";
 import type { BackgroundService, ServerFeature } from "./feature.ts";
@@ -47,8 +48,12 @@ export class AuditLog {
   record(event: AuditEvent): void {
     const { action, principal = "", tenantId = null, sourceIp = "", detail = {} } = event;
     const session = { session_id: event.sessionId ?? "", session_tenant_id: event.sessionTenantId ?? null };
+    const said = Object.entries(detail).map(([name, value]) => [
+      name,
+      typeof value === "string" ? legibleFingerprints(value) : value,
+    ]);
     this.#logger.info(
-      { action, principal, tenant_id: tenantId, ...session, source_ip: sourceIp, detail },
+      { action, principal, tenant_id: tenantId, ...session, source_ip: sourceIp, detail: Object.fromEntries(said) },
       "audit_event",
     );
     try {

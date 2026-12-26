@@ -18,23 +18,11 @@ from textual.coordinate import Coordinate
 from textual.markup import escape
 from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Header, Static
-from websockets.exceptions import InvalidStatus, SecurityError
-from websockets.sync.client import ClientConnection, connect
+from websockets.sync.client import connect
 
 from provide.uterm.cli._tunnel_socket import why_ended
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, ControlFrameProtocolError
-
-
-class _NoRedirectConnection(ClientConnection):
-    """Stop redirects at the handshake: the token is for the server that was asked."""
-
-    def handshake(self, *args: Any, **kwargs: Any) -> None:
-        try:
-            super().handshake(*args, **kwargs)
-        except InvalidStatus as exc:
-            if 300 <= exc.response.status_code < 400:
-                raise SecurityError("WebSocket upgrade redirect refused") from exc
-            raise
+from provide.uterm.transports.ws_dial import NoRedirectSyncConnection
 
 
 @dataclass
@@ -219,7 +207,7 @@ class WatchApp(App[None]):
         ws = None
         try:
             ws = connect(
-                self._ws_url, additional_headers=self._headers or None, create_connection=_NoRedirectConnection
+                self._ws_url, additional_headers=self._headers or None, create_connection=NoRedirectSyncConnection
             )
             self._connected = True
             self.call_from_thread(self._update_status)

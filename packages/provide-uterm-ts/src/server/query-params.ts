@@ -143,7 +143,7 @@ export class QueryReader {
   }
 
   /** A string of at most `maxLength` characters, or nothing. An empty one is none. */
-  text(name: string, maxLength: number): string | undefined {
+  text(name: string, maxLength: number = Number.POSITIVE_INFINITY): string | undefined {
     return this.#read(name, (raw) => checkString(name, raw, maxLength)) || undefined;
   }
 

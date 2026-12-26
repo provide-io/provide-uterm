@@ -169,7 +169,8 @@ export class BrowserOutbox implements BrowserConnection {
     try {
       isDone = await within(sending, PATIENCE_MS);
     } finally {
-      if (isDone && this.#waiting.length === 0 && !this.#waiting.missed) {
+      // Too much came meanwhile: only the writer closes the connection.
+      if (isDone && this.#waiting.length === 0 && !this.#waiting.missed && !this.#ended) {
         this.#busy = false;
       } else {
         this.#writer = this.#write(sending);

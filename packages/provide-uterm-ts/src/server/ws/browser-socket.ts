@@ -44,26 +44,13 @@ export type BrowserLeaveHook = (session: BrowserSession) => Promise<void>;
 /** The messages that say somebody is using the session. */
 const ACTIVITY: ReadonlySet<unknown> = new Set(["input", "hijack_request", "hijack_release"]);
 
-/** Why a browser that was let in may not stay after all. */
-export interface Dismissal {
-  code: number;
-  reason: string;
-}
-
-/**
- * Have a browser in a session for as long as it stays connected.
- *
- * @param dismissed Asked once the hub knows the browser. What was decided
- *   before may have been taken back while it was being let in, and whoever took
- *   it back could not find it to say so.
- */
+/** Have a browser in a session for as long as it stays connected. */
 export async function serveBrowser(
   hub: SessionHub,
   workerId: string,
   connection: SocketConnection,
   principal: ServerPrincipal,
   role: BrowserRole,
-  dismissed: () => Dismissal | undefined,
   clientAddress?: string,
   onlyWatches = false,
 ): Promise<void> {
@@ -80,7 +67,7 @@ export async function serveBrowser(
   });
   const peer = new BrowserPeer(outbox, principal, clientAddress, onlyWatches);
   try {
-    await visit({ hub, workerId, peer, tookOver: false }, outbox, role, dismissed);
+    await visit({ hub, workerId, peer, tookOver: false }, outbox, role);
   } finally {
     await outbox.stop();
     if (pace.outboxes.size === 0 && hub.browserPaces.get(workerId) === pace) {
@@ -90,12 +77,7 @@ export async function serveBrowser(
 }
 
 /** Let a browser in, greet it, and take what it sends. */
-async function visit(
-  session: BrowserSession,
-  connection: BrowserConnection,
-  role: BrowserRole,
-  dismissed: () => Dismissal | undefined,
-): Promise<void> {
+async function visit(session: BrowserSession, connection: BrowserConnection, role: BrowserRole): Promise<void> {
   const { hub, workerId, peer } = session;
   let joined: BrowserRegistration;
   try {
@@ -111,11 +93,6 @@ async function visit(
   hub.report("session.registered", workerId, { role, metadata: { session_type: "browser" } });
   const stopWatching = watchLeases(hub, workerId);
   try {
-    const dismissal = dismissed();
-    if (dismissal !== undefined) {
-      connection.close(dismissal.code, dismissal.reason);
-      return;
-    }
     hub.store.touchActivity(workerId);
     // Present, because the hub always has somewhere to keep them.
     const hello = sessionHello(session, role, joined.resumeToken as string);

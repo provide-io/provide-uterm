@@ -71,7 +71,7 @@ export function pageCookies(
   const auth = settingsOf<Record<"mode" | "principal_cookie" | "surface_cookie" | "token_cookie", string>>(app, "auth");
   const tunnel = settingsOf<{ cookie_secure: boolean; cookie_samesite: string }>(app, "tunnel");
   // Anybody can send this header, and decides with it only about their own cookies.
-  const secure = (request.headers.get("x-forwarded-proto") ?? "").toLowerCase().includes("https");
+  const secure = request.headers.get("x-forwarded-proto")?.toLowerCase().includes("https") === true;
   const cookie = (name: string, value: string, sameSite = "lax", encrypted = secure) =>
     `${name}=${cookieValue(value)}; HttpOnly; Path=/; SameSite=${sameSite}${encrypted ? "; Secure" : ""}`;
   const cookies = [
@@ -98,7 +98,7 @@ function mounted(app: AppServices): FeatureRoute[] {
   const { frontendDir } = app;
   const logger = app.logger ?? getLogger("provide.uterm.server.ui");
   // Read once: the names in it change with a build, and a build with a restart.
-  const build = frontendDir === undefined ? { vite: undefined, vanilla: undefined } : readBuild(frontendDir, logger);
+  const build = readBuild(frontendDir, logger);
 
   async function show(kind: PageKind, call: RouteCall): Promise<Response> {
     const sessionId = call.params.session_id;

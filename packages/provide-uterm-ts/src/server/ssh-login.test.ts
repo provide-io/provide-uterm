@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { anonymousPrincipal, type ServerPrincipal } from "../serverauth/index.ts";
 import { type GatewayConfig, normalizeDocument } from "../serverconfig/index.ts";
+import { legibleFingerprints } from "../sshlogin/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { serve } from "../testing/served.ts";
@@ -178,7 +179,8 @@ it.each(scenarios)("$name", async ({ started_at, auth, sessions, steps }) => {
       what: step.what,
       answer: step.answer,
       closed: step.closed,
-      audit: step.audit,
+      // A log line has a part of each fingerprint.
+      audit: JSON.parse(legibleFingerprints(JSON.stringify(step.audit))),
     });
   }
   for (const socket of kept.values()) {

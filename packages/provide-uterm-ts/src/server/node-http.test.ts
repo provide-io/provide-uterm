@@ -15,10 +15,11 @@
 import { once } from "node:events";
 import type { IncomingMessage } from "node:http";
 import { connect } from "node:net";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ServerApp } from "./app.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { LINGER_MS, MAX_BODY_BYTES, type RunningServer, serveApp, toRequest } from "./node-http.ts";
+import { CLOSE_TIMEOUT_MS } from "./node-socket.ts";
 
 /** Run something against a server, and always take the server down after. */
 async function withServer(app: ServerApp, body: (server: RunningServer) => Promise<void>): Promise<void> {
@@ -235,6 +236,38 @@ describe("serving over a socket", () => {
     await server.close();
     await expect(fetch(url)).rejects.toThrow();
   });
+});
+
+it("waits only so long for a browser that does not read when it ends", async () => {
+  const ended = new EventTarget();
+  const app: ServerApp = {
+    ...echo(),
+    upgrade: async () => async (socket) => {
+      await socket.receive(60);
+      ended.dispatchEvent(new Event("ended"));
+    },
+  };
+  const server = await serveApp(app);
+  const browser = connect(server.port, server.host);
+  onTestFinished(() => void browser.destroy());
+  browser.write(
+    "GET /ws HTTP/1.1\r\nhost: a\r\nconnection: upgrade\r\nupgrade: websocket\r\n" +
+      `sec-websocket-version: 13\r\nsec-websocket-key: ${Buffer.alloc(16).toString("base64")}\r\n\r\n`,
+  );
+  await once(browser, "readable");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
+  let closed = false;
+  const over = once(ended, "ended");
+  const closing = server.close().then(() => {
+    closed = true;
+  });
+  await over;
+  await vi.advanceTimersByTimeAsync(CLOSE_TIMEOUT_MS - 1);
+  expect(closed).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  await closing;
+  expect(CLOSE_TIMEOUT_MS).toBeLessThanOrEqual(10_000);
 });
 
 describe("an answer that goes on", () => {

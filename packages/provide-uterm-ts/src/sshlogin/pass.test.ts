@@ -12,6 +12,7 @@ import {
   type GatewayPass,
   isSafeOrigin,
   KEYS_PAGE,
+  legibleFingerprints,
   MAX_PASS_CHARS,
   MAX_PASS_LIFETIME_S,
   MAX_PASS_SKEW_S,
@@ -26,6 +27,8 @@ import {
   PassVerifier,
   type PassVerifierOptions,
   passAudience,
+  readClaims,
+  readPass,
   UsedPasses,
 } from "./index.ts";
 
@@ -211,6 +214,59 @@ describe("a pass", () => {
     expect(used.use("d", 12, 10)).toBeUndefined();
     expect(used.size).toBe(2);
     expect(used.use("c", 12, 10)).toBe("used");
+    // One that comes again is not let go of with the one before.
+    expect(used.use("a", 20, 10)).toBeUndefined();
+    expect(used.use("a", 20, 10)).toBe("used");
+  });
+
+  /** The parts of a pass whose claims are written like that. */
+  const written = (claims: string | Buffer, header = "{}") => {
+    const [first, second] = [header, claims].map((part) => Buffer.from(part).toString("base64url"));
+    return () => readPass(`${PASS_SCHEME} ${first}.${second}.AAAA`);
+  };
+
+  it.each([
+    ['{"a":1,"b":"a"}', { a: 1, b: "a" }],
+    ['{"a":"b","b":1}', { a: "b", b: 1 }],
+    ['{"a":{"b":1},"b":{"a":1,"b":1}}', { a: { b: 1 }, b: { a: 1, b: 1 } }],
+    ['["a",{"a":"a"}]', undefined],
+    ['{"a":{"b":1},"a":2}', undefined],
+    ['{"b":{"a":1,"a":1}}', undefined],
+    ['{"a":"\\ud800"}', undefined],
+    ["null", undefined],
+    ['"a"', undefined],
+    ["7", undefined],
+    ['\ufeff{"a":1}', undefined],
+    [Buffer.from([0x7b, 0x22, 0xff, 0x22, 0x3a, 0x31, 0x7d]), undefined],
+  ])("holds one object, each of whose names is there once: %s", (claims, said) => {
+    if (said === undefined) {
+      expect(written(claims)).toThrow(new PassRefusedError("malformed"));
+    } else {
+      expect(written(claims)().claims).toEqual(said);
+    }
+  });
+
+  it.each([
+    ["sid", undefined],
+    ["jti", ["0".repeat(32)]],
+    ["fp", [`SHA256:${"A".repeat(43)}`]],
+    ["ip", ["192.0.2.1"]],
+  ])("says no %s as %j", (name, value) => {
+    const claims = {
+      iss: "office",
+      aud: "https://uterm.example.com",
+      iat: 1,
+      exp: 2,
+      jti: "0".repeat(32),
+      act: "open",
+      fp: `SHA256:${"A".repeat(43)}`,
+      ip: "192.0.2.1",
+      sid: "s",
+    };
+    expect(readClaims(claims).sessionId).toBe("s");
+    const { [name]: _said, ...others } = claims as Record<string, unknown>;
+    const wrong = value === undefined ? { ...others, other: "s" } : { ...others, [name]: value };
+    expect(() => readClaims(wrong)).toThrow(new PassRefusedError("claims"));
   });
 });
 
@@ -224,6 +280,16 @@ describe("the origin of a server", () => {
     expect(isSafeOrigin(audience)).toBe(safe);
   });
 
+  it("may have any port that there is", () => {
+    expect(passAudience("http://uterm.example.com:1")).toBe("http://uterm.example.com:1");
+    expect(passAudience("http://uterm.example.com:65535")).toBe("http://uterm.example.com:65535");
+  });
+
+  it("is safe on this machine and nowhere that only sounds like it", () => {
+    expect(isSafeOrigin("http://localhost:1")).toBe(true);
+    expect(isSafeOrigin("http://localhost.example.com")).toBe(false);
+  });
+
   it.each([
     ["https://user:secret@uterm.example.com", "must be an http(s) URL without a user, a query or a fragment"], // pragma: allowlist secret
     ["https://[::1::2]", "holds an IPv6 address that is none"],
@@ -232,6 +298,18 @@ describe("the origin of a server", () => {
   ])("%s says why it is none, and is not quoted", (url, why) => {
     expect(() => passAudience(url)).toThrow(new Error(why));
   });
+});
+
+it.each([
+  ["", ""],
+  ["%3A", "%2B%2f"],
+  ["%3a", "%2b+"],
+])("a log shows a part of each fingerprint, however it is spelt: %s", (colon, tail) => {
+  const start = `SHA256${colon || ":"}${"aZ09+/%2f".repeat(4)}abcd`;
+  const all = `${start}${"x".repeat(tail ? 9 : 11)}${tail}`;
+  expect(legibleFingerprints(`of ${all}, of ${all}!`)).toBe(`of ${start}..., of ${start}...!`);
+  expect(legibleFingerprints(`${all}x`)).toBe(`${all}x`);
+  expect(legibleFingerprints(all.slice(0, -1))).toBe(all.slice(0, -1));
 });
 
 it("a key pair of the corpus is one", () => {

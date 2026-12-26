@@ -163,6 +163,28 @@ fn an_owner_keeps_only_the_newest() {
     }
 }
 
+/// Two people of the same name in two tenants are two people.
+#[test]
+fn an_owner_is_one_of_a_tenant() {
+    let fixture = fixture(true, 7, 10);
+    let ended = |tenant: Option<&str>, user: &str, pid| {
+        let id = session(user, pid);
+        let mut of_tenant = definition(&id, Some("ann"));
+        of_tenant.tenant_id = tenant.map(str::to_owned);
+        fixture.store.track(of_tenant, "i");
+        fixture.store.save_screen(&id, screen("x"), &[]);
+        fixture.store.end(&id);
+    };
+    ended(None, "n", 1);
+    ended(Some("b"), "b", 1);
+    for pid in 0..=PREVIOUS_PER_OWNER {
+        ended(Some("a"), "a", pid);
+    }
+    let ids = fixture.ids();
+    assert_eq!(ids.len(), PREVIOUS_PER_OWNER + 2);
+    assert!(ids.contains(&session("n", 1)) && ids.contains(&session("b", 1)));
+}
+
 #[test]
 fn sessions_that_ended_at_once_are_listed_by_id() {
     let fixture = fixture(true, 7, 10);

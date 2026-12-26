@@ -131,6 +131,13 @@ fn state_survives_a_restart() {
     assert_eq!(mode.mode() & 0o777, 0o600);
 
     let restored = loaded(&fs::read_to_string(&fixture.config.state_file).unwrap());
+    let mode = fs::metadata(&restored.config.state_file).unwrap();
+    let mode = mode.permissions().mode();
+    assert_eq!(
+        mode & 0o777,
+        0o600,
+        "one that others could read is put right"
+    );
     let status = restored.swarm_status();
     assert_eq!((status.desired_agents, status.swarm_paused), (3, true));
     assert_eq!(

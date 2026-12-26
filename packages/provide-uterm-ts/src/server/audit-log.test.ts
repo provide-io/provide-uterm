@@ -93,6 +93,17 @@ describe("what is written down", () => {
     expect(await heads.getAuditHead()).toBeUndefined();
   });
 
+  it("is said without the end of a key's fingerprint, and kept with it", async () => {
+    const { log, said } = listening();
+    await log.resume(settings(new MemoryControlPlane()));
+    const fingerprint = `SHA256:${"abcdefgh".repeat(5)}ijk`;
+    const detail = { fingerprint, longer: `${fingerprint}x`, tries: 2 };
+    log.record({ action: "ssh_key.add", detail });
+    const legible = `SHA256:${"abcdefgh".repeat(4)}...`;
+    expect(said[0]?.[2].detail).toEqual({ ...detail, fingerprint: legible });
+    expect(records()[0]?.detail).toEqual(detail);
+  });
+
   it("does not fail what somebody did when it cannot be kept", async () => {
     const { log, heard, said } = listening();
     await log.resume(settings(new MemoryControlPlane()));

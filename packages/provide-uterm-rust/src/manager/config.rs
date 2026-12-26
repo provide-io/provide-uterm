@@ -134,9 +134,9 @@ pub struct ManagerConfig {
     /// proxies of the environment are never used. It may hold credentials.
     pub egress_proxy_url: Option<String>,
 
-    /// Stop when no client and no agent is left (not implemented).
+    /// Stop when no client and no agent at work is left.
     pub auto_shutdown_enabled: bool,
-    /// Seconds to wait before an auto-shutdown (not implemented).
+    /// Seconds to wait before an auto-shutdown, once the last client is gone.
     pub auto_shutdown_grace_s: f64,
 
     /// Exact paths that need no token.
@@ -366,7 +366,6 @@ impl ManagerConfig {
             ),
             ("worker_rlimit_as_mb", self.worker_rlimit_as_mb > 0),
             ("worker_rlimit_cpu_s", self.worker_rlimit_cpu_s > 0),
-            ("auto_shutdown_enabled", self.auto_shutdown_enabled),
             ("dashboard_html", !self.dashboard_html.is_empty()),
             ("static_dir", !self.static_dir.is_empty()),
         ]

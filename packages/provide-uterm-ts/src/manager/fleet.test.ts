@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { existsSync, readFileSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { placedIn, scratch } from "../testing/manager.ts";
@@ -161,7 +161,9 @@ describe("the fleet on disk", () => {
     expect(JSON.parse(readFileSync(state_file, "utf8"))).toMatchObject({ timestamp: 1000, desired_agents: 4 });
 
     const { fleet: next, events } = setUp({}, {}, { state_file, max_agents: 3 });
+    chmodSync(state_file, 0o644);
     next.restore();
+    expect(statSync(state_file).mode & 0o777).toBe(0o600);
     expect(next).toMatchObject({ desiredAgents: 3, paused: true, bustRespawn: true });
     expect(Object.fromEntries([...next.agents].map(([id, { state }]) => [id, state]))).toEqual({
       a: "stopped",

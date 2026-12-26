@@ -11,7 +11,7 @@
 
 import { type AppServices, type RouteCall, type ServerFeature, sharedRoute } from "./feature.ts";
 import { QueryReader, validationFailure } from "./query-params.ts";
-import { readableSession } from "./session-access.ts";
+import { readableSession, readerOf } from "./session-access.ts";
 
 /**
  * Annotate a snapshot with how old it is and where it came from.
@@ -58,16 +58,17 @@ async function snapshot(app: AppServices, call: RouteCall): Promise<Response> {
   // A session whose worker has never sent a screen answers `null` with a
   // 200, not a 404: the session exists and has nothing to show yet, which
   // is a different thing from a session that does not exist.
+  const reader = await readerOf(app, call, session);
   const requested = waitMs > 0;
   const { session_id: sessionId } = session;
   const fresh = requested && (await app.hub.polling.waitForSnapshot(sessionId, waitMs)) !== undefined;
   // Read again, because only this way is it what the caller may see.
-  const latest = await app.hub.getLastSnapshot(sessionId, call);
+  const latest = await app.hub.getLastSnapshot(sessionId, reader);
   return Response.json(
     latest === undefined ? null : stampSnapshotFreshness(latest, { now: app.clock(), requested, fresh }),
   );
 }
 
 export const SESSION_OUTPUT: ServerFeature = {
-  routes: [sharedRoute("sessions.snapshot", snapshot)],
+  routes: [sharedRoute("sessions.snapshot", snapshot, "reader")],
 };

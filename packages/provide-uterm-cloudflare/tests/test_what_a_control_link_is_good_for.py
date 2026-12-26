@@ -111,7 +111,7 @@ async def test_a_share_link_does_not(who: dict[str, str]) -> None:
     [
         ({}, "viewer"),
         (signed_in("viewer", "bob"), "viewer"),
-        (signed_in("operator", "bob"), "operator"),
+        (signed_in("operator", "bob"), "viewer"),
         (signed_in("viewer", "alice"), "operator"),
         (signed_in("admin", "carol"), "admin"),
         ({"authorization": "Bearer not.a.token"}, "viewer"),
@@ -119,7 +119,8 @@ async def test_a_share_link_does_not(who: dict[str, str]) -> None:
     ids=["nobody", "a viewer", "an operator", "the owner", "an admin", "no token of ours"],
 )
 async def test_a_share_link_takes_nothing_from_who_signed_in(who: dict[str, str], role: str) -> None:
-    # At the terminal the higher of the two roles counts.
+    # At the terminal the higher of the two roles counts. An operator has none of
+    # their own in a session that is private.
     edge = await _tunnel()
     guest = {**LINKS["share"], **who}
     browser = await edge.join("/ws/browser/s1/term", guest)

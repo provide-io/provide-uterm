@@ -38,7 +38,7 @@ export const noRegistry = (): Response => jsonResponse({ error: "SESSION_REGISTR
 /** The connector that is a shell in the session's own object. */
 const SHELL = "ushell";
 
-/** Whether somebody may have a session made that connects in this way. */
+/** Whether somebody may have a session made that connects in this way. A shell reaches the whole deployment. */
 export const mayConnectBy = (connectorType: unknown, principal: Principal): boolean =>
   connectorType !== SHELL || isAdmin(principal);
 
@@ -60,6 +60,7 @@ export async function createSession(
     auto_start: false,
     recording_available: false,
     owner: principal.subjectId,
+    tenant_id: principal.tenantId ?? null,
     visibility: "private",
     last_error: null,
   };

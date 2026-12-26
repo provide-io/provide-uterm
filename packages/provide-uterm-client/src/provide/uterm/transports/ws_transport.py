@@ -70,7 +70,7 @@ class WebSocketTransport(ConnectionTransport):
         # real websockets.connect error (no unreachable "no URL" branch).
         self._url = kwargs.get("url") or f"wss://{host}:{port}"
 
-        forwarded: dict[str, Any] = {}
+        forwarded: dict[str, Any] = {"create_connection": NoRedirectConnection}
         # origin/additional_headers let a bot present an allowed Origin (and UA)
         # so a worker that gates cross-origin upgrades (the 4403 path) accepts it.
         for key in ("max_size", "ping_interval", "ping_timeout", "close_timeout", "origin", "additional_headers"):
@@ -82,8 +82,6 @@ class WebSocketTransport(ConnectionTransport):
         # websockets' existing default. Keep this separate from nullable headers.
         if "open_timeout" in kwargs:
             forwarded["open_timeout"] = kwargs["open_timeout"]
-        if not kwargs.get("follow_redirects", True):
-            forwarded["create_connection"] = NoRedirectConnection
 
         try:
             async with unquoted(self._url):

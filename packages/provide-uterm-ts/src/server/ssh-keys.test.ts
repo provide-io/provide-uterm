@@ -6,11 +6,11 @@
 /** The registered keys, as far as `ssh-login.test.ts` does not play them. */
 
 import { describe, expect, it, vi } from "vitest";
-import { MemoryControlPlane, transact } from "../controlplane/index.ts";
+import { MemoryControlPlane, type SshKeyRecord, transact } from "../controlplane/index.ts";
 import { parsePublicKey } from "../sshlogin/index.ts";
 import { KEY_LINES } from "../testing/gateway.ts";
 import { known } from "../testing/socket-harness.ts";
-import { MAX_KEYS, SshKeys, SshKeyTakenError, TooManySshKeysError } from "./ssh-keys.ts";
+import { isNoPerson, MAX_KEYS, SshKeys, SshKeyTakenError, TooManySshKeysError } from "./ssh-keys.ts";
 
 const ALICE = known("alice", ["operator"]);
 const [LAPTOP, OTHER] = KEY_LINES.map(parsePublicKey) as [
@@ -82,6 +82,20 @@ describe("the registered keys", () => {
     expect([await signIn("p0"), await signIn("p1")]).toEqual([0, 0]);
     await signIn("one more");
     expect([await signIn("p0"), await signIn("p2"), await signIn("p1")]).toEqual([0, 0, 1]);
+  });
+
+  it("follow nobody's sign-in but the person's own", async () => {
+    const { keys, clock } = build();
+    await keys.addOwn(ALICE, LAPTOP, "a");
+    clock.now += 100;
+    await keys.signedIn(known("alice", ["viewer"], "session.read"));
+    const [{ role, lastSeenAt }] = (await keys.listFor(ALICE, false)) as [SshKeyRecord];
+    expect([role, lastSeenAt]).toEqual(["operator", 1000]);
+  });
+
+  it("are for a person, whose name may look a little like another's", () => {
+    expect(["share:a", "apikey:a", "anonymous"].map(isNoPerson)).toEqual([true, true, true]);
+    expect(["my-share:a", "timeshare:a", "shared"].map(isNoPerson)).toEqual([false, false, false]);
   });
 
   it("look up what is there of several", async () => {

@@ -8,6 +8,7 @@ import { as, Edge } from "../testing/cf-edge.ts";
 import { type Asked, ORIGIN, stubWorkerd } from "../testing/cf-session.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { hashToken } from "../tunnel/token-hash.ts";
+import { seal, unseal } from "./invitations.ts";
 
 type Row = Record<string, unknown>;
 
@@ -29,10 +30,10 @@ afterEach(() => {
 });
 
 const create = async (edge: Edge, body: unknown, more: Asked = {}): Promise<[number, Row]> =>
-  (await edge.told("/api/tunnels", { method: "POST", body, ...(await as("viewer")), ...more })) as [number, Row];
+  (await edge.told("/api/tunnels", { method: "POST", body, ...(await as("operator")), ...more })) as [number, Row];
 
 /** Ask for a change of a tunnel's tokens. */
-const change = async (edge: Edge, how: "revoke" | "rotate", tunnelId: unknown, role = "viewer", more: Asked = {}) =>
+const change = async (edge: Edge, how: "revoke" | "rotate", tunnelId: unknown, role = "operator", more: Asked = {}) =>
   (await edge.told(`/api/tunnels/${tunnelId}/tokens${how === "rotate" ? "/rotate" : ""}`, {
     method: how === "rotate" ? "POST" : "DELETE",
     ...(await as(role)),
@@ -62,7 +63,10 @@ describe("a tunnel that is made", () => {
     });
 
     const entry = edge.kv.session(String(id)) as Row;
-    const { share_invite_token: share, control_invite_token: control } = entry;
+    // The registry lets nobody in: it has the tokens of the guests as only their invitations open them.
+    const share = unseal(entry.share_invite_token, invited(made.share_url));
+    const control = unseal(entry.control_invite_token, invited(made.control_url));
+    expect([share, control]).toEqual([expect.stringMatching(/^[\w-]{43}$/), expect.stringMatching(/^[\w-]{43}$/)]);
     expect(entry).toEqual({
       session_id: id,
       display_name: "build",
@@ -76,7 +80,8 @@ describe("a tunnel that is made", () => {
       tags: ["ops"],
       recording_enabled: true,
       recording_available: false,
-      owner: "viewer-1",
+      owner: "operator-1",
+      tenant_id: null,
       visibility: "private",
       last_error: null,
       hijacked: false,
@@ -87,10 +92,10 @@ describe("a tunnel that is made", () => {
       issued_ip: "192.0.2.7",
       share_page: "session",
       share_invite_hash: hashToken(invited(made.share_url)),
-      share_invite_token: expect.stringMatching(/^[\w-]{43}$/),
+      share_invite_token: seal(String(share), invited(made.share_url)),
       share_invite_expires_at: NOW_S + 300,
       control_invite_hash: hashToken(invited(made.control_url)),
-      control_invite_token: expect.stringMatching(/^[\w-]{43}$/),
+      control_invite_token: seal(String(control), invited(made.control_url)),
       control_invite_expires_at: NOW_S + 300,
     });
     // Five secrets, and no two the same.
@@ -148,6 +153,11 @@ describe("a tunnel that is made", () => {
     const edge = new Edge({ TUNNEL_TOKEN_TTL_S: "120" });
     expect((await create(edge, {}))[1].expires_at).toBe(NOW_S + 120);
     expect((await create(edge, { ttl_s: 0 }))[1].expires_at).toBe(NOW_S + 60);
+    // Somebody may ask for up to 24 times of it, whatever that is.
+    expect((await create(edge, { ttl_s: 2880 }))[1].expires_at).toBe(NOW_S + 2880);
+    expect((await create(edge, { ttl_s: 2881 }))[1].expires_at).toBe(NOW_S + 2880);
+    const lasting = new Edge({ TUNNEL_TOKEN_TTL_S: "172800" });
+    expect((await create(lasting, {}))[1].expires_at).toBe(NOW_S + 172_800);
   });
 });
 
@@ -175,7 +185,7 @@ describe("a tunnel's tokens", () => {
     const id = await made(edge, { tunnel_type: "http", ttl_s: 60 });
     const before = edge.kv.session(id) as Row;
     await change(edge, "revoke", id);
-    const [status, rotated] = await change(edge, "rotate", id, "viewer", {
+    const [status, rotated] = await change(edge, "rotate", id, "operator", {
       headers: { "CF-Connecting-IP": "192.0.2.8" },
     });
     expect(status).toBe(200);
@@ -246,7 +256,7 @@ describe("a tunnel's tokens", () => {
       const edge = new Edge();
       const id = await made(edge);
       const before = edge.kv.entries.get(`session:${id}`);
-      expect(await change(edge, how, id, "operator")).toEqual([403, { error: "forbidden" }]);
+      expect(await change(edge, how, id, "viewer")).toEqual([403, { error: "forbidden" }]);
       expect(edge.kv.entries.get(`session:${id}`)).toBe(before);
       expect((await change(edge, how, id, "admin"))[0]).toBe(200);
       expect(edge.kv.entries.get(`session:${id}`)).not.toBe(before);
@@ -255,7 +265,7 @@ describe("a tunnel's tokens", () => {
     it("takes a tunnel", async () => {
       const edge = new Edge();
       expect(await change(edge, how, "tunnel-1", "admin")).toEqual([404, { error: "not found" }]);
-      const session = JSON.stringify({ session_id: "s1", owner: "viewer-1", visibility: "private" });
+      const session = JSON.stringify({ session_id: "s1", owner: "operator-1", visibility: "private" });
       edge.kv.entries.set("session:s1", session);
       expect(await change(edge, how, "s1")).toEqual([404, { error: "not found" }]);
       expect(edge.kv.entries.get("session:s1")).toBe(session);

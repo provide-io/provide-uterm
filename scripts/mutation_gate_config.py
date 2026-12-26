@@ -125,6 +125,12 @@ PROCESS_MANAGER_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-platform/tests/manager/manager/test_agent_ops_mutation_killing.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_agent_ops_mutation_killing_2.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_gaps.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_agent_limit.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_cancelled_batch.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_end_of_the_fleet.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_every_process_is_known.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_manager_stops.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_second_life.py",
 )
 
 # Which suites judge a file that is covered whole by its own: logging in through
@@ -222,6 +228,7 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/server/json_bodies.py": (
         "packages/provide-uterm-server/tests/server/test_json_nesting_doors.py",
     ),
+    "src/provide/uterm/server/body_limit.py": ("packages/provide-uterm-server/tests/server/test_body_limit.py",),
 }
 OWN_SUITES_MUTATION_TESTS: Final[tuple[str, ...]] = tuple(
     dict.fromkeys(suite for suites in OWN_SUITES.values() for suite in suites)

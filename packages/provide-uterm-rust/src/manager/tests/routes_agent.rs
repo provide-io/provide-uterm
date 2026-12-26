@@ -245,7 +245,7 @@ async fn agents_are_paused_resumed_and_restarted() {
         assert_eq!(fixture.agent("agent_001").unwrap().paused, paused);
     }
     assert!(
-        lock(&fixture.supervisor.restarting).is_empty(),
+        lock(&fixture.fleet).restarting.is_empty(),
         "it has no config"
     );
 }
@@ -282,7 +282,7 @@ async fn a_restart_replaces_the_process() {
         assert_eq!(status, 200);
     }
     assert_eq!(
-        lock(&fixture.supervisor.restarts).len(),
+        lock(&fixture.fleet).restarting.len(),
         1,
         "one watcher per agent"
     );

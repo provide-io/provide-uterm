@@ -85,7 +85,7 @@ import { extractPromptId, type HijackSession, type InputMode } from "../hub/inde
 import type { AuthorizableSession } from "./authorization.ts";
 import { inputContext } from "./browser-input.ts";
 import { typedKeys } from "./event-log.ts";
-
+import { endLease } from "./lease-end.ts";
 import { LEASE_READS } from "./lease-reads.ts";
 import { QueryReader } from "./query-params.ts";
 import { admitRestInput, INVALID_LEASE_ERROR } from "./rest-input.ts";
@@ -175,6 +175,8 @@ export interface HijackRouteOptions {
    * reference says the same thing in the same place, and for the same reason.
    */
   clientAddress?: string | undefined;
+  /** Told of a lease that the caller has just been given, before they are. */
+  taken?: ((workerId: string, hijackId: string) => Promise<void>) | undefined;
 }
 
 /** One refusal, in the shape the framework — and so the gate — emits. */
@@ -549,6 +551,7 @@ async function acquire(request: Request, workerId: string, options: HijackRouteO
   hub.store.notifyHijackChanged(workerId, { enabled: true, owner });
   await hub.appendEvent(workerId, "hijack_acquired", { hijack_id: hijackId, owner, lease_s: leaseSeconds });
   await hub.router.broadcastHijackState(workerId);
+  await options.taken?.(workerId, hijackId);
   return Response.json({
     ok: true,
     worker_id: workerId,
@@ -734,30 +737,14 @@ async function release(
   held: HijackSession,
   options: HijackRouteOptions,
 ): Promise<Response> {
-  const hub = options.hub;
-  const owner = held.owner;
   // Present, because the gate found it.
   const session = options.registry.definition(workerId) as AuthorizableSession;
   if (!(await mayRelease(options, held, session))) {
     return leaseError(403, "Not the lease owner.");
   }
-  const { ok, shouldResume } = await hub.lease.releaseRest(workerId, hijackId);
-  if (!ok) {
+  if (!(await endLease(options.hub, workerId, held))) {
     return leaseError(404, INVALID_LEASE_ERROR);
   }
-  // Re-checked: a concurrent acquire may have taken the worker between the
-  // release above and the resume below, and resuming then would unpause a
-  // session somebody else is now driving.
-  if (shouldResume && !(await hub.lease.stillHijacked(workerId))) {
-    await hub.sendWorker(workerId, { type: "control", action: "resume", owner, lease_s: 0, ts: hub.wallNow() });
-  }
-  // Always, whether or not a resume frame went out: this lease is gone either
-  // way, and a subscriber left believing otherwise refuses the next acquire.
-  hub.store.notifyHijackChanged(workerId, { enabled: false });
-  hub.store.metric("hijack_releases_total");
-  await hub.appendEvent(workerId, "hijack_released", { hijack_id: hijackId, owner });
-  await hub.router.broadcastHijackState(workerId);
-  await hub.pruneIfIdle(workerId);
   return Response.json({ ok: true, worker_id: workerId, hijack_id: hijackId });
 }
 

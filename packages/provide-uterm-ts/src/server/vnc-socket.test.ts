@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as gui from "../gui/index.ts";
 import { listeningConsole, takenOver } from "../testing/console.ts";
 import { must } from "../testing/golden.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { litevirtHost } from "../testing/litevirt.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { ask, bearer, converse, serve } from "../testing/served.ts";
@@ -128,6 +129,21 @@ describe("a console in a browser", () => {
     await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...bytes)));
     return { server, socket, heard, console: must(sockets[0], "the console's socket") };
   }
+
+  it("ends with the right to it, and lets go of what was held down", async () => {
+    const { endpoint, heard } = await listeningConsole(Buffer.from(SCREEN));
+    const server = build(endpoint, { auth: { ...JWT_AUTH, api_keys_enabled: true } });
+    const { body: made } = await ask(server, "POST", "/api/keys", { name: "k", scopes: ["admin"] }, ROOT);
+    const program = { "x-api-key": made.key };
+    const socket = await open(server, `${await takenOver(server, program)}/gui/vnc?target_id=console`, program);
+    await say(socket, ...HELLO, ...KEY);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...KEY)));
+    expect((await ask(server, "DELETE", `/api/keys/${made.key_id}`, undefined, ROOT)).status).toBe(200);
+    const closed = { code: 4403, reason: "your access to this session has changed" };
+    await vi.waitFor(() => expect(socket.closed).toEqual(closed));
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...KEY_UP)));
+    await socket.leave();
+  });
 
   it.each(ENDINGS)("has let go of what was held down once the lease %s", async (_what, end) => {
     const { server, socket, heard } = await held(...KEY, ...SHIFT, ...KEY, ...CLICK, ...MOVED);

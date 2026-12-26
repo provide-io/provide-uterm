@@ -160,7 +160,7 @@ class Keyboard {
 
   /** Let `typed` come next, which was taken already. */
   giveBack(typed: Uint8Array): void {
-    this.#next = typed.length === 0 ? undefined : Promise.resolve(typed);
+    this.#next = Promise.resolve(typed);
   }
 
   /** Wait with no session to type into: what is typed goes nowhere, but Ctrl-C leaves. */
@@ -206,10 +206,10 @@ async function choose(
     for (;;) {
       await terminal.write(Buffer.from("Number, or q to leave: "));
       const answer = await line(terminal, keyboard);
-      const session = answer === "q" ? undefined : sessions[Number(answer) - 1];
       if (answer === "q") {
         throw new VisitorLeftError();
       }
+      const session = sessions[Number(answer) - 1];
       if (session !== undefined) {
         return session.sessionId;
       }

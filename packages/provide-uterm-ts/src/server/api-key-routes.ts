@@ -23,6 +23,7 @@ import {
   type ServerFeature,
   settingsOf,
 } from "./feature.ts";
+import { visitsOf } from "./open-doors.ts";
 import { jsonObject, wholeNumber } from "./request-body.ts";
 import { tenantNamed } from "./session-access.ts";
 
@@ -117,6 +118,7 @@ async function revoke(app: AppServices, call: RouteCall): Promise<Response> {
   if (!(tenant ? app.apiKeys.revokeForTenant(keyId, tenant) : app.apiKeys.revoke(keyId))) {
     return refusal(404, `unknown key: ${keyId}`);
   }
+  visitsOf(app).rightWithdrawn();
   auditEvent(app, call, "api_key.revoke", "", { key_id: keyId, tenant_id: app.apiKeys.tenantOf(keyId) });
   return Response.json({ ok: true, key_id: keyId });
 }

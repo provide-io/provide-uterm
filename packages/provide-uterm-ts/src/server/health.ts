@@ -31,6 +31,34 @@ import { pyRoundTo } from "../pycompat/index.ts";
  */
 export const SERVER_FEATURES: readonly string[] = ["viewers.revoke.subject"];
 
+/** As much of the configuration as says what else the server does. */
+interface FeatureSettings {
+  session_persistence: { persist_capture: boolean; previous_keep_days: number };
+  pam: { capture_socket_mode: number; mode: string; capture_owner: string };
+}
+
+/**
+ * What it does with captured logins. The reference lists `capture.input` too:
+ * a producer may name the socket that takes keystrokes. Here it may not, since
+ * nobody can tell which user that producer is.
+ */
+function captureFeatures(owner: string): string[] {
+  return [...(owner === "none" ? [] : [`sessions.capture.owner.${owner}`]), "sessions.capture.adopt"];
+}
+
+/** What the server says it does, as it is configured. A client asks for nothing else. */
+export function serverFeatures(config: Readonly<Record<string, unknown>>): string[] {
+  const { session_persistence: kept, pam } = config as unknown as FeatureSettings;
+  return [
+    ...SERVER_FEATURES,
+    ...(kept.persist_capture ? ["sessions.capture.persist"] : []),
+    ...(kept.previous_keep_days > 0 ? ["sessions.previous", "sessions.previous.owner"] : []),
+    // Whether whoever is in the group of a capture socket may connect to it.
+    ...(pam.capture_socket_mode === 0o660 ? ["capture.socket_mode"] : []),
+    ...(pam.mode === "capture" ? captureFeatures(pam.capture_owner) : []),
+  ];
+}
+
 /** What the health endpoints read off the running server. */
 export interface HealthState {
   /** Whether the session registry has been attached at all. */
@@ -39,6 +67,8 @@ export interface HealthState {
   ready: boolean;
   /** When the process started, in seconds, or zero when it has not been recorded. */
   startupTime: number;
+  /** What of the server a client may use: see {@link serverFeatures}. */
+  features: readonly string[];
   /** The package version this server reports. */
   version: string;
   /** How many sessions the registry holds. */
@@ -76,7 +106,7 @@ export function healthReport(state: HealthState): HealthAnswer {
       uptime_s: uptimeSeconds(state),
       active_sessions: state.activeSessions,
       control_plane_backend: state.controlPlaneBackend,
-      features: [...SERVER_FEATURES],
+      features: state.features,
     },
   };
 }

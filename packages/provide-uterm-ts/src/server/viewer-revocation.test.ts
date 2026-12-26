@@ -29,8 +29,6 @@ import {
   SHARE_VIEWER_REVOCATIONS_PER_PRINCIPAL_MAX,
   ShareViewerRevocations,
   ShareViewerRevocationsFullError,
-  VIEWER_REVOKED_CLOSE_CODE,
-  VIEWER_REVOKED_REASON,
 } from "./viewer-revocation.ts";
 
 function viewer(sessionId: string, iat: unknown, roles: string[] = ["viewer"]) {
@@ -234,11 +232,6 @@ describe("the revocation cutoff", () => {
     expect(revocations.cutoff("old")).toBeUndefined();
     expect(revocations.cutoff("edge")).toBe(2000);
     expect(revocations.cutoff("new")).toBe(2000 + SHARE_VIEWER_REVOCATION_TTL_S);
-  });
-
-  it("closes with an application code and a generic reason", () => {
-    expect(VIEWER_REVOKED_CLOSE_CODE).toBe(4410);
-    expect(VIEWER_REVOKED_REASON).toBe("viewer access revoked");
   });
 });
 

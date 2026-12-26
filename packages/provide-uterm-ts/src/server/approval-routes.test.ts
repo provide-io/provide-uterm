@@ -10,8 +10,9 @@
  * everything, so what is decided is what a lease holder really typed.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
+import { InMemoryApprovalStore } from "../hub/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
@@ -20,7 +21,9 @@ import { bootstrapServer } from "./bootstrap.ts";
 const { decisions } = loadGolden<{
   decisions: {
     decision: string;
+    submitter_tenant: string | null;
     submitter: string;
+    decider_tenant: string | null;
     decider: string;
     http_status: number;
     body: Record<string, unknown>;
@@ -31,13 +34,19 @@ const { decisions } = loadGolden<{
 const NOW = 1_700_000_000;
 const BASE = "http://127.0.0.1:0";
 
+/** The tenant of the session, and of those who are in one. */
+interface Tenants {
+  session?: string | null;
+  of?: Readonly<Record<string, string | null>>;
+}
+
 /** A server that holds what is typed, with one command of `submitter` held as `r0`. */
-async function holding(submitter = "alice", requestId = "r0") {
+async function holding(submitter = "alice", requestId = "r0", tenants: Tenants = {}) {
   let now = NOW;
   const server = bootstrapServer({
     document: {
       auth: JWT_AUTH,
-      sessions: [{ session_id: "one", input_mode: "hijack" }],
+      sessions: [{ session_id: "one", input_mode: "hijack", tenant_id: tenants.session ?? null }],
     },
     now: () => now,
     inputPolicy: { interceptInput: async () => ({ action: "hold", timeoutS: 60, requestId }) },
@@ -52,9 +61,24 @@ async function holding(submitter = "alice", requestId = "r0") {
       }
     },
   };
-  const call = async (who: string, method: string, path: string, body?: object, roles = ["admin"]) => {
+  const call = async (
+    who: string,
+    method: string,
+    path: string,
+    body?: object,
+    roles = ["admin"],
+    tenant = tenants.of?.[who],
+  ) => {
     const token = encodeJwt(
-      { sub: who, roles, iss: "provide-uterm", aud: "provide-uterm-server", iat: now, exp: now + 600 },
+      {
+        sub: who,
+        tenant_id: tenant ?? undefined,
+        roles,
+        iss: "provide-uterm",
+        aud: "provide-uterm-server",
+        iat: now,
+        exp: now + 600,
+      },
       JWT_SECRET,
     );
     const answer = await server.app.handle(
@@ -87,6 +111,7 @@ const HELD = {
   group_id: null,
   is_fanout: false,
   submitter_id: "alice",
+  submitter_tenant_id: null,
   command: "sudo ls\n",
   status: "pending",
   created_at: NOW,
@@ -94,11 +119,27 @@ const HELD = {
 };
 
 describe("deciding a held command", () => {
-  it("replays every decision", () => expect(decisions).toHaveLength(4));
+  it("replays every decision", () => expect(decisions).toHaveLength(16));
 
-  it.each(decisions)("$decision by $decider of what $submitter typed", async (row) => {
-    const server = await holding(row.submitter);
-    const answer = await server.call(row.decider, "POST", `/api/approvals/r0/${row.decision}`);
+  const named = decisions.map((row) => ({
+    ...row,
+    name: `${row.decision} by ${row.decider} of ${row.decider_tenant} of what ${row.submitter} of ${row.submitter_tenant} typed`,
+  }));
+  it.each(named)("$name", async ({ submitter_tenant, decider_tenant, ...row }) => {
+    const session = (submitter_tenant ?? decider_tenant) ? "acme" : null;
+    // Nobody of another tenant types in it. Had they done so, they would be somebody else all the same.
+    const add = InMemoryApprovalStore.prototype.add;
+    const stored = vi.spyOn(InMemoryApprovalStore.prototype, "add").mockImplementation(function (this: never, held) {
+      return add.call(this, { ...held, submitterTenantId: submitter_tenant });
+    });
+    onTestFinished(() => stored.mockRestore());
+    const typist = submitter_tenant === "globex" ? "acme" : submitter_tenant;
+    const server = await holding(row.submitter, "r0", { session, of: { [row.submitter]: typist } });
+    if (submitter_tenant !== "globex") {
+      expect(stored.mock.calls[0]?.[0].submitterTenantId).toBe(submitter_tenant);
+    }
+    const path = `/api/approvals/r0/${row.decision}`;
+    const answer = await server.call(row.decider, "POST", path, undefined, ["admin"], decider_tenant);
     expect([answer.status, answer.body]).toEqual([row.http_status, row.body]);
     expect(server.hub.approvals.get("r0")?.status).toBe(row.status_after);
     expect(server.typed()).toBe(row.status_after === "approved" ? "sudo ls\n" : "");

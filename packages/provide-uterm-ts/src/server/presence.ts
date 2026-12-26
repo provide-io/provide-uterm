@@ -22,11 +22,10 @@ import type { BrowserPeer } from "./ws/browser-peer.ts";
 /** The messages that are about whoever sends them, and not about the terminal. */
 const PRESENCE_MESSAGES: ReadonlySet<unknown> = new Set([MSG_PRESENCE_UPDATE, MSG_QUEUED_INPUT, MSG_CONTROL_REQUEST]);
 
-function install({ hub, testMode, clock }: AppServices): void {
-  const presence = new DeckMuxPresence(
-    { broadcast: (workerId, message) => hub.router.broadcast(workerId, message) },
-    { now: clock },
-  );
+function install({ hub, testMode }: AppServices): void {
+  const presence = new DeckMuxPresence({
+    broadcast: (workerId, message) => hub.router.broadcast(workerId, message),
+  });
   /** Who a browser is to the others. On a test server everybody is the same admin, so there each is somebody else. */
   const shownAs = ({ principal }: BrowserPeer): DeckMuxPrincipal | undefined =>
     testMode === true ? undefined : { tenantId: principal.tenant_id, subjectId: principal.subject_id };

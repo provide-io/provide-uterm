@@ -4,3 +4,4 @@
 //
 
 export * from "./file-io.ts";
+export * from "./real-path.ts";

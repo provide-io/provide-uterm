@@ -23,6 +23,7 @@ afterEach(() => {
 const ENTRY = {
   display_name: "one",
   owner: "ann",
+  tenant_id: null,
   visibility: "private",
   tags: ["x"],
   created_at: 5,
@@ -42,6 +43,7 @@ const STATUS = {
   recording_enabled: true,
   recording_available: false,
   owner: "ann",
+  tenant_id: null,
   visibility: "private",
   last_error: null,
   hijacked: false,
@@ -212,7 +214,7 @@ describe("the status", () => {
     await app.worker();
     await app.hangUp((await app.browser()) as FakeSocket);
     for (const who of ["bob/viewer", "bob/operator"]) {
-      expect(await as(app, who, "GET", "")).toEqual([403, { error: "forbidden" }]);
+      expect(await as(app, who, "GET", "")).toEqual([404, { error: "not_found", path: "/api/sessions/s1" }]);
     }
     const [status, said] = await as(app, "root/admin", "GET", "");
     expect([status, said]).toEqual([
@@ -224,6 +226,7 @@ describe("the status", () => {
         connector_type: "unknown",
         tags: [],
         owner: null,
+        tenant_id: null,
         visibility: "private",
         connected: true,
         lifecycle_state: "running",
@@ -363,7 +366,7 @@ describe("the end of a session", () => {
 
   it("is not undone by an alarm that was on its way", async () => {
     const app = new Deployment();
-    await app.worker();
+    const worker = await app.worker();
     app.kv.entries.clear();
     vi.advanceTimersByTime(60_000);
     const { kv } = app;
@@ -374,9 +377,11 @@ describe("the end of a session", () => {
       .mockImplementation(read);
     const alarm = app.runtime.alarm();
     await Promise.resolve();
-    expect((await as(app, "root/admin", "DELETE", ""))[0]).toBe(200);
+    const deleted = as(app, "root/admin", "DELETE", "");
+    await vi.waitFor(() => expect(worker.closed).toHaveLength(1));
     answer(null);
     await alarm;
+    expect((await deleted)[0]).toBe(200);
     expect(kv.entries.size).toBe(0);
   });
 

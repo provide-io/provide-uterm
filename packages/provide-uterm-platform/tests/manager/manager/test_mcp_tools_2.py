@@ -85,7 +85,11 @@ class TestHttpRequest:
         [
             ("200 OK", b"{}".ljust(_http.MAX_ANSWER_BYTES + 1), "the answer is longer than 1048576 bytes"),
             # Not followed: what it would ask is not the manager's to choose.
-            ("307 Temporary Redirect\r\nLocation: /elsewhere", b'{"error": "moved"}', "moved"),
+            (
+                "307 Temporary Redirect\r\nLocation: /elsewhere",
+                b'{"moved": "/elsewhere"}',
+                "redirect refused: HTTP 307",
+            ),
         ],
     )
     async def test_the_manager_is_asked_once_and_its_answer_is_bounded(self, monkeypatch, status, body, error) -> None:

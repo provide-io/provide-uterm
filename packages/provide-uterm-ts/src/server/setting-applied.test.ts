@@ -31,6 +31,7 @@ import { governanceAnswer, governanceProbes } from "../testing/governance-settin
 import { Issuer } from "../testing/issuer.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { pageProbes } from "../testing/page-setting-probes.ts";
+import { pamAnswer, pamProbes } from "../testing/pam-setting-probes.ts";
 import { over, recordingAnswer, recordingProbes, reported, session } from "../testing/recording-setting-probes.ts";
 import { ask } from "../testing/served.ts";
 import { FakeSocket, settled } from "../testing/socket-harness.ts";
@@ -180,6 +181,9 @@ beforeAll(async () => {
       response.writeHead(code, headers).end(body);
     } else if (path.startsWith("/recording")) {
       response.end(recordingAnswer(request.headers.authorization));
+    } else if (path.startsWith("/pam")) {
+      const { headers, body } = pamAnswer(path, question, request.headers);
+      response.writeHead(200, headers).end(body);
     } else if (path.startsWith("/governance")) {
       const { headers, body } = governanceAnswer(path, question, request.headers);
       response.writeHead(200, headers).end(body);
@@ -218,6 +222,7 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
   ...sweepProbes(directories[0]),
   ...controlPlaneProbes(directories[0]),
   ...captureProbes(directories[0]),
+  ...pamProbes(directories[0], () => engineUrl),
   ...governanceProbes(() => engineUrl),
   ...authProbes(
     () => engineUrl,

@@ -83,8 +83,22 @@ record chained to the one before, and checks that file at every start.
 With `control_plane.backend = "sqlite"` it keeps its resume tokens and how far that
 audit chain goes in the database of `control_plane.database_url`, so that it notices
 if the last records were cut off while it was not running. With the default,
-`memory`, neither is there after a restart. The rest of its state never is, and
-`GET /api/durability/capabilities` says so.
+`memory`, neither is there after a restart. The rest of its state never is, but for
+the recordings, the audit log, the connection profiles and what the next paragraph
+says of captured logins; `GET /api/durability/capabilities` says so.
+
+With `pam.notify_socket` it listens for the logins that `pam_uterm.so` tells of. In
+`pam.mode = "capture"` each becomes a session that shows the login's own terminal,
+also one that began while the server was down. With
+`session_persistence.persist_capture` such a session is there again after a restart,
+for as long as its login runs, and with `session_persistence.previous_keep_days` its
+last screen can be read under `/api/previous-sessions` when it has ended. With
+`pam.relay_url` logins and their terminals are passed on to another server, whose
+`/api/pam-events` takes them. The runtime does not say which user is at the other
+end of a Unix socket. So `pam.require_peer_uids` is refused, the permissions of the
+sockets are what keeps others out, and a capture library cannot name a socket of its
+own for keystrokes: `connector_config.stdin_socket_path` names it. A shell beside a
+login (`pam.auto_session`) is only for the server's own account.
 
 A session runs on the `shell`, `telnet`, `ssh`, `websocket`, `pty` or `ushell`
 connector, and reaches only the hosts the egress rules of `[security]` allow.
@@ -92,14 +106,6 @@ connector, and reaches only the hosts the egress rules of `[security]` allow.
 TIFF, but no CMYK, YCbCr or Lab colours, no JPEG inside a TIFF and no fax. The `pty`
 connector starts programs as the server's own user: another account, a PAM
 sign-in and the capture library are refused.
-
-It does **not** serve:
-
-- PAM logins and their capture;
-- previous sessions, or any state that outlives the process except the
-  recordings, the audit log and the connection profiles.
-
-Some of these exist here as tested libraries.
 
 ### The manager
 
@@ -111,18 +117,9 @@ workers builds it instead with `createManagerApp` and `serveManager` of
 `provide-uterm-ts/manager`, which take them, the settings and the hooks; the
 manager's MCP tools are there as `callManagerTool`.
 
-It differs from the reference where that would lose an agent or start one that
-nobody wants:
-
-- ending or forgetting the whole fleet asks for none, so that the next round does
-  not start all of them again;
-- there are never more than `max_agents`, however they are started;
-- the agents end with the manager, and a restarted one starts with a clean record;
-- a command has a number of its own that is not used again;
-- an option it does not know is an error, and there is no `--log-level`: that is
-  the level of the web server the reference runs on;
-- without a token, it answers only what is asked for under a name of this machine,
-  and no web page that is not in `cors_origins`.
+It differs from the reference in its command line only: an option it does not
+know is an error, and there is no `--log-level`, which is the level of the web
+server the reference runs on.
 
 ### The other commands
 
@@ -139,7 +136,8 @@ with a plain `ssh`, by public key alone, and `uterm-ts ssh-key` registers the
 keys, as [`docs/ard-ssh-gateway-login.md`](../../docs/ard-ssh-gateway-login.md)
 says. The gateway stands before any server of that contract, and this server
 behind any gateway. It takes from a key in hardware only what was signed with a
-touch.
+touch. Its SSH library knows no key exchange that withstands a quantum computer:
+`ssh` of OpenSSH 10.1 and later warns of that.
 
 `uterm-ts share`, `uterm-ts tunnel PORT` and `uterm-ts inspect PORT` go through a
 tunnel server named with `--server`: a terminal of its own for a program or,
@@ -187,13 +185,12 @@ says of each setting in it what this server does:
 - **warned**: ignoring it is harmless, and the server logs
   `setting_without_effect` with its name.
 
-A name the schema does not define stops the server too. These settings are
+A name the schema does not define stops the server too. This setting is
 refused:
 
 | Setting | Because the server |
 |---|---|
-| `session_persistence.persist_capture`, `session_persistence.previous_keep_days` | keeps no captured sessions |
-| `pam.notify_socket` | listens for no logins |
+| `pam.require_peer_uids` | cannot tell which user is at the other end of a Unix socket |
 
 It starts only with the `[auth]` settings the reference starts with, and says why
 in the same words: a shared secret, for instance, may not be blank or a public
@@ -211,10 +208,23 @@ the tables of the Python one in `packages/provide-uterm-cloudflare`, so it can
 take over a deployment of that. What it deliberately does otherwise is in
 [`docs/cloudflare-divergence-matrix.md`](../../docs/cloudflare-divergence-matrix.md#the-typescript-worker).
 
+A session belongs to the tenant of whoever made it. The tenant is the claim of
+their token that `JWT_TENANT_CLAIM` names, `tenant_id` unless it is set. Others
+at most watch a session while it is public. An admin without a tenant administers
+the whole deployment. See
+[Sessions belong to a tenant](../../docs/cloudflare-security.md#sessions-belong-to-a-tenant).
+
+Who is an admin is in the role of their token, or in the secret `JWT_ADMIN_EMAILS`,
+which lists the addresses of admins. `JWT_TENANT_CLAIM`, `JWT_ROLES_CLAIM` and
+`JWT_SCOPES_CLAIM` may be the path to a claim below others, as `custom.roles`. See
+[Somebody has to be an admin](../../docs/cloudflare-security.md#operator-action--somebody-has-to-be-an-admin).
+
 A session with the `ushell` connector is a small command shell in its object,
-for admins alone: `sessions`, `kv`, `storage`, `env`, `fetch`, `render`, `cast`.
-It evaluates no code and shows no secret. It runs as long as somebody is
-connected, and what it shows is recorded like the output of a worker.
+for those admins alone: `sessions`, `kv`, `storage`, `env`, `fetch`, `render`,
+`cast`. It evaluates no code and shows no secret. As a Worker has 128 MB, a
+picture or a recording may be of 8 MiB, and a picture of 2,097,152 pixels a
+frame. It runs as long as somebody is connected, and what it shows is recorded
+like the output of a worker.
 
 To deploy it:
 

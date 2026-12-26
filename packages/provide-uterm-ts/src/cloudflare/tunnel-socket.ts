@@ -25,6 +25,7 @@ import {
   isEof,
   TunnelProtocolError,
 } from "../tunnel/protocol.ts";
+import { attachmentFields, attachNote } from "./attachment.ts";
 import type { Session } from "./session.ts";
 import { type RuntimeSocket, wallNow } from "./workerd.ts";
 
@@ -37,6 +38,17 @@ const HTTP_TYPE = "http";
 /** Half a character: a surrogate without the other one. */
 const LONE_SURROGATE = /\p{Cs}/u;
 
+/** What is shown of bytes that are no character. */
+const REPLACEMENT = "\ufffd";
+
+/** Under which name a socket has what is there of characters that are not complete. */
+const UNFINISHED = "unfinished";
+
+/** On how many channels a character may be incomplete at a time. What is attached to a socket has to be short. */
+export const UNFINISHED_CHANNELS = 16;
+
+const decoder = () => new TextDecoder("utf-8", { ignoreBOM: true });
+
 /** What is said of a message that nobody could be sent. */
 const NOT_IN_A_FRAME = "not what a frame holds";
 
@@ -48,9 +60,7 @@ export async function handleTunnelMessage(session: Session, socket: RuntimeSocke
     return;
   }
   try {
-    const unfinished: Channels = agents.get(socket) ?? new Map();
-    agents.set(socket, unfinished);
-    await handleFrame(session, unfinished, message);
+    await handleFrame(session, socket, message);
   } catch (error) {
     if (!(error instanceof TunnelProtocolError)) {
       throw error;
@@ -60,44 +70,66 @@ export async function handleTunnelMessage(session: Session, socket: RuntimeSocke
   }
 }
 
-async function handleFrame(session: Session, unfinished: Channels, message: Uint8Array): Promise<void> {
+async function handleFrame(session: Session, socket: RuntimeSocket, message: Uint8Array): Promise<void> {
   const frame = decodeFrame(message);
   if (isControl(frame)) {
     await obey(session, decodeControl(frame.payload));
   } else if (isEof(frame)) {
     // A channel that ends says nothing else to whoever is watching.
-    finishChannel(session, unfinished, frame.channel);
+    finishChannel(session, socket, frame.channel);
   } else if (frame.channel === CHANNEL_HTTP) {
     // Nor does one that is silent.
     if (frame.payload.length > 0) {
       session.publish(httpMessage(frame.payload));
     }
   } else {
-    let text = unfinished.get(frame.channel);
-    if (text === undefined) {
-      text = new TextDecoder("utf-8", { ignoreBOM: true });
-      unfinished.set(frame.channel, text);
-    }
-    say(session, text.decode(frame.payload, { stream: true }));
+    say(session, textOf(socket, frame.channel, frame.payload));
   }
 }
 
-/** The channels of a socket that carry text, and what is there of a character that is not complete. */
-type Channels = Map<number, InstanceType<typeof TextDecoder>>;
+/** The start of a character, in hexadecimal, by the channel that it came on. */
+type Unfinished = Map<number, string>;
 
-/** Of each agent that is connected. Not for longer than the runtime lasts. */
-const agents = new WeakMap<RuntimeSocket, Channels>();
+/** What is there of characters that are not complete. It is attached to the socket, where it outlives the runtime. */
+const unfinishedOf = (socket: RuntimeSocket): Unfinished =>
+  new Map(JSON.parse(attachmentFields(socket)[UNFINISHED] ?? "[]") as [number, string][]);
 
-/** Show the part of a character of which there is no more to come. */
-function finishChannel(session: Session, channels: Channels, channel: number): void {
-  say(session, channels.get(channel)?.decode() ?? "");
+const keepUnfinished = (socket: RuntimeSocket, unfinished: Unfinished): void =>
+  attachNote(socket, UNFINISHED, JSON.stringify([...unfinished]));
+
+/** The bytes at the end that a character begins with, and which do not complete it. At most three. */
+function startAtEnd(bytes: Buffer): string {
+  const ends = [3, 2, 1].map((length) => bytes.subarray(-length));
+  // The decoder waits for more after these alone, and says something of any others.
+  return ends.find((end) => decoder().decode(end, { stream: true }) === "")?.toString("hex") ?? "";
+}
+
+/** The text of what came on a channel, up to the last character that is complete. */
+function textOf(socket: RuntimeSocket, channel: number, payload: Uint8Array): string {
+  const unfinished = unfinishedOf(socket);
+  const before = unfinished.get(channel) ?? "";
+  const bytes = Buffer.concat([Buffer.from(before, "hex"), payload]);
+  unfinished.delete(channel);
+  const rest = unfinished.size < UNFINISHED_CHANNELS ? startAtEnd(bytes) : "";
+  if (rest !== before) {
+    keepUnfinished(socket, rest === "" ? unfinished : unfinished.set(channel, rest));
+  }
+  return decoder().decode(bytes.subarray(0, bytes.length - rest.length / 2));
+}
+
+/** Show that there is no more to come of a character. */
+function finishChannel(session: Session, socket: RuntimeSocket, channel: number): void {
+  const unfinished = unfinishedOf(socket);
+  if (unfinished.delete(channel)) {
+    keepUnfinished(socket, unfinished);
+    say(session, REPLACEMENT);
+  }
 }
 
 /** The same for all that a tunnel's agent leaves behind when it goes. */
 export function finishTunnel(session: Session, socket: RuntimeSocket): void {
-  const channels: Channels = agents.get(socket) ?? new Map();
-  for (const channel of channels.keys()) {
-    finishChannel(session, channels, channel);
+  for (const channel of unfinishedOf(socket).keys()) {
+    finishChannel(session, socket, channel);
   }
 }
 

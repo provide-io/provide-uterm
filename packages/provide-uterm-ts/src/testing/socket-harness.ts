@@ -13,7 +13,7 @@ import {
 } from "../control-channel/index.ts";
 import type { BrowserRole } from "../hub/index.ts";
 import type { SessionHub } from "../server/session-hub.ts";
-import { type Dismissal, serveBrowser } from "../server/ws/browser-socket.ts";
+import { serveBrowser } from "../server/ws/browser-socket.ts";
 import type { SocketConnection, SocketHandler } from "../server/ws/connection.ts";
 import { serveWorker } from "../server/ws/worker-socket.ts";
 import { anonymousPrincipal, type ServerPrincipal } from "../serverauth/index.ts";
@@ -153,7 +153,6 @@ export interface Joining {
   workerId?: string;
   role?: BrowserRole;
   principal?: ServerPrincipal;
-  dismissed?: () => Dismissal | undefined;
   onlyWatches?: boolean;
   broken?: boolean;
 }
@@ -166,10 +165,8 @@ export async function joinBrowser(hub: SessionHub, joining: Joining = {}): Promi
   const { workerId = "w1", role = "admin", principal = known("alice", [role]) } = joining;
   const socket = new FakeSocket();
   socket.broken = joining.broken ?? false;
-  const { dismissed = () => undefined, onlyWatches } = joining;
-  socket.serve((connection) =>
-    serveBrowser(hub, workerId, connection, principal, role, dismissed, BROWSER_ADDRESS, onlyWatches),
-  );
+  const { onlyWatches } = joining;
+  socket.serve((connection) => serveBrowser(hub, workerId, connection, principal, role, BROWSER_ADDRESS, onlyWatches));
   await settled();
   return socket;
 }

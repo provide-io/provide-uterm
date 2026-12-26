@@ -197,9 +197,7 @@ describe("waiting for events", () => {
     const waiting = ask(server, "GET", `${EVENTS}/watch?max_events=1&timeout_ms=30000`, undefined, SHARED);
     await vi.waitFor(() => expect(server.hub.events.watcherCount("s1")).toBe(1));
     const revoke = await ask(server, "POST", "/api/sessions/s1/viewers/revoke");
-    // The poll is answered; it is not one of the things that were closed.
-    expect(revoke.body.closed).toBe(0);
-    await server.hub.appendEvent("s1", "e");
+    expect(revoke.body.closed).toBe(1);
     expect(await waiting).toEqual({ status: 403, body: { detail: "insufficient privileges" } });
   });
 });

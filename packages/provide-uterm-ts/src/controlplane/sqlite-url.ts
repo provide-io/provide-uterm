@@ -37,7 +37,7 @@ function percentDecoded(text: string): string {
  *   database: taken for a path, it would make directories named after its parts.
  */
 export function databasePath(url: string): string {
-  if (url === IN_MEMORY || url === "file::memory:") {
+  if (url === "file::memory:") {
     return IN_MEMORY;
   }
   const [sqlite, host = "", rawPath = ""] = SQLITE_URL.exec(url) ?? [];
@@ -63,5 +63,5 @@ export function databasePath(url: string): string {
       "sqlite URL has an unsupported host component (use the 3-slash form, e.g. sqlite:///path/to/db)",
     );
   }
-  return path === "" || path === "/:memory:" || path === IN_MEMORY ? IN_MEMORY : path.replace(ROOTED_DRIVE, "");
+  return path === "" || path === "/:memory:" ? IN_MEMORY : path.replace(ROOTED_DRIVE, "");
 }

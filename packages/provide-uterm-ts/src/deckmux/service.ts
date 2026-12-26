@@ -202,7 +202,9 @@ export class DeckMuxPresence {
     if (store.count > 1) {
       await this.#hub.broadcast(workerId, sync);
     }
-    return sync;
+    // This browser alone is told that it is this person. The list does not say
+    // so: whoever has another tab open already is not the last one of it.
+    return { ...sync, your_id: userId };
   }
 
   /**

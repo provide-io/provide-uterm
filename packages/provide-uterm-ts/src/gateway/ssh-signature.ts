@@ -23,26 +23,22 @@ const P256_NUMBER_BYTES = 32;
 
 const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest();
 
-/** The two numbers of an ECDSA signature, one after the other as `verify` takes them. */
-function numbersOf(signature: Buffer): Buffer | undefined {
-  const numbers = wireStrings(signature)?.map((part) =>
-    Buffer.from(part.toString("hex").replace(/^(?:00)+/, ""), "hex"),
+// What is cut short, missing or too long throws in these, and proves nothing.
+
+/** The numbers of an ECDSA signature, one after the other as `verify` takes the two there should be. */
+function numbersOf(signature: Buffer): Buffer {
+  const numbers = (wireStrings(signature) as Buffer[]).map((part) =>
+    // A zero says that it is not negative.
+    Buffer.from(part.toString("hex").replace(/^00/, ""), "hex"),
   );
-  if (numbers?.length !== 2 || numbers.some(({ length }) => length > P256_NUMBER_BYTES)) {
-    return undefined;
-  }
   return Buffer.concat(numbers.flatMap((number) => [Buffer.alloc(P256_NUMBER_BYTES - number.length), number]));
 }
 
 /** The public key that a key in hardware has, and the application it is for. */
-function hardwareKeyOf(data: Buffer): { key: KeyObject; application: Buffer } | undefined {
-  const parts = wireStrings(data) ?? [];
-  const application = parts.at(-1);
+function hardwareKeyOf(data: Buffer): { key: KeyObject; application: Buffer } {
+  const parts = wireStrings(data) as Buffer[];
   // Ed25519 has the key alone before the application, ECDSA the curve and the point.
-  const point = parts.at(-2);
-  if (application === undefined || point === undefined) {
-    return undefined;
-  }
+  const [point, application] = parts.slice(-2) as [Buffer, Buffer];
   const coordinate = (from: number) => point.subarray(from, from + P256_NUMBER_BYTES).toString("base64url");
   const jwk =
     parts.length === 3
@@ -56,15 +52,14 @@ function isSignedByHardware(data: Buffer, signature: Buffer, blob: Buffer): bool
   const found = hardwareKeyOf(data);
   const tail = signature.subarray(-HARDWARE_TAIL_BYTES);
   const made = signature.subarray(0, -HARDWARE_TAIL_BYTES);
-  if (found === undefined || tail.length < HARDWARE_TAIL_BYTES || (tail.readUInt8(0) & TOUCHED) === 0) {
+  if ((tail.readUInt8(0) & TOUCHED) === 0) {
     return false;
   }
   const signed = Buffer.concat([sha256(found.application), tail, sha256(blob)]);
   if (found.key.asymmetricKeyType === "ed25519") {
     return verify(null, signed, found.key, made);
   }
-  const numbers = numbersOf(made);
-  return numbers !== undefined && verify("sha256", signed, { key: found.key, dsaEncoding: "ieee-p1363" }, numbers);
+  return verify("sha256", signed, { key: found.key, dsaEncoding: "ieee-p1363" }, numbersOf(made));
 }
 
 /** Whether `proof` asks to sign, or signs, with SHA-1. */
@@ -95,15 +90,14 @@ export function accept(context: AuthContext): void {
  * check is made here.
  */
 export function isSignedByItsKey({ key, signature, blob, hashAlgo }: KeyProof): boolean {
-  if (signature === undefined || blob === undefined) {
-    return false;
-  }
   try {
+    // Without either of them there is nothing to verify, which throws.
+    const [made, over] = [signature, blob] as [Buffer, Buffer];
     if (key.algo.startsWith("sk-")) {
-      return isSignedByHardware(key.data, signature, blob);
+      return isSignedByHardware(key.data, made, over);
     }
     const parsed = ssh2.utils.parseKey(`${key.algo} ${key.data.toString("base64")}`);
-    return !(parsed instanceof Error) && parsed.verify(blob, signature, hashAlgo) === true;
+    return !(parsed instanceof Error) && parsed.verify(over, made, hashAlgo) === true;
   } catch {
     // Such as a point that is on no curve.
     return false;

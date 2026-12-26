@@ -30,7 +30,7 @@ import { SessionEntry } from "./session-entry.ts";
 import { namesASession, pathOf } from "./session-id.ts";
 import { askSession, deleteSession } from "./session-stub.ts";
 import { extractWorkerId, publicRoute, resolveSpaRoute } from "./worker-routes.ts";
-import type { WorkerEnv } from "./workerd.ts";
+import { type WorkerEnv, wallNow } from "./workerd.ts";
 
 /** What this deployment is called where it says how it is. */
 const SERVICE_NAME = "provide-uterm-cloudflare";
@@ -149,7 +149,9 @@ async function apiRoute(request: Request, env: WorkerEnv, config: CloudflareConf
     return await handler({ request, env, config, principal, params });
   }
   const sessionId = params.session_id as string;
-  return await (capability === "sessions.delete" ? deleteSession : askSession)(request, env, sessionId);
+  return capability === "sessions.delete"
+    ? await deleteSession(request, env, sessionId, principal)
+    : await askSession(request, env, sessionId);
 }
 
 /**
@@ -167,10 +169,10 @@ async function turnAway(
 ): Promise<Response | undefined> {
   if (isUpgrade(request.headers) && WORKER_SOCKET.test(path)) {
     const entry = new SessionEntry(env.SESSION_REGISTRY);
-    if (extractBearerOrCookie(request) !== undefined && !hasWorkerToken(request, config, entry)) {
+    if (extractBearerOrCookie(request) !== undefined && !hasWorkerToken(request, config, entry, wallNow())) {
       await entry.refresh(workerId);
     }
-    return entry.unreadable || hasWorkerToken(request, config, entry)
+    return entry.unreadable || hasWorkerToken(request, config, entry, wallNow())
       ? undefined
       : jsonResponse({ error: "worker authentication required" }, 403);
   }

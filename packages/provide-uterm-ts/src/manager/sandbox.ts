@@ -11,8 +11,8 @@
  * chose is taken, wherever a link in its path or in that of the directory leads.
  */
 
-import { lstatSync, realpathSync } from "node:fs";
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { extname } from "node:path";
+import { isBelow, realPath } from "../file-io/index.ts";
 
 /** The variable that names the directory when the configuration does not. */
 export const CONFIG_DIR_ENV = "UTERM_CONFIG_DIR";
@@ -26,36 +26,6 @@ export class ConfigPathRejectedError extends Error {
     super(detail);
     this.publicMessage = publicMessage;
   }
-}
-
-/** Whether something is at `path`, be it a link that leads nowhere. */
-function isThere(path: string): boolean {
-  return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
-}
-
-/**
- * `path` with every link in it followed, as far as it exists.
- *
- * Nothing when it cannot be told where it leads: through a link to nowhere, or
- * a directory nobody may look into.
- */
-function realPath(path: string): string | undefined {
-  try {
-    const absolute = resolve(path);
-    if (!isThere(absolute)) {
-      const parent = realPath(dirname(absolute));
-      return parent === undefined ? undefined : join(parent, basename(absolute));
-    }
-    return realpathSync(absolute);
-  } catch {
-    return undefined;
-  }
-}
-
-/** Whether `path` is below `directory`. Both are real. */
-function isBelow(path: string, directory: string): boolean {
-  const way = relative(directory, path);
-  return way !== "" && way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
 }
 
 /**

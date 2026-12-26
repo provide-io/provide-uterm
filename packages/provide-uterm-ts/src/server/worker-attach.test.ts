@@ -327,6 +327,15 @@ describe("what the hub sends, and what the worker does with it", () => {
     expect(connector.seen).toEqual([]);
   });
 
+  it("answers a snapshot request with what the screen shows by then, whatever was sent of it", async () => {
+    const hub = new SessionHub();
+    const connector = new RecordingConnector();
+    await attachConnector(hub, "w1", connector, "open");
+    connector.getSnapshot = async () => ({ type: "snapshot", screen: "later", ts: 2 });
+    await socketOf(hub, "w1").sendText(encodeControlFrame({ type: "snapshot_req" }));
+    await vi.waitFor(async () => expect(await hub.getLastSnapshot("w1")).toMatchObject({ screen: "later" }));
+  });
+
   it("answers a snapshot request with a screen stamped now, which is what a poll waits for", async () => {
     const hub = new SessionHub();
     const connector = new ShellSessionConnector("w1", "W1");

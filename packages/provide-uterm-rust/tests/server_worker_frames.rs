@@ -105,3 +105,96 @@ async fn one_bad_frame_ends_nothing() {
     }
     assert!(differ.is_empty(), "{differ:#?}");
 }
+
+/// What a viewer is shown of the output of a tunnel, in one piece.
+async fn output_of(corpus: &Value, row: &Value) -> String {
+    let server = Setup::new().start().await;
+    let agent = server.websocket("/tunnel/s", WORKER_TOKEN).await.unwrap();
+    let mut agent = Peer::new(agent);
+    let hub = hub(&server);
+    eventually("the agent is there", || hub.has_worker_socket("s")).await;
+    let (mut viewer, _) = browser(&server, "s", &server.tokens.operator).await;
+    let _ = viewer.heard().await;
+    for frame in row["frames"].as_array().unwrap() {
+        let number = |key: &str| u8::try_from(frame[key].as_u64().unwrap()).unwrap();
+        let data = hex::decode(frame["hex"].as_str().unwrap()).unwrap();
+        let message = encode_frame(number("channel"), &data, number("flags"));
+        agent
+            .socket
+            .send(Message::Binary(message.into()))
+            .await
+            .unwrap();
+    }
+    let still_here = corpus["still_here"].as_str().unwrap();
+    if row["ends"] == true {
+        agent.socket.close(None).await.unwrap();
+    } else {
+        let control = r#"{"type":"open","input_mode":"open"}"#;
+        let more = [
+            framed(Some(CHANNEL_CONTROL), control),
+            framed(Some(CHANNEL_DATA), still_here),
+        ];
+        for message in more {
+            agent.socket.send(message).await.unwrap();
+        }
+    }
+    let mut shown = String::new();
+    loop {
+        let frame = viewer.next().await;
+        if frame["type"] != "term" {
+            // The next thing a viewer is told that is no output.
+            break;
+        }
+        shown += frame["data"].as_str().unwrap();
+    }
+    server.stop().await;
+    shown
+}
+
+#[tokio::test]
+async fn a_character_may_begin_in_one_frame_and_end_in_the_next() {
+    let corpus = golden("workerframes");
+    let rows = corpus["tunnel_data"].as_array().unwrap();
+    assert_eq!(rows.len(), 23);
+    let mut differ = Vec::new();
+    for row in rows {
+        let shown = output_of(&corpus, row).await;
+        if row["shown"] != shown {
+            differ.push(format!("{}: {shown:?} for {}", row["name"], row["shown"]));
+        }
+    }
+    assert!(differ.is_empty(), "{differ:#?}");
+}
+
+/// How a connection that is not the worker's any more is closed, at both doors.
+#[tokio::test]
+async fn an_inactive_connection_is_told_why() {
+    let corpus = golden("hub_connection");
+    let rows = corpus["inactive"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    for path in ["/ws/worker/s/term", "/tunnel/s"] {
+        for row in rows {
+            let server = Setup::new().start().await;
+            let hub = hub(&server);
+            let first = server.websocket(path, WORKER_TOKEN).await.unwrap();
+            let mut first = Peer::new(first);
+            eventually("the worker is there", || hub.has_worker_socket("s")).await;
+            let viewer = if row["known"] == true {
+                Some(browser(&server, "s", &server.tokens.operator).await)
+            } else {
+                None
+            };
+            let second = if row["stands"].is_null() {
+                assert!(hub.disconnect_worker("s").await.unwrap());
+                None
+            } else {
+                Some(server.websocket(path, WORKER_TOKEN).await.unwrap())
+            };
+            let (code, reason) = first.end().await.unwrap();
+            let closed = json!([{"code": code, "reason": reason}]);
+            assert_eq!(closed, row["closed"], "{path}: {}", row["name"]);
+            drop((viewer, second));
+            server.stop().await;
+        }
+    }
+}

@@ -24,18 +24,17 @@ const CONTROL: Caller = { ...known("share:s1:operator", ["admin"], "s1"), scopes
 const guest = (link: Caller): Caller => ({ ...known(link.subject_id, []), link });
 const signedIn = (name: string, role: string, link: Caller): Caller => ({ ...known(name, [role]), link });
 
+type Rules = Omit<Required<typeof LOCAL_AUTHORIZATION>, "listening">;
+
 /** The server's own rules, and a note of whom they were asked about. */
 function noting(answers: Partial<typeof LOCAL_AUTHORIZATION> = {}) {
   const asked: [string, string, boolean][] = [];
-  const provider = new Proxy(
-    { ...LOCAL_AUTHORIZATION, ...answers },
-    {
-      get: (rules, what: keyof typeof LOCAL_AUTHORIZATION) => (caller: Caller, about: never, action: never) => {
-        asked.push([what, caller.subject_id, caller.link !== undefined]);
-        return rules[what](caller, about, action);
-      },
+  const provider = new Proxy({ ...LOCAL_AUTHORIZATION, ...answers } as Rules, {
+    get: (rules, what: keyof Rules) => (caller: Caller, about: never, action: never) => {
+      asked.push([what, caller.subject_id, caller.link !== undefined]);
+      return rules[what](caller, about, action);
     },
-  );
+  });
   return { asked, authorization: new Authorization(provider) };
 }
 

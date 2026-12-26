@@ -202,6 +202,17 @@ func TestStatusIsObservedUnderneathTheLibrary(t *testing.T) {
 	}
 }
 
+// A redirect is what the server answered; the token of the run is for no other.
+func TestARedirectIsTheAnswer(t *testing.T) {
+	fs := newFakeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/elsewhere", http.StatusFound)
+	})
+	got := runOneStep(t, fs.URL, "tok", Step{ID: "s", Action: ActionHTTPGet, Path: "/api/health"})
+	if asked := fs.requests(); len(asked) != 1 {
+		t.Errorf("%d requests: %+v, %+v", len(asked), asked, got)
+	}
+}
+
 func TestNonJSONBodyCollapses(t *testing.T) {
 	fs := newFakeServer(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html")

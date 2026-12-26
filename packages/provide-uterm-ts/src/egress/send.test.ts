@@ -9,13 +9,14 @@ import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Duplex } from "node:stream";
+import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import { OutboundWire } from "../testing/outbound-wire.ts";
 import { assertWebhookTargetAllowed, clearEgressCache, type EgressRoute, webhookDeliveryRoute } from "./index.ts";
-import { MAX_ANSWER_BYTES, type OutboundPost, postAlongRoute } from "./send.ts";
+import { connectAlongRoute, MAX_ANSWER_BYTES, type OutboundPost, postAlongRoute } from "./send.ts";
 
 interface Dial {
   address: string;
@@ -357,6 +358,71 @@ describe("a request on its way", () => {
     ] as const) {
       await expect(post(url, route, { dial: async () => failing() })).rejects.toThrow("reset by peer");
     }
+  });
+});
+
+describe("a connection for something that is no request", () => {
+  const DIRECT: EgressRoute = { addresses: ["10.0.0.1"] };
+  const open = (url: string, route: EgressRoute, more: Partial<OutboundPost> = {}) =>
+    connectAlongRoute({ url, route, timeoutS: 5, dial: wire.dialler(url.startsWith("wss:")), ca: wire.ca, ...more });
+
+  /** What the endpoint has heard once a request was written to `connection` by hand. */
+  async function heardOver(connection: Duplex) {
+    connection.write("GET /by-hand HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+    expect(await text(connection)).toMatch(/^HTTP\/1.1 200/);
+    return wire.arrived.map(({ at, target, serverName }) => [at, target, serverName]);
+  }
+
+  it.each<[string, boolean, EgressRoute, unknown[]]>([
+    ["ws://hook.example/t", false, DIRECT, [["endpoint", "/by-hand", null]]],
+    ["wss://hook.example/t", true, DIRECT, [["endpoint", "/by-hand", "hook.example"]]],
+    [
+      "ws://hook.example/t",
+      false,
+      PROXIED,
+      [
+        ["proxy", "hook.example:80", null],
+        ["endpoint", "/by-hand", null],
+      ],
+    ],
+    [
+      "wss://hook.example/t",
+      true,
+      PROXIED,
+      [
+        ["proxy", "hook.example:443", null],
+        ["endpoint", "/by-hand", "hook.example"],
+      ],
+    ],
+  ])("leads to %s, encrypted %s, along %j", async (url, tls, route, heard) => {
+    wire.proxyPort = route === PROXIED ? 3128 : undefined;
+    wire.tunnelTls = tls;
+    expect(await heardOver(await open(url, route))).toEqual(heard);
+  });
+
+  it("leaves no socket behind when it is not to be had", async () => {
+    const dialled: Duplex[] = [];
+    const dial: OutboundPost["dial"] = async (...where) => {
+      const socket = await wire.dialler(true)(...where);
+      dialled.push(socket);
+      return socket;
+    };
+    await expect(open("wss://elsewhere.example/", DIRECT, { dial })).rejects.toThrow("altnames");
+    wire.proxyPort = 3128;
+    wire.tunnelStatus = 403;
+    await expect(open("wss://hook.example/", PROXIED, { dial })).rejects.toThrow("403");
+    await expect(
+      open("ws://hook.example/", DIRECT, { signal: AbortSignal.abort(new Error("over")), dial }),
+    ).rejects.toThrow("over");
+    expect(dialled.map(({ destroyed }) => destroyed)).toEqual([true, true, true]);
+  });
+
+  it("is its owner's once it is there", async () => {
+    const over = new AbortController();
+    const connection = await open("ws://hook.example/", DIRECT, { signal: over.signal, timeoutS: 0.2 });
+    over.abort();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(await heardOver(connection)).toHaveLength(1);
   });
 });
 

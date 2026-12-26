@@ -160,15 +160,15 @@ export class Launcher {
   #enter(configPath: string, agentId: string, worker: WorkerProcess): WorkerProcess {
     const { agents, processes } = this.fleet;
     const now = this.fleet.now();
-    const agent = agents.get(agentId) ?? newAgent(agentId, { config: configPath });
+    const agent = agents.get(agentId) ?? newAgent(agentId);
     Object.assign(agent, {
+      config: configPath,
       pid: worker.pid,
       state: "running",
       // From here on it has as long as any other to say something.
       last_update_time: now,
       started_at: now,
-      // How the process before it ended says nothing about this one. The
-      // reference keeps that, and takes an agent for failed that has not.
+      // How the process before it ended says nothing about this one.
       stopped_at: null,
       completed_at: null,
       error_message: null,
@@ -391,14 +391,10 @@ export class Launcher {
     this.fleet.announce();
   }
 
-  /**
-   * End every agent there is a process of, and have it stay that way.
-   *
-   * The reference goes on wanting as many agents as there were, and starts them
-   * all again a moment later.
-   */
+  /** End every agent there is a process of, and have it stay that way. */
   async killAll(): Promise<{ killed: string[]; count: number }> {
     this.fleet.desiredAgents = 0;
+    this.#restarting.clear();
     return this.#endAll();
   }
 
