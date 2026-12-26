@@ -15,7 +15,7 @@ public class HubAndCliTests
     public void Cli_Root_Lists_All_Commands()
     {
         Assert.Equal(
-            new[] { "proxy", "listen", "share", "tunnel", "inspect", "watch", "audit", "server" },
+            new[] { "proxy", "listen", "gateway", "ssh-key", "share", "tunnel", "inspect", "watch", "audit", "server" },
             Root.Subcommands);
 
         using var sw = new StringWriter();

@@ -9,12 +9,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
-	"strings"
 
 	"golang.org/x/crypto/ssh"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/termsession"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
@@ -102,7 +101,7 @@ func newSSH(sessionID, displayName string, config map[string]any) (*transportCon
 	host := configStr(config, "host", defaults.TelnetHost)
 	port := configInt(config, "port", defaults.SSHRemotePort)
 	if text, ok := config["port"].(string); ok {
-		if port, err = strconv.Atoi(strings.TrimSpace(text)); err != nil {
+		if port, err = pynumber.Int(text); err != nil {
 			return nil, fmt.Errorf("ssh connector_config.port must be a whole number, got %q", text)
 		}
 	}

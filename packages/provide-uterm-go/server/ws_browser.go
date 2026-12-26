@@ -92,10 +92,11 @@ func (s *Server) handleBrowserWS(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	conn, handled, err := s.sockets.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
 	}
+	defer handled()
 	bc.conn = conn
 	defer s.behindAnOutbox(bc, workerID)()
 	defer bc.tellWhy()
