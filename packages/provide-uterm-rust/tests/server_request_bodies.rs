@@ -217,3 +217,29 @@ async fn a_value_out_of_its_range_is_refused() {
     })
     .await;
 }
+
+/// Nothing is trimmed from the mode of a session that is made either.
+#[tokio::test]
+async fn a_mode_is_spelled_exactly() {
+    for (path, more) in [
+        ("/api/connect", json!({})),
+        ("/api/sessions", json!({"session_id": "s2"})),
+    ] {
+        for (mode, wanted) in [
+            ("open", 200),
+            ("hijack", 200),
+            (" open", 422),
+            ("open\n", 422),
+            ("Open", 422),
+        ] {
+            let mut body = json!({"connector_type": "shell", "input_mode": mode});
+            body.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            let row = json!({"method": "POST", "path": path});
+            let body = body.to_string().into_bytes();
+            let (status, detail) = answer(&row, Some(body), Some(JSON)).await;
+            assert_eq!(status, wanted, "{path} {mode:?} {detail}");
+        }
+    }
+}
