@@ -182,16 +182,18 @@ async def _run_inspect(
 
     async with unquoted(ws_endpoint):
         ws = await websockets.connect(ws_endpoint, additional_headers=headers, create_connection=NoRedirectConnection)
-    await ws.send(
-        encode_control(
-            {
-                "type": "open",
-                "channel": CHANNEL_HTTP,
-                "tunnel_type": "http",
-                "local_port": target_port,
-            }
+    # A tunnel that has ended by now is told by the receiver below, like any other.
+    with suppress(websockets.ConnectionClosed):
+        await ws.send(
+            encode_control(
+                {
+                    "type": "open",
+                    "channel": CHANNEL_HTTP,
+                    "tunnel_type": "http",
+                    "local_port": target_port,
+                }
+            )
         )
-    )
 
     from provide.uterm.tunnel.intercept import InterceptGate, parse_action_message
 

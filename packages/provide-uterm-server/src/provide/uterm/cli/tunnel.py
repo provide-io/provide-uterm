@@ -122,17 +122,18 @@ def _cmd_tunnel(args: argparse.Namespace) -> None:
 async def _run_tunnel(ws_endpoint: str, worker_token: str, local_port: int) -> str:
     """Connect to tunnel WS and take local TCP connections until the server ends the tunnel; why it did."""
     async with tunnel_socket(ws_endpoint, worker_token) as tunnel:
-        # Open TCP tunnel channel.
-        await tunnel.send(
-            encode_control(
-                {
-                    "type": "open",
-                    "channel": CHANNEL_TCP,
-                    "tunnel_type": "tcp",
-                    "local_port": local_port,
-                }
+        # Open TCP tunnel channel. If the tunnel has ended by now, the forward below finds it so.
+        with suppress(ConnectionError):
+            await tunnel.send(
+                encode_control(
+                    {
+                        "type": "open",
+                        "channel": CHANNEL_TCP,
+                        "tunnel_type": "tcp",
+                        "local_port": local_port,
+                    }
+                )
             )
-        )
         forward = TcpForward(tunnel.send, tunnel.recv)
         async with await asyncio.start_server(forward.serve, "127.0.0.1", local_port):
             log.info("tcp_listener_started port=%d", local_port)
