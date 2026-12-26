@@ -291,12 +291,27 @@ describe("a login's session", () => {
   it("is known before the registry says so, and stays gone once it was deleted", async () => {
     const app = deploy(ID);
     app.kv.broken = true;
+    // Its worker was sooner, and stays.
+    const worker = await app.connect(`/ws/worker/${ID}/term`, { token: WORKER_TOKEN });
     expect(await tell(app, login("globex"))).toBe(200);
+    expect(worker.closed).toEqual([]);
+    // Nobody has asked for it yet, and it is known for good.
+    app.evict();
     expect(await seenBy(app, "alice of globex")).toBe("globex");
     app.kv.broken = false;
     await app.ask(`/api/sessions/${ID}`, { method: "DELETE", token: await tokenOf("root") });
     expect(await tell(app, login("acme"))).toBe(200);
     expect(await seenBy(app, "root")).toBe(404);
+  });
+
+  it("is not opened by the links of the last one", async () => {
+    const app = deploy(ID);
+    const link = { headers: { Cookie: `uterm_tunnel_${ID}=the-link` } };
+    const acmes = { ...login("acme"), share_token_hash: hashToken("the-link") };
+    app.register(acmes, ID);
+    expect((await app.ask(`/api/sessions/${ID}`, link)).status).toBe(200);
+    await tell(app, login("globex"));
+    expect((await app.ask(`/api/sessions/${ID}`, link)).status).toBe(401);
   });
 
   it("is not written over the entry of the next one", async () => {
