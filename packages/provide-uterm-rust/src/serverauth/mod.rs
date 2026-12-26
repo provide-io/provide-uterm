@@ -56,6 +56,8 @@ pub use apikeys::{ApiKey, ApiKeyError, ApiKeyStore, INVALID_TENANT_MESSAGE};
 pub use authorization::{
     AuthorizationProvider, AuthorizationService, Capability, LocalAuthorizationProvider,
 };
+#[cfg(test)]
+pub(crate) use devidp::sign_hs256;
 pub use devidp::{
     dev_token_path, read_dev_token, setup_dev_idp, DevIdpError, DevIdpOptions, DEV_TOKEN_PATH_ENV,
     DEV_TOKEN_TTL_S,
@@ -101,6 +103,9 @@ pub use validate::{
     validate_auth_config, validate_environment_profile, validate_security_config, validate_startup,
     StartupError, MIN_SECRET_CHARS,
 };
+pub(crate) use webhook_authz::heard;
+#[cfg(test)]
+pub(crate) use webhook_authz::unanswered;
 pub use webhook_authz::{WebhookAuthorizationProvider, WebhookAuthzOptions};
 pub use webhook_behavior::WebhookBehavioralAuditGate;
 pub use webhook_idp::{WebhookIdentityProvider, WebhookIdpOptions};

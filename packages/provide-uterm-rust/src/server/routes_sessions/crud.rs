@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Value};
 
-use super::{refuse_tenant, status_of};
+use super::{refuse_tenant, require_set_up, status_of};
 use crate::pycompat::str_value;
 use crate::server::audit::{Audit, SourceIp};
 use crate::server::registry::RegistryError;
@@ -42,6 +42,7 @@ pub(super) async fn create(
     {
         return Err(ApiError::insufficient());
     }
+    require_set_up(&state, &principal, &kind).await?;
     refuse_tenant(&payload)?;
     let tenant = principal.tenant_id.as_deref();
     payload.insert("tenant_id".to_owned(), tenant.into());
@@ -97,6 +98,9 @@ pub(super) async fn update(
     let before = state
         .mutable_session(&principal, &id, Capability::SessionUpdate)
         .await?;
+    if changes.contains_key("connector_config") {
+        require_set_up(&state, &principal, &before.connector_type).await?;
+    }
     refuse_tenant(&changes)?;
     if changes.contains_key("owner") && !state.authz.is_admin(&principal).await {
         return Err(ApiError::forbidden(

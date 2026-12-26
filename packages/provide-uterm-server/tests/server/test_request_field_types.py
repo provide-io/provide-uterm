@@ -104,13 +104,15 @@ def test_fanout_group_fields_are_the_type_they_say(
     client: TestClient, field: str, values: tuple[str, ...], wanted: str
 ) -> None:
     for value in values:
-        answer = _send(client, "POST", "/api/fanout/groups", f'{{"worker_ids": ["s1"], "{field}": {value}}}')
+        answer = _send(
+            client, "POST", "/api/fanout/groups", f'{{"name": "g", "worker_ids": ["s1"], "{field}": {value}}}'
+        )
         assert answer == (422, {"detail": f"{field} must be {wanted}"}), value
     assert client.get("/api/fanout/groups", headers=ADMIN).json() == []
 
 
 def _group(client: TestClient, **fields: Any) -> str:
-    created = client.post("/api/fanout/groups", json={"worker_ids": ["s1"], **fields}, headers=ADMIN)
+    created = client.post("/api/fanout/groups", json={"name": "g", "worker_ids": ["s1"], **fields}, headers=ADMIN)
     assert created.status_code == 200
     return str(created.json()["group_id"])
 
@@ -126,7 +128,7 @@ def test_fanout_group_fields_of_the_right_type_are_kept(client: TestClient) -> N
     asked = ["fleet", "sequential", True, "ERR", 100, 2000, 0.0]
     names = ("name", "mode", "stop_on_first_error", "error_pattern", "quiesce_ms", "max_response_ms")
     assert kept(**dict(zip(names, asked, strict=False)), divergence_threshold=0) == asked
-    defaults = ["", "parallel", False, None, 500, 10_000, 0.8]
+    defaults = ["g", "parallel", False, None, 500, 10_000, 0.8]
     assert kept() == defaults
     assert kept(error_pattern=None, quiesce_ms=None, max_response_ms=None, divergence_threshold=None) == defaults
     assert kept(quiesce_ms="100", max_response_ms=0)[4:6] == [100, 0]
@@ -146,5 +148,6 @@ def test_fields_sent_to_a_fanout_group_are_the_type_they_say(
 ) -> None:
     group = _group(client)
     for value in values:
-        answer = _send(client, "POST", f"/api/fanout/groups/{group}/{route}", f'{{"{field}": {value}}}')
+        body = f'{{"data": "x", "{field}": {value}}}'
+        answer = _send(client, "POST", f"/api/fanout/groups/{group}/{route}", body)
         assert answer == (422, {"detail": f"{field} must be {wanted}"}), value

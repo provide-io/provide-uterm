@@ -223,6 +223,7 @@ async fn revoke(
     if !revoked {
         return Err(ApiError::not_found(format!("unknown key: {key_id}")));
     }
+    state.visits.right_withdrawn();
     Audit {
         action: "api_key.revoke",
         principal: &principal.subject_id,

@@ -109,6 +109,7 @@ def create_page_router() -> APIRouter:
                 cfg.server.title,
                 mount_prefix(cfg.ui.app_path),
                 cfg.ui.assets_path,
+                ssh_keys=bool(cfg.auth.gateways),
                 xterm_cdn=cfg.ui.xterm_cdn,
                 fitaddon_cdn=cfg.ui.fitaddon_cdn,
                 fonts_cdn=cfg.ui.fonts_cdn,

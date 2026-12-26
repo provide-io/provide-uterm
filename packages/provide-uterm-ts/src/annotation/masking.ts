@@ -14,7 +14,9 @@
  * credential behind as a fragment no redaction rule recognises. The masks run
  * in order, each over the output of the one before. Every mask has three
  * groups -- kept prefix, secret, kept suffix -- and every non-overlapping
- * match, left to right, becomes prefix + {@link SECRET_MARKER} + suffix. The
+ * match, left to right, becomes prefix + {@link SECRET_MARKER} + suffix. A match
+ * in which the three have no part stays as it is: it passes at once over text in
+ * which one beginning after the other would read all the rest in vain. The
  * patterns use ASCII-only classes, no `\s` and no case-insensitive flag, and no
  * lookaround, so CPython, RE2, ECMAScript and .NET agree on every input.
  * Detection and the match key are unaffected.
@@ -35,8 +37,9 @@ export const SECRET_MASK_PATTERNS: readonly string[] = [
   String.raw`(://)([^/ \t\n\r\f\v@:'"]*:[^/ \t\n\r\f\v@'"]*)(@)`,
   String.raw`()(AKIA[0-9A-Z]{12,})()`,
   String.raw`()(gh[psourx]_[A-Za-z0-9_]{8,})()`,
-  String.raw`()(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)()`,
-  String.raw`(-----BEGIN[ \t]+[A-Z ]*PRIVATE KEY-----)([^-]+)()`,
+  // Where no token begins at the first "eyJ" of a run, none does at a later one.
+  String.raw`()(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)()|eyJ[A-Za-z0-9_-]+`,
+  String.raw`(-----BEGIN[ \t]+(?:[A-Z][A-Z ]*)?PRIVATE KEY-----)([^-]+)()`,
 ];
 
 const SECRET_MASKS: readonly RegExp[] = SECRET_MASK_PATTERNS.map((source) => new RegExp(source, "g"));
@@ -45,9 +48,9 @@ const SECRET_MASKS: readonly RegExp[] = SECRET_MASK_PATTERNS.map((source) => new
 export function maskSecrets(text: string): string {
   let masked = text;
   for (const mask of SECRET_MASKS) {
-    masked = masked.replace(mask, (_whole, prefix: string, _secret: string, suffix: string) => {
-      return prefix + SECRET_MARKER + suffix;
-    });
+    masked = masked.replace(mask, (whole, prefix: string, secret: string | undefined, suffix: string) =>
+      secret === undefined ? whole : prefix + SECRET_MARKER + suffix,
+    );
   }
   return masked;
 }

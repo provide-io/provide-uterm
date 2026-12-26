@@ -38,14 +38,28 @@ def test_a_pass_opens_the_three_doors_and_nothing_else() -> None:
             assert step["answer"]["status"] == 401, step["what"]
 
 
-def test_every_refused_pass_gets_the_same_answer_and_the_audit_trail_says_why() -> None:
-    refused = [step for step in STEPS if _passed(step) and step["answer"].get("status", 200) not in (200, 404)]
-    assert {json.dumps(step["answer"]) for step in refused} == {
-        '{"status": 401, "body": {"detail": "authentication required"}}'
-    }
-    for step in refused:
-        assert [event["action"] for event in step["audit"]] == ["gateway.refused"], step["what"]
-        assert step["audit"][0]["detail"]["reason"]
+def test_every_refused_pass_gets_the_same_answer_but_for_one_from_before_the_start() -> None:
+    answers: dict[int, set[str]] = {401: set(), 503: set()}
+    for step in STEPS:
+        answer = step["answer"] if _passed(step) else {}
+        status = answer.get("refused") or answer.get("status", 200)
+        # Without a gateway nothing is a pass, and whoever brings one is nobody.
+        if status in (200, 404) or step in SCENARIOS["a server without gateways"]["steps"]:
+            continue
+        [event] = step["audit"]
+        assert event["action"] == "gateway.refused", step["what"]
+        answers[status].add(event["detail"]["reason"])
+        if "refused" not in answer:
+            assert answer["body"] == {
+                "detail": "authentication required"
+                if status == 401
+                else "the server has just started: try again in a moment"
+            }
+    assert answers[503] == {"before_start"}
+    assert answers[401] == {
+        "audience", "credentials", "door", "expired", "expired_key", "gateway", "idle_key", "no_door", "session",
+        "signature", "unknown_key", "used",
+    }  # fmt: skip
 
 
 def test_only_the_gateway_that_may_brings_admins() -> None:

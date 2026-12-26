@@ -133,6 +133,8 @@ def startup() -> list[dict[str, Any]]:
 
 
 NOW = 1_800_000_000
+#: No pass is good in the first seconds after a start.
+STARTED_AT = NOW - 60
 DAY = 86_400
 BRANCH = {"id": "branch", "public_key": KEYS["branch"]["public_pem"], "allow_admin": True}
 SESSIONS = [
@@ -168,14 +170,14 @@ class Scenario:
     """One server, and what was asked of it."""
 
     def __init__(self, name: str, *, gateways: list[dict[str, Any]] | None = None, idle_days: int = 30) -> None:
-        self.now = NOW
+        self.now = STARTED_AT
         self.steps: list[dict[str, Any]] = []
         self._audit: list[dict[str, Any]] = []
         self._opened: list[tuple[gateway_login.GatewayLogin, Visit]] = []
         self._kept: dict[str, tuple[Any, tuple[gateway_login.GatewayLogin, Visit]]] = {}
         self._passes = 0
         auth = {"gateways": [OFFICE, BRANCH] if gateways is None else gateways, "ssh_key_max_idle_days": idle_days}
-        self.said = {"name": name, "started_at": NOW, "auth": auth, "sessions": SESSIONS, "steps": self.steps}
+        self.said = {"name": name, "started_at": STARTED_AT, "auth": auth, "sessions": SESSIONS, "steps": self.steps}
         config = config_from_mapping(
             {
                 "server": {"public_base_url": PUBLIC},
@@ -195,6 +197,7 @@ class Scenario:
         )
         with build:
             app = create_server_app(config, api_only=True)
+        self.now = NOW
         self._logins = app.state.uterm_gateway_logins
         self._client = TestClient(app)
 
@@ -483,6 +486,19 @@ def spoiled() -> dict[str, Any]:
         return at.said
 
 
+def just_started() -> dict[str, Any]:
+    with Scenario("the first seconds") as at:
+        at.now = STARTED_AT
+        at.add(ALICE)
+        for at.now in (STARTED_AT, STARTED_AT + 2, STARTED_AT + 3):
+            at.every_door()
+            # Whether the key is known makes no difference, and only a gateway is told.
+            at.ask_sessions("nobody")
+            forged = at.make_pass("sessions")[0][:-4] + "AAAA"
+            at.step("forged", authorization=[forged], method="GET", path="/api/gateway/sessions")
+        return at.said
+
+
 def registering() -> dict[str, Any]:
     with Scenario("who may register what") as at:
         for field in GIVEN:
@@ -597,7 +613,7 @@ def scenarios() -> list[dict[str, Any]]:
     return [
         make()
         for make in (
-            one_key, roles, tenants, idle, expired, follows, spoiled, registering, seeing, closing, without,
+            one_key, roles, tenants, idle, expired, follows, spoiled, just_started, registering, seeing, closing, without,
         )
     ]  # fmt: skip
 

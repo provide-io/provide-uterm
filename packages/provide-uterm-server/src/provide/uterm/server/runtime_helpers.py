@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 from typing import TYPE_CHECKING, Any, Literal
 
 from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE
@@ -31,6 +32,15 @@ def _encode_runtime_frame(msg: dict[str, Any]) -> str:
     if str(msg.get("type") or "") == "term":
         return encode_terminal_data(str(msg.get("data") or ""))
     return encode_control_frame(msg)
+
+
+_PASSWORD = re.compile(r"(?i)password|passphrase")
+
+
+def asks_for_password(screen: str) -> bool:
+    """Whether *screen*, without its escape sequences, ends with a prompt for a password."""
+    last_line = screen.rstrip().rpartition("\n")[2]
+    return last_line.endswith(":") and _PASSWORD.search(last_line) is not None
 
 
 # Bound on each per-recording set of read-path annotation keys (see

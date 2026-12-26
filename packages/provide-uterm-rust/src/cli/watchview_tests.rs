@@ -81,7 +81,7 @@ fn why_there_is_no_connection_is_told() {
     let mut model = WatchModel::new("t", Layout::Horizontal);
     model.set_connection(Err("refused\u{1b}[2J".to_owned()));
     let view = render(&model).join("\n");
-    assert!(view.contains(r"Disconnected (refused\u{1b}[2J)"), "{view}");
+    assert!(view.contains(r"Disconnected: refused\u{1b}[2J"), "{view}");
 }
 
 #[test]

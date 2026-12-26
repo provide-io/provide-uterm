@@ -161,6 +161,11 @@ def refused() -> dict[str, tuple[str, str]]:
             line(SK_ED, ED_KEY, after=b"\0"),
         ),
         "hardware without an application": ("damaged", line(SK_ED, ED_KEY)),
+        # Nothing is asked of the application, so only its length can tell.
+        "cut in the application": (
+            "damaged",
+            f"{SK_ED} {base64.b64encode(packed(SK_ED.encode(), ED_KEY, APPLICATION)[:-1]).decode()}",
+        ),
         "a compressed point": ("damaged", line("ecdsa-sha2-nistp256", b"nistp256", point(ec.SECP256R1(), compressed=True))),
         "a point of the wrong form": ("damaged", line("ecdsa-sha2-nistp256", b"nistp256", b"\6" + P256[1:])),
         "a point that is empty": ("damaged", line("ecdsa-sha2-nistp256", b"nistp256", b"")),

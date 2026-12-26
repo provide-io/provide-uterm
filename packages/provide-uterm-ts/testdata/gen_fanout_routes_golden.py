@@ -67,8 +67,9 @@ AUDITED_COMMANDS = [
 class FakeRequest:
     """Stands in for the FastAPI request the handlers read."""
 
-    def __init__(self, principal: str, body: dict[str, Any] | None, *, readable: set[str] | None = None) -> None:
+    def __init__(self, principal: str, body: Any, *, readable: set[str] | None = None) -> None:
         self.state = SimpleNamespace(uterm_principal=Principal(principal, tenant_id="acme"))
+        self.headers = {"content-type": "application/json"}
         self._body = {} if body is None else body
         known = {"w1", "w2", "w3", "secret"} if readable is None else readable | {"secret"}
         allowed = {"w1", "w2", "w3"} if readable is None else readable
@@ -98,9 +99,9 @@ class FakeRequest:
             )
         )
 
-    async def json(self) -> Any:
-        """The parsed request body."""
-        return self._body
+    async def body(self) -> bytes:
+        """The request body, as it was sent."""
+        return json.dumps(self._body).encode()
 
 
 class FakeController:
@@ -235,8 +236,8 @@ async def _record() -> dict[str, Any]:
         send = handlers["POST /api/fanout/groups/{group_id}/send"]
         grant = handlers["POST /api/fanout/groups/{group_id}/grants"]
 
-        # Creation, with everything left to its default.
-        bare = await _call(create, FakeRequest(PRINCIPAL, {}))
+        # Creation, with everything left to its default that has one.
+        bare = await _call(create, FakeRequest(PRINCIPAL, {"name": "fleet", "worker_ids": ["w1"]}))
         created_group = next(iter(controller.groups.values()))
         corpus["create_defaults"] = {
             "response": {**bare, "body": {**bare["body"], "group_id": "<uuid>"}},
@@ -272,22 +273,24 @@ async def _record() -> dict[str, Any]:
         # A session the caller cannot read, and an unknown one, which is not
         # gated here at all.
         corpus["create_forbidden"] = await _call(
-            create, FakeRequest(PRINCIPAL, {"worker_ids": ["w1", "secret"]}, readable={"w1", "w2", "w3"})
+            create,
+            FakeRequest(PRINCIPAL, {"name": "fleet", "worker_ids": ["w1", "secret"]}, readable={"w1", "w2", "w3"}),
         )
-        unknown = await _call(create, FakeRequest(PRINCIPAL, {"worker_ids": ["never-registered"]}))
+        unknown = await _call(create, FakeRequest(PRINCIPAL, {"name": "fleet", "worker_ids": ["never-registered"]}))
         corpus["create_unknown_session"] = {**unknown, "body": {**unknown["body"], "group_id": "<uuid>"}}
 
         # A controller that cannot judge access at all. It does not get to
         # admit members on the strength of the checks that remain, so this is
         # refused before any member is looked at.
+        group = {"name": "fleet", "worker_ids": ["w1"]}
         controller.authorization_ready = False
-        corpus["create_authorization_unavailable"] = await _call(create, FakeRequest(PRINCIPAL, {"worker_ids": ["w1"]}))
+        corpus["create_authorization_unavailable"] = await _call(create, FakeRequest(PRINCIPAL, group))
         controller.authorization_ready = True
 
         # A controller that refuses the group. Only a refusal written for the
         # caller is echoed as a 400; any other error is a server fault.
         controller.create_error = FanOutGroupRejectedError("group too large: 99 > 50")
-        corpus["create_rejected"] = await _call(create, FakeRequest(PRINCIPAL, {"worker_ids": ["w1"]}))
+        corpus["create_rejected"] = await _call(create, FakeRequest(PRINCIPAL, group))
         controller.create_error = None
 
         # A body that is not an object at all is refused, not read as an empty
@@ -298,8 +301,7 @@ async def _record() -> dict[str, Any]:
             ("send", send, {"group_id": "g-none"}),
             ("grant", grant, {"group_id": "g-none"}),
         ):
-            request_with_list = FakeRequest(PRINCIPAL, None)
-            request_with_list._body = ["not", "an", "object"]
+            request_with_list = FakeRequest(PRINCIPAL, ["not", "an", "object"])
             if name != "create":
                 controller.groups["g-none"] = FanOutGroup(
                     group_id="g-none", name="", worker_ids=[], created_by=f"acme/{PRINCIPAL}", created_at=1.0
@@ -329,15 +331,13 @@ async def _record() -> dict[str, Any]:
             group_id=group_id,
         )
         corpus["send_defaults_call"] = None
-        await _call(send, FakeRequest(PRINCIPAL, {}), group_id=group_id)
+        await _call(send, FakeRequest(PRINCIPAL, {"data": ""}), group_id=group_id)
         corpus["send_defaults_call"] = controller.calls[-1]
 
         # The grant and the delete, in that order: the delete removes the
         # group the grant needs.
         corpus["grant"] = await _call(grant, FakeRequest(PRINCIPAL, {"grantee": OTHER}), group_id=group_id)
-        corpus["grant_default_call"] = None
-        await _call(grant, FakeRequest(PRINCIPAL, {}), group_id=group_id)
-        corpus["grant_default_call"] = controller.calls[-1]
+        corpus["grant_call"] = controller.calls[-1]
         corpus["delete"] = await _call(delete, FakeRequest(PRINCIPAL, None), group_id=group_id)
         corpus["delete_removed_it"] = group_id not in controller.groups
 

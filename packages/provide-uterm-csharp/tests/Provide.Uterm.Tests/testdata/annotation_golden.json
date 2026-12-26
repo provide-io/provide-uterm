@@ -151,6 +151,26 @@
         "text": "-----BEGIN OPENSSH PRIVATE KEY-----"
       },
       {
+        "masked": "-----BEGIN \t  RSA  PRIVATE KEY-----[SECRET]",
+        "text": "-----BEGIN \t  RSA  PRIVATE KEY-----MIIE"
+      },
+      {
+        "masked": "-----BEGIN  PRIVATE KEY-----[SECRET]",
+        "text": "-----BEGIN  PRIVATE KEY-----MIIE"
+      },
+      {
+        "masked": "-----BEGIN RSA\tPRIVATE KEY-----MIIE",
+        "text": "-----BEGIN RSA\tPRIVATE KEY-----MIIE"
+      },
+      {
+        "masked": "[SECRET] eyJa.eyJb [SECRET]",
+        "text": "eyJeyJa-eyJb.eyJc.d eyJa.eyJb eyJa.eyJb."
+      },
+      {
+        "masked": "eyJ-eyJa.b.c",
+        "text": "eyJ-eyJa.b.c"
+      },
+      {
         "masked": "[SECRET]",
         "text": "ghp_Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1ghs_zzzzzzzz"
       },
@@ -180,8 +200,8 @@
       "(://)([^/ \\t\\n\\r\\f\\v@:'\"]*:[^/ \\t\\n\\r\\f\\v@'\"]*)(@)",
       "()(AKIA[0-9A-Z]{12,})()",
       "()(gh[psourx]_[A-Za-z0-9_]{8,})()",
-      "()(eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*)()",
-      "(-----BEGIN[ \\t]+[A-Z ]*PRIVATE KEY-----)([^-]+)()"
+      "()(eyJ[A-Za-z0-9_-]+\\.eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*)()|eyJ[A-Za-z0-9_-]+",
+      "(-----BEGIN[ \\t]+(?:[A-Z][A-Z ]*)?PRIVATE KEY-----)([^-]+)()"
     ]
   },
   "rules": [
@@ -361,7 +381,7 @@
         "send"
       ],
       "label": "outbound_connection",
-      "pattern": "\\bcurl\\b.*https?://",
+      "pattern": "(?P<found>\\bcurl\\b.*https?://)|\\bcurl\\b.*",
       "rule_id": "conn.curl",
       "severity": "info"
     },
@@ -373,7 +393,7 @@
         "send"
       ],
       "label": "outbound_connection",
-      "pattern": "\\bwget\\b.*https?://",
+      "pattern": "(?P<found>\\bwget\\b.*https?://)|\\bwget\\b.*",
       "rule_id": "conn.wget",
       "severity": "info"
     },
@@ -938,6 +958,34 @@
       "match_end": 66,
       "name": "url userinfo before the last url",
       "text": "curl https://alice:hunter2-correct-horse@a.example/x -o y https://b.example"
+    },
+    {
+      "annotations": [
+        {
+          "description": "curl HTTP request detected: curl -s http://a.example https://",
+          "label": "outbound_connection",
+          "principal": "system",
+          "severity": "info",
+          "source": "detector",
+          "span": {
+            "from_seq": 7,
+            "to_seq": 7
+          }
+        }
+      ],
+      "detect_matches_scan": true,
+      "event_type": "send",
+      "match_end": 47,
+      "name": "a curl line without an address",
+      "text": "man curl curl\ncurl -s http://a.example https://b.example/x"
+    },
+    {
+      "annotations": [],
+      "detect_matches_scan": true,
+      "event_type": "send",
+      "match_end": 0,
+      "name": "an address on another line",
+      "text": "https://a.example wget x wget\nhttps://b.example"
     },
     {
       "annotations": [

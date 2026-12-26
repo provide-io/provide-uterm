@@ -149,6 +149,14 @@ describe("StateStore hijack predicates", () => {
     expect(store.hasValidRestLease(state)).toBe(true);
   });
 
+  it("counts the characters it holds, not the halves of one", () => {
+    const store = makeStore({ maxBufferChars: 2 });
+    const ws = { id: "ws" };
+    expect(store.bufferAndGetCommand(ws, "\u{1f511}")).toBeUndefined();
+    expect(store.bufferAndGetCommand(ws, "\n")).toBe("\u{1f511}\n");
+    expect(store.bufferAndGetCommand(ws, "\u{1f511}\u{1f511}\n")).toBeUndefined();
+  });
+
   it("reads the default monotonic clock in seconds, not milliseconds", () => {
     // The predicate test above only bounds the clock loosely — zero and
     // MAX_SAFE_INTEGER survive dividing *or* multiplying performance.now() by

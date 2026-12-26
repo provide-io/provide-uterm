@@ -145,14 +145,9 @@ pub(super) fn md5_hex(text: &str) -> String {
     hex::encode(Md5::digest(text.as_bytes()))
 }
 
-/// A `snapshot` frame. The two connectors differ, as the reference's do, in
-/// how they spell the cursor and an undetected prompt.
-pub(super) fn snapshot(
-    screen: &str,
-    size: TerminalSize,
-    cursor: &Value,
-    prompt_detected: &Value,
-) -> Frame {
+/// A `snapshot` frame, of a connector that detects no prompt. The two differ,
+/// as the reference's do, in how they spell the cursor.
+pub(super) fn snapshot(screen: &str, size: TerminalSize, cursor: &Value) -> Frame {
     object(json!({
         "type": "snapshot",
         "screen": screen,
@@ -162,7 +157,7 @@ pub(super) fn snapshot(
         "screen_hash": md5_hex(screen),
         "cursor_at_end": true,
         "has_trailing_space": false,
-        "prompt_detected": prompt_detected,
+        "prompt_detected": null,
         "ts": now_ts(),
     }))
 }

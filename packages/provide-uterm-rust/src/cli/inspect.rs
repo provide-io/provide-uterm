@@ -12,7 +12,8 @@ use tokio_util::sync::CancellationToken;
 use super::console::printable;
 use super::tunnel::bind_local;
 use super::tunnelreg::{
-    connect, port_display_name, share_line, unless_stopped, Registration, ServerArg, TokenArgs,
+    connect, open, port_display_name, share_line, unless_stopped, Registration, ServerArg,
+    TokenArgs,
 };
 use super::{CliError, Console};
 use crate::pycompat::float_repr;
@@ -139,7 +140,7 @@ pub(super) async fn run_inspect(
         return Ok(());
     };
     let served = async {
-        client.send_raw(open_http_frame(port)).await?;
+        open(&client, open_http_frame(port)).await?;
         let gate = Arc::new(InterceptGate::new(args.intercept_timeout, action));
         gate.set_enabled(args.intercept);
         let errors = console.clone();

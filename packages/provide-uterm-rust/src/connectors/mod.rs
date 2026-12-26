@@ -6,9 +6,10 @@
 //!
 //! [`build`] makes a [`Connector`] of a named type from its
 //! `connector_config`: `telnet`, `ssh` and `websocket` dial a remote host,
-//! `shell` is a demonstration that lives in memory, and `pty_capture` watches
-//! a shell somebody else runs. None of them starts a program. All but the
-//! demonstration drive a [`TransportSession`].
+//! `shell` is a demonstration that lives in memory, `pty` runs a program of this
+//! machine, and `pty_capture` watches a shell somebody else runs. All but the
+//! demonstration drive a [`TransportSession`]. A server lets only its admins set
+//! up the last two.
 //!
 //! [`register`] adds a type of your own. A [`TransportConnector`] around a
 //! [`ConnectionTransport`](crate::transports::ConnectionTransport) does all of
@@ -35,6 +36,8 @@ mod wsurl;
 mod capture;
 #[cfg(unix)]
 mod capturetransport;
+#[cfg(unix)]
+mod pty;
 #[cfg(unix)]
 mod ptytransport;
 
@@ -94,10 +97,11 @@ pub enum ConnectorError {
     /// The target or its peer is at an address connectors may not reach.
     #[error(transparent)]
     Blocked(#[from] EgressBlocked),
-    /// The capture connector refused its configuration.
+    /// A program or a capture socket of this machine cannot be had with this
+    /// configuration.
     #[cfg(unix)]
     #[error(transparent)]
-    Capture(#[from] crate::pty::PtyError),
+    Local(#[from] crate::pty::PtyError),
     /// The terminal size is out of range.
     #[error(transparent)]
     Size(#[from] InvalidSize),
@@ -109,10 +113,18 @@ pub enum ConnectorError {
 impl From<TransportError> for ConnectorError {
     fn from(error: TransportError) -> Self {
         match error {
-            TransportError::Connect { target, source } => match source.downcast() {
-                Ok(blocked) => Self::Blocked(*blocked),
-                Err(source) => Self::Transport(TransportError::Connect { target, source }),
-            },
+            TransportError::Connect { target, source } => {
+                let source = match source.downcast() {
+                    Ok(blocked) => return Self::Blocked(*blocked),
+                    Err(source) => source,
+                };
+                #[cfg(unix)]
+                let source = match source.downcast() {
+                    Ok(local) => return Self::Local(*local),
+                    Err(source) => source,
+                };
+                Self::Transport(TransportError::Connect { target, source })
+            }
             other => Self::Transport(other),
         }
     }

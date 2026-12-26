@@ -181,6 +181,7 @@ def test_the_limits_are_those_recorded() -> None:
         "lifetime_s": 30,
         "max_lifetime_s": 60,
         "max_skew_s": 15,
+        "max_ahead_s": 3,
         "max_used": 100_000,
         "max_chars": 4096,
     }
@@ -227,3 +228,26 @@ def test_no_single_change_to_a_pass_leaves_it_good(at: int, char: str) -> None:
         verifier().verify(
             [GOOD[:at] + char + GOOD[at + 1 :]], other_credentials=False, act="key", session_id=None, now=NOW
         )
+
+
+# As close together as clocks may differ: far apart, the pass would have expired anyway.
+@given(
+    made_ms=st.integers(-5_000, 5_000),
+    used_ms=st.integers(-5_000, 5_000),
+    until_restart_ms=st.integers(1, 5_000),
+    until_asked_ms=st.integers(0, 5_000),
+    skew=st.integers(0, 15),
+)
+def test_a_pass_that_was_used_before_a_restart_is_not_good_after_it(
+    made_ms: int, used_ms: int, until_restart_ms: int, until_asked_ms: int, skew: int
+) -> None:
+    restarted_ms = used_ms + until_restart_ms
+    used_at, restarted_at, asked_at = (NOW + ms / 1000 for ms in (used_ms, restarted_ms, restarted_ms + until_asked_ms))
+    used = make(now=NOW + made_ms / 1000)
+
+    def takes(started_at: float, now: float) -> bool:
+        judge = verifier({"started_at": started_at, "clock_skew_seconds": skew})
+        answer = ask(judge, CORPUS["passes"][0] | {"authorization": [used], "now": now})
+        return "pass" in answer
+
+    assert not (takes(NOW - 1000, used_at) and takes(restarted_at, asked_at))

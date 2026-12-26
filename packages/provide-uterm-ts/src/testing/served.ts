@@ -82,37 +82,3 @@ export async function ask(
   const response = await app.handle(new Request(`http://127.0.0.1${path}`, { method, headers: typed, ...sent }));
   return { status: response.status, body: response.status === 204 ? null : await response.json() };
 }
-
-/** What a door says to `good` when it is not called JSON, called nothing, or is no UTF-8. */
-export async function badlySent(
-  server: Pick<BootstrappedServer, "app">,
-  method: string,
-  path: string,
-  good: Record<string, unknown>,
-  headers: Record<string, string>,
-): Promise<[number, unknown][]> {
-  const said: [number, unknown][] = [];
-  const text = JSON.stringify(good);
-  for (const [type, body] of [
-    [undefined, text],
-    ["text/plain", text],
-    ["application/x-www-form-urlencoded", text],
-    ["application/json", `${text.slice(0, -1)}\xff}`],
-  ]) {
-    const request = new Request(`http://127.0.0.1${path}`, {
-      method,
-      headers: { ...headers, ...(type !== undefined && { "content-type": type }) },
-      // As bytes, or the platform names a type itself.
-      body: Buffer.from(body as string, "latin1"),
-    });
-    const answer = await server.app.handle(request);
-    said.push([answer.status, (await answer.json()).detail]);
-  }
-  return said;
-}
-
-/** What {@link badlySent} finds at every door. */
-export const REFUSED_BODIES = [
-  ...Array(3).fill([422, "request body must be a JSON object"]),
-  [400, "There was an error parsing the body"],
-];

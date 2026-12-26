@@ -377,7 +377,7 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     given: JWT,
     set: { fanout_allow_unknown_members: true },
     ask: async (server) =>
-      (await ask(server, "POST", "/api/fanout/groups", { worker_ids: ["ghost"] }, bearer(server))).status,
+      (await ask(server, "POST", "/api/fanout/groups", { name: "g", worker_ids: ["ghost"] }, bearer(server))).status,
     answers: [400, 200],
   }),
 

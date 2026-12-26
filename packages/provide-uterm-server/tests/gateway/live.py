@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import socket
+import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -21,7 +22,7 @@ from provide.uterm.gateway.ssh_server import listen
 from provide.uterm.server.app import create_server_app
 from provide.uterm.server.config import config_from_mapping
 
-from ..server.gateway_helpers import WORKER_TOKEN, person, session  # noqa: TID252
+from ..server.gateway_helpers import WORKER_TOKEN, logins_by_the_clock, person, session  # noqa: TID252
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -97,7 +98,11 @@ async def live(directory: Path, *, keys: GatewayKeys | None = None, **auth: Any)
             "sessions": SESSIONS,
         }
     )
-    app = create_server_app(config, api_only=True)
+    # As if it had started a while ago: no pass is good in its first seconds.
+    begun = [60.0]
+    with logins_by_the_clock(lambda: time.time() - sum(begun)):
+        app = create_server_app(config, api_only=True)
+    begun.clear()
     server = uvicorn.Server(uvicorn.Config(app, log_level="critical", timeout_graceful_shutdown=2))
     serving = asyncio.create_task(server.serve(sockets=[door]))
     while not server.started:

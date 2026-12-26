@@ -288,6 +288,57 @@ async def test_an_answer_that_has_begun_is_finished(visits: Visits) -> None:
     assert _read(wire) == (200, b"onetwo", False)
 
 
+async def test_a_refusal_that_has_begun_is_finished(visits: Visits) -> None:
+    wire = Wire()
+    await _through(visits, _answers(b"one", b"two", status=404, ends_before=1), _get(), wire)
+    assert _read(wire) == (404, b"onetwo", False)
+
+
+@pytest.mark.parametrize(
+    ("status", "kind", "goes_out"),
+    [
+        (200, b"application/json", False),
+        (399, b"application/json", False),
+        (400, b"application/json", True),
+        (200, b"text/event-stream", True),
+    ],
+)
+async def test_only_the_start_of_an_answer_that_lets_in_is_held_back(
+    visits: Visits, status: int, kind: bytes, goes_out: bool
+) -> None:
+    wire = Wire()
+
+    async def app(_scope: Any, receive: Any, send: Any) -> None:
+        assert await receive() == {"type": "http.request"}
+        await send({"type": "http.response.start", "status": status, "headers": [(b"content-type", kind)]})
+        assert bool(wire.sent) is goes_out
+        await send({"type": "http.response.body", "body": b"x"})
+
+    wire.incoming.append({"type": "http.request"})
+    await _through(visits, app, _get(), wire)
+    assert _read(wire) == (status, b"x", False)
+
+
+async def test_an_answer_needs_no_headers(visits: Visits) -> None:
+    async def app(_scope: Any, _receive: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": 204})
+        await send({"type": "http.response.body"})
+
+    wire = Wire()
+    await _through(visits, app, _get(), wire)
+    assert wire.sent == [{"type": "http.response.start", "status": 204}, {"type": "http.response.body"}]
+
+
+async def test_a_stream_that_is_over_has_nothing_added(visits: Visits) -> None:
+    async def app(scope: Any, receive: Any, send: Any) -> None:
+        await _answers(b"1", b"2", kind=b"text/event-stream")(scope, receive, send)
+        scope["state"][VISIT].finish(CHANGED)
+
+    wire = Wire()
+    await _through(visits, app, _get(), wire)
+    assert _read(wire) == (200, b"12", False)
+
+
 @pytest.mark.parametrize(
     ("end", "event"),
     [
@@ -363,6 +414,8 @@ async def test_a_request_that_is_cancelled_takes_its_route_with_it(visits: Visit
         try:
             await asyncio.Event().wait()
         finally:
+            for _ in range(5):
+                await asyncio.sleep(0)
             stopped.append(True)
 
     running = asyncio.create_task(_through(visits, app, _get(), Wire()))
