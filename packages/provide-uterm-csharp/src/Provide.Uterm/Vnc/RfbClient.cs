@@ -450,7 +450,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         await stream.WriteAsync(msg, ct).ConfigureAwait(false);
     }
 
-    private static async Task SendFramebufferUpdateRequestAsync(
+    internal static async Task SendFramebufferUpdateRequestAsync(
         Stream stream, int width, int height, bool incremental, CancellationToken ct)
     {
         var msg = new byte[10];

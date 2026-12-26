@@ -156,7 +156,7 @@ public sealed class SharedTerminal
     {
         var data = CorpusRows.Load("shelloutput_golden.json");
         Assert.Equal(data.S("prompt"), ShellOutput.Prompt);
-        Assert.Equal(data.S("clear_screen"), ShellOutput.ClearScreen);
+        Assert.Equal(ShellOutput.ClearScreen, data.S("clear_screen"));
         foreach (var row in data.Rows("messages"))
         {
             var text = row.S("text");
@@ -174,7 +174,7 @@ public sealed class SharedTerminal
     public void Versions()
     {
         var data = CorpusRows.Load("contracts_golden.json");
-        Assert.Equal(data.N("current_protocol_version"), Bridge.ProtocolContracts.CurrentProtocolVersion);
+        Assert.Equal(Bridge.ProtocolContracts.CurrentProtocolVersion, data.N("current_protocol_version"));
         foreach (var r in data.Rows("negotiations"))
         {
             var (version, ok) = Bridge.ProtocolContracts.NegotiateProtocolVersion(r.N("client_min"), r.N("client_max"));

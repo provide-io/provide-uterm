@@ -78,7 +78,7 @@ public static class Png
     /// these options emits the same 0x78 0x01 header the other ports do, so
     /// neither has to be hand-rolled.
     /// </remarks>
-    private static byte[] DeflateZlib(byte[] raw)
+    internal static byte[] DeflateZlib(byte[] raw)
     {
         using var ms = new MemoryStream();
         var options = new ZLibCompressionOptions

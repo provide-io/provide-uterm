@@ -22,7 +22,7 @@ namespace Provide.Uterm.Tests.Hub;
 public sealed class HijackSnapshotWaitTests
 {
     private const string Worker = "w";
-    private const string Lease = $"/worker/{Worker}/hijack/h1";
+    private const string Lease = $"/worker/{Worker}/hijack/a1";
 
     private static async Task<(C100Server Server, RecordingWorker Worker, HttpClient Http)> LeasedAsync()
     {
@@ -35,7 +35,7 @@ public sealed class HijackSnapshotWaitTests
         s.Hub.Conn.RegisterWorker(Worker, worker);
         s.Hub.Registry.Get(Worker)!.HijackSession = new HijackSession
         {
-            HijackId = "h1",
+            HijackId = "a1",
             Owner = "alice",
             AcquiredBy = "alice",
             LeaseExpiresAt = s.Hub.Clock.Monotonic() + 600,
