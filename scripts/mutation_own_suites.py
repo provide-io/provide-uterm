@@ -256,6 +256,7 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/bridge/hub/test_lease_kill_events_dead.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_lease_kill_fence_recheck.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_lease_kill_owned_send.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_leased_tunnel.py",
         "packages/provide-uterm-server/tests/bridge/test_acquire_atomic.py",
     ),
     "src/provide/uterm/server/routes/webhooks.py": (

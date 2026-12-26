@@ -28,6 +28,7 @@ from provide.uterm.server.bridge.frames import (
 from provide.uterm.server.bridge.hub.approval_announcements import announce_hold
 from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus
 from provide.uterm.server.bridge.hub.ext import EVENT_RESUME_FAILED, NoOpPolicyGate, without_secrets
+from provide.uterm.server.bridge.hub.refusals import TUNNEL_NOT_STEPPED
 from provide.uterm.server.bridge.hub.semantics import CommandSplitter
 from provide.uterm.server.bridge.models import VALID_ROLES
 
@@ -93,14 +94,15 @@ async def _handle_hijack_step(hub: TermHub, ws: WebSocket, worker_id: str) -> No
     """Handle hijack_step message type."""
     generation = await hub.capture_dashboard_ownership(worker_id, ws)
     if generation is not None:
-        ok, _reason = await hub.send_owned_worker(
+        ok, reason = await hub.send_owned_worker(
             worker_id,
             {"type": "control", "action": "step", "owner": "dashboard", "lease_s": 0, "ts": time.time()},
             browser_ws=ws,
             ownership_generation=generation,
         )
         if not ok:
-            await ws.send_text(encode_control_frame(make_error_frame("No worker connected for this session.")))
+            why = reason if reason == TUNNEL_NOT_STEPPED else "No worker connected for this session."
+            await ws.send_text(encode_control_frame(make_error_frame(why)))
         else:
             hub.metric("hijack_steps_total")
             await hub.append_event(worker_id, "hijack_step", {"owner": "dashboard_ws"})

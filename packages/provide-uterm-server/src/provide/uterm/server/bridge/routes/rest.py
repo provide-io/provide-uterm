@@ -72,7 +72,7 @@ except ImportError as _e:  # pragma: no cover
 from provide.telemetry import get_logger
 from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub.ext import without_secrets
-from provide.uterm.server.bridge.hub.refusals import refusals_answered
+from provide.uterm.server.bridge.hub.refusals import TUNNEL_NOT_STEPPED, refusals_answered
 from provide.uterm.server.bridge.models import (
     HijackAcquireRequest,
     HijackHeartbeatRequest,
@@ -478,7 +478,8 @@ async def _hijack_step(
     if error == "invalid_owner":
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
     if not ok:
-        return JSONResponse({"error": "No worker connected for this session."}, status_code=409)
+        why = error if error == TUNNEL_NOT_STEPPED else "No worker connected for this session."
+        return JSONResponse({"error": why}, status_code=409)
     logger.info("rest_step_ok worker_id=%s hijack_id=%s client=%s", worker_id, hijack_id, _client_id)
     await hub.append_event(worker_id, "hijack_step", {"hijack_id": hijack_id})
     hub.metric("hijack_steps_total")

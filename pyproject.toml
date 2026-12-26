@@ -906,6 +906,7 @@ pytest_add_cli_args_test_selection = [
     # at all — its mutants sat in mutmut's "no tests" state, capping the score.
     "packages/provide-uterm-server/tests/bridge/hub/test_lease_kill_fence_recheck.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_lease_kill_owned_send.py",
+    "packages/provide-uterm-server/tests/bridge/hub/test_leased_tunnel.py",
     # ConnectionManager (hub/connection.py) — dedicated covering suites + the
     # behaviour-pinning kill-suites.
     "packages/provide-uterm-server/tests/bridge/test_connections_coverage.py",
