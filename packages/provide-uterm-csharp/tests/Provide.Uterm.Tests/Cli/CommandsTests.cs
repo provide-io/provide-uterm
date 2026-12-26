@@ -6,10 +6,12 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using Provide.Uterm.Audit;
 using Provide.Uterm.Cli;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.CtrlMsg;
+using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests.Cli;
 
@@ -42,6 +44,38 @@ public sealed class CliCommandsTests : IDisposable
             Assert.Equal((0, ""), (code, said));
             Assert.StartsWith($"usage: uterm {name} [-h]", own, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>What each command takes is written down once, for all the ports.</summary>
+    [Fact]
+    public void Every_command_takes_what_it_takes_in_the_reference()
+    {
+        var besides = Rows("commandline_golden.json", "differences", 5).Where(one => one.GetProperty("ports").EnumerateArray().Any(port => port.GetString() == "csharp")).ToList();
+        Assert.All(besides, one => Assert.NotEqual("", Text(one, "why")));
+        var ours = new List<(string Command, Command Spec)>();
+        void Walk(string path, Command command)
+        {
+            ours.Add((path, command));
+            foreach (var one in command.Actions ?? []) Walk($"{path} {one.Name}".Trim(), one);
+        }
+
+        Walk("", Root.Tree);
+        var reference = Rows("commandline_golden.json", "commands", 17).ToList();
+        Assert.Equal(reference.Select(one => Text(one, "command")), ours.Select(one => one.Command));
+        foreach (var (row, (name, spec)) in reference.Zip(ours))
+        {
+            var added = besides.Where(one => Text(one, "command") == name).Select(one => Text(one, "name")!).ToList();
+            Assert.Equal(added.Order(), spec.Arguments.Select(one => one.Name).Where(added.Contains).Order());
+            Assert.Equal(
+                row.GetProperty("arguments").EnumerateArray().Select(one =>
+                    (name, Text(one, "name")!, Text(one, "short"), Text(one, "takes")!, one.GetProperty("required").GetBoolean(), Text(one, "default"), WordsOf(one))),
+                spec.Arguments.Where(one => !added.Contains(one.Name)).Select(one =>
+                    (name, one.Name, one.Short, TakesOf(one), one.IsRequired || (!one.IsOption && one.Kind != ArgumentKind.Rest), one.Default, one.Choices is null ? null : string.Join('|', one.Choices))));
+        }
+
+        static string? WordsOf(JsonElement one) =>
+            one.GetProperty("choices") is { ValueKind: JsonValueKind.Array } words ? string.Join('|', words.EnumerateArray().Select(word => word.GetString())) : null;
+        static string TakesOf(Argument one) => one.Kind switch { ArgumentKind.Switch => "nothing", ArgumentKind.Rest => "rest", _ => "value" };
     }
 
     [Theory]
@@ -207,7 +241,7 @@ public sealed class CliCommandsTests : IDisposable
         Environment.SetEnvironmentVariable("UTERM_DEV_TOKEN_PATH", path);
         try
         {
-            await using var command = new RunningCommand("server", "--host", "127.0.0.1", "--port", "0");
+            await using var command = new RunningCommand("server", "--host", "127.0.0.1", "--port", "0", "--frontend-dir", _directory);
             await command.SaysAsync("development token in ");
             Assert.Equal("", command.Out);
             Assert.Matches($@"\Auterm server listening on http://127\.0\.0\.1:[1-9]\d*\n(.*\n)*development token in {path}\n\z", command.Err);
@@ -215,6 +249,8 @@ public sealed class CliCommandsTests : IDisposable
             Assert.DoesNotContain(token, command.Err, StringComparison.Ordinal);
             var url = command.Err.Split('\n')[0].Split(' ')[^1];
             using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { DefaultRequestHeaders = { Authorization = new("Bearer", token) } };
+            await File.WriteAllTextAsync(Path.Combine(_directory, "page.js"), "it is there");
+            Assert.Equal("it is there", await http.GetStringAsync(url + "/_terminal/page.js"));
             using var made = await http.PostAsync(url + "/api/tunnels", new StringContent("""{"tunnel_type":"tcp"}""", Encoding.UTF8, "application/json"));
             // The links name the port that was chosen.
             Assert.Contains($"\"share_url\":\"{url}/", (await made.Content.ReadAsStringAsync()).Replace(" ", "", StringComparison.Ordinal), StringComparison.Ordinal);
@@ -226,4 +262,8 @@ public sealed class CliCommandsTests : IDisposable
             Environment.SetEnvironmentVariable("UTERM_DEV_TOKEN_PATH", before);
         }
     }
+
+    [Fact]
+    public void Server_needs_the_frontend_that_is_named() =>
+        Assert.Equal((1, "", $"error: no frontend in {_directory}/none\n"), Run("server", "--frontend-dir", _directory + "/none"));
 }

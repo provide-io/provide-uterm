@@ -22,6 +22,7 @@ internal static class ServerCommand
             new("--config", "Path to a TOML config file", "CONFIG"),
             new("--host", "Override the bind host", "HOST"),
             new("--port", "Override the bind port", "PORT", Kind: ArgumentKind.Whole, Least: 0, Most: IPEndPoint.MaxPort),
+            new("--frontend-dir", "serve the pages with this built frontend directory", "DIR"),
         ],
         RunAsync);
 
@@ -33,11 +34,13 @@ internal static class ServerCommand
         if (given.Said("--host") is { } host) config.Server.Host = host;
         if (given.Has("--port")) config.Server.Port = given.Port("--port");
         if (given.Said("--host") is not null || given.Has("--port")) config.Server.AssumeListeningAddress();
+        var frontend = given.Said("--frontend-dir");
+        if (frontend is not null && !Directory.Exists(frontend)) throw new InvalidOperationException("no frontend in " + frontend);
         var stopped = Root.StoppedAsync();
         // The async factory owns a control-plane engine, so runtime graphical
         // targets follow control_plane.backend: sqlite keeps them across
         // restarts, memory behaves as before. The engine is ours to dispose.
-        var (server, devToken, engine) = await ServerFactory.CreateFromConfigAsync(config, Root.Version).ConfigureAwait(false);
+        var (server, devToken, engine) = await ServerFactory.CreateFromConfigAsync(config, Root.Version, frontend).ConfigureAwait(false);
         try
         {
             await using (server)
