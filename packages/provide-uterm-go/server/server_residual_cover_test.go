@@ -257,7 +257,7 @@ func TestServeReturnsNilAfterShutdown(t *testing.T) {
 	wrapped := acceptFunc{Listener: ln, accept: func() (net.Conn, error) {
 		// Shutdown waits for Serve to return, so it cannot run on this
 		// goroutine; wait instead until it has closed the listener.
-		once.Do(func() { go func() { shutdownDone <- ts.srv.httpSrv.Shutdown(context.Background()) }() })
+		once.Do(func() { go func() { shutdownDone <- ts.srv.httpSrv.Server.Shutdown(context.Background()) }() })
 		<-ln.closed
 		return nil, net.ErrClosed
 	}}
