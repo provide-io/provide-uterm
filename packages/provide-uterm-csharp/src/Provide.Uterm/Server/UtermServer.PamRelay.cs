@@ -78,17 +78,27 @@ public sealed partial class UtermServer
             var route = await EgressGuard.AssertWebhookTargetAllowedAsync(endpoint, proxy).WaitAsync(limit.Token).ConfigureAwait(false);
             using var handler = new TunnelRoute(route, PinnedHttp.CreateHandler(timeout, proxy));
             using var invoker = new HttpMessageInvoker(handler, disposeHandler: false);
-            bridge = new PamBridge(id, _deps.Hub, new TunnelClient.Client(endpoint, token), session.ConnectorType != "pty_capture", stopping);
+            // Claim the relay before it can register a browser or send the first screen.
+            // A deletion either already claimed the ID or will wait for this bridge to leave.
+            lock (_retiringLock)
+            {
+                if (stopping.IsCancellationRequested || _retiringIds.ContainsKey(id) || _pamBridges.ContainsKey(id)
+                    || !_deps.Registry.TryGetDefinition(id, out var current) || !ReferenceEquals(current, session)) return;
+                bridge = new PamBridge(id, _deps.Hub, new TunnelClient.Client(endpoint, token), session.ConnectorType != "pty_capture", stopping);
+                _pamBridges[id] = bridge;
+            }
+
             await bridge.StartAsync(invoker, limit.Token).ConfigureAwait(false);
-            if (!_pamBridges.TryAdd(id, bridge)) return;
-            if (!_deps.Registry.TryGetDefinition(id, out var current) || !ReferenceEquals(current, session))
-                _pamBridges.TryRemove(new(id, bridge));
-            else bridge = null;
+            bridge = null;
         }
         catch (Exception) { _deps.Hub.Log("warning", "pam_tunnel_start_failed"); }
         finally
         {
-            if (bridge is not null) await bridge.StopAsync().ConfigureAwait(false);
+            if (bridge is not null)
+            {
+                await bridge.StopAsync().ConfigureAwait(false);
+                _pamBridges.TryRemove(new(id, bridge));
+            }
         }
     }
 
@@ -125,6 +135,9 @@ public sealed partial class UtermServer
         private bool _hasOutput;
         private volatile bool _behind;
         private Task? _reader;
+        private readonly Lock _stopGate = new();
+        private Task? _stop;
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public string SubjectId => "pam-relay:" + id;
         public string? TenantId => null;
@@ -137,6 +150,16 @@ public sealed partial class UtermServer
             _outbox!.SendAsync(payload, cancellationToken);
 
         internal async Task StartAsync(HttpMessageInvoker invoker, CancellationToken ct)
+        {
+            try
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, _ended.Token);
+                await OpenAsync(invoker, limit.Token).ConfigureAwait(false);
+            }
+            finally { _started.TrySetResult(); }
+        }
+
+        private async Task OpenAsync(HttpMessageInvoker invoker, CancellationToken ct)
         {
             await tunnel.ConnectPinnedAsync(invoker, ct).ConfigureAwait(false);
             await tunnel.SendFrameAsync(TunnelControl.OpenTerminalFrame(80, 24), ct).ConfigureAwait(false);
@@ -219,9 +242,15 @@ public sealed partial class UtermServer
             await tunnel.DisposeAsync().ConfigureAwait(false);
         }
 
-        internal async Task StopAsync()
+        internal Task StopAsync()
+        {
+            lock (_stopGate) return _stop ??= StopCoreAsync();
+        }
+
+        private async Task StopCoreAsync()
         {
             Abort();
+            await _started.Task.ConfigureAwait(false);
             await (_reader ?? LeaveAsync()).ConfigureAwait(false);
             _ended.Dispose();
         }
