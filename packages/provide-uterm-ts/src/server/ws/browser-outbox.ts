@@ -123,7 +123,8 @@ export class BrowserOutbox implements BrowserConnection {
   #ended = false;
   /** It took nothing while a sender waited. */
   #stuck = false;
-  #taken = 0;
+  /** The last send that is done. */
+  #taken: Promise<void> | undefined;
   #writer: Promise<void> | undefined;
   #closing: Promise<void> | undefined;
 
@@ -168,7 +169,8 @@ export class BrowserOutbox implements BrowserConnection {
     try {
       isDone = await within(sending, PATIENCE_MS);
     } finally {
-      if (isDone && this.#waiting.length === 0 && !this.#waiting.missed) {
+      // Too much came meanwhile: only the writer closes the connection.
+      if (isDone && this.#waiting.length === 0 && !this.#waiting.missed && !this.#ended) {
         this.#busy = false;
       } else {
         this.#writer = this.#write(sending);
@@ -190,9 +192,8 @@ export class BrowserOutbox implements BrowserConnection {
   /** Send nothing more: the conversation is over, once its last words are out. */
   async stop(): Promise<void> {
     await this.#closing;
-    this.#dropAll();
     this.#pace.outboxes.delete(this);
-    this.#pace.look();
+    this.#dropAll();
   }
 
   /** Wait while all of the session are well behind. */
@@ -248,7 +249,7 @@ export class BrowserOutbox implements BrowserConnection {
     if (!(await within(sending, this.#options.idleS * 1000))) {
       throw new Error(TOO_SLOW);
     }
-    this.#taken += 1;
+    this.#taken = sending;
     this.#stuck = false;
     this.#pace.look();
   }

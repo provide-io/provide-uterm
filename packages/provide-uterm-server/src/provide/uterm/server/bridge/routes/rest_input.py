@@ -102,6 +102,7 @@ async def _judge(hub: TermHub, context: PolicyContext, hijack_id: str, part: str
         id=decision.request_id or str(uuid.uuid4()),
         worker_id=worker_id,
         submitter_id=str(context.client_id),
+        submitter_tenant_id=context.tenant_id,
         command=command,
         status=ApprovalStatus.PENDING,
         created_at=now,

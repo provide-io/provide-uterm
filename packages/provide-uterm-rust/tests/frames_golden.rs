@@ -84,12 +84,6 @@ fn golden_frames() -> Vec<(&'static str, AnyFrame)> {
         )),
         ..make_hello_frame_with_defaults()
     };
-    let identity_full = IdentityFrame {
-        claims: json!({"role": "admin", "n": 3}).as_object().cloned(),
-        fingerprint: "SHA256:fp".to_owned(),
-        transport: "ws".to_owned(),
-        ..new_identity_frame("user:alice")
-    };
     let snapshot_minimal = json!({
         "screen": "line1\nline2", "cursor": {"x": 1, "y": 2}, "cols": 80, "rows": 25, "screen_hash": "abc123",
         "cursor_at_end": true, "has_trailing_space": false, "prompt_detected": null, "ts": 9.5,
@@ -171,8 +165,6 @@ fn golden_frames() -> Vec<(&'static str, AnyFrame)> {
             "status",
             coerce_worker_status_frame(obj(&json!({"cpu": 12.5, "tag": "ok", "ts": 6.5}))).into(),
         ),
-        ("identity_defaults", new_identity_frame("user:bob").into()),
-        ("identity_full", identity_full.into()),
         ("session_token", session_token("tok", Some(3)).into()),
         (
             "session_token_no_player",

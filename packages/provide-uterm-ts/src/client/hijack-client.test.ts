@@ -25,6 +25,8 @@ interface RequestsGolden {
     answer: unknown;
     status: number;
     no_json: boolean;
+    /** What the server said, where the client hands on something else. */
+    served?: unknown;
   }>;
 }
 
@@ -99,6 +101,7 @@ const INVOKE: Record<string, (client: HijackClient) => Promise<unknown>> = {
     c.updatePreviousSession("sess-1", { owner: "blackbetty:7", visibility: "operator" }),
   "a refusal": (c) => c.step("w1", "h1"),
   "a server fault": (c) => c.step("w1", "h1"),
+  "a redirect": (c) => c.step("w1", "h1"),
   "an answer that is not json": (c) => c.step("w1", "h1"),
   "a created answer": (c) => c.acquire("w1"),
   "an answer with no content": (c) => c.release("w1", "h1"),
@@ -108,7 +111,7 @@ describe("what the client asks for", () => {
   it.each(golden.calls)("$name", async (record) => {
     // `null` is a body somebody might mean, so "there is none" is said with a
     // flag rather than smuggled through the value.
-    const { calls, transport } = recorder(record.status, record.no_json ? null : (record.answer as unknown));
+    const { calls, transport } = recorder(record.status, record.no_json ? null : (record.served ?? record.answer));
     const client = new HijackClient({ transport });
     const answer = (await (INVOKE[record.name] as (c: HijackClient) => Promise<unknown>)(client)) as {
       ok: boolean;

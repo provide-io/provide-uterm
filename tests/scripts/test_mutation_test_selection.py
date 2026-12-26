@@ -21,6 +21,7 @@ untested. ``no tests`` is not in the gate's stats dict, so the failure printed
 
 from __future__ import annotations
 
+import ast
 import re
 import sys
 import tomllib
@@ -68,6 +69,29 @@ def test_every_selected_suite_is_in_the_copy_that_mutmut_runs() -> None:
         suite for suite in sorted(_root_selection()) if not any(f"{suite}/".startswith(f"{at}/") for at in copied)
     ]
     assert missing == []
+
+
+def _relative_imports(suite: Path) -> set[Path]:
+    """Where the modules are that *suite* names from where it is, relative to the repository."""
+    found = set()
+    for node in ast.walk(ast.parse(suite.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.ImportFrom) and node.level:
+            beside = suite.parents[node.level - 1].joinpath(*(node.module or "").split("."))
+            found.add(beside.relative_to(REPOSITORY_ROOT))
+    return found
+
+
+def test_whatever_a_selected_suite_imports_is_in_that_copy_too() -> None:
+    config = tomllib.loads((REPOSITORY_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["mutmut"]
+    copied = [str(entry).removesuffix(".py") for entry in config["also_copy"]]
+    missing = {
+        f"{suite} imports {module}"
+        for suite in _root_selection()
+        for file in ([REPOSITORY_ROOT / suite] if suite.endswith(".py") else (REPOSITORY_ROOT / suite).rglob("*.py"))
+        for module in _relative_imports(file)
+        if not any(f"{module}/".startswith(f"{at}/") for at in copied)
+    }
+    assert missing == set()
 
 
 def test_a_selected_suite_names_its_helpers_from_where_it_is() -> None:

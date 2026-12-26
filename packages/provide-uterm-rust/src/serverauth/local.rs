@@ -3,6 +3,7 @@
 
 //! Authentication by API key, JWT or the headers of a trusted proxy.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::net::IpAddr;
@@ -11,21 +12,23 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 
-use super::apikeys::{canonical_tenant_id, ApiKeyStore};
+use super::apikeys::ApiKeyStore;
 use super::jwks::JwksClient;
 use super::jwt::{JwtError, JwtOptions, JwtVerifier, UnverifiedToken};
 use super::principal::{
     anonymous, AuditEvent, AuditHook, AuthError, IdentityProvider, Principal, ANONYMOUS,
 };
-use super::request::{extract_bearer_token, parse_peer_ip, AuthRequest};
+use super::request::{extract_bearer_token, name_from_cookie, parse_peer_ip, AuthRequest};
 use super::roles::{filter_known_roles, Role};
 use super::route::Egress;
 use super::{object, warn};
 use crate::hub::SharedClock;
+use crate::people::canonical_tenant_id;
 use crate::pycompat::{str_repr, str_value, strip, words};
 use crate::serverconfig::AuthConfig;
 
-const API_KEY_HEADER: &str = "x-api-key";
+/// The header that carries an API key.
+pub(crate) const API_KEY_HEADER: &str = "x-api-key";
 
 /// Where Cloudflare Access puts its JWT. It is checked like any other token;
 /// the plain-text headers it also sends are not looked at.
@@ -116,11 +119,12 @@ impl LocalIdentityProvider {
         }
     }
 
-    fn record(&self, action: &'static str, principal: Option<&str>, detail: Value) {
+    fn record(&self, action: &'static str, by: Option<(&str, Option<&str>)>, detail: Value) {
         if let Some(audit) = &self.audit {
             audit(AuditEvent {
                 action,
-                principal: principal.map(str::to_owned),
+                principal: by.map(|(principal, _)| principal.to_owned()),
+                tenant_id: by.and_then(|(_, tenant)| tenant).map(str::to_owned),
                 detail: object(detail).unwrap_or_default(),
             });
         }
@@ -170,6 +174,7 @@ impl LocalIdentityProvider {
             admin_session_scope,
             tunnel_share: false,
             link: None,
+            gateway: None,
         })
     }
 
@@ -237,22 +242,25 @@ impl LocalIdentityProvider {
         }
         let headers = names.map(|name| request.header(name).map(strip));
         let [principal, role, tenant] = if headers.iter().any(Option::is_some) {
-            headers.map(|value| value.filter(|value| !value.is_empty()))
+            headers.map(|value| value.filter(|value| !value.is_empty()).map(Cow::from))
         } else {
             [
-                &auth.principal_cookie,
-                &auth.role_cookie,
-                &auth.tenant_cookie,
+                request.cookie(&auth.principal_cookie).map(name_from_cookie),
+                request.cookie(&auth.role_cookie).map(Cow::from),
+                request.cookie(&auth.tenant_cookie).map(Cow::from),
             ]
-            .map(|name| request.cookie(name))
         };
+        let tenant = tenant.as_deref();
         let tenant_id = tenant.and_then(canonical_tenant_id);
         if tenant.is_some() && tenant_id.is_none() {
             return anonymous();
         }
         Principal {
             tenant_id: tenant_id.map(str::to_owned),
-            ..Principal::new(principal.unwrap_or(ANONYMOUS), filter_known_roles(role))
+            ..Principal::new(
+                principal.as_deref().unwrap_or(ANONYMOUS),
+                filter_known_roles(role.as_deref()),
+            )
         }
     }
 
@@ -291,7 +299,7 @@ impl LocalIdentityProvider {
         };
         self.record(
             "auth.success",
-            Some(&key.key_id),
+            Some((&key.key_id, Some(tenant))),
             json!({"method": "api_key"}),
         );
         let mut principal = Principal::new(format!("apikey:{}", key.key_id), [role]);
@@ -356,7 +364,11 @@ impl LocalIdentityProvider {
         };
         match self.principal_from_jwt(token).await {
             Ok(principal) => {
-                self.record("auth.success", Some(&principal.subject_id), json!({}));
+                let by = (
+                    principal.subject_id.as_str(),
+                    principal.tenant_id.as_deref(),
+                );
+                self.record("auth.success", Some(by), json!({}));
                 principal
             }
             Err(error) => {

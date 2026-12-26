@@ -4,14 +4,14 @@
 //! Sending a command and collecting the answers.
 
 use futures_util::future::join_all;
-use regex::Regex;
 use serde_json::{json, Value};
 
 use super::collector::{Capture, Collected};
 use super::controller::{FanOutController, Snapshot};
 use super::divergence::compute_divergence;
 use super::models::{FanOutGroup, FanOutResult, SessionFanOutResult};
-use crate::hub::Event;
+use crate::hub::{Event, MAX_EXPECT_REGEX_LEN};
+use crate::patterns::{compile, Flags};
 use crate::serverauth::Principal;
 
 /// One dispatch, as every member is told about it, and whose it is.
@@ -177,13 +177,12 @@ impl FanOutController {
         group: &FanOutGroup,
         dispatch: &Dispatch<'_>,
     ) -> Vec<SessionFanOutResult> {
-        // Checked when the group was made. It is matched as `re.search` does,
-        // without the flags it was checked with.
+        // Checked when the group was made.
         let error_pattern = group
             .error_pattern
             .as_deref()
             .filter(|_| group.stop_on_first_error)
-            .and_then(|pattern| Regex::new(pattern).ok());
+            .and_then(|pattern| compile(pattern, MAX_EXPECT_REGEX_LEN, Flags::NONE).ok());
         let mut results = Vec::with_capacity(group.worker_ids.len());
         let mut stopped = false;
         for id in &group.worker_ids {

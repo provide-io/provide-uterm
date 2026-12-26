@@ -11,18 +11,18 @@
  * the Worker has no share-viewer grant to revoke.
  */
 
+import { identityOf } from "../auth/tenancy.ts";
 import { parseJson } from "../control-channel/index.ts";
-import type { ServerPrincipal } from "../serverauth/index.ts";
 import { auditEvent } from "./audit-event.ts";
 import { type AppServices, malformedId, type RouteCall, refusal, type ServerFeature } from "./feature.ts";
+import { visitsOf } from "./open-doors.ts";
 import { changeableSession } from "./session-access.ts";
 import {
   isShareSubjectOf,
   SHARE_VIEWER_REVOKE_BODY_MAX_BYTES,
   ShareViewerSubjectRevocationsFullError,
-  VIEWER_REVOKED_CLOSE_CODE,
-  VIEWER_REVOKED_REASON,
 } from "./viewer-revocation.ts";
+import { LINK_ENDED } from "./withdrawal.ts";
 
 /** A surrogate that is not half of a pair. */
 const LONE_SURROGATE = /\p{Cs}/u;
@@ -118,8 +118,8 @@ function revokedResponse(sessionId: string, revokedAt: number, closed: number, a
     session_id: sessionId,
     revoked_at: revokedAt,
     closed,
-    close_code: VIEWER_REVOKED_CLOSE_CODE,
-    close_reason: VIEWER_REVOKED_REASON,
+    close_code: LINK_ENDED.code,
+    close_reason: LINK_ENDED.reason,
     // The subject that was applied, so a caller can see its body was honoured.
     ...applied,
   });
@@ -165,8 +165,10 @@ async function revokeViewers(app: AppServices, call: RouteCall): Promise<Respons
     return revoked(app, call, revokedAt, subject);
   }
   // The embedder's service token is a global admin and revokes for
-  // everyone, so only other callers are held to a per-principal share.
-  const revoker = (await app.hub.authorization.isAdmin(principal)) ? undefined : principal.subject_id;
+  // everyone, so only other callers are held to a per-principal share. An admin
+  // of a tenant is one of them: the table is the whole server's.
+  const everyones = principal.tenant_id === null && (await app.hub.authorization.isAdmin(principal));
+  const revoker = everyones ? undefined : identityOf(principal);
   try {
     revokedAt = revocations.revoke(sessionId, now, revoker, (evicted) => {
       // The cap made room by dropping this principal's oldest cutoff, so
@@ -183,18 +185,11 @@ async function revokeViewers(app: AppServices, call: RouteCall): Promise<Respons
 /** The cutoff holds from now on: act on it, write it down and say so. */
 function revoked(app: AppServices, call: RouteCall, revokedAt: number, subject?: string): Response {
   const sessionId = call.params.session_id as string;
-  const closed = closeRevoked(app, sessionId);
+  const closed = visitsOf(app).viewersRevoked(sessionId);
   // Absent for a whole-session revoke, whose answer keeps its original shape.
   const applied = subject === undefined ? {} : { subject };
   auditEvent(app, call, "session.viewers.revoke", sessionId, { closed, revoked_at: revokedAt, ...applied });
   return revokedResponse(sessionId, revokedAt, closed, applied);
-}
-
-/** Close the sockets, and end the event streams, of whoever may not watch a session any more. */
-function closeRevoked({ revocations, hub, streams }: AppServices, sessionId: string): number {
-  const revoked = (principal: ServerPrincipal) => revocations.revoked(principal, sessionId);
-  const closed = hub.closeBrowsers(sessionId, revoked, VIEWER_REVOKED_CLOSE_CODE, VIEWER_REVOKED_REASON);
-  return closed + streams.revoke(sessionId, revoked);
 }
 
 export const VIEWERS: ServerFeature = {

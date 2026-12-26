@@ -97,6 +97,12 @@ var (
 // relayed is a viewer of a console who holds a lease on worker w1.
 func relayed(t *testing.T) (*testServer, *hub.ManualClock, *console, string, *websocket.Conn) {
 	t.Helper()
+	return relayedAfter(t, func(*testServer) {})
+}
+
+// relayedAfter is relayed, whose viewer comes once change is done with the lease.
+func relayedAfter(t *testing.T, change func(*testServer)) (*testServer, *hub.ManualClock, *console, string, *websocket.Conn) {
+	t.Helper()
 	targets := graphical.NewInMemoryRegistry()
 	if err := targets.AddStatic(litevirtTarget("gt-lv", "acme", "127.0.0.1:1")); err != nil {
 		t.Fatal(err)
@@ -110,11 +116,12 @@ func relayed(t *testing.T) (*testServer, *hub.ManualClock, *console, string, *we
 	ts.hub = ts.srv.deps.Hub
 	ts.setupWorker(t, "w1")
 	lease := acquireLease(t, ts, "w1", tenantHeaders("admin", "acme"))
+	change(ts)
 	far := &console{pictures: make(chan []byte, 1), left: make(chan struct{}), hungUp: make(chan struct{})}
 	before := humanVncDial
 	t.Cleanup(func() { humanVncDial = before })
-	humanVncDial = func(*Server, http.ResponseWriter, *http.Request, *graphical.Definition) (grpc.ClientConnInterface, string, func() error, bool) {
-		return far, "vm1", func() error { close(far.hungUp); return nil }, true
+	humanVncDial = func(context.Context, *Server, *graphical.Definition) (grpc.ClientConnInterface, string, func() error, *consoleRefusal) {
+		return far, "vm1", func() error { close(far.hungUp); return nil }, nil
 	}
 	base, stop := wsServer(t, ts)
 	t.Cleanup(stop)
@@ -191,6 +198,13 @@ func TestAConsoleTakesInputAsLongAsTheLeaseLives(t *testing.T) {
 	}
 }
 
+// A lease of nobody's is as good as one's own: what it lets one do is type.
+func TestAConsoleTakesInputByALeaseOfNobodys(t *testing.T) {
+	_, _, far, _, viewer := relayedAfter(t, func(ts *testServer) { ts.hub.Registry.Get("w1").HijackSession.AcquiredBy = nil })
+	send(t, viewer, paste)
+	arrives(t, far, paste)
+}
+
 // What the relay passed on as pressed does not stay so when the lease ends, though
 // the viewer does nothing more, nor when the viewer goes.
 func TestAConsoleIsLeftWithNothingPressed(t *testing.T) {
@@ -240,7 +254,8 @@ func TestAPageOfAStillConsoleIsClosed(t *testing.T) {
 					t.Fatalf("%s is left behind", what)
 				}
 			}
-			if took := time.Since(started); took > time.Second {
+			// The console has a second to close too, after which it is cut off.
+			if took := time.Since(started); took > 3*time.Second {
 				t.Errorf("it took %v", took)
 			}
 		})

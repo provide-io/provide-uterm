@@ -17,10 +17,18 @@
  * allowed to say.
  */
 
+import {
+  canonicalTenantId,
+  identityOf,
+  isOfOneTenant,
+  isOwnerIn,
+  type OfATenant,
+  type TenantMember,
+} from "../auth/tenancy.ts";
 import { parseJson } from "../control-channel/index.ts";
 import { pyB64UrlDecode } from "../pycompat/base64.ts";
-import { pyStrip } from "../pycompat/str.ts";
-import type { JwtConfig } from "./config.ts";
+import { pyStr, pyStrip } from "../pycompat/str.ts";
+import { isAscii, type JwtConfig } from "./config.ts";
 import { readCookie } from "./http.ts";
 
 /** A token that cannot be trusted, whatever the reason. */
@@ -33,14 +41,68 @@ export interface Principal {
   roles: readonly string[];
   /** The one session that they are an admin of, if their issuer confined them to it. */
   adminOf?: string | undefined;
+  /** The tenant that they are of, if any. */
+  tenantId?: string | undefined;
 }
 
-/** Whether somebody is an admin of the whole deployment. */
-export const isAdmin = ({ roles }: Principal): boolean => roles.includes("admin");
+/** Whether somebody is an admin of the whole deployment. One with a tenant is an admin of that. */
+export const isAdmin = ({ roles, tenantId }: Principal): boolean => tenantId === undefined && roles.includes("admin");
 
-/** Whether somebody is an admin of a session. */
-export const isAdminOf = (principal: Principal, sessionId: string): boolean =>
-  isAdmin(principal) || principal.adminOf === sessionId;
+/** Somebody, as the rule goes by them that every implementation has in common. */
+const memberOf = ({ subjectId, tenantId }: Principal): TenantMember => ({ subject_id: subjectId, tenant_id: tenantId });
+
+/** Whether somebody has the role of an admin, or has it for this session. */
+const hasAdminRole = ({ roles, adminOf }: Principal, { session_id }: OfATenant): boolean =>
+  roles.includes("admin") || (session_id !== undefined && adminOf === session_id);
+
+/**
+ * Whether a session or a profile is within reach of somebody, who reaches
+ * nothing of another tenant.
+ *
+ * Asked ahead of every other rule, so that none can let anybody else in. Unlike
+ * the servers the Worker takes nobody for a link's holder by their name.
+ */
+export const reaches = (principal: Principal, thing: OfATenant): boolean =>
+  isOfOneTenant(memberOf(principal), thing) || (principal.tenantId === undefined && hasAdminRole(principal, thing));
+
+/** Whether somebody is an admin of a session or a profile: of all there are, of its tenant, or of it alone. */
+export const isAdminOf = (principal: Principal, thing: OfATenant): boolean =>
+  reaches(principal, thing) && hasAdminRole(principal, thing);
+
+/** Whether a session or a profile is somebody's own. */
+export const isOwnerOf = (principal: Principal, thing: OfATenant & { owner?: unknown }): boolean =>
+  isOwnerIn(memberOf(principal), { ...thing, owner: thing.owner as string | null });
+
+/** Who somebody is among the people of every tenant. */
+export const nameOf = (principal: Principal): string => identityOf(memberOf(principal));
+
+/**
+ * Whether to answer somebody about a session, and not as for an id that there is not.
+ *
+ * One that nobody described is as good as none, except to an admin of it.
+ */
+export const isThereFor = (principal: Principal, session: OfATenant & { visibility?: unknown }): boolean =>
+  session.visibility === "public" ||
+  ((Boolean(session.visibility) || hasAdminRole(principal, session)) && reaches(principal, session));
+
+/** Whether somebody may make sessions, and what they are made from. An admin of one session may, and a viewer only watches. */
+export const mayMake = (principal: Principal): boolean =>
+  principal.adminOf !== undefined || resolveRole(principal) !== FALLBACK_ROLE;
+
+/**
+ * The tenant that a token says somebody is of, or nothing if it is of none.
+ *
+ * @throws {JwtValidationError} For one that is said and is no tenant's name:
+ *   without it they would be somebody else.
+ */
+export function tenantOf(claims: unknown, { jwt_tenant_claim: name }: JwtConfig): string | undefined {
+  const said = pyStrip(pyStr(claimAt(claims, name) ?? ""));
+  const tenant = canonicalTenantId(said);
+  if (said !== "" && tenant === undefined) {
+    throw new JwtValidationError(`invalid ${name} claim`);
+  }
+  return tenant;
+}
 
 /** The claim by which an issuer confines an admin to one session. */
 const ADMIN_SESSION_SCOPE_CLAIM = "admin_session_scope";
@@ -119,6 +181,25 @@ export function parseJwtParts(token: string): JwtParts {
 /** Read a field off a claims object, whatever shape it arrived in. */
 function claim(source: unknown, name: string): unknown {
   return typeof source === "object" && source !== null ? (source as Record<string, unknown>)[name] : undefined;
+}
+
+/**
+ * The claim of a name, which may be the path to one below others, as `custom.roles`.
+ *
+ * Cloudflare Access puts what an identity provider says below `custom`. A name
+ * may have dots of its own, as that of `https://example.com/roles`: a claim
+ * whose name is all that is left of the path comes first.
+ */
+function claimAt(claims: unknown, name: string): unknown {
+  if (typeof claims !== "object" || claims === null || Array.isArray(claims)) {
+    return undefined;
+  }
+  const own = new Map(Object.entries(claims));
+  const dot = name.indexOf(".");
+  if (own.has(name) || dot === -1) {
+    return own.get(name);
+  }
+  return claimAt(own.get(name.slice(0, dot)), name.slice(dot + 1));
 }
 
 /**
@@ -244,14 +325,31 @@ function applyRoleMap(roles: readonly string[], config: JwtConfig): readonly str
  * a roles claim, and that is the authoritative one.
  */
 export function extractRoles(claims: unknown, config: JwtConfig): readonly string[] {
-  let roles = parseRolesClaim(claim(claims, config.jwt_roles_claim));
+  let roles = parseRolesClaim(claimAt(claims, config.jwt_roles_claim));
   if (roles.length === 0) {
-    const scope = claim(claims, config.jwt_scopes_claim);
+    const scope = claimAt(claims, config.jwt_scopes_claim);
     if (typeof scope === "string") {
       roles = scope.split(" ").filter((part) => part !== "");
     }
   }
   return applyRoleMap(roles, config);
+}
+
+/**
+ * Whether a person's token has one of the addresses that `JWT_ADMIN_EMAILS` lists.
+ *
+ * Whole addresses are compared, in lower case. One that the identity provider
+ * says it did not verify is anybody's, and a service has none.
+ */
+export function isAdminByAddress(claims: unknown, { jwt_admin_emails: admins }: JwtConfig): boolean {
+  const email = claim(claims, "email");
+  if (typeof email !== "string" || !isAscii(email) || claim(claims, "common_name")) {
+    return false;
+  }
+  const isVerified = ["email_verified", "custom.email_verified"].every((name) =>
+    [undefined, null, true, "true"].includes(claimAt(claims, name) as string),
+  );
+  return isVerified && admins.includes(pyStrip(email).toLowerCase());
 }
 
 /**

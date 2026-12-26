@@ -62,6 +62,7 @@ const PARTICULAR: Readonly<Record<string, Document>> = {
   "session_persistence.previous_keep_days": { previous_keep_days: 1, state_dir: "/telltale" },
   "session_persistence.state_dir": { state_dir: "/telltale" },
   "audit.chain_enabled": { chain_enabled: true, chain_file: TELLTALE },
+  "pam.tenant_id": { tenant_id: "telltale" },
   "pam.capture_owner": { capture_owner: "none" },
   "pam.capture_socket_mode": { capture_socket_mode: 0o660 },
 };
@@ -135,21 +136,11 @@ describe("a setting that must not be ignored", () => {
     );
   });
 
-  it.each([[{ recording: { store_type: "webhook" } }, "recording.store_type", "local, memory, null"]])(
-    "is as much a value that is not served: %j",
-    (document, name, served) => {
-      expect(() => bootstrapServer({ document })).toThrow(
-        new ServerBootstrapError(`${name}: the TypeScript server does not implement this value: it serves ${served}`),
-      );
-    },
-  );
-
   it("is named with every other one, and none is warned about by then", () => {
     const warn = vi.fn<Logger["warn"]>();
     const document = {
       server: { title: "x" },
-      recording: { screen_interval_s: 60 },
-      control_plane: { backend: "sqlite", database_url: "sqlite:///x" },
+      pam: { require_peer_uids: [0] },
     };
     let message = "";
     try {
@@ -157,10 +148,7 @@ describe("a setting that must not be ignored", () => {
     } catch (error) {
       ({ message } = error as Error);
     }
-    expect(message.split("\n").map((line) => line.split(":")[0])).toEqual([
-      "control_plane.backend",
-      "recording.screen_interval_s",
-    ]);
+    expect(message.split("\n").map((line) => line.split(":")[0])).toEqual(["pam.require_peer_uids"]);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -184,12 +172,6 @@ describe("a setting without effect", () => {
     expect(JSON.stringify(told)).not.toContain("telltale");
   });
 
-  it("is an empty text too, where there is a text by default", () => {
-    expect(warningsOf({ pam: { auto_session_command: "" } }).map(([fields]) => fields.name)).toEqual([
-      "pam.auto_session_command",
-    ]);
-  });
-
   it("is said for each session that has it", () => {
     const sessions = [{ session_id: "a", presence: true }, { session_id: "b" }, { session_id: "c", presence: true }];
     expect(warningsOf({ sessions }).map(([fields]) => fields.session_id)).toEqual(["a", "c"]);
@@ -198,7 +180,7 @@ describe("a setting without effect", () => {
   it("is said to the server's own log when nobody brings one", () => {
     const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     try {
-      bootstrapServer({ document: { pam: { auto_session_command: "x" } } });
+      bootstrapServer({ document: { tunnel: { token_transport: "both" } } });
       expect(write.mock.calls.join("")).toContain("provide.uterm.server.config");
     } finally {
       write.mockRestore();

@@ -19,10 +19,9 @@ use thiserror::Error;
 
 use crate::pycompat::{dumps, DumpsOptions};
 
-pub(crate) use builders::SignedIdentity;
 pub use builders::{
-    make_identity, make_link_patterns, make_presence_update, make_resume, make_resume_failed,
-    make_resume_ok, make_session_token, IdentityOptions,
+    make_link_patterns, make_presence_update, make_resume, make_resume_failed, make_resume_ok,
+    make_session_token,
 };
 pub use patterns::{LinkPattern, LinkPatternRegistry};
 
@@ -48,9 +47,6 @@ pub enum CtrlMsgError {
         /// What was wrong with it.
         reason: String,
     },
-    /// The identity could not be signed.
-    #[error("make_identity: cannot sign: {0}")]
-    Signing(String),
     /// A [`LinkPattern`] was given an unknown action.
     #[error("invalid action {action}; must be one of ['cmd', 'focus', 'key', 'url']", action = crate::pycompat::str_repr(.0))]
     InvalidAction(String),
@@ -60,7 +56,7 @@ pub enum CtrlMsgError {
 const VALID_LINK_ACTIONS: [&str; 4] = ["cmd", "focus", "key", "url"];
 
 /// Serialises `value` as `json.dumps(value, sort_keys=True,
-/// separators=(",", ":"))` — the bytes identity signatures cover.
+/// separators=(",", ":"))`.
 #[must_use]
 pub fn canonical_json(value: &Value) -> String {
     dumps(value, &DumpsOptions::CANONICAL)

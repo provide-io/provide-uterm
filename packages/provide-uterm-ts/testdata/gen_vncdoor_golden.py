@@ -48,8 +48,11 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
+
+if TYPE_CHECKING:
+    from provide.uterm.server.authorization import AuthorizationService
 
 OUT = Path(__file__).resolve().parent / "vncdoor_golden.json"
 
@@ -130,7 +133,7 @@ def _run(case: dict[str, Any], home: str) -> dict[str, Any]:
 
     from provide.uterm.server import create_server_app, default_server_config
     from provide.uterm.server.auth import LocalIdentityProvider
-    from provide.uterm.server.authorization import AuthorizationService, WebhookAuthorizationProvider
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
     from provide.uterm.server.bridge.models import HijackSession
     from provide.uterm.server.graphical_targets import GraphicalTargetDefinition
     from provide.uterm.server.models import SessionDefinition

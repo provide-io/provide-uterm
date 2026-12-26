@@ -4,12 +4,21 @@
 //! How `uterm watch` looks. Plain text: whatever a request or a server put in
 //! it is shown, never acted on by the terminal.
 
+use std::iter::repeat;
+
 use super::console::printable;
 use super::watchmodel::{Content, Exchange, Layout, WatchModel};
 
 /// Lines that are neither requests nor details: the title, the column names,
 /// the line between and the status.
 const FRAME_LINES: usize = 4;
+/// Cells of a request's URL that are shown in the list.
+const URL_WIDTH: usize = 40;
+/// Cells of the list when the details are beside it: half of them, and enough for
+/// a URL to be told from others.
+const HALF_WIDTH: usize = 50;
+/// Cells of the list that are not the URL's.
+const OTHER_COLUMNS: usize = 35;
 
 /// A byte count as people read it.
 pub(super) fn human_size(size: usize) -> String {
@@ -40,7 +49,7 @@ pub(super) fn truncate(text: &str, width: usize) -> String {
     out
 }
 
-fn row(marker: &str, exchange: &Exchange) -> String {
+fn row(marker: &str, exchange: &Exchange, url_width: usize) -> String {
     let (status, duration, size) = match &exchange.answer {
         None => ("...".to_owned(), "-".to_owned(), "-".to_owned()),
         Some(answer) => (
@@ -50,8 +59,8 @@ fn row(marker: &str, exchange: &Exchange) -> String {
         ),
     };
     let method = printable(&exchange.method);
-    let url = truncate(&printable(&exchange.url), 40);
-    format!("{marker}{method:<7} {url:<40} {status:<6} {duration:<8} {size:<8}")
+    let url = truncate(&printable(&exchange.url), url_width);
+    format!("{marker}{method:<7} {url:<url_width$} {status:<6} {duration:<8} {size:<8}")
 }
 
 fn content_lines(lines: &mut Vec<String>, kind: &str, content: &Content) {
@@ -112,12 +121,12 @@ fn status_bar(model: &WatchModel) -> String {
 #[must_use]
 pub fn render(model: &WatchModel) -> Vec<String> {
     let (cols, rows) = (usize::from(model.size.0), usize::from(model.size.1));
-    let mut lines = lines(model, rows);
+    let mut lines = lines(model, cols, rows);
     lines.truncate(rows);
     lines.iter().map(|line| truncate(line, cols)).collect()
 }
 
-fn lines(model: &WatchModel, rows: usize) -> Vec<String> {
+fn lines(model: &WatchModel, cols: usize, rows: usize) -> Vec<String> {
     if model.quitting {
         return Vec::new();
     }
@@ -131,33 +140,57 @@ fn lines(model: &WatchModel, rows: usize) -> Vec<String> {
         Some(exchange) => detail_lines(exchange),
         None => vec!["(select a request)".to_owned()],
     };
-    let mut out = vec![
-        format!("uterm watch — {}", printable(&model.tunnel_id)),
-        format!(
-            "  {:<7} {:<40} {:<6} {:<8} {:<8}",
-            "Method", "URL", "Status", "Dur", "Size"
-        ),
-    ];
-    // Half the room is the table's, and whatever the details leave.
-    let room = rows.saturating_sub(FRAME_LINES);
-    let table = room.saturating_sub(detail.len()).max(room / 2).max(1);
-    // The rows around the cursor, which is never out of sight.
-    let first = (model.cursor + 1).saturating_sub(table);
-    let before = out.len();
-    out.extend(
-        model
-            .filtered()
-            .enumerate()
-            .skip(first)
-            .take(table)
-            .map(|(at, exchange)| row(if at == model.cursor { "> " } else { "  " }, exchange)),
+    let title = format!("uterm watch — {}", printable(&model.tunnel_id));
+    let beside = model.layout == Layout::Vertical;
+    let width = HALF_WIDTH.max(cols / 2);
+    let url_width = if beside {
+        width - OTHER_COLUMNS
+    } else {
+        URL_WIDTH
+    };
+    let names = format!(
+        "  {:<7} {:<url_width$} {:<6} {:<8} {:<8}",
+        "Method", "URL", "Status", "Dur", "Size"
     );
-    if out.len() == before {
-        out.push("  (no requests)".to_owned());
+    // Beside each other, there is no line between.
+    let room = (rows + usize::from(beside)).saturating_sub(FRAME_LINES);
+    // Half the room is the list's, and whatever the details leave.
+    let height = if beside {
+        room
+    } else {
+        room.saturating_sub(detail.len()).max(room / 2)
     }
-    let left = room.saturating_sub(out.len() - before);
-    out.push(String::new());
-    out.extend(detail.into_iter().take(left));
+    .max(1);
+    // The rows around the cursor, which is never out of sight.
+    let first = (model.cursor + 1).saturating_sub(height);
+    let shown = model.filtered().enumerate().skip(first).take(height);
+    let mut list: Vec<String> = shown
+        .map(|(at, exchange)| {
+            let marker = if at == model.cursor { "> " } else { "  " };
+            row(marker, exchange, url_width)
+        })
+        .collect();
+    if list.is_empty() {
+        list.push("  (no requests)".to_owned());
+    }
+    let mut out = vec![title];
+    if beside {
+        list.insert(0, names);
+        let told = detail.len().min(height + 1);
+        list.resize(list.len().max(told), String::new());
+        let detail = detail.iter().take(told).map(String::as_str);
+        let detail = detail.chain(repeat(""));
+        out.extend(list.iter().zip(detail).map(|(line, detail)| {
+            let line = format!("{:<width$} │ {detail}", truncate(line, width));
+            line.trim_end().to_owned()
+        }));
+    } else {
+        let left = room.saturating_sub(list.len());
+        out.push(names);
+        out.append(&mut list);
+        out.push(String::new());
+        out.extend(detail.into_iter().take(left));
+    }
     out.push(status_bar(model));
     out
 }

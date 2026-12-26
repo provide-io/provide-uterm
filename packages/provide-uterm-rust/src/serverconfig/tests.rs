@@ -430,13 +430,13 @@ fn creation_times() {
     assert!(load("[[sessions]]\nsession_id = \"s\"\ncreated_at = 07:32:00").is_err());
 }
 
-/// Python's `\w`: numerals count, marks do not.
+/// Numerals count; marks and numbers that are no digits do not.
 #[test]
 fn session_ids() {
-    for good in ["\u{b2}", "\u{2177}", "\u{1c}s", "s\n", "_-"] {
+    for good in ["\u{663}", "\u{2177}", "\u{1c}s", "s\n", "_-"] {
         session(&json!({"session_id": good})).unwrap();
     }
-    for bad in ["a\u{301}", "a\u{200b}", "a.b", "../x", "a b"] {
+    for bad in ["\u{b2}", "a\u{301}", "a\u{200b}", "a.b", "../x", "a b"] {
         assert!(session(&json!({"session_id": bad})).is_err(), "{bad}");
     }
 }
@@ -539,6 +539,7 @@ fn profile(id: &str, owner: &str, visibility: ProfileVisibility) -> ConnectionPr
     ConnectionProfile {
         profile_id: id.to_owned(),
         owner: owner.to_owned(),
+        tenant_id: None,
         name: "P".to_owned(),
         connector_type: ProfileConnector::Ssh,
         host: None,
@@ -697,7 +698,9 @@ proptest! {
         let Ok(config) = config_from_mapping(&document, &LoadOptions::default()) else {
             return Ok(());
         };
-        let again = UtermServerConfig::from_value(&config.to_value()).unwrap();
+        let mut again = UtermServerConfig::from_value(&config.to_value()).unwrap();
+        // The document says the address, and not that nobody had written it.
+        again.server.assumed_base_url.clone_from(&config.server.assumed_base_url);
         prop_assert_eq!(&again, &config);
         prop_assert!(config.browser_rate_limit_per_sec.is_finite());
         prop_assert!(config.auth.webhook_idp_timeout_s.is_finite());

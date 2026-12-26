@@ -17,9 +17,13 @@ use crate::bridge::{
 };
 use crate::deckmux::AnonConn;
 use crate::frames::{make_error_frame, Frame};
-use crate::hub::{BrowserConn, BrowserRegistration, BrowserStateSnapshot, Event, HubError, Role};
+use crate::hub::{
+    BrowserConn, BrowserRegistration, BrowserStateSnapshot, Event, HubError, Role, TOO_SLOW,
+    TOO_SLOW_REASON,
+};
+use crate::server::audit::SourceIp;
 use crate::server::state::AppState;
-use crate::server::ws_worker::{finish, housekeeping, Activity, Ending};
+use crate::server::ws_worker::{finish, housekeeping, see_through, Activity, Ending};
 use crate::server::{
     encode_message, encode_typed, log_info, log_warn, AdmittedBrowser, AuthPrincipal, FrameReader,
     WorkerId, WsReader, WsSender, WsUpgrade,
@@ -42,19 +46,20 @@ pub(super) async fn term(
     State(state): State<AppState>,
     principal: AuthPrincipal,
     WorkerId(worker_id): WorkerId,
+    source: SourceIp,
     upgrade: WsUpgrade,
 ) -> Response {
-    upgrade.accept(move |sender, reader| serve(state, worker_id, principal, sender, reader))
+    upgrade.accept(move |sender, reader| serve(state, worker_id, principal, source, sender, reader))
 }
 
 /// An open, registered connection. Dropped without [`Browser::leave`], which
-/// only a panic can cause, it leaves on a task of its own.
+/// only a panic can cause, it leaves all the same.
 pub(super) struct Browser {
     pub(super) state: AppState,
     pub(super) worker_id: String,
     pub(super) principal: AuthPrincipal,
+    pub(super) source: SourceIp,
     admitted: AdmittedBrowser,
-    sender: WsSender,
     pub(super) role: Role,
     /// Whether it has held the session since it last gave it back. Whether it
     /// does now, only the hub knows.
@@ -65,8 +70,7 @@ pub(super) struct Browser {
 impl Drop for Browser {
     fn drop(&mut self) {
         if !self.left && tokio::runtime::Handle::try_current().is_ok() {
-            let leave = self.leave();
-            self.state.hub.spawn_background(leave);
+            drop(self.leave());
         }
     }
 }
@@ -89,10 +93,12 @@ async fn serve(
     state: AppState,
     worker_id: String,
     principal: AuthPrincipal,
+    source: SourceIp,
     sender: WsSender,
     mut reader: WsReader,
 ) {
-    let admitted = state.admit_browser(sender.clone(), &principal);
+    let key = sender.clone();
+    let admitted = state.admit_browser(&worker_id, sender, &principal);
     let (role, registration) = match register(&state, &worker_id, admitted.conn()).await {
         Ok(registered) => registered,
         Err(error) => {
@@ -108,8 +114,8 @@ async fn serve(
         state,
         worker_id,
         principal,
+        source,
         admitted,
-        sender,
         role,
         owned: false,
         left: false,
@@ -124,10 +130,25 @@ async fn serve(
         }
     };
     let ending = tokio::select! {
+        biased;
+        (code, reason) = key.key_ended() => Some(Ending::new(code, reason)),
         ending = run => ending,
         () = housekeeping(&state, &worker_id, &peer) => Some(Ending::new(1000, "")),
     };
-    finish(reader, ending, browser.leave()).await;
+    let leave = browser.leave();
+    let outbox = browser.admitted.outbox();
+    let ending = if outbox.too_slow() {
+        Some(Ending::new(TOO_SLOW, TOO_SLOW_REASON))
+    } else {
+        ending
+    };
+    let close = async {
+        if ending.is_some() {
+            outbox.last_words().await;
+        }
+        finish(reader, ending, std::future::ready(())).await;
+    };
+    tokio::join!(leave, close);
 }
 
 impl Browser {
@@ -142,7 +163,8 @@ impl Browser {
 
     /// Sends encoded text.
     async fn send(&self, payload: &str) -> Result<(), Gone> {
-        let sent = tokio::time::timeout(SEND_TIMEOUT, self.sender.send_text(payload)).await;
+        let sent =
+            tokio::time::timeout(SEND_TIMEOUT, self.conn().socket().send_text(payload)).await;
         match sent {
             Ok(Ok(())) => Ok(()),
             _ => Err(Gone),
@@ -219,7 +241,11 @@ impl Browser {
                 CURRENT_PROTOCOL_VERSION.into(),
             ),
             ("protocol".to_owned(), protocol),
-            ("presence_enabled".to_owned(), true.into()),
+        ]);
+        if self.is_present() {
+            hello.insert("presence_enabled".to_owned(), true.into());
+        }
+        hello.extend([
             ("mcp_supported".to_owned(), true.into()),
             ("vnc_supported".to_owned(), true.into()),
         ]);
@@ -274,43 +300,63 @@ impl Browser {
         None
     }
 
-    /// Takes the browser out of everything it is in: presence at once, the
-    /// hub when the future runs.
+    /// Has the browser give back what it held, and tells the others of the
+    /// session. The future waits for that, for a while.
     fn leave(&mut self) -> impl Future<Output = ()> + Send + 'static {
         self.left = true;
         let hub = &self.state.hub;
         hub.metric("ws_disconnect_total", 1);
         hub.metric("ws_disconnect_browser_total", 1);
         hub.touch_activity(&self.worker_id);
-        self.leave_presence();
-        leave_hub(
-            self.state.clone(),
-            self.worker_id.clone(),
-            self.conn().clone(),
-            self.owned,
-        )
+        let leaving = Leaving {
+            state: self.state.clone(),
+            worker_id: self.worker_id.clone(),
+            conn: self.conn().clone(),
+            anonymous: Arc::clone(self.admitted.anonymous()),
+            owned: self.owned,
+        };
+        see_through(hub, leaving.leave())
     }
 }
 
-async fn leave_hub(state: AppState, worker_id: String, conn: BrowserConn, owned: bool) {
-    let hub = &state.hub;
-    match hub
-        .cleanup_browser_disconnect(&worker_id, &conn, owned)
-        .await
-    {
-        Ok(left) if left.was_owner => {
-            hub.broadcast_hijack_state(&worker_id).await;
-            super::hijack::note(
-                &state,
-                &worker_id,
-                "hijack_released",
-                "dashboard_ws_disconnect",
-            );
+/// A browser whose connection has ended.
+struct Leaving {
+    state: AppState,
+    worker_id: String,
+    conn: BrowserConn,
+    anonymous: Arc<AnonConn>,
+    owned: bool,
+}
+
+impl Leaving {
+    /// Gives back what the browser held, and then tells the others. In this
+    /// order: one of them may take nothing, and the worker is not to stay
+    /// paused meanwhile.
+    async fn leave(self) {
+        let (hub, worker_id) = (&self.state.hub, self.worker_id.as_str());
+        let left = hub.cleanup_browser_disconnect(worker_id, &self.conn, self.owned);
+        let was_owner = match left.await {
+            Ok(left) => left.was_owner,
+            Err(error) => {
+                log_warn(&format!(
+                    "browser_cleanup_failed worker_id={worker_id} error={error}"
+                ));
+                false
+            }
+        };
+        if was_owner {
+            let owner = "dashboard_ws_disconnect";
+            super::hijack::note(&self.state, worker_id, "hijack_released", owner);
         }
-        Ok(_) => {}
-        Err(error) => log_warn(&format!(
-            "browser_cleanup_failed worker_id={worker_id} error={error}"
-        )),
+        let deckmux = &self.state.deckmux;
+        if let Err(error) = deckmux.on_browser_disconnect(worker_id, &*self.anonymous) {
+            log_warn(&format!(
+                "presence_failed worker_id={worker_id} error={error}"
+            ));
+        }
+        if was_owner {
+            hub.broadcast_hijack_state(worker_id).await;
+        }
+        hub.prune_if_idle(worker_id);
     }
-    hub.prune_if_idle(&worker_id);
 }

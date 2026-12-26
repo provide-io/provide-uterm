@@ -47,7 +47,7 @@ class TestTunnelAuthz:
         request.url = "https://example.com/api/tunnels"
         request.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal"}))
 
-        principal = Principal(subject_id="alice", roles=("viewer",))
+        principal = Principal(subject_id="alice", roles=frozenset({"operator"}))
         resp = await handle_tunnels(request, env, principal)
         assert resp.status == 200
         stored = json.loads(kv.put.call_args[0][1])
@@ -82,6 +82,7 @@ class TestTunnelAuthz:
         entry = {
             "session_id": "tunnel-abc",
             "owner": "alice",
+            "visibility": "private",
             "share_token_hash": hash_token("s"),
             "control_token_hash": hash_token("c"),
         }
@@ -90,7 +91,7 @@ class TestTunnelAuthz:
         kv.put = AsyncMock()
         env = MagicMock()
         env.SESSION_REGISTRY = kv
-        bob = Principal(subject_id="bob", roles=("viewer",))
+        bob = Principal(subject_id="bob", roles=frozenset({"viewer"}))
         resp = await handle_tunnel_revoke_tokens(MagicMock(), env, "tunnel-abc", bob)
         assert resp.status == 403
         kv.put.assert_not_called()
@@ -110,7 +111,7 @@ class TestTunnelAuthz:
         kv.put = AsyncMock()
         env = MagicMock()
         env.SESSION_REGISTRY = kv
-        alice = Principal(subject_id="alice", roles=("viewer",))
+        alice = Principal(subject_id="alice", roles=frozenset({"viewer"}))
         resp = await handle_tunnel_revoke_tokens(MagicMock(), env, "tunnel-abc", alice)
         assert resp.status == 200
 
@@ -130,7 +131,7 @@ class TestTunnelAuthz:
         kv.put = AsyncMock()
         env = MagicMock()
         env.SESSION_REGISTRY = kv
-        admin = Principal(subject_id="svc:ops", roles=("admin",))
+        admin = Principal(subject_id="svc:ops", roles=frozenset({"admin"}))
         resp = await handle_tunnel_revoke_tokens(MagicMock(), env, "tunnel-abc", admin)
         assert resp.status == 200
 
@@ -141,6 +142,7 @@ class TestTunnelAuthz:
         entry = {
             "session_id": "tunnel-abc",
             "owner": "alice",
+            "visibility": "private",
             "worker_token_hash": hash_token("w"),
             "share_token_hash": hash_token("s"),
             "control_token_hash": hash_token("c"),
@@ -154,7 +156,7 @@ class TestTunnelAuthz:
         request = MagicMock()
         request.url = "https://example.com/api/tunnels/tunnel-abc/tokens/rotate"
 
-        bob = Principal(subject_id="bob", roles=("viewer",))
+        bob = Principal(subject_id="bob", roles=frozenset({"viewer"}))
         resp = await handle_tunnel_rotate_tokens(request, env, "tunnel-abc", bob, ttl_s=3600)
         assert resp.status == 403
         kv.put.assert_not_called()
@@ -179,7 +181,7 @@ class TestTunnelAuthz:
         request = MagicMock()
         request.url = "https://example.com/api/tunnels/tunnel-abc/tokens/rotate"
 
-        alice = Principal(subject_id="alice", roles=("viewer",))
+        alice = Principal(subject_id="alice", roles=frozenset({"viewer"}))
         resp = await handle_tunnel_rotate_tokens(request, env, "tunnel-abc", alice, ttl_s=3600)
         assert resp.status == 200
 

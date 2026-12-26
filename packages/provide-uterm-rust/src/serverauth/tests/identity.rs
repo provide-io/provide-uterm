@@ -8,12 +8,13 @@ use std::sync::Arc;
 
 use axum::http::{HeaderMap, HeaderValue};
 use proptest::prelude::*;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::super::*;
 use super::{
     claims, clock, jwt_config, loopback, names, recorder, session_named, shared, token, NOW, NOW_S,
 };
+use crate::pycompat::loads;
 use crate::serverconfig::{AuthConfig, Secret};
 
 fn header_config() -> AuthConfig {
@@ -87,6 +88,27 @@ async fn headers_name_the_principal() {
         resolve(&provider, &from("127.0.0.1", &[])).await,
         anonymous()
     );
+}
+
+/// The name that a page left in its cookie.
+#[tokio::test]
+async fn a_cookie_names_the_principal_whatever_the_name() {
+    let provider = provider(header_config());
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/serverlogins_golden.json"
+    );
+    let golden = loads(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let rows = golden["principal_cookie"].as_array().unwrap();
+    assert_eq!(rows.len(), 19);
+    for row in rows {
+        let mut headers = HeaderMap::new();
+        let cookie = format!("uterm_principal={}", row["set"].as_str().unwrap());
+        headers.insert("cookie", cookie.parse().unwrap());
+        let request = AuthRequest::from_headers(&headers, Some("127.0.0.1".parse().unwrap()));
+        let principal = resolve(&provider, &request).await;
+        assert_eq!(principal.subject_id, row["read"], "{row}");
+    }
 }
 
 #[tokio::test]
@@ -617,4 +639,20 @@ proptest! {
         headers.insert("cookie", HeaderValue::from_str(&header).unwrap());
         let _ = AuthRequest::from_headers(&headers, None);
     }
+}
+
+/// The hub reads the roles by their names, and knows nobody's scopes or links.
+#[test]
+fn the_hub_is_told_who_somebody_is() {
+    let mut ada = Principal::new("ada", [Role::Operator, Role::Admin]);
+    ada.tenant_id = Some("acme".to_owned());
+    ada.claims = Map::from_iter([("team".to_owned(), "ops".into())]);
+    let told = crate::hub::Principal::from(&ada);
+    let want = crate::hub::Principal {
+        subject_id: "ada".to_owned(),
+        tenant_id: Some("acme".to_owned()),
+        roles: ["admin", "operator"].map(str::to_owned).into(),
+        claims: ada.claims,
+    };
+    assert_eq!(told, want);
 }

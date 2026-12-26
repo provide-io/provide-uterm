@@ -25,13 +25,15 @@ use crate::pycompat::strip;
 pub const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// The fields of a record, all of them required and no other allowed.
-pub const RECORD_KEYS: [&str; 10] = [
+pub const RECORD_KEYS: [&str; 12] = [
     "seq",
     "ts",
     "mono_ns",
     "action",
     "principal",
+    "tenant_id",
     "session_id",
+    "session_tenant_id",
     "source_ip",
     "detail",
     "prev_hash",

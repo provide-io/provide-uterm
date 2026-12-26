@@ -8,11 +8,11 @@ use serde_json::{json, Value};
 use super::obj;
 use crate::deckmux::protocol::Message;
 use crate::deckmux::{
-    identity_as_principal, AnonConn, Broadcaster, Conn, DeckMuxError, DeckMuxPresence, Principal,
-    QueueMode, ResolvedIdentity,
+    AnonConn, Broadcaster, Conn, DeckMuxError, DeckMuxPresence, Principal, QueueMode,
 };
 #[cfg(not(mutation_core))]
 use crate::hub::encode_worker_frame;
+use crate::people::identity_in;
 use crate::pycompat::loads;
 
 #[derive(Default)]
@@ -65,6 +65,9 @@ impl Principal for Named {
     fn subject_id(&self) -> &str {
         self.0
     }
+    fn person(&self) -> String {
+        identity_in(Some("acme"), self.0)
+    }
     fn display_name(&self) -> Option<&str> {
         self.1
     }
@@ -75,6 +78,9 @@ struct SubjectOnly;
 impl Principal for SubjectOnly {
     fn subject_id(&self) -> &'static str {
         "svc-456"
+    }
+    fn person(&self) -> String {
+        "/svc-456".to_owned()
     }
 }
 
@@ -129,31 +135,16 @@ fn connect_principal_variants() {
     let u = user("w1", &Named("user-123", Some("Alice Smith")));
     assert_eq!(
         (&u["name"], &u["user_id"], &u["initials"]),
-        (&json!("Alice Smith"), &json!("user-123"), &json!("AS"))
+        (&json!("Alice Smith"), &json!("acme/user-123"), &json!("AS"))
     );
     let u = user("w2", &SubjectOnly);
     assert_eq!(
         (&u["name"], &u["user_id"]),
-        (&json!("svc-456"), &json!("svc-456"))
+        (&json!("svc-456"), &json!("/svc-456"))
     );
     assert_eq!(
         user("w3", &Named("sre:carol", Some("")))["name"],
         "sre:carol"
-    );
-    let principal = identity_as_principal(ResolvedIdentity {
-        subject: "sre:alice".into(),
-        claims: obj(json!({"display_name": "Alice Smith"})),
-        fingerprint: "SHA256:abc".into(),
-    });
-    let u = user("w4", &principal);
-    assert_eq!(
-        (&u["user_id"], &u["name"], &u["initials"], &u["role"]),
-        (
-            &json!("sre:alice"),
-            &json!("Alice Smith"),
-            &json!("AS"),
-            &json!("admin")
-        )
     );
 }
 
@@ -164,20 +155,6 @@ fn connect_anonymous() {
     let u = connect(&d, &ws, "viewer")["users"][0].clone();
     assert_eq!(u["user_id"], ws.deckmux_anon_id());
     assert_eq!(u["initials"].as_str().expect("initials").len(), 2);
-}
-
-#[test]
-fn connect_prunes_idle() {
-    let (d, _) = service();
-    let stale = AnonConn::default();
-    connect(&d, &stale, "viewer");
-    d.get_presence_store("w1")
-        .backdate(&stale.deckmux_anon_id(), 100.0);
-    let fresh = AnonConn::default();
-    let result = connect(&d, &fresh, "operator");
-    let users = result["users"].as_array().expect("users");
-    assert_eq!(users.len(), 1);
-    assert_eq!(users[0]["user_id"], fresh.deckmux_anon_id());
 }
 
 #[test]
@@ -194,11 +171,11 @@ fn connect_broadcast_error() {
 fn disconnect() {
     let (d, hub) = service();
     let ws = AnonConn::default();
-    d.on_browser_disconnect("w1", &ws, None).expect("absent");
+    d.on_browser_disconnect("w1", &ws).expect("absent");
     assert_eq!(hub.count(), 0);
 
     connect(&d, &ws, "admin");
-    d.on_browser_disconnect("w1", &ws, None).expect("leave");
+    d.on_browser_disconnect("w1", &ws).expect("leave");
     assert_eq!(
         Value::Object(hub.last().1),
         json!({"type": "presence_leave", "user_id": ws.deckmux_anon_id()})
@@ -206,7 +183,7 @@ fn disconnect() {
 
     connect(&d, &ws, "admin");
     hub.fail_next();
-    assert!(d.on_browser_disconnect("w1", &ws, None).is_err());
+    assert!(d.on_browser_disconnect("w1", &ws).is_err());
 }
 
 #[test]
@@ -215,12 +192,11 @@ fn disconnect_authenticated_and_ghost() {
     let ws = AnonConn::default();
     d.on_browser_connect("w1", &ws, "operator", Some(&ALICE))
         .expect("connect");
-    d.on_browser_disconnect("w1", &AnonConn::default(), None)
+    d.on_browser_disconnect("w1", &AnonConn::default())
         .expect("ghost");
     assert_eq!(hub.count(), 0);
-    d.on_browser_disconnect("w1", &ws, Some(&ALICE))
-        .expect("leave");
-    assert_eq!(hub.last().1["user_id"], "sre:alice");
+    d.on_browser_disconnect("w1", &ws).expect("leave");
+    assert_eq!(hub.last().1["user_id"], "acme/sre:alice");
 }
 
 #[test]
@@ -238,11 +214,14 @@ fn presence_update_broadcasts_all_cursor_fields() {
     d.handle_message("w1", &ws, &msg, Some(&ALICE)).expect("ok");
     let sent = hub.last().1;
     assert_eq!(sent["type"], "presence_update");
-    assert_eq!(sent["user_id"], "sre:alice");
+    assert_eq!(sent["user_id"], "acme/sre:alice");
     for (key, value) in obj(fields) {
         assert_eq!(sent[&key], value, "{key}");
     }
-    let stored = d.get_presence_store("w1").get("sre:alice").expect("alice");
+    let stored = d
+        .get_presence_store("w1")
+        .get("acme/sre:alice")
+        .expect("alice");
     assert_eq!(stored.total_lines, json!(9));
 }
 
@@ -376,17 +355,12 @@ fn control_request_grant_ignore_release() {
 }
 
 #[test]
-fn unknown_message_and_cleanup() {
+fn an_unknown_message_is_ignored() {
     let (d, hub) = service();
     let ws = AnonConn::default();
     connect(&d, &ws, "operator");
     send(&d, &ws, json!({"type": "unknown_msg"})).expect("ignored");
     assert_eq!(hub.count(), 0);
-    let _ = d.get_transfer_manager("w1", None);
-    assert_eq!(d.has_state("w1"), (true, true));
-    d.cleanup("w1");
-    assert_eq!(d.has_state("w1"), (false, false));
-    d.cleanup("nonexistent");
 }
 
 #[test]
@@ -439,7 +413,7 @@ fn concurrent_service() {
                         d.handle_message(&worker, &ws, &obj(msg), None).expect("ok");
                     }
                 }
-                d.on_browser_disconnect(&worker, &ws, None).expect("leave");
+                d.on_browser_disconnect(&worker, &ws).expect("leave");
             });
         }
     });
@@ -511,4 +485,154 @@ fn update_numbers_golden() {
 #[test]
 fn a_principal_need_not_have_a_name() {
     assert_eq!(SubjectOnly.display_name(), None);
+}
+
+/// A connection whose id the corpus chose.
+struct Numbered(u8);
+
+impl Conn for Numbered {
+    fn deckmux_anon_id(&self) -> String {
+        format!("{:032}", self.0)
+    }
+}
+
+/// What the hub was asked to broadcast since the last call, as recorded.
+fn wire(hub: &FakeHub) -> Value {
+    let sent = std::mem::take(&mut hub.calls().sent);
+    let sent = sent.into_iter();
+    sent.map(|(worker_id, msg)| json!({"worker_id": worker_id, "msg": msg}))
+        .collect()
+}
+
+fn users(d: &DeckMuxPresence) -> Value {
+    let users = d.get_presence_store("w1").get_all();
+    users.into_iter().map(|user| user.user_id).collect()
+}
+
+#[test]
+fn who_only_watches_stays_on_the_list() {
+    let (d, _) = service();
+    let watcher = Numbered(1);
+    let join = |ws| d.on_browser_connect("w1", ws, "viewer", None).unwrap();
+    join(&watcher);
+    let store = d.get_presence_store("w1");
+    store.backdate(&watcher.deckmux_anon_id(), 3600.0);
+    assert_eq!(
+        json!(join(&Numbered(2))),
+        read_golden()["idle"]["joiner_sync"]
+    );
+}
+
+#[test]
+fn a_second_tab_takes_nothing_and_only_the_last_one_leaves() {
+    let golden = &read_golden()["tabs"];
+    let (d, hub) = service();
+    let (other, first, second) = (Numbered(1), Numbered(2), Numbered(3));
+    let join = |ws: &Numbered, role, who: Option<&dyn Principal>| {
+        d.on_browser_connect("w1", ws, role, who).unwrap()
+    };
+    join(&other, "viewer", None);
+    join(&first, "viewer", Some(&ALICE));
+    for msg in [
+        json!({"type": "control_request"}),
+        json!({"type": "presence_update", "scroll_line": 7}),
+    ] {
+        d.handle_message("w1", &first, &obj(msg), Some(&ALICE))
+            .unwrap();
+    }
+    hub.reset();
+    let sync = join(&second, "operator", Some(&ALICE));
+    assert_eq!(json!(sync), golden["second_sync"]);
+    assert_eq!(wire(&hub), golden["broadcast_after_second"]);
+    for (name, tab) in [
+        ("never_joined", &Numbered(4)),
+        ("first", &first),
+        ("first_again", &first),
+        ("second", &second),
+    ] {
+        d.on_browser_disconnect("w1", tab).unwrap();
+        let closed = json!({"broadcast": wire(&hub), "users": users(&d)});
+        assert_eq!(closed, golden["closed"][name], "{name}");
+    }
+}
+
+#[test]
+fn nothing_is_kept_once_nobody_is_left() {
+    let golden = &read_golden()["last_one_out"];
+    let (d, hub) = service();
+    let (first, again) = (Numbered(1), Numbered(2));
+    let say = |ws: &Numbered, msg: Value| {
+        d.handle_message("w1", ws, &obj(msg), Some(&ALICE)).unwrap();
+    };
+    d.on_browser_connect("w1", &first, "viewer", Some(&ALICE))
+        .unwrap();
+    say(&first, json!({"type": "queued_input", "keys": "ls"}));
+    assert_eq!(d.has_state("w1"), (true, true));
+    hub.reset();
+    d.on_browser_disconnect("w1", &first).unwrap();
+    assert_eq!(wire(&hub), golden["broadcast_on_leave"]);
+    assert_eq!(golden["kept"], json!([]));
+    assert_eq!(d.has_state("w1"), (false, false));
+    let sync = d
+        .on_browser_connect("w1", &again, "viewer", Some(&ALICE))
+        .unwrap();
+    assert_eq!(json!(sync), golden["sync_again"]);
+    say(&again, json!({"type": "control_request"}));
+    assert_eq!(wire(&hub), golden["broadcast_on_grant"]);
+}
+
+struct Namesake(Option<&'static str>, &'static str);
+
+impl Principal for Namesake {
+    fn subject_id(&self) -> &str {
+        self.1
+    }
+    fn person(&self) -> String {
+        identity_in(self.0, self.1)
+    }
+}
+
+/// People of one name who are of two tenants, or of none, are not each other.
+#[test]
+fn namesakes_are_told_apart() {
+    let golden = &read_golden()["namesakes"];
+    let (d, hub) = service();
+    let people = [
+        Namesake(Some("acme"), "alice"),
+        Namesake(Some("globex"), "alice"),
+        Namesake(None, "alice"),
+        Namesake(None, "acme/alice"),
+    ];
+    let tabs = [Numbered(1), Numbered(2), Numbered(3), Numbered(4)];
+    let mut last = None;
+    for (tab, person) in tabs.iter().zip(&people) {
+        last = Some(d.on_browser_connect("w1", tab, "viewer", Some(person)));
+    }
+    assert_eq!(json!(last.unwrap().unwrap()), golden["last_sync"]);
+    hub.reset();
+    let steps = [
+        ("asks", 0, json!({"type": "control_request"})),
+        ("a_namesake_asks", 1, json!({"type": "control_request"})),
+        (
+            "one_without_a_tenant_asks",
+            2,
+            json!({"type": "control_request"}),
+        ),
+        (
+            "a_namesake_moves",
+            1,
+            json!({"type": "presence_update", "scroll_line": 7}),
+        ),
+        ("types", 2, json!({"type": "queued_input", "keys": "ls"})),
+        ("gives_it_back", 0, json!({"type": "control_request"})),
+    ];
+    assert_eq!(golden["steps"].as_object().unwrap().len(), steps.len());
+    for (name, index, message) in steps {
+        let person = Some(&people[index] as &dyn Principal);
+        d.handle_message("w1", &tabs[index], &obj(message), person)
+            .unwrap();
+        assert_eq!(wire(&hub), golden["steps"][name], "{name}");
+    }
+    d.on_browser_disconnect("w1", &tabs[2]).unwrap();
+    assert_eq!(wire(&hub), golden["broadcast_on_leave"]);
 }

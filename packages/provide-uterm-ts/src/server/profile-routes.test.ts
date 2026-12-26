@@ -5,7 +5,7 @@
 
 /** Saved connection targets: whose they are, what may change, and what a session opened from one is. */
 
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -67,6 +67,7 @@ describe("a profile", () => {
     expect(profile).toEqual({
       profile_id: expect.stringMatching(/^profile-[0-9a-f]{12}$/),
       owner: "olga",
+      tenant_id: null,
       name: "db",
       connector_type: "telnet",
       host: "h",
@@ -101,6 +102,8 @@ describe("a profile", () => {
 
   it("outlives the server, in a file nobody else may read", async () => {
     const profile = await saved(build(), { name: "kept" });
+    // Though it was before.
+    chmodSync(file(), 0o644);
     expect((await ask(build(), "GET", PROFILES)).body).toEqual([profile]);
     expect(statSync(file()).mode & 0o777).toBe(0o600);
     expect(statSync(directory).mode & 0o777).toBe(0o700);
@@ -216,8 +219,9 @@ describe("a file that holds no profiles", () => {
   });
 
   it("is not taken for one that is not there", async () => {
-    const server = build({ profiles: { directory: `${directory}\0` } });
-    await expect(ask(server, "GET", PROFILES)).rejects.toThrow();
+    const server = build();
+    mkdirSync(file(), { recursive: true });
+    await expect(ask(server, "GET", PROFILES)).rejects.toThrow("EISDIR");
   });
 });
 

@@ -141,10 +141,9 @@ describe("the security posture", () => {
       registry,
       hub,
       auth: JWT_AUTH as never,
-      sessions: { onRemoved: [] } as never,
+      sessions: { onCreated: [], onChanged: [], onRemoved: [] } as never,
       recordings: runtimes,
       version: "0",
-      controlPlaneBackend: "memory",
       startupTime: 0,
       now: () => 1_700_000_000,
     });

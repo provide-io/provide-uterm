@@ -28,30 +28,32 @@
  *   message for either is an oracle for whether a guess was well-formed.
  */
 
+import type { CaptureStateStore } from "../capturestate/index.ts";
+import { type ControlPlane, MemoryControlPlane } from "../controlplane/index.ts";
 import type { OutboundWay } from "../egress/index.ts";
 import { ANONYMOUS_SUBJECT, ApiKeyStore, anonymousPrincipal } from "../serverauth/index.ts";
 import { coerceServerConfig, SERVER_CONFIG_DEFAULTS, type SecurityPosture } from "../serverconfig/index.ts";
-
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { type AuditChainSettings, AuditLog } from "./audit-log.ts";
 import { EventStreams } from "./event-streams.ts";
 import { type AppServices, type FeatureRoute, refusal, type Stop } from "./feature.ts";
 import { FEATURES } from "./features.ts";
-import { healthReport, livenessReport, readinessReport } from "./health.ts";
+import type { GatewayLogins } from "./gateway-login.ts";
+import { gatewayLoginsOf } from "./gateways.ts";
+import { healthReport, livenessReport, readinessReport, serverFeatures } from "./health.ts";
+import { guardedAnswer, guardedSocket, visitAt } from "./open-doors.ts";
 import { OutputPolicyUnavailableError } from "./output-policy.ts";
 import type { RecordingAccess } from "./recording-routes.ts";
 import { identityProviderFor, type RequestAuthSettings, requestCaller, upgradeCaller } from "./request-auth.ts";
 import { loggedRequest } from "./request-log.ts";
 import { matchesShape } from "./route-binding.ts";
 import { featureRoutes, isAt, pathParams, type ServerRoute, SOCKET_ROUTES } from "./server-routes.ts";
+import { UNAUTHENTICATED } from "./session-access.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionLifecycle } from "./session-lifecycle.ts";
 import type { SessionRegistry } from "./session-registry.ts";
 import type { SocketHandler } from "./ws/connection.ts";
 import { OriginGate } from "./ws/origin-gate.ts";
-
-/** The refusal every unauthenticated request gets, whatever it asked for. */
-export const UNAUTHENTICATED_DETAIL = "authentication required";
 
 /** What a server app is built with. */
 export interface ServerAppOptions {
@@ -61,12 +63,14 @@ export interface ServerAppOptions {
   hub: SessionHub;
   /** What makes, changes, runs and removes sessions. */
   sessions: SessionLifecycle;
+  /** The captured sessions that outlive a restart and those that ended, if they are kept. */
+  captureState?: CaptureStateStore | undefined;
   /** Where recordings are read back from: bootstrap supplies the runtimes. */
   recordings: RecordingAccess;
   /** The version health reports. */
   version: string;
-  /** Which store is behind the control plane, as health reports it. */
-  controlPlaneBackend: string;
+  /** Where state is kept, across a restart if it is on disk. In memory unless given. Closed by the application. */
+  controlPlane?: ControlPlane | undefined;
   /** When the process started, in seconds. */
   startupTime: number;
   /** How services the operator configured are reached. The platform's own way unless a test says otherwise. */
@@ -137,6 +141,7 @@ export interface ServerApp {
 /** The parts of the app an operational handler reads. */
 interface BuiltApp {
   options: ServerAppOptions;
+  controlPlane: ControlPlane;
   ready: boolean;
 }
 
@@ -152,9 +157,10 @@ const PROBES = new Map<string, Probe>([
         registryAttached: true,
         ready: app.ready,
         startupTime: app.options.startupTime,
+        features: serverFeatures(app.options.config ?? SERVER_CONFIG_DEFAULTS),
         version: app.options.version,
         activeSessions: app.options.registry.size,
-        controlPlaneBackend: app.options.controlPlaneBackend,
+        controlPlaneBackend: app.controlPlane.backend,
         now: (app.options.now ?? (() => Date.now() / 1000))(),
       }),
   ],
@@ -166,11 +172,13 @@ const FEATURE_SOCKETS = FEATURES.flatMap(({ sockets = [] }) => sockets);
 
 /** Build the application. */
 export function createServerApp(options: ServerAppOptions): ServerApp {
-  const app: BuiltApp = { options, ready: true };
+  const controlPlane = options.controlPlane ?? new MemoryControlPlane();
+  const app: BuiltApp = { options, controlPlane, ready: true };
   const { revocations } = options.hub.authorization;
   const clock = options.now ?? (() => Date.now() / 1000);
   const parts: Omit<AppServices, "identity"> = {
     ...options,
+    controlPlane,
     audit: new AuditLog(options.logger, options.now),
     revocations,
     streams: new EventStreams(options.hub.maxConnectionsPerPrincipal),
@@ -233,14 +241,24 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     if (route.public === true) {
       return route.handle(services, { request, url, params, principal: anonymousPrincipal(), clientAddress });
     }
-    const known = await requestCaller(services, { headers: request.headers, clientAddress }, path);
-    const { principal } = known;
-    if (principal.subject_id === ANONYMOUS_SUBJECT) {
-      options.hub.store.metric("auth_failures_http_total");
-      return refusal(401, UNAUTHENTICATED_DETAIL);
+    const known = await requestCaller(services, { headers: request.headers, clientAddress }, method, path);
+    if (known instanceof Response) {
+      return known;
     }
+    // A pass for a key that opens nothing is still a pass.
+    if (known.principal.subject_id === ANONYMOUS_SUBJECT && known.gateway === undefined) {
+      options.hub.store.metric("auth_failures_http_total");
+      return refusal(401, UNAUTHENTICATED);
+    }
+    const call = { request, url, params, ...known, clientAddress };
     try {
-      return await route.handle(services, { request, url, params, ...known, clientAddress });
+      if (route.door === undefined) {
+        return await route.handle(services, call);
+      }
+      const visit = visitAt(route.door, call);
+      return await guardedAnswer(services, visit, request, (guarded) =>
+        route.handle(services, { ...call, request: guarded, visit }),
+      );
     } catch (error) {
       if (!(error instanceof OutputPolicyUnavailableError)) {
         throw error;
@@ -269,17 +287,35 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       return refusal(403, "origin not allowed");
     }
     const known = await upgradeCaller(services, { headers: request.headers, clientAddress }, url.pathname);
-    const { principal } = known;
-    if (principal.subject_id === ANONYMOUS_SUBJECT) {
+    if (known instanceof Response) {
+      return known;
+    }
+    if (known.principal.subject_id === ANONYMOUS_SUBJECT) {
       options.hub.store.metric("auth_failures_ws_total");
-      return refusal(401, UNAUTHENTICATED_DETAIL, { "WWW-Authenticate": "Bearer" });
+      return refusal(401, UNAUTHENTICATED, { "WWW-Authenticate": "Bearer" });
     }
     const socket = FEATURE_SOCKETS.find((one) => matchesShape(url.pathname, one.template));
     if (socket === undefined) {
       return refusal(404, "Not Found");
     }
     const params = pathParams(url.pathname, socket.template);
-    return socket.open(services, { request, url, params, ...known, clientAddress });
+    const call = { request, url, params, ...known, clientAddress };
+    if (socket.door === undefined) {
+      return socket.open(services, call);
+    }
+    const visit = visitAt(socket.door, call);
+    const opened = socket.open(services, { ...call, visit });
+    if (opened instanceof Response) {
+      return opened;
+    }
+    const guarded = guardedSocket(services, visit, opened);
+    const { gateway } = known;
+    return gateway
+      ? (connection, gone) => {
+          (gatewayLoginsOf(services) as GatewayLogins).opened(gateway, visit);
+          return guarded(connection, gone);
+        }
+      : guarded;
   }
 
   async function start(): Promise<Stop> {
@@ -287,8 +323,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     const stop = async () => {
       app.ready = false;
       await Promise.all(stops.map((one) => one()));
+      // The last thing: what ends may still have something to write down.
+      await controlPlane.close();
     };
     try {
+      await controlPlane.migrate();
       for (const begin of FEATURES.flatMap(({ services: all = [] }) => all)) {
         stops.push(await begin(services));
       }

@@ -38,6 +38,7 @@ import type { SessionConnector, WorkerMessage } from "../connectors/index.ts";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
 import type { InputMode, WorkerSocket } from "../hub/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
+import { errorText, rawErrorText } from "./error-text.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionRecording } from "./session-recording.ts";
 import { acceptWorkerFrame, acceptWorkerOutput } from "./worker-inbound.ts";
@@ -105,11 +106,6 @@ function idle(ms: number): Promise<void> {
   });
 }
 
-/** What went wrong, as a recorded `runtime_error` carries it. */
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * What ended an attachment: the hub closed the connection, another worker took
  * its place, or there is no program or peer behind the connector any more.
@@ -126,6 +122,12 @@ export interface AttachedWorker {
   readonly dropped: Promise<Dropped>;
 }
 
+/** What is told of a connector's output, and asked now and then whether to keep its screen. */
+export interface AttachedKeeper {
+  noteOutput(): void;
+  saveIfDue(): void;
+}
+
 /** Options for {@link attachConnector}. Defaults are the real clock. */
 export interface AttachOptions {
   /** Wall seconds, as every timestamp on this wire is in. */
@@ -139,6 +141,8 @@ export interface AttachOptions {
    * handed one that is not open, or none.
    */
   recording?: SessionRecording | undefined;
+  /** What keeps the screen of a captured session, whether or not it is recorded. */
+  keeper?: AttachedKeeper | undefined;
   /** How the poll loop waits. A real, unreferenced timer unless a test says otherwise. */
   sleep?: ((ms: number) => Promise<void>) | undefined;
   /**
@@ -187,8 +191,8 @@ export async function attachConnector(
   const dropped = new Promise<Dropped>((resolve) => {
     drop = resolve;
   });
-  /** The last screen the connector produced, for the link's synchronous read. */
-  let lastSnapshot: WorkerMessage | undefined;
+  /** What the connector shows as it is asked to, for the link's synchronous read. */
+  let screen: WorkerMessage | undefined;
 
   /**
    * Hand everything a connector produced to the hub, then to the recording.
@@ -210,11 +214,9 @@ export async function attachConnector(
     for (const message of messages) {
       const source = { hub, workerId: sessionId, socket, now: now() };
       if (message.type === "term") {
+        options.keeper?.noteOutput();
         await acceptWorkerOutput(source, String(message.data));
       } else {
-        if (message.type === "snapshot") {
-          lastSnapshot = message;
-        }
         await acceptWorkerFrame(source, message);
       }
       // The worker's message, not the hub's frame.
@@ -244,7 +246,7 @@ export async function attachConnector(
     requestStep: async () => {
       await inbound(await connector.handleControl("step"));
     },
-    getSnapshot: () => lastSnapshot as Record<string, unknown> | undefined,
+    getSnapshot: () => screen as Record<string, unknown> | undefined,
   };
 
   /**
@@ -261,8 +263,9 @@ export async function attachConnector(
    * one it would be written to, and its failing again is logged, not thrown.
    */
   async function report(error: unknown): Promise<void> {
-    const text = errorText(error);
-    logger.warn({ session_id: sessionId, error: text }, "hosted_session_runtime_failed");
+    // As it is, for whoever is told of it and for the recording, which both take the secrets out of it.
+    const text = rawErrorText(error);
+    logger.warn({ session_id: sessionId, error: errorText(error) }, "hosted_session_runtime_failed");
     options.onError?.(text);
     try {
       await recording?.logEvent("runtime_error", { error: text });
@@ -288,7 +291,7 @@ export async function attachConnector(
     try {
       await write();
     } catch (error) {
-      const text = errorText(error);
+      const text = rawErrorText(error);
       const at = now();
       if (lastRecordingReport?.text === text && at - lastRecordingReport.at < RECORDING_REPORT_INTERVAL_S) {
         return;
@@ -328,6 +331,9 @@ export async function attachConnector(
           await link.handleData(chunk.data);
         } else {
           await record(() => recording?.logControlRecv(chunk.control));
+          if (chunk.control.type === "snapshot_req" && !detached) {
+            screen = await connector.getSnapshot();
+          }
           await link.handleControl(chunk.control);
         }
       }
@@ -418,6 +424,8 @@ export async function attachConnector(
         if (messages.length > 0) {
           await inbound(messages);
         }
+        options.keeper?.saveIfDue();
+        await record(() => recording?.logSettledScreen(() => connector.getSnapshot()));
         if (failures > 0) {
           failures = 0;
           options.onRecovered?.();

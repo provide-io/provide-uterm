@@ -413,7 +413,7 @@ describe("a listing", () => {
     const entry = Object.fromEntries([...secrets, "expires_at"].map((name) => [name, "x"]));
     const kv = kvWith(entry);
     expect(await listKvSessions({ SESSION_REGISTRY: kv })).toStrictEqual([
-      { owner: null, visibility: "private", expires_at: "x" },
+      { owner: null, tenant_id: null, visibility: "private", expires_at: "x" },
     ]);
   });
 });

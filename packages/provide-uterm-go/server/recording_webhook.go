@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 )
@@ -80,7 +81,7 @@ func (s *WebhookRecordingStore) RecordingMeta(sessionID string) (recording.Meta,
 	missing := recording.Meta{SessionID: sessionID}
 	raw := s.get(sessionID, "meta", nil)
 	var probe map[string]any
-	if json.Unmarshal(raw, &probe) != nil || len(probe) == 0 {
+	if boundedjson.Unmarshal(raw, &probe) != nil || len(probe) == 0 {
 		return missing, nil
 	}
 	var meta recording.Meta
@@ -106,7 +107,7 @@ func (s *WebhookRecordingStore) GetEntries(sessionID string, q recording.Query) 
 	var body struct {
 		Entries []recording.Event `json:"entries"`
 	}
-	if json.Unmarshal(s.get(sessionID, "entries", params), &body) != nil || body.Entries == nil {
+	if boundedjson.Unmarshal(s.get(sessionID, "entries", params), &body) != nil || body.Entries == nil {
 		return []recording.Event{}, nil
 	}
 	return body.Entries, nil

@@ -249,9 +249,10 @@ describe("a WebSocket", () => {
   });
 
   it.each([
-    [403, ConnectorRefusedError],
-    [503, Error],
-  ])("is told no with %d", async (status, kind) => {
+    [302, Error, "WebSocket upgrade redirect refused"],
+    [403, ConnectorRefusedError, "server rejected WebSocket connection"],
+    [503, Error, "server rejected WebSocket connection"],
+  ])("is told no with %d", async (status, kind, why) => {
     const { url } = await endpoint({
       verifyClient: (_info: { req: IncomingMessage }, answer: (ok: boolean, status: number) => void) =>
         answer(false, status),
@@ -261,7 +262,7 @@ describe("a WebSocket", () => {
       .catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(kind);
     expect((refused as Error).constructor).toBe(kind);
-    expect((refused as Error).message).toBe(`server rejected WebSocket connection: HTTP ${status}`);
+    expect((refused as Error).message).toBe(`${why}: HTTP ${status}`);
   });
 
   it("has a port that goes without saying", async () => {
@@ -628,6 +629,6 @@ describe("a program of this machine's", () => {
 
   it("is known by its name", () => {
     expect(program("true")).toBeInstanceOf(HostedPty);
-    expect([...CONNECTORS.keys()].sort()).toEqual(["pty", "ssh", "telnet", "ushell", "websocket"]);
+    expect([...CONNECTORS.keys()].sort()).toEqual(["pty", "pty_capture", "ssh", "telnet", "ushell", "websocket"]);
   });
 });

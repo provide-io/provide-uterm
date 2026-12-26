@@ -17,14 +17,19 @@ import { pyStr, pyStrip } from "../pycompat/index.ts";
 import { auditEvent } from "./audit-event.ts";
 import { type AppServices, type RouteCall, refusal, type ServerFeature, sharedRoute } from "./feature.ts";
 import { INPUT_MODES } from "./hijack-routes.ts";
+import { QueryReader, validationFailure } from "./query-params.ts";
 import { finiteNumber, jsonObject } from "./request-body.ts";
 import {
   answered,
   changeableSession,
   INSUFFICIENT_PRIVILEGES,
   mayRead,
+  programsRefused,
   readableSession,
+  readerOf,
   sessionFor,
+  shownTo,
+  tenantNamed,
 } from "./session-access.ts";
 import { filterSessions, type SessionListQuery } from "./session-registry.ts";
 import type { SessionDefinition, SessionRuntimeStatus } from "./session-status.ts";
@@ -35,55 +40,28 @@ export const INPUT_MODE_DETAIL = "input_mode must be 'open' or 'hijack'";
 /** How bad what an annotation notes is. */
 const SEVERITIES = new Set(["info", "warning", "high", "critical"]);
 
-/** An integer query parameter, or nothing when it is outside its bounds. */
-function boundedInteger(raw: string | null, fallback: number, low: number, high: number): number | undefined {
-  if (raw === null) {
-    return fallback;
-  }
-  const value = Number(raw);
-  return Number.isInteger(value) && value >= low && value <= high ? value : undefined;
-}
-
-/**
- * Read the query a session list was asked for.
- *
- * `undefined` means the query itself is invalid, which is a 422 — the
- * reference reaches the same status through its framework's own validation.
- */
-export function parseListQuery(parameters: URLSearchParams): SessionListQuery | undefined {
-  const q = parameters.get("q");
-  if (q !== null && q.length > 200) {
-    return undefined;
-  }
-  const limit = boundedInteger(parameters.get("limit"), 50, 1, 200);
-  const offset = boundedInteger(parameters.get("offset"), 0, 0, Number.MAX_SAFE_INTEGER);
-  if (limit === undefined || offset === undefined) {
-    return undefined;
-  }
-  return {
-    tag: parameters.getAll("tag"),
-    connector_type: parameters.get("connector_type") ?? undefined,
-    visibility: parameters.get("visibility") ?? undefined,
-    state: parameters.get("state") ?? undefined,
-    q: q ?? undefined,
-    sort: parameters.get("sort") ?? "created_at",
-    order: parameters.get("order") ?? "desc",
-    limit,
-    offset,
+async function list(app: AppServices, call: RouteCall): Promise<Response> {
+  const asked = new QueryReader(call.url.searchParams);
+  const query: SessionListQuery = {
+    tag: call.url.searchParams.getAll("tag"),
+    connector_type: asked.text("connector_type"),
+    visibility: asked.text("visibility"),
+    state: asked.text("state"),
+    q: asked.text("q", 200),
+    sort: asked.text("sort"),
+    order: asked.text("order"),
+    limit: asked.int("limit", 50, { ge: 1, le: 200 }),
+    offset: asked.int("offset", 0, { ge: 0 }),
   };
-}
-
-async function list(app: AppServices, { principal, url }: RouteCall): Promise<Response> {
-  const query = parseListQuery(url.searchParams);
-  if (query === undefined) {
-    return refusal(422, "invalid query parameters");
+  if (asked.errors.length > 0) {
+    return validationFailure(asked.errors);
   }
   // Filtered by what this caller may read before anything is narrowed, so a
   // paged list never spends its page on sessions it then hides.
   const visible: SessionRuntimeStatus[] = [];
   for (const status of app.registry.statuses()) {
-    if (await mayRead(app, principal, status)) {
-      visible.push(status);
+    if (await mayRead(app, call.principal, status)) {
+      visible.push(shownTo(await readerOf(app, call, status), status));
     }
   }
   return Response.json(filterSessions(visible, query));
@@ -91,7 +69,11 @@ async function list(app: AppServices, { principal, url }: RouteCall): Promise<Re
 
 async function get(app: AppServices, call: RouteCall): Promise<Response> {
   const session = await readableSession(app, call);
-  return session instanceof Response ? session : Response.json(app.registry.status(session.session_id));
+  if (session instanceof Response) {
+    return session;
+  }
+  const status = app.registry.status(session.session_id) as SessionRuntimeStatus;
+  return Response.json(shownTo(await readerOf(app, call, session), status));
 }
 
 async function create(app: AppServices, call: RouteCall): Promise<Response> {
@@ -103,8 +85,13 @@ async function create(app: AppServices, call: RouteCall): Promise<Response> {
   if (body instanceof Response) {
     return body;
   }
-  if (!(await app.hub.authorization.canUseConnector(principal, pyStr(body.connector_type ?? null)))) {
+  const kind = pyStr(body.connector_type ?? null);
+  if (!(await app.hub.authorization.canUseConnector(principal, kind))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
+  }
+  const refused = (await programsRefused(app, principal, kind)) ?? tenantNamed(body);
+  if (refused !== undefined) {
+    return refused;
   }
   if (!(await app.hub.authorization.isAdmin(principal))) {
     if ((body.owner ?? principal.subject_id) !== principal.subject_id) {
@@ -113,7 +100,7 @@ async function create(app: AppServices, call: RouteCall): Promise<Response> {
     body.owner = principal.subject_id;
   }
   return answered(async () => {
-    const status = await app.sessions.create(body);
+    const status = await app.sessions.create({ ...body, tenant_id: principal.tenant_id });
     auditEvent(app, call, "session.create", status.session_id);
     return status;
   });
@@ -127,6 +114,12 @@ async function update(app: AppServices, call: RouteCall): Promise<Response> {
   const body = await jsonObject(call.request);
   if (body instanceof Response) {
     return body;
+  }
+  const programs =
+    "connector_config" in body ? await programsRefused(app, call.principal, session.connector_type) : undefined;
+  const refused = programs ?? tenantNamed(body);
+  if (refused !== undefined) {
+    return refused;
   }
   const allowOwnerChange = "owner" in body;
   if (allowOwnerChange && !(await app.hub.authorization.isAdmin(call.principal))) {
@@ -152,7 +145,7 @@ async function remove(app: AppServices, call: RouteCall): Promise<Response> {
     return session;
   }
   await app.sessions.remove(session.session_id);
-  auditEvent(app, call, "session.delete", session.session_id);
+  auditEvent(app, call, "session.delete", session);
   return Response.json({ ok: true });
 }
 
@@ -207,16 +200,23 @@ async function bulkRemove(app: AppServices, call: RouteCall): Promise<Response> 
     return olderThanS;
   }
   const now = app.clock();
-  const chosen = app.registry
-    .statuses()
-    .filter((status) => state === undefined || status.lifecycle_state === state)
-    .filter(({ stopped_at }) => olderThanS === undefined || (stopped_at !== null && now - stopped_at >= olderThanS))
-    .map((status) => status.session_id);
-  for (const sessionId of chosen) {
-    await app.sessions.remove(sessionId);
+  const within: SessionRuntimeStatus[] = [];
+  for (const status of app.registry.statuses()) {
+    if (await app.hub.authorization.canMutateSession(call.principal, status, "session.control.delete")) {
+      within.push(status);
+    }
   }
-  if (chosen.length > 0) {
-    auditEvent(app, call, "session.bulk_delete", chosen.join(","), { count: chosen.length, filter });
+  const chosen = within
+    .filter((status) => state === undefined || status.lifecycle_state === state)
+    .filter(({ stopped_at }) => olderThanS === undefined || (stopped_at !== null && now - stopped_at >= olderThanS));
+  // An entry of the audit is about one tenant.
+  for (const tenant of new Set(chosen.map(({ tenant_id }) => tenant_id))) {
+    const sessionIds = chosen.filter(({ tenant_id }) => tenant_id === tenant).map(({ session_id }) => session_id);
+    for (const sessionId of sessionIds) {
+      await app.sessions.remove(sessionId);
+    }
+    const affected = { session_id: sessionIds.join(","), tenant_id: tenant };
+    auditEvent(app, call, "session.bulk_delete", affected, { count: sessionIds.length, filter });
   }
   return Response.json({ deleted: chosen.length });
 }
@@ -232,11 +232,11 @@ async function setMode(app: AppServices, call: RouteCall): Promise<Response> {
   if (body instanceof Response) {
     return body;
   }
-  const mode = typeof body.input_mode === "string" ? pyStrip(body.input_mode) : "";
-  if (!INPUT_MODES.has(mode)) {
+  const { input_mode: mode } = body;
+  if (typeof mode !== "string" || !INPUT_MODES.has(pyStrip(mode))) {
     return refusal(422, INPUT_MODE_DETAIL);
   }
-  return answered(() => app.sessions.setMode(session.session_id, mode as InputMode));
+  return answered(() => app.sessions.setMode(session.session_id, pyStrip(mode) as InputMode));
 }
 
 /** A route that does one thing to a session, takes `capability`, and answers with how the session is then. */
@@ -275,9 +275,15 @@ async function annotate(app: AppServices, call: RouteCall): Promise<Response> {
 }
 
 async function analyze(app: AppServices, call: RouteCall): Promise<Response> {
-  // Not by a tunnel link, which is for the terminal and nothing beside it.
-  const session = await sessionFor(app, call, (one) =>
-    app.hub.authorization.canReadSession(call.principal, one, { byLink: false }),
+  // Not by a tunnel link, which is for the terminal and nothing beside it. And
+  // it gives the session's worker something to do, which is more than watching.
+  const { authorization } = app.hub;
+  const session = await sessionFor(
+    app,
+    call,
+    async (one) =>
+      (await authorization.belongs(call.principal, one)) &&
+      authorization.canReadSession(call.principal, one, { byLink: false }),
   );
   if (session instanceof Response) {
     return session;

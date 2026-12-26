@@ -147,6 +147,12 @@ fn received(chunk: &Value) -> Result<Vec<u8>, TransportError> {
     Ok(TextEncoding::Latin1.encode(text.expect("data")))
 }
 
+/// [`received`] from an SSH channel, where nothing at all is its end.
+fn received_by_ssh(chunk: &Value) -> Result<Vec<u8>, TransportError> {
+    let ended = json!({"closed": true});
+    received(if chunk["data"] == "" { &ended } else { chunk })
+}
+
 async fn replay(connector: TransportConnector, encoding: SendEncoding, case: &Value) {
     let name = case["name"].as_str().expect("a name");
     let fake = Arc::new(Fake::default());
@@ -162,7 +168,10 @@ async fn replay(connector: TransportConnector, encoding: SendEncoding, case: &Va
     let connector = connector.with_build(Box::new(build));
     connector.start().await.expect("start");
     for chunk in case["chunks"].as_array().expect("chunks") {
-        fake.queue(received(chunk));
+        fake.queue(match encoding {
+            SendEncoding::Utf8 => received_by_ssh(chunk),
+            SendEncoding::Cp437 => received(chunk),
+        });
     }
     let want = output(case);
     let connected = case["connected"].as_bool().expect("a bool");

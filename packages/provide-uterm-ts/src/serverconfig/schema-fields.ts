@@ -127,6 +127,7 @@ export const SECTION_FIELD_SPECS = {
   ConnectionProfile: {
     profile_id: "str!",
     owner: "str!",
+    tenant_id: "str?",
     name: "str!",
     connector_type: ["ssh", "telnet", "websocket", "ushell", "shell"],
     host: "str?",
@@ -160,6 +161,7 @@ export const SECTION_FIELD_SPECS = {
     relay_token: "str?", // pragma: allowlist secret
     capture_socket_dir: "str?",
     capture_owner: ["pam_user", "hook", "none"],
+    tenant_id: "str?",
     capture_owner_hook_url: "str?",
     capture_owner_hook_secret: "str?", // pragma: allowlist secret
     capture_owner_hook_timeout_s: "float",
@@ -219,6 +221,7 @@ export const SECTION_FIELD_SPECS = {
     recording_enabled: "bool?",
     created_at: "datetime",
     owner: "str?",
+    tenant_id: "str?",
     visibility: ["public", "operator", "private"],
     ephemeral: "bool",
     presence: "bool",

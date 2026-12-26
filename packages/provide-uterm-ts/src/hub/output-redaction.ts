@@ -16,6 +16,7 @@
 
 import { pyStr } from "../pycompat/index.ts";
 import { type RedactionRule, redactStructure, StreamRedactor } from "../redaction/index.ts";
+import { onlyWatches } from "./browser-frames.ts";
 import type { BrowserRole, Connection } from "./models.ts";
 
 /** Who a frame is about to be sent to. */
@@ -79,18 +80,29 @@ export async function redactForRecipient(
   return rules.length === 0 ? message : redactFrameFields({ ...message, type }, rules);
 }
 
-/** The events that carry what the terminal showed, or somebody's words about it. */
-const CONTENT_EVENT_TYPES: ReadonlySet<unknown> = new Set([...OUTPUT_FRAME_TYPES, "annotation"]);
+/** `texts` as `recipient` may read them: what was on a screen, and is no frame any more. */
+export async function redactTextsForRecipient(
+  outputRules: OutputRules | undefined,
+  texts: readonly string[],
+  recipient: OutputRecipient,
+): Promise<readonly string[]> {
+  const rules = (await outputRules?.(recipient)) ?? [];
+  const { redact } = new StreamRedactor(rules);
+  return rules.length === 0 ? texts : texts.map(redact);
+}
 
-/** A copy of `event` with its content redacted, as the frame it records would be. */
+/**
+ * `event` with what the terminal showed redacted, as the frame it records would
+ * be, and somebody's words about it.
+ */
 function redactEvent(event: Record<string, unknown>, rules: readonly RedactionRule[]): Record<string, unknown> {
-  if (!CONTENT_EVENT_TYPES.has(event.type)) {
-    return event;
-  }
   const data = event.data as Record<string, unknown>;
   if (event.type === "annotation") {
     // No field of one is known to be harmless, so every string in it goes through.
     return { ...event, data: redactStructure(data, new StreamRedactor(rules).redact) };
+  }
+  if (!carriesOutput(event)) {
+    return event;
   }
   const redacted = redactFrameFields({ ...data, type: event.type }, rules);
   // Only what the event holds: a frame's absent fields come back empty.
@@ -98,16 +110,33 @@ function redactEvent(event: Record<string, unknown>, rules: readonly RedactionRu
 }
 
 /**
+ * What waits for somebody's decision, and what became of it: for the people of
+ * the session, as the frames that say so are.
+ */
+const EVENTS_OF_THE_PEOPLE: ReadonlySet<unknown> = new Set(["terminal.fanout.hold", "approval_resolved"]);
+
+/** An event for somebody who only watches the session: without who did it, or none if it is not for them. */
+function withoutPeople(event: Record<string, unknown>): Record<string, unknown>[] {
+  if (EVENTS_OF_THE_PEOPLE.has(event.type)) {
+    return [];
+  }
+  const { owner: _holder, principal: _person, ...data } = event.data as Record<string, unknown>;
+  return [{ ...event, data }];
+}
+
+/**
  * Stored events as `recipient` may read them.
  *
  * The ring holds one copy for every reader. The policy a live screen is
- * redacted by for a role is applied here, asked for once for all of them.
+ * redacted by for a role is applied here, asked for once for all of them, and
+ * whoever only watches is not told of the people in the session.
  */
 export async function redactEventsForRecipient(
   outputRules: OutputRules | undefined,
   events: Record<string, unknown>[],
   recipient: OutputRecipient,
 ): Promise<Record<string, unknown>[]> {
+  const theirs = onlyWatches(recipient.ws) ? events.flatMap(withoutPeople) : events;
   const rules = (await outputRules?.(recipient)) ?? [];
-  return rules.length === 0 ? events : events.map((event) => redactEvent(event, rules));
+  return rules.length === 0 ? theirs : theirs.map((event) => redactEvent(event, rules));
 }

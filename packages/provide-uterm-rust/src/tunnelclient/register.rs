@@ -105,7 +105,7 @@ impl TunnelInfo {
     }
 }
 
-fn expand_user(path: &str) -> PathBuf {
+pub(crate) fn expand_user(path: &str) -> PathBuf {
     let home = std::env::var_os("HOME").filter(|h| !h.is_empty());
     match (home, path.strip_prefix('~')) {
         (Some(home), Some("")) => home.into(),
@@ -212,6 +212,7 @@ pub async fn create_tunnel(
         .tls_backend_preconfigured((*tls).clone())
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(REQUEST_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(unreachable)?;
     let mut request = client
@@ -225,7 +226,7 @@ pub async fn create_tunnel(
     let response = request.send().await.map_err(unreachable)?;
     let status = response.status().as_u16();
     let body = read_bounded(response).await?;
-    if status >= 400 {
+    if !(200..300).contains(&status) {
         let detail = String::from_utf8_lossy(body.as_deref().unwrap_or_default())
             .chars()
             .filter(|c| !c.is_control())

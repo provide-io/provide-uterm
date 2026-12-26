@@ -14,7 +14,7 @@ mod server_ws_kit;
 
 use std::sync::Arc;
 
-use provide_uterm::hub::new_real_clock;
+use provide_uterm::hub::{new_real_clock, RestHijackRequest};
 use provide_uterm::server::{
     MemoryRegistry, ServerBuilder, ServerCore, WebhookOptions, WebhookRegistry,
 };
@@ -204,7 +204,7 @@ async fn a_link_is_for_the_terminal_and_stands_beside_the_sign_in() {
 }
 
 /// Who may attach a console may look at it: whoever has the capability, and may
-/// drive this session by himself or by a control link.
+/// drive this session by himself or by a control link. The lease is nobody's.
 #[tokio::test]
 async fn a_console_shows_itself_to_whoever_drives_the_session() {
     let corpus = golden("security_requests");
@@ -212,6 +212,17 @@ async fn a_console_shows_itself_to_whoever_drives_the_session() {
         for case in corpus[section]["cases"].as_array().unwrap() {
             let (who, link) = (&case["who"], &case["link"]);
             let tunnelled = tunnelled(kind).await;
+            let hub = &tunnelled.server.server.state().hub;
+            while !hub.has_worker_socket("s1") {
+                tokio::task::yield_now().await;
+            }
+            let lease = RestHijackRequest {
+                owner: "page".to_owned(),
+                lease_s: 60,
+                hijack_id: "abc123".to_owned(),
+                acquired_by: None,
+            };
+            hub.try_acquire_rest_hijack("s1", lease).await.unwrap();
             let headers = headers(who, link);
             let path = "/worker/s1/hijack/abc123/gui/vnc?target_id=t";
             let socket = tunnelled
@@ -226,8 +237,7 @@ async fn a_console_shows_itself_to_whoever_drives_the_session() {
             let driven = kind == "shell" && link == "control" && role == "operator";
             let want = match role {
                 "" if link.is_null() => "401",
-                // Of the lease he is only told once he may drive the session.
-                _ if driven || role == "admin" => "invalid or expired hijack session",
+                _ if driven || role == "admin" => "upstream unavailable",
                 _ => "insufficient privileges",
             };
             assert_eq!(answer, want, "{kind}: {who}, {link}");

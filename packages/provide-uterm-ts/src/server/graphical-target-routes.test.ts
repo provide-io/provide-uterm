@@ -144,6 +144,10 @@ describe("a new target", () => {
     expect((await ask(server, "GET", `${PATH}/${target.target_id}`, undefined, ACME)).body).toEqual(target);
   });
 
+  it.each([[["x"]], ["x"], [7], [null], [{}]])("has no configuration of its protocol in %j", async (config) => {
+    expect((await created(serve([]), { display_name: "a", protocol: "memory", config })).config).toBeUndefined();
+  });
+
   it("has what nobody says", async () => {
     const said = { display_name: " ", protocol: "memory", width: null, endpoint: null, config: [] };
     expect(await created(serve([]), said)).toMatchObject({ display_name: "graphical-target", width: 640, height: 480 });

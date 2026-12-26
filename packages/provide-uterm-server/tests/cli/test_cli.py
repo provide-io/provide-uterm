@@ -15,6 +15,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from provide.uterm.cli import _build_parser, main
+from provide.uterm.defaults import TerminalDefaults
 from tests.helpers.fastapi_routes import effective_route_paths
 
 pytestmark = pytest.mark.timeout(5)
@@ -95,6 +96,7 @@ class TestCmdProxy:
         call_kwargs = mock_uvicorn.run.call_args
         assert call_kwargs.kwargs["host"] == "0.0.0.0"
         assert call_kwargs.kwargs["port"] == 8765
+        assert call_kwargs.kwargs["timeout_graceful_shutdown"] == TerminalDefaults.SHUTDOWN_LIMIT_S
 
     def test_proxy_custom_port_and_bind(self) -> None:
         mock_uvicorn = MagicMock()

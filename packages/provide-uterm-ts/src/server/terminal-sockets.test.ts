@@ -7,12 +7,12 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { encodeJwt } from "../serverauth/index.ts";
-import { loadGolden } from "../testing/golden.ts";
+import { loadGolden, must } from "../testing/golden.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { FakeSocket, known, settled } from "../testing/socket-harness.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
-import type { AppServices } from "./feature.ts";
-import { resumesInto, terminalRole } from "./terminal-sockets.ts";
+import { terminalStanding } from "./session-access.ts";
+import { resumesInto } from "./terminal-sockets.ts";
 
 const { adhoc_worker: ADHOC, worker_token_refusals: REFUSALS } = loadGolden<{
   adhoc_worker: { role: string; admin_session_scope: string | null; observers: boolean; browser_role: string | null }[];
@@ -159,16 +159,10 @@ describe("a browser", () => {
   });
 
   it.each(ADHOC)("of a worker nobody made a session for: %j", async (row) => {
-    const { hub, registry, auth } = serve();
-    const app = {
-      hub,
-      registry,
-      auth,
-      allowAdhocBrowserObservers: row.observers,
-      revocations: { revoked: () => false },
-    } as unknown as AppServices;
+    const { authorization } = serve().hub;
     const principal = known("somebody", [row.role], row.admin_session_scope ?? undefined);
-    expect((await terminalRole(app, principal, "w1")) ?? null).toBe(row.browser_role);
+    const standing = await terminalStanding(authorization, principal, undefined, row.observers);
+    expect(standing ?? null).toEqual(row.browser_role && { role: row.browser_role, onlyWatches: false });
   });
 
   it("may watch a worker without a session where the configuration says so", async () => {
@@ -226,7 +220,15 @@ describe("a resume token", () => {
   const kept = { token: "t", workerId: "s", role: "viewer" as const, expiresAt: 0, wasHijackOwner: false };
 
   it("is for the session it was made for, and not for one made since", () => {
+    // One of the configuration is there from before the server was started.
+    expect(resumesInto(registry, { ...kept, createdAt: NOW - 1 })).toBe(true);
+    const session = must(registry.definition("s"), "the session");
+    registry.replace({ ...session, display_name: "renamed" });
+    expect(resumesInto(registry, { ...kept, createdAt: NOW - 1 })).toBe(true);
+    registry.remove("s");
+    registry.add(session);
     expect(resumesInto(registry, { ...kept, createdAt: NOW + 1 })).toBe(true);
+    expect(resumesInto(registry, { ...kept, createdAt: NOW })).toBe(true);
     expect(resumesInto(registry, { ...kept, createdAt: NOW - 1 })).toBe(false);
     expect(resumesInto(registry, { ...kept, workerId: "gone", createdAt: NOW + 1 })).toBe(false);
   });

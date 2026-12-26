@@ -33,18 +33,15 @@ const JWKS = { ...JWT_AUTH, jwt_public_key_pem: null, jwt_algorithms: ["RS256"] 
 
 describe("a URL with credentials in it", () => {
   it.each([
-    ["control_plane.database_url", { control_plane: { database_url: at("postgresql") } }],
-    ["control_plane.backend", { control_plane: { backend: "sqlite", database_url: at("postgresql") } }],
+    ["control_plane.database_url", { control_plane: { backend: "sqlite", database_url: at("postgresql") } }],
     ["control_plane.database_url", { control_plane: { database_url: [at("postgresql")] } }],
     ["auth.webhook_idp_url", { auth: { webhook_idp_url: at("http") } }],
     ["auth.jwt_jwks_url", { auth: { ...JWKS, jwt_jwks_url: at("http") } }],
     ["auth.jwt_jwks_url", { auth: { ...JWKS, jwt_jwks_url: `https://ops:${SECRET}/2@idp.example` } }],
     ["governance.policy_webhook_url", { governance: { policy_webhook_url: at("http") } }],
     ["governance.telemetry_webhook_url", { governance: { telemetry_webhook_url: at("http") } }],
-    ["recording.webhook_url", { recording: { webhook_url: at("https") } }],
-    ["pam.relay_url", { pam: { relay_url: at("https") } }],
+    ["recording.webhook_url", { recording: { webhook_url: at("http") } }],
     ["pam.relay_url", { pam: { relay_url: at("http") } }],
-    ["pam.capture_owner_hook_url", { pam: { capture_owner_hook_url: at("https") } }],
     ["security.egress_proxy_url", { security: { egress_proxy_url: at("http") } }],
     ["security.egress_proxy_url", { security: { egress_proxy_url: at("socks5") } }],
   ])("%s is named and not quoted", (name, document) => {
@@ -55,6 +52,13 @@ describe("a URL with credentials in it", () => {
     expect(words).not.toContain(SECRET);
   });
 
+  it.each([[{ pam: { relay_url: at("https") } }], [{ pam: { capture_owner_hook_url: at("https") } }]])(
+    "is not quoted by a server that takes it: %#",
+    (document) => {
+      expect(said(document)).not.toContain(SECRET);
+    },
+  );
+
   it("is not quoted by the policy gate that cannot reach it", async () => {
     const gate = new WebhookInputPolicyGate({
       url: at("https"),
@@ -62,7 +66,15 @@ describe("a URL with credentials in it", () => {
       timeoutS: 1,
       resolve: () => Promise.reject(new Error("no such host")),
     });
-    const context = { workerId: "w1", clientId: "alice", role: null, action: "input", metadata: {} };
+    const context = {
+      workerId: "w1",
+      clientId: "alice",
+      tenantId: null,
+      sessionTenantId: null,
+      role: null,
+      action: "input",
+      metadata: {},
+    };
     expect(JSON.stringify(await gate.interceptInput("ls\n", context))).not.toContain(SECRET);
   });
 });

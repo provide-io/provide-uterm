@@ -125,6 +125,12 @@ PROCESS_MANAGER_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-platform/tests/manager/manager/test_agent_ops_mutation_killing.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_agent_ops_mutation_killing_2.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_gaps.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_agent_limit.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_cancelled_batch.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_end_of_the_fleet.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_every_process_is_known.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_manager_stops.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_second_life.py",
 )
 
 # Which suites judge a file that is covered whole by its own: logging in through
@@ -150,6 +156,23 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/server/test_gateway_login.py",
         "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
     ),
+    "src/provide/uterm/server/withdrawal.py": ("packages/provide-uterm-server/tests/server/test_withdrawal.py",),
+    "src/provide/uterm/server/withdrawal_judge.py": (
+        "packages/provide-uterm-server/tests/server/test_withdrawal_judge.py",
+    ),
+    "src/provide/uterm/server/app/open_doors.py": ("packages/provide-uterm-server/tests/server/test_open_doors.py",),
+    "src/provide/uterm/server/bridge/routes/lease_end.py": (
+        "packages/provide-uterm-server/tests/server/test_withdrawn_leases.py",
+        "packages/provide-uterm-server/tests/bridge/test_rest_hijack_release_mutation_killing.py",
+    ),
+    "src/provide/uterm/server/authorization_webhook.py": (
+        "packages/provide-uterm-server/tests/server/test_authorization_webhook.py",
+        "packages/provide-uterm-server/tests/server/test_auth_part2.py",
+        "packages/provide-uterm-server/tests/server/test_app_governance.py",
+        "packages/provide-uterm-server/tests/server/test_webhook_browser_role_signature.py",
+        "packages/provide-uterm-server/tests/server/test_webhook_egress.py",
+        "packages/provide-uterm-server/tests/server/test_webhook_extensions.py",
+    ),
     "src/provide/uterm/server/routes/gateway.py": ("packages/provide-uterm-server/tests/server/test_gateway_login.py",),
     "src/provide/uterm/server/routes/ssh_keys.py": (
         "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
@@ -165,6 +188,34 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/server/bridge/browser_outbox.py": (
         "packages/provide-uterm-server/tests/bridge/test_browser_outbox.py",
     ),
+    "src/provide/uterm/server/bridge/hub/connection.py": (
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_browser_disconnect.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_worker_admission.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_hijack_clearing.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_iter2.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_ratelimit_force.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_register_browser.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_worker_lifecycle.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_worker_state.py",
+        "packages/provide-uterm-server/tests/bridge/test_connections_coverage.py",
+        "packages/provide-uterm-server/tests/bridge/test_connections_fixes.py",
+        "packages/provide-uterm-server/tests/bridge/test_connections_fixes_2.py",
+        "packages/provide-uterm-server/tests/bridge/test_worker_arrivals.py",
+        "packages/provide-uterm-server/tests/bridge/test_browser_quota_leak_m5.py",
+    ),
+    "src/provide/uterm/server/bridge/hub/router_impl.py": (
+        "packages/provide-uterm-server/tests/bridge/hub/test_router.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_commit_drop_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_commit_store_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_event_ring_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_lifecycle_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_ownership_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_reads_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_redact_texts_kill.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_router_behavioral_kill.py",
+        "packages/provide-uterm-server/tests/bridge/test_heuristics.py",
+        "packages/provide-uterm-server/tests/server/test_event_output_policy.py",
+    ),
     "src/provide/uterm/server/bridge/hub/startup_backlog.py": (
         "packages/provide-uterm-server/tests/bridge/hub/test_startup_broadcast_window.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_startup_window_redaction.py",
@@ -177,6 +228,7 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/server/json_bodies.py": (
         "packages/provide-uterm-server/tests/server/test_json_nesting_doors.py",
     ),
+    "src/provide/uterm/server/body_limit.py": ("packages/provide-uterm-server/tests/server/test_body_limit.py",),
 }
 OWN_SUITES_MUTATION_TESTS: Final[tuple[str, ...]] = tuple(
     dict.fromkeys(suite for suites in OWN_SUITES.values() for suite in suites)

@@ -12,7 +12,6 @@
  */
 
 import type { PatternError } from "../patterns/index.ts";
-import type { OpenStream } from "./event-streams.ts";
 import {
   type Awaited,
   compileWatchPattern,
@@ -22,8 +21,7 @@ import {
 } from "./event-subscription.ts";
 import { type AppServices, type RouteCall, refusal, type ServerFeature, sharedRoute } from "./feature.ts";
 import { QueryReader, validationFailure } from "./query-params.ts";
-import { INSUFFICIENT_PRIVILEGES, readableSession } from "./session-access.ts";
-import { VIEWER_REVOKED_REASON } from "./viewer-revocation.ts";
+import { readableSession, readerOf, type SessionReader } from "./session-access.ts";
 
 /** How long a stream is silent before it says that it is still there, in milliseconds. */
 export const HEARTBEAT_MS = 15_000;
@@ -31,17 +29,15 @@ export const HEARTBEAT_MS = 15_000;
 /** What a stream sends besides events. */
 const HEARTBEAT = { type: "heartbeat" };
 const WORKER_DISCONNECTED = { type: "worker_disconnected" };
-const ACCESS_REVOKED = { type: "viewer_access_revoked", reason: VIEWER_REVOKED_REASON };
 
 /** The subscription a request asks for, on behalf of its caller, or the refusal. */
 function subscribed(
   app: AppServices,
-  call: RouteCall,
+  reader: SessionReader,
   sessionId: string,
   types: readonly string[] | undefined,
   pattern: string | undefined,
-  kind: "poll" | "stream",
-): { events: EventSubscription; open: OpenStream } | Response {
+): { events: EventSubscription; finish: () => void } | Response {
   const filter: EventFilter = { types: types && new Set(types) };
   if (pattern !== undefined) {
     try {
@@ -50,14 +46,19 @@ function subscribed(
       return refusal(422, `invalid pattern: ${(error as PatternError).message}`);
     }
   }
-  const open = app.streams.open(call.principal, sessionId, kind);
-  if (open === undefined) {
+  const letGo = app.streams.open(reader.principal);
+  if (letGo === undefined) {
     return refusal(429, "too many open event streams");
   }
   try {
-    return { events: new EventSubscription(app.hub, sessionId, call, filter), open };
+    const events = new EventSubscription(app.hub, sessionId, reader, filter);
+    const finish = () => {
+      events.close();
+      letGo();
+    };
+    return { events, finish };
   } catch (error) {
-    open.close();
+    letGo();
     return refusal(429, (error as TooManyWatchersError).message);
   }
 }
@@ -70,9 +71,10 @@ async function recent(app: AppServices, call: RouteCall): Promise<Response> {
     return validationFailure(query.errors);
   }
   const session = await readableSession(app, call);
-  return session instanceof Response
-    ? session
-    : Response.json(await app.hub.recentEvents(session.session_id, limit, call));
+  if (session instanceof Response) {
+    return session;
+  }
+  return Response.json(await app.hub.recentEvents(session.session_id, limit, await readerOf(app, call, session)));
 }
 
 /** `GET /api/sessions/{session_id}/events/watch`: the next events, as many as come in the time given. */
@@ -90,12 +92,12 @@ async function watch(app: AppServices, call: RouteCall): Promise<Response> {
     return session;
   }
   const { session_id: sessionId } = session;
-  const subscription = subscribed(app, call, sessionId, types, pattern, "poll");
+  const subscription = subscribed(app, await readerOf(app, call, session), sessionId, types, pattern);
   if (subscription instanceof Response) {
     return subscription;
   }
-  const { events, open } = subscription;
-  // Nobody waits for an answer whose caller has gone.
+  const { events, finish } = subscription;
+  // Nobody waits for an answer whose caller has gone, or may not have it.
   const { signal } = call.request;
   const leave = () => events.close();
   signal.addEventListener("abort", leave);
@@ -110,14 +112,10 @@ async function watch(app: AppServices, call: RouteCall): Promise<Response> {
       }
       collected.push(next.event);
     }
-    // Asked again: the wait is long enough for the access to be taken back in.
-    return app.revocations.revoked(call.principal, sessionId)
-      ? refusal(403, INSUFFICIENT_PRIVILEGES)
-      : Response.json({ events: collected, dropped_count: events.dropped, timed_out: next === "timed out" });
+    return Response.json({ events: collected, dropped_count: events.dropped, timed_out: next === "timed out" });
   } finally {
     signal.removeEventListener("abort", leave);
-    events.close();
-    open.close();
+    finish();
   }
 }
 
@@ -137,11 +135,11 @@ async function stream(app: AppServices, call: RouteCall): Promise<Response> {
   if (session instanceof Response) {
     return session;
   }
-  const subscription = subscribed(app, call, session.session_id, types, pattern, "stream");
+  const subscription = subscribed(app, await readerOf(app, call, session), session.session_id, types, pattern);
   if (subscription instanceof Response) {
     return subscription;
   }
-  return new Response(serverSentEvents(subscription.events, subscription.open), {
+  return new Response(serverSentEvents(subscription.events, subscription.finish), {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache",
@@ -150,15 +148,10 @@ async function stream(app: AppServices, call: RouteCall): Promise<Response> {
   });
 }
 
-/** What `events` brings, until the worker goes, the reader goes or its access is taken back. */
-function serverSentEvents(events: EventSubscription, open: OpenStream): ReadableStream<Uint8Array> {
+/** What `events` brings, until the worker goes or the reader does. */
+function serverSentEvents(events: EventSubscription, finish: () => void): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const line = (item: Record<string, unknown>) => encoder.encode(`data: ${JSON.stringify(item)}\n\n`);
-  const finish = () => {
-    events.close();
-    open.close();
-  };
-  open.revoked.addEventListener("abort", () => events.close());
   let left = false;
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -173,7 +166,7 @@ function serverSentEvents(events: EventSubscription, open: OpenStream): Readable
       if (left) {
         return;
       }
-      if (typeof next !== "string" && !open.revoked.aborted) {
+      if (typeof next !== "string") {
         controller.enqueue(line(next.event));
         return;
       }
@@ -182,7 +175,7 @@ function serverSentEvents(events: EventSubscription, open: OpenStream): Readable
         return;
       }
       finish();
-      controller.enqueue(line(open.revoked.aborted ? ACCESS_REVOKED : WORKER_DISCONNECTED));
+      controller.enqueue(line(WORKER_DISCONNECTED));
       controller.close();
     },
     cancel() {
@@ -195,7 +188,7 @@ function serverSentEvents(events: EventSubscription, open: OpenStream): Readable
 export const SESSION_EVENTS: ServerFeature = {
   routes: [
     sharedRoute("sessions.events", recent),
-    sharedRoute("sessions.events_watch", watch),
-    sharedRoute("sessions.events_stream", stream),
+    sharedRoute("sessions.events_watch", watch, "reader"),
+    sharedRoute("sessions.events_stream", stream, "reader"),
   ],
 };

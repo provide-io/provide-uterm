@@ -43,13 +43,16 @@ CLOUDFLARE_API_TOKEN=… npx wrangler deploy            # publish
 # Required secrets (AUTH_MODE is jwt-only; the worker 500s without these):
 npx wrangler secret put WORKER_BEARER_TOKEN           # >=32 high-entropy chars
 npx wrangler secret put WEBHOOK_SECRET_KEY            # base64 AES-256 key
+
+# Who is an admin; without one nobody has a shell:
+npx wrangler secret put JWT_ADMIN_EMAILS              # their addresses, with commas between them
 ```
 
 ## Key features
 
 - **Durable Object per session** — `SessionRuntime` DO holds all session state (leases, snapshots, event sequence) in SQLite.
 - **Fleet-wide session registry** — `SESSION_REGISTRY` Workers KV namespace; `GET /api/sessions` returns all active sessions across the fleet. Whoever creates a session says there who may see it. A session that nobody described, or whose entry cannot be read, is an admin's only.
-- **CF Access JWT auth** — validates Cloudflare Access JWTs via JWKS; `JWT_DEFAULT_ROLE` env var assigns a role when the JWT carries no role claim.
+- **CF Access JWT auth** — validates Cloudflare Access JWTs via JWKS; `JWT_DEFAULT_ROLE` env var assigns a role when the JWT carries no role claim, and `JWT_ADMIN_EMAILS` says who is an admin by their address.
 - **Hijack REST API** — `POST /hijack/{id}/acquire`, `POST /hijack/{id}/send`, `POST /hijack/{id}/release`, `GET /hijack/{id}/snapshot`.
 - **WebSocket proxy** — three WS endpoints per session:
   - `/ws/worker/{worker_id}/term` — runtime worker protocol (JSON frames)
@@ -68,6 +71,17 @@ supported value — the worker is always internet-facing, so any other mode
 | Mode | Behavior |
 |---|---|
 | `jwt` | Validates CF Access JWT; role from claim or `JWT_DEFAULT_ROLE`. CF Access service-token JWTs (with a `common_name` claim and no human `email` claim) are accepted, but are only granted the admin role when `JWT_SERVICE_TOKEN_ADMIN=1` is set (defaults off); otherwise they get their roles from the normal claim/scope/default-role path. |
+
+Somebody has to be an admin. `JWT_ADMIN_EMAILS` lists their addresses; set it with
+`wrangler secret put`. See
+[Somebody has to be an admin](../../docs/cloudflare-security.md#operator-action--somebody-has-to-be-an-admin).
+
+A session belongs to the tenant of whoever makes it. The tenant is the claim that
+`JWT_TENANT_CLAIM` names (`tenant_id` by default); whoever has none and is an admin
+administers the whole deployment. Cloudflare Access puts what an identity provider
+says below `custom`, so the names that `JWT_TENANT_CLAIM`, `JWT_ROLES_CLAIM` and
+`JWT_SCOPES_CLAIM` have may be paths: `custom.tenant_id`. See
+[Sessions belong to a tenant](../../docs/cloudflare-security.md#sessions-belong-to-a-tenant).
 
 `WORKER_BEARER_TOKEN` is also required and must clear a 32-character /
 non-placeholder entropy floor.

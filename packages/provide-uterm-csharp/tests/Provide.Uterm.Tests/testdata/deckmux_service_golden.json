@@ -211,7 +211,8 @@
           "typing": false,
           "user_id": "00000000000000000000000000000001"
         }
-      ]
+      ],
+      "your_id": "00000000000000000000000000000001"
     },
     "blank_display_name": {
       "config": {
@@ -240,7 +241,8 @@
           "typing": false,
           "user_id": "acme/sre:carol"
         }
-      ]
+      ],
+      "your_id": "acme/sre:carol"
     },
     "named": {
       "config": {
@@ -269,7 +271,8 @@
           "typing": false,
           "user_id": "acme/sre:alice"
         }
-      ]
+      ],
+      "your_id": "acme/sre:alice"
     },
     "unnamed_principal": {
       "config": {
@@ -298,7 +301,8 @@
           "typing": false,
           "user_id": "acme/sre:bob"
         }
-      ]
+      ],
+      "your_id": "acme/sre:bob"
     }
   },
   "idle": {
@@ -349,7 +353,8 @@
           "typing": false,
           "user_id": "00000000000000000000000000000002"
         }
-      ]
+      ],
+      "your_id": "00000000000000000000000000000002"
     }
   },
   "joining": {
@@ -445,7 +450,8 @@
           "typing": false,
           "user_id": "00000000000000000000000000000001"
         }
-      ]
+      ],
+      "your_id": "00000000000000000000000000000001"
     },
     "second_sync": {
       "config": {
@@ -494,7 +500,8 @@
           "typing": false,
           "user_id": "00000000000000000000000000000002"
         }
-      ]
+      ],
+      "your_id": "00000000000000000000000000000002"
     }
   },
   "last_one_out": {
@@ -547,7 +554,8 @@
           "typing": false,
           "user_id": "acme/sre:alice"
         }
-      ]
+      ],
+      "your_id": "acme/sre:alice"
     }
   },
   "namesakes": {
@@ -647,7 +655,8 @@
           "typing": false,
           "user_id": "/acme/alice"
         }
-      ]
+      ],
+      "your_id": "/acme/alice"
     },
     "steps": {
       "a_namesake_asks": [],
@@ -903,7 +912,8 @@
           "typing": false,
           "user_id": "00000000000000000000000000000001"
         }
-      ]
+      ],
+      "your_id": "00000000000000000000000000000001"
     },
     "first": {
       "config": {
@@ -932,7 +942,8 @@
           "typing": false,
           "user_id": "00000000000000000000000000000001"
         }
-      ]
+      ],
+      "your_id": "00000000000000000000000000000001"
     }
   },
   "tabs": {
@@ -1074,7 +1085,8 @@
           "typing": false,
           "user_id": "acme/sre:alice"
         }
-      ]
+      ],
+      "your_id": "acme/sre:alice"
     }
   },
   "update_numbers": [

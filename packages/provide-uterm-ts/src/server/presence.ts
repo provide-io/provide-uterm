@@ -22,24 +22,28 @@ import type { BrowserPeer } from "./ws/browser-peer.ts";
 /** The messages that are about whoever sends them, and not about the terminal. */
 const PRESENCE_MESSAGES: ReadonlySet<unknown> = new Set([MSG_PRESENCE_UPDATE, MSG_QUEUED_INPUT, MSG_CONTROL_REQUEST]);
 
-function install({ hub, testMode, clock }: AppServices): void {
-  const presence = new DeckMuxPresence(
-    { broadcast: (workerId, message) => hub.router.broadcast(workerId, message) },
-    { now: clock },
-  );
+function install({ hub, testMode }: AppServices): void {
+  const presence = new DeckMuxPresence({
+    broadcast: (workerId, message) => hub.router.broadcast(workerId, message),
+  });
   /** Who a browser is to the others. On a test server everybody is the same admin, so there each is somebody else. */
   const shownAs = ({ principal }: BrowserPeer): DeckMuxPrincipal | undefined =>
-    testMode === true ? undefined : { subjectId: principal.subject_id };
+    testMode === true ? undefined : { tenantId: principal.tenant_id, subjectId: principal.subject_id };
 
   hub.offers.presence_enabled = true;
   hub.browserJoinHooks.push(async ({ workerId, peer }, role) => {
+    if (peer.onlyWatches) {
+      return;
+    }
     await peer.tell(await presence.onBrowserConnect(workerId, peer, role, shownAs(peer)));
   });
   hub.browserMessageHooks.push(async ({ workerId, peer }, message) => {
     if (!PRESENCE_MESSAGES.has(message.type)) {
       return false;
     }
-    await presence.handleMessage(workerId, peer, message, shownAs(peer));
+    if (!peer.onlyWatches) {
+      await presence.handleMessage(workerId, peer, message, shownAs(peer));
+    }
     return true;
   });
   hub.browserLeaveHooks.push(({ workerId, peer }) => presence.onBrowserDisconnect(workerId, peer));

@@ -17,6 +17,7 @@ use crate::pycompat::{str_value, strip, truthy};
 use crate::server::audit::{Audit, SourceIp};
 use crate::server::body::whole_number;
 use crate::server::error::{json_response, ApiError, SERVER_FAILED, SESSION_FAILED};
+use crate::server::routes_sessions::refuse_tenant;
 use crate::server::{AppState, AuthPrincipal, BodyShape, JsonBody, PathId};
 use crate::serverauth::{assert_session_egress_allowed, SystemResolver};
 use crate::serverconfig::{mount_prefix, ConnectorConfig, SessionDefinition};
@@ -83,6 +84,7 @@ pub(super) async fn quick_connect(
     {
         return Err(ApiError::insufficient());
     }
+    refuse_tenant(&payload)?;
     let mut name = display_name(&payload, &connector_type);
     if name.is_empty() {
         name.clone_from(&connector_type);
@@ -111,6 +113,7 @@ pub(super) async fn quick_connect(
         "ephemeral": true,
         "visibility": "private",
         "owner": principal.subject_id,
+        "tenant_id": principal.tenant_id,
     }));
     if payload.get("recording_enabled").is_some_and(truthy) {
         session.insert("recording_enabled".to_owned(), true.into());
@@ -125,7 +128,9 @@ pub(super) async fn quick_connect(
     Audit {
         action: "session.create",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: &session_id,
+        session_tenant_id: principal.tenant_id.as_deref(),
         source: &SourceIp(caller.source_ip()),
         detail,
     }
@@ -267,6 +272,7 @@ pub(super) async fn create_tunnel(
     if !state.authz.can_create_session(&principal).await {
         return Err(ApiError::insufficient());
     }
+    refuse_tenant(&payload)?;
     let tunnel_type = payload
         .get("tunnel_type")
         .map_or_else(|| "terminal".to_owned(), text);
@@ -284,6 +290,7 @@ pub(super) async fn create_tunnel(
         "auto_start": false,
         "ephemeral": true,
         "owner": principal.subject_id,
+        "tenant_id": principal.tenant_id,
         "visibility": "private",
         "recording_enabled": true,
     }));
@@ -305,7 +312,9 @@ pub(super) async fn create_tunnel(
     Audit {
         action: "tunnel.create",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: &id,
+        session_tenant_id: principal.tenant_id.as_deref(),
         source: &SourceIp(caller.source_ip()),
         detail,
     }
@@ -321,15 +330,15 @@ pub(super) async fn create_tunnel(
     Ok(json_response(StatusCode::OK, &Value::Object(answer)))
 }
 
-/// Lets only an admin or the session's owner at its tokens.
+/// Lets only an admin of the session's tenant or its owner at its tokens.
 async fn require_owner(
     state: &AppState,
     principal: &AuthPrincipal,
     session: &Arc<SessionDefinition>,
 ) -> Result<(), ApiError> {
-    let allowed =
-        state.authz.is_admin(principal).await || state.authz.is_owner(principal, session).await;
-    if allowed {
+    let authz = &state.authz;
+    let allowed = authz.is_admin(principal).await || authz.is_owner(principal, session).await;
+    if allowed && authz.belongs(principal, session).await {
         Ok(())
     } else {
         Err(ApiError::insufficient())
@@ -337,28 +346,36 @@ async fn require_owner(
 }
 
 /// `DELETE /api/tunnels/{tunnel_id}/tokens`. A tunnel that is gone has no
-/// tokens left to revoke, which is fine.
+/// tokens left to revoke, which is fine. One of another tenant is answered as one
+/// that is gone, and keeps its tokens.
 pub(super) async fn revoke_tokens(
     State(state): State<AppState>,
     principal: AuthPrincipal,
     PathId(id): PathId,
     caller: Credentials,
 ) -> Result<Response, ApiError> {
-    if let Some(session) = state.registry.definition(&id).await {
-        require_owner(&state, &principal, &session).await?;
+    let answer = json!({"ok": true, "session_id": id});
+    let session = state.registry.definition(&id).await;
+    if let Some(session) = &session {
+        if !state.authz.can_know_of(&principal, session).await {
+            return Ok(json_response(StatusCode::OK, &answer));
+        }
+        require_owner(&state, &principal, session).await?;
     }
+    let session_tenant = session.and_then(|session| session.tenant_id.clone());
     state.tunnels.delete_token(&id);
     state.tunnels.discard_invites_for_session(&id);
     Audit {
         action: "tunnel.tokens.revoke",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: &id,
+        session_tenant_id: session_tenant.as_deref(),
         source: &SourceIp(caller.source_ip()),
         detail: json!({}),
     }
     .record(&state)
     .await;
-    let answer = json!({"ok": true, "session_id": id});
     Ok(json_response(StatusCode::OK, &answer))
 }
 
@@ -370,8 +387,7 @@ pub(super) async fn rotate_tokens(
     caller: Credentials,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let session = state.registry.definition(&id).await;
-    let session = session.ok_or_else(|| ApiError::unknown_session(&id))?;
+    let session = state.known_session(&principal, &id).await?;
     require_owner(&state, &principal, &session).await?;
     let old = state.tunnels.get_token(&id);
     let old = old.ok_or_else(|| ApiError::not_found(format!("no tunnel tokens for {id}")))?;
@@ -381,7 +397,9 @@ pub(super) async fn rotate_tokens(
     Audit {
         action: "tunnel.tokens.rotate",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: &id,
+        session_tenant_id: session.tenant_id.as_deref(),
         source: &SourceIp(caller.source_ip()),
         detail: json!({}),
     }

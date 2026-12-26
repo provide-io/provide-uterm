@@ -13,7 +13,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { replacePrivateFile } from "../file-io/index.ts";
+import { keepPrivate, replacePrivateFile } from "../file-io/index.ts";
 import {
   applyProfileUpdate,
   type ConnectionProfile,
@@ -28,6 +28,7 @@ export class ProfileValidationError extends Error {}
 
 /** What a profile has that does not say. */
 const DEFAULTS = {
+  tenant_id: null,
   host: null,
   port: null,
   username: null,
@@ -59,6 +60,8 @@ export class ProfileStore {
   constructor(directory: string, now: () => number) {
     this.#path = join(directory, "profiles.json");
     this.#now = now;
+    // What a profile connects with may be a password.
+    keepPrivate(this.#path);
   }
 
   /**

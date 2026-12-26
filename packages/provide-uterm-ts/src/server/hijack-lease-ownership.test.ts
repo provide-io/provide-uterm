@@ -24,6 +24,8 @@ const { hijack_lease: rows } = loadGolden<{
     requester: string;
     session_owner: string;
     admin: boolean;
+    tenant: string;
+    requester_tenant: string | null;
     status: number;
   }[];
 }>("security_identity_golden.json");
@@ -31,18 +33,22 @@ const { hijack_lease: rows } = loadGolden<{
 const WORKER = "s1";
 
 /** Somebody the gate lets take a lease on this session, and an admin of no other. */
-function sessionAdmin(subject: string): HijackPrincipal {
+function sessionAdmin(subject: string, tenant: string | null = null): HijackPrincipal {
   return {
     subject_id: subject,
+    tenant_id: tenant,
     roles: new Set(["admin"]),
     scopes: new Set(["*"]),
     admin_session_scope: WORKER,
   };
 }
 
-function harness(owner: string) {
+function harness(owner: string, tenant: string | null = null) {
   const { registry } = bootstrapServer({
-    document: { auth: JWT_AUTH, sessions: [{ session_id: WORKER, owner, input_mode: "hijack", auto_start: false }] },
+    document: {
+      auth: JWT_AUTH,
+      sessions: [{ session_id: WORKER, owner, tenant_id: tenant, input_mode: "hijack", auto_start: false }],
+    },
   });
   const hub = new SessionHub();
   hub.registerWorker(WORKER, { sendText: async () => undefined }, "hijack");
@@ -55,11 +61,11 @@ function harness(owner: string) {
 }
 
 describe("a lease released while it is being announced", () => {
-  it("replays every row", () => expect(rows).toHaveLength(5));
+  it("replays every row", () => expect(rows).toHaveLength(10));
 
-  it.each(rows)("$name", async ({ acquired_by, requester, session_owner, admin, status }) => {
-    const { hub, ask } = harness(session_owner);
-    const releaser = { ...sessionAdmin(requester), admin_session_scope: admin ? null : WORKER };
+  it.each(rows)("$name", async ({ acquired_by, requester, requester_tenant, session_owner, tenant, admin, status }) => {
+    const { hub, ask } = harness(session_owner, tenant);
+    const releaser = { ...sessionAdmin(requester, requester_tenant), admin_session_scope: admin ? null : WORKER };
     const statuses: number[] = [];
     vi.spyOn(hub.router, "broadcastHijackState").mockImplementation(async () => {
       const lease = hub.registry.get(WORKER)?.hijackSession;
@@ -76,7 +82,7 @@ describe("a lease released while it is being announced", () => {
       await hub.lease.tryAcquireRest(WORKER, { owner: "o", leaseSeconds: 60, hijackId: "ab", now: hub.monotonic() });
       await hub.router.broadcastHijackState(WORKER);
     } else {
-      expect((await ask(sessionAdmin(acquired_by), "acquire")).status).toBe(200);
+      expect((await ask(sessionAdmin(acquired_by, tenant), "acquire")).status).toBe(200);
     }
 
     expect(statuses).toEqual([status]);
@@ -88,6 +94,6 @@ describe("a lease released while it is being announced", () => {
     const refused = await ask(sessionAdmin("mallory"), `${hijack_id}/release`);
     expect(refused.status).toBe(403);
     expect(await refused.json()).toEqual({ error: "Not the lease owner." });
-    expect(hub.registry.get(WORKER)?.hijackSession?.acquiredBy).toBe("alice");
+    expect(hub.registry.get(WORKER)?.hijackSession?.acquiredBy).toBe("/alice");
   });
 });

@@ -3,17 +3,17 @@
 
 //! Starting and stopping worker processes.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::process::Command;
-use tokio::sync::watch;
+use tokio::sync::Notify;
 use tokio::task::JoinSet;
 
 use super::auth::derive_agent_token;
@@ -109,6 +109,9 @@ pub enum SpawnError {
     /// The agent has a live process, or one being started.
     #[error("Agent {0} is already running")]
     AlreadyRunning(String),
+    /// It was to be started for having waited, and does not wait any more.
+    #[error("Agent {0} is not queued any more")]
+    NotQueued(String),
     /// The manager is shutting down.
     #[error("Manager is shutting down")]
     Closing,
@@ -135,12 +138,10 @@ pub enum SpawnError {
 
 /// What the supervisor remembers between passes.
 pub(super) struct Supervisor {
-    /// Launches in the background, waited for by `cancel_spawn`.
+    /// Launches in the background, ended by `cancel_spawn`.
     pub(super) launches: Mutex<JoinSet<()>>,
-    /// Watchers of agents asked to restart, with the ids they watch.
-    pub(super) restarts: Mutex<JoinSet<()>>,
-    pub(super) restarting: Mutex<HashSet<String>>,
-    pub(super) spawn_cancel: Mutex<Option<watch::Sender<bool>>>,
+    /// Told whenever an agent is not being started any more.
+    settled: Notify,
     pub(super) queued_since: Mutex<BTreeMap<String, f64>>,
     pub(super) backoff: Mutex<RespawnBackoff>,
     pub(super) naming: Mutex<Naming>,
@@ -158,9 +159,7 @@ impl Default for Supervisor {
     fn default() -> Self {
         Self {
             launches: Mutex::default(),
-            restarts: Mutex::default(),
-            restarting: Mutex::default(),
-            spawn_cancel: Mutex::default(),
+            settled: Notify::new(),
             queued_since: Mutex::default(),
             backoff: Mutex::default(),
             naming: Mutex::new(Naming {
@@ -170,12 +169,6 @@ impl Default for Supervisor {
             next_agent_index: Mutex::default(),
             last_spawn_config: Mutex::default(),
         }
-    }
-}
-
-impl Supervisor {
-    pub(super) fn abort_restarts(&self) {
-        lock(&self.restarts).abort_all();
     }
 }
 
@@ -228,17 +221,14 @@ fn read_worker_config(path: &str) -> Result<(String, Object), String> {
 
 /// Holds an agent id, and its place in the fleet, while it is being started.
 struct Reservation<'a> {
-    fleet: &'a Mutex<Fleet>,
+    manager: &'a AgentManager,
     agent_id: &'a str,
 }
 
 impl Drop for Reservation<'_> {
     fn drop(&mut self) {
-        self.fleet
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .spawning
-            .remove(self.agent_id);
+        lock(&self.manager.fleet).spawning.remove(self.agent_id);
+        self.manager.supervisor.settled.notify_waiters();
     }
 }
 
@@ -341,11 +331,45 @@ impl AgentManager {
         env.remove(worker_var);
     }
 
-    /// Claims `agent_id` for a new process.
-    fn reserve<'a>(&'a self, agent_id: &'a str) -> Result<Reservation<'a>, SpawnError> {
+    /// Runs `then` on the fleet while the agent given, or none at all, is being
+    /// started, and waits until that is so.
+    pub(super) async fn once_settled<T>(
+        &self,
+        agent_id: Option<&str>,
+        then: impl FnOnce(&mut Fleet) -> T,
+    ) -> T {
+        loop {
+            // Asked for first, so that nothing that ends meanwhile is missed.
+            let settled = self.supervisor.settled.notified();
+            {
+                let mut fleet = lock(&self.fleet);
+                let busy =
+                    agent_id.map_or(!fleet.spawning.is_empty(), |id| fleet.spawning.contains(id));
+                if !busy {
+                    return then(&mut fleet);
+                }
+            }
+            settled.await;
+        }
+    }
+
+    /// Claims `agent_id` for a new process, `waiting` if only for an agent that
+    /// is still queued.
+    fn reserve<'a>(
+        &'a self,
+        agent_id: &'a str,
+        waiting: bool,
+    ) -> Result<Reservation<'a>, SpawnError> {
         let mut fleet = lock(&self.fleet);
         if fleet.closing {
             return Err(SpawnError::Closing);
+        }
+        let is_queued = fleet
+            .agents
+            .get(agent_id)
+            .is_some_and(AgentStatus::is_queued);
+        if waiting && !is_queued {
+            return Err(SpawnError::NotQueued(agent_id.to_owned()));
         }
         // A second process under one id would orphan the first: the registry
         // holds one handle per agent.
@@ -369,7 +393,7 @@ impl AgentManager {
         }
         fleet.spawning.insert(agent_id.to_owned());
         Ok(Reservation {
-            fleet: &self.fleet,
+            manager: self,
             agent_id,
         })
     }
@@ -381,11 +405,21 @@ impl AgentManager {
     ///
     /// [`SpawnError`] saying why nothing was started.
     pub async fn spawn_agent(&self, config_path: &str, agent_id: &str) -> Result<(), SpawnError> {
+        self.start_agent(config_path, agent_id, false).await
+    }
+
+    /// Starts a worker, `waiting` if only for an agent that is still queued.
+    pub(super) async fn start_agent(
+        &self,
+        config_path: &str,
+        agent_id: &str,
+        waiting: bool,
+    ) -> Result<(), SpawnError> {
         if !is_valid_agent_id(agent_id) {
             return Err(SpawnError::InvalidAgentId);
         }
         self.note_agent_id(agent_id);
-        let _reservation = self.reserve(agent_id)?;
+        let _reservation = self.reserve(agent_id, waiting)?;
         if !Path::new(config_path).exists() {
             return Err(SpawnError::ConfigNotFound(config_path.to_owned()));
         }
@@ -459,15 +493,20 @@ impl AgentManager {
         let agent = fleet
             .agents
             .entry(agent_id.to_owned())
-            .or_insert_with(|| AgentStatus {
-                config: Some(config_path.to_owned()),
-                ..AgentStatus::new(agent_id)
-            });
+            .or_insert_with_key(|id| AgentStatus::new(id));
+        // What a restart starts it from again.
+        agent.config = Some(config_path.to_owned());
         agent.pid = Some(i64::from(process.pid()));
         "running".clone_into(&mut agent.state);
         agent.last_update_time = now;
         agent.started_at = Some(now);
+        // How the process before it ended says nothing about this one.
         agent.stopped_at = None;
+        agent.completed_at = None;
+        agent.exit_reason = None;
+        agent.error_message = None;
+        agent.error_type = None;
+        agent.error_timestamp = None;
         fleet
             .processes
             .insert(agent_id.to_owned(), Arc::new(process));
@@ -548,7 +587,12 @@ impl AgentManager {
     /// registered from outside, so that its pid is only what a worker claimed.
     pub async fn kill_agent(&self, agent_id: &str) {
         log::info("terminal.agent.killed", json!({"agent_id": agent_id}));
-        let process = lock(&self.fleet).processes.get(agent_id).cloned();
+        self.cancel_restarts(Some(agent_id)).await;
+        let process = self
+            .once_settled(Some(agent_id), |fleet| {
+                fleet.processes.get(agent_id).cloned()
+            })
+            .await;
         if let Some(process) = &process {
             self.stop_process(agent_id, process.as_ref(), STOP_TIMEOUT)
                 .await;

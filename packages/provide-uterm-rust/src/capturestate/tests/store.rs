@@ -120,7 +120,7 @@ fn a_session_that_ends_becomes_a_previous_one() {
     assert_eq!(
         serde_json::to_value(listed.summary()).unwrap(),
         json!({"id": SID, "display_name": "suokki (pts/3) [live]", "owner": "alice",
-               "ended_at": NOW + 1.0, "cols": 80, "rows": 24})
+               "tenant_id": null, "ended_at": NOW + 1.0, "cols": 80, "rows": 24})
     );
     let read = store.previous_session(SID).unwrap();
     assert_eq!(
@@ -161,6 +161,28 @@ fn an_owner_keeps_only_the_newest() {
             );
         }
     }
+}
+
+/// Two people of the same name in two tenants are two people.
+#[test]
+fn an_owner_is_one_of_a_tenant() {
+    let fixture = fixture(true, 7, 10);
+    let ended = |tenant: Option<&str>, user: &str, pid| {
+        let id = session(user, pid);
+        let mut of_tenant = definition(&id, Some("ann"));
+        of_tenant.tenant_id = tenant.map(str::to_owned);
+        fixture.store.track(of_tenant, "i");
+        fixture.store.save_screen(&id, screen("x"), &[]);
+        fixture.store.end(&id);
+    };
+    ended(None, "n", 1);
+    ended(Some("b"), "b", 1);
+    for pid in 0..=PREVIOUS_PER_OWNER {
+        ended(Some("a"), "a", pid);
+    }
+    let ids = fixture.ids();
+    assert_eq!(ids.len(), PREVIOUS_PER_OWNER + 2);
+    assert!(ids.contains(&session("n", 1)) && ids.contains(&session("b", 1)));
 }
 
 #[test]

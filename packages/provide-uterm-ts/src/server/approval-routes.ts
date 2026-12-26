@@ -11,6 +11,8 @@
  * command is typed through the lease it was submitted under, or not at all.
  */
 
+import { identityIn, identityOf } from "../auth/tenancy.ts";
+import type { StoredApprovalRequest } from "../hub/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { type FeatureRoute, refusal, type ServerFeature } from "./feature.ts";
 import type { SessionHub } from "./session-hub.ts";
@@ -63,13 +65,20 @@ export async function handleApprovalRequest(
     // The sweep comes only now and then, and what ran out of time no longer
     // waits for anybody.
     await hub.approvals.cleanupExpired();
+    const theirs: StoredApprovalRequest[] = [];
+    for (const held of hub.approvals.pending()) {
+      if (await hub.approvalFlow.isForAdmin(principal, held)) {
+        theirs.push(held);
+      }
+    }
     return Response.json(
-      hub.approvals.pending().map((held) => ({
+      theirs.map((held) => ({
         id: held.id,
         worker_id: held.workerId,
         group_id: held.groupId ?? null,
         is_fanout: held.isFanout ?? false,
         submitter_id: held.submitterId,
+        submitter_tenant_id: held.submitterTenantId,
         command: held.command,
         status: held.status,
         created_at: held.createdAt,
@@ -81,10 +90,10 @@ export async function handleApprovalRequest(
   const requestId = decoded(decision[1] as string);
   const approves = decision[2] === "approve";
   const held = hub.approvals.get(requestId);
-  if (held === undefined) {
+  if (held === undefined || !(await hub.approvalFlow.isForAdmin(principal, held))) {
     return refusal(404, "Approval request not found");
   }
-  if (held.submitterId === principal.subject_id) {
+  if (identityOf(principal) === identityIn(held.submitterTenantId, held.submitterId)) {
     return refusal(403, `Cannot ${decision[2]} your own command`);
   }
   const { delivered, detail } = await hub.approvalFlow.resolve(held.workerId, requestId, approves, reason);

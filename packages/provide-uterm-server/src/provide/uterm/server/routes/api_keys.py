@@ -127,6 +127,7 @@ def create_api_keys_router() -> APIRouter:
         revoked = store.revoke_for_tenant(key_id, tenant) if tenant else store.revoke(key_id)
         if not revoked:
             raise HTTPException(status_code=404, detail=f"unknown key: {key_id}")
+        request.app.state.uterm_visits.right_withdrawn()
         audit_event(
             "api_key.revoke",
             principal=principal.subject_id,

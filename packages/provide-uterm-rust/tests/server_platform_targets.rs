@@ -16,10 +16,12 @@ use provide_uterm::controlplane::{bootstrap, Config};
 use provide_uterm::graphical::{
     ControlPlaneRegistry, Definition, InMemoryRegistry, Registry, Scope, PAYLOAD_KEYS,
 };
-use provide_uterm::server::{seed_graphical_targets, GraphicalTargetBody, SeedError};
+use provide_uterm::server::{
+    seed_graphical_targets, GraphicalTargetBody, SeedError, MAX_BODY_BYTES,
+};
 use provide_uterm::serverconfig::{ConnectorConfig, GraphicalTargetConfig};
 use serde_json::{json, Value};
-use server_support::{config, object, token, Reply, TestServer};
+use server_support::{config, golden, object, token, Reply, TestServer};
 
 const TARGETS: &str = "/api/graphical-targets";
 
@@ -83,14 +85,15 @@ async fn a_target_lives_from_creation_to_deletion() {
         .collect();
     assert_eq!(ids, [&json!(id), &json!("static-acme")]);
 
-    let change = json!({"endpoint": "[2001:db8::1]:5902", "target_id": id});
+    let secret = "s3cret-value"; // pragma: allowlist secret
+    let change = json!({"endpoint": "[2001:db8::1]:5902", "target_id": id, "secret": secret});
     let reply = server.send("PUT", &path, &oper, Some(&change)).await;
     assert_eq!(reply.status, 200, "{}", reply.body);
     let changed = reply.json();
     assert_eq!(changed["display_name"], "Console");
     // In brackets, and good to be sent back.
     assert_eq!(changed["endpoint"], "[2001:db8::1]:5902");
-    let again = json!({"endpoint": changed["endpoint"]});
+    let again = json!({"endpoint": changed["endpoint"], "secret": secret});
     let reply = server.send("PUT", &path, &oper, Some(&again)).await;
     assert_eq!(reply.json()["endpoint"], "[2001:db8::1]:5902");
 
@@ -101,6 +104,48 @@ async fn a_target_lives_from_creation_to_deletion() {
         (reply.status, code(&reply).as_str()),
         (404, "graphical_target_not_found")
     );
+}
+
+/// Whoever sends back what they were shown does not remove what is not shown.
+#[tokio::test]
+async fn an_update_does_not_forget_a_secret() {
+    let golden = golden("graphicaltargets");
+    let updates = &golden["updates"];
+    let cases = updates["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 16);
+    let registry = Arc::new(InMemoryRegistry::new());
+    let targets = Arc::<InMemoryRegistry>::clone(&registry);
+    let server = TestServer::start_with(config(), |builder| builder.graphical(targets)).await;
+    let oper = member("oper1", "operator", "acme");
+    let with = |fields: &Value| {
+        let mut body = updates["target"].clone();
+        for (name, value) in fields.as_object().unwrap() {
+            body[name.as_str()] = value.clone();
+        }
+        body
+    };
+    let scope = Scope::for_tenant("acme").unwrap();
+    for case in cases {
+        let body = with(&case["created"]);
+        let made = server.send("POST", TARGETS, &oper, Some(&body)).await;
+        assert_eq!(made.status, 201, "{case}: {}", made.body);
+        let id = made.json()["target_id"].as_str().unwrap().to_owned();
+        let path = format!("{TARGETS}/{id}");
+        let body = with(&case["body"]);
+        let reply = server.send("PUT", &path, &oper, Some(&body)).await;
+        assert_eq!(reply.status, case["status"], "{case}: {}", reply.body);
+        let detail = reply.json().get("detail").cloned();
+        assert_eq!(detail.unwrap_or_default(), case["detail"], "{case}");
+        let stored = registry.get(&scope, &id).unwrap().unwrap();
+        let stored = json!({
+            "secret": stored.secret,
+            "ca_secret_ref": stored.ca_secret_ref,
+            "client_cert_secret_ref": stored.client_cert_secret_ref,
+            "client_key_secret_ref": stored.client_key_secret_ref,
+        });
+        assert_eq!(stored, case["stored"], "{case}");
+    }
+    server.stop().await;
 }
 
 #[tokio::test]
@@ -304,7 +349,7 @@ async fn bad_bodies_are_refused() {
         );
     }
     // Any content type will do, as in the reference, but not any size.
-    let huge = format!(r#"{{"secret":"{}"}}"#, "x".repeat(1 << 20));
+    let huge = format!(r#"{{"secret":"{}"}}"#, "x".repeat(MAX_BODY_BYTES));
     let reply = server.raw("POST", TARGETS, &headers, &huge).await;
     assert_eq!(reply.status, 413);
     let body = json!({"target_id": "another", "endpoint": "vm:1"});

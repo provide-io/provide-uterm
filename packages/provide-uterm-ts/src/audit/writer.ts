@@ -23,8 +23,12 @@ export interface AuditEvent {
   action: string;
   /** Who did it. */
   principal?: string | undefined;
+  /** The tenant that they are of: a name means somebody within one alone. */
+  tenantId?: string | null | undefined;
   /** The session it was done to, if any. */
   sessionId?: string | undefined;
+  /** The tenant that the session is of. */
+  sessionTenantId?: string | null | undefined;
   /** Where the request came from. */
   sourceIp?: string | undefined;
   /** Whatever else is worth knowing. */
@@ -159,7 +163,9 @@ export class AuditChain {
       mono_ns: new PyInt(String(this.#mono())),
       action: event.action,
       principal: event.principal ?? "",
+      tenant_id: event.tenantId ?? null,
       session_id: event.sessionId ?? "",
+      session_tenant_id: event.sessionTenantId ?? null,
       source_ip: event.sourceIp ?? "",
       detail,
       prev_hash: previous,

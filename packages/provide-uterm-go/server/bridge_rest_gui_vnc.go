@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
@@ -28,63 +29,113 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
-// humanVncServe upgrades the browser WebSocket and proxies RFB via litevirt.
-// Overridable in tests so the post-gate success path can be asserted without a
-// real ProxyVNC upstream.
-var humanVncServe = vnc.ServeHumanRelay
+// What the VNC socket is closed with. The page cannot read the HTTP status of a
+// refused upgrade, so the socket is accepted first and closed with the reason.
+const (
+	vncNoRights   = "insufficient privileges"
+	vncNoLease    = "invalid or expired hijack session"
+	vncNotHis     = "hijack lease not owned by caller"
+	vncNoUpstream = "upstream unavailable"
+)
 
-// humanVncDial, when non-nil, replaces dialLitevirtTarget for the human-relay
-// route (tests inject a fake ClientConnInterface).
-var humanVncDial func(s *Server, w http.ResponseWriter, r *http.Request, target *graphical.Definition) (grpc.ClientConnInterface, string, func() error, bool)
-
-// humanVncRelay is the resolved, pre-upgrade state for GET .../gui/vnc.
-type humanVncRelay struct {
-	WorkerID      string
-	HijackID      string
-	SessionID     string // worker session id (same as worker_id)
-	LeaseID       string // hijack_id when caller owns the lease; else ""
-	PrincipalID   string
-	PrincipalRole string
-	Target        *graphical.Definition
+// humanVncDial opens the way to the console of a target for a person; swappable in
+// tests. What it returns third closes it.
+var humanVncDial = func(ctx context.Context, s *Server, target *graphical.Definition) (grpc.ClientConnInterface, string, func() error, *consoleRefusal) {
+	conn, vmName, refused := s.dialLitevirtTarget(ctx, target)
+	if refused != nil {
+		return nil, "", nil, refused
+	}
+	return conn, vmName, conn.Close, nil
 }
 
-// handleHumanVnc is GET/WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc —
-// the production browser→litevirt human-relay path. All authz/lease/ownership/
-// target gates run before WebSocket upgrade so failures return JSON status codes.
+// handleHumanVnc is the socket /worker/{worker_id}/hijack/{hijack_id}/gui/vnc, over
+// which a person sees and drives a console. Nothing is dialled before all said yes.
+// Port of ws_gui_vnc.
 func (s *Server) handleHumanVnc(w http.ResponseWriter, r *http.Request) {
-	relay, ok := s.resolveHumanVnc(w, r)
+	workerID, hijackID, ok := bridgeParams(w, r, true)
 	if !ok {
 		return
 	}
-
-	var (
-		cc      grpc.ClientConnInterface
-		vmName  string
-		closeFn func() error
-	)
-	if humanVncDial != nil {
-		cc, vmName, closeFn, ok = humanVncDial(s, w, r, relay.Target)
-	} else {
-		var conn *grpc.ClientConn
-		conn, vmName, ok = s.dialLitevirtTarget(w, r, relay.Target)
-		if ok {
-			cc = conn
-			closeFn = conn.Close
-		}
+	over, stop := s.deps.Hub.Registry.UntilSessionEnds(workerID)
+	defer stop()
+	// Without other options it takes the pages of its own origin only.
+	viewer, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	if err != nil {
+		return // it has answered
 	}
-	if !ok {
+	p := principalOf(r)
+	if reason := s.refusesVnc(r.Context(), p, workerID, hijackID); reason != "" {
+		s.logger.Info("gui_vnc_denied", "worker_id", workerID, "hijack_id", hijackID, "reason", reason)
+		_ = viewer.Close(websocket.StatusPolicyViolation, reason)
 		return
 	}
-	if closeFn != nil {
-		defer func() { _ = closeFn() }()
+	targetID := strings.TrimSpace(r.URL.Query().Get("target_id"))
+	target, err := s.humanVncTarget(p, targetID)
+	if err != nil {
+		s.logger.Info("gui_vnc_no_target", "worker_id", workerID, "target_id", targetID, "error", err.Error())
+		_ = viewer.Close(websocket.StatusTryAgainLater, vncNoUpstream)
+		return
 	}
+	console, vmName, hangUp, refused := humanVncDial(r.Context(), s, target)
+	if refused != nil {
+		s.logger.Info("gui_vnc_upstream_unavailable", "worker_id", workerID, "target_id", targetID, "error", refused.detail)
+		_ = viewer.Close(websocket.StatusTryAgainLater, vncNoUpstream)
+		return
+	}
+	defer func() { _ = hangUp() }()
 
-	humanVncServe(
-		w, r, cc, vmName,
-		&leasePolicy{hub: s.deps.Hub, workerID: relay.WorkerID},
-		relay.SessionID, relay.LeaseID,
-		relay.PrincipalID, relay.PrincipalRole,
+	vnc.ServeHumanRelay(
+		r.Context(), viewer, over, console, vmName,
+		&leasePolicy{hub: s.deps.Hub, workerID: workerID},
+		workerID, hijackID, p.SubjectID, principalPolicyRole(p),
 	)
+}
+
+// refusesVnc is why p gets no console of the session with this lease, or nothing.
+// The lease does not stand for the right to attach one, for it outlives the right
+// that it was taken by. Port of check_vnc_relay_authz.
+func (s *Server) refusesVnc(ctx context.Context, p *serverauth.Principal, workerID, hijackID string) string {
+	// The lease is looked up last: a policy service may take its time.
+	mayAttach := s.deps.Authz.HasCapability(p, "graphical.session.attach")
+	if mayAttach {
+		session, known := s.deps.Registry.GetDefinition(ctx, workerID)
+		mayAttach = known && s.deps.Authz.CanDriveSession(p, session, "session.control.hijack")
+	}
+	lease, _ := s.deps.Hub.GetRestSession(ctx, workerID, hijackID)
+	switch {
+	case principalPolicyRole(p) == "viewer":
+		return vncNoRights
+	case lease == nil:
+		return vncNoLease
+	case lease.AcquiredBy != nil && *lease.AcquiredBy != p.SubjectID:
+		return vncNotHis
+	case !mayAttach:
+		return vncNoRights
+	}
+	return ""
+}
+
+// humanVncTarget looks up the target of that id in p's tenant, which has to be of the
+// one protocol that people are connected with.
+func (s *Server) humanVncTarget(p *serverauth.Principal, targetID string) (*graphical.Definition, error) {
+	tenant := ""
+	if p.TenantID != nil {
+		tenant = *p.TenantID
+	}
+	scope, scoped := graphical.ScopeForTenant(tenant)
+	if !scoped {
+		return nil, errors.New("the caller has no tenant")
+	}
+	target, err := s.deps.GraphicalTargets.Get(scope, targetID)
+	switch {
+	case err != nil:
+		return nil, err
+	case target == nil:
+		return nil, errors.New("there is no such target")
+	case !strings.EqualFold(strings.TrimSpace(target.Protocol), graphical.ProtocolLitevirt):
+		return nil, errors.New("the target is not a litevirt one")
+	}
+	return target, nil
 }
 
 // leasePolicy lets in input for as long as its lease is held, which the relay asks
@@ -103,89 +154,8 @@ func (p *leasePolicy) CanInject(sessionID, leaseID, principalID, principalRole s
 	return p.Strict.CanInject(sessionID, leaseID, principalID, principalRole)
 }
 
-// resolveHumanVnc enforces authz, hijack presence, lease ownership, tenant-
-// scoped target lookup, and protocol=litevirt. Writes HTTP errors and returns
-// ok=false before any WebSocket upgrade attempt.
-func (s *Server) resolveHumanVnc(w http.ResponseWriter, r *http.Request) (*humanVncRelay, bool) {
-	workerID, hijackID, ok := bridgeParams(w, r, true)
-	if !ok {
-		return nil, false
-	}
-	p := principalOf(r)
-	if p == nil {
-		detailError(w, http.StatusUnauthorized, "authentication required")
-		return nil, false
-	}
-	if !s.authorizeConsole(w, r, workerID) { // as POST gui/attach asks
-		return nil, false
-	}
-
-	hs, _ := s.deps.Hub.GetRestSession(r.Context(), workerID, hijackID)
-	if hs == nil {
-		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
-		return nil, false
-	}
-
-	// Ownership: another principal holds the lease → 403. Unbound (legacy/empty)
-	// AcquiredBy is allowed through for view-only (leaseID stays empty).
-	leaseID := ""
-	if hs.AcquiredBy != nil && *hs.AcquiredBy != "" {
-		if *hs.AcquiredBy != p.SubjectID {
-			bridgeError(w, http.StatusForbidden, "hijack lease not owned by caller")
-			return nil, false
-		}
-		leaseID = hijackID
-	}
-
-	targetID := strings.TrimSpace(r.URL.Query().Get("target_id"))
-	if targetID == "" {
-		detailError(w, http.StatusUnprocessableEntity, "target_id is required for human VNC")
-		return nil, false
-	}
-
-	tenant := ""
-	if p.TenantID != nil {
-		tenant = *p.TenantID
-	}
-	scope, scopeOK := graphical.ScopeForTenant(tenant)
-	if !scopeOK {
-		detailError(w, http.StatusForbidden, "graphical target access denied")
-		return nil, false
-	}
-
-	target, err := s.deps.GraphicalTargets.Get(scope, targetID)
-	if err != nil {
-		graphicalRouteError(w, err)
-		return nil, false
-	}
-	if target == nil {
-		detailError(w, http.StatusNotFound, "target not found")
-		return nil, false
-	}
-
-	protocol := strings.ToLower(strings.TrimSpace(target.Protocol))
-	if protocol != graphical.ProtocolLitevirt {
-		// memory / rfb (and anything else) are not served by ServeHumanRelay.
-		detailError(w, http.StatusNotImplemented, "human VNC requires litevirt protocol; got "+protocol)
-		return nil, false
-	}
-
-	return &humanVncRelay{
-		WorkerID:      workerID,
-		HijackID:      hijackID,
-		SessionID:     workerID,
-		LeaseID:       leaseID,
-		PrincipalID:   p.SubjectID,
-		PrincipalRole: principalPolicyRole(p),
-		Target:        target,
-	}, true
-}
-
 // principalPolicyRole maps RBAC roles onto the policy.Engine role rank string.
 func principalPolicyRole(p *serverauth.Principal) string {
-	if p == nil {
-		return "viewer"
-	}
 	if p.Roles.Has("admin") {
 		return "admin"
 	}
@@ -222,52 +192,52 @@ var dialConsole = (&net.Dialer{}).DialContext
 // because it cannot fail for an endpoint that was parsed.
 var newGRPCClient = grpc.NewClient
 
+// consoleRefusal is why a console is not opened, as POST gui/attach answers it.
+type consoleRefusal struct {
+	status int
+	detail string
+}
+
 // checkedConsoleAddresses passes a console's host through the connector egress
 // guard and returns the addresses that were checked, which are the only ones to
 // dial. A tenant who can name a target must not be able to name
 // 169.254.169.254. block_private_connector_targets stays off by default,
 // because reaching an internal console is the point; cloud metadata is refused
-// either way. On refusal it writes the HTTP error and returns ok=false.
+// either way.
 func (s *Server) checkedConsoleAddresses(
-	w http.ResponseWriter, r *http.Request, target *graphical.Definition, host string,
-) ([]string, bool) {
+	ctx context.Context, target *graphical.Definition, host string,
+) ([]string, *consoleRefusal) {
 	guard := s.egress
 	if guard == nil {
 		guard = NewEgressGuard(nil, nil)
 	}
 	blockPrivate := s.cfg != nil && s.cfg.Security.BlockPrivateConnectorTargets
-	addresses, err := guard.checkedConnectorAddresses(r.Context(), host, blockPrivate)
+	addresses, err := guard.checkedConnectorAddresses(ctx, host, blockPrivate)
 	if err != nil {
 		s.logger.Info("gui_attach_egress_blocked", "target", target.TargetID, "host", host, "reason", err.Error())
-		detailError(w, http.StatusForbidden, attachEgressRefused)
-		return nil, false
+		return nil, &consoleRefusal{http.StatusForbidden, attachEgressRefused}
 	}
-	return addresses, true
+	return addresses, nil
 }
 
 // dialLitevirtTarget dials a registry-backed litevirt gRPC endpoint after the
-// same egress-guard + TLS policy used by buildLitevirtSession / handleGUIAttach.
-// On failure it writes the HTTP error and returns ok=false.
-func (s *Server) dialLitevirtTarget(
-	w http.ResponseWriter, r *http.Request, target *graphical.Definition,
-) (*grpc.ClientConn, string, bool) {
+// egress-guard + TLS policy, for an attach as for a person.
+func (s *Server) dialLitevirtTarget(ctx context.Context, target *graphical.Definition) (*grpc.ClientConn, string, *consoleRefusal) {
 	vmName, _ := target.Config["vm_name"].(string)
 	host, port, err := graphical.ParseLitevirtEndpoint(target.Endpoint)
 	if err != nil {
-		detailError(w, http.StatusForbidden, "invalid endpoint: "+err.Error())
-		return nil, "", false
+		return nil, "", &consoleRefusal{http.StatusForbidden, "invalid endpoint: " + err.Error()}
 	}
-	addresses, ok := s.checkedConsoleAddresses(w, r, target, host)
-	if !ok {
-		return nil, "", false
+	addresses, refused := s.checkedConsoleAddresses(ctx, target, host)
+	if refused != nil {
+		return nil, "", refused
 	}
 
 	transport := credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
 	if insecureNoTLS, _ := target.Config["insecure_no_tls"].(bool); insecureNoTLS {
 		for _, address := range addresses {
 			if !egress.ParseIP(address).IsLoopback() {
-				detailError(w, http.StatusForbidden, "insecure_no_tls only allowed for loopback endpoints")
-				return nil, "", false
+				return nil, "", &consoleRefusal{http.StatusForbidden, "insecure_no_tls only allowed for loopback endpoints"}
 			}
 		}
 		transport = insecure.NewCredentials()
@@ -283,8 +253,7 @@ func (s *Server) dialLitevirtTarget(
 		}))
 	if err != nil {
 		s.logger.Info("gui_attach_litevirt_failed", "target", target.TargetID, "error", err.Error())
-		detailError(w, http.StatusInternalServerError, attachLitevirtFailed)
-		return nil, "", false
+		return nil, "", &consoleRefusal{http.StatusInternalServerError, attachLitevirtFailed}
 	}
-	return cc, vmName, true
+	return cc, vmName, nil
 }

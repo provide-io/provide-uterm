@@ -132,10 +132,11 @@ export class SqliteStateStore {
   /** Write what a session says about itself, replacing what was there. */
   saveSessionMeta(workerId: string, meta: Partial<SessionMetaRecord> & { tags?: unknown[] }): void {
     this.#rows(
-      "INSERT INTO session_meta(worker_id,display_name,connector_type,created_at,tags_json,visibility,owner) " +
-        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET display_name=excluded.display_name," +
+      "INSERT INTO session_meta(worker_id,display_name,connector_type,created_at,tags_json,visibility,owner,tenant_id) " +
+        "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(worker_id) DO UPDATE SET display_name=excluded.display_name," +
         "connector_type=excluded.connector_type,created_at=excluded.created_at," +
-        "tags_json=excluded.tags_json,visibility=excluded.visibility,owner=excluded.owner",
+        "tags_json=excluded.tags_json,visibility=excluded.visibility,owner=excluded.owner," +
+        "tenant_id=excluded.tenant_id",
       workerId,
       String(supplied(meta.display_name) ?? workerId),
       String(supplied(meta.connector_type) ?? "unknown"),
@@ -144,13 +145,15 @@ export class SqliteStateStore {
       JSON.stringify(supplied(meta.tags) ?? []),
       String(supplied(meta.visibility) ?? "private"),
       (meta.owner ?? null) as string | null,
+      (meta.tenant_id ?? null) as string | null,
     );
   }
 
   /** Read what a session said about itself. */
   loadSessionMeta(workerId: string): SessionMetaRecord | undefined {
     const row = this.#row(
-      "SELECT display_name,connector_type,created_at,tags_json,visibility,owner FROM session_meta WHERE worker_id=?",
+      "SELECT display_name,connector_type,created_at,tags_json,visibility,owner,tenant_id FROM session_meta " +
+        "WHERE worker_id=?",
       workerId,
     );
     if (row === undefined) {
@@ -164,6 +167,7 @@ export class SqliteStateStore {
       tags: JSON.parse(String(supplied(row.tags_json) ?? "[]")) as unknown[],
       visibility: String(supplied(row.visibility) ?? "private"),
       owner: row.owner ?? null,
+      tenant_id: row.tenant_id ?? null,
     };
   }
 
@@ -271,6 +275,13 @@ export class SqliteStateStore {
     );
   }
 
+  /** Forget the session, and write what another says that is about to have its id. */
+  forget(): void {
+    for (const table of ERASED_TABLES) {
+      this.#rows(`DELETE FROM ${table}`);
+    }
+  }
+
   /**
    * Forget the session but for when it was deleted, and write nothing any more.
    *
@@ -279,9 +290,7 @@ export class SqliteStateStore {
    * stays, so that a request arriving afterwards is told the session is gone.
    */
   erase(workerId: string, deletedAt = this.#now()): void {
-    for (const table of ERASED_TABLES) {
-      this.#rows(`DELETE FROM ${table}`);
-    }
+    this.forget();
     this.#rows(
       "INSERT INTO session_state(worker_id, deleted_at, updated_at) VALUES(?, ?, ?)",
       workerId,

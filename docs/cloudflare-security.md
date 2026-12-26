@@ -49,12 +49,84 @@ These are layered: (1) protects the RCE path structurally, (2) is the general
 guard for all mutating routes, and (3) is belt-and-suspenders that also forces a
 preflight. None requires CORS handlers or anti-CSRF tokens to be added.
 
+## Operator action — somebody has to be an admin
+
+Without an admin nobody gets a shell, sees a session that nobody described, or
+deletes many at once. A token of Cloudflare Access has no role of its own, so an
+admin is made by one of these:
+
+- **By address.** `JWT_ADMIN_EMAILS` lists the addresses of the admins, with
+  commas between them. Whose token has one of them as its `email` is an admin,
+  whatever else the token says of roles. Whole addresses are compared, in lower
+  case; there are no wildcards, and an entry that is no address keeps the Worker
+  from starting. An address with `email_verified` other than true counts for
+  nothing, and a service token never has one. The admin of a tenant, or of one
+  session (`admin_session_scope`), stays that.
+- **By a role of the identity provider**, once Access passes it on: set
+  `JWT_ROLES_CLAIM` to `custom.roles`, for example, and `JWT_ROLE_MAP` if the
+  provider calls it something else.
+
+Set the list as a secret, not in `wrangler.toml`, which others may read:
+
+```bash
+npx wrangler secret put JWT_ADMIN_EMAILS
+```
+
+Only list addresses that the provider verifies: whoever can choose the address
+in their own token chooses to be an admin.
+
 ## An admin of one session only
 
 An issuer can confine the admin role of a token to one session with the claim
 `admin_session_scope`, as on the hosted server. Whoever holds such a token is an
 admin of that session and has no admin role anywhere else. A token whose claim is
-not a session id is refused with a 401, because it was meant to be confined.
+not a session id is refused with a 401, because it was meant to be confined. The
+claim is read at the top level of a token only, not below `custom`.
+
+## Sessions belong to a tenant
+
+A session, a tunnel, a login and a connection profile store the `tenant_id` of
+whoever makes them, and the rules are those of the hosted server: see
+[Sessions belong to a tenant](security-considerations.md#sessions-belong-to-a-tenant).
+What is of another tenant answers 404, as an id that nobody has. Both are held
+to the same corpus, `tenantaccess_golden.json`.
+
+The tenant is the claim of the sign-in's token that `JWT_TENANT_CLAIM` names,
+`tenant_id` unless it is set. Cloudflare Access puts what an identity provider
+says below `custom`, and only what its settings name there: with it, set
+`JWT_TENANT_CLAIM` to `custom.tenant_id`. `JWT_ROLES_CLAIM` and `JWT_SCOPES_CLAIM`
+may be such a path, too. A claim that has the whole text for its name comes
+first, for a name may have dots of its own. A token without the claim is of no
+tenant, and one with a value that is no tenant id is refused with a 401, because
+it was meant to be confined. Have Access put nothing below `custom` that is not
+needed: what is longer than about 1 KB is cut, and a tenant that is cut off is none.
+
+- **An admin without a tenant administers the whole deployment.** That is
+  everybody whose token has the admin role and no tenant: also by
+  `JWT_DEFAULT_ROLE=admin`, and a service token with `JWT_SERVICE_TOKEN_ADMIN`.
+  Do not give the role without a tenant to somebody who is the admin of one.
+- A link to a tunnel is good for its session, whichever tenant its holder is of.
+- The id of a login (`pam-{user}-{terminal}`) does not say the tenant. While the
+  login of one tenant lasts, the same id is refused to another with a 409. The
+  next login gets a session with nothing in it of the one before.
+
+### Operator action — what is stored without a tenant
+
+What was made before sign-ins had a tenant has none, and belongs to nobody who
+has one. It cannot be given one: no request may name a tenant. An admin without
+a tenant finds it (`UTERM_URL` is the deployment, `UTERM_JWT` that admin's token):
+
+```bash
+for what in sessions profiles; do
+  curl -s -H "Authorization: Bearer $UTERM_JWT" "$UTERM_URL/api/$what" |
+    jq -r --arg what "$what" '.[] | select(.tenant_id == null) | [$what, .session_id // .profile_id, .owner // "-"] | @tsv'
+done
+```
+
+Tunnels and logins are among the sessions, as `tunnel-…` and `pam-…`. Whatever
+is still wanted is made again by somebody of the tenant; the rest is deleted
+(`DELETE /api/sessions/{id}`, `DELETE /api/profiles/{id}`). Deleting a session
+erases its recording.
 
 ## What a tunnel agent can say
 
@@ -75,9 +147,9 @@ entry of the registry. Deeper JSON gets the answer that malformed JSON gets.
 A session with the connector type `ushell` runs its commands in the Durable
 Object itself, and its id begins with `ushell-`. The commands reach every
 session and the registry (`sessions kill`, `kv set`, `kv delete`) without asking
-who types them. So only an admin of the whole deployment, by the caller's own
-sign-in and not by the claim `admin_session_scope`, makes such a session or a
-profile of one, connects to it, or gets anything of it: its terminal, its status, its
+who types them. So only an admin of the whole deployment, who is one without a
+tenant and by the caller's own sign-in, not by the claim `admin_session_scope`,
+makes such a session or a profile of one, connects to it, or gets anything of it: its terminal, its status, its
 events, its recording. That holds whoever owns it, whatever its visibility, for
 sessions from before this rule, and for ids that the registry does not know.
 Share and control links and invitations never open one, no worker or raw socket

@@ -6,12 +6,16 @@
 package manager
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 
 	ptel "github.com/provide-io/provide-telemetry/go"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 )
 
 // getLogger returns a namespaced logger, matching the Python get_logger(name).
@@ -105,7 +109,11 @@ func decodeJSONMap(r *http.Request) (map[string]any, bool) {
 	if r.Body == nil {
 		return map[string]any{}, true
 	}
-	dec := json.NewDecoder(r.Body)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil || !boundedjson.Within(raw, boundedjson.MaxDepth) {
+		return nil, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	var m map[string]any
 	if err := dec.Decode(&m); err != nil {
 		if err.Error() == "EOF" {

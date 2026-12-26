@@ -12,8 +12,9 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SessionLifecycle } from "../bridge/index.ts";
 import type { InputMode } from "../hub/index.ts";
 import type { Logger } from "../telemetry/index.ts";
-import { loadGolden } from "../testing/golden.ts";
+import { loadGolden, must } from "../testing/golden.ts";
 import { ADMIN, ask, bearer, NOW, OPERATOR, serve, VIEWER } from "../testing/served.ts";
+import { built } from "../testing/sharing.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
 import { matchesShape } from "./route-binding.ts";
 
@@ -63,6 +64,81 @@ const ids = async (server: BootstrappedServer) =>
   (await ask(server, "GET", "/api/sessions?sort=session_id&order=asc")).body.map(
     (one: { session_id: string }) => one.session_id,
   );
+
+describe("the list of the sessions", () => {
+  const list = async (query: string) => {
+    const session = (session_id: string, day: number, more: object = {}) => ({
+      session_id,
+      created_at: `2020-01-0${day}T00:00:00Z`,
+      ...more,
+    });
+    const server = serve([
+      session("a", 2, { tags: ["red"], display_name: "Zulu" }),
+      session("b", 3, { visibility: "operator", display_name: "Yankee" }),
+      session("c", 1, { connector_type: "telnet", display_name: "X-ray", tags: ["blue", "red"] }),
+    ]);
+    const { status, body } = await ask(server, "GET", `/api/sessions${query}`);
+    return status === 200 ? body.map((one: { session_id: string }) => one.session_id).join("") : [status, body.detail];
+  };
+
+  it.each([
+    ["", "bac"],
+    ["?order=asc", "cab"],
+    ["?sort=display_name", "abc"],
+    ["?sort=session_id&order=asc", "abc"],
+    ["?sort=&order=", "bac"],
+    ["?tag=red", "ac"],
+    ["?tag=blue&tag=red", "ac"],
+    ["?connector_type=telnet", "c"],
+    ["?connector_type=", "bac"],
+    ["?visibility=operator", "b"],
+    ["?state=running", ""],
+    ["?q=YAN", "b"],
+    ["?limit=1", "b"],
+    ["?limit=1&limit=+2.0", "ba"],
+    ["?limit=200&offset=1", "ac"],
+    [`?q=${"%F0%9F%98%80".repeat(200)}`, ""],
+  ])("is narrowed, put in order and cut: %s", async (query, expected) => {
+    expect(await list(query)).toBe(expected);
+  });
+
+  it("is of fifty at most, if nothing else is said", async () => {
+    const server = serve(Array.from({ length: 51 }, (_none, at) => ({ session_id: `n${at}` })));
+    expect((await ask(server, "GET", "/api/sessions")).body).toHaveLength(50);
+  });
+
+  it("is refused with all that is wrong with the question", async () => {
+    const number = "Input should be a valid integer, unable to parse string as an integer";
+    const limit = (type: string, msg: string, input: string, ctx?: object) => [
+      422,
+      [{ type, loc: ["query", "limit"], msg, input, ...(ctx && { ctx }) }],
+    ];
+    expect(await list("?limit=201")).toEqual(
+      limit("less_than_equal", "Input should be less than or equal to 200", "201", { le: 200 }),
+    );
+    expect(await list("?limit=0")).toEqual(
+      limit("greater_than_equal", "Input should be greater than or equal to 1", "0", { ge: 1 }),
+    );
+    expect(await list("?limit=")).toEqual(limit("int_parsing", number, ""));
+    expect(await list(`?limit=1e1&offset=-1&q=${"x".repeat(201)}`)).toMatchObject([
+      422,
+      [
+        { type: "string_too_long", loc: ["query", "q"], ctx: { max_length: 200 } },
+        { type: "int_parsing", loc: ["query", "limit"], msg: number },
+        { type: "greater_than_equal", loc: ["query", "offset"], ctx: { ge: 0 } },
+      ],
+    ]);
+  });
+});
+
+it("a server that is put away removes no session any more", async () => {
+  const { server, app } = built(() => serve());
+  const closed = vi.spyOn(app.sessions, "close");
+  const stop = await server.app.start();
+  expect(closed).not.toHaveBeenCalled();
+  await stop();
+  expect(closed).toHaveBeenCalledTimes(1);
+});
 
 describe("a request nobody can make sense of", () => {
   it.each(UNUSABLE.filter(isServed))("is told why: $name", async ({ method, path, body, status, detail, sessions }) => {
@@ -419,6 +495,38 @@ function auditLog(): { said: Record<string, unknown>[]; logger: Logger } {
 }
 
 describe("what is written down of who did what", () => {
+  it("names the owner alone whom the change made it, for as long as the session is there", async () => {
+    const { said, logger } = auditLog();
+    const { server, app } = built(() => serve([{ session_id: "s1", owner: "ada" }], {}, { logger }));
+    const update = vi.spyOn(app.sessions, "update");
+    update.mockImplementationOnce(async () => {
+      server.registry.remove("s1");
+      return {} as never;
+    });
+    await ask(server, "PATCH", S1, { owner: "eve" });
+    server.registry.add({ ...must(serve([{ session_id: "s1" }]).registry.definition("s1"), "s1"), owner: "ada" });
+    // Somebody else makes them the owner while the name is changed.
+    update.mockImplementationOnce(async () => {
+      server.registry.replace({ ...must(server.registry.definition("s1"), "s1"), owner: "eve" });
+      return {} as never;
+    });
+    await ask(server, "PATCH", S1, { display_name: "x" });
+    expect(said).toEqual([]);
+  });
+
+  it("notes a description, or that there is none", async () => {
+    const server = serve();
+    await server.runtimes.start("s1");
+    await ask(server, "POST", `${S1}/annotate`, { label: "a" });
+    await ask(server, "POST", `${S1}/annotate`, { label: "b", description: "why" });
+    const events = [...must(server.hub.registry.get("s1"), "the worker").events];
+    const notes = events
+      .filter(({ type }) => type === "annotation")
+      .map(({ data }) => (data as Record<string, unknown>).description);
+    expect(notes).toEqual(["", "why"]);
+    await server.runtimes.stopAll();
+  });
+
   it("names each change", async () => {
     const { said, logger } = auditLog();
     const server = serve([], {}, { logger });
@@ -445,7 +553,9 @@ describe("what is written down of who did what", () => {
     const server = serve([{ session_id: "s1", owner: "ada" }], {}, { logger });
     expect((await ask(server, "PATCH", S1, body, bearer("root", ["admin"]))).status).toBe(status);
     expect(
-      said.map(({ action, detail, principal, session_id }) => ({ action, detail, principal, session_id })),
+      said.map(({ action, detail, principal, tenant_id, session_id, session_tenant_id }) => ({
+        ...{ action, detail, principal, tenant_id, session_id, session_tenant_id },
+      })),
     ).toEqual(records);
   });
 });

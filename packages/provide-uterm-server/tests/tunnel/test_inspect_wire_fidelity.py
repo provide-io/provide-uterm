@@ -22,6 +22,7 @@ import uvicorn
 import websockets.asyncio.server
 
 from provide.uterm.cli.inspect import _run_inspect
+from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.tunnel.http_proxy import (
     format_log_line,
     forwarded_request_headers,
@@ -104,6 +105,7 @@ async def wire(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[_Wire]:
             )
         )
         server = await asyncio.wait_for(started, timeout=5)
+        assert server.config.timeout_graceful_shutdown == TerminalDefaults.SHUTDOWN_LIMIT_S
         wire.proxy_port = server.servers[0].sockets[0].getsockname()[1]
         wire.action = {"action": "forward"}
         yield wire

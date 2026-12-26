@@ -11,7 +11,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as gui from "../gui/index.ts";
 import { listeningConsole, takenOver } from "../testing/console.ts";
 import { must } from "../testing/golden.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { litevirtHost } from "../testing/litevirt.ts";
+import { recording } from "../testing/recording-logger.ts";
 import { ask, bearer, converse, serve } from "../testing/served.ts";
 import { as, sharing } from "../testing/sharing.ts";
 import type { FakeSocket } from "../testing/socket-harness.ts";
@@ -34,19 +36,28 @@ const MOVED = [5, 1, 0, 20, 0, 30];
 const MOVED_UP = [5, 0, ...MOVED.slice(2)];
 const UPDATE = [3, 0, 0, 0, 0, 0, 0, 8, 0, 4];
 
+const log = recording();
+/** What the log says of consoles since this was last asked. */
+const logged = () =>
+  log.lines
+    .splice(0)
+    .flatMap(({ level, event, fields }) => (event.startsWith("gui_vnc") ? [[level, event, fields]] : []));
+
 afterEach(() => {
+  logged();
   vi.useRealTimers();
   vi.mocked(gui.dialConsole).mockReset();
 });
 
 function build(endpoint = "127.0.0.1:1", document: Record<string, unknown> = {}): BootstrappedServer {
-  return serve([{ session_id: "s1", input_mode: "hijack" }], {
+  const settings = {
     graphical_targets: [
       { target_id: "console", tenant_id: "acme", protocol: "rfb", target_address: endpoint },
       { target_id: "stub", tenant_id: "acme", protocol: "memory" },
     ],
     ...document,
-  });
+  };
+  return serve([{ session_id: "s1", tenant_id: "acme", input_mode: "hijack" }], settings, { logger: log.logger });
 }
 
 async function open(server: BootstrappedServer, path: string, who = ROOT): Promise<FakeSocket> {
@@ -119,6 +130,21 @@ describe("a console in a browser", () => {
     return { server, socket, heard, console: must(sockets[0], "the console's socket") };
   }
 
+  it("ends with the right to it, and lets go of what was held down", async () => {
+    const { endpoint, heard } = await listeningConsole(Buffer.from(SCREEN));
+    const server = build(endpoint, { auth: { ...JWT_AUTH, api_keys_enabled: true } });
+    const { body: made } = await ask(server, "POST", "/api/keys", { name: "k", scopes: ["admin"] }, ROOT);
+    const program = { "x-api-key": made.key };
+    const socket = await open(server, `${await takenOver(server, program)}/gui/vnc?target_id=console`, program);
+    await say(socket, ...HELLO, ...KEY);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...KEY)));
+    expect((await ask(server, "DELETE", `/api/keys/${made.key_id}`, undefined, ROOT)).status).toBe(200);
+    const closed = { code: 4403, reason: "your access to this session has changed" };
+    await vi.waitFor(() => expect(socket.closed).toEqual(closed));
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...KEY_UP)));
+    await socket.leave();
+  });
+
   it.each(ENDINGS)("has let go of what was held down once the lease %s", async (_what, end) => {
     const { server, socket, heard } = await held(...KEY, ...SHIFT, ...KEY, ...CLICK, ...MOVED);
     await end(server);
@@ -136,6 +162,8 @@ describe("a console in a browser", () => {
     await socket.leave();
     await ended;
     expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...CLICK, ...KEY_UP, ...CLICK_UP));
+    expect(socket.closed).toEqual({ code: 1000, reason: "eof" });
+    expect(logged()).toEqual([]);
   });
 
   it.each([false, true])("hears that it was let go though it is still drawing, page gone: %s", async (gone) => {
@@ -167,9 +195,36 @@ describe("a console in a browser", () => {
     const left = socket.leave();
     await vi.advanceTimersByTimeAsync(CONSOLE_CLOSE_TIMEOUT_MS - 1);
     expect([still.writableEnded, still.destroyed]).toEqual([true, false]);
+    // It may still draw or fail, though nobody looks.
+    for (let count = 0; count < 3; count += 1) {
+      still.push("drawn");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(still.readableLength).toBe(0);
+    }
+    expect(() => still.emit("error", new Error("reset"))).not.toThrow();
     await vi.advanceTimersByTimeAsync(1);
     expect(still.destroyed).toBe(true);
     await left;
+  });
+
+  it("leaves no timer behind when it closes", async () => {
+    const server = build();
+    const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;
+    const consoles = [false, true].map((isCut) => {
+      const console = new Duplex({ read: () => undefined, write: (_chunk, _encoding, done) => done() });
+      return { console, end: () => (isCut ? console.destroy() : console.push(null)) };
+    });
+    for (const { console, end } of consoles) {
+      vi.mocked(gui.dialConsole).mockResolvedValue(console);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const before = vi.getTimerCount();
+      const socket = await open(server, path);
+      await say(socket, ...HELLO, ...KEY);
+      end();
+      await vi.waitFor(() => expect([console.destroyed, socket.closed?.code]).toEqual([true, 1000]));
+      expect(vi.getTimerCount()).toBe(before);
+      vi.useRealTimers();
+    }
   });
 
   it.each(ENDINGS)("hears nothing more once the lease %s, and is still shown", async (_what, end) => {
@@ -211,6 +266,7 @@ describe("a console in a browser", () => {
     await say(socket, ...KEY);
     await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...KEY)));
     await socket.leave();
+    expect(logged()).toEqual([["warn", "gui_vnc_text_frame_undecodable", { worker_id: "s1" }]]);
   });
 
   it("is over when the console goes away", async () => {
@@ -232,6 +288,15 @@ describe("a console in a browser", () => {
     expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...KEY_UP));
   });
 
+  it("goes on when another session is deleted", async () => {
+    const { server, socket } = await held(...KEY);
+    const other = { session_id: "s2", connector_type: "shell", auto_start: false };
+    expect((await ask(server, "POST", "/api/sessions", other, ROOT)).status).toBe(200);
+    expect((await ask(server, "DELETE", "/api/sessions/s2", undefined, ROOT)).status).toBe(200);
+    expect(socket.closed).toBeUndefined();
+    await socket.leave();
+  });
+
   it("is over with its session when another page of it was closed before", async () => {
     const { endpoint } = await listeningConsole(Buffer.from(SCREEN));
     const server = build(endpoint);
@@ -244,6 +309,7 @@ describe("a console in a browser", () => {
     await pages[0].leave();
     await ask(server, "DELETE", "/api/sessions/s1", undefined, ROOT);
     await vi.waitFor(() => expect(pages[1].closed).toEqual({ code: 1000, reason: "session ended" }));
+    expect(pages[0].closed).toEqual({ code: 1000, reason: "eof" });
   });
 
   it("is over when its session is deleted while it is dialled", async () => {
@@ -277,8 +343,11 @@ describe("a console in a browser", () => {
     await say(gone, ...HELLO);
     await vi.waitFor(() => expect(gone.bytes).toEqual(SCREEN));
     gone.broken = true;
+    logged();
     sockets[1]?.write(Buffer.of(7));
     await vi.waitFor(() => expect(gone.closed).toEqual({ code: 1000, reason: "eof" }));
+    // That is how most of them end.
+    expect(logged()).toEqual([]);
   });
 
   it("is over when the console takes nothing more", async () => {
@@ -289,6 +358,8 @@ describe("a console in a browser", () => {
     const socket = await open(server, path);
     await say(socket, ...HELLO);
     await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1000, reason: "eof" }));
+    await socket.leave();
+    expect(logged()).toEqual([["warn", "gui_vnc_relay_error", { worker_id: "s1", error: "gone" }]]);
   });
 
   it("is given up when the console stops reading", async () => {
@@ -305,6 +376,9 @@ describe("a console in a browser", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(stuck.destroyed).toBe(true);
     expect(socket.closed).toEqual({ code: 1000, reason: "eof" });
+    await socket.leave();
+    const error = "the console has stopped reading";
+    expect(logged()).toEqual([["warn", "gui_vnc_relay_error", { worker_id: "s1", error }]]);
   });
 });
 
@@ -319,6 +393,7 @@ describe("a console that a browser does not get", () => {
     const socket = await open(server, `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`, who);
     await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1008, reason }));
     expect(sockets).toHaveLength(0);
+    expect(logged()).toEqual([["info", "gui_vnc_denied", { worker_id: "s1", reason }]]);
   });
 
   it.each([
@@ -335,9 +410,11 @@ describe("a console that a browser does not get", () => {
 
   it("is refused to its owner who is no admin, who may not take the session over either", async () => {
     const { endpoint, sockets } = await listeningConsole();
-    const server = build(endpoint, { sessions: [{ session_id: "s1", owner: "olga", input_mode: "hijack" }] });
+    const server = build(endpoint, {
+      sessions: [{ session_id: "s1", tenant_id: "acme", owner: "olga", input_mode: "hijack" }],
+    });
     await takenOver(server, ROOT);
-    must(server.hub.registry.get("s1")?.hijackSession, "the lease").acquiredBy = "olga";
+    must(server.hub.registry.get("s1")?.hijackSession, "the lease").acquiredBy = "acme/olga";
     const lease = `/worker/s1/hijack/${server.hub.registry.get("s1")?.hijackSession?.hijackId}`;
     const socket = await open(server, `${lease}/gui/vnc?target_id=console`, bearer("olga", ["operator"], "acme"));
     await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1008, reason: "insufficient privileges" }));
@@ -369,10 +446,17 @@ describe("a console that a browser does not get", () => {
     const server = build(undefined, document);
     const socket = await open(server, `${await takenOver(server, ROOT)}/gui/vnc${query}`);
     await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1013, reason: "upstream unavailable" }));
+    const target_id = query === "" ? null : query.slice("?target_id=".length);
+    const why = { worker_id: "s1", target_id, error: expect.stringMatching(/./) };
+    expect(logged()).toEqual([["warn", "gui_vnc_upstream_unavailable", why]]);
   });
 
   it("is no page's whose path is none", async () => {
-    expect(await converse(build(), "/worker/a%20b/hijack/abc/gui/vnc", ROOT)).toBe(422);
-    expect(await converse(build(), "/worker/s1/hijack/XYZ/gui/vnc", ROOT)).toBe(422);
+    for (const path of ["/worker/a%20b/hijack/abc/gui/vnc", "/worker/s1/hijack/XYZ/gui/vnc"]) {
+      const answer = await build().app.upgrade(new Request(`http://127.0.0.1${path}`, { headers: ROOT }));
+      expect(answer).toBeInstanceOf(Response);
+      const { status } = answer as Response;
+      expect([status, await (answer as Response).json()]).toEqual([422, { detail: "invalid route path parameters" }]);
+    }
   });
 });

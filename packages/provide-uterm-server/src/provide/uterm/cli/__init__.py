@@ -124,7 +124,13 @@ def _cmd_proxy(args: argparse.Namespace) -> None:
         app.mount("/static", StaticFiles(directory=str(_FRONTEND_DIR)), name="frontend")
         print(f"  terminal   http://{args.bind}:{args.port}/")
 
-    uvicorn.run(app, host=args.bind, port=args.port, log_level="warning")
+    uvicorn.run(
+        app,
+        host=args.bind,
+        port=args.port,
+        log_level="warning",
+        timeout_graceful_shutdown=TerminalDefaults.SHUTDOWN_LIMIT_S,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -113,11 +113,14 @@ export class SessionRegistry {
   readonly #definitions = new Map<string, SessionDefinition>();
   readonly #states = new Map<string, SessionRuntimeState>();
   readonly #lives = new Map<string, symbol>();
+  /** Those it was made with, for as long as they are there. */
+  readonly #configured = new Set<string>();
   readonly #recordingEnabledByDefault: boolean;
 
   constructor(definitions: readonly SessionDefinition[], recordingEnabledByDefault: boolean) {
     for (const definition of definitions) {
       this.add(definition);
+      this.#configured.add(definition.session_id);
     }
     this.#recordingEnabledByDefault = recordingEnabledByDefault;
   }
@@ -138,6 +141,11 @@ export class SessionRegistry {
    */
   life(sessionId: string): symbol | undefined {
     return this.#lives.get(sessionId);
+  }
+
+  /** Whether a session is one of the configuration, and not another that was made since under its id. */
+  isConfigured(sessionId: string): boolean {
+    return this.#configured.has(sessionId);
   }
 
   /** One session's status, or nothing when no session has that id. */
@@ -179,6 +187,7 @@ export class SessionRegistry {
     this.#definitions.delete(sessionId);
     this.#states.delete(sessionId);
     this.#lives.delete(sessionId);
+    this.#configured.delete(sessionId);
   }
 
   /** Move a session to a new runtime state. One that is gone has none. */

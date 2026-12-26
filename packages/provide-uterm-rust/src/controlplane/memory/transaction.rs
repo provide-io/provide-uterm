@@ -12,7 +12,8 @@ use crate::controlplane::limits::{rows, time, MAX_GRAPHICAL_TARGETS, MAX_PENDING
 use crate::controlplane::{
     ApprovalRecord, ApprovalState, ApprovalStore, ControlPlaneError, GraphicalTargetRecord,
     GraphicalTargetStore, LeaseRecord, LeaseStore, LifecycleState, Result, ResumeTokenRecord,
-    SessionRecord, SessionStore, SessionTokenRecord, TokenStore, Transaction,
+    SessionRecord, SessionStore, SessionTokenRecord, SshKeyRecord, SshKeyStore, TokenStore,
+    Transaction,
 };
 
 /// The tables as they were at begin, and as this transaction left them.
@@ -94,6 +95,10 @@ impl Transaction for MemoryTransaction {
     }
 
     fn graphical_target_store(&mut self) -> &mut dyn GraphicalTargetStore {
+        self
+    }
+
+    fn ssh_key_store(&mut self) -> &mut dyn SshKeyStore {
         self
     }
 }
@@ -268,4 +273,63 @@ impl GraphicalTargetStore for MemoryTransaction {
     fn delete_graphical_target(&mut self, target_id: &str) -> Result<bool> {
         Ok(self.write()?.graphical_targets.remove(target_id).is_some())
     }
+}
+
+impl SshKeyStore for MemoryTransaction {
+    fn add_ssh_key(&mut self, record: &SshKeyRecord) -> Result<bool> {
+        record.validate()?;
+        if self.read()?.ssh_keys.contains_key(&record.fingerprint) {
+            return Ok(false);
+        }
+        let keys = &mut self.write()?.ssh_keys;
+        keys.insert(record.fingerprint.clone(), record.clone());
+        Ok(true)
+    }
+
+    fn update_ssh_key(&mut self, record: &SshKeyRecord) -> Result<bool> {
+        record.validate()?;
+        let Some(stored) = self.write()?.ssh_keys.get_mut(&record.fingerprint) else {
+            return Ok(false);
+        };
+        record.role.clone_into(&mut stored.role);
+        stored.last_seen_at = record.last_seen_at;
+        stored.last_used_at = record.last_used_at;
+        Ok(true)
+    }
+
+    fn get_ssh_key(&self, fingerprint: &str) -> Result<Option<SshKeyRecord>> {
+        Ok(self.read()?.ssh_keys.get(fingerprint).cloned())
+    }
+
+    fn list_ssh_keys(
+        &self,
+        tenant_id: Option<&str>,
+        subject_id: Option<&str>,
+    ) -> Result<Vec<SshKeyRecord>> {
+        let is_theirs = |row: &&SshKeyRecord| {
+            row.tenant_id.as_deref() == tenant_id
+                && subject_id.is_none_or(|subject| row.subject_id == subject)
+        };
+        let rows = self.read()?.ssh_keys.values().filter(is_theirs);
+        Ok(oldest_first(rows))
+    }
+
+    fn list_every_ssh_key(&self) -> Result<Vec<SshKeyRecord>> {
+        Ok(oldest_first(self.read()?.ssh_keys.values()))
+    }
+
+    fn count_ssh_keys(&self) -> Result<u64> {
+        Ok(count(self.read()?.ssh_keys.len()))
+    }
+
+    fn delete_ssh_key(&mut self, fingerprint: &str) -> Result<bool> {
+        Ok(self.write()?.ssh_keys.remove(fingerprint).is_some())
+    }
+}
+
+/// As for the approvals: the table iterates by fingerprint, which breaks a tie.
+fn oldest_first<'a>(rows: impl Iterator<Item = &'a SshKeyRecord>) -> Vec<SshKeyRecord> {
+    let mut keys: Vec<_> = rows.cloned().collect();
+    keys.sort_by(|a, b| a.created_at.total_cmp(&b.created_at));
+    keys
 }

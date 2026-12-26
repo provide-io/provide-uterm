@@ -154,10 +154,12 @@ mod connection;
 mod core;
 mod cors;
 mod error;
+mod gateways;
 mod metrics;
 mod middleware;
 mod models;
 mod pathvalidate;
+pub(crate) mod places;
 mod posture;
 mod presence;
 mod query;
@@ -182,11 +184,13 @@ mod wsframe;
 
 pub use self::core::ServerCore;
 pub use auth::{AdminPrincipal, AuthPrincipal, WorkerAccess};
+pub(crate) use body::with_whole_body;
 pub use body::{read_body, BodyShape, JsonBody, BODY_TIMEOUT, MAX_BODY_BYTES};
 pub use error::{
     json_of, json_response, ApiError, Invalid, GUI_FAILED, HUB_FAILED, SERVER_FAILED,
     SESSION_FAILED,
 };
+pub use gateways::{validate_gateways, GatewaySettingsError};
 pub use metrics::{Metrics, INITIAL_METRICS};
 pub use middleware::RequestId;
 pub use models::{
@@ -196,6 +200,7 @@ pub use pathvalidate::{
     invalid_path_param, is_valid_hijack_id, is_valid_id, is_valid_route_id, HijackPath, PathId,
     PathIds, SessionId, WorkerId, HIJACK_ID_PATTERN, ID_PATTERN, MAX_ID_BYTES, MAX_ROUTE_ID_BYTES,
 };
+pub use places::DRAIN_TIMEOUT;
 pub use posture::security_posture;
 pub use query::QueryParams;
 pub use registry::{
@@ -207,12 +212,11 @@ pub use routes_admin::{ShareCheck, WebhookOptions, WebhookRecordingStore, Webhoo
 pub(crate) use routes_pages::terminal_page;
 pub use routes_platform::{seed_graphical_targets, GraphicalTargetBody, SeedError};
 pub use routes_tunnels::TunnelMessage;
-pub use serve::{
-    Server, DRAIN_TIMEOUT, HEADER_TIMEOUT, MAX_CONNECTIONS, MAX_HEAD_BYTES, ON_STARTED_TIMEOUT,
-};
+pub use serve::{Server, HEADER_TIMEOUT, MAX_CONNECTIONS, MAX_HEAD_BYTES, ON_STARTED_TIMEOUT};
 pub use state::{AppState, RoutesFn, ServerBuilder, ServerState, StartedHook};
 pub use testmode::TEST_MODE_ENV;
 pub use ushell_web::ushell_web;
+pub(crate) use ws_conn::Handshake;
 pub use ws_conn::{
     worker_conn, AdmittedBrowser, WsMessage, WsReader, WsSender, WsUpgrade, CLOSE_GRACE,
     CLOSE_TIMEOUT,

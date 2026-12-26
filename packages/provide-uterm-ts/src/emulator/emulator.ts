@@ -208,6 +208,17 @@ export class TerminalEmulator {
     return rows + screenStateSuffix(this.#screen, { charsets: this.#utf8 !== undefined });
   }
 
+  /**
+   * Hand `sink` each row that scrolls off the top of the main screen.
+   *
+   * Only the visible screen is kept here: whoever wants the history that a
+   * terminal lets its user scroll back through keeps it, from these rows, as
+   * plain text. Nothing stops it. A reset leaves it in place.
+   */
+  setScrollbackSink(sink: ((row: string) => void) | undefined): void {
+    this.#screen.scrolledOff = sink;
+  }
+
   /** Reset the terminal to its initial state. */
   reset(): void {
     this.#screen.reset();

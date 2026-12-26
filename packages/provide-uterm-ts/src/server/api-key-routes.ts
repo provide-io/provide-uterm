@@ -23,7 +23,9 @@ import {
   type ServerFeature,
   settingsOf,
 } from "./feature.ts";
+import { visitsOf } from "./open-doors.ts";
 import { jsonObject, wholeNumber } from "./request-body.ts";
+import { tenantNamed } from "./session-access.ts";
 
 /** The shortest life a key may have, in seconds. */
 const MIN_LIFETIME_S = 60;
@@ -81,14 +83,15 @@ async function create(app: AppServices, call: RouteCall): Promise<Response> {
   if (scopes instanceof Response) {
     return scopes;
   }
-  if ("tenant_id" in body) {
-    return refusal(422, "tenant_id is server-assigned and cannot be supplied");
+  const named = tenantNamed(body);
+  if (named !== undefined) {
+    return named;
   }
   const expiresInS = wholeNumber(body, "expires_in_s");
   if (expiresInS instanceof Response) {
     return expiresInS;
   }
-  if (expiresInS !== undefined && expiresInS < MIN_LIFETIME_S) {
+  if ((expiresInS ?? MIN_LIFETIME_S) < MIN_LIFETIME_S) {
     return refusal(422, `expires_in_s must be >= ${MIN_LIFETIME_S}`);
   }
   const { tenant_id: tenant } = call.principal;
@@ -115,7 +118,8 @@ async function revoke(app: AppServices, call: RouteCall): Promise<Response> {
   if (!(tenant ? app.apiKeys.revokeForTenant(keyId, tenant) : app.apiKeys.revoke(keyId))) {
     return refusal(404, `unknown key: ${keyId}`);
   }
-  auditEvent(app, call, "api_key.revoke", "", { key_id: keyId });
+  visitsOf(app).rightWithdrawn();
+  auditEvent(app, call, "api_key.revoke", "", { key_id: keyId, tenant_id: app.apiKeys.tenantOf(keyId) });
   return Response.json({ ok: true, key_id: keyId });
 }
 

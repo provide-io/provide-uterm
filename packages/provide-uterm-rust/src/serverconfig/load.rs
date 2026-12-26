@@ -78,13 +78,23 @@ pub fn config_from_mapping(
     if let Some(ConfigValue::List(sessions)) = data.get_mut("sessions") {
         sessions.retain(|entry| entry.as_table().is_some());
     }
+    let server = data.get("server").and_then(ConfigValue::as_table);
+    let url = server.and_then(|server| server.get("public_base_url"));
+    let names_address = matches!(url, Some(ConfigValue::Str(url)) if !url.is_empty());
     let defaults = UtermServerConfig::default().to_value();
     let merged = match &defaults {
         ConfigValue::Table(defaults) => deep_merge(defaults, &data),
         _ => data,
     };
-    UtermServerConfig::read_with(&ConfigValue::Table(merged), &options.connector_types)
-        .map_err(ConfigError::Invalid)
+    let config =
+        UtermServerConfig::read_with(&ConfigValue::Table(merged), &options.connector_types);
+    let mut config = config.map_err(ConfigError::Invalid)?;
+    if !names_address {
+        // It came from the defaults, which have one of their own.
+        let url = config.server.public_base_url.clone();
+        config.server.assume_public_base_url(url);
+    }
+    Ok(config)
 }
 
 /// Reads a TOML document.

@@ -28,7 +28,8 @@
       "created_at",
       "tags_json",
       "visibility",
-      "owner"
+      "owner",
+      "tenant_id"
     ],
     "session_state": [
       "worker_id",
@@ -164,6 +165,7 @@
           "a",
           "b"
         ],
+        "tenant_id": null,
         "visibility": "private"
       },
       "meta": {
@@ -187,6 +189,7 @@
         "display_name": "w1",
         "owner": null,
         "tags": [],
+        "tenant_id": null,
         "visibility": "private"
       },
       "meta": {},
@@ -200,6 +203,7 @@
         "display_name": "w1",
         "owner": null,
         "tags": [],
+        "tenant_id": null,
         "visibility": "private"
       },
       "meta": {
@@ -218,6 +222,7 @@
         "display_name": "x",
         "owner": null,
         "tags": [],
+        "tenant_id": null,
         "visibility": "private"
       },
       "meta": {
@@ -234,6 +239,7 @@
         "display_name": "w1",
         "owner": null,
         "tags": [],
+        "tenant_id": null,
         "visibility": "private"
       },
       "meta": {
@@ -249,6 +255,7 @@
         "display_name": "héllo → ✓",
         "owner": null,
         "tags": [],
+        "tenant_id": null,
         "visibility": "private"
       },
       "meta": {
@@ -265,6 +272,7 @@
       "display_name": "second",
       "owner": null,
       "tags": [],
+      "tenant_id": null,
       "visibility": "private"
     },
     "missing": null,

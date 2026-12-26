@@ -5,10 +5,11 @@ import base64
 import math
 import re
 import time
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.uterm.json_nesting import loads
+from provide.uterm.server.api_keys import canonical_tenant_id
+from provide.uterm.server.bridge.identity import Principal
 
 # Module-level JWKS cache: url → (fetched_at, jwks_dict).
 # Avoids a network round-trip on every authenticated request within the same
@@ -61,17 +62,6 @@ class JwtValidationError(ValueError):
 
 _ADMIN_SESSION_SCOPE_CLAIM = "admin_session_scope"
 _ADMIN_SESSION_SCOPE = re.compile(r"[A-Za-z0-9_-]{1,128}")
-
-
-@dataclass(slots=True)
-class Principal:
-    subject_id: str
-    # What they are everywhere. Whoever is an admin of one session only is none here.
-    roles: tuple[str, ...]
-    admin_of: str | None = None
-
-    def is_admin_of(self, session_id: str) -> bool:
-        return "admin" in self.roles or self.admin_of == session_id
 
 
 def _b64url_decode(data: str) -> bytes:
@@ -391,10 +381,61 @@ def _principal_from_claims(claims: dict[str, Any], config: JwtConfig) -> Princip
         roles: tuple[str, ...] = ("admin",)
     else:
         roles = _extract_roles(claims, config)
+        if _is_an_admin_by_address(claims, config):
+            roles = (*roles, "admin")
     scope = _admin_session_scope(claims)
-    if scope is None or "admin" not in roles:
-        return Principal(subject_id=sub, roles=roles)
-    return Principal(subject_id=sub, roles=tuple(role for role in roles if role != "admin"), admin_of=scope)
+    # What somebody is everywhere. Whoever is an admin of one session only is none there.
+    everywhere = frozenset(roles) - ({"admin"} if scope is not None else set())
+    return Principal(
+        subject_id=sub,
+        tenant_id=_tenant(claims, config),
+        roles=everywhere,
+        admin_session_scope=scope if "admin" in roles else None,
+    )
+
+
+def _is_an_admin_by_address(claims: dict[str, Any], config: JwtConfig) -> bool:
+    """Whether a person's token has one of the addresses that ``JWT_ADMIN_EMAILS`` lists.
+
+    Whole addresses are compared, in lower case. One that the identity provider
+    says it did not verify is anybody's, and a service has none.
+    """
+    email = claims.get("email")
+    if not isinstance(email, str) or not email.isascii() or claims.get("common_name"):
+        return False
+    verified = (_claim(claims, "email_verified"), _claim(claims, "custom.email_verified"))
+    return all(said is None or said is True or said == "true" for said in verified) and (
+        email.strip().lower() in config.jwt_admin_emails
+    )
+
+
+def _claim(claims: object, name: str) -> Any:
+    """The claim of that *name*, which may be the path to one below others, as ``custom.roles``.
+
+    Cloudflare Access puts what an identity provider says below ``custom``. A
+    name may have dots of its own, as that of ``https://example.com/roles``: a
+    claim whose name is all that is left of the path comes first.
+    """
+    if not isinstance(claims, dict):
+        return None
+    if name in claims:
+        return claims[name]
+    first, dot, below = name.partition(".")
+    return _claim(claims.get(first), below) if dot else None
+
+
+def _tenant(claims: dict[str, Any], config: JwtConfig) -> str | None:
+    """The tenant that the token says, ``None`` if it says none.
+
+    As on the hosted server. One that cannot be was meant to confine whoever
+    holds the token, so the token is refused.
+    """
+    raw = _claim(claims, config.jwt_tenant_claim)
+    said = "" if raw is None else str(raw).strip()
+    tenant = canonical_tenant_id(said)
+    if said and tenant is None:
+        raise JwtValidationError(f"invalid {config.jwt_tenant_claim} claim")
+    return tenant
 
 
 def _admin_session_scope(claims: dict[str, Any]) -> str | None:
@@ -433,9 +474,9 @@ def _apply_role_map(roles: tuple[str, ...], config: JwtConfig) -> tuple[str, ...
 
 def _extract_roles(claims: dict[str, Any], config: JwtConfig) -> tuple[str, ...]:
     """Extract roles from JWT claims with fallback to scopes."""
-    roles = _parse_roles_claim(claims.get(getattr(config, "jwt_roles_claim", "roles"), []))
+    roles = _parse_roles_claim(_claim(claims, config.jwt_roles_claim))
     if not roles:
-        raw_scope = claims.get(getattr(config, "jwt_scopes_claim", "scope"), "")
+        raw_scope = _claim(claims, config.jwt_scopes_claim)
         if isinstance(raw_scope, str) and raw_scope:
             roles = tuple(part.strip() for part in raw_scope.split() if part.strip())
     return _apply_role_map(roles, config)

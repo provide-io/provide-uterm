@@ -185,7 +185,7 @@ async def test_invalid_route_def_parameter_returns_422() -> None:
 async def test_pam_route_def_denies_viewer_before_capability() -> None:
     from provide.uterm.cloudflare.entry.handlers import _route_request
 
-    viewer = Principal(subject_id="viewer", roles=("viewer",))
+    viewer = Principal(subject_id="viewer", roles=frozenset({"viewer"}))
     with patch("provide.uterm.cloudflare.entry.auth._decode_jwt_principal", new=AsyncMock(return_value=viewer)):
         response = await _route_request(_request("/api/pam-events", "POST"), SimpleNamespace(), _config())
 

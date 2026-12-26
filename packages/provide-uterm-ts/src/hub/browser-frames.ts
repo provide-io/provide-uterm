@@ -6,9 +6,15 @@
 /** What a browser is sent, as one of its session's browsers. */
 
 import { encodeControlFrame, encodeTerminalData } from "../control-channel/index.ts";
+import {
+  MSG_CONTROL_TRANSFER,
+  MSG_PRESENCE_LEAVE,
+  MSG_PRESENCE_SYNC,
+  MSG_PRESENCE_UPDATE,
+} from "../deckmux/protocol.ts";
 import { makeHijackStateFrame } from "../frames/index.ts";
 import { monoToWall } from "./frames.ts";
-import type { Connection, WorkerTermState } from "./models.ts";
+import type { Connection, HijackSession, WorkerTermState } from "./models.ts";
 
 /** It says something else to its owner than to the rest. */
 export const HIJACK_STATE_FRAME_TYPE = "hijack_state";
@@ -22,7 +28,7 @@ export const HIJACK_STATE_FRAME_TYPE = "hijack_state";
  * render its JSON onto the user's screen.
  */
 export function encodeBrowserFrame(message: Record<string, unknown>): string {
-  if (String(message.type ?? "") === "term") {
+  if (message.type === "term") {
     return encodeTerminalData(String(message.data ?? ""));
   }
   return encodeControlFrame(message);
@@ -49,6 +55,32 @@ export function hijackOwnerLabel(isDashboard: boolean, isRest: boolean, holdsLea
   return undefined;
 }
 
+/**
+ * All that says who is in a session, or who types in it from elsewhere: for the
+ * people of its tenant, and not for whoever only watches it.
+ */
+const ABOUT_PEOPLE: ReadonlySet<unknown> = new Set([
+  MSG_PRESENCE_SYNC,
+  MSG_PRESENCE_LEAVE,
+  MSG_CONTROL_TRANSFER,
+  MSG_PRESENCE_UPDATE,
+  "fanout_input",
+]);
+
+/**
+ * Whether a browser, or whoever else reads, is there to watch a public session
+ * of a tenant that its person is not of. It gets the terminal, and neither
+ * meets the people in the session nor hears what they are about to do.
+ */
+export function onlyWatches(reader: unknown): boolean {
+  return (reader as { onlyWatches?: boolean }).onlyWatches === true;
+}
+
+/** Whether `ws` is a browser that `message` is for. */
+export function isFor(ws: Connection, message: Record<string, unknown>): boolean {
+  return !ABOUT_PEOPLE.has(message.type) || !onlyWatches(ws);
+}
+
 /** Who may be holding a worker. */
 export interface HijackStanding {
   /** Whether any hijack is active on `state`. */
@@ -64,8 +96,7 @@ export function hijackStateFrame(hub: HijackStanding, state: WorkerTermState, ws
   const isRest = hub.hasValidRestLease(state);
   // A live REST lease is the one that governs the deadline shown; the
   // dashboard expiry only applies when no REST lease is held.
-  const leaseExpiresAt =
-    isRest && state.hijackSession !== undefined ? state.hijackSession.leaseExpiresAt : state.hijackOwnerExpiresAt;
+  const leaseExpiresAt = isRest ? (state.hijackSession as HijackSession).leaseExpiresAt : state.hijackOwnerExpiresAt;
   return makeHijackStateFrame({
     hijacked: hub.isHijacked(state),
     owner: hijackOwnerLabel(hub.isDashboardHijackActive(state), isRest, state.hijackOwner === ws) ?? null,

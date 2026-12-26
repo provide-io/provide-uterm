@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::controlplane::{
     ApprovalRecord, GraphicalTargetRecord, LeaseRecord, ResumeTokenRecord, SessionRecord,
-    SessionTokenRecord,
+    SessionTokenRecord, SshKeyRecord,
 };
 
 /// One table.
@@ -23,9 +23,11 @@ pub(super) struct State {
     pub(super) approvals: Table<String, ApprovalRecord>,
     pub(super) leases: Table<String, LeaseRecord>,
     pub(super) graphical_targets: Table<String, GraphicalTargetRecord>,
+    pub(super) ssh_keys: Table<String, SshKeyRecord>,
 }
 
 impl State {
+    /// How many rows there are that can grow too old.
     fn len(&self) -> usize {
         self.session_tokens.len()
             + self.resume_tokens.len()
@@ -69,6 +71,7 @@ impl State {
                 &snapshot.graphical_targets,
                 &working.graphical_targets,
             )
+            || table_conflicts(&self.ssh_keys, &snapshot.ssh_keys, &working.ssh_keys)
     }
 
     /// Applies only the rows changed between `snapshot` and `working`.
@@ -91,6 +94,7 @@ impl State {
             &snapshot.graphical_targets,
             &working.graphical_targets,
         );
+        merge_table(&mut self.ssh_keys, &snapshot.ssh_keys, &working.ssh_keys);
     }
 }
 

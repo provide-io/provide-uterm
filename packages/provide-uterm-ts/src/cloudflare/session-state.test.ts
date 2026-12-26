@@ -37,6 +37,7 @@ describe("whose session it is", () => {
       created_at: 0,
       tags: [],
       owner: null,
+      tenant_id: null,
     });
     expect(subject.described).toBe(false);
     expect(subject).toMatchObject({ lifecycle: "stopped", inputMode: "hijack", deleted: false, activationSeq: 0 });
@@ -93,6 +94,7 @@ describe("what a session says about itself", () => {
     tags: ["a"],
     visibility: "private",
     owner: "user-1",
+    tenant_id: "acme",
   };
 
   it("is taken from the registry once, and kept", async () => {
@@ -118,6 +120,7 @@ describe("what a session says about itself", () => {
       tags: [],
       visibility: "operator",
       owner: null,
+      tenant_id: null,
     });
   });
 
@@ -212,6 +215,24 @@ describe("what the next runtime finds", () => {
     const expired = next.hijack.takeExpired();
     expect(expired?.owner).toBe("alice");
     expect(expired?.acquiredBy).toBeUndefined();
+  });
+
+  it("is no lease that is nobody's", () => {
+    const ctx = new FakeContext("s1");
+    const before = state(ctx);
+    before.persistLease(before.hijack.acquire("alice", 60).session as never);
+    ctx.db.exec("UPDATE session_state SET owner = NULL");
+    expect(state(ctx.evict()).hijack.session).toBeUndefined();
+  });
+
+  it("is as many events as the deployment keeps", () => {
+    const config = defaultConfig();
+    config.limits.max_events_per_worker = 3;
+    const { store } = new SessionState(new FakeContext("s1"), config);
+    for (let seq = 1; seq <= 5; seq += 1) {
+      store.appendEvent("s1", "term", {});
+    }
+    expect(store.listEventsSince("s1", 0).map(({ seq }) => seq)).toEqual([3, 4, 5]);
   });
 
   it("is no lease once it was given up", () => {

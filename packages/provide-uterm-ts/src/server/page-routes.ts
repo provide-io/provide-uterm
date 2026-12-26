@@ -13,6 +13,7 @@
  */
 
 import { extractBearerToken, nameInCookie } from "../serverauth/index.ts";
+import { KEYS_PAGE } from "../sshlogin/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import {
   type AppServices,
@@ -24,6 +25,7 @@ import {
   settingsOf,
 } from "./feature.ts";
 import { frontendFile, readBuild } from "./frontend-files.ts";
+import { gatewayLoginsOf } from "./gateways.ts";
 import { mountPrefix, type PageKind, renderPage, surfaceOf, type UiSettings } from "./page-html.ts";
 import { readableSession } from "./session-access.ts";
 
@@ -69,7 +71,7 @@ export function pageCookies(
   const auth = settingsOf<Record<"mode" | "principal_cookie" | "surface_cookie" | "token_cookie", string>>(app, "auth");
   const tunnel = settingsOf<{ cookie_secure: boolean; cookie_samesite: string }>(app, "tunnel");
   // Anybody can send this header, and decides with it only about their own cookies.
-  const secure = (request.headers.get("x-forwarded-proto") ?? "").toLowerCase().includes("https");
+  const secure = request.headers.get("x-forwarded-proto")?.toLowerCase().includes("https") === true;
   const cookie = (name: string, value: string, sameSite = "lax", encrypted = secure) =>
     `${name}=${cookieValue(value)}; HttpOnly; Path=/; SameSite=${sameSite}${encrypted ? "; Secure" : ""}`;
   const cookies = [
@@ -96,7 +98,7 @@ function mounted(app: AppServices): FeatureRoute[] {
   const { frontendDir } = app;
   const logger = app.logger ?? getLogger("provide.uterm.server.ui");
   // Read once: the names in it change with a build, and a build with a restart.
-  const build = frontendDir === undefined ? { vite: undefined, vanilla: undefined } : readBuild(frontendDir, logger);
+  const build = readBuild(frontendDir, logger);
 
   async function show(kind: PageKind, call: RouteCall): Promise<Response> {
     const sessionId = call.params.session_id;
@@ -116,13 +118,22 @@ function mounted(app: AppServices): FeatureRoute[] {
     return page;
   }
 
-  const pages = PAGES.map(
-    ([path, kind]): FeatureRoute => ({
-      method: "GET",
-      template: literal(ui.app_path) + path,
-      handle: (_app, call) => show(kind, call),
-    }),
-  );
+  const page = ([path, kind]: (typeof PAGES)[number]): FeatureRoute => ({
+    method: "GET",
+    template: literal(ui.app_path) + path,
+    handle: (_app, call) => show(kind, call),
+  });
+  const pages = PAGES.map(page);
+  if (gatewayLoginsOf(app) !== undefined) {
+    pages.push(page(["/ssh-keys", "ssh-keys"]));
+    const keysPage = `${mountPrefix(ui.app_path)}/ssh-keys`;
+    if (keysPage !== KEYS_PAGE) {
+      // Where every gateway says that the page is. Relative, so that it holds
+      // behind a proxy that serves this below a path.
+      const moved = { status: 307, headers: { location: `..${keysPage}` } };
+      pages.push({ method: "GET", template: KEYS_PAGE, handle: async () => new Response(null, moved) });
+    }
+  }
   if (frontendDir === undefined) {
     return pages;
   }

@@ -13,8 +13,8 @@
 import { pyStr } from "../pycompat/index.ts";
 import { jsonResponse } from "./http.ts";
 import { intOr } from "./numbers.ts";
-import type { Session } from "./session.ts";
-import { requireFilter, type SessionHandler } from "./session-access.ts";
+import { seenFromOutside } from "./outsiders.ts";
+import { type Caller, requireFilter, requirePart, type SessionHandler, type SessionRequest } from "./session-access.ts";
 import { routeSse } from "./sse.ts";
 import type { SessionEvent } from "./store-records.ts";
 
@@ -38,12 +38,35 @@ function count(value: string | null, { fallback, max }: { fallback: number; max:
   return intOr(fallback, value, { min: 1, max });
 }
 
+/** An event as a caller may see it, or nothing if it is not for them. */
+function asSeenBy({ outsider }: Caller, event: SessionEvent): SessionEvent | undefined {
+  if (!outsider) {
+    return event;
+  }
+  const data = seenFromOutside(event.type, event.data as object);
+  return data && ({ ...event, data } as SessionEvent);
+}
+
+/** The next events after one that are for a caller. None is the end. */
+function eventsAfter({ session, caller }: SessionRequest, afterSeq: number, limit: number): SessionEvent[] {
+  const { store, workerId } = session.state;
+  let seq = afterSeq;
+  for (;;) {
+    const page = store.listEventsSince(workerId, seq, limit, MAX_EVENT_PAGE_CHARS);
+    const seen = page.map((event) => asSeenBy(caller, event)).filter((event) => event !== undefined);
+    if (seen.length > 0 || page.length === 0) {
+      return seen;
+    }
+    seq = (page.at(-1) as SessionEvent).seq;
+  }
+}
+
 /** The events after the one a caller saw last. */
-export function eventPage({ state }: Session, query: URLSearchParams): Record<string, unknown> {
-  const { store, workerId } = state;
+export function eventPage(asked: SessionRequest, query: URLSearchParams): Record<string, unknown> {
+  const { store, workerId } = asked.session.state;
   const afterSeq = intOr(0, query.get("after_seq"));
   const limit = count(query.get("limit"), PAGE);
-  const events = store.listEventsSince(workerId, afterSeq, limit, MAX_EVENT_PAGE_CHARS);
+  const events = eventsAfter(asked, afterSeq, limit);
   const latestSeq = store.currentEventSeq(workerId);
   return {
     after_seq: afterSeq,
@@ -55,14 +78,14 @@ export function eventPage({ state }: Session, query: URLSearchParams): Record<st
 }
 
 /** What happened. */
-export const events: SessionHandler = async ({ session, url }) =>
-  jsonResponse({ session_id: session.state.workerId, ...eventPage(session, url.searchParams) });
+export const events: SessionHandler = async (asked) =>
+  jsonResponse({ session_id: asked.session.state.workerId, ...eventPage(asked, asked.url.searchParams) });
 
 /** The text on the screen that an event is about, as far as it is looked at. */
 const screenOf = ({ data }: SessionEvent): string => pyStr((data as { screen?: unknown }).screen ?? "");
 
 /** The newest events of the kinds and with the text on the screen that a caller asks for, oldest of them first. */
-export const watchEvents: SessionHandler = async ({ session, url: { searchParams: query } }) => {
+export const watchEvents: SessionHandler = async ({ session, caller, url: { searchParams: query } }) => {
   const { store, workerId } = session.state;
   const pattern = query.get("pattern") ?? "";
   const filter = requireFilter(pattern, MAX_WATCH_PATTERN_CHARS);
@@ -70,8 +93,13 @@ export const watchEvents: SessionHandler = async ({ session, url: { searchParams
   const most = count(query.get("max_events"), WATCH);
   const found: SessionEvent[] = [];
   let left = MAX_EVENT_PAGE_CHARS;
-  for (const { size, ...event } of store.newestEvents(workerId, MAX_EVENT_PAGE_CHARS)) {
-    if ((types.size > 0 && !types.has(event.type)) || !filter.isAtTheBeginningOf(screenOf(event))) {
+  for (const { size, ...stored } of store.newestEvents(workerId, MAX_EVENT_PAGE_CHARS)) {
+    const event = asSeenBy(caller, stored);
+    if (
+      event === undefined ||
+      (types.size > 0 && !types.has(event.type)) ||
+      !filter.isAtTheBeginningOf(screenOf(event))
+    ) {
       continue;
     }
     left -= size;
@@ -84,24 +112,23 @@ export const watchEvents: SessionHandler = async ({ session, url: { searchParams
 };
 
 /** The next events, for a browser that comes back for more by itself. */
-export const streamEvents: SessionHandler = async ({ session, request, url }) => {
-  const { store, workerId } = session.state;
-  const bounded = {
-    listEventsSince: (id: string, seq: number, limit: number) =>
-      store.listEventsSince(id, seq, limit, MAX_EVENT_PAGE_CHARS),
-  };
-  return await routeSse({ workerId, store: bounded }, request, url.href, workerId);
+export const streamEvents: SessionHandler = async (asked) => {
+  const { workerId } = asked.session.state;
+  const store = { listEventsSince: (_id: string, seq: number, limit: number) => eventsAfter(asked, seq, limit) };
+  return await routeSse({ workerId, store }, asked.request, asked.url.href, workerId);
 };
 
 /** What there is of a recording, which is the same events. */
-export const recording: SessionHandler = async ({ session }) => {
+export const recording: SessionHandler = async ({ session, caller }) => {
+  requirePart(caller);
   const { store, workerId } = session.state;
   const entries = store.countEvents(workerId);
   return jsonResponse({ session_id: workerId, enabled: true, entry_count: entries, exists: entries > 0 });
 };
 
 /** The last entries of a recording, or those from an offset on. */
-export const recordingEntries: SessionHandler = async ({ session, url: { searchParams: query } }) => {
+export const recordingEntries: SessionHandler = async ({ session, caller, url: { searchParams: query } }) => {
+  requirePart(caller);
   const { store, workerId } = session.state;
   const offset = query.get("offset");
   const type = query.get("event");
@@ -122,7 +149,8 @@ const fileName = (name: string): string =>
   /^\p{ASCII}*$/u.test(name) ? `filename="${name}"` : `filename*=UTF-8''${encodeURIComponent(name)}`;
 
 /** A recording from its beginning to where it is now, read as fast as it is taken. */
-export const downloadRecording: SessionHandler = async ({ session }) => {
+export const downloadRecording: SessionHandler = async ({ session, caller }) => {
+  requirePart(caller);
   const { store, workerId } = session.state;
   const end = store.currentEventSeq(workerId);
   const encoder = new TextEncoder();

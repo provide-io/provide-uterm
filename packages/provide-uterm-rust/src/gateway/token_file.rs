@@ -52,29 +52,6 @@ impl TokenFile {
         }
     }
 
-    /// The file for an SSH client. A directory, or a path that does not exist
-    /// and has no extension, holds one file per key; anything else is the file
-    /// itself, shared by every client.
-    ///
-    /// `None` when the client proved no key and `base` is such a directory:
-    /// there is nothing to tell the clients apart by.
-    #[must_use]
-    pub fn for_fingerprint(base: &Path, fingerprint: Option<&str>) -> Option<Self> {
-        let per_key = base.is_dir() || (!base.exists() && base.extension().is_none());
-        if !per_key {
-            return Some(Self::new(base));
-        }
-        let name: String = fingerprint?
-            .chars()
-            .map(|c| match c {
-                '+' => '-',
-                c if c.is_ascii_alphanumeric() || matches!(c, '=' | '-') => c,
-                _ => '_',
-            })
-            .collect();
-        Some(Self::new(&base.join(format!("{name}.token"))))
-    }
-
     /// The file's path.
     #[must_use]
     pub fn path(&self) -> &Path {
@@ -89,6 +66,7 @@ impl TokenFile {
             if !fs::metadata(path)?.is_file() {
                 return Err(io::Error::other("not a file"));
             }
+            crate::fileio::make_private(path)?;
             fs::File::open(path)?
                 .take(MAX_TOKEN_FILE_BYTES + 1)
                 .read_to_string(&mut raw)?;

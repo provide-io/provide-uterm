@@ -3,12 +3,14 @@
 
 //! The credentials of one request, whatever transport it came over.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::net::IpAddr;
 
 use axum::http::header::COOKIE;
 use axum::http::HeaderMap;
+use percent_encoding::{percent_decode_str, utf8_percent_encode, AsciiSet, CONTROLS};
 
 use crate::pycompat::strip;
 
@@ -122,6 +124,21 @@ impl fmt::Debug for AuthRequest {
             .field("source_ip", &self.source_ip)
             .finish()
     }
+}
+
+/// A cookie carries printable ASCII. The percent sign is the escape, so it is
+/// escaped itself.
+const NOT_IN_COOKIES: &AsciiSet = &CONTROLS.add(b'%');
+
+/// The text for a name in the principal cookie, whatever characters a token has
+/// put in it.
+pub(crate) fn name_in_cookie(name: &str) -> String {
+    utf8_percent_encode(name, NOT_IN_COOKIES).to_string()
+}
+
+/// The name that [`name_in_cookie`] wrote.
+pub(super) fn name_from_cookie(text: &str) -> Cow<'_, str> {
+    percent_decode_str(text).decode_utf8_lossy()
 }
 
 /// Undoes the quoting Python's `http.cookies` gives a value: `\ooo` is a byte

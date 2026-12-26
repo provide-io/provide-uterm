@@ -24,6 +24,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fileio"
 )
 
@@ -315,7 +316,7 @@ func (s *LocalFileStore) GetEntries(sessionID string, q Query) ([]Event, error) 
 	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	for scanner.Scan() {
 		var item Event
-		if err := json.Unmarshal(scanner.Bytes(), &item); err != nil {
+		if err := boundedjson.Unmarshal(scanner.Bytes(), &item); err != nil {
 			continue
 		}
 		if q.Event != "" && item["event"] != q.Event {

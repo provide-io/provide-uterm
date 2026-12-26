@@ -42,7 +42,12 @@ from unittest import mock
 
 from fastapi import WebSocketException
 
-from provide.uterm.server.bridge.hub.connection import ConnectionManager, WorkerReplacedError, close_replaced
+from provide.uterm.server.bridge.hub.connection import (
+    ConnectionManager,
+    WorkerReplacedError,
+    close_inactive,
+    close_replaced,
+)
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
 from provide.uterm.server.bridge.hub.store import StateStore
 from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
@@ -122,7 +127,7 @@ class _WS:
         if principal is not None:
             self.state = _WSState(principal)
 
-    async def close(self, code: int, reason: str) -> None:
+    async def close(self, code: int = 1000, reason: str = "") -> None:
         self.closed.append({"code": code, "reason": reason})
 
     def __repr__(self) -> str:
@@ -259,6 +264,26 @@ async def _arrival_record() -> list[dict[str, Any]]:
                 "closed": {connection: ws.closed for connection, ws in sockets.items() if ws.closed},
             }
         )
+    return records
+
+
+# (name, whether the hub still knows the worker, the connection that stands now)
+INACTIVE_CASES: list[tuple[str, bool, str | None]] = [
+    ("another took its place", True, "b"),
+    ("it was disconnected", True, None),
+    ("it was forgotten", False, None),
+]
+
+
+async def _inactive_record() -> list[dict[str, Any]]:
+    """How a connection that still sends is closed once it is not the worker's any more."""
+    records = []
+    for name, known, stands in INACTIVE_CASES:
+        hub, ws = _FakeHub(), _WS("a")
+        if known:
+            hub.registry._workers["w1"] = WorkerTermState(worker_ws=stands and _WS(stands))  # type: ignore[arg-type]
+        await close_inactive(hub, "w1", ws)  # type: ignore[arg-type]
+        records.append({"name": name, "known": known, "stands": stands, "closed": ws.closed})
     return records
 
 
@@ -495,6 +520,7 @@ async def _build_payload() -> dict[str, Any]:
         "now": NOW,
         "registers": await _register_record(),
         "arrivals": await _arrival_record(),
+        "inactive": await _inactive_record(),
         "worker_caps": await _cap_record(),
         "principal_quotas": await _quota_record(),
         "quota_exemptions": await _exempt_record(),

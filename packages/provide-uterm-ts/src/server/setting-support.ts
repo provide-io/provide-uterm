@@ -31,9 +31,8 @@ interface ChangedSetting {
 /** Whether a top-level value is a table of settings. None of them can be null. */
 const isSection = (value: unknown): value is Settings => typeof value === "object" && !Array.isArray(value);
 
-/** Whether a setting is at its default. An empty text where there is none by default is none too. */
-const isDefault = (value: unknown, fallback: unknown): boolean =>
-  JSON.stringify(value) === JSON.stringify(fallback) || (value === "" && fallback === null);
+/** Whether a setting is at its default. */
+const isDefault = (value: unknown, fallback: unknown): boolean => JSON.stringify(value) === JSON.stringify(fallback);
 
 /** The settings of one table that differ from `defaults`, named under `prefix`. */
 function changedIn(table: Settings, defaults: Settings, prefix = ""): ChangedSetting[] {
@@ -71,12 +70,10 @@ function changedSettings(config: Settings): ChangedSetting[] {
 export function refuseUnservedSettings(config: Settings, logger: Logger): string | undefined {
   const refusals: string[] = [];
   const warnings: Record<string, string>[] = [];
-  for (const { name, value, sessionId } of changedSettings(config)) {
-    const { handling, reason, values } = SETTING_SUPPORT[name] as SettingSupport;
+  for (const { name, sessionId } of changedSettings(config)) {
+    const { handling, reason } = SETTING_SUPPORT[name] as SettingSupport;
     if (handling === "refused") {
       refusals.push(`${name}: the TypeScript server does not implement this setting: ${reason}`);
-    } else if (values !== undefined && !values.includes(value as string)) {
-      refusals.push(`${name}: the TypeScript server does not implement this value: it serves ${values.join(", ")}`);
     } else if (handling === "warned") {
       warnings.push({ name, reason, ...(sessionId === undefined ? {} : { session_id: sessionId }) });
     }

@@ -147,8 +147,7 @@ impl TermHub {
                 Ok(Some(RestInputOutcome::Blocked(part.to_owned())))
             }
             PolicyAction::Hold => {
-                let submitter = context.client_id.clone();
-                let request = self.approval_request(worker_id, command, &decision, submitter);
+                let request = self.approval_request(worker_id, command, &decision, context);
                 self.park_rest(hijack_id, request).await.map(Some)
             }
         }
@@ -191,7 +190,7 @@ impl TermHub {
         worker_id: &str,
         command: &str,
         decision: &PolicyDecision,
-        submitter_id: String,
+        submitter: &PolicyContext,
     ) -> ApprovalRequest {
         let given = decision.request_id.clone().filter(|id| !id.is_empty());
         let created_at = self.wall();
@@ -199,7 +198,8 @@ impl TermHub {
         ApprovalRequest {
             id: given.unwrap_or_else(|| self.new_id()),
             worker_id: worker_id.to_owned(),
-            submitter_id,
+            submitter_id: submitter.client_id.clone(),
+            submitter_tenant_id: submitter.tenant_id.clone(),
             command: command.to_owned(),
             status: ApprovalStatus::Pending,
             created_at,

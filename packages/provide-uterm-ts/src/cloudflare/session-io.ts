@@ -15,15 +15,9 @@
  * take instructions from whatever page a session's owner happened to have
  * open. Requiring `application/json` means the request has to survive a
  * preflight first, and a cross-origin page cannot get one.
- *
- * The size cap is the other half: a Durable Object has little memory, and a
- * body it has already read is memory it has already spent.
  */
 
 import { parseJson } from "../control-channel/index.ts";
-
-/** How much of a request body will be read before it is refused. */
-export const MAX_REQUEST_BODY = 65_536;
 
 /**
  * How many webhook deliveries may be in flight at once.
@@ -60,7 +54,7 @@ export interface HijackStateInput {
 /**
  * Read a request body as an object, or refuse it.
  *
- * Every kind of bad input — wrong content type, oversized, empty, not valid
+ * Every kind of bad input — wrong content type, empty, not valid
  * JSON, not an object — reads as an empty object, as the reference now reads
  * it. It used to let a parse failure raise out of it; the corpus records the
  * lenient answer.
@@ -80,11 +74,6 @@ export function requestJson(contentType: string | undefined, body: string): Reco
   }
   // No separate empty-body check: the reference needs one because it lets a
   // parse failure escape, and this does not.
-  // Checked against the string that was already read, as the reference checks
-  // it — the read itself is the runtime's to bound.
-  if (body.length > MAX_REQUEST_BODY) {
-    return {};
-  }
   let value: unknown;
   try {
     value = parseJson(body);

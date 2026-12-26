@@ -5,10 +5,11 @@
 
 /** Tunnels, their links and the pages, in a workerd of this machine. */
 
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CHANNEL_DATA, encodeControl, encodeFrame } from "../../tunnel/protocol.ts";
 import { tokenFor, WORKER_TOKEN } from "../cf-callers.ts";
-import { type Call, LocalWorkerd, type Peer } from "./local-workerd.ts";
+import { ASLEEP_AFTER_MS, type Call, LocalWorkerd, type Peer } from "./local-workerd.ts";
 
 let app: LocalWorkerd;
 beforeAll(async () => {
@@ -76,6 +77,56 @@ describe("a tunnel", () => {
     expect(await app.upgrade(`/ws/browser/${tunnel.tunnel_id}/term`, { headers: guest.headers })).toBe(401);
     expect(await app.upgrade(`/tunnel/${tunnel.tunnel_id}`, { token: tunnel.worker_token })).toBe(403);
     expect((await app.ask(guest.location as string, { headers: guest.headers })).status).toBe(401);
+  });
+
+  it("closes what its links opened when they are revoked", async () => {
+    const { tunnel_id: id, share_url: link } = await makeTunnel();
+    const { headers } = await follow(link);
+    const [guest, own] = [
+      await app.connect(`/ws/browser/${id}/term`, { headers }),
+      await app.connect(`/ws/browser/${id}/term`, await maker()),
+    ];
+    await Promise.all([guest.next("hello"), own.next("hello")]);
+    // Who came with what is known to the next runtime as well.
+    await sleep(ASLEEP_AFTER_MS);
+    expect((await app.ask(`/api/tunnels/${id}/tokens`, { method: "DELETE", ...(await maker()) })).status).toBe(200);
+    expect(await guest.gone()).toEqual({ code: 4410, reason: "viewer access revoked" });
+    own.say({ type: "ping" });
+    await own.next("heartbeat");
+    await own.close();
+  });
+
+  it("closes the terminals of those it is no longer shown to", async () => {
+    const { tunnel_id: id } = await makeTunnel();
+    const change = async (visibility: string): Promise<void> => {
+      const asked = { method: "PATCH", ...(await maker()), body: { visibility } };
+      expect((await app.ask(`/api/sessions/${id}`, asked)).status).toBe(200);
+    };
+    await change("operator");
+    const other = await app.connect(`/ws/browser/${id}/term`, { token: await tokenFor("bob", ["operator"]) });
+    await other.next("hello");
+    await change("private");
+    expect(await other.gone()).toEqual({ code: 4403, reason: "your access to this session has changed" });
+  });
+
+  it("shows a character whole of which the object slept through the middle", async () => {
+    const agent = await app.connect("/tunnel/halves", { token: WORKER_TOKEN });
+    const looking = await app.connect("/ws/browser/halves/term", { token: await tokenFor("admin-1", ["admin"]) });
+    await looking.next("hello");
+    const bytes = Buffer.from("a\u{1f600}b");
+    agent.say(encodeFrame(CHANNEL_DATA, bytes.subarray(0, 3)));
+    expect(await looking.next("term")).toMatchObject({ data: "a" });
+    await sleep(ASLEEP_AFTER_MS);
+    agent.say(encodeFrame(CHANNEL_DATA, bytes.subarray(3)));
+    expect(await looking.next("term")).toMatchObject({ data: "\u{1f600}b" });
+    looking.say({ type: "ping" });
+    // It was another runtime that went on with it.
+    expect(Number((await looking.next("heartbeat")).runtime_activation_seq)).toBeGreaterThan(1);
+    agent.say(encodeFrame(CHANNEL_DATA, bytes.subarray(0, 3)));
+    expect(await looking.next("term")).toMatchObject({ data: "a" });
+    await agent.close();
+    expect(await looking.next("term")).toMatchObject({ data: "\ufffd" });
+    await looking.close();
   });
 
   it("hangs up on an agent that does not speak in bytes", async () => {

@@ -46,6 +46,7 @@ import {
   ResumeTokens,
   redactEventsForRecipient,
   redactForRecipient,
+  redactTextsForRecipient,
   type StartupBacklog,
   StateStore,
   WORKER_SEND_TIMEOUT_S,
@@ -55,9 +56,10 @@ import {
   withTimeout,
 } from "../hub/index.ts";
 import { RateLimiter } from "../ratelimit/index.ts";
-import { digestsMatch, type ServerPrincipal } from "../serverauth/index.ts";
+import { digestsMatch } from "../serverauth/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { ApprovalFlow } from "./approval-flow.ts";
+import type { AuthorizableSession } from "./authorization.ts";
 import type { AuthorizationProvider } from "./authorization-provider.ts";
 import { Authorization } from "./authorization-service.ts";
 import { EventLog, type StoredEvent } from "./event-log.ts";
@@ -126,6 +128,8 @@ export interface SessionHubOptions {
   delegateRoles?: boolean | undefined;
   /** Where resume tokens are kept. In this process unless a store is given. */
   resumeStore?: ResumeTokenStore | undefined;
+  /** The session that a worker is of. One that no session describes is of no tenant. */
+  sessionOf?: ((workerId: string) => AuthorizableSession | undefined) | undefined;
   /** Whether a browser may come back to the session its token was made for. */
   mayResume?: ((kept: ResumeSession) => boolean) | undefined;
   /** Give a browser its role back although somebody else holds the hijack it had. */
@@ -245,7 +249,7 @@ export class SessionHub {
   readonly browserMessageHooks: BrowserMessageHook[] = [];
   /** How fast each session may print for the browsers it has. */
   readonly browserPaces = new Map<string, SessionPace>();
-  /** What a browser's first hello says besides: what the parts of the server have to offer it. */
+  /** What the first hello says besides to the people of a session: what the parts of the server have to offer them. */
   readonly offers: Record<string, unknown> = {};
   /** Told of a browser once it was greeted and before it is shown the screen. */
   readonly browserJoinHooks: BrowserJoinHook[] = [];
@@ -412,6 +416,16 @@ export class SessionHub {
     return Boolean(workerToken?.trim()) && digestsMatch(token, workerToken as string);
   }
 
+  /** The tenant that a session is of, or null for none. */
+  tenantOf(sessionId: string): string | null {
+    return this.sessionOf(sessionId)?.tenant_id ?? null;
+  }
+
+  /** The session that a worker is of, if one describes it. */
+  sessionOf(workerId: string): AuthorizableSession | undefined {
+    return this.#options.sessionOf?.(workerId);
+  }
+
   /** Whether a browser may come back to the session `kept` was made for. */
   mayResume(kept: ResumeSession): boolean {
     return this.#options.mayResume?.(kept) ?? true;
@@ -422,21 +436,6 @@ export class SessionHub {
     if ((this.registry.get(workerId)?.browsers.size ?? 0) === 0) {
       this.#options.onBrowsersGone?.(workerId);
     }
-  }
-
-  /** Close the browsers of `workerId` whose principal `chosen` picks, and say how many that were. */
-  closeBrowsers(
-    workerId: string,
-    chosen: (principal: ServerPrincipal) => boolean,
-    code: number,
-    reason: string,
-  ): number {
-    const peers = [...(this.registry.get(workerId)?.browsers.keys() ?? [])] as BrowserPeer[];
-    const leaving = peers.filter((peer) => chosen(peer.principal));
-    for (const peer of leaving) {
-      peer.close(code, reason);
-    }
-    return leaving.length;
   }
 
   /** Tell whoever is told what happens to sessions, if anybody is. */
@@ -599,6 +598,11 @@ export class SessionHub {
   /** `screen` as `reader` may read it. */
   screenFor(workerId: string, screen: Record<string, unknown>, reader: Reader): Promise<Record<string, unknown>> {
     return redactForRecipient(this.outputRules, screen, { workerId, ws: reader, role: undefined }, "snapshot");
+  }
+
+  /** What a session showed, as `reader` may read it. The rules are asked for once for all of it. */
+  textsFor(workerId: string, texts: readonly string[], reader: Reader): Promise<readonly string[]> {
+    return redactTextsForRecipient(this.outputRules, texts, { workerId, ws: reader, role: undefined });
   }
 
   /** The newest events of a worker, oldest first, as `reader` may read them. */

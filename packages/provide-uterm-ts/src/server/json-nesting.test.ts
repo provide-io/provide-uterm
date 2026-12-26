@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { parseRecord } from "../capturestate/index.ts";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
 import { clearEgressCache } from "../egress/index.ts";
 import { parsePamEvent } from "../pty/index.ts";
@@ -26,6 +27,10 @@ import { decodeControl } from "../tunnel/index.ts";
 import { AuditLog } from "./audit-log.ts";
 import { WebhookInputPolicyGate } from "./input-policy.ts";
 import { KeySet } from "./key-set.ts";
+import { ownerIn } from "./pam/owner.ts";
+import { Relay } from "./pam/relay.ts";
+import { WebhookRecordingStore } from "./recording-webhook.ts";
+import { SessionHub } from "./session-hub.ts";
 import { WebhookIdentity } from "./webhook-identity.ts";
 import { answerTo } from "./webhook-question.ts";
 import { httpMessage } from "./ws/tunnel-socket.ts";
@@ -133,13 +138,29 @@ const DOORS: Record<string, Door> = {
   "an input policy": {
     fields: { action: "allow" },
     answers: said(async () => {
-      const context = { workerId: "w1", clientId: "ada", role: "admin", action: "input", metadata: {} } as const;
+      const context = {
+        workerId: "w1",
+        clientId: "ada",
+        tenantId: null,
+        sessionTenantId: null,
+        role: "admin",
+        action: "input",
+        metadata: {},
+      } as const;
       return (await new WebhookInputPolicyGate(SERVICE).interceptInput("ls", context)).action;
     }),
   },
   "a service that is asked": {
     fields: { allow: true },
     answers: said(async () => (await answerTo({ ...SERVICE, secret: null }, {})).allow),
+  },
+  "a service that keeps recordings": {
+    fields: { exists: true },
+    answers: said(async () => {
+      const { logger } = recording();
+      const store = new WebhookRecordingStore({ ...SERVICE, secret: null, logger, onMetric: () => undefined });
+      return (await store.recordingMeta("s1")).exists;
+    }),
   },
   "a decision": { fields: { allow: true }, answers: webhookAllows },
   "a recording": {
@@ -175,6 +196,23 @@ const DOORS: Record<string, Door> = {
   "the header of a cast": {
     fields: { version: 2 },
     answers: (text) => castFrames(bytes(`${text}\n[0, "o", "a"]`), 1).catch(() => "refused"),
+  },
+  "the owner of a login": {
+    fields: { nonce: "n", owner: "ada" },
+    answers: (text) =>
+      attempt(
+        () => ownerIn(bytes(text), "n"),
+        () => "refused",
+      ),
+  },
+  "a tunnel for a login": {
+    fields: { ws_endpoint: "wss://ops.example/t", worker_token: "t" },
+    answers: async (text) => {
+      wire.answer = ({ target }) => ({ body: target.endsWith("/tunnels") ? text : "" });
+      const relay = new Relay({ ...OUTBOUND, url: URL_, token: "t" }, new SessionHub());
+      await relay.bridge("s1", "s1", false).catch(() => undefined);
+      return wire.arrived.at(-1)?.target;
+    },
   },
   "a login": {
     fields: { event: "open", username: "ada", tty: "/dev/pts/1", pid: 7 },
@@ -264,6 +302,12 @@ const OF_THE_CORPUS: Record<string, (text: string, row: Row) => unknown> = {
   token_claims: (claims, row) => subject({ ...row, claims }),
   body_session: sent,
   body_input_mode: sent,
+  body_pam_event: sent,
+  owner_hook: (text) =>
+    attempt(
+      () => ownerIn(bytes(text), "n"),
+      (error) => ({ error }),
+    ),
   policy_webhook: webhookAllows,
   jwks: (text) => {
     wire.answer = () => ({ body: text });
@@ -273,6 +317,11 @@ const OF_THE_CORPUS: Record<string, (text: string, row: Row) => unknown> = {
     );
   },
   pam_notify_line: (text) => parsePamEvent(bytes(text))?.username ?? null,
+  capture_record: (text) =>
+    attempt(
+      () => parseRecord(bytes(text), "one", "live"),
+      (error) => ({ error }),
+    ),
   recording: async (text) => {
     writeFileSync(join(directory, "s3.jsonl"), text);
     return (await new LocalFileRecordingStore(directory).getEntries("s3")).map(({ event }) => event);
@@ -281,11 +330,11 @@ const OF_THE_CORPUS: Record<string, (text: string, row: Row) => unknown> = {
   cast_event: cast,
 };
 
-/** What this server does not have yet, and the identity service, whose answer has a signature that is asked above. */
-const ELSEWHERE = ["body_pam_event", "capture_record", "identity_webhook", "owner_hook", "spawn_policy_webhook"];
+/** The manager's, and the identity service, whose answer has a signature that is asked above. */
+const ELSEWHERE = ["identity_webhook", "spawn_policy_webhook"];
 
 describe("the doors of the reference", () => {
-  it("are all here, or known to be missing", () => {
+  it("are all here, or known to be elsewhere", () => {
     expect([...new Set(CORPUS.map(({ door }) => door))].toSorted()).toEqual(
       [...Object.keys(OF_THE_CORPUS), ...ELSEWHERE].toSorted(),
     );

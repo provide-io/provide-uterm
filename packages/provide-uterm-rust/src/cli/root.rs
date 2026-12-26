@@ -10,13 +10,17 @@ use clap::{CommandFactory as _, FromArgMatches as _, Parser, Subcommand};
 use tokio_util::sync::CancellationToken;
 
 use super::audit::AuditArgs;
+use super::gateway::GatewayArgs;
 use super::inspect::InspectArgs;
 use super::listen::ListenArgs;
 use super::proxy::ProxyArgs;
 use super::server::ServerArgs;
+use super::ssh_key::SshKeyArgs;
 use super::tunnel::TunnelArgs;
 use super::watch::WatchArgs;
-use super::{audit, inspect, listen, proxy, server, tunnel, watch, CliError, Console};
+use super::{
+    audit, gateway, inspect, listen, proxy, server, ssh_key, tunnel, watch, CliError, Console,
+};
 
 /// The command ended as it should.
 pub(super) const EXIT_OK: i32 = 0;
@@ -78,6 +82,14 @@ enum Command {
     ///
     /// Run the provide-uterm reference server.
     Server(ServerArgs),
+    /// let people log in to a server with ssh
+    ///
+    /// Make the keys of an SSH gateway, or run one in front of a server.
+    Gateway(GatewayArgs),
+    /// the keys you log in with through an SSH gateway
+    ///
+    /// Register, list and remove the public keys that open your sessions.
+    SshKey(SshKeyArgs),
 }
 
 /// The command tree, for whoever generates completions or documentation.
@@ -101,6 +113,8 @@ async fn dispatch(
         Command::Watch(args) => watch::run_watch(args, console, shutdown).await,
         Command::Audit(args) => audit::run_audit(args, console).await,
         Command::Server(args) => server::run_server(args, console, shutdown).await,
+        Command::Gateway(args) => gateway::run_gateway(args, console, shutdown).await,
+        Command::SshKey(args) => ssh_key::run_ssh_key(args, console, shutdown).await,
     }
 }
 

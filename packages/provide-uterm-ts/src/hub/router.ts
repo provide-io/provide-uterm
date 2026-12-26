@@ -21,6 +21,7 @@ import {
   HIJACK_STATE_FRAME_TYPE,
   type HijackStanding,
   hijackStateFrame,
+  isFor,
 } from "./browser-frames.ts";
 import type { BrowserRole, Connection, WorkerSocket, WorkerTermState } from "./models.ts";
 import { carriesOutput, type OutputRules, redactForRecipient } from "./output-redaction.ts";
@@ -157,7 +158,7 @@ export class MessageRouter {
     state: WorkerTermState,
     isCurrent?: () => boolean,
   ): Promise<void> {
-    const recipients = this.#recipients(state);
+    const recipients = this.#recipients(state).filter((ws) => isFor(ws, message));
     holdForStarting(this.#hub, state, message);
     const payload = encodeBrowserFrame(message);
     let payloadFor = (_ws: BrowserSocket): string => payload;

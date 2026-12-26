@@ -13,7 +13,8 @@
  */
 
 import type { Duplex } from "node:stream";
-import { CAP_GRAPHICAL_ATTACH, dialConsole } from "../gui/index.ts";
+import { identityOf } from "../auth/tenancy.ts";
+import { dialConsole } from "../gui/index.ts";
 import { canInject } from "../policy/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { type ByteSource, DEFAULT_UPDATE_DRIVE_INTERVAL_S, runHumanRelay } from "../vnc/index.ts";
@@ -23,6 +24,7 @@ import { graphicalTargetsOf } from "./graphical-target-routes.ts";
 import { blocksPrivate } from "./gui-routes.ts";
 import { lastQueryValue } from "./query-params.ts";
 import { HIJACK_IN_PATH, SESSION_IN_PATH } from "./route-binding.ts";
+import { INSUFFICIENT_PRIVILEGES, mayAttachConsole } from "./session-access.ts";
 import { type SocketConnection, type SocketHandler, WS_IDLE_TIMEOUT_S } from "./ws/connection.ts";
 
 /** A policy decision, and come back later. */
@@ -38,37 +40,8 @@ export const CONSOLE_CLOSE_TIMEOUT_MS = 1000;
 /** A character that is no byte, which a text message may hold and RFB cannot. */
 const NO_BYTE = /[^\0-\xff]/;
 
-/** What closes each open page, by its session. */
-const pagesOf = perApp(() => new Map<string, Set<() => void>>());
-
-/** Call `end` if the session goes, until what this returns is called. */
-function untilSessionEnds(app: AppServices, sessionId: string, end: () => void): () => void {
-  const pages = pagesOf(app);
-  const open = pages.get(sessionId) ?? new Set();
-  pages.set(sessionId, open.add(end));
-  return () => {
-    open.delete(end);
-    if (open.size === 0) {
-      pages.delete(sessionId);
-    }
-  };
-}
-
-const INSUFFICIENT = "insufficient privileges";
-
-/**
- * Whether `principal` may attach a console to the session: what `POST gui/attach`
- * asks. The right to consoles is the caller's own; the terminal, which a console
- * is part of, a control link drives too.
- */
-async function mayAttach({ hub, registry }: AppServices, principal: ServerPrincipal, workerId: string) {
-  const session = registry.definition(workerId);
-  return (
-    session !== undefined &&
-    (await hub.authorization.hasCapability(principal, CAP_GRAPHICAL_ATTACH)) &&
-    (await hub.authorization.canDriveSession(principal, session, "session.control.hijack"))
-  );
-}
+/** The open pages, each with its session. */
+const pagesOf = perApp(() => new Map<SocketConnection, string>());
 
 /** Why `principal` may not have the console, or nothing. */
 async function refused(
@@ -78,17 +51,20 @@ async function refused(
   hijackId: string,
 ): Promise<string | undefined> {
   if (highestRole(principal) === "viewer") {
-    return INSUFFICIENT;
+    return INSUFFICIENT_PRIVILEGES;
   }
   const lease = app.hub.liveLease(workerId, hijackId);
   if (lease === undefined) {
     return "invalid or expired hijack session";
   }
-  if (lease.acquiredBy !== undefined && lease.acquiredBy !== principal.subject_id) {
+  if (lease.acquiredBy !== undefined && lease.acquiredBy !== identityOf(principal)) {
     return "hijack lease not owned by caller";
   }
   // The lease does not stand for the rights: it outlives the one that it was taken by.
-  return (await mayAttach(app, principal, workerId)) ? undefined : INSUFFICIENT;
+  const session = app.registry.definition(workerId);
+  return session !== undefined && (await mayAttachConsole(app.hub.authorization, principal, session))
+    ? undefined
+    : INSUFFICIENT_PRIVILEGES;
 }
 
 /** What a browser sends, as the bytes they are and however it cut them up. */
@@ -122,10 +98,12 @@ function browserInput(connection: SocketConnection, complain: () => void): ByteS
 function consoleInput(console: Duplex): (message: Uint8Array) => Promise<void> {
   return (message) =>
     new Promise((resolve, reject) => {
-      const timer = setTimeout(
-        () => console.destroy(new Error("the console has stopped reading")),
-        CONSOLE_WRITE_TIMEOUT_MS,
-      );
+      const timer = setTimeout(() => {
+        const error = new Error("the console has stopped reading");
+        console.destroy(error);
+        // Whoever was destroyed over a write need not say what became of it.
+        reject(error);
+      }, CONSOLE_WRITE_TIMEOUT_MS);
       console.write(message, (error) => {
         clearTimeout(timer);
         if (error) {
@@ -221,22 +199,25 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
     connection.close(1000, "eof");
   };
   return async (connection, gone) => {
-    // The relay ends with the page it is for.
-    const stay = untilSessionEnds(app, workerId, () => connection.close(1000, "session ended"));
+    const pages = pagesOf(app);
+    pages.set(connection, workerId);
     try {
       await relay(connection, gone);
     } finally {
-      stay();
+      pages.delete(connection);
     }
   };
 }
 
 export const CONSOLE_RELAY: ServerFeature = {
-  sockets: [{ template: "/worker/{worker_id}/hijack/{hijack_id}/gui/vnc", open: openRelay }],
+  sockets: [{ template: "/worker/{worker_id}/hijack/{hijack_id}/gui/vnc", door: "console", open: openRelay }],
   install(app) {
-    app.sessions.onRemoved.push((sessionId) => {
-      for (const end of [...(pagesOf(app).get(sessionId) ?? [])]) {
-        end();
+    // The relay ends with the page it is for.
+    app.sessions.onRemoved.push((removed) => {
+      for (const [page, sessionId] of pagesOf(app)) {
+        if (sessionId === removed) {
+          page.close(1000, "session ended");
+        }
       }
     });
   },

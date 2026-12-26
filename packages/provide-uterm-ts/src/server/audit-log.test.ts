@@ -63,6 +63,8 @@ function listening(now?: () => number) {
 }
 const settings = (heads: AuditHeadStore) => ({ path, heads, checkpointEveryS: 60 });
 
+const NOBODY = { principal: "", tenant_id: null, session_id: "", session_tenant_id: null };
+
 describe("what is written down", () => {
   it("is said under a name of its own", () => {
     new AuditLog();
@@ -71,19 +73,35 @@ describe("what is written down", () => {
 
   it("is said, and kept nowhere unless there is a chain", async () => {
     const { log, said } = listening();
-    log.record({ action: "session.create", principal: "ada", sessionId: "s1", sourceIp: "10.0.0.1", detail: { a: 1 } });
+    const session = { sessionId: "s1", sessionTenantId: "globex" };
+    const [sourceIp, detail] = ["10.0.0.1", { a: 1 }];
+    log.record({ action: "session.create", principal: "ada", tenantId: "acme", ...session, sourceIp, detail });
     log.record({ action: "session.delete" });
     expect(said).toEqual([
       [
         "info",
         "audit_event",
-        { action: "session.create", principal: "ada", session_id: "s1", source_ip: "10.0.0.1", detail: { a: 1 } },
+        {
+          ...{ action: "session.create", principal: "ada", tenant_id: "acme" },
+          ...{ session_id: "s1", session_tenant_id: "globex", source_ip: "10.0.0.1", detail: { a: 1 } },
+        },
       ],
-      ["info", "audit_event", { action: "session.delete", principal: "", session_id: "", source_ip: "", detail: {} }],
+      ["info", "audit_event", { action: "session.delete", ...NOBODY, source_ip: "", detail: {} }],
     ]);
     const heads = new MemoryControlPlane();
     await log.checkpoint(heads);
     expect(await heads.getAuditHead()).toBeUndefined();
+  });
+
+  it("is said without the end of a key's fingerprint, and kept with it", async () => {
+    const { log, said } = listening();
+    await log.resume(settings(new MemoryControlPlane()));
+    const fingerprint = `SHA256:${"abcdefgh".repeat(5)}ijk`;
+    const detail = { fingerprint, longer: `${fingerprint}x`, tries: 2 };
+    log.record({ action: "ssh_key.add", detail });
+    const legible = `SHA256:${"abcdefgh".repeat(4)}...`;
+    expect(said[0]?.[2].detail).toEqual({ ...detail, fingerprint: legible });
+    expect(records()[0]?.detail).toEqual(detail);
   });
 
   it("does not fail what somebody did when it cannot be kept", async () => {
@@ -126,6 +144,13 @@ describe("the chain the last run left", () => {
     if (alarm === null) {
       expect(verifyAuditLog(readFileSync(path)).ok).toBe(true);
     }
+  });
+
+  it("raises an alarm that says where it is broken", async () => {
+    writeFileSync(path, "no record\n");
+    const { log, said } = listening(() => NOW);
+    await log.resume(settings(new MemoryControlPlane()));
+    expect(said[0]?.[2]).toEqual({ reason: "unparseable line 1", first_bad_seq: 1 });
   });
 
   it("loses the record that a crash left half written, which is recorded", async () => {

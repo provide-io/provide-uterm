@@ -13,7 +13,15 @@
 
 import { describe, expect, it } from "vitest";
 import { PromptRegexError } from "../hub/index.ts";
-import { FakeController, golden, harness, PRINCIPAL, request, withoutId } from "../testing/fanout-routes-harness.ts";
+import {
+  FakeController,
+  golden,
+  harness,
+  PERSON,
+  PRINCIPAL,
+  request,
+  withoutId,
+} from "../testing/fanout-routes-harness.ts";
 import { type FanOutGroup, FanOutGroupRejectedError } from "./index.ts";
 
 describe("creating a group", () => {
@@ -218,7 +226,7 @@ describe("creating a group", () => {
     const { routes, controller } = harness();
     await routes.createGroup(request(PRINCIPAL, {}));
     const group = [...controller.groups.values()][0] as FanOutGroup;
-    expect(group.createdBy).toBe(PRINCIPAL);
+    expect(group.createdBy).toBe(PERSON);
     expect(group.createdAt).toBe(1000.0);
   });
 });

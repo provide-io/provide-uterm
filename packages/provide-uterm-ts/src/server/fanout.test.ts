@@ -212,6 +212,8 @@ describe("a command for a group", () => {
     const held = await ask(server, "POST", `${GROUPS}/${id}/send`, { data: "id\r" });
     expect(held.body).toMatchObject({ approval_required: true, results: [] });
     expect(typed("a")).toEqual([]);
+    const waiting = await ask(server, "GET", "/api/approvals", undefined, OTHER_ADMIN);
+    expect(waiting.body).toMatchObject([{ is_fanout: true, submitter_id: "root", submitter_tenant_id: null }]);
     verdict = { action: "allow" };
     const approve = await ask(server, "POST", `/api/approvals/${held.body.approval_id}/approve`, {}, OTHER_ADMIN);
     expect(approve.status).toBe(200);
@@ -254,6 +256,8 @@ describe("a command for a group from a browser", () => {
       records.map(({ event: action, detail }) => ({
         action,
         principal: "root",
+        tenant_id: null,
+        session_tenant_id: null,
         session_id: "",
         source_ip: "198.51.100.7",
         detail: { ...detail, ...ids },

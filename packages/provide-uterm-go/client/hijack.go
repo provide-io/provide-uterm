@@ -20,6 +20,7 @@ import (
 
 	ptel "github.com/provide-io/provide-telemetry/go"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
@@ -108,9 +109,7 @@ func NewHijackClient(baseURL string, opts ...Option) *HijackClient {
 	if c.httpClient == nil {
 		// A redirect is an answer like any other, as httpx treats it: following
 		// one would send a hijack's keystrokes to whoever wrote the Location.
-		c.httpClient = &http.Client{
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		}
+		c.httpClient = egress.NamedClient(nil)
 	}
 	return c
 }
@@ -292,7 +291,7 @@ func (c *HijackClient) requestAny(
 // a caller cannot tell a JSON body from a non-JSON one. Python's r.json() —
 // json.loads on the full text — rejects trailing bytes, and so does this.
 func decodeBody(raw []byte) any {
-	if !json.Valid(raw) {
+	if !boundedjson.Within(raw, boundedjson.MaxDepth) || !json.Valid(raw) {
 		return map[string]any{"raw": string(raw)}
 	}
 	var v any

@@ -1,0 +1,2961 @@
+{
+  "generated_by": "testdata/gen_manager_golden.py",
+  "workers": {
+    "idle": null,
+    "ends": 0,
+    "fails": 3
+  },
+  "configs": {
+    "idle.yaml": "worker_type: idle\n",
+    "ends.yaml": "worker_type: ends\n",
+    "fails.yaml": "worker_type: fails\n"
+  },
+  "links": {
+    "link.yaml": "idle.yaml",
+    "way-out.yaml": "../outside.yaml"
+  },
+  "host": "localhost:2272",
+  "scenarios": [
+    {
+      "name": "a batch larger than the fleet may be is refused as a whole",
+      "config": {
+        "max_agents": 2
+      },
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn-batch",
+          "body": {
+            "config_paths": [
+              "{configs}/idle.yaml",
+              "{configs}/idle.yaml",
+              "{configs}/idle.yaml"
+            ]
+          },
+          "status": 422,
+          "answer": {
+            "error": "config_paths must not exceed max agents (2)"
+          }
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 0,
+            "running": 0,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 0,
+            "swarm_paused": false
+          },
+          "agents": {}
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn-batch",
+          "body": {
+            "config_paths": [
+              "{configs}/idle.yaml",
+              "{configs}/idle.yaml"
+            ],
+            "group_size": 2
+          },
+          "status": 200,
+          "answer": {
+            "status": "spawning",
+            "total_agents": 2,
+            "group_size": 2,
+            "group_delay": 12.0,
+            "total_groups": 1,
+            "estimated_time_seconds": 0.0,
+            "desired_agents": 2
+          }
+        },
+        {
+          "do": "until",
+          "agent": "agent_001",
+          "state": "running",
+          "watched": false
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 2,
+            "running": 2,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 2,
+            "swarm_paused": false
+          },
+          "agents": {
+            "agent_000": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "agent_001": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "of a batch those are started there is room for",
+      "config": {
+        "max_agents": 2
+      },
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "mine"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "mine",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn-batch",
+          "body": {
+            "config_paths": [
+              "{configs}/idle.yaml",
+              "{configs}/idle.yaml"
+            ],
+            "group_size": 2
+          },
+          "status": 200,
+          "answer": {
+            "status": "spawning",
+            "total_agents": 2,
+            "group_size": 2,
+            "group_delay": 12.0,
+            "total_groups": 1,
+            "estimated_time_seconds": 0.0,
+            "desired_agents": 2
+          }
+        },
+        {
+          "do": "until",
+          "agent": "agent_000",
+          "state": "running",
+          "watched": false
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 2,
+            "running": 2,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 2,
+            "swarm_paused": false
+          },
+          "agents": {
+            "mine": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "agent_000": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "one agent more than there may be",
+      "config": {
+        "max_agents": 1
+      },
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "b"
+          },
+          "status": 400,
+          "answer": {
+            "error": "agent spawn failed; the manager log has the cause"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/c/register",
+          "body": {},
+          "status": 429,
+          "answer": {
+            "error": "Max agents (1) reached"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/c/status",
+          "body": {},
+          "status": 429,
+          "answer": {
+            "error": "Max agents (1) reached"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "DELETE",
+          "path": "/agent/a",
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "action": "remove",
+            "source": "manager",
+            "applied": true,
+            "queued": false,
+            "result": {
+              "killed": "a",
+              "desired_agents": 0
+            },
+            "state": "removed"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 1,
+            "running": 1,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 0,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "the size a fleet is to have",
+      "config": {
+        "max_agents": 2
+      },
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": 3
+          },
+          "status": 400,
+          "answer": {
+            "error": "count must be <= max agents (2)"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": 1000000
+          },
+          "status": 400,
+          "answer": {
+            "error": "count must be <= max agents (2)"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": -1
+          },
+          "status": 400,
+          "answer": {
+            "error": "count must be >= 0"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": "x"
+          },
+          "status": 400,
+          "answer": {
+            "error": "count must be an integer"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": null
+          },
+          "status": 400,
+          "answer": {
+            "error": "count must be an integer"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": []
+          },
+          "status": 400,
+          "answer": {
+            "error": "count must be an integer"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": "2"
+          },
+          "status": 200,
+          "answer": {
+            "desired_agents": 2
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": 1.9
+          },
+          "status": 200,
+          "answer": {
+            "desired_agents": 1
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {},
+          "status": 200,
+          "answer": {
+            "desired_agents": 0
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": 2
+          },
+          "status": 200,
+          "answer": {
+            "desired_agents": 2
+          }
+        },
+        {
+          "do": "rounds",
+          "count": 1
+        },
+        {
+          "do": "until",
+          "agent": "agent_000",
+          "state": "running",
+          "watched": false
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 2,
+            "running": 2,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 2,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "agent_000": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": 1
+          },
+          "status": 200,
+          "answer": {
+            "desired_agents": 1
+          }
+        },
+        {
+          "do": "rounds",
+          "count": 1
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 1,
+            "running": 1,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 1,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a fleet that was written down with a size it may not have",
+      "config": {
+        "max_agents": 2
+      },
+      "env": {},
+      "state": {
+        "desired_agents": 50,
+        "agents": {
+          "agent_000": {
+            "agent_id": "agent_000",
+            "state": "running",
+            "config": "{configs}/idle.yaml"
+          }
+        }
+      },
+      "steps": [
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 1,
+            "running": 0,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 1,
+            "desired_agents": 2,
+            "swarm_paused": false
+          },
+          "agents": {
+            "agent_000": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        },
+        {
+          "do": "rounds",
+          "count": 1
+        },
+        {
+          "do": "until",
+          "agent": "agent_000",
+          "state": "running",
+          "watched": false
+        },
+        {
+          "do": "until",
+          "agent": "agent_001",
+          "state": "running",
+          "watched": false
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 2,
+            "running": 2,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 2,
+            "swarm_paused": false
+          },
+          "agents": {
+            "agent_000": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "agent_001": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a page of another site, where no token is needed",
+      "config": {
+        "cors_origins": [
+          "https://pages.example"
+        ]
+      },
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "headers": {
+            "origin": "https://evil.example"
+          },
+          "status": 403,
+          "answer": {
+            "error": "origin not allowed"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "headers": {
+            "origin": "null"
+          },
+          "status": 403,
+          "answer": {
+            "error": "origin not allowed"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "headers": {
+            "origin": "https://localhost:2272"
+          },
+          "status": 403,
+          "answer": {
+            "error": "origin not allowed"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "headers": {
+            "origin": "http://localhost"
+          },
+          "status": 403,
+          "answer": {
+            "error": "origin not allowed"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "headers": {
+            "host": "evil.example"
+          },
+          "status": 403,
+          "answer": {
+            "error": "host not allowed"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "headers": {
+            "host": "evil.example:2272"
+          },
+          "status": 403,
+          "answer": {
+            "error": "host not allowed"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "headers": {
+            "host": "0.0.0.0"
+          },
+          "status": 403,
+          "answer": {
+            "error": "host not allowed"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "headers": {
+            "host": "evil.example",
+            "origin": "http://evil.example"
+          },
+          "status": 403,
+          "answer": {
+            "error": "host not allowed"
+          }
+        },
+        {
+          "do": "socket",
+          "path": "/ws/swarm",
+          "headers": {
+            "origin": "https://evil.example"
+          },
+          "status": 403
+        },
+        {
+          "do": "socket",
+          "path": "/ws/mcp-client",
+          "headers": {
+            "origin": "https://evil.example"
+          },
+          "status": 403
+        },
+        {
+          "do": "socket",
+          "path": "/ws/swarm",
+          "headers": {
+            "host": "evil.example"
+          },
+          "status": 403
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 1,
+            "running": 1,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 0,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        },
+        {
+          "do": "ask",
+          "method": "GET",
+          "path": "/health",
+          "headers": {
+            "origin": "http://localhost:2272"
+          },
+          "status": 200,
+          "answer": {
+            "status": "ok"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "GET",
+          "path": "/health",
+          "headers": {
+            "origin": "https://pages.example"
+          },
+          "status": 200,
+          "answer": {
+            "status": "ok"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "GET",
+          "path": "/health",
+          "headers": {
+            "origin": "HTTPS://PAGES.EXAMPLE/"
+          },
+          "status": 200,
+          "answer": {
+            "status": "ok"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "GET",
+          "path": "/health",
+          "headers": {
+            "host": "localhost"
+          },
+          "status": 200,
+          "answer": {
+            "status": "ok"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "GET",
+          "path": "/health",
+          "headers": {
+            "host": "LOCALHOST:1"
+          },
+          "status": 200,
+          "answer": {
+            "status": "ok"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "GET",
+          "path": "/health",
+          "headers": {
+            "host": "127.0.0.1:9"
+          },
+          "status": 200,
+          "answer": {
+            "status": "ok"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "GET",
+          "path": "/health",
+          "headers": {
+            "host": "[::1]"
+          },
+          "status": 200,
+          "answer": {
+            "status": "ok"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "GET",
+          "path": "/health",
+          "headers": {
+            "host": "[::1]:9"
+          },
+          "status": 200,
+          "answer": {
+            "status": "ok"
+          }
+        },
+        {
+          "do": "socket",
+          "path": "/ws/swarm",
+          "headers": {
+            "origin": "http://localhost:2272"
+          },
+          "open": true
+        },
+        {
+          "do": "socket",
+          "path": "/ws/mcp-client",
+          "headers": {
+            "origin": "https://pages.example"
+          },
+          "open": true
+        },
+        {
+          "do": "socket",
+          "path": "/ws/swarm",
+          "open": true
+        }
+      ]
+    },
+    {
+      "name": "a page of another site, where a token is needed",
+      "config": {
+        "cors_origins": [
+          "https://pages.example"
+        ]
+      },
+      "env": {
+        "UTERM_MANAGER_API_TOKEN": "operator"
+      },
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "headers": {
+            "origin": "https://evil.example",
+            "authorization": "Bearer operator"
+          },
+          "status": 403,
+          "answer": {
+            "error": "origin not allowed"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "headers": {
+            "origin": "https://pages.example"
+          },
+          "status": 401,
+          "answer": {
+            "error": "Unauthorized"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "headers": {
+            "origin": "https://pages.example",
+            "authorization": "Bearer operator"
+          },
+          "status": 200,
+          "answer": {
+            "killed": [],
+            "count": 0
+          }
+        },
+        {
+          "do": "ask",
+          "method": "GET",
+          "path": "/health",
+          "headers": {
+            "host": "manager.example",
+            "authorization": "Bearer operator"
+          },
+          "status": 200,
+          "answer": {
+            "status": "ok"
+          }
+        },
+        {
+          "do": "socket",
+          "path": "/ws/swarm?token=operator",
+          "headers": {
+            "origin": "https://evil.example"
+          },
+          "status": 403
+        },
+        {
+          "do": "socket",
+          "path": "/ws/swarm?token=operator",
+          "headers": {
+            "host": "manager.example"
+          },
+          "open": true
+        },
+        {
+          "do": "socket",
+          "path": "/ws/swarm",
+          "closed": 4403
+        }
+      ]
+    },
+    {
+      "name": "a manager that is said to be for everybody",
+      "config": {},
+      "env": {
+        "UTERM_MANAGER_ALLOW_UNAUTHENTICATED": "1"
+      },
+      "steps": [
+        {
+          "do": "ask",
+          "method": "GET",
+          "path": "/health",
+          "headers": {
+            "host": "manager.example"
+          },
+          "status": 200,
+          "answer": {
+            "status": "ok"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "headers": {
+            "origin": "https://evil.example"
+          },
+          "status": 403,
+          "answer": {
+            "error": "origin not allowed"
+          }
+        }
+      ]
+    },
+    {
+      "name": "what a worker may do with its own token",
+      "config": {},
+      "env": {
+        "UTERM_MANAGER_API_TOKEN": "operator",
+        "UTERM_MANAGER_WORKER_TOKEN": "fleet"
+      },
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/a/register",
+          "headers": {
+            "authorization": "Bearer sha256=3239cc3448a4d3f8d230a5490b3a9e80f526d95faafd08032667db82a8d01919"
+          },
+          "body": {},
+          "status": 200,
+          "answer": {
+            "ok": true,
+            "created": true
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/b/register",
+          "headers": {
+            "authorization": "Bearer sha256=3239cc3448a4d3f8d230a5490b3a9e80f526d95faafd08032667db82a8d01919"
+          },
+          "body": {},
+          "status": 401,
+          "answer": {
+            "error": "Unauthorized"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "headers": {
+            "authorization": "Bearer sha256=3239cc3448a4d3f8d230a5490b3a9e80f526d95faafd08032667db82a8d01919"
+          },
+          "status": 401,
+          "answer": {
+            "error": "Unauthorized"
+          }
+        }
+      ]
+    },
+    {
+      "name": "killing the fleet",
+      "config": {},
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "b"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "b",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": 2
+          },
+          "status": 200,
+          "answer": {
+            "desired_agents": 2
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "status": 200,
+          "answer": {
+            "killed": [
+              "a",
+              "b"
+            ],
+            "count": 2
+          }
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 2,
+            "running": 0,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 2,
+            "desired_agents": 0,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "b": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        },
+        {
+          "do": "rounds",
+          "count": 2
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 2,
+            "running": 0,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 2,
+            "desired_agents": 0,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "b": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "clearing the fleet",
+      "config": {},
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "b"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "b",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": 2
+          },
+          "status": 200,
+          "answer": {
+            "desired_agents": 2
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/clear",
+          "status": 200,
+          "answer": {
+            "cleared": 2
+          }
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 0,
+            "running": 0,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 0,
+            "swarm_paused": false
+          },
+          "agents": {}
+        },
+        {
+          "do": "rounds",
+          "count": 2
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 0,
+            "running": 0,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 0,
+            "swarm_paused": false
+          },
+          "agents": {}
+        }
+      ]
+    },
+    {
+      "name": "an agent that was to restart when the fleet was killed",
+      "config": {},
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/a/restart",
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "action": "restart",
+            "source": "worker_queue",
+            "applied": false,
+            "queued": true,
+            "result": {
+              "queued_command": {
+                "seq": 1,
+                "type": "restart",
+                "payload": {},
+                "replaces": null
+              }
+            },
+            "state": "running"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "status": 200,
+          "answer": {
+            "killed": [
+              "a"
+            ],
+            "count": 1
+          }
+        },
+        {
+          "do": "wait",
+          "seconds": 0.2
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 1,
+            "running": 0,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 1,
+            "desired_agents": 0,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "removing agents",
+      "config": {},
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "b"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "b",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": 2
+          },
+          "status": 200,
+          "answer": {
+            "desired_agents": 2
+          }
+        },
+        {
+          "do": "ask",
+          "method": "DELETE",
+          "path": "/agent/a",
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "action": "remove",
+            "source": "manager",
+            "applied": true,
+            "queued": false,
+            "result": {
+              "killed": "a",
+              "desired_agents": 1
+            },
+            "state": "removed"
+          }
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 2,
+            "running": 1,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 1,
+            "desired_agents": 1,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "b": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        },
+        {
+          "do": "ask",
+          "method": "DELETE",
+          "path": "/agent/a",
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "action": "remove",
+            "source": "manager",
+            "applied": true,
+            "queued": false,
+            "result": {
+              "removed": "a",
+              "desired_agents": 1
+            },
+            "state": "removed"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/b/status",
+          "body": {
+            "state": "completed"
+          },
+          "status": 200,
+          "answer": {
+            "ok": true,
+            "paused": false
+          }
+        },
+        {
+          "do": "ask",
+          "method": "DELETE",
+          "path": "/agent/b",
+          "status": 200,
+          "answer": {
+            "agent_id": "b",
+            "action": "remove",
+            "source": "manager",
+            "applied": true,
+            "queued": false,
+            "result": {
+              "removed": "b",
+              "desired_agents": 1
+            },
+            "state": "removed"
+          }
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 0,
+            "running": 0,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 1,
+            "swarm_paused": false
+          },
+          "agents": {}
+        },
+        {
+          "do": "ask",
+          "method": "DELETE",
+          "path": "/agent/b",
+          "status": 404,
+          "answer": {
+            "error": "Agent b not found"
+          }
+        },
+        {
+          "do": "stop",
+          "still_running": 0,
+          "saved": {
+            "desired_agents": 1,
+            "swarm_paused": false,
+            "bust_respawn": false,
+            "states": {}
+          }
+        }
+      ]
+    },
+    {
+      "name": "an agent is started from what its path leads to",
+      "config": {},
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/link.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn-batch",
+          "body": {
+            "config_paths": [
+              "{configs}/link.yaml"
+            ]
+          },
+          "status": 200,
+          "answer": {
+            "status": "spawning",
+            "total_agents": 1,
+            "group_size": 1,
+            "group_delay": 12.0,
+            "total_groups": 1,
+            "estimated_time_seconds": 0.0,
+            "desired_agents": 1
+          }
+        },
+        {
+          "do": "until",
+          "agent": "agent_000",
+          "state": "running",
+          "watched": false
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 2,
+            "running": 2,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 1,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "agent_000": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/way-out.yaml",
+            "agent_id": "b"
+          },
+          "status": 400,
+          "answer": {
+            "error": "config_path is outside the spawn config dir"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/../outside.yaml",
+            "agent_id": "b"
+          },
+          "status": 400,
+          "answer": {
+            "error": "config_path is outside the spawn config dir"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.txt",
+            "agent_id": "b"
+          },
+          "status": 400,
+          "answer": {
+            "error": "config_path must be a .yaml or .yml file"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "a\u0000.yaml",
+            "agent_id": "b"
+          },
+          "status": 400,
+          "answer": {
+            "error": "config_path is outside the spawn config dir"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn-batch",
+          "body": {
+            "config_paths": [
+              "{configs}/way-out.yaml"
+            ]
+          },
+          "status": 400,
+          "answer": {
+            "error": "config_path is outside the spawn config dir"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/missing.yaml",
+            "agent_id": "b"
+          },
+          "status": 400,
+          "answer": {
+            "error": "agent spawn failed; the manager log has the cause"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "a"
+          },
+          "status": 400,
+          "answer": {
+            "error": "agent spawn failed; the manager log has the cause"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a manager that stops, and starts again",
+      "config": {},
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "b"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "b",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": 2
+          },
+          "status": 200,
+          "answer": {
+            "desired_agents": 2
+          }
+        },
+        {
+          "do": "stop",
+          "still_running": 0,
+          "saved": {
+            "desired_agents": 2,
+            "swarm_paused": false,
+            "bust_respawn": false,
+            "states": {
+              "a": "stopped",
+              "b": "stopped"
+            }
+          }
+        },
+        {
+          "do": "start"
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 2,
+            "running": 0,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 2,
+            "desired_agents": 2,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "b": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        },
+        {
+          "do": "rounds",
+          "count": 1
+        },
+        {
+          "do": "until",
+          "agent": "agent_000",
+          "state": "running",
+          "watched": false
+        },
+        {
+          "do": "stop",
+          "still_running": 0,
+          "saved": {
+            "desired_agents": 2,
+            "swarm_paused": false,
+            "bust_respawn": false,
+            "states": {
+              "agent_000": "stopped",
+              "agent_001": "stopped"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "an agent that failed and is started again",
+      "config": {},
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/fails.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "until",
+          "agent": "a",
+          "state": "error",
+          "watched": true
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 1,
+            "running": 0,
+            "completed": 0,
+            "errors": 1,
+            "stopped": 0,
+            "desired_agents": 0,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "error",
+              "config": "{configs}/fails.yaml",
+              "paused": false,
+              "exit_reason": "exit_code_3",
+              "error_message": "Process exited with code 3",
+              "error_type": null
+            }
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/ends.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "until",
+          "agent": "a",
+          "state": "completed",
+          "watched": true
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 1,
+            "running": 0,
+            "completed": 1,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 0,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "completed",
+              "config": "{configs}/ends.yaml",
+              "paused": false,
+              "exit_reason": "target_reached",
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 1,
+            "running": 1,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 0,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "the numbers of commands",
+      "config": {},
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn",
+          "query": {
+            "config_path": "{configs}/idle.yaml",
+            "agent_id": "a"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "pid": "<pid>"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/a/set-goal",
+          "query": {
+            "goal": "x"
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "action": "set_goal",
+            "source": "worker_queue",
+            "applied": false,
+            "queued": true,
+            "result": {
+              "goal": "x",
+              "queued_command": {
+                "seq": 1,
+                "type": "set_goal",
+                "payload": {
+                  "goal": "x"
+                },
+                "replaces": null
+              }
+            },
+            "state": "running"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/a/status",
+          "body": {},
+          "status": 200,
+          "answer": {
+            "ok": true,
+            "paused": false,
+            "manager_command": {
+              "seq": 1,
+              "type": "set_goal",
+              "payload": {
+                "goal": "x"
+              }
+            }
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/a/status",
+          "body": {
+            "last_manager_command_seq": 1
+          },
+          "status": 200,
+          "answer": {
+            "ok": true,
+            "paused": false
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/a/pause",
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "action": "pause",
+            "source": "worker_queue",
+            "applied": false,
+            "queued": true,
+            "result": {
+              "paused": true,
+              "queued_command": {
+                "seq": 2,
+                "type": "pause",
+                "payload": {},
+                "replaces": null
+              }
+            },
+            "state": "running"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/a/status",
+          "body": {
+            "last_manager_command_seq": 1
+          },
+          "status": 200,
+          "answer": {
+            "ok": true,
+            "paused": true,
+            "manager_command": {
+              "seq": 2,
+              "type": "pause",
+              "payload": {}
+            }
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/a/cancel-command",
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "action": "cancel_command",
+            "source": "manager",
+            "applied": true,
+            "queued": false,
+            "result": {
+              "cancelled": true,
+              "cancelled_command": {
+                "seq": 2,
+                "type": "pause",
+                "payload": {},
+                "cancelled_reason": "operator_cancelled"
+              }
+            },
+            "state": "running"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/a/cancel-command",
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "action": "cancel_command",
+            "source": "manager",
+            "applied": false,
+            "queued": false,
+            "result": {
+              "cancelled": false,
+              "reason": "no_pending_command"
+            },
+            "state": "running"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/a/set-directive",
+          "body": {
+            "directive": "d",
+            "turns": 2
+          },
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "action": "set_directive",
+            "source": "worker_queue",
+            "applied": false,
+            "queued": true,
+            "result": {
+              "directive": "d",
+              "turns": 2,
+              "queued_command": {
+                "seq": 3,
+                "type": "set_directive",
+                "payload": {
+                  "directive": "d",
+                  "turns": 2
+                },
+                "replaces": null
+              }
+            },
+            "state": "running"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/desired",
+          "body": {
+            "count": 1
+          },
+          "status": 200,
+          "answer": {
+            "desired_agents": 1
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/a/restart",
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "action": "restart",
+            "source": "worker_queue",
+            "applied": false,
+            "queued": true,
+            "result": {
+              "queued_command": {
+                "seq": 4,
+                "type": "restart",
+                "payload": {},
+                "replaces": 3
+              }
+            },
+            "state": "running"
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/a/status",
+          "body": {
+            "state": "completed"
+          },
+          "status": 200,
+          "answer": {
+            "ok": true,
+            "paused": false,
+            "manager_command": {
+              "seq": 4,
+              "type": "restart",
+              "payload": {}
+            }
+          }
+        },
+        {
+          "do": "until",
+          "agent": "a",
+          "state": "running",
+          "watched": false
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/agent/a/resume",
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "action": "resume",
+            "source": "worker_queue",
+            "applied": false,
+            "queued": true,
+            "result": {
+              "paused": false,
+              "queued_command": {
+                "seq": 5,
+                "type": "resume",
+                "payload": {},
+                "replaces": null
+              }
+            },
+            "state": "running"
+          }
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 1,
+            "running": 1,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 1,
+            "swarm_paused": false
+          },
+          "agents": {
+            "a": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        },
+        {
+          "do": "ask",
+          "method": "GET",
+          "path": "/agent/a/status",
+          "status": 200,
+          "answer": {
+            "agent_id": "a",
+            "session_id": null,
+            "state": "running",
+            "pid": "<pid>",
+            "config": "{configs}/idle.yaml",
+            "started_at": "<time>",
+            "stopped_at": null,
+            "completed_at": null,
+            "last_update_time": "<time>",
+            "error_message": null,
+            "error_type": null,
+            "error_timestamp": null,
+            "exit_reason": null,
+            "last_action": null,
+            "last_action_time": null,
+            "status_reported_at": null,
+            "recent_actions": [],
+            "is_hijacked": false,
+            "hijacked_by": null,
+            "hijacked_at": null,
+            "paused": false,
+            "respawned_from": null,
+            "pending_command_seq": 5,
+            "pending_command_type": "resume",
+            "pending_command_payload": {},
+            "manager_command_history": [
+              {
+                "seq": 1,
+                "type": "set_goal",
+                "payload": {
+                  "goal": "x"
+                },
+                "status": "acknowledged",
+                "queued_at": "<time>",
+                "updated_at": "<time>",
+                "replaces": null,
+                "replaced_by": null,
+                "cancelled_reason": null
+              },
+              {
+                "seq": 2,
+                "type": "pause",
+                "payload": {},
+                "status": "cancelled",
+                "queued_at": "<time>",
+                "updated_at": "<time>",
+                "replaces": null,
+                "replaced_by": null,
+                "cancelled_reason": "operator_cancelled"
+              },
+              {
+                "seq": 3,
+                "type": "set_directive",
+                "payload": {
+                  "directive": "d",
+                  "turns": 2
+                },
+                "status": "replaced",
+                "queued_at": "<time>",
+                "updated_at": "<time>",
+                "replaces": null,
+                "replaced_by": 4,
+                "cancelled_reason": null
+              },
+              {
+                "seq": 4,
+                "type": "restart",
+                "payload": {},
+                "status": "queued",
+                "queued_at": "<time>",
+                "updated_at": "<time>",
+                "replaces": 3,
+                "replaced_by": null,
+                "cancelled_reason": null
+              },
+              {
+                "seq": 5,
+                "type": "resume",
+                "payload": {},
+                "status": "queued",
+                "queued_at": "<time>",
+                "updated_at": "<time>",
+                "replaces": null,
+                "replaced_by": null,
+                "cancelled_reason": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a batch that is cancelled",
+      "config": {},
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn-batch",
+          "body": {
+            "config_paths": [
+              "{configs}/idle.yaml",
+              "{configs}/idle.yaml",
+              "{configs}/idle.yaml"
+            ],
+            "group_delay": 3600
+          },
+          "status": 200,
+          "answer": {
+            "status": "spawning",
+            "total_agents": 3,
+            "group_size": 1,
+            "group_delay": 3600.0,
+            "total_groups": 3,
+            "estimated_time_seconds": 7200.0,
+            "desired_agents": 3
+          }
+        },
+        {
+          "do": "until",
+          "agent": "agent_000",
+          "state": "running",
+          "watched": false
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 3,
+            "running": 1,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 0,
+            "desired_agents": 3,
+            "swarm_paused": false
+          },
+          "agents": {
+            "agent_000": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "agent_001": {
+              "state": "queued",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "agent_002": {
+              "state": "queued",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/kill-all",
+          "status": 200,
+          "answer": {
+            "killed": [
+              "agent_000"
+            ],
+            "count": 1
+          }
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 3,
+            "running": 0,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 3,
+            "desired_agents": 0,
+            "swarm_paused": false
+          },
+          "agents": {
+            "agent_000": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "agent_001": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": "launch_cancelled",
+              "error_message": null,
+              "error_type": null
+            },
+            "agent_002": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": "launch_cancelled",
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        },
+        {
+          "do": "forget_queue"
+        },
+        {
+          "do": "rounds",
+          "count": 2
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 3,
+            "running": 0,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 3,
+            "desired_agents": 0,
+            "swarm_paused": false
+          },
+          "agents": {
+            "agent_000": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "agent_001": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": "launch_cancelled",
+              "error_message": null,
+              "error_type": null
+            },
+            "agent_002": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": "launch_cancelled",
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a batch in place of another",
+      "config": {},
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn-batch",
+          "body": {
+            "config_paths": [
+              "{configs}/idle.yaml",
+              "{configs}/idle.yaml"
+            ],
+            "group_delay": 3600
+          },
+          "status": 200,
+          "answer": {
+            "status": "spawning",
+            "total_agents": 2,
+            "group_size": 1,
+            "group_delay": 3600.0,
+            "total_groups": 2,
+            "estimated_time_seconds": 3600.0,
+            "desired_agents": 2
+          }
+        },
+        {
+          "do": "until",
+          "agent": "agent_000",
+          "state": "running",
+          "watched": false
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn-batch",
+          "body": {
+            "config_paths": [
+              "{configs}/idle.yaml"
+            ]
+          },
+          "status": 200,
+          "answer": {
+            "status": "spawning",
+            "total_agents": 1,
+            "group_size": 1,
+            "group_delay": 12.0,
+            "total_groups": 1,
+            "estimated_time_seconds": 0.0,
+            "desired_agents": 1
+          }
+        },
+        {
+          "do": "until",
+          "agent": "agent_002",
+          "state": "running",
+          "watched": false
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 3,
+            "running": 2,
+            "completed": 0,
+            "errors": 0,
+            "stopped": 1,
+            "desired_agents": 1,
+            "swarm_paused": false
+          },
+          "agents": {
+            "agent_000": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            },
+            "agent_001": {
+              "state": "stopped",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": "launch_cancelled",
+              "error_message": null,
+              "error_type": null
+            },
+            "agent_002": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "agents of a batch that cannot be started, or are not wanted any more",
+      "config": {},
+      "env": {},
+      "steps": [
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn-batch",
+          "body": {
+            "config_paths": [
+              "{configs}/missing.yaml"
+            ]
+          },
+          "status": 200,
+          "answer": {
+            "status": "spawning",
+            "total_agents": 1,
+            "group_size": 1,
+            "group_delay": 12.0,
+            "total_groups": 1,
+            "estimated_time_seconds": 0.0,
+            "desired_agents": 1
+          }
+        },
+        {
+          "do": "until",
+          "agent": "agent_000",
+          "state": "error",
+          "watched": false
+        },
+        {
+          "do": "ask",
+          "method": "POST",
+          "path": "/swarm/spawn-batch",
+          "body": {
+            "config_paths": [
+              "{configs}/idle.yaml",
+              "{configs}/idle.yaml"
+            ],
+            "group_delay": 0.5
+          },
+          "status": 200,
+          "answer": {
+            "status": "spawning",
+            "total_agents": 2,
+            "group_size": 1,
+            "group_delay": 0.5,
+            "total_groups": 2,
+            "estimated_time_seconds": 0.5,
+            "desired_agents": 2
+          }
+        },
+        {
+          "do": "ask",
+          "method": "DELETE",
+          "path": "/agent/agent_002",
+          "status": 200,
+          "answer": {
+            "agent_id": "agent_002",
+            "action": "remove",
+            "source": "manager",
+            "applied": true,
+            "queued": false,
+            "result": {
+              "removed": "agent_002",
+              "desired_agents": 2
+            },
+            "state": "removed"
+          }
+        },
+        {
+          "do": "until",
+          "agent": "agent_001",
+          "state": "running",
+          "watched": false
+        },
+        {
+          "do": "wait",
+          "seconds": 1
+        },
+        {
+          "do": "fleet",
+          "fleet": {
+            "total_agents": 2,
+            "running": 1,
+            "completed": 0,
+            "errors": 1,
+            "stopped": 0,
+            "desired_agents": 2,
+            "swarm_paused": false
+          },
+          "agents": {
+            "agent_000": {
+              "state": "error",
+              "config": "{configs}/missing.yaml",
+              "paused": false,
+              "exit_reason": "launch_failed",
+              "error_message": "Launch failed: Config not found: {configs}/missing.yaml",
+              "error_type": null
+            },
+            "agent_001": {
+              "state": "running",
+              "config": "{configs}/idle.yaml",
+              "paused": false,
+              "exit_reason": null,
+              "error_message": null,
+              "error_type": null
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "tool": "swarm_status",
+      "args": {},
+      "method": "GET",
+      "target": "/swarm/status",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "swarm_spawn_batch",
+      "args": {
+        "config_paths": [
+          "a.yaml"
+        ]
+      },
+      "method": "POST",
+      "target": "/swarm/spawn-batch",
+      "body": {
+        "config_paths": [
+          "a.yaml"
+        ],
+        "group_size": 5,
+        "group_delay": 12.0,
+        "name_style": "random",
+        "name_base": ""
+      },
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "swarm_spawn_batch",
+      "args": {
+        "config_paths": [
+          "a.yaml"
+        ],
+        "group_size": 2,
+        "group_delay": 1.5,
+        "name_style": "fixed",
+        "name_base": "n"
+      },
+      "method": "POST",
+      "target": "/swarm/spawn-batch",
+      "body": {
+        "config_paths": [
+          "a.yaml"
+        ],
+        "group_size": 2,
+        "group_delay": 1.5,
+        "name_style": "fixed",
+        "name_base": "n"
+      },
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "swarm_pause",
+      "args": {},
+      "method": "POST",
+      "target": "/swarm/pause",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "swarm_resume",
+      "args": {},
+      "method": "POST",
+      "target": "/swarm/resume",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "swarm_kill_all",
+      "args": {},
+      "method": "POST",
+      "target": "/swarm/kill-all",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "swarm_clear",
+      "args": {},
+      "method": "POST",
+      "target": "/swarm/clear",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "swarm_prune",
+      "args": {},
+      "method": "POST",
+      "target": "/swarm/prune",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "swarm_set_desired",
+      "args": {
+        "count": 3
+      },
+      "method": "POST",
+      "target": "/swarm/desired",
+      "body": {
+        "count": 3
+      },
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_list",
+      "args": {},
+      "method": "GET",
+      "target": "/agents",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_list",
+      "args": {
+        "state": "running"
+      },
+      "method": "GET",
+      "target": "/agents?state=running",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_status",
+      "args": {
+        "agent_id": "agent_000"
+      },
+      "method": "GET",
+      "target": "/agent/agent_000/status",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_status",
+      "args": {
+        "agent_id": "../swarm/kill-all?x=#y"
+      },
+      "method": "GET",
+      "target": "/agent/..%2Fswarm%2Fkill-all%3Fx%3D%23y/status",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_kill",
+      "args": {
+        "agent_id": "agent_000"
+      },
+      "method": "DELETE",
+      "target": "/agent/agent_000",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_kill",
+      "args": {
+        "agent_id": "../swarm/kill-all?x=#y"
+      },
+      "method": "DELETE",
+      "target": "/agent/..%2Fswarm%2Fkill-all%3Fx%3D%23y",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_pause",
+      "args": {
+        "agent_id": "agent_000"
+      },
+      "method": "POST",
+      "target": "/agent/agent_000/pause",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_pause",
+      "args": {
+        "agent_id": "../swarm/kill-all?x=#y"
+      },
+      "method": "POST",
+      "target": "/agent/..%2Fswarm%2Fkill-all%3Fx%3D%23y/pause",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_resume",
+      "args": {
+        "agent_id": "agent_000"
+      },
+      "method": "POST",
+      "target": "/agent/agent_000/resume",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_resume",
+      "args": {
+        "agent_id": "../swarm/kill-all?x=#y"
+      },
+      "method": "POST",
+      "target": "/agent/..%2Fswarm%2Fkill-all%3Fx%3D%23y/resume",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_restart",
+      "args": {
+        "agent_id": "agent_000"
+      },
+      "method": "POST",
+      "target": "/agent/agent_000/restart",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_restart",
+      "args": {
+        "agent_id": "../swarm/kill-all?x=#y"
+      },
+      "method": "POST",
+      "target": "/agent/..%2Fswarm%2Fkill-all%3Fx%3D%23y/restart",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_events",
+      "args": {
+        "agent_id": "agent_000"
+      },
+      "method": "GET",
+      "target": "/agent/agent_000/events",
+      "body": null,
+      "authorization": "Bearer operator"
+    },
+    {
+      "tool": "agent_events",
+      "args": {
+        "agent_id": "../swarm/kill-all?x=#y"
+      },
+      "method": "GET",
+      "target": "/agent/..%2Fswarm%2Fkill-all%3Fx%3D%23y/events",
+      "body": null,
+      "authorization": "Bearer operator"
+    }
+  ]
+}

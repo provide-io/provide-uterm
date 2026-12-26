@@ -10,10 +10,18 @@ import { FanOutController, type FanOutPolicyDecision, fanOutGroup } from "../fan
 import type { BrowserRole } from "../hub/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { loadGolden } from "../testing/golden.ts";
-import { type FakeSocket, joinBrowser, joinWorker, known, WORKER_TOKEN } from "../testing/socket-harness.ts";
+import {
+  type FakeSocket,
+  type Joining,
+  joinBrowser,
+  joinWorker,
+  known,
+  WORKER_TOKEN,
+} from "../testing/socket-harness.ts";
 import { SessionFanOutHub } from "./fanout-hub.ts";
 import type { InputDecision, InputPolicyContext } from "./input-policy.ts";
 import { SESSION_HUB_MAX_BUFFER_CHARS, SessionHub } from "./session-hub.ts";
+import { sessionDefinitionFrom } from "./session-status.ts";
 import type { BrowserPeer } from "./ws/browser-peer.ts";
 
 type Frame = Record<string, unknown>;
@@ -32,6 +40,7 @@ const {
   typed_events: TYPED,
 } = loadGolden<{
   approvals_shown: {
+    tenants: Record<string, string | null>;
     held: { id: string; status: string; worker_id: string; worker_ids: string[] }[];
     later: { who: string; shown: Frame[] }[];
     typed: { command: string; reason: string; cases: { who: string; shown: string[]; terminal: string }[] };
@@ -41,8 +50,10 @@ const {
 }>("security_identity_golden.json");
 
 /** The people the corpora speak of, and what each is in every session. */
-const PEOPLE: Readonly<Record<string, { principal: ServerPrincipal; role: BrowserRole }>> = {
+const PEOPLE: Readonly<Record<string, Joining & { principal: ServerPrincipal; role: BrowserRole }>> = {
   admin: { principal: known("root", ["admin"]), role: "admin" },
+  tenant_admin: { principal: { ...known("boss", ["admin"]), tenant_id: "acme" }, role: "admin" },
+  outsider: { principal: { ...known("boss", ["admin"]), tenant_id: "globex" }, role: "viewer", onlyWatches: true },
   session_admin: { principal: known("guest", ["admin"], "w1"), role: "admin" },
   operator: { principal: known("olga", ["operator"]), role: "operator" },
   viewer: { principal: known("victor", ["viewer"]), role: "viewer" },
@@ -60,6 +71,10 @@ async function build(judge?: Judge) {
   const judged: [string, InputPolicyContext][] = [];
   const hub = new SessionHub({
     workerToken: WORKER_TOKEN,
+    sessionOf: (workerId) =>
+      workerId in SHOWN.tenants
+        ? sessionDefinitionFrom({ session_id: workerId, tenant_id: SHOWN.tenants[workerId] }, "")
+        : undefined,
     now: () => mono,
     wallNow: () => clock,
     browserRate: 1000,
@@ -171,6 +186,8 @@ describe("typing under a policy", () => {
     expect(judged[0]?.[1]).toEqual({
       workerId: "w1",
       clientId: "eve",
+      tenantId: null,
+      sessionTenantId: "acme",
       role: "operator",
       action: "input",
       metadata: { principal: { subject_id: "eve", roles: ["operator", "viewer"] } },
@@ -263,10 +280,12 @@ describe("a command that waits", () => {
       meanwhile = undefined;
       return HOLD(text, {} as InputPolicyContext);
     });
-    const browser = await joinBrowser(hub, { role: "operator" });
+    const principal = { ...known("eve", ["operator"]), tenant_id: "acme" };
+    const browser = await joinBrowser(hub, { role: "operator", principal });
     await browser.type("hold 1\r");
     await browser.type("hold 2\r");
     const [first] = hub.approvals.pending();
+    expect(first).toMatchObject({ submitterId: "eve", submitterTenantId: "acme" });
     const peer = first?.originBrowser as BrowserPeer;
     meanwhile = async () => void hub.heldInput.keep(peer, "ls\r");
     await hub.approvalFlow.resolve("w1", first?.id as string, true);
@@ -382,6 +401,7 @@ describe("a command that waits", () => {
       id: "stray",
       workerId: "w1",
       submitterId: "nobody",
+      submitterTenantId: null,
       command: "ls\n",
       status: "pending",
       createdAt: 1_700_000_000,
@@ -401,7 +421,7 @@ describe("who is shown a command that waits", () => {
     await typist.type(SHOWN.typed.command);
     expect(watching.of("approval_pending").map(({ command }) => command)).toEqual(shown);
     await hub.approvalFlow.resolve("w1", waiting(hub), false, SHOWN.typed.reason);
-    expect(watching.of("data")).toEqual([{ type: "data", data: terminal }]);
+    expect(watching.of("data").map(({ data }) => data)).toEqual(terminal === "" ? [] : [terminal]);
     for (const socket of [watching, typist, worker]) {
       await socket.leave();
     }
@@ -416,6 +436,7 @@ describe("who is shown a command that waits", () => {
         workerIds,
         isFanout: workerIds.length > 0,
         submitterId: "typist",
+        submitterTenantId: null,
         command: `echo ${id}\n`,
         status: "pending",
         createdAt: 1_700_000_000,
@@ -438,6 +459,7 @@ describe("who is shown a command that waits", () => {
         id,
         workerId: "w1",
         submitterId: "typist",
+        submitterTenantId: null,
         command: id,
         status: "pending",
         createdAt: 1_700_000_000,
@@ -486,12 +508,12 @@ async function buildGroup(decide: () => FanOutPolicyDecision, unreadable: string
       groupId: "g1",
       name: "all",
       workerIds: ["w1", "w2", "secret"],
-      createdBy: "sender",
+      createdBy: "/sender",
       createdAt: 0,
       quiesceMs: 100,
       maxResponseMs: 500,
     }),
-    "sender",
+    "/sender",
   );
   return {
     ...built,

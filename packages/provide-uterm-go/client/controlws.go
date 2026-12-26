@@ -166,7 +166,9 @@ func Dial(ctx context.Context, url string, opts *DialOptions) (*ControlWSClient,
 		header = opts.Headers
 	}
 
-	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: header})
+	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+		HTTPClient: egress.NamedClient(nil), HTTPHeader: header,
+	})
 	if err != nil {
 		logger.Warn("ControlWSClient dial failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return nil, fmt.Errorf("control-ws dial %s: %s", egress.DisplayURL(url), egress.ErrorText(err))

@@ -28,6 +28,10 @@ class TerminalDefaults:
     PROXY_WS_PATH: str = "/ws/terminal"  # uterm proxy default WebSocket path
     SERVER_HOST: str = "127.0.0.1"  # provide-uterm-server default bind host
     SERVER_PORT: int = 8780  # provide-uterm-server default port
+    # How long a server that shuts down waits for open connections before it ends
+    # them (seconds). One to a browser that does not read would else hold it up for a
+    # minute, and a stream of events for as long as somebody listens.
+    SHUTDOWN_LIMIT_S: int = 10
     TELNET_REMOTE_PORT: int = 23  # default remote telnet port (connect-to)
     SSH_REMOTE_PORT: int = 22  # default remote SSH port (connect-to)
     WS_PING_INTERVAL: int = 20  # websocket ping interval (seconds)

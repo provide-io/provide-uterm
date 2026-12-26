@@ -8,10 +8,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { type HeaderAuthSettings, principalFromHeaders, type ServerPrincipal } from "../serverauth/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { loadGolden } from "../testing/golden.ts";
+import { recording } from "../testing/recording-logger.ts";
 import { ADMIN, bearer, serve, VIEWER } from "../testing/served.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
 import { cookiesOf } from "./cookies.ts";
@@ -131,6 +132,16 @@ describe("the pages", () => {
     const bare = serve([{ session_id: "s1" }]);
     expect(await (await get(bare, "/app/session/s1", VIEWER)).text()).toContain("<uterm-session id='app-root'>");
     expect((await get(bare, "/_terminal/assets/main-1.js")).status).toBe(404);
+    expect((await get(bare, "/_terminal/assets/main-1.js", {}, "POST")).status).toBe(404);
+  });
+
+  it("say in the log which list of the build cannot be read", async () => {
+    const broken = mkdtempSync(join(tmpdir(), "uterm-pages-broken-"));
+    onTestFinished(() => rmSync(broken, { recursive: true }));
+    writeFileSync(join(broken, "vite-manifest.json"), "{");
+    const { logger, events } = recording();
+    serve([], {}, { frontendDir: broken, logger });
+    expect(events("frontend_manifest_unreadable")).toMatchObject([{ path: join(broken, "vite-manifest.json") }]);
   });
 
   it("keep the token that was presented, where a script cannot read it", async () => {
@@ -190,6 +201,7 @@ describe("the cookies of a page", () => {
   it("cannot say more than one value, whoever it is", () => {
     // The reference fails here: neither is Latin-1, or may be in a cookie.
     expect(cookieValue("\u20ac")).toBe('"\\342\\202\\254"');
+    expect(["\u00e9", "\u00ff", "\u0100"].map(cookieValue)).toEqual(['"\\351"', '"\\377"', '"\\304\\200"']);
     expect(cookieValue("a\r\nSet-Cookie: x=1;\u007f")).toBe('"a\\015\\012Set-Cookie: x=1\\073\\177"');
   });
 });

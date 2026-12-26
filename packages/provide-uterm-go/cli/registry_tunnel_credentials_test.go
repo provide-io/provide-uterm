@@ -38,7 +38,7 @@ func TestARemovedSessionTakesItsTunnelCredentials(t *testing.T) {
 	}
 	for name, remove := range map[string]func(){
 		"delete":      func() { ask(http.MethodDelete, "/api/sessions/shared", "") },
-		"bulk delete": func() { ask(http.MethodDelete, "/api/sessions", "{}") },
+		"bulk delete": func() { ask(http.MethodDelete, "/api/sessions", `{"filter":{}}`) },
 		// What the retention sweep and the end of a PAM login call.
 		"registry": func() { _ = b.registry.DeleteSession(context.Background(), "shared") },
 	} {

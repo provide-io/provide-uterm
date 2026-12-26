@@ -97,9 +97,9 @@ func (s *Server) deckHandle(workerID string, bc *browserConn, msg map[string]any
 }
 
 // deckOnDisconnect removes a disconnecting browser from DeckMux (broadcasting a
-// presence_leave). Port of the deckmux_on_browser_disconnect finally branch.
+// presence_leave with the last one of its user). Port of the deckmux_on_browser_disconnect finally branch.
 func (s *Server) deckOnDisconnect(workerID string, bc *browserConn) {
-	if err := s.deck().OnBrowserDisconnect(workerID, bc, s.deckPrincipal(bc)); err != nil {
+	if err := s.deck().OnBrowserDisconnect(workerID, bc); err != nil {
 		s.logger.Debug("deckmux_disconnect_failed", "worker_id", workerID, "error", err)
 	}
 }

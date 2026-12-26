@@ -19,15 +19,25 @@
 import { ControlPlaneConflictError } from "./errors.ts";
 import {
   type ApprovalRecord,
+  type ApprovalStore,
   CONTROL_PLANE_DEFAULTS,
+  type ControlPlane,
   type ControlPlaneConfig,
   DEFAULT_CAPABILITIES,
   type EngineCapabilities,
   type GraphicalTargetRecord,
+  type GraphicalTargetStore,
   type LeaseRecord,
+  type LeaseStore,
   type ResumeTokenRecord,
   type SessionRecord,
+  type SessionStore,
   type SessionTokenRecord,
+  type SshKeyOwner,
+  type SshKeyRecord,
+  type SshKeyStore,
+  type TokenStore,
+  type Transaction,
 } from "./types.ts";
 
 /** Everything the backend holds. */
@@ -38,6 +48,7 @@ export interface MemoryState {
   approvals: Map<string, ApprovalRecord>;
   leases: Map<string, LeaseRecord>;
   graphicalTargets: Map<string, GraphicalTargetRecord>;
+  sshKeys: Map<string, SshKeyRecord>;
   /**
    * The audit chain's head, once there is one.
    *
@@ -62,6 +73,7 @@ function emptyState(): MemoryState {
     approvals: new Map(),
     leases: new Map(),
     graphicalTargets: new Map(),
+    sshKeys: new Map(),
   };
 }
 
@@ -74,11 +86,20 @@ function copyState(state: MemoryState): MemoryState {
     approvals: new Map(state.approvals),
     leases: new Map(state.leases),
     graphicalTargets: new Map(state.graphicalTargets),
+    sshKeys: new Map(state.sshKeys),
   };
 }
 
 /** The tables a transaction copies and merges. */
-const TABLES = ["sessionTokens", "resumeTokens", "sessions", "approvals", "leases", "graphicalTargets"] as const;
+const TABLES = [
+  "sessionTokens",
+  "resumeTokens",
+  "sessions",
+  "approvals",
+  "leases",
+  "graphicalTargets",
+  "sshKeys",
+] as const;
 
 /**
  * Whether a key this transaction wrote was changed under it.
@@ -118,11 +139,17 @@ function mergeTable<V>(root: Map<string, V>, snapshot: Map<string, V>, working: 
 }
 
 /** One unit of work against the backend. */
-export class MemoryTransaction {
+export class MemoryTransaction implements Transaction {
   /** The transaction's own view, which its stores read and write. */
   readonly state: MemoryState;
   /** Whether it has been committed or rolled back. */
   closed = false;
+  readonly sessions: SessionStore;
+  readonly tokens: TokenStore;
+  readonly approvals: ApprovalStore;
+  readonly leases: LeaseStore;
+  readonly graphicalTargets: GraphicalTargetStore;
+  readonly sshKeys: SshKeyStore;
   readonly #root: MemoryState;
   readonly #snapshot: MemoryState;
 
@@ -130,6 +157,12 @@ export class MemoryTransaction {
     this.#root = root;
     this.#snapshot = copyState(root);
     this.state = copyState(root);
+    this.sessions = new MemorySessionStore(this.state);
+    this.tokens = new MemoryTokenStore(this.state);
+    this.approvals = new MemoryApprovalStore(this.state);
+    this.leases = new MemoryLeaseStore(this.state);
+    this.graphicalTargets = new MemoryGraphicalTargetStore(this.state);
+    this.sshKeys = new MemorySshKeyStore(this.state);
   }
 
   /**
@@ -174,7 +207,7 @@ export class MemoryTransaction {
 }
 
 /** Sessions, as this transaction sees them. */
-export class MemorySessionStore {
+class MemorySessionStore implements SessionStore {
   readonly #state: MemoryState;
 
   constructor(state: MemoryState) {
@@ -207,7 +240,7 @@ export class MemorySessionStore {
 }
 
 /** Tokens, as this transaction sees them. */
-export class MemoryTokenStore {
+class MemoryTokenStore implements TokenStore {
   readonly #state: MemoryState;
 
   constructor(state: MemoryState) {
@@ -254,7 +287,7 @@ export class MemoryTokenStore {
 }
 
 /** Approvals, as this transaction sees them. */
-export class MemoryApprovalStore {
+class MemoryApprovalStore implements ApprovalStore {
   readonly #state: MemoryState;
 
   constructor(state: MemoryState) {
@@ -281,16 +314,12 @@ export class MemoryApprovalStore {
   async listPending(): Promise<ApprovalRecord[]> {
     return [...this.#state.approvals.values()]
       .filter((record) => record.state === "pending")
-      .sort((left, right) =>
-        left.createdAt === right.createdAt
-          ? left.approvalId.localeCompare(right.approvalId)
-          : left.createdAt - right.createdAt,
-      );
+      .sort((left, right) => left.createdAt - right.createdAt || compareText(left.approvalId, right.approvalId));
   }
 }
 
 /** Leases, as this transaction sees them. */
-export class MemoryLeaseStore {
+class MemoryLeaseStore implements LeaseStore {
   readonly #state: MemoryState;
 
   constructor(state: MemoryState) {
@@ -314,7 +343,7 @@ export class MemoryLeaseStore {
 }
 
 /** Graphical targets, as this transaction sees them. */
-export class MemoryGraphicalTargetStore {
+class MemoryGraphicalTargetStore implements GraphicalTargetStore {
   readonly #state: MemoryState;
 
   constructor(state: MemoryState) {
@@ -337,28 +366,64 @@ export class MemoryGraphicalTargetStore {
   }
 }
 
-/** What every backend offers, whichever one a deployment is on. */
-export interface ControlPlane {
-  /** What this engine can do. */
-  readonly capabilities: EngineCapabilities;
-  /** Prepare the backend. */
-  open(): Promise<void>;
-  /** Release it. */
-  close(): Promise<void>;
-  /** Bring its schema up to date. */
-  migrate(): Promise<void>;
-  /** Start a unit of work. */
-  begin(): Promise<MemoryTransaction>;
-  /** Drop rows older than the cutoff, returning how many went. */
-  reap(options: { now: number; retentionS: number }): Promise<number>;
-  /** The audit chain's head, if one has been recorded. */
-  getAuditHead(): Promise<[number, string] | undefined>;
-  /** Move the head forward. A sequence that is not higher is a no-op. */
-  setAuditHead(seq: number, recordHash: string): Promise<void>;
+/** Registered SSH keys, as this transaction sees them. */
+class MemorySshKeyStore implements SshKeyStore {
+  readonly #state: MemoryState;
+
+  constructor(state: MemoryState) {
+    this.#state = state;
+  }
+
+  async addSshKey(record: SshKeyRecord): Promise<boolean> {
+    if (this.#state.sshKeys.has(record.fingerprint)) {
+      return false;
+    }
+    this.#state.sshKeys.set(record.fingerprint, record);
+    return true;
+  }
+
+  async updateSshKey({
+    fingerprint,
+    role,
+    lastSeenAt,
+    lastUsedAt,
+  }: Pick<SshKeyRecord, "fingerprint" | "role" | "lastSeenAt" | "lastUsedAt">): Promise<void> {
+    const stored = this.#state.sshKeys.get(fingerprint);
+    if (stored !== undefined) {
+      this.#state.sshKeys.set(fingerprint, { ...stored, role, lastSeenAt, lastUsedAt });
+    }
+  }
+
+  async getSshKey(fingerprint: string): Promise<SshKeyRecord | undefined> {
+    return this.#state.sshKeys.get(fingerprint);
+  }
+
+  async listSshKeys(owner?: SshKeyOwner): Promise<SshKeyRecord[]> {
+    return [...this.#state.sshKeys.values()]
+      .filter(
+        ({ tenantId, subjectId }) =>
+          owner === undefined || (tenantId === owner.tenantId && subjectId === (owner.subjectId ?? subjectId)),
+      )
+      .sort((left, right) => left.createdAt - right.createdAt || compareText(left.fingerprint, right.fingerprint));
+  }
+
+  async countSshKeys(): Promise<number> {
+    return this.#state.sshKeys.size;
+  }
+
+  async deleteSshKey(fingerprint: string): Promise<boolean> {
+    return this.#state.sshKeys.delete(fingerprint);
+  }
+}
+
+/** The order SQLite gives two ASCII texts that are not the same. */
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : 1;
 }
 
 /** An in-memory control plane with shared, mutable state. */
 export class MemoryControlPlane implements ControlPlane {
+  readonly backend = "memory";
   /** What this engine can do. */
   readonly capabilities: EngineCapabilities;
   /** How it was configured. */
@@ -372,9 +437,6 @@ export class MemoryControlPlane implements ControlPlane {
       databaseUrl: config.databaseUrl ?? CONTROL_PLANE_DEFAULTS.databaseUrl,
     };
   }
-
-  /** Nothing to open. */
-  async open(): Promise<void> {}
 
   /** Nothing to close. */
   async close(): Promise<void> {}
@@ -448,36 +510,11 @@ export class MemoryControlPlane implements ControlPlane {
     }
     this.#state.auditHead = [seq, recordHash];
   }
-
-  /** Sessions, as `tx` sees them. */
-  sessionStore(tx: MemoryTransaction): MemorySessionStore {
-    return new MemorySessionStore(tx.state);
-  }
-
-  /** Tokens, as `tx` sees them. */
-  tokenStore(tx: MemoryTransaction): MemoryTokenStore {
-    return new MemoryTokenStore(tx.state);
-  }
-
-  /** Approvals, as `tx` sees them. */
-  approvalStore(tx: MemoryTransaction): MemoryApprovalStore {
-    return new MemoryApprovalStore(tx.state);
-  }
-
-  /** Leases, as `tx` sees them. */
-  leaseStore(tx: MemoryTransaction): MemoryLeaseStore {
-    return new MemoryLeaseStore(tx.state);
-  }
-
-  /** Graphical targets, as `tx` sees them. */
-  graphicalTargetStore(tx: MemoryTransaction): MemoryGraphicalTargetStore {
-    return new MemoryGraphicalTargetStore(tx.state);
-  }
 }
 
 /** Whether a timestamp is present and strictly older than the cutoff. */
 function isOlder(timestamp: number | undefined, cutoff: number): boolean {
-  return timestamp !== undefined && timestamp < cutoff;
+  return (timestamp ?? cutoff) < cutoff;
 }
 
 /** Drop every entry the predicate rejects. */
@@ -487,22 +524,4 @@ function keepWhere<V>(table: Map<string, V>, keep: (record: V) => boolean): void
       table.delete(key);
     }
   }
-}
-
-/**
- * Build the backend a configuration asks for.
- *
- * An unknown backend is a refusal rather than a fallback: a deployment that
- * asked for a durable store must not silently get a volatile one.
- *
- * @throws {Error} On a backend nothing implements.
- */
-export async function bootstrapControlPlane(config: ControlPlaneConfig = {}): Promise<ControlPlane> {
-  const backend = config.backend ?? CONTROL_PLANE_DEFAULTS.backend;
-  if (backend === "memory") {
-    return new MemoryControlPlane(config);
-  }
-  // The SQLite backend is not ported yet; naming it here rather than falling
-  // through keeps the refusal message the reference's.
-  throw new Error(`unsupported control-plane backend: ${backend}`);
 }

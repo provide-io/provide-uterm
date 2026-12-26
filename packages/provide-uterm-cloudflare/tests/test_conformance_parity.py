@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 from contextlib import nullcontext
@@ -67,6 +68,7 @@ class _CfRuntime(Reader):
         self.raw_sockets: dict[str, object] = {}
         self.hijack = HijackCoordinator()
         self._deleted_at = None
+        self._entry_lock = asyncio.Lock()
         self._role = "admin"
         self._subject = None
         self.last_snapshot = None
@@ -83,7 +85,7 @@ class _CfRuntime(Reader):
     async def browser_role_for_request(self, request: object) -> str:
         return self._role
 
-    async def browser_subject_for_request(self, request: object) -> str | None:
+    async def identity_for_request(self, request: object) -> str | None:
         return self._subject
 
     def persist_lease(self, session: object) -> None:

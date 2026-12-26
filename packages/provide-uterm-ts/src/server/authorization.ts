@@ -16,6 +16,8 @@
  * happened is the difference between "log in" and "ask someone".
  */
 
+import { isOwnerIn } from "../auth/tenancy.ts";
+
 /** A capability is a named thing a principal may do. */
 export type Capability = string;
 
@@ -59,6 +61,8 @@ export const ROLE_CAPABILITIES: Readonly<Record<string, readonly Capability[]>> 
 /** As much of a principal as an authorization decision reads. */
 export interface AuthorizablePrincipal {
   subject_id: string;
+  /** The tenant they are of, if they are of one. */
+  tenant_id?: string | null | undefined;
   roles: ReadonlySet<string>;
   scopes: ReadonlySet<string>;
   /**
@@ -82,6 +86,8 @@ export interface AuthorizablePrincipal {
 export interface AuthorizableSession {
   session_id: string;
   owner: string | null;
+  /** The tenant it is of, if it is of one. */
+  tenant_id?: string | null | undefined;
   visibility: string;
   connector_type: string;
 }
@@ -125,9 +131,9 @@ export function isAdminForSession(principal: AuthorizablePrincipal, session: Aut
   return scope === null || scope === session.session_id;
 }
 
-/** Whether a principal owns a session. A session with no owner is owned by nobody. */
+/** Whether a principal owns a session: the same name in the same tenant. One without an owner is owned by nobody. */
 export function isOwner(principal: AuthorizablePrincipal, session: AuthorizableSession): boolean {
-  return session.owner === principal.subject_id;
+  return isOwnerIn(principal, session);
 }
 
 /**

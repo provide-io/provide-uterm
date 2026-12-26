@@ -146,6 +146,10 @@ type Server struct {
 	// viewer revoke ends (routes_sse.go, routes_viewers.go).
 	viewerStreams shareViewerStreams
 
+	// browserPaces are how far the browsers of each session are behind
+	// (browser_outbox.go).
+	browserPaces sessionPaces
+
 	// browserCloseGraceOverride, when non-zero, replaces the default grace a
 	// browser socket's Close waits on its peer (ws_conn.go).
 	// hijackCleanupInterval, when non-zero, replaces the one-second period of

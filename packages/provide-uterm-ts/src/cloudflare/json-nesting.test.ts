@@ -10,14 +10,12 @@ import { MAX_JSON_DEPTH } from "../control-channel/index.ts";
 import { as, Edge } from "../testing/cf-edge.ts";
 import { type Asked, Deployment, hosted, stubWorkerd, tokenFor, WORKER_TOKEN } from "../testing/cf-session.ts";
 import { CHANNEL_CONTROL, CHANNEL_HTTP, encodeFrame } from "../tunnel/protocol.ts";
-import { MAX_BODY_BYTES } from "./index.ts";
 
 /** An object that nests this deep, with fields of its own. */
 const nested = (depth: number, fields = ""): string =>
   `{${fields}"n":${"[".repeat(depth - 1)}${"]".repeat(depth - 1)}}`;
 /** The first level that is refused, one that a parser may have trouble with, and one that is sure to be. */
 const TOO_DEEP = [MAX_JSON_DEPTH + 1, 5000, 200_000];
-const TOO_DEEP_FOR_A_BODY = TOO_DEEP.filter((depth) => 2 * depth < MAX_BODY_BYTES);
 const MALFORMED = "{";
 
 beforeEach(stubWorkerd);
@@ -71,12 +69,12 @@ describe("a request's body", () => {
     expect(malformed.status).toBeGreaterThanOrEqual(400);
     expect(malformed.status).toBeLessThan(500);
     const text = await malformed.text();
-    for (const depth of TOO_DEEP_FOR_A_BODY) {
+    for (const depth of TOO_DEEP) {
       const response = await send(nested(depth, fields));
       expect([response.status, await response.text()]).toEqual([malformed.status, text]);
     }
-    expect((await send(nested(200_000, fields))).status).toBe(413);
-    expect((await send(nested(MAX_JSON_DEPTH, fields))).ok).toBe(true);
+    // One that can be read is judged by what it says.
+    expect(await (await send(nested(MAX_JSON_DEPTH, fields))).text()).not.toBe(text);
   });
 
   it("says as little as a malformed one where it may be missing", async () => {
@@ -84,7 +82,7 @@ describe("a request's body", () => {
     const make = async (body: string) =>
       (await edge.told("/api/profiles", { ...(await as("admin")), method: "POST", body })) as [number, unknown];
     const NAMED = '"name":"box",';
-    for (const depth of TOO_DEEP_FOR_A_BODY) {
+    for (const depth of TOO_DEEP) {
       expect(await make(nested(depth, NAMED))).not.toMatchObject([200, { name: "box" }]);
     }
     expect(await make(nested(MAX_JSON_DEPTH, NAMED))).toMatchObject([200, { name: "box" }]);
@@ -95,7 +93,7 @@ describe("a request's body", () => {
     const send = async (body: string) =>
       await app.ask("/worker/s1/input_mode", { ...(await as("admin")), method: "POST", body });
     const malformed = await send(MALFORMED);
-    for (const depth of TOO_DEEP_FOR_A_BODY) {
+    for (const depth of TOO_DEEP) {
       expect((await send(nested(depth, '"input_mode":"open",'))).status).toBe(malformed.status);
     }
     expect(malformed.status).toBe(400);

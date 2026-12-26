@@ -368,10 +368,28 @@ model! {
     }
     rules |bind: &mut ServerBindConfig| {
         if bind.public_base_url.is_empty() {
-            bind.public_base_url = format!("http://{}:{}", bind.host, bind.port);
+            bind.assume_public_base_url(format!("http://{}:{}", bind.host, bind.port));
         }
         Ok(())
     };
+    notes {
+        /// What was taken for the address because nobody has written one out.
+        assumed_base_url: Option<String>,
+    }
+}
+
+impl ServerBindConfig {
+    /// Takes `url` for the server's address, though nobody has said that it is.
+    pub fn assume_public_base_url(&mut self, url: String) {
+        self.assumed_base_url = Some(url.clone());
+        self.public_base_url = url;
+    }
+
+    /// Whether `public_base_url` was written out.
+    #[must_use]
+    pub fn names_public_address(&self) -> bool {
+        self.assumed_base_url.as_ref() != Some(&self.public_base_url)
+    }
 }
 
 model! {

@@ -45,14 +45,24 @@ describe("setting up the tables", () => {
        lease_expires_at REAL, last_snapshot_json TEXT, event_seq INTEGER NOT NULL DEFAULT 0,
        updated_at REAL NOT NULL)`,
     );
+    db.exec(
+      `CREATE TABLE session_meta (worker_id TEXT PRIMARY KEY, display_name TEXT NOT NULL DEFAULT '',
+       connector_type TEXT NOT NULL DEFAULT 'unknown', created_at REAL NOT NULL DEFAULT 0,
+       tags_json TEXT NOT NULL DEFAULT '[]', visibility TEXT NOT NULL DEFAULT 'public', owner TEXT)`,
+    );
     const exec: SqlExecutor = (sql, ...params) =>
       db.prepare(sql).all(...(params as never[])) as Array<Record<string, unknown>>;
-    new SqliteStateStore(exec).migrate();
+    const subject = new SqliteStateStore(exec);
+    subject.migrate();
     const columns = (db.prepare("PRAGMA table_info(session_state)").all() as Array<{ name: string }>).map(
       (row) => row.name,
     );
     expect(columns).toContain("input_mode");
     expect(columns).toContain("deleted_at");
+    for (const tenant_id of ["acme", "globex"]) {
+      subject.saveSessionMeta("w1", { tenant_id });
+      expect(subject.loadSessionMeta("w1")?.tenant_id).toBe(tenant_id);
+    }
   });
 });
 
@@ -157,6 +167,7 @@ describe("what a session says about itself", () => {
       tags: [],
       visibility: "private",
       owner: null,
+      tenant_id: null,
     });
   });
 });

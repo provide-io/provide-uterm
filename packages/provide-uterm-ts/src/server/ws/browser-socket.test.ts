@@ -109,14 +109,6 @@ describe("joining", () => {
     expect(next.of("hello")).toHaveLength(1);
     await done(next, worker);
   });
-
-  it("ends at once for somebody whose access was taken back meanwhile", async () => {
-    const { hub, worker } = await build();
-    const browser = await joinBrowser(hub, { dismissed: () => ({ code: 4410, reason: "gone" }) });
-    expect(browser.closed).toEqual({ code: 4410, reason: "gone" });
-    expect(browser.received).toEqual([]);
-    await done(browser, worker);
-  });
 });
 
 describe("what is broadcast while a browser is being greeted", () => {

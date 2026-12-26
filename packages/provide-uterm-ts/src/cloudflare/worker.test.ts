@@ -6,9 +6,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../serverauth/token-hash.ts";
 import { as, Edge } from "../testing/cf-edge.ts";
-import { type Asked, Deployment, ORIGIN, stubWorkerd, WORKER_TOKEN } from "../testing/cf-session.ts";
+import { type Asked, Deployment, ORIGIN, stubWorkerd, tokenFor, WORKER_TOKEN } from "../testing/cf-session.ts";
+import { loadGolden } from "../testing/golden.ts";
+import { readText } from "./body.ts";
 import * as entry from "./entry.ts";
 import { MAX_BODY_BYTES, SessionRuntime } from "./index.ts";
+
+const BULK = loadGolden<{
+  sessions: { session_id: string; state: string }[];
+  cases: { name: string; body: string; status: number; detail: string | null; deleted: number; left: string[] }[];
+}>("bulkdelete_golden.json");
 
 beforeEach(stubWorkerd);
 afterEach(() => {
@@ -135,7 +142,12 @@ describe("a route of the shared contract", () => {
   it("changes nothing for a page of another site", async () => {
     const edge = new Edge();
     const { token } = (await as("admin")) as { token: string };
-    const from = (site: string): Asked => ({ method: "DELETE", token, headers: { Origin: site }, body: {} });
+    const from = (site: string): Asked => ({
+      method: "DELETE",
+      token,
+      headers: { Origin: site },
+      body: { filter: {} },
+    });
     expect(await edge.told("/api/sessions", from("https://evil.example.test"))).toEqual([
       403,
       { error: "cross_site_blocked" },
@@ -257,13 +269,13 @@ describe("the sessions there are", () => {
     expect(edge.kv.entries.size).toBe(0);
   });
 
-  const remove = async (edge: Edge, body: unknown = {}, role = "admin") =>
+  const remove = async (edge: Edge, body: unknown = { filter: {} }, role = "admin") =>
     await edge.told("/api/sessions", { method: "DELETE", body, ...(await as(role)) });
 
   it("are deleted by an admin, each by its own object, and nothing else is", async () => {
     const edge = new Edge();
     edge.kv.entries.set("session:s1", "{}").set("session:sitzung-ä", "{}").set("profile:p1", "{}");
-    expect(await remove(edge, {}, "operator")).toEqual([403, { error: "forbidden" }]);
+    expect(await remove(edge, { filter: {} }, "operator")).toEqual([403, { error: "forbidden" }]);
     expect(edge.asked).toEqual([]);
     const answers = [new Response("no", { status: 503 }), Response.json({ error: "not_found" }, { status: 404 })];
     edge.answer = async () => answers.shift() ?? Response.json({ ok: true });
@@ -309,9 +321,9 @@ describe("the sessions there are", () => {
       edge.kv.entries.set(`session:${id}`, entry as string);
     }
     edge.answer = async () => Response.json({ ok: true });
-    expect(await remove(edge, { filter: { state: " stopped " } })).toEqual([200, { ok: true, deleted: 1 }]);
+    expect(await remove(edge, { filter: { state: "stopped" } })).toEqual([200, { ok: true, deleted: 1 }]);
     expect(edge.asked.map(({ name }) => name)).toEqual(["off"]);
-    expect(await remove(edge, { filter: { state: " " } })).toEqual([200, { ok: true, deleted: 3 }]);
+    expect(await remove(edge, { filter: {} })).toEqual([200, { ok: true, deleted: 3 }]);
     edge.kv.entries.set("session:on", "{}");
     // One that goes while the others are looked at is in no state.
     vi.spyOn(edge.kv, "get").mockResolvedValueOnce(null);
@@ -324,26 +336,64 @@ describe("the sessions there are", () => {
     ]);
   });
 
-  it.each([
-    [undefined, "request body must be a JSON object"],
-    [[], "request body must be a JSON object"],
-    [{ filter: null }, "filter must be an object"],
-    [{ filter: "stopped" }, "filter must be an object"],
-    [{ filter: { state: "stopped", older_than_s: 5 } }, "sessions can only be filtered by state"],
-    [{ filter: { state: null } }, "state must be a string"],
-  ])("are all kept when they are asked for by %o", async (body, error) => {
+  it.each(BULK.cases)("are deleted as the hosted server deletes them, but not by age: $name", async (row) => {
     const edge = new Edge();
-    edge.kv.entries.set("session:s1", "{}");
-    // An absent body has to stay absent.
-    const asked = { method: "DELETE", ...(body !== undefined && { body }), ...(await as("admin")) };
-    expect(await edge.told("/api/sessions", asked)).toEqual([422, { error }]);
-    expect(edge.asked).toEqual([]);
+    for (const { session_id, state } of BULK.sessions) {
+      edge.kv.entries.set(`session:${session_id}`, JSON.stringify({ session_id, lifecycle_state: state }));
+    }
+    edge.answer = async () => Response.json({ ok: true });
+    const everybody = BULK.sessions.map(({ session_id }) => session_id);
+    // The registry does not say since when one has been stopped.
+    const byAge = row.body.includes('"older_than_s"');
+    const [status, said] = byAge ? [422, "sessions can only be filtered by state"] : [row.status, row.detail];
+    const asked = { method: "DELETE", ...(row.body !== "" && { body: row.body }), ...(await as("admin")) };
+    expect(await edge.told("/api/sessions", asked)).toEqual([
+      status,
+      status === 200
+        ? { ok: true, deleted: row.deleted }
+        : {
+            error:
+              said?.replace(" and older_than_s", "").replace(/stopped$/, "stopped, waiting") ??
+              "request body must be a JSON object",
+          },
+    ]);
+    const left = status === 200 ? row.left : everybody;
+    expect([...edge.kv.entries.keys()]).toEqual(left.map((id) => `session:${id}`));
+    expect(edge.asked.map(({ name }) => name)).toEqual(everybody.filter((id) => !left.includes(id)));
+  });
+
+  it("are deleted by an admin by address, who is one with a verified address of the list", async () => {
+    const edge = new Edge({ JWT_ADMIN_EMAILS: " Alice@Example.test ,, bob@example.test" });
+    const remove = async (claims: Record<string, unknown>) =>
+      await edge.told("/api/sessions", {
+        method: "DELETE",
+        body: { filter: {} },
+        token: await tokenFor("a-person", [], claims),
+      });
+    expect(await remove({ email: "alice@example.test" })).toEqual([200, { ok: true, deleted: 0 }]);
+    for (const claims of [
+      { email: "carol@example.test" },
+      { email: "alice@example.test", email_verified: false },
+      { email: "alice@example.test", admin_session_scope: "s1" },
+    ]) {
+      expect(await remove(claims)).toEqual([403, { error: "forbidden" }]);
+    }
+  });
+
+  it("are deleted while they wait for a worker, which is a state of the edge alone", async () => {
+    const edge = new Edge();
+    edge.answer = async () => Response.json({ ok: true });
+    for (const state of ["waiting", "stopped"]) {
+      edge.kv.entries.set(`session:${state}`, JSON.stringify({ session_id: state, lifecycle_state: state }));
+    }
+    expect(await remove(edge, { filter: { state: "waiting" } })).toEqual([200, { ok: true, deleted: 1 }]);
+    expect([...edge.kv.entries.keys()]).toEqual(["session:stopped"]);
   });
 
   it("are all kept when more is said than is read", async () => {
     const edge = new Edge();
     edge.kv.entries.set("session:s1", "{}");
-    expect(await remove(edge, { filter: { state: "x".repeat(65_536) } })).toEqual([
+    expect(await remove(edge, { filter: { state: "x".repeat(MAX_BODY_BYTES) } })).toEqual([
       413,
       { error: "request body too large" },
     ]);
@@ -352,7 +402,7 @@ describe("the sessions there are", () => {
 });
 
 describe("a session that is asked for", () => {
-  const connect = async (edge: Edge, body: unknown, role = "viewer") =>
+  const connect = async (edge: Edge, body: unknown, role = "operator") =>
     await edge.told("/api/connect", { method: "POST", body, ...(await as(role)) });
 
   it("is its caller's, and private", async () => {
@@ -373,7 +423,8 @@ describe("a session that is asked for", () => {
       tags: [],
       recording_enabled: true,
       recording_available: false,
-      owner: "viewer-1",
+      owner: "operator-1",
+      tenant_id: null,
       visibility: "private",
       last_error: null,
     });
@@ -387,13 +438,17 @@ describe("a session that is asked for", () => {
     const [, made] = (await connect(edge, body, "admin")) as [number, Record<string, unknown>];
     expect(made).toMatchObject(body);
     expect(made.session_id).toMatch(/^ushell-/);
-    const [status] = (await connect(edge, "not JSON")) as [number];
-    expect(status).toBe(200);
+    for (const blank of ["", " \n"]) {
+      expect(await connect(edge, blank)).toMatchObject([200, { connector_type: "shell" }]);
+    }
   });
 
   it.each([
     [[], "request body must be a JSON object"],
     ["null", "request body must be a JSON object"],
+    ["not JSON", "request body must be a JSON object"],
+    ['{"tags": NaN}', "request body must be a JSON object"],
+    ['{"tags": -Infinity}', "request body must be a JSON object"],
     [{ connector_type: 1 }, "connector_type must be a string"],
     [{ display_name: {} }, "display_name must be a string"],
     [{ input_mode: true }, "input_mode must be a string"],
@@ -413,7 +468,14 @@ describe("a session that is asked for", () => {
       JSON.stringify({ display_name: "x".repeat(length - '{"display_name":""}'.length) });
     expect(((await connect(edge, body(MAX_BODY_BYTES))) as [number])[0]).toBe(200);
     expect(await connect(edge, body(MAX_BODY_BYTES + 1))).toEqual([413, { error: "request body too large" }]);
-    const nothing = await edge.ask("/api/connect", { method: "POST", ...(await as("viewer")) });
+    // What every server reads.
+    expect(MAX_BODY_BYTES).toBe(loadGolden<{ max_body_bytes: number }>("jsonnesting_golden.json").max_body_bytes);
+    // Also when nothing is said of its length.
+    const stream = new Response("x".repeat(MAX_BODY_BYTES + 1)).body;
+    const sent = { method: "POST", body: stream, duplex: "half" } as RequestInit;
+    const endless = new Request("https://edge.example.test/", sent);
+    expect([endless.headers.get("Content-Length"), await readText(endless)]).toEqual([null, undefined]);
+    const nothing = await edge.ask("/api/connect", { method: "POST", ...(await as("operator")) });
     expect(nothing.status).toBe(200);
   });
 });

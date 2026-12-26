@@ -36,6 +36,24 @@ const USUAL_SCANS = 16;
 /** The most characters written. */
 export const MAX_OUTPUT_CHARS = 2 ** 26;
 
+/** The most that a picture may be. */
+export interface PictureLimits {
+  /** The pixels of one frame, and of all together. */
+  framePixels: number;
+  pixels: number;
+  /** The characters written. */
+  outputChars: number;
+  /** What is said of one that is more. */
+  tooLarge: string;
+}
+
+const LIMITS: PictureLimits = {
+  framePixels: MAX_FRAME_PIXELS,
+  pixels: MAX_PIXELS,
+  outputChars: MAX_OUTPUT_CHARS,
+  tooLarge: "image is too large",
+};
+
 /** How to draw it. */
 export interface DrawOptions {
   cols: number;
@@ -43,6 +61,8 @@ export interface DrawOptions {
   mode: ColorMode;
   /** Gives the decoders of JPEG and WebP. Without it there are none. */
   codec?: LoadCodec | undefined;
+  /** For a host with less memory than others. */
+  limits?: PictureLimits | undefined;
 }
 
 /** What came of it. */
@@ -67,8 +87,6 @@ interface Source {
   delay: number;
   screens(pause: Pause): AsyncGenerator<Pixels>;
 }
-
-const TOO_LARGE = "image is too large";
 
 /** What each frame of a screen takes: nothing without a pixel, and too much with one that lies outside. */
 function costsOf({ width, height, pictures }: Screen): number[] {
@@ -118,7 +136,7 @@ function sourceOf(data: Uint8Array, codec: LoadCodec | undefined): Source {
     // Every page has a size of its own.
     const pages = readTiff(own, MAX_FRAMES);
     return {
-      costs: pages.map((page) => Math.max(page.cost, page.width * page.height)),
+      costs: pages.map((page) => page.cost),
       delay: 0,
       screens: (pause) => tiffScreens(own, pages, pause),
     };
@@ -127,16 +145,16 @@ function sourceOf(data: Uint8Array, codec: LoadCodec | undefined): Source {
 }
 
 /** Refuse what is not to be decoded. A file of a few bytes can say that it has more pixels than memory holds. */
-function check({ costs }: Source): void {
+function check({ costs }: Source, { framePixels, pixels, tooLarge }: PictureLimits): void {
   if (costs.length === 0 || costs.includes(0)) {
     throw new Error("there is nothing in it");
   }
   if (
     costs.length > MAX_FRAMES ||
-    costs.some((cost) => cost > MAX_FRAME_PIXELS) ||
-    costs.reduce((sum, cost) => sum + cost, 0) > MAX_PIXELS
+    costs.some((cost) => cost > framePixels) ||
+    costs.reduce((sum, cost) => sum + cost, 0) > pixels
   ) {
-    throw new Error(TOO_LARGE);
+    throw new Error(tooLarge);
   }
 }
 
@@ -149,15 +167,14 @@ function check({ costs }: Source): void {
  */
 export async function imageToAnsiFrames(
   data: Uint8Array,
-  { cols, rows, mode, codec }: DrawOptions,
+  { cols, rows, mode, codec, limits = LIMITS }: DrawOptions,
   pause: Pause = pauses(),
-  mostChars: number = MAX_OUTPUT_CHARS,
 ): Promise<AnsiFrames> {
   if (!(cols >= 1 && cols <= MAX_COLS && rows >= 1 && rows <= MAX_ROWS)) {
     throw new Error(`size ${cols}x${rows} is outside 1x1 to ${MAX_COLS}x${MAX_ROWS}`);
   }
   const source = sourceOf(data, codec);
-  check(source);
+  check(source, limits);
   const frames: string[] = [];
   let written = 0;
   for await (const screen of source.screens(pause)) {
@@ -171,8 +188,8 @@ export async function imageToAnsiFrames(
     );
     frames.push(frame);
     written += frame.length;
-    if (written > mostChars) {
-      throw new Error(TOO_LARGE);
+    if (written > limits.outputChars) {
+      throw new Error(limits.tooLarge);
     }
     await pause();
   }

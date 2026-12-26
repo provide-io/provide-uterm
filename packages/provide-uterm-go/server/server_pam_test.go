@@ -468,20 +468,12 @@ func TestPamRunEndToEnd(t *testing.T) {
 	runErr := make(chan error, 1)
 	go func() { runErr <- pi.Run(ctx) }()
 
-	// Wait for the socket to appear.
+	// The socket is there a moment before anybody listens to it.
 	deadline := time.Now().Add(2 * time.Second)
-	for {
-		if _, err := os.Stat(sock); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			cancel()
-			t.Fatal("notify socket never bound")
-		}
+	conn, err := net.Dial("unix", sock)
+	for ; err != nil && time.Now().Before(deadline); conn, err = net.Dial("unix", sock) {
 		time.Sleep(5 * time.Millisecond)
 	}
-
-	conn, err := net.Dial("unix", sock)
 	if err != nil {
 		cancel()
 		t.Fatalf("dial: %v", err)

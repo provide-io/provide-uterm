@@ -25,11 +25,7 @@
     "test:workerd": "vitest run --config vitest.workerd.config.ts",
     "test:mutation": "stryker run",
     "lint": "biome lint src/",
-    "fix": "biome check --write --unsafe src/",
-    "ensure:pty": "node scripts/ensure-pty-helper.mjs",
-    "pretest": "npm run ensure:pty",
-    "pretest:coverage": "npm run ensure:pty",
-    "pretest:mutation": "npm run ensure:pty"
+    "fix": "biome check --write --unsafe src/"
   },
   "dependencies": {
     "@jsquash/jpeg": "1.6.0",

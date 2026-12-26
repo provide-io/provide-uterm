@@ -28,7 +28,8 @@ import {
 import { mountPrefix } from "./page-html.ts";
 import { publicBaseUrl } from "./public-url.ts";
 import { jsonObject, wholeNumber } from "./request-body.ts";
-import { answered, INSUFFICIENT_PRIVILEGES } from "./session-access.ts";
+import { answered, INSUFFICIENT_PRIVILEGES, programsRefused, tenantNamed } from "./session-access.ts";
+import type { SessionDefinition } from "./session-status.ts";
 import { linkCookie } from "./share-link.ts";
 import { type TunnelGrant, type TunnelSettings, tunnelsOf } from "./tunnels.ts";
 import type { SocketHandler } from "./ws/connection.ts";
@@ -77,6 +78,10 @@ async function quickConnect(app: AppServices, call: RouteCall): Promise<Response
   if (!(await app.hub.authorization.canUseConnector(call.principal, connectorType))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
+  const refused = (await programsRefused(app, call.principal, connectorType)) ?? tenantNamed(body);
+  if (refused !== undefined) {
+    return refused;
+  }
   const sessionId = newId("connect");
   const session = {
     session_id: sessionId,
@@ -89,6 +94,7 @@ async function quickConnect(app: AppServices, call: RouteCall): Promise<Response
     ephemeral: true,
     visibility: "private",
     owner: call.principal.subject_id,
+    tenant_id: call.principal.tenant_id,
     ...(pyTruthy(recording_enabled) && { recording_enabled: true }),
   };
   return answered(async () => {
@@ -103,7 +109,7 @@ async function quickConnect(app: AppServices, call: RouteCall): Promise<Response
 function links(app: AppServices, call: RouteCall, tunnelId: string, grant: TunnelGrant) {
   const base = publicBaseUrl(app, call);
   return {
-    ws_endpoint: `${base.replace(/^http/, "ws")}/tunnel/${tunnelId}`,
+    ws_endpoint: `${base.replace("http", "ws")}/tunnel/${tunnelId}`,
     worker_token: grant.workerToken,
     share_url: `${base}/s/${tunnelId}?invite=${grant.shareInvite}`,
     control_url: `${base}/s/${tunnelId}?invite=${grant.controlInvite}`,
@@ -116,6 +122,10 @@ async function createTunnel(app: AppServices, call: RouteCall): Promise<Response
   const body = await wanted(app, call);
   if (body instanceof Response) {
     return body;
+  }
+  const named = tenantNamed(body);
+  if (named !== undefined) {
+    return named;
   }
   const { token_ttl_s: defaultTtlS } = settingsOf<TunnelSettings>(app, "tunnel");
   const asked = wholeNumber(body, "ttl_s");
@@ -138,6 +148,7 @@ async function createTunnel(app: AppServices, call: RouteCall): Promise<Response
       auto_start: false,
       ephemeral: true,
       owner: call.principal.subject_id,
+      tenant_id: call.principal.tenant_id,
       visibility: "private",
       recording_enabled: true,
     };
@@ -148,20 +159,30 @@ async function createTunnel(app: AppServices, call: RouteCall): Promise<Response
   });
 }
 
-/** Whether the caller administers the server or owns a session. */
-async function manages({ hub, registry }: AppServices, { principal }: RouteCall, sessionId: string): Promise<boolean> {
-  const session = registry.definition(sessionId);
+/** Whether the links to a session are for the caller to replace and to take back. */
+async function manages(
+  { hub: { authorization } }: AppServices,
+  { principal }: RouteCall,
+  session: SessionDefinition,
+): Promise<boolean> {
   return (
-    session === undefined ||
-    (await hub.authorization.isAdmin(principal)) ||
-    (await hub.authorization.isOwner(principal, session))
+    (await authorization.belongs(principal, session)) &&
+    ((await authorization.isAdmin(principal)) || (await authorization.isOwner(principal, session)))
   );
 }
 
-/** `DELETE /api/tunnels/{tunnel_id}/tokens`: whoever has a link does not get in with it any more. */
+/**
+ * `DELETE /api/tunnels/{tunnel_id}/tokens`: whoever has a link does not get in with it any more.
+ *
+ * A session of another tenant is answered as one that is gone, and keeps its tokens.
+ */
 async function revokeTokens(app: AppServices, call: RouteCall): Promise<Response> {
   const tunnelId = call.params.tunnel_id as string;
-  if (!(await manages(app, call, tunnelId))) {
+  const session = app.registry.definition(tunnelId);
+  if (session !== undefined && !(await app.hub.authorization.canKnowOf(call.principal, session))) {
+    return Response.json({ ok: true, session_id: tunnelId });
+  }
+  if (session !== undefined && !(await manages(app, call, session))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
   const found = tunnelsOf(app).end(tunnelId);
@@ -173,10 +194,11 @@ async function revokeTokens(app: AppServices, call: RouteCall): Promise<Response
 /** `POST /api/tunnels/{tunnel_id}/tokens/rotate`: new links and a new token, and the old ones are worth nothing. */
 async function rotateTokens(app: AppServices, call: RouteCall): Promise<Response> {
   const tunnelId = call.params.tunnel_id as string;
-  if (app.registry.definition(tunnelId) === undefined) {
+  const session = app.registry.definition(tunnelId);
+  if (session === undefined || !(await app.hub.authorization.canKnowOf(call.principal, session))) {
     return refusal(404, `unknown session: ${tunnelId}`);
   }
-  if (!(await manages(app, call, tunnelId))) {
+  if (!(await manages(app, call, session))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
   const type = tunnelsOf(app).typeOf(tunnelId);

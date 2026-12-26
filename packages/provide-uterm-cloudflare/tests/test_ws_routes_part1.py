@@ -63,6 +63,9 @@ class _Runtime:
     def input_delivery_guard(self):
         return nullcontext()
 
+    def _meets_people(self, _ws: object) -> bool:
+        return bool(self.meta.get("presence"))
+
     async def push_worker_input(self, data: str) -> bool:
         self._pushed.append(data)
         return True

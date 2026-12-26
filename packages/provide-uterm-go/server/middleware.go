@@ -175,11 +175,7 @@ func authRequest(r *http.Request) *serverauth.Request {
 			headers[k] = v[0]
 		}
 	}
-	cookies := make(map[string]string)
-	for _, c := range r.Cookies() {
-		cookies[c.Name] = c.Value
-	}
-	return &serverauth.Request{Headers: headers, Cookies: cookies, SourceIP: sourceIP(r)}
+	return &serverauth.Request{Headers: headers, Cookies: cookiesOf(r), SourceIP: sourceIP(r)}
 }
 
 // resolvePrincipal resolves the request principal: whom the configured

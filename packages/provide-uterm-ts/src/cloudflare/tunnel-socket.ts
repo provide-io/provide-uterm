@@ -25,8 +25,9 @@ import {
   isEof,
   TunnelProtocolError,
 } from "../tunnel/protocol.ts";
+import { attachmentFields, attachNote } from "./attachment.ts";
 import type { Session } from "./session.ts";
-import { wallNow } from "./workerd.ts";
+import { type RuntimeSocket, wallNow } from "./workerd.ts";
 
 /** How much of what a tunnel showed is kept for whoever arrives next, in characters. */
 export const TUNNEL_SCREEN_CHARS = 32_768;
@@ -37,18 +38,29 @@ const HTTP_TYPE = "http";
 /** Half a character: a surrogate without the other one. */
 const LONE_SURROGATE = /\p{Cs}/u;
 
+/** What is shown of bytes that are no character. */
+const REPLACEMENT = "\ufffd";
+
+/** Under which name a socket has what is there of characters that are not complete. */
+const UNFINISHED = "unfinished";
+
+/** On how many channels a character may be incomplete at a time. What is attached to a socket has to be short. */
+export const UNFINISHED_CHANNELS = 16;
+
+const decoder = () => new TextDecoder("utf-8", { ignoreBOM: true });
+
 /** What is said of a message that nobody could be sent. */
 const NOT_IN_A_FRAME = "not what a frame holds";
 
 /** Take one message off a tunnel's socket. */
-export async function handleTunnelMessage(session: Session, message: Uint8Array): Promise<void> {
+export async function handleTunnelMessage(session: Session, socket: RuntimeSocket, message: Uint8Array): Promise<void> {
   const { workerId } = session.state;
   if (message.byteLength > session.config.limits.max_ws_message_bytes) {
     console.warn(`tunnel frame of ${message.byteLength} bytes is too large worker_id=${workerId}`);
     return;
   }
   try {
-    await handleFrame(session, message);
+    await handleFrame(session, socket, message);
   } catch (error) {
     if (!(error instanceof TunnelProtocolError)) {
       throw error;
@@ -58,16 +70,72 @@ export async function handleTunnelMessage(session: Session, message: Uint8Array)
   }
 }
 
-async function handleFrame(session: Session, message: Uint8Array): Promise<void> {
+async function handleFrame(session: Session, socket: RuntimeSocket, message: Uint8Array): Promise<void> {
   const frame = decodeFrame(message);
   if (isControl(frame)) {
     await obey(session, decodeControl(frame.payload));
-  } else if (isEof(frame) || frame.payload.length === 0) {
-    // A channel that ends says nothing to whoever is watching.
+  } else if (isEof(frame)) {
+    // A channel that ends says nothing else to whoever is watching.
+    finishChannel(session, socket, frame.channel);
   } else if (frame.channel === CHANNEL_HTTP) {
-    session.publish(httpMessage(frame.payload));
+    // Nor does one that is silent.
+    if (frame.payload.length > 0) {
+      session.publish(httpMessage(frame.payload));
+    }
   } else {
-    show(session, Buffer.from(frame.payload).toString("utf-8"));
+    say(session, textOf(socket, frame.channel, frame.payload));
+  }
+}
+
+/** The start of a character, in hexadecimal, by the channel that it came on. */
+type Unfinished = Map<number, string>;
+
+/** What is there of characters that are not complete. It is attached to the socket, where it outlives the runtime. */
+const unfinishedOf = (socket: RuntimeSocket): Unfinished =>
+  new Map(JSON.parse(attachmentFields(socket)[UNFINISHED] ?? "[]") as [number, string][]);
+
+const keepUnfinished = (socket: RuntimeSocket, unfinished: Unfinished): void =>
+  attachNote(socket, UNFINISHED, JSON.stringify([...unfinished]));
+
+/** The bytes at the end that a character begins with, and which do not complete it. At most three. */
+function startAtEnd(bytes: Buffer): string {
+  const ends = [3, 2, 1].map((length) => bytes.subarray(-length));
+  // The decoder waits for more after these alone, and says something of any others.
+  return ends.find((end) => decoder().decode(end, { stream: true }) === "")?.toString("hex") ?? "";
+}
+
+/** The text of what came on a channel, up to the last character that is complete. */
+function textOf(socket: RuntimeSocket, channel: number, payload: Uint8Array): string {
+  const unfinished = unfinishedOf(socket);
+  const before = unfinished.get(channel) ?? "";
+  const bytes = Buffer.concat([Buffer.from(before, "hex"), payload]);
+  unfinished.delete(channel);
+  const rest = unfinished.size < UNFINISHED_CHANNELS ? startAtEnd(bytes) : "";
+  if (rest !== before) {
+    keepUnfinished(socket, rest === "" ? unfinished : unfinished.set(channel, rest));
+  }
+  return decoder().decode(bytes.subarray(0, bytes.length - rest.length / 2));
+}
+
+/** Show that there is no more to come of a character. */
+function finishChannel(session: Session, socket: RuntimeSocket, channel: number): void {
+  const unfinished = unfinishedOf(socket);
+  if (unfinished.delete(channel)) {
+    keepUnfinished(socket, unfinished);
+    say(session, REPLACEMENT);
+  }
+}
+
+/** The same for all that a tunnel's agent leaves behind when it goes. */
+export function finishTunnel(session: Session, socket: RuntimeSocket): void {
+  for (const channel of unfinishedOf(socket).keys()) {
+    finishChannel(session, socket, channel);
+  }
+}
+
+function say(session: Session, text: string): void {
+  if (text !== "") {
+    showOutput(session, text);
   }
 }
 
@@ -120,12 +188,12 @@ function httpMessage(payload: Uint8Array): Record<string, unknown> {
   return shown;
 }
 
-/** Show what came out of the tunnel, and keep the last of it. */
-function show(session: Session, data: string): void {
+/** Show what came out of a tunnel, or a shell, and keep the last of it. */
+export function showOutput(session: Session, data: string, kept = TUNNEL_SCREEN_CHARS): void {
   const ts = wallNow();
   session.publish({ type: "term", data, ts });
   const before = String(session.state.snapshot?.screen ?? "");
-  session.state.showing({ type: "snapshot", screen: (before + data).slice(-TUNNEL_SCREEN_CHARS), ts });
+  session.state.showing({ type: "snapshot", screen: (before + data).slice(-kept), ts });
 }
 
 /** How the agent of a tunnel is sent a frame, or nothing for one that it has no use for. */

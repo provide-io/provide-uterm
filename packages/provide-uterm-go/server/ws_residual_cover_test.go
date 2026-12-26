@@ -126,7 +126,7 @@ func TestBrowserHandshakeStopsWhenHijackStateSendFails(t *testing.T) {
 		}
 		return nil
 	})
-	ok := ts.srv.browserHandshake(context.Background(), nil, "w1", &browserConn{}, "admin", true, map[string]any{"input_mode": "hijack"})
+	ok := ts.srv.browserHandshake(context.Background(), "w1", &browserConn{}, "admin", true, map[string]any{"input_mode": "hijack"})
 	if ok || calls.Load() != 2 {
 		t.Fatalf("handshake = %v after %d sends; want false after 2", ok, calls.Load())
 	}

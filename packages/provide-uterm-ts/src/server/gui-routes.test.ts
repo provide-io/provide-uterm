@@ -21,7 +21,8 @@ const { ends: ENDS, deleted_while_dialled: DELETED } = loadGolden<{
 
 const ROOT = bearer("root", ["admin"], "acme");
 const ATTACH = "/worker/s1/gui/attach";
-const SESSION = { session_id: "s1", input_mode: "hijack", visibility: "public" };
+const ASKED = { session_id: "s1", input_mode: "hijack", visibility: "public" };
+const SESSION = { ...ASKED, tenant_id: "acme" };
 const ATTACHED = { status: 200, body: { ok: true, target_id: "console" } };
 
 function build(endpoint?: string, document: Record<string, unknown> = {}): BootstrappedServer {
@@ -58,6 +59,15 @@ describe("a console", () => {
     }
     const drawn = await ask(server, "GET", `${lease}/gui/screenshot`, undefined, ROOT);
     expect(drawn.body.screenshot).not.toBe(blank.body.screenshot);
+  });
+
+  it("is not there any more in another session of the same name", async () => {
+    const server = build();
+    expect(await attach(server)).toEqual(ATTACHED);
+    expect((await ask(server, "DELETE", "/api/sessions/s1", undefined, ROOT)).status).toBe(200);
+    expect((await ask(server, "POST", "/api/sessions", { ...ASKED, auto_start: false }, ROOT)).status).toBe(200);
+    const lease = await takenOver(server, ROOT);
+    expect((await ask(server, "GET", `${lease}/gui/screenshot`, undefined, ROOT)).status).toBe(404);
   });
 
   it("is nobody's who holds no lease of their own", async () => {
@@ -138,7 +148,7 @@ describe("the connection to a console", () => {
     expect((await ask(server, "DELETE", "/api/sessions/s1", undefined, ROOT)).status).toBe(200);
     await taken;
 
-    expect((await ask(server, "POST", "/api/sessions", { ...SESSION, auto_start: false }, ROOT)).status).toBe(200);
+    expect((await ask(server, "POST", "/api/sessions", { ...ASKED, auto_start: false }, ROOT)).status).toBe(200);
     expect(await attach(server)).toEqual(ATTACHED);
     const stopped = once(sockets.at(-1) as (typeof sockets)[0], "close");
     await stop();

@@ -43,9 +43,8 @@ export function dropCommand(agent: AgentStatus): void {
 /**
  * Have a command wait for the agent, in place of one it has not taken.
  *
- * Its number is one no command before it had. The reference begins again at one
- * when none waits, and a worker that still says it has command one, which it
- * took a while ago, is then never given the new one.
+ * Its number is one no command before it had: a worker says with each report
+ * which one it has, and is given none with that number.
  */
 export function queueCommand(
   agent: AgentStatus,

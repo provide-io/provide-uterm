@@ -284,12 +284,27 @@ anyway ends nothing. The reason is one of the four in the corpus. The
 gateway prints the reason and does not reconnect after 4403. After other closes
 it reconnects as before, with a new pass each time.
 
+A key that cannot be looked up, because the store does not answer, has not ended.
+The server tries again after 1, 2, 4 seconds and so on, at most a minute apart,
+and closes the sockets with 4403 `this SSH key cannot be checked at the moment`
+after 5 minutes without any lookup. A key that turns out to have ended when the
+store is back ends at once, and nobody new gets in meanwhile. The schedule is
+`patience` in the corpus `withdrawn`.
+
+A socket opened through a gateway also ends like any other when the session is
+no longer the person's to see (`docs/security-considerations.md`).
+
 ## Limits
 
 - The gateway allows 6 keys per connection, 30 seconds until login, 10
   connections at a time that are not logged in yet per address (an IPv6 address
   counts by its /64), and 1,000 connections in all. A connection has 10 shells at
   most.
+- The TypeScript gateway offers no key exchange that withstands a quantum
+  computer, since its SSH library has none.
+- A terminal is taken to have at most 1,000 columns and 1,000 rows, whatever its
+  client says when it asks for one or when its window changes. The number of
+  pixels is not used.
 - The server allows each gateway 100 key lookups a second and answers 429 beyond
   that. The gateway treats 429 and an unreachable server as "cannot check at the
   moment", never as a known key.

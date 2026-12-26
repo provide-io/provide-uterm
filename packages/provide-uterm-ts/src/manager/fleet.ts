@@ -11,7 +11,7 @@
  */
 
 import { readFileSync, statSync } from "node:fs";
-import { replacePrivateFile } from "../file-io/index.ts";
+import { keepPrivate, replacePrivateFile } from "../file-io/index.ts";
 import type { Logger } from "../telemetry/index.ts";
 import {
   ACTIVE_STATES,
@@ -224,6 +224,7 @@ export class Fleet {
       return;
     }
     try {
+      keepPrivate(path);
       if (size > MAX_STATE_BYTES) {
         throw new Error("the state file is too large");
       }

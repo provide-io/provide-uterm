@@ -95,8 +95,9 @@ async fn who_is_refused_is_reported_as_in_the_reference() {
         config.governance.telemetry_webhook_url = Some(url);
     });
     let server = setup.start().await;
-    server.add_session("private", Some("carol"), "private");
     let caller = &corpus["principal"];
+    let tenant = caller["tenant_id"].as_str().unwrap();
+    server.add_session_of(tenant, "private", Some("carol"), "private");
     let mut claims = caller["claims"].clone();
     claims["scope"] = json!("session.read");
     claims["tenant_id"] = caller["tenant_id"].clone();

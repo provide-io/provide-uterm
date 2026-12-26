@@ -66,13 +66,13 @@ func (c *Client) Connected() bool {
 }
 
 // Connect establishes the WebSocket connection, sending the bearer token in the
-// Authorization header exactly as Python's connect() does.
+// Authorization header exactly as Python's connect() does. It follows no redirect.
 func (c *Client) Connect(ctx context.Context) error {
 	header := http.Header{}
 	if c.token != "" {
 		header.Set("Authorization", "Bearer "+c.token)
 	}
-	opts := &websocket.DialOptions{HTTPHeader: header}
+	opts := &websocket.DialOptions{HTTPHeader: header, HTTPClient: egress.NamedClient(nil)}
 	if c.guard != nil {
 		var err error
 		if opts.HTTPClient, err = c.guard.WebSocketClient(ctx, c.wsURL); err != nil {

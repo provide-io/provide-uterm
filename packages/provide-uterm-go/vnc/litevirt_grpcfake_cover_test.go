@@ -105,7 +105,7 @@ func TestServeHumanRelayEndToEnd(t *testing.T) {
 	cc := &fakeClientConn{stream: fcs}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ServeHumanRelay(w, r, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
+		serveRelay(w, r, nil, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
 	}))
 	defer srv.Close()
 
@@ -173,7 +173,7 @@ func TestServeHumanRelayVideoWriteError(t *testing.T) {
 	handlerDone := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer close(handlerDone)
-		ServeHumanRelay(w, r, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
+		serveRelay(w, r, nil, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
 	}))
 	defer srv.Close()
 
@@ -221,7 +221,7 @@ func TestServeHumanRelayVideoWriteError(t *testing.T) {
 func TestServeHumanRelayProxyVNCDialError(t *testing.T) {
 	cc := &fakeClientConn{newErr: errors.New("upstream down")}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ServeHumanRelay(w, r, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
+		serveRelay(w, r, nil, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
 	}))
 	defer srv.Close()
 
@@ -246,7 +246,7 @@ func TestServeHumanRelayNonEOFError(t *testing.T) {
 	cc := &fakeClientConn{stream: fcs}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ServeHumanRelay(w, r, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
+		serveRelay(w, r, nil, cc, "vm1", allowPolicy{}, "s", "l", "p", "operator")
 	}))
 	defer srv.Close()
 

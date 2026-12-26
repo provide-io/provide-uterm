@@ -32,7 +32,11 @@ export interface Arrived {
 }
 
 /** What the endpoint answers with. */
-export type Answer = (arrived: Arrived) => { status?: number; headers?: Record<string, string>; body?: string };
+export type Answer = (arrived: Arrived) => {
+  status?: number;
+  headers?: Record<string, string>;
+  body?: string | Uint8Array;
+};
 
 export class OutboundWire {
   readonly dialled: { address: string; port: number }[] = [];
@@ -45,6 +49,8 @@ export class OutboundWire {
   /** The port the proxy is at. Anything else is the endpoint. */
   proxyPort: number | undefined;
   proxyTls = false;
+  /** Whether what the proxy tunnels to is the https endpoint, or the http one. */
+  tunnelTls = true;
   readonly ca: string;
   readonly #servers: Record<"plain" | "tls" | "proxy" | "tlsProxy", Server>;
   readonly #sockets = new Set<Duplex>();
@@ -77,7 +83,10 @@ export class OutboundWire {
         this.#keep(socket);
         socket.write(`HTTP/1.1 ${this.tunnelStatus} said the proxy\r\n\r\n`);
         if (this.tunnelStatus < 300) {
-          const through = netConnect({ host: "127.0.0.1", port: this.#ports.tls as number });
+          const through = netConnect({
+            host: "127.0.0.1",
+            port: this.#ports[this.tunnelTls ? "tls" : "plain"] as number,
+          });
           this.#keep(through);
           socket.pipe(through).pipe(socket);
         }
@@ -111,6 +120,7 @@ export class OutboundWire {
     this.answer = () => ({});
     this.proxyPort = undefined;
     this.proxyTls = false;
+    this.tunnelTls = true;
   }
 
   /** Opens a socket the way the sender is told to: whatever the address, here. */

@@ -13,6 +13,7 @@ import {
   KV_REFRESH_S,
   WORKER_ID_PREFIXES,
 } from "./index.ts";
+import { seal } from "./invitations.ts";
 
 const START = 1_800_000_000;
 
@@ -39,10 +40,10 @@ const TUNNEL = {
   control_token_hash: hashToken("drive"),
   expires_at: START + 3600,
   share_invite_hash: hashToken("come-look"),
-  share_invite_token: "look",
+  share_invite_token: seal("look", "come-look"),
   share_invite_expires_at: START + LEASE_S,
   control_invite_hash: hashToken("come-drive"),
-  control_invite_token: "drive",
+  control_invite_token: seal("drive", "come-drive"),
   control_invite_expires_at: START + LEASE_S,
 };
 
@@ -86,7 +87,13 @@ describe("an invitation", () => {
     // The other one is still there, and there may be new ones.
     const other = invite === "come-look" ? "come-drive" : "come-look";
     expect(await redeem(app, other)).toMatchObject([200, {}]);
-    app.register({ ...TUNNEL, share_invite_hash: hashToken("again"), control_invite_hash: hashToken("again") });
+    app.register({
+      ...TUNNEL,
+      share_invite_hash: hashToken("again"),
+      share_invite_token: seal("look", "again"),
+      control_invite_hash: hashToken("again"),
+      control_invite_token: seal("drive", "again"),
+    });
     expect(await redeem(app, "again")).toMatchObject([200, { token: "drive" }]);
     expect(await redeem(app, "again")).toMatchObject([200, { token: "look" }]);
     expect(await redeem(app, "again")).toEqual(REFUSED);
@@ -99,11 +106,13 @@ describe("an invitation", () => {
   it.each([
     ["made up", "come", {}],
     ["not there", undefined, {}],
-    ["empty", "", { share_invite_hash: hashToken("") }],
+    ["empty", "", { share_invite_hash: hashToken(""), share_invite_token: seal("look", "") }],
     ["no text", 7, {}],
     ["over", "come-look", { share_invite_expires_at: START - 1 }],
     ["taken back", "come-look", { share_invite_hash: undefined }],
     ["without a token", "come-look", { share_invite_token: undefined }],
+    ["with a token that is not sealed", "come-look", { share_invite_token: "look" }],
+    ["with a token that is sealed for another", "come-look", { share_invite_token: seal("look", "come-drive") }],
     ["for a token that is no more", "come-look", { share_token_hash: hashToken("other") }],
     ["for a token that was revoked", "come-look", { share_token_hash: null }],
     ["to a tunnel that was revoked", "come-look", { revoked: true }],
@@ -165,6 +174,60 @@ describe("an invitation", () => {
   });
 });
 
+describe("a session that is to end", () => {
+  it("is ended if there is one", async () => {
+    const app = new Deployment();
+    app.kv.entries.clear();
+    expect(await tell(app, "end", { listed: false })).toEqual(REFUSED);
+    expect(await tell(app, "end", { listed: true })).toEqual([200, { ok: true }]);
+    expect(await tell(app, "end", { listed: false })).toEqual(REFUSED);
+  });
+});
+
+describe("what is on its way to the registry", () => {
+  /** Have an alarm write to the registry, which takes until it is let go. */
+  async function writing(app: Deployment): Promise<() => Promise<void>> {
+    let arrive: () => void = () => undefined;
+    const put = app.kv.put.bind(app.kv);
+    vi.spyOn(app.kv, "put").mockImplementationOnce(async (key, value) => {
+      await new Promise<void>((resolve) => (arrive = resolve));
+      await put(key, value);
+    });
+    const alarm = app.runtime.alarm();
+    await settled();
+    return async () => {
+      arrive();
+      await alarm;
+    };
+  }
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+  it.each([
+    ["the tokens are changed", (app: Deployment) => tell(app, "credentials", { credentials_at: START + 60 })],
+    ["the Worker ends the session", (app: Deployment) => tell(app, "end", { listed: true })],
+    ["another login has the id", (app: Deployment) => tell(app, "login", { owner: "ann", visibility: "private" })],
+    [
+      "somebody deletes the session",
+      async (app: Deployment) =>
+        app.ask("/api/sessions/s1", { method: "DELETE", token: await tokenFor("ann", ["viewer"]) }),
+    ],
+  ])("arrives before the Worker writes there because %s", async (_name, ask) => {
+    const app = tunnel();
+    await app.worker();
+    // As the Worker made it, so there is something to write.
+    app.register(TUNNEL);
+    const arrive = await writing(app);
+    let isAnswered = false;
+    const asking = ask(app).then(() => (isAnswered = true));
+    for (let round = 0; round < 10; round += 1) {
+      await settled();
+    }
+    expect(isAnswered).toBe(false);
+    await arrive();
+    await asking;
+  });
+});
+
 describe("tokens that are changed", () => {
   it("end at once, and stay ended while the registry shows the old ones", async () => {
     const app = tunnel();
@@ -206,6 +269,15 @@ describe("tokens that are changed", () => {
     answer();
     await Promise.all([alarm, telling]);
     expect(kv.entries.size).toBe(0);
+  });
+
+  it("have the alarm put right what the Worker wrote of the session meanwhile", async () => {
+    const app = tunnel({ lifecycle_state: "running", connected: true });
+    await tell(app, "credentials", { credentials_at: START });
+    expect(app.ctx.alarmAt).toBe((START + KV_REFRESH_S) * 1000);
+    app.register({ ...TUNNEL, lifecycle_state: "running", connected: true, credentials_at: START });
+    await app.ring();
+    expect(app.kv.session("s1")).toMatchObject({ connected: false, lifecycle_state: "stopped" });
   });
 
   it.each([{}, { credentials_at: "1" }, { credentials_at: null }])("need a time: %j", async (body) => {

@@ -6,15 +6,16 @@
 /**
  * Connection profiles, which are kept in the registry beside the sessions.
  *
- * Port of `provide.uterm.cloudflare.api._profiles`. A profile is its owner's,
- * and others may at most look at it and connect by it. No password is kept.
+ * Port of `provide.uterm.cloudflare.api._profiles`. A profile is its owner's
+ * and its admins', and others of its tenant may at most look at it and connect
+ * by it. No password is kept.
  */
 
 import { randomBytes } from "node:crypto";
 import { type BodyFields, readBody } from "./body.ts";
 import { createSession, type GlobalHandler, type GlobalRequest, mayConnectBy, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
-import type { Principal } from "./jwt.ts";
+import { isAdminOf, isOwnerOf, mayMake, type Principal, reaches } from "./jwt.ts";
 import { listKeys, type SessionRegistryKV } from "./registry.ts";
 import { wallNow } from "./workerd.ts";
 
@@ -46,11 +47,11 @@ type Profile = Record<string, unknown>;
 
 const problem = (detail: string, status: number): Response => jsonResponse({ detail }, status);
 
-/** Whether somebody may change a profile. One of a shell is there for admins only, whosoever it is. */
-const mayChange = ({ owner, connector_type }: Profile, principal: Principal): boolean =>
-  owner === principal.subjectId && mayConnectBy(connector_type, principal);
+/** Whether a profile is somebody's, or they are an admin of its tenant. One of a shell is there for admins of all only. */
+const mayChange = (profile: Profile, principal: Principal): boolean =>
+  (isOwnerOf(principal, profile) || isAdminOf(principal, profile)) && mayConnectBy(profile.connector_type, principal);
 
-/** Whether somebody may look at a profile, and connect by it. */
+/** Whether somebody may look at a profile. */
 const mayUse = (profile: Profile, principal: Principal): boolean =>
   mayChange(profile, principal) || (profile.visibility === "shared" && mayConnectBy(profile.connector_type, principal));
 
@@ -84,12 +85,17 @@ const withRegistry =
     return kv === undefined ? noRegistry() : await handler(asked, kv);
   };
 
-/** Have a handler answer to those who may, which for a change is the owner. */
+/** Whether somebody may make a session by a profile. */
+const mayConnect = (profile: Profile, principal: Principal): boolean =>
+  mayUse(profile, principal) && mayMake(principal);
+
+/** Have a handler answer to those who may. */
 const withProfile = (handler: ProfileHandler, allowed: typeof mayUse): GlobalHandler =>
   withRegistry(async (asked, kv) => {
     const id = asked.params.profile_id as string;
     const profile = await load(kv, `${KEY_PREFIX}${id}`);
-    if (profile === undefined) {
+    // One of another tenant is not there.
+    if (profile === undefined || !reaches(asked.principal, profile)) {
       return problem(`unknown profile: ${id}`, 404);
     }
     if (!allowed(profile, asked.principal)) {
@@ -103,7 +109,7 @@ const listProfiles: ProfilesHandler = async ({ principal }, kv) => {
   const profiles: Profile[] = [];
   for (const key of await listKeys(kv, KEY_PREFIX)) {
     const profile = await load(kv, key);
-    if (profile !== undefined && mayUse(profile, principal)) {
+    if (profile !== undefined && reaches(principal, profile) && mayUse(profile, principal)) {
       profiles.push(profile);
     }
   }
@@ -119,13 +125,14 @@ const createProfile: ProfilesHandler = async ({ request, principal }, kv) => {
   if (!CONNECTOR_TYPES.has(connectorType)) {
     return problem(`invalid connector_type: ${connectorType}`, 422);
   }
-  if (!mayConnectBy(connectorType, principal)) {
+  if (!mayMake(principal) || !mayConnectBy(connectorType, principal)) {
     return problem("insufficient privileges", 403);
   }
   const now = wallNow();
   const profile = {
     profile_id: `profile-${randomBytes(PROFILE_ID_BYTES).toString("hex")}`,
     owner: principal.subjectId,
+    tenant_id: principal.tenantId ?? null,
     name: fields.name || "Unnamed",
     connector_type: connectorType,
     host: fields.host ?? null,
@@ -161,10 +168,13 @@ const deleteProfile: ProfileHandler = async ({ params }, kv) => {
 /**
  * Make a session of the caller's by a profile.
  *
- * The body is not read: all it could say is a password, and that is not to be
- * stored.
+ * Nothing of the body is stored: what it can say is a password.
  */
-const connectProfile: ProfileHandler = async ({ principal }, kv, profile) => {
+const connectProfile: ProfileHandler = async ({ request, principal }, kv, profile) => {
+  const { refusal } = await readBody(request, {}, "detail");
+  if (refusal !== undefined) {
+    return refusal;
+  }
   const config = Object.entries({ host: profile.host, port: profile.port, username: profile.username });
   return await createSession(kv, principal, {
     ...(profile.name ? { display_name: profile.name } : {}),
@@ -183,5 +193,5 @@ export const PROFILE_CAPABILITIES: Readonly<Record<string, GlobalHandler>> = {
   "profiles.get": withProfile(async (_asked, _kv, profile) => jsonResponse(profile), mayUse),
   "profiles.update": withProfile(updateProfile, mayChange),
   "profiles.delete": withProfile(deleteProfile, mayChange),
-  "profiles.connect": withProfile(connectProfile, mayUse),
+  "profiles.connect": withProfile(connectProfile, mayConnect),
 };

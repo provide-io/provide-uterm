@@ -540,7 +540,7 @@ async def _pipe_ws(
     """
     import websockets
 
-    from provide.uterm.transports.ws_dial import unquoted
+    from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
 
     negotiator: IacNegotiator | None = None
     if telnet and iac_negotiate:
@@ -585,7 +585,7 @@ async def _pipe_ws(
                 colorterm=negotiator.env.get("COLORTERM", ""),
             )
 
-    connect_kwargs: dict[str, object] = {}
+    connect_kwargs: dict[str, object] = {"create_connection": NoRedirectConnection}
     if ws_ssl is not None:
         connect_kwargs["ssl"] = ws_ssl
 

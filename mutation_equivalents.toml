@@ -446,10 +446,10 @@ mutant = "provide.uterm.server.routes.pages.x__is_secure_request__mutmut_10"
 reason = "forwarded_proto default mutation: the default is read only when the x-forwarded-proto header is absent, and its sole consumer (a substring-of-https test) treats empty / str-of-None / xxxx identically -- all fall through to the url.scheme check. Equivalent."
 
 # ---------------------------------------------------------------------------
-# manager/process_impl.py (AgentProcessManager) — 12 documented equivalents.
-# Residual after the test_process_*.py + test_coverage_*.py suites + the dedicated
-# test_process_kill_part0*.py kill-suite (each <500 LOC). All NON-equivalent mutants
-# are killed (664/664). On CI exactly one of these equivalents may surface as a
+# manager/process_impl.py (AgentProcessManager) — 9 documented equivalents.
+# Residual after the test_process_*.py + test_coverage_*.py suites, the suites of the
+# fleet as a whole and the dedicated test_process_kill_part0*.py kill-suite. All
+# NON-equivalent mutants are killed. On CI exactly one of these equivalents may surface as a
 # wall-clock `timeout` rather than `survived` (excused either way — see the header
 # note above). See pyproject [tool.mutmut] note.
 # ---------------------------------------------------------------------------
@@ -471,7 +471,7 @@ mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁ_scope_work
 reason = "getattr(config, 'auth_worker_token_env_var', <default>): ManagerConfig always defines auth_worker_token_env_var (Pydantic field, config.py:44), so the getattr default is never reached; mutating or dropping it is dead code."
 
 [[equivalent]]
-mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁmonitor_processes__mutmut_12"
+mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁmonitor_processes__mutmut_8"
 reason = "_monitor_iter += 1 -> -= 1: _monitor_iter is consumed ONLY by `_monitor_iter % 360 == 0`; -360 % 360 == 0 just like 360 % 360, so the hourly log cleanup still fires every 360 iterations of the infinite loop — observably identical."
 
 # allocate_agent_id defensive-bound equivalents (added 2026-06-03 with the
@@ -555,7 +555,7 @@ mutant = "provide.uterm.tunnel.intercept.x_parse_action_message__mutmut_13"
 reason = "action validation tuple 'forward'->'FORWARD'; redundant with the reset-to-'forward' default (action 'forward' is reset to the same 'forward') — unobservable."
 # --- deckmux/_service.py
 [[equivalent]]
-mutant = "provide.uterm.deckmux._service.xǁDeckMuxPresenceǁhandle_message__mutmut_40"
+mutant = "provide.uterm.deckmux._service.xǁDeckMuxPresenceǁhandle_message__mutmut_35"
 reason = "except-ValueError fallback user = None -> ''; user is only consumed by the immediately-following `if user:` truthiness guard, and both None and '' are falsy → the broadcast is skipped identically — unobservable."
 # --- detection/engine.py (full-perimeter survivors) ---
 [[equivalent]]
@@ -1047,7 +1047,7 @@ already documented for tunnel/token_hash x_hash_token__mutmut_9.\
 """
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_117"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_122"
 reason = """\
 zip strictness: `zip(browsers_with_roles, results, strict=True)` -> `strict=None`. \
 `results` is constructed from `browsers_with_roles` on both arms -- one append per browser \
@@ -1056,16 +1056,16 @@ sequences cannot differ in length and the strict check never fires. `strict=None
 and therefore identical to `strict=False`, which the two entries below also cover."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_120"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_125"
 reason = """\
 zip strictness: the `strict=True` keyword is dropped entirely. Same equivalence as \
-__mutmut_117 -- the two sequences are built from each other and cannot differ in length, \
+__mutmut_122 -- the two sequences are built from each other and cannot differ in length, \
 so nothing distinguishes a strict zip from a lenient one here."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_121"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_126"
 reason = """\
-zip strictness: `strict=True` -> `strict=False`. Same equivalence as __mutmut_117."""
+zip strictness: `strict=True` -> `strict=False`. Same equivalence as __mutmut_122."""
 
 [[equivalent]]
 mutant = "provide.uterm.server.bridge.hub.router_broadcast.x_send_hijack_state_to__mutmut_16"
@@ -1465,14 +1465,19 @@ token: no input distinguishes them."""
 # ---------------------------------------------------------------------------
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_browser.x_dispatch_browser_event__mutmut_188"
+mutant = "provide.uterm.server.bridge.routes.websockets_browser.x_dispatch_browser_event__mutmut_193"
 reason = """`_fo_is_admin = False` in the fan-out authz `except Exception:` handler ->
 `= None`. Its only later use is `if not _fo_is_admin:`, and `not None` is
 `not False`, so the rejection path is identical."""
 
 # ---------------------------------------------------------------------------
-# bridge/routes/websockets_worker.py — 33 equivalents, measured 2026-09-23
+# bridge/routes/websockets_worker.py — 34 equivalents, measured 2026-12-25
 # ---------------------------------------------------------------------------
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__build_worker_frame__mutmut_8"
+reason = """`allow_nan=False` -> `allow_nan=None`. json only asks whether it is true, in the encoder of
+Python and in the one of C, so both refuse a number that is not finite."""
 
 [[equivalent]]
 mutant = "provide.uterm.server.bridge.routes.websockets_worker.x__frame_of__mutmut_4"
@@ -1704,7 +1709,7 @@ and only ever read as `if not session_committed:` in the finally block, and
 cases."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.rest.x__hijack_acquire__mutmut_149"
+mutant = "provide.uterm.server.bridge.routes.rest.x__hijack_acquire__mutmut_156"
 reason = """`error_msgs.get(err or "", str(err))` -> `err or "XXXX"`. The fallback key is
 used only when err is falsy, and neither "" nor "XXXX" is a key of error_msgs
 (no_worker / already_hijacked / open_mode), so both lookups miss and return the
@@ -1832,22 +1837,22 @@ reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast ret
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_168"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_172"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
 mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_173"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_174"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_177"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_178"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_179"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
@@ -1857,9 +1862,19 @@ reason = """`break` -> `return` at a `while True:` loop exit. The loop is the la
 both paths run the same `finally` and then return None."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_132"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_137"
 reason = """`break` -> `return` at a `while True:` loop exit. The loop is the last of the `try` body, so
 both paths run the same `finally` and then return None."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_167"
+reason = """`break` -> `return` at a `while True:` loop exit. The loop is the last of the `try` body, so
+both paths run the same `finally` and then return None."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_71"
+reason = """`owner=None` keyword dropped from `hub.notify_hijack_changed(worker_id, enabled=False,
+owner=None)`; the parameter defaults to None, so the call is identical."""
 
 [[equivalent]]
 mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_221"
@@ -1916,10 +1931,20 @@ mutant = "provide.uterm.server.gateway_pass.x__object__mutmut_18"
 reason = "json.dumps(value, ensure_ascii=False->None); json only asks whether ensure_ascii is true, so None and False choose the same encoder and write the same text. Unobservable."
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.browser_outbox.xǁBrowserOutboxǁ_write__mutmut_5"
+mutant = "provide.uterm.json_nesting.x_nests_deeper__mutmut_6"
+reason = """`<= levels` -> `< levels` in the shortcut for a text with few brackets. With just as many of
+them the count itself is made, and says as well that it is not deeper: no more can be open than there are."""
+
+[[equivalent]]
+mutant = "provide.uterm.json_nesting.xǁNestingCountǁexceeded_by__mutmut_17"
+reason = """`len(text) - len(text.rstrip(...))` -> `+`. Only whether it is odd is asked, and a sum of two
+numbers is odd when their difference is."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.browser_outbox.xǁBrowserOutboxǁ_write__mutmut_4"
 reason = """\
 Falsy for falsy: `self._waiting.missed = False` -> `= None`. The attribute is only read \
-as a condition (`output and self.missed`, `stuck or ...missed or ...`, `frames or missed`, \
+as a condition (`output and self.missed`, `stuck or ...missed or ...`, `missed or bool(frames)`, \
 `if ...missed`), and None and False are the same there. `reading` negates the whole of it, \
 so no None gets out. The mutant that sets it to True is killed."""
 

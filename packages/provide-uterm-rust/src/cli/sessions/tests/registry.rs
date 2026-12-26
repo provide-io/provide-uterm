@@ -5,7 +5,9 @@
 //! and `registry_watch_cover_test.go`.
 
 use super::*;
-use crate::hub::{parse_input_mode, RestHijackRequest, SocketError, WorkerConn, WorkerSocket};
+use crate::hub::{
+    parse_input_mode, BrowserConn, RestHijackRequest, SocketError, WorkerConn, WorkerSocket,
+};
 
 #[allow(clippy::needless_pass_by_value)] // reads better at every call.
 fn configured(sessions: Value) -> UtermServerConfig {
@@ -13,13 +15,6 @@ fn configured(sessions: Value) -> UtermServerConfig {
     let table = document.as_table().cloned().expect("a table");
     crate::serverconfig::config_from_mapping(&table, &crate::serverconfig::LoadOptions::default())
         .expect("a config")
-}
-
-fn wire(status: &SessionStatus) -> Value {
-    json!({
-        "lifecycle_state": status.lifecycle_state, "connected": status.connected,
-        "last_error": status.last_error, "stopped_at_set": status.stopped_at.is_some(),
-    })
 }
 
 #[tokio::test]
@@ -225,15 +220,12 @@ async fn a_session_whose_upstream_hung_up_connects_again() {
     let mut first = host.accept().await;
     first.write_all(b"first run").await.expect("sent");
     rig.shows("a", "first run").await;
-    drop(first);
     let entry = rig.sessions.inner.find("a").expect("there");
-    eventually("the upstream is gone", || {
-        entry.connector().is_some_and(|c| !c.is_connected())
-    })
-    .await;
-    let gone = rig.status("a").await;
-    assert!(!gone.connected);
     let old = Arc::downgrade(&entry.connector().expect("the old one"));
+    drop(first);
+    eventually("the upstream is gone", || entry.connector().is_none()).await;
+    let gone = rig.status("a").await;
+    assert!(!gone.connected && gone.last_error.is_some());
 
     let status = within(rig.sessions.start("a")).await.expect("started");
     assert!(status.connected && status.last_error.is_none());
@@ -554,8 +546,49 @@ async fn a_watch_ends_when_it_has_enough_or_time_is_up() {
     assert!(matches!(refused, Err(RegistryError::Invalid(_))));
 }
 
+/// As the events of a session are read, so they are waited for.
 #[tokio::test]
-async fn only_a_session_that_runs_takes_notes() {
+async fn who_only_watches_waits_for_events_without_people() {
+    let rig = rig();
+    rig.create(json!({"session_id": "a"})).await;
+    let mut seen = Vec::new();
+    for reader in [BrowserConn::recipient(None), BrowserConn::onlooker(None)] {
+        let params = WatchParams {
+            timeout_ms: 9000,
+            max_events: 1,
+            reader: Some(reader),
+            ..WatchParams::default()
+        };
+        let sessions = rig.sessions.clone();
+        let watching = tokio::spawn(async move { sessions.watch_events("a", params).await });
+        let bus = rig.hub.event_bus().expect("a bus").clone();
+        eventually("watching", || bus.subscriber_count("a") == 1).await;
+        let note = json!({"seq": 1, "type": "note", "data": {"owner": "alice", "n": 1}});
+        bus.enqueue("a", &object(note));
+        let answer = within(watching).await.expect("a task").expect("an answer");
+        seen.push(answer["events"][0]["data"].clone());
+        eventually("unsubscribed", || bus.subscriber_count("a") == 0).await;
+    }
+    assert_eq!(json!(seen), json!([{"owner": "alice", "n": 1}, {"n": 1}]));
+}
+
+/// Its creator's when it is made, and that for good.
+#[tokio::test]
+async fn a_session_keeps_its_tenant() {
+    let behaviour = Arc::new(Behaviour::default());
+    let rig = fake_rig(&behaviour);
+    let made = json!({"session_id": "a", "tenant_id": "acme"});
+    assert_eq!(rig.create(made).await.tenant_id.as_deref(), Some("acme"));
+    let change = object(json!({"tenant_id": "globex", "display_name": "A"}));
+    let changed = rig.sessions.update("a", change).await.expect("changed");
+    assert_eq!(
+        (changed.display_name.as_str(), changed.tenant_id.as_deref()),
+        ("A", Some("acme"))
+    );
+}
+
+#[tokio::test]
+async fn a_session_takes_notes_whether_it_runs_or_not() {
     let behaviour = Arc::new(Behaviour::default());
     let rig = fake_rig(&behaviour);
     rig.create(json!({"session_id": "a"})).await;
@@ -563,9 +596,15 @@ async fn only_a_session_that_runs_takes_notes() {
         label: "here".to_owned(),
         ..SessionAnnotation::default()
     };
-    let refused = rig.sessions.annotate("a", note.clone()).await;
-    assert_eq!(refused, Err(RegistryError::NoRuntime));
-    rig.sessions.start("a").await.expect("started");
-    let (ts, _) = rig.sessions.annotate("a", note).await.expect("taken");
-    assert!((ts - rig.clock.wall()).abs() < 1.0);
+    for _ in 0..2 {
+        let (ts, _) = rig
+            .sessions
+            .annotate("a", note.clone())
+            .await
+            .expect("taken");
+        assert!((ts - rig.clock.wall()).abs() < 1.0);
+        rig.sessions.start("a").await.expect("started");
+    }
+    let refused = rig.sessions.annotate("b", note).await;
+    assert_eq!(refused, Err(RegistryError::NotFound));
 }

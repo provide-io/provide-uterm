@@ -94,7 +94,7 @@ async fn each_decision_asks_its_own_question() {
     for (question, (allowed, action, context)) in asked.iter().zip(answers) {
         assert!(allowed, "{action}");
         let expected = format!(
-            r#"{{"principal":{{"subject_id":"root","roles":["viewer","admin"],"scopes":["*"],"claims":{{"team":"x"}}}},"action":"{action}","context":{context}}}"#
+            r#"{{"principal":{{"subject_id":"root","tenant_id":null,"roles":["viewer","admin"],"scopes":["*"],"claims":{{"team":"x"}}}},"action":"{action}","context":{context}}}"#
         );
         assert_eq!(*question, expected);
     }

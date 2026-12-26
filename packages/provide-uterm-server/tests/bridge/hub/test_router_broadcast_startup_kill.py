@@ -268,9 +268,11 @@ async def test_the_state_of_a_hijack_is_told_once_and_as_this_browser_sees_it() 
     assert told[1]["owner"] == "me"
 
 
-@pytest.mark.parametrize("kind", ["presence_sync", "presence_leave", "presence_update", "control_transfer"])
+@pytest.mark.parametrize(
+    "kind", ["presence_sync", "presence_leave", "presence_update", "control_transfer", "fanout_input"]
+)
 @pytest.mark.parametrize("only_watches", [False, True])
-async def test_who_is_there_is_not_for_one_that_only_watches(kind: str, only_watches: bool) -> None:
+async def test_what_is_for_the_people_is_not_for_one_that_only_watches(kind: str, only_watches: bool) -> None:
     hub = await _hub()
     greeted, starting = await _pending(hub), await _pending(hub)
     await hub.activate_browser_broadcasts(_WORKER, greeted)

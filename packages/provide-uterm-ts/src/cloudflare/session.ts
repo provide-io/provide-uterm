@@ -26,15 +26,17 @@ import {
   type BrowserRole,
   browserRole,
   encodeAttachment,
-  isTunnel,
+  isOutsider,
   type SocketIdentity,
   type SocketKind,
   socketKind,
 } from "./attachment.ts";
 import type { CloudflareConfig } from "./config.ts";
 import { FlowController, type FlowDecision, PAUSE, RESUME } from "./flow-control.ts";
+import { seenFromOutside } from "./outsiders.ts";
 import { KV_REFRESH_S, updateKvSession } from "./registry.ts";
 import { SessionEntry } from "./session-entry.ts";
+import { isAShell } from "./session-id.ts";
 import { broadcastHijackState, type HijackStateInput, hijackStateFrame } from "./session-io.ts";
 import {
   type LifecycleAction,
@@ -43,11 +45,13 @@ import {
   onSocketError,
   onSocketOpen,
 } from "./session-lifecycle.ts";
+import { SessionShell } from "./session-shell.ts";
 import { randomId, SessionState } from "./session-state.ts";
 import { SocketRegistry, wsKey } from "./socket-registry.ts";
 import type { SessionEvent } from "./store-records.ts";
-import { frameForTunnel } from "./tunnel-socket.ts";
+import { finishTunnel } from "./tunnel-socket.ts";
 import { WebhookDeliveries } from "./webhook-delivery.ts";
+import { BROWSER_OWNER, controlFrame, isOpen, plainText, tellWorker, tryClose, trySend } from "./wire.ts";
 import {
   type DurableObjectContext,
   monotonicNow,
@@ -67,14 +71,14 @@ export const RESUME_TOKEN_BYTES = 32;
  */
 export const BROWSER_FRAMES_PER_S = 300;
 
-/** What the owner of a browser's lease begins with. */
-export const BROWSER_OWNER = "browser:";
-
-/** `readyState` of a socket that is open. */
-const OPEN = 1;
+/** How long a browser may read nothing that is behind. The hosted server's own default for a connection that is idle. */
+export const BROWSER_IDLE_S = 14_400;
 
 /** Tells a worker not to come back: the two would go on throwing each other out. */
 const TAKEN_OVER = 4409;
+
+/** What is put away in the place of a worker's generation while a shell runs. No worker has it. */
+const SHELL_GENERATION = "ushell";
 
 /** What a browser is counted against. */
 interface BrowserLimits {
@@ -95,6 +99,8 @@ export class Session {
   /** Sockets that left, which the runtime may go on listing. */
   readonly #gone = new WeakSet<RuntimeSocket>();
   readonly #limits = new WeakMap<RuntimeSocket, BrowserLimits>();
+  /** What stands in the place of a worker in a session that is a shell. */
+  #shell: SessionShell | undefined;
   /** Whether somebody looks after a worker that waits. */
   #watching = false;
   #turn: Promise<unknown> = Promise.resolve();
@@ -111,10 +117,17 @@ export class Session {
       highWater: config.limits.backpressure_high_water_bytes,
       lowWater: config.limits.backpressure_low_water_bytes,
       ackGraceS: config.limits.backpressure_ack_grace_s,
+      room: config.limits.max_buffer_bytes,
+      idleS: BROWSER_IDLE_S,
     });
     this.registry = new SocketRegistry(this.flow);
-    for (const socket of this.state.deleted ? [] : ctx.getWebSockets()) {
+    const sockets = this.state.deleted ? [] : ctx.getWebSockets();
+    for (const socket of sockets) {
       this.#recall(socket);
+    }
+    if (this.state.workerGeneration === SHELL_GENERATION && sockets.length > 0) {
+      this.#shell = new SessionShell(this, ctx.storage, true);
+      this.state.lifecycle = "running";
     }
   }
 
@@ -156,6 +169,11 @@ export class Session {
     return this.registry.worker as RuntimeSocket | undefined;
   }
 
+  /** Whether there is something behind the session: a worker, or its own shell. */
+  get online(): boolean {
+    return this.worker !== undefined || this.#shell !== undefined;
+  }
+
   /** The browsers that are still there. */
   get browsers(): RuntimeSocket[] {
     return this.#ctx
@@ -189,6 +207,11 @@ export class Session {
     return this.leaseOf(socket) !== undefined;
   }
 
+  /** Whether this browser and the others learn of each other. */
+  meets(socket: RuntimeSocket): boolean {
+    return this.entry.presence && !isOutsider(socket);
+  }
+
   /** Whether this is the worker that is listened to. */
   isCurrentWorker(socket: RuntimeSocket): boolean {
     const generation = attachmentFields(socket).worker_generation;
@@ -212,17 +235,27 @@ export class Session {
   /**
    * Accept a socket and tell it, and everybody else, what it is there for.
    *
-   * @param tunnel Whether this worker is the agent of a tunnel.
+   * @param as Whether this worker is the agent of a tunnel, or this browser there to watch only.
    * @returns Whether it was taken. A worker is not when the session is hijacked
    *   and it cannot be told so.
    */
-  async join(socket: RuntimeSocket, kind: SocketKind, role: BrowserRole, tunnel = false): Promise<boolean> {
+  async join(
+    socket: RuntimeSocket,
+    kind: SocketKind,
+    role: BrowserRole,
+    as: Pick<SocketIdentity, "tunnel" | "outsider" | "visitor"> = {},
+  ): Promise<boolean> {
     this.#ctx.acceptWebSocket(socket);
     const { resume_enabled: resumeEnabled, resume_ttl_s: resumeTtlS } = this.config;
     const resumeToken = kind === "browser" && resumeEnabled ? randomId(RESUME_TOKEN_BYTES) : undefined;
-    this.attach(socket, kind, role, randomId(), { resumeToken });
-    if (kind === "worker" && !this.#installWorker(socket, tunnel)) {
+    this.attach(socket, kind, role, randomId(), { resumeToken, ...as });
+    if (kind === "worker" && !this.#installWorker(socket, as)) {
       return false;
+    }
+    // Its shell starts once this browser was told of the session.
+    const starts = kind === "browser" && isAShell(this.state.workerId) && !this.online;
+    if (starts) {
+      this.state.inputMode = "open";
     }
     const actions = onSocketOpen({
       role: kind,
@@ -232,8 +265,8 @@ export class Session {
       browserRole: role,
       workerCurrent: true,
       inputMode: this.state.inputMode,
-      presence: this.entry.presence,
-      workerOnline: this.worker !== undefined,
+      presence: this.meets(socket),
+      workerOnline: this.online || starts,
       alreadyInitialized: false,
       resumeEnabled,
       resumeTtlS,
@@ -245,11 +278,37 @@ export class Session {
       this.state.lifecycle = "running";
     }
     await this.#carryOut(socket, actions);
+    if (starts) {
+      await this.startShell();
+    }
     return true;
   }
 
+  /** Start the shell of a session that is one, while somebody is there and it does not run. */
+  async startShell(): Promise<void> {
+    if (this.online || !isAShell(this.state.workerId) || this.browsers.length === 0) {
+      return;
+    }
+    this.state.lifecycle = "running";
+    this.publish({ type: "worker_connected", worker_id: this.state.workerId, ts: wallNow() });
+    this.#shell = new SessionShell(this, this.#ctx.storage, false);
+    this.state.workerGeneration = SHELL_GENERATION;
+    this.state.wakeAt(wallNow() + KV_REFRESH_S);
+    await this.updateRegistry(true);
+  }
+
+  /** End the shell, and whatever it is doing. */
+  async #endShell(shell: SessionShell): Promise<void> {
+    shell.stop();
+    this.#shell = undefined;
+    this.state.workerGeneration = undefined;
+    this.state.lifecycle = "stopped";
+    this.publish({ type: "worker_disconnected", worker_id: this.state.workerId, ts: wallNow() });
+    await this.updateRegistry(false);
+  }
+
   /** Let a socket go, and everything that was its own. */
-  async leave(socket: RuntimeSocket, event: "close" | "error"): Promise<void> {
+  async leave(socket: RuntimeSocket, event: "close" | "error" = "close"): Promise<void> {
     if (this.#gone.has(socket)) {
       return;
     }
@@ -260,18 +319,29 @@ export class Session {
       deleted: this.state.deleted,
       workerId: this.state.workerId,
       wsId: wsKey(socket),
-      presence: this.entry.presence,
+      presence: this.meets(socket),
       heldHijack: this.holdsHijack(socket),
       resumeToken: this.registry.resumeTokens.get(wsKey(socket)),
       workerCurrent: role === "worker" && this.isCurrentWorker(socket),
       now: wallNow(),
     };
+    if (departure.workerCurrent) {
+      finishTunnel(this, socket);
+    }
     this.state.lifecycle = lifecycleStateAfter(event, departure) ?? this.state.lifecycle;
     await this.#carryOut(socket, event === "close" ? onSocketClose(departure) : onSocketError(departure));
+    if (this.#shell !== undefined && this.browsers.length === 0) {
+      // Something that repeats would keep the object awake for nobody.
+      await this.#endShell(this.#shell);
+    }
   }
 
-  /** Send the worker away. @returns Whether there was one. */
+  /** Send the worker away, or end the shell. @returns Whether there was one. */
   async dropWorker(reason: string): Promise<boolean> {
+    if (this.#shell !== undefined) {
+      await this.#endShell(this.#shell);
+      return true;
+    }
     const { worker } = this;
     if (worker !== undefined) {
       tryClose(worker, 1001, reason);
@@ -281,8 +351,17 @@ export class Session {
   }
 
   /** End the session, for everybody and for good. */
-  delete(): void {
+  async delete(): Promise<void> {
     this.state.markDeleted();
+    this.sendAway();
+    // The Worker deletes the entry once this is over, and what comes after that would stay.
+    await this.registryWritten();
+  }
+
+  /** Hang up on everybody, whose session is no more. */
+  sendAway(): void {
+    this.#shell?.stop();
+    this.#shell = undefined;
     for (const socket of this.#ctx.getWebSockets()) {
       this.#gone.add(socket);
       this.registry.remove(socket);
@@ -370,9 +449,9 @@ export class Session {
   }
 
   /** Make this the worker that is listened to, in the place of any other. */
-  #installWorker(socket: RuntimeSocket, tunnel: boolean): boolean {
+  #installWorker(socket: RuntimeSocket, as: Pick<SocketIdentity, "tunnel">): boolean {
     const generation = randomId();
-    this.attach(socket, "worker", "admin", `worker-${generation}`, { workerGeneration: generation, tunnel });
+    this.attach(socket, "worker", "admin", `worker-${generation}`, { ...as, workerGeneration: generation });
     const active = this.state.hijack.session;
     if (active !== undefined) {
       const lease = Math.max(1, Math.trunc(active.leaseExpiresAt - monotonicNow()));
@@ -387,6 +466,7 @@ export class Session {
     this.registry.register(socket, "worker");
     this.state.workerGeneration = generation;
     if (before !== undefined) {
+      finishTunnel(this, before);
       this.refuseWorker(before);
     }
     return true;
@@ -420,7 +500,12 @@ export class Session {
     } else {
       this.registry.hijackOwners.set(id, hijackId);
     }
-    this.attach(socket, "browser", role, id, { resumeToken: this.registry.resumeTokens.get(id), hijackId });
+    this.attach(socket, "browser", role, id, {
+      resumeToken: this.registry.resumeTokens.get(id),
+      hijackId,
+      outsider: isOutsider(socket),
+      visitor: attachmentFields(socket).visitor,
+    });
   }
 
   /** End a hijack and let the worker go on. */
@@ -457,7 +542,12 @@ export class Session {
 
   /** Let a socket go that failed, once what is going on is done. */
   #dismiss(socket: RuntimeSocket): void {
-    this.#ctx.waitUntil(this.leave(socket, "error"));
+    this.later(this.leave(socket, "error"));
+  }
+
+  /** Go on with something that nobody waits for. */
+  later(work: Promise<unknown>): void {
+    this.#ctx.waitUntil(work);
   }
 
   /** Send every browser a frame, as far as they keep up. */
@@ -465,20 +555,42 @@ export class Session {
     // Who gets output again needs the screen first, to which this is added.
     this.applyFlow();
     const message = frameForWire(frame);
+    const { browsers } = this;
+    const seen = browsers.some(isOutsider) ? seenFromOutside(String(frame.type), frame) : undefined;
+    const fromOutside = seen && frameForWire(seen);
     const size = Buffer.byteLength(message);
     if (size > this.config.limits.max_buffer_bytes) {
       console.warn(`frame of ${size} bytes is over the buffer limit worker_id=${this.state.workerId}`);
       return;
     }
-    for (const socket of this.browsers) {
-      // Output a browser is too slow for is left out; the screen it is sent
-      // once it has caught up stands for it.
-      if (socket === except || (frame.type === "term" && this.flow.isCongested(wsKey(socket)))) {
-        continue;
+    for (const socket of browsers) {
+      const its = isOutsider(socket) ? fromOutside : message;
+      if (its !== undefined && socket !== except && this.#hasRoomFor(socket, frame.type)) {
+        this.#sendBrowser(socket, its);
       }
-      this.#sendBrowser(socket, message);
     }
     this.applyFlow();
+  }
+
+  /**
+   * Whether a browser is sent a frame. One that has not read by far too much is hung up on.
+   *
+   * Output that it is too slow for is left out. The screen that it is sent once
+   * it has caught up stands for that.
+   */
+  #hasRoomFor(socket: RuntimeSocket, type: unknown): boolean {
+    const id = wsKey(socket);
+    const now = monotonicNow();
+    if (this.flow.isLost(id, now)) {
+      // It is told everything anew when it connects again.
+      tryClose(socket, 1013, "reading too slowly");
+      this.#dismiss(socket);
+      return false;
+    }
+    return !(
+      (type === "term" && this.flow.isCongested(id)) ||
+      ((type === "term" || type === "snapshot") && this.flow.misses(id, now))
+    );
   }
 
   /** Tell the worker to hold or go on, and refresh whoever has caught up. */
@@ -495,15 +607,17 @@ export class Session {
     if (recovered.size === 0) {
       return;
     }
-    // What is known of the screen, which for a tunnel is all there is. The
-    // worker is asked for how it is now.
+    // What is known of the screen, which for a tunnel or a shell is all there
+    // is. A worker is asked for how it is now.
     const { snapshot } = this.state;
     for (const socket of snapshot === undefined ? [] : this.browsers) {
       if (recovered.has(wsKey(socket))) {
         this.send(socket, snapshot as Record<string, unknown>);
       }
     }
-    this.requestSnapshot();
+    if (this.#shell === undefined) {
+      this.requestSnapshot();
+    }
   }
 
   /** Tell the worker whether to wait. */
@@ -535,7 +649,7 @@ export class Session {
   publish(frame: Record<string, unknown>): SessionEvent {
     const event = this.state.store.appendEvent(this.state.workerId, String(frame.type ?? "event"), frame);
     this.broadcast(frame);
-    this.#ctx.waitUntil(this.#webhooks.fire(this.state.workerId, event));
+    this.later(this.#webhooks.fire(this.state.workerId, event));
     const text = plainText(frame);
     if (text !== undefined) {
       for (const socket of [...this.registry.raw.values()] as RuntimeSocket[]) {
@@ -547,6 +661,10 @@ export class Session {
 
   /** Send the worker a frame, if there is one that takes it. */
   sendWorker(frame: Record<string, unknown>): boolean {
+    if (this.#shell !== undefined) {
+      this.later(this.#shell.take(frame));
+      return true;
+    }
     const worker = this.worker;
     if (worker === undefined) {
       return false;
@@ -601,10 +719,11 @@ export class Session {
 
   /** Tell an arriving browser who else is there. */
   #sendPresence(socket: RuntimeSocket): void {
-    if (!this.entry.presence) {
+    if (!this.meets(socket)) {
       return;
     }
-    const ids = this.registry.presenceIds({ exclude: socket, liveSockets: () => this.browsers });
+    const people = this.browsers.filter((other) => !isOutsider(other));
+    const ids = this.registry.presenceIds({ exclude: socket, liveSockets: () => people });
     this.send(socket, {
       type: "presence_sync",
       users: ids.map((id) => ({ user_id: id })),
@@ -654,62 +773,5 @@ export class Session {
     if (!done) {
       this.state.wakeAt(wallNow() + KV_REFRESH_S);
     }
-  }
-}
-
-/** Whether a socket can still be sent something. */
-function isOpen(socket: RuntimeSocket): boolean {
-  return socket.readyState === undefined || socket.readyState === OPEN;
-}
-
-/** Send, and say whether that worked. */
-function trySend(socket: RuntimeSocket, message: string | Uint8Array): boolean {
-  try {
-    socket.send(message);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Send a worker a frame, the way it speaks. One that it has no use for is as good as sent. */
-function tellWorker(worker: RuntimeSocket, frame: Record<string, unknown>): boolean {
-  const message = isTunnel(worker) ? frameForTunnel(frame) : frameForWire(frame);
-  return message === undefined || trySend(worker, message);
-}
-
-/** Close a socket that may be closed already. */
-export function tryClose(socket: RuntimeSocket, code: number, reason: string): void {
-  try {
-    socket.close(code, reason);
-  } catch {
-    // It is gone, which is what was asked for.
-  }
-}
-
-/**
- * A control frame for the worker.
- *
- * A browser's lease is in the name of its resume token. The worker is told that
- * it is a browser's, and not what that browser could be resumed with.
- */
-function controlFrame(action: string, owner: string, leaseS: number): Record<string, unknown> {
-  const shown = owner.startsWith(BROWSER_OWNER) ? BROWSER_OWNER.slice(0, -1) : owner;
-  return { type: "control", action, owner: shown, lease_s: leaseS, ts: wallNow() };
-}
-
-/** What a plain terminal is shown of a frame, if anything. */
-function plainText(frame: Record<string, unknown>): string | undefined {
-  switch (frame.type) {
-    case "term":
-      return String(frame.data);
-    case "snapshot":
-      return String(frame.screen);
-    case "worker_connected":
-      return "\r\n[worker connected]\r\n";
-    case "worker_disconnected":
-      return "\r\n[worker disconnected]\r\n";
-    default:
-      return undefined;
   }
 }

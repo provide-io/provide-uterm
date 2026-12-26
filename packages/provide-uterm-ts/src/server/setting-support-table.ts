@@ -10,8 +10,7 @@
  * reference. So that no setting is accepted and quietly ignored, each has one
  * of three answers here:
  *
- * * **applied**: the server acts on it, for the values in `values` when only
- *   some of them are served;
+ * * **applied**: the server acts on it;
  * * **refused**: ignoring it would leave a protection off or lose data that
  *   somebody believes is on or kept, so any value but the default stops the
  *   server;
@@ -30,23 +29,15 @@ export interface SettingSupport {
   handling: SettingHandling;
   /** What it does here, or why it does nothing. Read by an operator, after the setting's name. */
   reason: string;
-  /** The values that are served, when an applied setting takes others too. */
-  values?: readonly string[];
 }
 
-const applied = (reason: string, values?: readonly string[]): SettingSupport => ({
-  handling: "applied",
-  reason,
-  ...(values === undefined ? {} : { values }),
-});
+const applied = (reason: string): SettingSupport => ({ handling: "applied", reason });
 const refused = (reason: string): SettingSupport => ({ handling: "refused", reason });
 const warned = (reason: string): SettingSupport => ({ handling: "warned", reason });
 
 // Reasons that several settings share.
 const PROXY_HEADER = "the header a trusted proxy names it in, with auth.mode='header'";
 const PROXY_COOKIE = "the cookie that names it where no proxy did, with auth.mode='header'";
-const NO_PAM = "it serves no PAM integration";
-const NO_CAPTURE = "it keeps no captured sessions";
 const RESPONSE_HEADER = "the header of that name on every response";
 
 /** Every setting, by the name an operator writes it under. */
@@ -100,13 +91,13 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "auth.allow_adhoc_browser_observers": applied(
     "whether others than a global admin may watch a worker that has no session",
   ),
-  "auth.gateways": refused("it lets nobody in through an SSH gateway"),
-  "auth.ssh_key_max_idle_days": warned("it lets nobody in through an SSH gateway"),
+  "auth.gateways": applied("which SSH gateways people may log in through"),
+  "auth.ssh_key_max_idle_days": applied("how long the SSH keys of somebody who stays away are good"),
 
-  "control_plane.backend": refused("it keeps its state in memory only, so nothing would be stored"),
-  "control_plane.database_url": warned("it keeps its state in memory only"),
-  "control_plane.reap_interval_s": warned("it keeps nothing that has to be reaped"),
-  "control_plane.reap_retention_s": warned("it keeps nothing that has to be reaped"),
+  "control_plane.backend": applied("whether resume tokens are there after a restart"),
+  "control_plane.database_url": applied("the file they are in"),
+  "control_plane.reap_interval_s": applied("how often what is out of date is dropped from it"),
+  "control_plane.reap_retention_s": applied("how long it is kept before"),
 
   "ui.app_path": applied("where the pages are"),
   "ui.assets_path": applied("where the frontend's files are"),
@@ -122,13 +113,13 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "recording.retention_s": applied("how old a recording gets"),
   "recording.control_channel_mode": applied("whether raw frames are recorded"),
   "recording.redact_sensitive": applied("whether credentials are taken out of a recording"),
-  "recording.store_type": applied("where recordings go", ["local", "memory", "null"]),
-  "recording.webhook_url": warned("it does not serve recording.store_type='webhook'"),
-  "recording.webhook_secret": warned("it does not serve recording.store_type='webhook'"),
-  "recording.webhook_timeout_s": warned("it does not serve recording.store_type='webhook'"),
+  "recording.store_type": applied("where recordings go"),
+  "recording.webhook_url": applied("the service that keeps the recordings"),
+  "recording.webhook_secret": applied("the bearer token that service is shown"),
+  "recording.webhook_timeout_s": applied("how long that service has to answer"),
   "recording.flush_interval_s": applied("how long an event may wait to be written"),
   "recording.flush_batch_size": applied("how many events may wait to be written"),
-  "recording.screen_interval_s": refused("it records the screens a session sends and samples none in between"),
+  "recording.screen_interval_s": applied("how often a changing screen is recorded that nobody reads"),
 
   "profiles.directory": applied("where the connection profiles are kept"),
 
@@ -155,24 +146,25 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
     "whether session webhooks may go to this machine when others can reach the server",
   ),
 
-  "session_persistence.persist_capture": refused(NO_CAPTURE),
-  "session_persistence.previous_keep_days": refused(NO_CAPTURE),
-  "session_persistence.previous_scrollback_lines": warned(NO_CAPTURE),
-  "session_persistence.state_dir": warned(NO_CAPTURE),
+  "session_persistence.persist_capture": applied("whether captured sessions are there again after a restart"),
+  "session_persistence.previous_keep_days": applied("how long what a captured session showed last is kept"),
+  "session_persistence.previous_scrollback_lines": applied("how much of what scrolled off is kept with it"),
+  "session_persistence.state_dir": applied("where both are kept"),
 
-  "pam.notify_socket": refused("it listens for no logins, so none would be captured"),
-  "pam.mode": warned(NO_PAM),
-  "pam.auto_session": warned(NO_PAM),
-  "pam.auto_session_command": warned(NO_PAM),
-  "pam.relay_url": warned(NO_PAM),
-  "pam.relay_token": warned(NO_PAM),
-  "pam.capture_socket_dir": warned(NO_PAM),
-  "pam.capture_owner": warned(NO_PAM),
-  "pam.capture_owner_hook_url": warned(NO_PAM),
-  "pam.capture_owner_hook_secret": warned(NO_PAM),
-  "pam.capture_owner_hook_timeout_s": warned(NO_PAM),
-  "pam.require_peer_uids": warned(NO_PAM),
-  "pam.capture_socket_mode": warned(NO_PAM),
+  "pam.notify_socket": applied("where this machine's logins are told of"),
+  "pam.mode": applied("whether a session is the login's own terminal or a shell beside it"),
+  "pam.auto_session": applied("whether a login gets a shell beside it, which only the server's own account can"),
+  "pam.auto_session_command": applied("what that shell is"),
+  "pam.relay_url": applied("the server that logins are passed on to"),
+  "pam.relay_token": applied("what that server knows this one by"),
+  "pam.capture_socket_dir": applied("where the sockets of captured logins may be"),
+  "pam.capture_owner": applied("whose the session of a captured login is"),
+  "pam.capture_owner_hook_url": applied("the service that is asked for the owner"),
+  "pam.capture_owner_hook_secret": applied("what that is signed with"),
+  "pam.tenant_id": applied("the tenant that the sessions of logins belong to"),
+  "pam.capture_owner_hook_timeout_s": applied("how long that service may take"),
+  "pam.require_peer_uids": refused("the runtime does not say which user is at the other end of a socket"),
+  "pam.capture_socket_mode": applied("who may connect to the sockets that captured logins write to"),
 
   "governance.policy_webhook_url": applied("who is asked before the holder of a lease types"),
   "governance.policy_webhook_secret": applied("what the policy webhook's answers are signed with"),
@@ -210,6 +202,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "sessions.recording_enabled": applied("whether it records"),
   "sessions.created_at": applied("when it was made"),
   "sessions.owner": applied("whose it is"),
+  "sessions.tenant_id": applied("the tenant it belongs to"),
   "sessions.visibility": applied("who may see it"),
   "sessions.ephemeral": applied("whether it goes with its last browser"),
   "sessions.presence": warned("every session shows who is in it"),

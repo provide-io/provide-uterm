@@ -44,7 +44,7 @@ func (s *Server) registerBridgeRESTRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/gui/type", s.authenticated(s.handleHijackGUIType))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/gui/key", s.authenticated(s.handleHijackGUIKey))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/gui/drag", s.authenticated(s.handleHijackGUIDrag))
-	// Browser human-relay WebSocket (ServeHumanRelay) — upgrade after authz gate.
+	// Browser human-relay WebSocket (ServeHumanRelay).
 	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/gui/vnc", s.authenticated(s.handleHumanVnc))
 
 	s.registerWorkerCtlRoutes(mux)
@@ -283,17 +283,6 @@ func (s *Server) handleHijackEvents(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// authorizeConsole asks for what a graphical console takes, whether it is attached to
-// a session or watched and driven by a person: the right to attach one at all, and to
-// drive this session, which a control link gives too. On refusal it has answered.
-func (s *Server) authorizeConsole(w http.ResponseWriter, r *http.Request, workerID string) bool {
-	if !s.deps.Authz.HasCapability(principalOf(r), "graphical.session.attach") {
-		detailError(w, http.StatusForbidden, "insufficient privileges")
-		return false
-	}
-	return s.authorizeHubRoute(w, r, workerID, hubHijack)
-}
-
 // handleGUIAttach is the canonical registry-backed, tenant-isolated graphical
 // attach. Port of C# UtermServer.Gui.cs HandleGuiAttach. The legacy path that
 // dialed a litevirt gRPC target straight from the request body (no registry, no
@@ -305,10 +294,18 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.authorizeConsole(w, r, workerID) {
+	// From before the session is looked at: one deleted while its console is dialled
+	// must not get it.
+	over, stop := s.deps.Hub.Registry.UntilSessionEnds(workerID)
+	defer stop()
+	p := principalOf(r)
+	if !s.deps.Authz.HasCapability(p, "graphical.session.attach") {
+		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	p := principalOf(r)
+	if !s.authorizeHubRoute(w, r, workerID, hubHijack) {
+		return
+	}
 
 	body, _ := decodeJSONBody(r)
 	targetID := strings.TrimSpace(stringField(body, "target_id"))
@@ -343,15 +340,12 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	st := s.deps.Hub.Registry.SetDefault(workerID, hub.NewWorkerTermState())
-	var mgr *GraphicalSessionManager
-	if m, ok := st.GraphicalSession.(*GraphicalSessionManager); ok {
-		mgr = m
-	} else {
-		mgr = NewGraphicalSessionManager()
-		st.GraphicalSession = mgr
+	console := NewGraphicalSessionManager()
+	console.Attach(session, closer, cancel)
+	if !s.deps.Hub.Registry.AttachConsole(workerID, console, over) {
+		bridgeError(w, http.StatusNotFound, "session not found")
+		return
 	}
-	mgr.Replace(session, closer, cancel)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "target_id": targetID})
 }
 
@@ -410,8 +404,9 @@ func (s *Server) buildRfbSession(
 		return nil, nil, nil, false
 	}
 
-	addresses, ok := s.checkedConsoleAddresses(w, r, target, host)
-	if !ok {
+	addresses, refused := s.checkedConsoleAddresses(r.Context(), target, host)
+	if refused != nil {
+		detailError(w, refused.status, refused.detail)
 		return nil, nil, nil, false
 	}
 
@@ -435,8 +430,9 @@ func (s *Server) buildRfbSession(
 func (s *Server) buildLitevirtSession(
 	w http.ResponseWriter, r *http.Request, target *graphical.Definition,
 ) (gui.GraphicalSession, io.Closer, context.CancelFunc, bool) {
-	cc, vmName, ok := s.dialLitevirtTarget(w, r, target)
-	if !ok {
+	cc, vmName, refused := s.dialLitevirtTarget(r.Context(), target)
+	if refused != nil {
+		detailError(w, refused.status, refused.detail)
 		return nil, nil, nil, false
 	}
 
@@ -539,12 +535,12 @@ func (s *Server) leasedGraphicalSession(
 		bridgeError(w, http.StatusForbidden, "hijack lease not owned by caller")
 		return nil, nil, false
 	}
-	st, err := s.deps.Hub.Registry.Require(workerID)
-	if err != nil || st.GraphicalSession == nil {
+	console := s.deps.Hub.Registry.Console(workerID)
+	if console == nil {
 		bridgeError(w, http.StatusNotFound, "No graphical session attached.")
 		return nil, nil, false
 	}
-	return hs, st.GraphicalSession, true
+	return hs, console, true
 }
 
 func (s *Server) handleHijackGUIClick(w http.ResponseWriter, r *http.Request) {
@@ -697,20 +693,6 @@ func (m *GraphicalSessionManager) Attach(sess gui.GraphicalSession, closer io.Cl
 	m.sess = sess
 	m.closer = closer
 	m.cancel = cancel
-}
-
-func (m *GraphicalSessionManager) Replace(sess gui.GraphicalSession, closer io.Closer, cancel context.CancelFunc) {
-	_ = m.Close()
-	m.Attach(sess, closer, cancel)
-}
-
-func (m *GraphicalSessionManager) Detach() {
-	_ = m.Close()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.sess = nil
-	m.closer = nil
-	m.cancel = nil
 }
 
 func (m *GraphicalSessionManager) Close() error {

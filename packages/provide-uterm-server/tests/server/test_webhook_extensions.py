@@ -12,7 +12,8 @@ import pytest
 from httpx2 import Response
 from starlette.testclient import TestClient
 
-from provide.uterm.server.authorization import AuthorizationService, WebhookAuthorizationProvider
+from provide.uterm.server.authorization import AuthorizationService
+from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.hub.ext import (
     PolicyContext,
     WebhookBehavioralAuditGate,
@@ -22,7 +23,8 @@ from provide.uterm.server.bridge.hub.ext import (
     WebhookTelemetrySink,
 )
 from provide.uterm.server.webhook_signing import verify_webhook_signature
-from tests.helpers import http_mock
+
+from ..helpers import http_mock  # noqa: TID252
 
 
 @pytest.mark.asyncio

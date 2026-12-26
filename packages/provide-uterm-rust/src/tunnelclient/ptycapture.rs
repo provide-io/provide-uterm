@@ -282,8 +282,31 @@ impl Drop for SpawnedPty {
     }
 }
 
-/// The local TTY in raw mode: reads are keystrokes, writes go to the screen.
-/// Dropping it restores the terminal.
+const CTRL_C: u8 = 0x03;
+
+/// What somebody types at a terminal in raw mode, up to Ctrl+C: that ends it, and
+/// nothing after it is read. In raw mode it is a key like any other, which nobody
+/// else acts on.
+struct Typed {
+    input: File,
+    ended: bool,
+}
+
+impl Read for Typed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.ended {
+            return Ok(0);
+        }
+        let read = self.input.read(buf)?;
+        let typed = buf.get(..read).unwrap_or_default();
+        let ctrl_c = typed.iter().position(|key| *key == CTRL_C);
+        self.ended = ctrl_c.is_some();
+        Ok(ctrl_c.unwrap_or(read))
+    }
+}
+
+/// The local TTY in raw mode: reads are keystrokes, up to Ctrl+C, and writes go
+/// to the screen. Dropping it restores the terminal.
 #[derive(Debug)]
 pub struct TtyProxy {
     input: File,
@@ -355,7 +378,10 @@ impl TtyProxy {
 
 impl PtySource for TtyProxy {
     fn reader(&self) -> Result<Box<dyn Read + Send>, PtyError> {
-        Ok(Box::new(self.input.try_clone()?))
+        Ok(Box::new(Typed {
+            input: self.input.try_clone()?,
+            ended: false,
+        }))
     }
 
     fn writer(&self) -> Result<Box<dyn Write + Send>, PtyError> {

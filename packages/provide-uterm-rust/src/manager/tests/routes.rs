@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::manager::MAX_BODY_BYTES;
+use crate::server::MAX_BODY_BYTES;
 
 #[tokio::test]
 async fn status_routes_answer() {
@@ -147,7 +147,7 @@ async fn the_desired_size_is_validated() {
 async fn an_oversized_body_is_refused() {
     let fixture = Fixture::new();
     let body = " ".repeat(MAX_BODY_BYTES + 1);
-    let refused = (413, json!({"error": "request body too large"}));
+    let refused = (413, json!({"detail": "request body too large"}));
     for path in [
         "/swarm/desired",
         "/swarm/spawn-batch",
