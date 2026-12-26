@@ -110,7 +110,7 @@ fn snapshots_match_the_reference() {
 #[test]
 fn lenient_fields_match_the_reference() {
     let golden = golden("guiroutes");
-    let body = |raw: &Value| Lenient::from_bytes(json!({"f": raw}).to_string().as_bytes());
+    let body = |raw: &Value| Lenient(object(json!({"f": raw})));
     for case in golden["int_fields"].as_array().unwrap() {
         assert_eq!(json!(body(&case["raw"]).int("f")), case["value"], "{case}");
     }
@@ -425,11 +425,5 @@ proptest! {
             let text = Value::Object(frame.clone()).to_string();
             prop_assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), Value::Object(frame));
         }
-    }
-
-    #[test]
-    fn lenient_bodies_never_fail(bytes in prop::collection::vec(any::<u8>(), 0..64)) {
-        let body = Lenient::from_bytes(&bytes);
-        let _ = (body.int("x"), body.text("x").is_some());
     }
 }
