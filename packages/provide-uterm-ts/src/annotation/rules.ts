@@ -12,6 +12,9 @@
  * rule to match a category produces an annotation: without that ordering a
  * line mentioning a password would be reported by the generic rule rather
  * than the one that names what it actually found.
+ *
+ * What the reference writes as `.` is `[^\n]` here: ECMAScript's `.` stops at a
+ * carriage return as well, which terminals send in the middle of a line.
  */
 
 import type { DetectionRule } from "./models.ts";
@@ -147,7 +150,7 @@ export const BUILTIN_RULES: readonly DetectionRule[] = [
   {
     ruleId: "conn.curl",
     label: "outbound_connection",
-    pattern: /\bcurl\b.*https?:\/\//,
+    pattern: /(?<found>\bcurl\b[^\n]*https?:\/\/)|\bcurl\b[^\n]*/,
     severity: "info",
     descriptionTemplate: "curl HTTP request detected: {match}",
     eventTypes: new Set(["read", "send"]),
@@ -156,7 +159,7 @@ export const BUILTIN_RULES: readonly DetectionRule[] = [
   {
     ruleId: "conn.wget",
     label: "outbound_connection",
-    pattern: /\bwget\b.*https?:\/\//,
+    pattern: /(?<found>\bwget\b[^\n]*https?:\/\/)|\bwget\b[^\n]*/,
     severity: "info",
     descriptionTemplate: "wget HTTP request detected: {match}",
     eventTypes: new Set(["read", "send"]),

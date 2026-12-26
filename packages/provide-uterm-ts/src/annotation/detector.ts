@@ -14,7 +14,7 @@
  */
 
 import { maskSecrets } from "./masking.ts";
-import { type Annotation, annotationMatchKey, type DetectionRule } from "./models.ts";
+import { type Annotation, annotationMatchKey, type DetectionRule, firstMatch } from "./models.ts";
 import { BUILTIN_RULES } from "./rules.ts";
 
 /** How much of a match reaches the description. */
@@ -91,7 +91,7 @@ export class PatternDetector {
       if (seenCategories.has(rule.category) || !rule.eventTypes.has(eventType)) {
         continue;
       }
-      const match = rule.pattern.exec(text);
+      const match = firstMatch(rule.pattern, text);
       if (match === null) {
         continue;
       }

@@ -119,6 +119,67 @@ describe("what is kept of a session's output", () => {
     expect(shownTo(browser, "term").map(({ data }) => data)).toEqual(said);
   });
 
+  /** What is kept of something printed, of which more is there than is looked through. */
+  async function keptOfPrinted(text: string): Promise<string> {
+    const { app, worker } = await running();
+    await app.say(worker, text);
+    return String(kept(app, "term")[0]?.data);
+  }
+
+  const BEGIN = "-----BEGIN RSA PRIVATE KEY-----"; // pragma: allowlist secret
+  const KEY = `${BEGIN}\n${`${"k".repeat(64)}\n`.repeat(25)}-----END RSA PRIVATE KEY-----\n`;
+  const JWT = `eyJ${"a".repeat(997)}.eyJ${"b".repeat(997)}.${"c".repeat(1000)}`;
+
+  it.each([
+    ["words", `${JWT} `, "[JWT_REDACTED] "],
+    ["lines", `${JWT}\n`, "[JWT_REDACTED]\n"],
+    ["private keys", KEY, "[PRIVATE_KEY_REDACTED]\n"],
+  ])("has no half of a secret either, of many %s", async (_name, secret, marker) => {
+    const text = await keptOfPrinted(secret.repeat(40));
+    expect(text.replaceAll(marker, "").trimEnd()).toMatch(/^(\[PRIVATE_KEY_REDACTED\])?$/);
+    expect(text.split("REDACTED").length).toBeGreaterThan(5);
+  });
+
+  it("is looked through for twice as much as is kept", async () => {
+    const most = 2 * MAX_EVENT_DATA_CHARS;
+    const secret = "password=x"; // pragma: allowlist secret
+    // So much becomes shorter before it that what stands at the end is kept.
+    const long = `password=${"x".repeat(100)} `; // pragma: allowlist secret
+    const start = long.repeat(100);
+    const fill = (length: number, end: string) => start + "-".repeat(length - start.length - end.length) + end;
+    // All of it is there, so its last word is a whole one.
+    expect(await keptOfPrinted(fill(most, ` ${secret}`))).toMatch(/- \[PASSWORD_REDACTED\]$/);
+    // One more, and the last word may be half of one.
+    expect(await keptOfPrinted(`${fill(most, " token=half")}s`)).toMatch(/- $/);
+    expect(await keptOfPrinted(`${fill(most, " token=half").replaceAll("-", "\u{1f600}")}s`)).toMatch(/\u{1f600} $/u);
+  });
+
+  it("goes no further than that, though what is there became short", async () => {
+    const long = `password=${"x".repeat(100)} `; // pragma: allowlist secret
+    const [start, short] = [long.repeat(100), `${MASKED} `.repeat(100)];
+    const words = "ab ".repeat(20_000);
+    const left = 2 * MAX_EVENT_DATA_CHARS - start.length;
+    expect(await keptOfPrinted(start + words)).toBe(short + words.slice(0, left - (left % 3)));
+    // The last word is left out only if what is kept without it is as long as an event may be.
+    const first = `${start.slice(0, 50 * long.length).padEnd(MAX_EVENT_DATA_CHARS - 1, "-")} `;
+    expect(await keptOfPrinted(first + "c".repeat(100_000))).toMatch(/- c{4000,}$/);
+    expect(await keptOfPrinted(`-${first}${"c".repeat(100_000)}`)).toMatch(/- $/);
+  });
+
+  it("is a word that has no end within that, as far as it is kept", async () => {
+    const lead = "a ";
+    expect(await keptOfPrinted(lead + "b".repeat(100_000))).toBe(lead + "b".repeat(MAX_EVENT_DATA_CHARS - lead.length));
+    const word = `${"b".repeat(MAX_EVENT_DATA_CHARS - 1)} `;
+    expect(await keptOfPrinted(word + "c".repeat(100_000))).toBe(word);
+    expect(await keptOfPrinted(`b${word}${"c".repeat(100_000)}`)).toBe(`b${word}`.slice(0, MAX_EVENT_DATA_CHARS));
+  });
+
+  it("costs nothing for what is not kept", async () => {
+    const before = process.cpuUsage().user;
+    await keptOfPrinted("-----BEGIN PRIVATE KEY-----".repeat(37_000)); // pragma: allowlist secret
+    expect(process.cpuUsage().user - before).toBeLessThan(5_000_000);
+  });
+
   it("is the same for whoever reads it, and as it is after a sleep", async () => {
     const { app, worker, read } = await running();
     await app.say(worker, `${SECRET} `);
