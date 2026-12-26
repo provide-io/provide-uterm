@@ -20,7 +20,7 @@
  *   control.
  */
 
-import { CHANNEL_DATA, encodeFrame } from "../tunnel/protocol.ts";
+import { CHANNEL_DATA, decodeFrame, encodeFrame } from "../tunnel/protocol.ts";
 
 /** What the caller asked for. */
 export interface ShareArgs {
@@ -188,6 +188,10 @@ function isHangUp(error: unknown): boolean {
  * Both directions run at once and the bridge ends when both have finished, so
  * a terminal that stops producing does not strand input still arriving from
  * the far end.
+ *
+ * What arrives is a frame for one channel of several. Only the terminal's own
+ * is typed into it: the header and what the other channels carry would be
+ * keystrokes nobody made.
  */
 export async function bridgeLoop(
   source: BridgeSource,
@@ -216,9 +220,16 @@ export async function bridgeLoop(
   const socketToTerminal = async (): Promise<void> => {
     try {
       for (;;) {
-        const data = await wsRecv();
-        if (data.length === 0) {
+        const message = await wsRecv();
+        if (message.length === 0) {
           return;
+        }
+        if (message.length < 2) {
+          continue;
+        }
+        const { channel, payload: data } = decodeFrame(message);
+        if (channel !== CHANNEL_DATA || data.length === 0) {
+          continue;
         }
         // Attached, the caller's own terminal is the destination; otherwise it
         // is the pty this command spawned.

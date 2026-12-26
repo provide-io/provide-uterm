@@ -105,6 +105,8 @@ async def dispatch_browser_event(
             _fo_is_admin = (
                 _fo_principal is not None
                 and _fo_principal.subject_id != "anonymous"
+                # A gateway's pass is good for the session it names, not for a group.
+                and _fo_principal.gateway is None
                 and _fo_authz is not None
                 and await _fo_authz.is_admin(_fo_principal)
             )

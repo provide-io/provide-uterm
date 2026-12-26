@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
+using Provide.Uterm.Patterns;
 
 namespace Provide.Uterm.Server;
 
@@ -250,12 +251,12 @@ public sealed partial class UtermServer
     {
         try
         {
-            Hub.WatchPattern.Compile(pattern, Hub.WatchPattern.DefaultMaxLength);
+            if (pattern is not null) BoundedPattern.Read(pattern, BoundedPattern.DefaultMaxLength);
             return null;
         }
-        catch (ArgumentException)
+        catch (ArgumentException error)
         {
-            return DetailError(422, "pattern is not a valid regex");
+            return DetailError(422, "invalid pattern: " + error.Message);
         }
     }
 

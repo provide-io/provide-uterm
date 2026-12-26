@@ -332,14 +332,14 @@ class TestBulkDeleteAuthorization:
         req = _request(registry=reg, authz_obj=az, principal=principal)
 
         with patch(f"{MODULE}.model_dump", side_effect=lambda s: s), patch(f"{MODULE}.audit_event"):
-            await _handler("sessions.bulk_delete")(req, {})
+            await _handler("sessions.bulk_delete")(req, {"filter": {}})
 
         az.is_admin.assert_awaited_once_with(principal)
 
 
 class TestBulkDeleteFilters:
-    async def test_no_filter_deletes_everything_readable(self) -> None:
-        result, reg, _audit = await _bulk([_row("a"), _row("b")], {})
+    async def test_an_empty_filter_deletes_everything_readable(self) -> None:
+        result, reg, _audit = await _bulk([_row("a"), _row("b")], {"filter": {}})
 
         assert _deleted(reg) == ["a", "b"]
         assert result == {"deleted": 2}
@@ -353,14 +353,15 @@ class TestBulkDeleteFilters:
         assert _deleted(reg) == ["a"]
         assert result == {"deleted": 1}
 
-    async def test_a_blank_state_filter_is_no_filter(self) -> None:
-        """``.strip() or None`` — whitespace must not match a real state."""
-        _result, reg, _audit = await _bulk(
-            [_row("a", lifecycle_state="stopped"), _row("b", lifecycle_state="running")],
-            {"filter": {"state": "   "}},
-        )
+    async def test_a_blank_state_is_refused(self) -> None:
+        reg = _registry_listing(_row("a"))
+        with pytest.raises(HTTPException) as exc:
+            await _handler("sessions.bulk_delete")(
+                _request(registry=reg, authz_obj=_authz()), {"filter": {"state": "   "}}
+            )
 
-        assert _deleted(reg) == ["a", "b"]
+        assert exc.value.status_code == 422
+        reg.delete_session.assert_not_awaited()
 
     async def test_older_than_keeps_sessions_stopped_too_recently(self) -> None:
         _result, reg, _audit = await _bulk(
@@ -418,7 +419,7 @@ class TestBulkDeleteAudit:
 
     async def test_deleting_nothing_writes_no_audit_record(self) -> None:
         """An empty sweep is not an event; logging it would bury the real ones."""
-        result, _reg, audit = await _bulk([], {})
+        result, _reg, audit = await _bulk([], {"filter": {}})
 
         assert result == {"deleted": 0}
         audit.assert_not_called()

@@ -370,7 +370,7 @@ jobs:
       # a directory (not a fragile file→file bind).
       - name: Compose config inventory
         run: ci/check_compose_inventory.sh
-      # Build the four images, run each, and ask it for /healthz.
+      # Build the five images, run each, and ask it for /healthz.
       - name: Docker language-server smoke (build + /healthz)
         env:
           EVIDENCE_DIR: ${{ runner.temp }}/uterm-docker-smoke
@@ -831,7 +831,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        server_impl: [python, go, csharp, rust]
+        server_impl: [python, go, csharp, rust, typescript]
     env:
       SERVER_IMPL: ${{ matrix.server_impl }}
     timeout-minutes: 40
@@ -920,7 +920,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [python, go, csharp, rust]
+        backend: [python, go, csharp, rust, typescript]
     steps:
       # The repository, with the suites and every backend.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -954,9 +954,10 @@ jobs:
       # The browser, and the system libraries it needs.
       - run: uv run playwright install chromium --with-deps
       # The harness only starts a server that is already built: a first build
-      # takes longer than any start-up wait. Python's needs no build.
+      # takes longer than any start-up wait. Python's and TypeScript's run from
+      # source.
       - name: Prebuild the ${{ matrix.backend }} server
-        if: matrix.backend != 'python'
+        if: matrix.backend != 'python' && matrix.backend != 'typescript'
         run: make -C packages/provide-uterm-${{ matrix.backend }} build-server
       # Split multi-backend into two pytest processes so session-scoped dual-mode
       # servers + WorkerController load cannot starve later handshakes (stderr-pipe

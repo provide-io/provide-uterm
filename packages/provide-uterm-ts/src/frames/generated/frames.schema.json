@@ -733,67 +733,6 @@
       "title": "HijackStepFrame",
       "type": "object"
     },
-    "IdentityFrame": {
-      "additionalProperties": true,
-      "description": "Inline control-channel identity frame.",
-      "properties": {
-        "claims": {
-          "anyOf": [
-            {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Claims"
-        },
-        "fingerprint": {
-          "default": "",
-          "title": "Fingerprint",
-          "type": "string"
-        },
-        "signature": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Signature"
-        },
-        "subject": {
-          "title": "Subject",
-          "type": "string"
-        },
-        "transport": {
-          "default": "ssh",
-          "title": "Transport",
-          "type": "string"
-        },
-        "type": {
-          "const": "identity",
-          "title": "Type",
-          "type": "string"
-        },
-        "version": {
-          "default": 1,
-          "title": "Version",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "type",
-        "subject"
-      ],
-      "title": "IdentityFrame",
-      "type": "object"
-    },
     "InputFrame": {
       "additionalProperties": false,
       "description": "Browser/operator input destined for the worker.",
@@ -1647,7 +1586,6 @@
       "hijack_request": "#/definitions/HijackRequestFrame",
       "hijack_state": "#/definitions/HijackStateFrame",
       "hijack_step": "#/definitions/HijackStepFrame",
-      "identity": "#/definitions/IdentityFrame",
       "input": "#/definitions/InputFrame",
       "input_mode_changed": "#/definitions/InputModeChangedFrame",
       "link_patterns": "#/definitions/LinkPatternsFrame",
@@ -1724,9 +1662,6 @@
     },
     {
       "$ref": "#/definitions/ResumeFrame"
-    },
-    {
-      "$ref": "#/definitions/IdentityFrame"
     },
     {
       "$ref": "#/definitions/SessionTokenFrame"

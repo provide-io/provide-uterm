@@ -74,6 +74,54 @@
     },
     {
       "closed": null,
+      "name": "a mode that opens the terminal",
+      "payload": "{\"type\":\"open\",\"input_mode\":\"open\"}",
+      "viewer": [
+        {
+          "hijacked": false,
+          "input_mode": "open",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ]
+    },
+    {
+      "closed": null,
+      "name": "a mode that is the one it was",
+      "payload": "{\"type\":\"open\",\"input_mode\":\"hijack\"}",
+      "viewer": [
+        {
+          "hijacked": false,
+          "input_mode": "hijack",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ]
+    },
+    {
+      "closed": null,
+      "name": "no mode, which opens it too",
+      "payload": "{\"type\":\"open\"}",
+      "viewer": [
+        {
+          "hijacked": false,
+          "input_mode": "open",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ]
+    },
+    {
+      "closed": null,
+      "name": "a mode that is none",
+      "payload": "{\"type\":\"open\",\"input_mode\":\"closed\"}",
+      "viewer": []
+    },
+    {
+      "closed": null,
       "name": "a mode that is a list",
       "payload": "{\"type\":\"open\",\"input_mode\":[\"open\"]}",
       "viewer": []

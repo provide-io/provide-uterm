@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -250,6 +251,31 @@ class TestTunnelControlExtra:
             assert snapshot_events[0]["seq"] == wire["event_seq"]
             assert snapshot_events[0]["data"]["event_seq"] == wire["event_seq"]
             assert snapshot_events[0]["data"]["screen"] == wire["screen"]
+
+    @pytest.mark.parametrize(
+        ("decided", "input_mode", "told"),
+        [(False, "open", "open"), (False, "hijack", "hijack"), (True, "open", None), (False, "none", None)],
+    )
+    async def test_the_viewers_are_told_the_mode_of_an_open(
+        self, decided: bool, input_mode: str, told: str | None
+    ) -> None:
+        """As after any other change of it; not where an operator decided it, for then it does not change."""
+        hub = TermHub(allow_workers_without_token=True)
+        await hub.register_worker("w1", AsyncMock(), is_tunnel_worker=True)
+        if decided:
+            await hub.set_input_mode("w1", "hijack")
+        modes: list[str] = []
+
+        async def broadcast(worker_id: str) -> None:
+            state = hub.registry.get(worker_id)
+            assert state is not None
+            modes.append(state.input_mode)
+
+        with patch.object(hub, "broadcast_hijack_state", broadcast):
+            await _handle_control(
+                hub, AsyncMock(), "w1", json.dumps({"type": "open", "input_mode": input_mode}).encode()
+            )
+        assert modes == ([] if told is None else [told])
 
     @pytest.mark.asyncio
     async def test_snapshot_control_rejects_malformed_cursor_without_committing(self) -> None:

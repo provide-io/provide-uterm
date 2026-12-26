@@ -16,9 +16,9 @@ from typing import Any
 
 import pytest
 from cf_session_doubles import Edge, Fleet, Registry, Text, bearer, signed_in
-from provide.uterm.cloudflare._json_nesting import MAX_FRAME_NESTING, MAX_NESTING, loads, nests_deeper
 from provide.uterm.cloudflare.auth import jwt as worker_jwt
 from provide.uterm.cloudflare.contracts import ProtocolError, parse_stream
+from provide.uterm.json_nesting import MAX_FRAME_NESTING, MAX_NESTING
 
 SOURCES = Path(__file__).parents[1] / "src"
 _parse = json.loads
@@ -40,40 +40,6 @@ def _no_parser_sees_it(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("provide.uterm.control_channel._json_loads", parse)
 
 
-@pytest.mark.parametrize(
-    ("text", "levels", "deeper"),
-    [
-        ("1", 0, False),
-        ("[]", 0, True),
-        (_nested(32), 32, False),
-        (_nested(33), 32, True),
-        (_nested(64), 64, False),
-        (_nested(65), 64, True),
-        ("[" * 5000, 64, True),
-        ("[]" * 5000, 64, False),
-        ("[" + "[{}]," * 100 + "1]", 3, False),
-        ('["' + "[" * 100 + '"]', 1, False),
-        (r'["\"' + "[" * 100 + '"]', 1, False),
-        (r'["\\",' + "[" * 100, 64, True),
-        ('["' + "[" * 100, 1, False),
-        ("\\" + "x" + "[" * 100, 64, True),
-    ],
-)
-def test_levels_are_counted_outside_of_strings(text: str, levels: int, deeper: bool) -> None:
-    assert nests_deeper(text, levels) is deeper
-
-
-def test_one_that_is_too_deep_is_malformed() -> None:
-    assert loads(_nested(MAX_NESTING)) == _parse(_nested(MAX_NESTING))
-    for text in (
-        _nested(MAX_NESTING + 1),
-        _nested(MAX_NESTING + 1).encode(),
-        _nested(MAX_NESTING + 1).encode("utf-16"),
-    ):
-        with pytest.raises(json.JSONDecodeError, match="nests deeper than 64 levels"):
-            loads(text)
-
-
 def test_nothing_else_parses_in_the_worker() -> None:
     """But for the role map, which is the operator's."""
     named = {
@@ -82,7 +48,7 @@ def test_nothing_else_parses_in_the_worker() -> None:
         for line in path.read_text(encoding="utf-8").splitlines()
         if "json.loads(" in line or "await request.json(" in line
     }
-    assert named == {"_json_nesting.py", "config.py"}
+    assert named == {"config.py"}
 
 
 @pytest.mark.usefixtures("_no_parser_sees_it")

@@ -89,7 +89,9 @@ function coerceToBinaryPubkey(blob: Uint8Array): Uint8Array {
     }
     return decodeBase64(parts[1]);
   }
-  return Uint8Array.from(Buffer.from(text, "latin1"));
+  // As it is. The reference strips this too, and so has the wrong fingerprint for
+  // a key whose last byte is one that is white space in text.
+  return blob;
 }
 
 /**

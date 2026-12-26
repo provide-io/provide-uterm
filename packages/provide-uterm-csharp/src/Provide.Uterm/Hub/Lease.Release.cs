@@ -338,7 +338,8 @@ public sealed partial class HijackLeaseManager
         string keys,
         CancellationToken ct = default)
     {
-        var result = await SendRestPayloadAsync(workerId, hijackId, keys, ct).ConfigureAwait(false);
+        var result = await SendRestPayloadAsync(
+            workerId, hijackId, ControlChannelCodec.EncodeTerminalData(keys), ct).ConfigureAwait(false);
         return (result.Ok, result.Reason);
     }
 

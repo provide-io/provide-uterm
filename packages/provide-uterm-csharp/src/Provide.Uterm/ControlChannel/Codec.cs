@@ -483,10 +483,14 @@ public class ControlFrameDecoder
 
     private Dictionary<string, object?> ParseFramePayload(ReadOnlySpan<byte> payloadRaw)
     {
+        // What nests deeper than the parser reads is not given to it. Up to there, text that
+        // is no JSON is called that, however deep it nests.
+        var readable = Math.Max(JsonNesting.MaxDepth, _maxFrameDepth);
+        CheckNesting(payloadRaw, readable);
         JsonDocument doc;
         try
         {
-            doc = JsonDocument.Parse(payloadRaw.ToArray());
+            doc = JsonDocument.Parse(payloadRaw.ToArray(), new JsonDocumentOptions { MaxDepth = readable });
         }
         catch (JsonException)
         {
@@ -500,45 +504,41 @@ public class ControlFrameDecoder
                 throw ReportError("control payload must be an object");
             }
 
+            CheckNesting(payloadRaw, _maxFrameDepth);
+
             // Half of a character is no reason to distrust the stream: whoever reads
             // the frame drops it where it does harm.
             var obj = ControlChannelCodec.JsonElementToDictionary(doc.RootElement, halfCharacters: true);
-            CheckJsonValues(obj, _maxFrameDepth);
+            CheckJsonValues(obj);
             return obj;
         }
     }
 
-    /// <summary>
-    /// Refuse a payload no peer may be sent: one that nests too deep, or holds a
-    /// number that is not finite. <c>1e999</c> is legal JSON that decodes to
-    /// infinity, and passed on it is a bare <c>Infinity</c>, which breaks every
-    /// other decoder on the session.
-    /// </summary>
-    private void CheckJsonValues(Dictionary<string, object?> payload, int maxDepth)
+    private void CheckNesting(ReadOnlySpan<byte> payload, int limit)
     {
-        var stack = new Stack<(object Node, int Depth)>();
-        stack.Push((payload, 1));
-        while (stack.Count > 0)
+        if (JsonNesting.IsDeeperThan(payload, limit))
         {
-            var (node, depth) = stack.Pop();
-            if (depth > maxDepth)
-            {
-                throw ReportError($"control payload nests deeper than {maxDepth}");
-            }
+            throw ReportError($"control payload nests deeper than {_maxFrameDepth}");
+        }
+    }
 
-            System.Collections.IEnumerable children =
-                node is Dictionary<string, object?> map ? map.Values : (System.Collections.IList)node;
-            foreach (var child in children)
-            {
-                if (child is Dictionary<string, object?> or System.Collections.IList)
-                {
-                    stack.Push((child, depth + 1));
-                }
-                else if (child is double number && !double.IsFinite(number))
-                {
-                    throw ReportError("invalid control json");
-                }
-            }
+    /// <summary>
+    /// Refuse a number that is not finite. <c>1e999</c> is legal JSON that decodes to
+    /// infinity, and passed on it is a bare <c>Infinity</c>, which breaks every other
+    /// decoder on the session.
+    /// </summary>
+    private void CheckJsonValues(object? value)
+    {
+        switch (value)
+        {
+            case Dictionary<string, object?> map:
+                foreach (var child in map.Values) CheckJsonValues(child);
+                break;
+            case List<object?> list:
+                foreach (var child in list) CheckJsonValues(child);
+                break;
+            case double number when !double.IsFinite(number):
+                throw ReportError("invalid control json");
         }
     }
 

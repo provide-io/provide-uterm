@@ -247,8 +247,7 @@ def test_no_body_an_empty_one_null_or_no_subject_still_revokes_the_whole_session
         b"not json",
         b'{"subject": ',
         b"[]",
-        # Nested deeper than Python 3.11's json recursion limit (1000) yet under
-        # the body cap: a RecursionError there, an array here, 422 either way.
+        # Nested deeper than any body may be, yet under the cap.
         b"[" * 2000 + b"]" * 2000,
         b'"share:provide-shell:x"',
         b'{"subject": null}',

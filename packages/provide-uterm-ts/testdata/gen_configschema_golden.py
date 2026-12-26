@@ -47,11 +47,18 @@ from typing import Any, Literal
 from pydantic import BaseModel, ValidationError
 
 from provide.uterm.server import config_schema as schema
+from provide.uterm.server.config_schema_gateway import GatewayConfig
 
 OUT = Path(__file__).resolve().parent / "configschema_golden.json"
 
+# The gateways' keys of the corpus gatewaypass.
+_KEYS = json.loads(OUT.with_name("gatewaypass_golden.json").read_text("utf-8"))["keys"]
+OFFICE = {"id": "office", "public_key": _KEYS["office"]["public_pem"]}
+BRANCH = {"id": "branch", "public_key": _KEYS["branch"]["public_pem"]}
+
 MODELS: dict[str, type[BaseModel]] = {
     "AuthConfig": schema.AuthConfig,
+    "GatewayConfig": GatewayConfig,
     "AuditConfig": schema.AuditConfig,
     "UiConfig": schema.UiConfig,
     "RecordingConfig": schema.RecordingConfig,
@@ -230,6 +237,33 @@ CASES: list[tuple[str, str, dict[str, Any]]] = [
     ("SecurityConfig", "an egress proxy that is not a string", {"egress_proxy_url": 3128}),
     ("AuthConfig", "an identity provider outside the set", {"identity_provider": "ldap"}),
     ("AuthConfig", "a setting there is none of", {"webhook_idp_on_failure": "deny"}),
+    ("AuthConfig", "two gateways", {"gateways": [OFFICE, {**BRANCH, "allow_admin": True}]}),
+    ("AuthConfig", "a gateway's id twice", {"gateways": [OFFICE, {**BRANCH, "id": "office"}]}),
+    ("AuthConfig", "a gateway's key twice", {"gateways": [OFFICE, {**OFFICE, "id": "branch"}]}),
+    (
+        "AuthConfig",
+        "a gateway's key twice, written differently",
+        {"gateways": [OFFICE, {"id": "branch", "public_key": "\n" + OFFICE["public_key"].replace("\n", "\r\n")}]},
+    ),
+    ("AuthConfig", "gateways given one gateway", {"gateways": OFFICE}),
+    ("AuthConfig", "a gateway that is a name", {"gateways": ["office"]}),
+    ("AuthConfig", "a gateway inside the section that is refused", {"gateways": [OFFICE, {**BRANCH, "id": "-x"}]}),
+    ("AuthConfig", "keys idle for a day", {"ssh_key_max_idle_days": 1}),
+    ("AuthConfig", "keys idle for a year", {"ssh_key_max_idle_days": 365}),
+    ("AuthConfig", "keys idle for no day", {"ssh_key_max_idle_days": 0}),
+    ("AuthConfig", "keys idle for more than a year", {"ssh_key_max_idle_days": 366}),
+    ("AuthConfig", "keys idle for half a day", {"ssh_key_max_idle_days": 0.5}),
+    ("GatewayConfig", "a gateway", OFFICE),
+    ("GatewayConfig", "a gateway that may bring admins", {**OFFICE, "allow_admin": True}),
+    ("GatewayConfig", "nothing", {}),
+    ("GatewayConfig", "a gateway without a key", {"id": "office"}),
+    ("GatewayConfig", "a gateway with an empty key", {"id": "office", "public_key": ""}),
+    ("GatewayConfig", "a gateway with a private key", {"id": "office", "public_key": _KEYS["office"]["private_pem"]}),
+    ("GatewayConfig", "a gateway whose id is in capitals", {**OFFICE, "id": "Office"}),
+    ("GatewayConfig", "a gateway without an id", {**OFFICE, "id": ""}),
+    ("GatewayConfig", "a gateway whose id is too long", {**OFFICE, "id": "a" * 90}),
+    ("GatewayConfig", "a gateway with a role", {**OFFICE, "role": "admin"}),
+    ("GatewayConfig", "allow_admin given null", {**OFFICE, "allow_admin": None}),
     ("AuthConfig", "a clock skew that is not a number", {"clock_skew_seconds": "fifteen"}),
     ("AuthConfig", "a clock skew written as a string", {"clock_skew_seconds": "30"}),
     ("AuthConfig", "a clock skew written as a whole float", {"clock_skew_seconds": 30.0}),

@@ -45,6 +45,8 @@ export interface ClientAuthOptions {
   publicKeyValidator?: ((user: string, key: unknown) => boolean) | undefined;
   /** Names the owner of a key. An unknown key is admitted without an identity. */
   keyResolver?: SSHKeyResolver | undefined;
+  /** Let nobody in but the owner of a key that the resolver knows. */
+  requireIdentity?: boolean | undefined;
 }
 
 /** Whether a request carries a signature that the offered key made. */
@@ -77,12 +79,19 @@ export class ClientAuthentication {
    * answers such a request without authenticating anybody.
    */
   async accepts(context: AuthContext): Promise<boolean> {
-    const { credentialsValidator, publicKeyValidator } = this.#options;
+    const { credentialsValidator, publicKeyValidator, requireIdentity = false } = this.#options;
+    if (context.method === "none") {
+      // How a client asks what there is. Let in here, it would never show its key.
+      return false;
+    }
+    if (requireIdentity && context.method !== "publickey") {
+      return false;
+    }
     if (context.method === "password") {
       return validatePassword(context.username, context.password, credentialsValidator);
     }
     if (context.method !== "publickey") {
-      // Any other method — keyboard-interactive, none — is accepted only where
+      // Any other method, as keyboard-interactive is, is accepted only where
       // nothing is being checked at all, which `assertAuthenticationConfigured`
       // has already confined to a loopback bind or an explicit opt-in.
       return credentialsValidator === undefined && publicKeyValidator === undefined;
@@ -90,18 +99,21 @@ export class ClientAuthentication {
     if (!validatePublicKey(context.username, context.key, publicKeyValidator)) {
       return false;
     }
-    if (context.signature === undefined) {
-      return true;
-    }
-    if (!signatureVerifies(context)) {
+    if (context.signature !== undefined && !signatureVerifies(context)) {
       return false;
     }
-    this.#client = await this.#signedBy(context.username, context.key);
+    const client = await this.#ownerOf(context.username, context.key);
+    if (requireIdentity && client.identity === undefined) {
+      return false;
+    }
+    if (context.signature !== undefined) {
+      this.#client = client;
+    }
     return true;
   }
 
-  /** The client that signed with this key. */
-  async #signedBy(username: string, key: SshClientKey): Promise<SshClient> {
+  /** The client this key stands for, once it has signed with it. */
+  async #ownerOf(username: string, key: SshClientKey): Promise<SshClient> {
     const fingerprint = fingerprintFromOpensshBlob(`${key.algo} ${Buffer.from(key.data).toString("base64")}`);
     const resolved = await this.#options.keyResolver?.resolve(fingerprint, { pubkeyBlob: key.data, username });
     if (resolved === undefined) {

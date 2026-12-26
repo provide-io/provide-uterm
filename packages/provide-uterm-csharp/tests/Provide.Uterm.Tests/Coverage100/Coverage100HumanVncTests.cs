@@ -122,7 +122,7 @@ public sealed class Coverage100HumanVncTests
             var ws = new ScriptedWebSocket { CloseError = new WebSocketException("gone") };
             var upstream = new ScriptedDuplexStream();
             upstream.EnqueueEof();
-            await UtermServer.RunHumanVncRelayAsync(ws, upstream, "s", "l", "p", "operator", CancellationToken.None)
+            await UtermServer.RunHumanVncRelayAsync(ws, upstream, null, "s", "l", "p", "operator", CancellationToken.None)
                 .WaitAsync(TimeSpan.FromSeconds(10));
             // Once when the upstream ended (announcement), once in the final close.
             Assert.Equal(2, ws.CloseCalls);
@@ -135,7 +135,7 @@ public sealed class Coverage100HumanVncTests
             var ws = new ScriptedWebSocket();
             ws.EnqueueClose(); // the browser hangs up first
             var upstream = new ScriptedDuplexStream(); // parked until the relay cancels it
-            await UtermServer.RunHumanVncRelayAsync(ws, upstream, "s", "l", "p", "operator", CancellationToken.None)
+            await UtermServer.RunHumanVncRelayAsync(ws, upstream, null, "s", "l", "p", "operator", CancellationToken.None)
                 .WaitAsync(TimeSpan.FromSeconds(10));
             // No close announcement (the socket was no longer open), one answering close.
             Assert.Equal(1, ws.CloseCalls);

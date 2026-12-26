@@ -405,7 +405,9 @@ async def _hijack_send_case(name: str, steps: list[tuple[str, str]]) -> dict[str
 
 
 def _unusable_case(client: Any, group: str, name: str, method: str, path: str, body: str | None) -> dict[str, Any]:
-    response = client.request(method, path.format(group=group), content=body, headers=ADMIN)
+    # A key belongs to its creator's tenant, and there is none for an admin without one.
+    headers = {**ADMIN, **({"x-uterm-tenant": "acme"} if path == "/api/keys" else {})}
+    response = client.request(method, path.format(group=group), content=body, headers=headers)
     return {
         "name": name,
         "method": method,

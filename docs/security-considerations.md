@@ -63,7 +63,7 @@ The columns map to:
 | Session timeouts on idle | ⚠ | Hijack leases time out via transfer manager. Browser WS sessions: confirm idle eviction. |
 | Tunnel token rotation | ✅ | In-memory, IP-bound, time-rotated (`docs/feature-roadmap.md`). |
 | Tunnel token in URL params | ⚠ | If tokens ever appear in URLs (vs Authorization header) they leak through Referer / proxy logs. Audit. |
-| Password / kbd-interactive fallback policy | ✅ | `--require-authorized-keys` opt-in rejects unknown pubkeys outright. |
+| Logging in over SSH | ✅ | `uterm gateway` takes registered public keys only, no password and no keyboard-interactive answer; the server judges every login by a pass that the gateway signs (`docs/ard-ssh-gateway-login.md`). |
 | Anonymous mode | ✅ | Server-side `auth.mode="dev"` and `"none"` are removed. Local development uses `dev_token`, which mints a local JWT and still exercises JWT auth. |
 | Command approval workflow (dangerous-command gate) | ✅ | Buffered hold + resume implemented; webhook approval delegated. |
 | Webhook-IdP response-signature verification | ✅ | `WebhookIdentityProvider` verifies the IdP response HMAC by default (`auth.webhook_idp_require_signed_response=true`); fails closed at config-load without a secret. |
@@ -136,7 +136,7 @@ The columns map to:
 | SLO doc | ⚠ | Numbers exist in artifacts; codify in `docs/operations/slo.md` so on-call knows the thresholds. |
 | Alerting on hijack-conflict rate | ⚠ | Metrics emit `hijack_conflicts_total`; wire to your monitoring (Prometheus alertmanager / Datadog / Grafana). |
 | Rate limiting on hijack acquire | ⚠ | Confirm bucket size + refill rate in the rate limit module. |
-| DoS posture | ⚠ | Browser WS hello loop is cheap (5.68ms p99). REST-hijack acquire no longer holds the global hub lock across the worker-pause send, so one backpressured worker can't stall all sessions (`bridge/hub/lease.py`); MCP user/LLM regex is screened for catastrophic backtracking before compile (`ai/patterns.py`). Still confirm no unbounded buffers in control-channel processing. |
+| DoS posture | ⚠ | Browser WS hello loop is cheap (5.68ms p99). REST-hijack acquire no longer holds the global hub lock across the worker-pause send, so one backpressured worker can't stall all sessions (`bridge/hub/lease.py`); MCP user/LLM regex is screened for catastrophic backtracking before compile (`ai/patterns.py`). A pattern that a caller gives to choose events or to wait for on a screen is refused if a search with it could take more than 12,000 steps from one place on, and is searched for in at most 8,192 characters (`server/_patterns.py`). One that is taken can still hold the event loop: of 4,400 random patterns, each tried on 14 texts made to be slow, nearly all took below 1.6 s of CPU time and the worst about 3.5 s, on a busy machine. Still confirm no unbounded buffers in control-channel processing. |
 | Health endpoint | ✅ | `/api/health` returns 200 with `{"status": "ok"}`. |
 | Readiness endpoint | ✅ | Distinct from health; reports `ready: true` only when sessions are loaded. |
 | Graceful shutdown | ✅ | Sessions disconnect cleanly on SIGTERM (verified via rollback drill). |

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from provide.uterm.control.plane.graphical_target.types import GraphicalTargetRecord
     from provide.uterm.control.plane.lease.types import LeaseRecord
     from provide.uterm.control.plane.session.types import SessionRecord
+    from provide.uterm.control.plane.ssh_key.types import SshKeyRecord
     from provide.uterm.control.plane.token.types import ResumeTokenRecord, SessionTokenRecord
 
 _K = TypeVar("_K")
@@ -31,6 +32,7 @@ class MemoryState:
     approvals: dict[str, ApprovalRecord] = field(default_factory=dict)
     leases: dict[str, LeaseRecord] = field(default_factory=dict)
     graphical_targets: dict[str, GraphicalTargetRecord] = field(default_factory=dict)
+    ssh_keys: dict[str, SshKeyRecord] = field(default_factory=dict)
     # Latest audit-chain head (seq, record_hash); None until first set. Non-durable.
     audit_head: tuple[int, str] | None = None
 
@@ -43,6 +45,7 @@ def _copy_state(state: MemoryState) -> MemoryState:
         approvals=state.approvals.copy(),
         leases=state.leases.copy(),
         graphical_targets=state.graphical_targets.copy(),
+        ssh_keys=state.ssh_keys.copy(),
     )
 
 
@@ -120,6 +123,7 @@ class MemoryTransaction:
                     self._snapshot.graphical_targets,
                     self.state.graphical_targets,
                 )
+                or _detect_conflict(self._root.ssh_keys, self._snapshot.ssh_keys, self.state.ssh_keys)
             )
             if conflict:
                 self.closed = True
@@ -134,6 +138,7 @@ class MemoryTransaction:
                 self._snapshot.graphical_targets,
                 self.state.graphical_targets,
             )
+            _merge_table(self._root.ssh_keys, self._snapshot.ssh_keys, self.state.ssh_keys)
         self.closed = True
 
     async def rollback(self) -> None:

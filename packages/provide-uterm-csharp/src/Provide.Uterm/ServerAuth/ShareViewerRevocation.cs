@@ -62,6 +62,7 @@ public sealed partial class AuthorizationService
     public static bool IsShareViewer(Principal p, string sessionId) =>
         p.AdminSessionScope is null
         && p.TunnelShareRole is null
+        && p.Link is null
         && p.SubjectId.StartsWith("share:" + sessionId + ":", StringComparison.Ordinal)
         && p.Roles.All(role => role == "viewer");
 

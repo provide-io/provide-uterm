@@ -13,8 +13,8 @@ the scope/de-scope source of truth for multi-language security parity.
 
 ## TypeScript runtime status
 
-`uterm-ts server` of `packages/provide-uterm-ts` serves the session core of
-this matrix from Node, over HTTP and WebSockets:
+`uterm-ts server` of `packages/provide-uterm-ts` serves this matrix from Node,
+over HTTP and WebSockets, but for what is named below the table:
 
 | Surface | TypeScript routes |
 |---|---|
@@ -36,17 +36,20 @@ this matrix from Node, over HTTP and WebSockets:
 | Tunnels and share links | `POST /api/connect`, `POST /api/tunnels`, `DELETE` and `POST …/rotate` of `/api/tunnels/{id}/tokens`, and `/s/{id}`, which exchanges a link for a cookie; `WS /tunnel/{id}`, with the exchanges of a web server that is inspected or intercepted |
 | Operations | `/api/metrics`, `/api/metrics/prometheus`, `/api/security-posture`; the counters need credentials too |
 
-Sessions run on the `shell`, `telnet`, `ssh`, `websocket` and `pty` connectors.
-It does not serve litevirt consoles, sessions
-kept across a restart, or PAM capture. It authenticates in every mode of the
-reference, webhook included. It refuses to start with a setting whose protection it does not implement; the
+Sessions run on the `shell`, `telnet`, `ssh`, `websocket`, `pty` and `ushell`
+connectors. It does not serve litevirt consoles, sessions kept across a restart,
+or PAM logins and their capture. It authenticates in every mode of the
+reference, webhook included. It refuses to start with a setting whose protection
+it does not implement; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 
 It is a server of the live matrix (`conformance/live`), and
-`UTERM_TEST_BACKEND=typescript` runs the browser suites against it. Those of
-hijack, resume, recovery, reconnection and DeckMux pass; the ones that need
-`uterm proxy` wait for it,
-and so does its place in the CI job `multi-backend-playwright`.
+`UTERM_TEST_BACKEND=typescript` runs the browser suites against it. CI does both,
+in the jobs `live-matrix` and `multi-backend-playwright`.
+
+`uterm-ts` has every command of `uterm`: `server`, `proxy`, `listen`, `share`,
+`tunnel`, `inspect`, `watch` and `audit`. Its `listen` has no SSH listener, whose
+login [is being rebuilt](./ard-ssh-gateway-login.md) for every language.
 
 ## Multi-session fan-out
 
@@ -100,6 +103,23 @@ The richer cases that require mid-scenario authorization mutation, policy
 infrastructure, capture lifecycle checks, store concurrency, or deadline
 control are defined by `spec/fanout_security_scenarios.json` and executed by
 `scripts/run_fanout_security_scenarios.py`.
+
+## Logging in through an SSH gateway
+
+The design, and what every port is held to, is in
+[`docs/ard-ssh-gateway-login.md`](./ard-ssh-gateway-login.md). A server without
+`[[auth.gateways]]` has none of these routes.
+
+| Route | Credential | Answer |
+|---|---|---|
+| `POST /api/gateway/key` | pass, `act` `key` | `{"known": bool}` |
+| `GET /api/gateway/sessions` | pass, `act` `sessions` | `subject`, `role`, `sessions` |
+| `WS /ws/browser/{id}/term` | pass, `act` `open`, `sid` | the terminal; closed with 4403 when the key ends |
+| `GET`, `POST /api/ssh-keys`, `DELETE /api/ssh-keys/{fingerprint}` | an ordinary login | the registered keys |
+| `GET /app/ssh-keys` | any login | the page for one's own keys, or where it is with another `ui.app_path` |
+
+A pass is `Authorization: UtermGateway TOKEN`; the corpora are `gatewaypass`,
+`sshkeys` and `gatewaylogin`.
 
 ## Hijack control
 
@@ -616,53 +636,6 @@ hijack lease system. `auto_transfer_warning` is the only idle-warning
 Server -> Browser message.
 
 All messages use the existing control channel (DLE+STX JSON framing). 200ms client-side debounce on presence updates. The deckmux module is part of the `provide-uterm` core package.
-
-### Identity frame signature
-
-The SSH gateway sends an `identity` control frame first on a connection whose
-public key it accepted: `version` (1), `subject`, `fingerprint`, `transport`,
-optional `claims`, and an optional `signature`. A hub configured with the shared
-secret refuses a frame whose signature is missing or wrong; a frame of an unknown
-version is ignored.
-
-`signature` is the lowercase hex HMAC-SHA256, keyed with the UTF-8 secret, of the
-ASCII text of this JSON array:
-
-```
-[version,subject,fingerprint,transport,claims]
-```
-
-The text is exactly what CPython writes for
-`json.dumps([version, subject, fingerprint, transport, claims], sort_keys=True, separators=(",", ":"), ensure_ascii=True)`:
-
-- no whitespace, and object keys sorted by code point at every depth;
-- `"` and `\` escaped with a backslash, the short escapes `\b \f \n \r \t`, and
-  every other character outside U+0020 to U+007E, DEL included, as `\uXXXX` in
-  lowercase hex, with a surrogate pair above U+FFFF;
-- `/`, `<`, `>` and `&` written as they are;
-- integers as decimal digits, and floats as Python's `repr`, so `3` and `3.0`
-  sign differently;
-- `version` keeps the JSON type it has in the frame: `1` signs as `1`, `1.0` as
-  `1.0`, and `true` (which Python reads as version 1) as `true`;
-- a field that is absent, or not of its type, counts as empty before signing: `""`
-  for `fingerprint` and `transport`, `{}` for `claims`.
-
-The quotes mark where each field ends, so moving text from one field to the next
-changes the signed text. A worked example:
-
-| | |
-|---|---|
-| secret | `proxy-secret` |
-| subject | `sre:alice` |
-| fingerprint | `SHA256:abc` |
-| transport | `ssh` |
-| claims | `{"role": "oncall", "n": 3.0, "name": "José"}` |
-| signed text | `[1,"sre:alice","SHA256:abc","ssh",{"n":3.0,"name":"Jos\u00e9","role":"oncall"}]` |
-| signature | `4910bb1a06bc70bfcfb782093f4a1fec90ac2995e2dec4a70df0806935755776` |
-
-The Go, C#, TypeScript and Rust suites replay it from the shared corpora:
-`signature_corpus.json`, `ctrlmsg_golden.json`, `deckmux_identity_golden.json`
-and the deckmux `python_golden.json`.
 
 ## Accuracy note
 

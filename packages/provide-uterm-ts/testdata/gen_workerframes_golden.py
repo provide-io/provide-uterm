@@ -26,7 +26,8 @@ those (`control_channel` § `reject`).
 `worker` has frames of a worker's control channel, `tunnel_http` payloads of a
 tunnel's HTTP channel (a JSON object each, which goes to the viewers with
 `_channel` added; one that names a type must name one that begins with `http`, for
-the others are the hub's own to say) and `tunnel_control` those of its control channel. The hub's
+the others are the hub's own to say) and `tunnel_control` those of its control channel. The input mode of either's hello is
+told to the viewers, as any other change of it is. The hub's
 clock stands at `now`.
 
 Usage (from the repository root)::
@@ -113,6 +114,10 @@ TUNNEL_CONTROL: list[tuple[str, str]] = [
     ("half a character on the screen", '{"type":"snapshot","screen":"\\ud800"}'),
     ("a size that is no size", '{"type":"resize","cols":"x","rows":[]}'),
     ("a channel that is none", '{"type":"close","channel":"x"}'),
+    ("a mode that opens the terminal", '{"type":"open","input_mode":"open"}'),
+    ("a mode that is the one it was", '{"type":"open","input_mode":"hijack"}'),
+    ("no mode, which opens it too", '{"type":"open"}'),
+    ("a mode that is none", '{"type":"open","input_mode":"closed"}'),
     ("a mode that is a list", '{"type":"open","input_mode":["open"]}'),
     ("a type that is a list", '{"type":["snapshot"]}'),
     ("no object", "[1]"),

@@ -575,24 +575,6 @@ reason = "stripped.split(None, 2)-> split(None); only parts[1] (the 2nd whitespa
 mutant = "provide.uterm.auth.x__coerce_to_binary_pubkey__mutmut_16"
 reason = "stripped.split(None, 2->3); only parts[1] and the len>=2 guard are used; a larger maxsplit changes only parts[2+], which is never read. Unobservable."
 [[equivalent]]
-mutant = "provide.uterm.auth.x__parse_authorized_keys_line__mutmut_14"
-reason = "options_str = ''->None in the keytype-first branch; options_str is consumed only by `opts = _parse_options(options_str) if options_str else {}`, and '' and None are both falsy -> opts={} identically. Unobservable."
-[[equivalent]]
-mutant = "provide.uterm.auth.x__parse_authorized_keys_line__mutmut_19"
-reason = "line[first_token_end:].lstrip()-> rstrip(); rest is consumed only by rest.split(None, 2), which already ignores leading whitespace, and the only field that could retain whitespace (parts[2], the comment) is .strip()'d downstream — so parts[0]/parts[1]/the final subject are identical. Unobservable."
-[[equivalent]]
-mutant = "provide.uterm.auth.x__parse_authorized_keys_line__mutmut_46"
-reason = "blob_text.encode('ascii'->'ASCII'); codec name lookup is case-insensitive and normalizes 'ASCII'->'ascii', identical bytes for the ASCII keytype+payload text. Unobservable."
-[[equivalent]]
-mutant = "provide.uterm.auth.x__parse_authorized_keys_line__mutmut_49"
-reason = "opts = _parse_options(options_str) if options_str else {} -> `if (options_str) or True` (mutmut 3.8 ternary condition): always calls _parse_options. options_str is always a str (the literal '' or a slice of line), so the only falsy value is '', and _parse_options('') iterates _split_options('') == [] and returns {} — the same as the else arm. Unobservable."
-[[equivalent]]
-mutant = "provide.uterm.auth.x__find_first_token_end__mutmut_1"
-reason = "in_quotes = False->None; in_quotes is only read via `not in_quotes` and toggled via `not in_quotes` — `not False` and `not None` are both True, so False and None drive identical control flow. Unobservable."
-[[equivalent]]
-mutant = "provide.uterm.auth.x__split_options__mutmut_3"
-reason = "in_quotes = False->None; identical to _find_first_token_end — in_quotes is only used through `not in_quotes`, where False and None are indistinguishable. Unobservable."
-[[equivalent]]
 mutant = "provide.uterm.auth.x_fingerprint_from_openssh_blob__mutmut_11"
 reason = "base64.b64encode(digest).decode('ascii'->'ASCII'); case-insensitive codec, identical decode of the ASCII base64 digest. Unobservable."
 [[equivalent]]
@@ -1943,3 +1925,7 @@ afterwards, so None and False are indistinguishable."""
 mutant = "provide.uterm.server.public_key_text.x_algorithms_for_key__mutmut_9"
 reason = """Codec-name case flip: `key.decode("latin-1")` -> `"LATIN-1"`. The codec registry looks
 names up without regard to case, so both decode alike."""
+# --- server/gateway_pass.py ---
+[[equivalent]]
+mutant = "provide.uterm.server.gateway_pass.x__object__mutmut_18"
+reason = "json.dumps(value, ensure_ascii=False->None); json only asks whether ensure_ascii is true, so None and False choose the same encoder and write the same text. Unobservable."

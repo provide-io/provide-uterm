@@ -8203,14 +8203,14 @@
    "finish": true,
    "chunked": {
     "events": [],
-    "error": "invalid control json",
+    "error": "control payload nests deeper than 32",
     "on_error": [
      "control_frame_protocol_error"
     ]
    },
    "single": {
     "events": [],
-    "error": "invalid control json",
+    "error": "control payload nests deeper than 32",
     "on_error": [
      "control_frame_protocol_error"
     ]

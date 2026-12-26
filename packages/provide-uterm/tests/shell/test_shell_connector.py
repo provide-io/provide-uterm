@@ -4,9 +4,13 @@
 #
 """Tests for provide.uterm.shell.terminal._connector — UshellConnector."""
 
+import asyncio
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
 from provide.uterm.shell._output import BANNER, PROMPT
+from provide.uterm.shell.commands import AnimatedResult
 from provide.uterm.shell.terminal._connector import UshellConnector
 
 # ---------------------------------------------------------------------------
@@ -368,7 +372,6 @@ def test_welcomed_starts_as_exactly_false():
 
 async def test_handle_input_animated_result():
     """AnimatedResult dispatch starts animation task + returns no frames."""
-    from provide.uterm.shell.commands import AnimatedResult
 
     conn = UshellConnector("s1")
     await conn.start()
@@ -393,7 +396,6 @@ async def test_handle_input_animated_result():
     # task itself instead of sleeping 0.2s past its expected ~20ms: a loaded
     # runner made `done()` a coin flip, and awaiting also surfaces an exception
     # the task raised rather than reporting it as "not finished".
-    import asyncio
 
     await asyncio.wait_for(conn._animation_task, timeout=10.0)
     assert conn._animation_task.done()
@@ -407,7 +409,6 @@ async def test_handle_input_animated_result():
 
 async def test_stop_cancels_animation_task():
     """stop() cancels a running animation task."""
-    from provide.uterm.shell.commands import AnimatedResult
 
     conn = UshellConnector("s1")
     await conn.start()
@@ -423,21 +424,19 @@ async def test_stop_cancels_animation_task():
     conn._dispatcher.dispatch = mock_dispatch  # type: ignore[assignment]
     await conn.handle_input("anim\r")
 
-    import asyncio
-
     # Let it loop at least once (covers loop=True → continue)
     await asyncio.sleep(0.1)
-    assert conn._animation_task is not None
-    assert not conn._animation_task.done()
+    task = conn._animation_task
+    assert task is not None
+    assert not task.done()
 
     await conn.stop()
-    await asyncio.sleep(0.05)
-    assert conn._animation_task.done() or conn._animation_task.cancelled()
+    await asyncio.wait({task}, timeout=10.0)
+    assert task.cancelled()
 
 
 async def test_handle_input_replaces_running_animation():
     """Second AnimatedResult cancels the first animation task."""
-    from provide.uterm.shell.commands import AnimatedResult
 
     conn = UshellConnector("s1")
     await conn.start()
@@ -455,7 +454,6 @@ async def test_handle_input_replaces_running_animation():
     conn._dispatcher.dispatch = mock_dispatch  # type: ignore[assignment]
 
     await conn.handle_input("first\r")
-    import asyncio
 
     await asyncio.sleep(0.05)
     task1 = conn._animation_task
@@ -464,6 +462,44 @@ async def test_handle_input_replaces_running_animation():
     await asyncio.sleep(0.05)
     assert task1 is not None
     assert task1.done() or task1.cancelled()
+
+
+@pytest.mark.parametrize("loop", [True, False])
+async def test_ctrl_c_ends_an_animation(loop: bool) -> None:
+    """Nothing comes after the prompt that Ctrl+C gives back, not even what was drawn and not yet seen."""
+    conn = UshellConnector("s1")
+    await conn.start()
+    await conn.poll_messages()  # consume welcome
+    conn._dispatcher.dispatch = AsyncMock(  # type: ignore[method-assign]
+        side_effect=[AnimatedResult(frames=["a"] * 1000, fps=1000, loop=loop), [PROMPT]]
+    )
+    await conn.handle_input("anim\r")
+    task = conn._animation_task
+    assert task is not None
+    while len(conn._pending_frames) < 2:
+        await asyncio.sleep(0.001)
+
+    frames = await conn.handle_input("\x03")
+    assert [frame["data"] for frame in frames] == ["^C\r\n", PROMPT]
+    await asyncio.wait({task}, timeout=10.0)
+    assert task.cancelled()
+    assert await conn.poll_messages() == []
+    assert (await conn.get_snapshot())["screen"] == PROMPT
+
+
+async def test_an_animation_goes_on_while_somebody_types() -> None:
+    conn = UshellConnector("s1")
+    await conn.start()
+    conn._dispatcher.dispatch = AsyncMock(  # type: ignore[method-assign]
+        side_effect=[AnimatedResult(frames=["a"], fps=1000, loop=True), [PROMPT]]
+    )
+    await conn.handle_input("anim\r")
+    task = conn._animation_task
+    await conn.handle_input("help\r")
+    assert conn._animation_task is task
+    assert task is not None
+    assert not task.done()
+    await conn.stop()
 
 
 async def test_poll_messages_returns_pending_frames():

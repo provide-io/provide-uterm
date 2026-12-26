@@ -152,12 +152,8 @@ public sealed class PresenceServiceTests
         // Disconnect unknown conn is a no-op.
         await d.OnBrowserDisconnectAsync("w1", new object());
 
-        // ResolveOrBind preferred id reuse.
-        var id1 = d.ResolveOrBindUserId(ws);
-        var id2 = d.ResolveOrBindUserId(ws, "ignored");
-        Assert.Equal(id1, id2);
-
-        var store = d.GetStore("w1");
+        var store = d.GetStore("w1")!;
+        var id1 = store.GetOwner()!.UserId;
         Assert.True(store.TryGet(id1, out var user));
         Assert.NotNull(user);
         store.SetOwner(id1);
@@ -189,10 +185,6 @@ public sealed class PresenceServiceTests
         Assert.False(wasRemoved);
         Assert.Null(removed);
 
-        // Sync payload with custom config.
-        var sync = store.GetSyncPayload(new Dictionary<string, object?> { ["auto_transfer_idle_s"] = 5 });
-        Assert.Equal("presence_sync", sync["type"]);
-        Assert.NotNull(sync["config"]);
     }
 
     [Fact]
@@ -200,7 +192,6 @@ public sealed class PresenceServiceTests
     {
         var hub = new CapturingBroadcaster();
         var d = new DeckPresence(hub);
-        // Message before connect → ResolveOrBind creates id but store has no user yet → Update fails.
         var orphan = new object();
         hub.Sent.Clear();
         await d.HandleMessageAsync(

@@ -13,6 +13,7 @@
 #   Go server:       http://localhost:27781  (service: server-go)
 #   C# server:       http://localhost:27782  (service: server-csharp)
 #   Rust server:     http://localhost:27783  (service: server-rust)
+#   TS server:       http://localhost:27784  (service: server-typescript)
 #   CF worker dev:   http://localhost:27788  (service: cf)
 #
 # Default image config is fail-closed (JWT placeholders under /etc/uterm/server.toml).
@@ -68,6 +69,18 @@ services:
     init: true
     ports:
       - "27783:27780"
+    volumes:
+      - ./etc-uterm:/etc/uterm:ro
+
+  server-typescript:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.typescript
+    image: provide-uterm-server-typescript:local
+    # Reaps what the sessions' processes leave behind.
+    init: true
+    ports:
+      - "27784:27780"
     volumes:
       - ./etc-uterm:/etc/uterm:ro
 

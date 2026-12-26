@@ -10,31 +10,21 @@
 Writes python_golden.json next to this script. The Go deckmux port must
 reproduce every value here, so a divergence in either fails CI.
 
-Two families carry most of the risk and neither is obvious from reading:
+One family carries most of the risk and is not obvious from reading:
 
   * generate_name / generate_color / generate_initials are HASH-derived from a
     connection id, so any change to the hash, the wordlists, or the palette
     silently repoints every user's identity. The ids below are fixed so the
     derivation is checkable.
-  * the identity frames are HMAC-signed over the compact JSON array
-    [version,subject,fingerprint,transport,claims] with sorted keys and ASCII
-    escapes. identity_wire signs each case here, independently of the reference
-    signer, and records whether the reference verifier accepts it. Each case
-    records the secret it used; they are synthetic vectors, not credentials.
 """
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import hmac
 import json
 import pathlib
 from typing import Any
 
-from provide.uterm.auth import ResolvedIdentity
-from provide.uterm.control_channel_builders import make_identity
-from provide.uterm.deckmux._identity import parse_identity_frame, presence_from_identity
 from provide.uterm.deckmux._names import generate_color, generate_initials, generate_name
 from provide.uterm.deckmux._presence import UserPresence, _validate_presence_dict
 from provide.uterm.deckmux._protocol import (
@@ -73,112 +63,6 @@ INITIALS_NAMES = ["Red Fox", "red fox", "Alice", "A B C", "A", "Storm Petrel"]
 # Ids spanning the shapes real connections use: opaque, namespaced, service,
 # and short ids that stress the palette's collision handling.
 NAME_IDS = ["conn-123", "sre:alice", "svc-bot", "test-id", "id-a", "id-b", "probe-conn", "col-0"]
-
-# subject/claims/role/connection_id -> the presence a joining identity becomes.
-# Covers display_name vs display, empty claims, a bare subject, an empty role
-# suffix, a claim-supplied colour, and an explicit role overriding a claim.
-IDENTITY_INPUTS: list[dict[str, Any]] = [
-    {
-        "subject": "sre:alice",
-        "claims": {"display_name": "Alice Liddell", "role": "oncall"},
-        "role": "",
-        "connection_id": "conn-1",
-    },
-    {"subject": "x", "claims": {"display": "Bob"}, "role": "", "connection_id": "conn-2"},
-    {"subject": "sre:alice", "claims": {}, "role": "", "connection_id": "conn-3"},
-    {"subject": "alice", "claims": {}, "role": "", "connection_id": "conn-4"},
-    {"subject": "role:", "claims": {}, "role": "", "connection_id": "conn-5"},
-    {"subject": "x", "claims": {"color": "#ff00aa"}, "role": "", "connection_id": "conn-6"},
-    {"subject": "x", "claims": {"role": "admin"}, "role": "viewer", "connection_id": "c"},
-    {"subject": "x", "claims": {}, "role": "viewer", "connection_id": "c"},
-]
-
-# (secret, make_identity kwargs). Unsigned-shaped claims matter: None omits the
-# key entirely, {} keeps an empty object, and the two sign differently.
-SIGNED: list[tuple[str, dict[str, Any]]] = [
-    ("my-secret", {"subject": "x"}),
-    (
-        "top-secret",
-        {
-            "subject": "sre:alice",
-            "claims": {"display_name": "Alice", "role": "oncall"},
-            "fingerprint": "SHA256:abc",
-        },
-    ),
-    ("s3", {"subject": "user:bob", "claims": {}, "transport": "ws"}),
-]
-
-# JSON literals for the version and claims of a signed frame. Both go into the
-# signature as json.dumps writes them, so 1, 1.0 and true sign differently and a
-# float claim keeps its ".0".
-WIRE_VERSIONS = ["1", "1.0", "1e0", "true", "false", "2", "1.5", '"1"', "null"]
-WIRE_CLAIMS = [
-    "{}",
-    '{"n": 3.0}',
-    '{"n": 3}',
-    '{"n": -0}',
-    '{"n": -0.0}',
-    '{"n": 1E3}',
-    '{"n": 1e-7}',
-    '{"n": 1e400}',
-    '{"n": 123456789012345678901234567890}',
-    '{"z": [1, 1.5, true, null], "a": {"\\u00e9": "<&>\\u007f"}}',
-]
-WIRE_KEY = "wire-key"
-
-
-def wire_record(fields: dict[str, str], signed: list[str]) -> dict[str, Any]:
-    """One identity frame as wire text, and whether the parser accepts it.
-
-    *fields* and *signed* are JSON literals: what the frame says, and the five
-    array elements its signature covers.
-    """
-    signature = hmac.new(WIRE_KEY.encode(), f"[{','.join(signed)}]".encode("ascii"), hashlib.sha256).hexdigest()
-    frame = {"type": '"identity"', **fields, "signature": f'"{signature}"'}
-    raw = "{" + ", ".join(f'"{name}": {literal}' for name, literal in frame.items()) + "}"
-    return {
-        "raw": raw,
-        "secret": WIRE_KEY,
-        "accepted": parse_identity_frame(json.loads(raw), WIRE_KEY) is not None,
-        "accepted_unsigned": parse_identity_frame(json.loads(raw)) is not None,
-    }
-
-
-def wire_identity(version: str, claims: str, signed_version: str) -> dict[str, Any]:
-    """A frame whose version may be signed as a different literal."""
-    canonical = json.dumps(json.loads(claims), sort_keys=True, separators=(",", ":"))
-    return wire_record(
-        {"version": version, "subject": '"x"', "claims": claims},
-        [signed_version, '"x"', '""', '""', canonical],
-    )
-
-
-# (signed, claimed) subject, fingerprint and transport. Each forgery moves text
-# from one field into the next: the signature covers where a field ends, so only
-# the rows whose two sides are equal are accepted.
-WIRE_FIELDS: list[tuple[tuple[str, str, str], tuple[str, str, str]]] = [
-    (("sre:alice", "SHA256:abc", "ssh"), ("sre:alice", "SHA256:abc", "ssh")),
-    (("sre:alice", "", "ssh"), ("sre:alice", "", "ssh")),
-    (("sre:alice", "", "ssh"), ("sre", "alice:", "ssh")),
-    (("sre:alice", "fp", "ssh"), ("sre", "alice:fp", "ssh")),
-    (("sre", "alice:fp", "ssh"), ("sre:alice", "fp", "ssh")),
-    (("u", "fp:x", "ssh"), ("u", "fp", "x:ssh")),
-    (("a", "b", ""), ("a:b", "", "")),
-    (('a","b', "", ""), ("a", "b", "")),
-    (('a","b', "", ""), ('a","b', "", "")),
-    (("back\\slash/", "tab\t", "\x7f"), ("back\\slash/", "tab\t", "\x7f")),
-    (("\u00fc<&>\u2028", "\u4f60", "\U0001f600"), ("\u00fc<&>\u2028", "\u4f60", "\U0001f600")),
-]
-
-
-def wire_fields(signed: tuple[str, str, str], claimed: tuple[str, str, str]) -> dict[str, Any]:
-    """A frame signed over one set of fields and sent with another."""
-    names = ("subject", "fingerprint", "transport")
-    return wire_record(
-        {"version": "1", **dict(zip(names, map(json.dumps, claimed), strict=True))},
-        ["1", *map(json.dumps, signed), "{}"],
-    )
-
 
 # selection/pin values around the 2048-byte cap, which is measured on
 # json.dumps with its default ", " and ": " separators and ASCII escaping.
@@ -295,17 +179,6 @@ def build() -> dict[str, Any]:
             for conn_id in NAME_IDS
         ],
         "presence_dicts": [presence_dict(value) for value in PRESENCE_DICTS],
-        "presence_from_identity": [
-            {
-                **case,
-                "result": presence_from_identity(
-                    ResolvedIdentity(subject=case["subject"], claims=case["claims"]),
-                    case["connection_id"],
-                    role=case["role"],
-                ).to_dict(),
-            }
-            for case in IDENTITY_INPUTS
-        ],
         "presence_leave": make_presence_leave("u1"),
         "presence_sync": make_presence_sync([{"user_id": "u1", "name": "Alice"}], {"idle_timeout": 30}),
         "presence_update_wire": [asyncio.run(presence_update(fields)) for fields in PRESENCE_UPDATES],
@@ -323,14 +196,6 @@ def build() -> dict[str, Any]:
             is_owner=True,
         ),
         "presence_update_min": make_presence_update("u1", "Alice", "#fff", "admin"),
-        "signed_identity": [
-            {"secret": secret, "frame": make_identity(secret=secret, **kwargs)} for secret, kwargs in SIGNED
-        ],
-        "identity_wire": [
-            *(wire_identity(v, "{}", signed) for v in WIRE_VERSIONS for signed in ("1", "1.0", "true")),
-            *(wire_identity("1", claims, "1") for claims in WIRE_CLAIMS),
-            *(wire_fields(signed, claimed) for signed, claimed in WIRE_FIELDS),
-        ],
         "sync_payload": make_presence_sync(
             [user.to_dict() for user in sync_users],
             {"auto_transfer_idle_s": 30, "keystroke_queue": "display"},

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AuditChain } from "../audit/index.ts";
+import { noTerminal } from "../testing/command.ts";
 import { AUDIT_USAGE } from "./audit.ts";
 import { runUterm } from "./main.ts";
 
@@ -39,6 +40,7 @@ async function run(...argv: string[]) {
     env: {},
     say: (line) => said.push(line),
     print: (line) => printed.push(line),
+    terminal: noTerminal,
     until: async () => undefined,
   });
   return { code, said, printed };

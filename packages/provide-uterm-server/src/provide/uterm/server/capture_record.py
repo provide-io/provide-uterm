@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import json
 import math
 import os
 import re
@@ -40,6 +39,7 @@ from typing import Any, TypeGuard
 
 from pydantic import ValidationError
 
+from provide.uterm.json_nesting import loads
 from provide.uterm.server.config_schema import SessionDefinition
 
 #: The file format; a file naming a newer one is not read. A change no
@@ -281,13 +281,13 @@ def _no_constant(name: str) -> object:
 def parse_bytes(content: bytes, *, session_id: str, kind: str) -> CaptureRecord:
     """The record a file's bytes hold: UTF-8 JSON, then :func:`parse_record`.
 
-    Bytes that are not UTF-8, not JSON, or JSON nested past the parser's depth
+    Bytes that are not UTF-8, not JSON, or JSON that nests too deep
     are all "not an object", as the Go port words them.
     """
     try:
         # bytes.decode's encoding is UTF-8, always.
-        data = json.loads(content.decode(), parse_constant=_no_constant)
-    except (ValueError, RecursionError):
+        data = loads(content.decode(), parse_constant=_no_constant)
+    except ValueError:
         raise RecordError("not an object") from None
     return parse_record(data, session_id=session_id, kind=kind)
 

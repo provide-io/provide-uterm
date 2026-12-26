@@ -58,9 +58,13 @@ def config_from_mapping(data: dict[str, Any]) -> UtermServerConfig:
         normalized["sessions"] = [entry for entry in sessions if isinstance(entry, dict)]
     try:
         merged = _deep_merge(default_server_config().model_dump(mode="python"), normalized)
-        return UtermServerConfig.model_validate(merged)
+        config = UtermServerConfig.model_validate(merged)
     except ValidationError as exc:
         raise ValueError(validation_error_message(exc)) from exc
+    if not normalized.get("server", {}).get("public_base_url"):
+        # It came from the defaults, which have one of their own.
+        config.server.assume_public_base_url(config.server.public_base_url)
+    return config
 
 
 def load_server_config(path: str | Path | None = None) -> UtermServerConfig:

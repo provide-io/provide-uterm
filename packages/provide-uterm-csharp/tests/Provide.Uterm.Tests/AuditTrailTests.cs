@@ -28,13 +28,14 @@ public sealed class AuditTrailTests
     private const string Loopback = "127.0.0.1";
 
     /// <summary>A server, and what it recorded since it was last asked.</summary>
-    private sealed class Audited(C100Server server, ConcurrentQueue<IReadOnlyDictionary<string, object?>> records) : IAsyncDisposable
+    private sealed class Audited(C100Server server, ConcurrentQueue<IReadOnlyDictionary<string, object?>> records, string? tenant) : IAsyncDisposable
     {
         internal C100Server Server => server;
 
-        internal HttpClient Http { get; } = server.Http(server.Token("root", "admin"));
+        internal HttpClient Http { get; } = server.Http(server.TokenFor("root", tenant, "admin"));
 
-        internal static async Task<Audited> StartAsync(Action<UtermServerConfig>? configure = null, IClock? hubClock = null)
+        internal static async Task<Audited> StartAsync(
+            Action<UtermServerConfig>? configure = null, IClock? hubClock = null, string? tenant = null)
         {
             var records = new ConcurrentQueue<IReadOnlyDictionary<string, object?>>();
             var trail = new AuditTrail { OnAction = records.Enqueue };
@@ -43,7 +44,8 @@ public sealed class AuditTrailTests
                 {
                     Configure = configure, Clock = hubClock, Deps = (cfg, hub) => C100Server.Default(cfg, hub, audit: trail),
                 }),
-                records);
+                records,
+                tenant);
         }
 
         internal async Task<(int Status, JsonElement Body, JsonElement Records)> DoAsync(string method, string path, string? body = null)
@@ -213,9 +215,9 @@ public sealed class AuditTrailTests
     [Fact]
     public async Task Every_key_tunnel_and_viewer_that_comes_or_goes_is_recorded()
     {
-        await using var s = await Audited.StartAsync(cfg => cfg.Auth.ApiKeysEnabled = true);
+        await using var s = await Audited.StartAsync(cfg => cfg.Auth.ApiKeysEnabled = true, tenant: "acme");
         var (_, key, records) = await s.DoAsync("POST", "/api/keys", """{"name":"ci","scopes":["viewer"]}""");
-        AssertSame("key", new[] { Recorded("api_key.create", "", new { key_id = Text(key, "key_id"), name = "ci", tenant_id = "" }) }, records);
+        AssertSame("key", new[] { Recorded("api_key.create", "", new { key_id = Text(key, "key_id"), name = "ci", tenant_id = "acme" }) }, records);
         (_, _, records) = await s.DoAsync("DELETE", "/api/keys/" + Text(key, "key_id"));
         AssertSame("key revoked", new[] { Recorded("api_key.revoke", "", new { key_id = Text(key, "key_id") }) }, records);
 

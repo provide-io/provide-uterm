@@ -10,12 +10,13 @@ import { connect, type Socket } from "node:net";
 /**
  * Connect to one address, or reject.
  *
- * `address` is an IP address, never a name: a name would be resolved again
- * here, and the second answer is one nobody checked.
+ * `address` is an IP address, never a name where names are judged: it would be
+ * resolved again here, and the second answer is one nobody checked. `over` ends
+ * the connection, also one that is still being made.
  */
-export function dialTcp(address: string, port: number, timeoutS: number): Promise<Socket> {
+export function dialTcp(address: string, port: number, timeoutS: number, over?: AbortSignal): Promise<Socket> {
   return new Promise((resolve, reject) => {
-    const socket = connect({ host: address, port });
+    const socket = connect({ host: address, port, ...(over && { signal: over }) });
     socket.setTimeout(timeoutS * 1000, () => {
       socket.destroy(new Error("timed out connecting"));
     });

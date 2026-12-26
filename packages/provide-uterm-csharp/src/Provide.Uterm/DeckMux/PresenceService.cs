@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 
 namespace Provide.Uterm.DeckMux;
 
@@ -67,6 +67,12 @@ public sealed class PresenceStore
     public int Count
     {
         get { lock (_lock) return _users.Count; }
+    }
+
+    /// <summary>The colours in use.</summary>
+    public HashSet<string> TakenColors()
+    {
+        lock (_lock) return _users.Values.Select(user => user.Color).ToHashSet();
     }
 
     public SessionPresence Add(string userId, string name, string color, string role, string initials)
@@ -208,30 +214,24 @@ public sealed class PresenceStore
         }
     }
 
-    public Dictionary<string, object?> GetSyncPayload(Dictionary<string, object?>? config = null)
+    /// <summary>Everybody who is here, in the order in which they came.</summary>
+    public Dictionary<string, object?> GetSyncPayload()
     {
         lock (_lock)
         {
-            var users = new List<object>();
-            foreach (var id in _order)
-            {
-                if (_users.TryGetValue(id, out var u))
-                {
-                    users.Add(u.ToDict());
-                }
-            }
-
-            string? ownerId = _users.Values.FirstOrDefault(u => u.IsOwner)?.UserId;
             return new Dictionary<string, object?>
             {
                 ["type"] = "presence_sync",
-                ["users"] = users,
-                ["config"] = config ?? new Dictionary<string, object?>
+                ["users"] = _order.Select(id => (object)_users[id].ToDict()).ToList(),
+                ["config"] = new Dictionary<string, object?>
                 {
                     ["auto_transfer_idle_s"] = 30,
                     ["keystroke_queue"] = "display",
                 },
-                ["owner_id"] = ownerId,
+
+                // The reference leaves it out, and its page then takes the control mark off
+                // whoever has it each time somebody joins.
+                ["owner_id"] = _users.Values.FirstOrDefault(user => user.IsOwner)?.UserId,
             };
         }
     }
@@ -239,84 +239,113 @@ public sealed class PresenceStore
 
 /// <summary>
 /// DeckMux presence + control-transfer service (Python DeckMuxPresence / Go deckmux.DeckMuxPresence).
+/// Somebody is present for as long as one of their connections is open, however still they
+/// sit and however many tabs they have. What a session keeps goes with the last connection.
 /// </summary>
 public sealed class DeckMuxPresence
 {
     private readonly IDeckMuxBroadcaster _hub;
-    private readonly ConcurrentDictionary<string, PresenceStore> _stores = new();
-    private readonly ConcurrentDictionary<object, string> _connUserIds = new();
+    private readonly object _gate = new();
+    private readonly Dictionary<string, Session> _sessions = new(StringComparer.Ordinal);
+
+    /// <summary>What a connection without a login is called, for as long as it is one.</summary>
+    private readonly ConditionalWeakTable<object, string> _anonymous = [];
+    private readonly Func<string> _mint;
+
+    /// <summary>Who is in a session, and whose each open connection is.</summary>
+    private sealed class Session
+    {
+        public PresenceStore Store { get; } = new();
+
+        public Dictionary<object, string> Connections { get; } = new(ReferenceEqualityComparer.Instance);
+    }
 
     private static readonly string[] PresenceUpdateFields =
     {
         "scroll_line", "scroll_range", "total_lines", "selection", "pin", "typing", "cols", "rows",
     };
 
-    public DeckMuxPresence(IDeckMuxBroadcaster hub) => _hub = hub;
-
-    public PresenceStore GetStore(string workerId) =>
-        _stores.GetOrAdd(workerId, _ => new PresenceStore());
-
-    public string ResolveOrBindUserId(object ws, string? preferredId = null)
+    public DeckMuxPresence(IDeckMuxBroadcaster hub)
+        : this(hub, () => Guid.NewGuid().ToString("N"))
     {
-        if (_connUserIds.TryGetValue(ws, out var existing))
-        {
-            return existing;
-        }
-
-        var id = string.IsNullOrEmpty(preferredId)
-            ? "u-" + Guid.NewGuid().ToString("N")[..12]
-            : preferredId!;
-        _connUserIds[ws] = id;
-        return id;
     }
 
-    public async Task<Dictionary<string, object?>> OnBrowserConnectAsync(
-        string workerId, object ws, string role, CancellationToken ct = default)
+    internal DeckMuxPresence(IDeckMuxBroadcaster hub, Func<string> mint)
     {
-        var store = GetStore(workerId);
-        var userId = ResolveOrBindUserId(ws);
-        var name = userId;
-        var initials = userId.Length >= 2 ? userId[^2..].ToUpperInvariant() : "??";
-        var color = IdentityNames.GenerateColor(userId, new HashSet<string>());
-        store.Add(userId, name, color, role, initials);
-        var sync = store.GetSyncPayload();
-        sync["worker_id"] = workerId;
-        if (store.Count > 1)
+        _hub = hub;
+        _mint = mint;
+    }
+
+    /// <summary>Who is in a session, or null when nobody is.</summary>
+    public PresenceStore? GetStore(string workerId)
+    {
+        lock (_gate) return _sessions.GetValueOrDefault(workerId)?.Store;
+    }
+
+    /// <param name="subjectId">Who logged in, null for a connection that nobody is known behind.</param>
+    /// <param name="displayName">What they are called, if they have a name.</param>
+    public async Task<Dictionary<string, object?>> OnBrowserConnectAsync(
+        string workerId, object ws, string role, string? subjectId = null, string? displayName = null, CancellationToken ct = default)
+    {
+        Dictionary<string, object?> sync;
+        bool company;
+        lock (_gate)
         {
-            await _hub.BroadcastAsync(workerId, sync, ct).ConfigureAwait(false);
+            if (!_sessions.TryGetValue(workerId, out var session)) _sessions[workerId] = session = new Session();
+            var store = session.Store;
+            var userId = subjectId ?? _anonymous.GetValue(ws, _ => _mint());
+            session.Connections[ws] = userId;
+            if (store.TryGet(userId, out var present))
+            {
+                present!.Role = role; // another tab of theirs: what they hold and where they look stays
+            }
+            else
+            {
+                var name = subjectId is null ? IdentityNames.GenerateName(userId)
+                    : string.IsNullOrEmpty(displayName) ? subjectId : displayName;
+                store.Add(userId, name, IdentityNames.GenerateColor(userId, store.TakenColors()), role, IdentityNames.GenerateInitials(name));
+            }
+
+            sync = store.GetSyncPayload();
+            company = store.Count > 1;
         }
 
+        if (company) await _hub.BroadcastAsync(workerId, sync, ct).ConfigureAwait(false);
         return sync;
     }
 
+    /// <summary>A connection has ended. The others are told once it was somebody's last.</summary>
     public async Task OnBrowserDisconnectAsync(string workerId, object ws, CancellationToken ct = default)
     {
-        if (!_connUserIds.TryRemove(ws, out var userId))
+        string? userId;
+        lock (_gate)
         {
-            return;
+            if (!_sessions.TryGetValue(workerId, out var session)
+                || !session.Connections.Remove(ws, out userId)
+                || session.Connections.ContainsValue(userId))
+            {
+                return;
+            }
+
+            session.Store.Remove(userId);
+            if (session.Connections.Count == 0) _sessions.Remove(workerId);
         }
 
-        var store = GetStore(workerId);
-        var (_, removed) = store.Remove(userId);
-        if (removed)
-        {
-            await _hub.BroadcastAsync(
-                workerId,
-                new Dictionary<string, object?>
-                {
-                    ["type"] = "presence_leave",
-                    ["user_id"] = userId,
-                },
-                ct).ConfigureAwait(false);
-        }
+        var leave = new Dictionary<string, object?> { ["type"] = "presence_leave", ["user_id"] = userId };
+        await _hub.BroadcastAsync(workerId, leave, ct).ConfigureAwait(false);
     }
 
     public async Task HandleMessageAsync(
         string workerId, object ws, Dictionary<string, object?> msg, CancellationToken ct = default)
     {
         var msgType = msg.TryGetValue("type", out var t) ? t?.ToString() : null;
-        var store = GetStore(workerId);
-        var userId = ResolveOrBindUserId(ws);
+        PresenceStore store;
+        string? userId;
+        lock (_gate)
+        {
+            if (!_sessions.TryGetValue(workerId, out var session) || !session.Connections.TryGetValue(ws, out userId)) return;
+            store = session.Store;
+        }
 
         switch (msgType)
         {

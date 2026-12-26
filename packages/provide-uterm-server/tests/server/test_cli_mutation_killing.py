@@ -14,6 +14,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from provide.uterm.server.config import config_from_mapping
+
 
 def _run_main(args: list[str]) -> MagicMock:
     """Run main() with patched uvicorn.run, return the mock call."""
@@ -202,39 +204,34 @@ class TestServerCliOverrides:
         """URL starts with 'https://' triggers https scheme in update."""
         from provide.uterm.server.cli import main
 
-        # We need to patch the config to have an https URL
-        mock_config = MagicMock()
-        mock_config.server.host = "localhost"
-        mock_config.server.port = 8780
-        mock_config.server.public_base_url = "https://mysite.com:8780"
+        config = config_from_mapping({"server": {"public_base_url": "https://mysite.com:8780"}})
 
         with (
-            patch("provide.uterm.server.cli.load_server_config", return_value=mock_config),
+            patch("provide.uterm.server.cli.load_server_config", return_value=config),
             patch("provide.uterm.server.cli.create_server_app", return_value=MagicMock()),
             patch("uvicorn.run"),
         ):
             main(["--host", "newhost", "--port", "443"])
 
         # With https URL, new URL should be https://newhost:443
-        assert mock_config.server.public_base_url == "https://newhost:443"
+        assert config.server.public_base_url == "https://newhost:443"
+        # It was put together here, so it is not an address that somebody wrote out.
+        assert not config.server.names_public_address
 
     def test_public_base_url_http_scheme_update(self) -> None:
         """Non-https URL → updated URL uses http scheme."""
         from provide.uterm.server.cli import main
 
-        mock_config = MagicMock()
-        mock_config.server.host = "localhost"
-        mock_config.server.port = 8780
-        mock_config.server.public_base_url = "http://localhost:8780"
+        config = config_from_mapping({"server": {"public_base_url": "http://localhost:8780"}})
 
         with (
-            patch("provide.uterm.server.cli.load_server_config", return_value=mock_config),
+            patch("provide.uterm.server.cli.load_server_config", return_value=config),
             patch("provide.uterm.server.cli.create_server_app", return_value=MagicMock()),
             patch("uvicorn.run"),
         ):
             main(["--host", "newhost", "--port", "9999"])
 
-        assert mock_config.server.public_base_url == "http://newhost:9999"
+        assert config.server.public_base_url == "http://newhost:9999"
 
     def test_uvicorn_called_with_log_level_info(self) -> None:
         """uvicorn.run is called with log_level='info'."""
