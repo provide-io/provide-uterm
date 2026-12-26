@@ -441,11 +441,8 @@ public sealed partial class UtermServer
         {
             _deps.Hub.Registry.Get(workerId)!.InputMode = wdef.InputMode;
         }
-        if (_deps.Registry is InMemorySessionRegistry mem)
-        {
-            // Online, and nothing else: a worker arriving is not a mode change.
-            mem.MarkWorker(workerId, true, false);
-        }
+        // Online, and nothing else: a worker arriving is not a mode change.
+        MarkWorker(workerId, isOnline: true);
 
         // Notify already-connected browsers (Python/Go worker_connected fan-out).
         await _deps.Hub.Conn.BroadcastToBrowsersAsync(

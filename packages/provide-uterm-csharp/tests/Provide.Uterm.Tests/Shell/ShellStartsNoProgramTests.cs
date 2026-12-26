@@ -209,6 +209,6 @@ public sealed class ShellStartsNoProgramTests
         using var admin = server.Http(server.AdminToken);
         var (_, made) = await SendAsync(admin, "POST", "/api/connect", "{\"connector_type\":\"pty\"}");
         Assert.Equal("stopped", Text(made, "lifecycle_state"));
-        Assert.Equal("this server starts no program for a session: connector_type pty", Text(made, "last_error"));
+        Assert.Equal("unsupported connector_type: 'pty'", Text(made, "last_error"));
     }
 }

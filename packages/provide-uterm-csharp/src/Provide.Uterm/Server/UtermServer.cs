@@ -127,11 +127,7 @@ public sealed partial class UtermServer : IAsyncDisposable
         _lazyFanout = new Lazy<Fanout.Controller>(
             CreateDefaultFanout,
             System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
-        if (deps.Registry is InMemorySessionRegistry memoryRegistry)
-        {
-            deps.Hub.Conn.ConfigureWorkerOfflineMarker(workerId =>
-                memoryRegistry.MarkWorker(workerId, false, false));
-        }
+        deps.Hub.Conn.ConfigureWorkerOfflineMarker(workerId => MarkWorker(workerId, isOnline: false));
     }
 
     private sealed class HubDeckMuxBroadcaster : IDeckMuxBroadcaster
@@ -327,8 +323,8 @@ public sealed partial class UtermServer : IAsyncDisposable
         var hubSt = _deps.Hub.Registry.Get(st.SessionId);
         if (hubSt is not null)
         {
-            // Keep registry WorkerOnline for REST-activated shell sessions without a WS.
-            st.Connected = st.Connected || hubSt.WorkerWs is not null;
+            // One that runs here says so itself; any other is as connected as its worker.
+            st.Connected = st.Connected || (hubSt.WorkerWs is not null && !_hosted.ContainsKey(st.SessionId));
             st.IsHijacked = _deps.Hub.State.IsHijacked(hubSt);
             st.InputMode = hubSt.InputMode;
         }
