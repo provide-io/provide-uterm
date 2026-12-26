@@ -11,12 +11,27 @@ namespace Provide.Uterm.Vnc;
 /// </summary>
 public static class HumanRelay
 {
+    private const int PictureBufferSize = 81_920;
+
     /// <summary>Server→client raw byte copy (video/framebuffer path).</summary>
-    public static Task PumpServerToClientAsync(
+    /// <param name="clientDst">Who looks at the picture.</param>
+    /// <param name="serverSrc">Where it comes from.</param>
+    /// <param name="cancellationToken">Ends it at once.</param>
+    /// <param name="clientGone">Ends the wait for more of the picture; what has come is still sent.</param>
+    public static async Task PumpServerToClientAsync(
         Stream clientDst,
         Stream serverSrc,
-        CancellationToken cancellationToken = default) =>
-        serverSrc.CopyToAsync(clientDst, cancellationToken);
+        CancellationToken cancellationToken = default,
+        CancellationToken clientGone = default)
+    {
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, clientGone);
+        var buffer = new byte[PictureBufferSize];
+        int count;
+        while ((count = await serverSrc.ReadAsync(buffer, either.Token).ConfigureAwait(false)) > 0)
+        {
+            await clientDst.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     private static readonly AsyncLocal<TimeSpan?> DrainTimeoutOverride = new();
 
@@ -53,6 +68,8 @@ public static class HumanRelay
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = linked.Token;
 
+        using var clientGone = new CancellationTokenSource();
+
         bool MayInject() => canInject is not null && canInject(sessionId, leaseId, principalId, principalRole);
         var held = new HeldDown(serverDst);
 
@@ -87,9 +104,9 @@ public static class HumanRelay
             {
                 try
                 {
-                    await PumpServerToClientAsync(clientDst, serverSrc, token).ConfigureAwait(false);
+                    await PumpServerToClientAsync(clientDst, serverSrc, token, clientGone.Token).ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                catch (OperationCanceledException) when (token.IsCancellationRequested || clientGone.IsCancellationRequested)
                 {
                     // peer finished first
                 }
@@ -120,6 +137,9 @@ public static class HumanRelay
                 // best-effort: the peer may already be gone
             }
         }
+
+        // A console whose picture stands still sends nothing, for as long as it likes.
+        if (ReferenceEquals(first, clientPump)) await clientGone.CancelAsync().ConfigureAwait(false);
 
         var drain = Task.WhenAll(clientPump, serverPump);
         var finished = await Task.WhenAny(drain, Task.Delay(DrainTimeout, CancellationToken.None))

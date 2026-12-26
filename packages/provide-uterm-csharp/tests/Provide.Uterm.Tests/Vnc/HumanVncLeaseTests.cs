@@ -8,6 +8,7 @@ using System.Text;
 using Provide.Uterm.Client;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Tests.Coverage100;
+using Provide.Uterm.Vnc;
 
 namespace Provide.Uterm.Tests.Vnc;
 
@@ -188,5 +189,28 @@ public sealed class HumanVncLeaseTests
         await UntilAsync(() => console.Upstream.FailedWrites > 0);
         await console.Viewer.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(20));
         Assert.Equal(1, console.Upstream.FailedWrites);
+    }
+
+    /// <summary>The relay went on waiting for a picture that nobody looked at any more.</summary>
+    [Fact]
+    public async Task Closing_the_page_of_a_console_whose_picture_stands_still_ends_the_relay()
+    {
+        HumanRelay.DrainTimeout = Timeout.InfiniteTimeSpan; // only for the relay of this test
+        using var page = new MemoryStream([.. Handshake, .. Ctrl]);
+        using var seen = new MemoryStream();
+        var console = new ScriptedDuplexStream();
+        await HumanRelay.RelayAsync(
+            page, console, console, seen, (_, _, _, _) => true, "s", "l", "p", "admin").WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal([.. Handshake, .. Ctrl, .. CtrlUp], console.Written);
+    }
+
+    [Fact]
+    public async Task Closing_the_page_closes_the_connection_to_the_console()
+    {
+        await using var console = await LeasedConsole.OpenAsync(Ctrl);
+        await console.Viewer.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(20));
+        await UntilAsync(() => console.Upstream.Closed);
+        Assert.Equal([.. Ctrl, .. CtrlUp], console.Got);
     }
 }
