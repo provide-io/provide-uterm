@@ -19,7 +19,6 @@ namespace Provide.Uterm.ServerAuth;
 /// </summary>
 public sealed class LocalIdentityProvider : IAuthenticator
 {
-    private static readonly Regex TenantPattern = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\z", RegexOptions.Compiled);
     private const string AdminSessionScopeClaim = "admin_session_scope";
     private static readonly Regex AdminSessionScopePattern = new(@"^[A-Za-z0-9_-]{1,128}\z", RegexOptions.Compiled);
     private readonly AuthConfig _auth;
@@ -82,7 +81,7 @@ public sealed class LocalIdentityProvider : IAuthenticator
             try
             {
                 var principal = await PrincipalFromJwtTokenAsync(token, cancellationToken).ConfigureAwait(false);
-                Audit.Record("auth.success", principal.SubjectId);
+                Audit.Record("auth.success", principal.SubjectId, tenantId: principal.TenantId);
                 return principal;
             }
             catch (Exception ex)
@@ -146,7 +145,7 @@ public sealed class LocalIdentityProvider : IAuthenticator
         var principal = FirstNonEmpty(Claim(_auth.PrincipalHeader, _auth.PrincipalCookie), "anonymous");
         var roleRaw = Claim(_auth.RoleHeader, _auth.RoleCookie);
         var rawTenant = Claim(_auth.TenantHeader, _auth.TenantCookie);
-        var tenant = CanonicalTenantId(rawTenant);
+        var tenant = TenantIds.Canonical(rawTenant);
         if (!string.IsNullOrWhiteSpace(rawTenant) && tenant is null)
         {
             return Principal.Anonymous();
@@ -168,7 +167,7 @@ public sealed class LocalIdentityProvider : IAuthenticator
         if (rawKey.Length == 0) return null;
         var record = _apiKeys.Validate(rawKey);
         if (record is null) return RefusedKey(null, null);
-        var tenant = string.IsNullOrWhiteSpace(record.TenantId) ? null : CanonicalTenantId(record.TenantId);
+        var tenant = string.IsNullOrWhiteSpace(record.TenantId) ? null : TenantIds.Canonical(record.TenantId);
         if (tenant is null) return RefusedKey(record.KeyId, "missing_or_invalid_tenant");
 
         StringSet roles;
@@ -193,7 +192,8 @@ public sealed class LocalIdentityProvider : IAuthenticator
             return RefusedKey(record.KeyId, "unrecognized_or_empty_scope");
         }
 
-        Audit.Record("auth.success", record.KeyId, detail: new Dictionary<string, object?> { ["method"] = "api_key" });
+        Audit.Record(
+            "auth.success", record.KeyId, detail: new Dictionary<string, object?> { ["method"] = "api_key" }, tenantId: tenant);
         return new Principal
         {
             SubjectId = "apikey:" + record.KeyId,
@@ -258,7 +258,7 @@ public sealed class LocalIdentityProvider : IAuthenticator
         {
             rawTenant = fromPayload.ToString();
         }
-        var tenant = CanonicalTenantId(rawTenant);
+        var tenant = TenantIds.Canonical(rawTenant);
         if (!string.IsNullOrWhiteSpace(rawTenant) && tenant is null)
         {
             throw new SecurityTokenException("invalid tenant_id claim");
@@ -365,21 +365,5 @@ public sealed class LocalIdentityProvider : IAuthenticator
         }
 
         return "";
-    }
-
-    private static string? CanonicalTenantId(string? tenant)
-    {
-        var value = tenant?.Trim();
-        if (string.IsNullOrEmpty(value))
-        {
-            return null;
-        }
-
-        if (!TenantPattern.IsMatch(value))
-        {
-            return null;
-        }
-
-        return value;
     }
 }

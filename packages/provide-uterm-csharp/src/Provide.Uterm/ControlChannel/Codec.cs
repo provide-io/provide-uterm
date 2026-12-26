@@ -483,14 +483,16 @@ public class ControlFrameDecoder
 
     private Dictionary<string, object?> ParseFramePayload(ReadOnlySpan<byte> payloadRaw)
     {
-        // What nests deeper than the parser reads is not given to it. Up to there, text that
-        // is no JSON is called that, however deep it nests.
-        var readable = Math.Max(JsonNesting.MaxDepth, _maxFrameDepth);
-        CheckNesting(payloadRaw, readable);
+        // Before anything parses it, so that this is what is wrong with it whether it is JSON or not.
+        if (JsonNesting.IsDeeperThan(payloadRaw, _maxFrameDepth))
+        {
+            throw ReportError($"control payload nests deeper than {_maxFrameDepth}");
+        }
+
         JsonDocument doc;
         try
         {
-            doc = JsonDocument.Parse(payloadRaw.ToArray(), new JsonDocumentOptions { MaxDepth = readable });
+            doc = JsonDocument.Parse(payloadRaw.ToArray(), new JsonDocumentOptions { MaxDepth = _maxFrameDepth });
         }
         catch (JsonException)
         {
@@ -504,21 +506,11 @@ public class ControlFrameDecoder
                 throw ReportError("control payload must be an object");
             }
 
-            CheckNesting(payloadRaw, _maxFrameDepth);
-
             // Half of a character is no reason to distrust the stream: whoever reads
             // the frame drops it where it does harm.
             var obj = ControlChannelCodec.JsonElementToDictionary(doc.RootElement, halfCharacters: true);
             CheckJsonValues(obj);
             return obj;
-        }
-    }
-
-    private void CheckNesting(ReadOnlySpan<byte> payload, int limit)
-    {
-        if (JsonNesting.IsDeeperThan(payload, limit))
-        {
-            throw ReportError($"control payload nests deeper than {_maxFrameDepth}");
         }
     }
 

@@ -53,7 +53,7 @@ public class AuditChainTests
     public void Chains_get_the_reference_verdict()
     {
         var rows = Golden.GetProperty("verified").EnumerateArray().ToList();
-        Assert.Equal(21, rows.Count);
+        Assert.Equal(25, rows.Count);
         foreach (var row in rows)
         {
             var records = row.GetProperty("records").EnumerateArray()

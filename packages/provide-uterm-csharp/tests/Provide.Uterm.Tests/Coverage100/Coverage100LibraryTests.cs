@@ -20,7 +20,7 @@ namespace Provide.Uterm.Tests.Coverage100;
 
 /// <summary>
 /// Pure-library arms the earlier coverage waves left unexercised: overflowing
-/// SGR digits, comment-less authorized_keys lines, protocol ranges carried as
+/// SGR digits, protocol ranges carried as
 /// doubles, malformed control frames and audit records.
 /// </summary>
 public sealed class Coverage100LibraryTests
@@ -31,28 +31,6 @@ public sealed class Coverage100LibraryTests
         // int.TryParse fails on overflow only (the regex admits digits alone),
         // and the parameter is passed through rather than mapped.
         Assert.Equal("\x1b[99999999999m", Upgrade.UpgradeTo256("\x1b[0099999999999m"));
-    }
-
-    [Fact]
-    public async Task Authorized_keys_line_without_comment_resolves_to_a_fingerprint_subject()
-    {
-        var blob = new byte[] { 0, 0, 0, 11, (byte)'s', (byte)'s', (byte)'h', (byte)'-', (byte)'e', (byte)'d', (byte)'2', (byte)'5', (byte)'5', (byte)'1', (byte)'9', 1, 2, 3 };
-        var b64 = Convert.ToBase64String(blob);
-        var path = Path.Combine(Path.GetTempPath(), "ak-" + Guid.NewGuid().ToString("N"));
-        // A single bare token (no whitespace) is skipped as malformed; the
-        // comment-less key below it still resolves.
-        await File.WriteAllLinesAsync(path, new[] { "garbage-without-space", "ssh-ed25519 " + b64 });
-        try
-        {
-            var fp = SshAuth.FingerprintFromOpenSshBlob(blob);
-            var id = await new SshAuth.AuthorizedKeysFileResolver(path).ResolveAsync(fp, blob, "u");
-            Assert.NotNull(id);
-            Assert.Equal("key:" + fp, id!.Subject);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
     }
 
     [Fact]

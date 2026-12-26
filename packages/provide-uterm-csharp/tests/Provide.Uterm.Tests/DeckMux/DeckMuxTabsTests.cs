@@ -39,20 +39,20 @@ public sealed class DeckMuxTabsTests
     {
         await using var server = await C100Server.StartAsync(new() { Configure = config => config.Sessions[^1].AutoStart = false });
         using var watcher = await server.BrowserAsync(server.Token("bob", "admin"));
-        Assert.Equal(["bob"], await PresentAsync(watcher));
+        Assert.Equal(["/bob"], await PresentAsync(watcher));
         using var first = await server.BrowserAsync(server.Token("alice", "admin"));
-        Assert.Equal(["bob", "alice"], await PresentAsync(first));
+        Assert.Equal(["/bob", "/alice"], await PresentAsync(first));
         using var second = await server.BrowserAsync(server.Token("alice", "admin"));
-        Assert.Equal(["bob", "alice"], await PresentAsync(second));
+        Assert.Equal(["/bob", "/alice"], await PresentAsync(second));
         using var third = await server.BrowserAsync(server.Token("carol", "admin"));
-        Assert.Equal(["bob", "alice", "carol"], await PresentAsync(third));
+        Assert.Equal(["/bob", "/alice", "/carol"], await PresentAsync(third));
 
         // Alice's first tab says nothing when it goes, so Carol is the first to leave.
         await CloseAsync(first);
         await CloseAsync(third);
-        Assert.Equal("carol", (await NextAsync(watcher, "presence_leave")).GetProperty("user_id").GetString());
+        Assert.Equal("/carol", (await NextAsync(watcher, "presence_leave")).GetProperty("user_id").GetString());
         await CloseAsync(second);
-        Assert.Equal("alice", (await NextAsync(watcher, "presence_leave")).GetProperty("user_id").GetString());
+        Assert.Equal("/alice", (await NextAsync(watcher, "presence_leave")).GetProperty("user_id").GetString());
     }
 
     /// <summary>All pages of a browser test have one login, and each is somebody of its own.</summary>

@@ -35,6 +35,12 @@ public sealed class PolicyContext
     /// <summary>Authenticated subject id, or <c>"anonymous"</c>.</summary>
     public string ClientId { get; init; } = "anonymous";
 
+    /// <summary>The tenant that <see cref="ClientId"/> is a name in: the same one in another is somebody else.</summary>
+    public string? TenantId { get; init; }
+
+    /// <summary>The tenant of the session.</summary>
+    public string? SessionTenantId { get; init; }
+
     /// <summary>The browser's role for this worker, when it is registered.</summary>
     public string? Role { get; init; }
 
@@ -52,10 +58,18 @@ public sealed class PolicyContext
     /// The context of a principal: the highest of its roles, and of the rest of it
     /// only what a policy needs, so no scope or claim leaks to the policy engine.
     /// </summary>
-    public static PolicyContext Of(string workerId, string subjectId, IReadOnlyList<string> roles, string? action) => new()
+    public static PolicyContext Of(
+        string workerId,
+        string subjectId,
+        IReadOnlyList<string> roles,
+        string? action,
+        string? tenantId = null,
+        string? sessionTenantId = null) => new()
     {
         WorkerId = workerId,
         ClientId = subjectId,
+        TenantId = tenantId,
+        SessionTenantId = sessionTenantId,
         Role = StrongestRole(roles),
         Action = action,
         Metadata = new Dictionary<string, object?>

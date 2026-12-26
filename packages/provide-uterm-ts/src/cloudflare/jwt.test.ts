@@ -311,6 +311,12 @@ describe("validating the standard claims", () => {
     }
   });
 
+  it("refuses an expiry that is no number, which nothing would ever be past", () => {
+    for (const exp of ["soon", `${NOW + 60}`, [NOW + 60], true]) {
+      expect(() => checkExp({ exp }, NOW, 0)).toThrow(new JwtValidationError("invalid exp claim"));
+    }
+  });
+
   it("names each failure separately", () => {
     // The four are diagnosed differently: an expired token is a client that
     // needs to refresh, a wrong issuer is a misconfiguration.

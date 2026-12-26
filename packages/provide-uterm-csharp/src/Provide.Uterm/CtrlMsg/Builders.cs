@@ -3,9 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Security.Cryptography;
-using System.Text;
-
 namespace Provide.Uterm.CtrlMsg;
 
 /// <summary>
@@ -14,75 +11,12 @@ namespace Provide.Uterm.CtrlMsg;
 /// </summary>
 public static class Builders
 {
-    private const int IdentityVersion = 1;
-
     private static readonly string[] ValidLinkActions = ["cmd", "focus", "key", "url"];
 
     private static readonly HashSet<string> LinkPatternFields =
     [
         "pattern", "action", "id", "flags", "group", "payload", "hover", "line_contains", "class",
     ];
-
-    /// <summary>
-    /// The bytes an "identity" frame's signature covers: the JSON array
-    /// [version,subject,fingerprint,transport,claims] as CPython's json.dumps
-    /// writes it, compact, ASCII, with sorted keys. The quotes mark where each
-    /// field ends, so no text can move from one field to the next under the same
-    /// signature. Numbers keep their JSON type: 1, 1.0 and true are three texts.
-    /// </summary>
-    /// <exception cref="ArgumentException">A value JSON cannot hold.</exception>
-    public static byte[] IdentitySignaturePayload(
-        object version,
-        string subject,
-        string fingerprint,
-        string transport,
-        IReadOnlyDictionary<string, object?> claims) =>
-        Encoding.ASCII.GetBytes(CanonicalJson.Serialize(
-            new object?[] { version, subject, fingerprint, transport, claims }));
-
-    /// <summary>
-    /// Build an "identity" control message. When <paramref name="secret"/> is
-    /// non-empty, adds the lowercase hex HMAC-SHA256 of
-    /// <see cref="IdentitySignaturePayload"/>.
-    /// </summary>
-    public static Dictionary<string, object?> MakeIdentity(
-        string subject,
-        IReadOnlyDictionary<string, object?>? claims = null,
-        bool includeClaims = false,
-        string fingerprint = "",
-        string transport = "ssh",
-        byte[]? secret = null)
-    {
-        if (string.IsNullOrEmpty(subject))
-        {
-            throw new ArgumentException("make_identity: 'subject' must be a non-empty string", nameof(subject));
-        }
-
-        var msg = new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = IdentityVersion,
-            ["subject"] = subject,
-            ["fingerprint"] = fingerprint,
-            ["transport"] = transport,
-        };
-
-        if (includeClaims)
-        {
-            msg["claims"] = claims is null
-                ? new Dictionary<string, object?>()
-                : new Dictionary<string, object?>(claims);
-        }
-
-        if (secret is { Length: > 0 })
-        {
-            var payload = IdentitySignaturePayload(
-                IdentityVersion, subject, fingerprint, transport, claims ?? new Dictionary<string, object?>());
-            msg["signature"] = Convert.ToHexStringLower(HMACSHA256.HashData(secret, payload));
-        }
-
-        return msg;
-    }
 
     public static Dictionary<string, object?> MakeSessionToken(string token, int? playerId = null)
     {

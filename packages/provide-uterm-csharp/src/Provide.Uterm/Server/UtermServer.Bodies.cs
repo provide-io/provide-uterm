@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Net.Http.Headers;
 using Provide.Uterm.Patterns;
 
 namespace Provide.Uterm.Server;
@@ -16,29 +17,58 @@ namespace Provide.Uterm.Server;
 /// <summary>What a request body or query may hold, and the 422 for what no handler can use.</summary>
 public sealed partial class UtermServer
 {
-    private static async Task<Dictionary<string, JsonElement>> ReadJson(HttpContext ctx) =>
-        await ReadJsonObject(ctx).ConfigureAwait(false) ?? new Dictionary<string, JsonElement>();
+    /// <summary>
+    /// The request body, or the refusal of what is none: a body that cannot be read is not
+    /// an empty one, and one that is not sent as JSON is not read.
+    /// </summary>
+    /// <param name="mayBeMissing">Whether no body, or a null, stands for an object without fields.</param>
+    private static async Task<(Dictionary<string, JsonElement> Body, IResult? Refusal)> ReadBody(HttpContext ctx, bool mayBeMissing = false)
+    {
+        var text = await ReadBodyText(ctx).ConfigureAwait(false);
+        if (mayBeMissing && (text is "" || (IsSentAsJson(ctx) && text?.Trim() == "null"))) return ([], null);
+        if (!IsSentAsJson(ctx)) return ([], NotAnObject());
+        if (text is null) return ([], DetailError(400, "There was an error parsing the body"));
+        return JsonObject(text) is { } body ? (body, null) : ([], NotAnObject());
+    }
 
-    /// <summary>The request body, or null when it is not a JSON object.</summary>
-    private static async Task<Dictionary<string, JsonElement>?> ReadJsonObject(HttpContext ctx)
+    private static bool IsSentAsJson(HttpContext ctx) =>
+        MediaTypeHeaderValue.TryParse(ctx.Request.ContentType, out var type)
+        && type.Type.Equals("application", StringComparison.OrdinalIgnoreCase)
+        && (type.SubType.Equals("json", StringComparison.OrdinalIgnoreCase) || type.Suffix.Equals("json", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The request body, whatever it is sent as, or null when it is not a JSON object.</summary>
+    private static async Task<Dictionary<string, JsonElement>?> ReadJsonObject(HttpContext ctx) =>
+        await ReadBodyText(ctx).ConfigureAwait(false) is { } text ? JsonObject(text) : null;
+
+    /// <summary>The request body, or null when it is not UTF-8.</summary>
+    private static async Task<string?> ReadBodyText(HttpContext ctx)
     {
         try
         {
             using var reader = new StreamReader(ctx.Request.Body, StrictUtf8);
-            var text = await reader.ReadToEndAsync().ConfigureAwait(false);
-            try
-            {
-                return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(text);
-            }
-            catch (JsonException)
-            {
-                return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(WithNonFiniteNumbers(text));
-            }
+            return await reader.ReadToEndAsync(ctx.RequestAborted).ConfigureAwait(false);
         }
-        catch
+        catch (DecoderFallbackException)
         {
             return null;
         }
+    }
+
+    private static Dictionary<string, JsonElement>? JsonObject(string text)
+    {
+        foreach (var read in new[] { text, WithNonFiniteNumbers(text) })
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(read);
+            }
+            catch (JsonException)
+            {
+                // Not JSON, or only in the reference's eyes.
+            }
+        }
+
+        return null;
     }
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
@@ -286,8 +316,8 @@ public sealed partial class UtermServer
         }
     }
 
-    private static IResult? ChoiceRefusal(string value, string first, string second) =>
-        value == first || value == second ? null : DetailError(422, $"Input should be '{first}' or '{second}'");
+    private static IResult? ChoiceRefusal(string value, params string[] choices) =>
+        ServerConfig.SettingKind.Choice(choices).Read(value).Problem is { } problem ? DetailError(422, problem) : null;
 
     private static IResult NotAnObject() => DetailError(422, "request body must be a JSON object");
 

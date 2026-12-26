@@ -152,7 +152,11 @@ public sealed class Coverage100HumanVncTests
     {
         var s = await C100Server.StartAsync(new C100Server.Options
         {
-            Configure = c => c.Security.BlockPrivateConnectorTargets = false,
+            Configure = c =>
+            {
+                c.Security.BlockPrivateConnectorTargets = false;
+                c.Sessions[^1].TenantId = Tenant;
+            },
             Deps = (cfg, hub) =>
             {
                 var d = C100Server.Default(cfg, hub);

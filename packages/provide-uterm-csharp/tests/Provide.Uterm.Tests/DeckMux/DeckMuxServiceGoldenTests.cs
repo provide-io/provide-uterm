@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.DeckMux;
+using Provide.Uterm.ServerAuth;
 using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests.DeckMuxServices;
@@ -47,7 +48,8 @@ public sealed class DeckMuxServiceGoldenTests : IDeckMuxBroadcaster
     }
 
     private async Task<JsonNode> JoinAsync(object ws, string role, string? subject = null, string? name = null, string worker = Worker) =>
-        Wire(await _service.OnBrowserConnectAsync(worker, ws, role, subject, name));
+        Wire(await _service.OnBrowserConnectAsync(
+            worker, ws, role, subject is null ? null : new Principal { SubjectId = subject, DisplayName = name, TenantId = "acme" }));
 
     private Task SayAsync(object ws, string message) => _service.HandleMessageAsync(
         Worker, ws, ControlChannelCodec.JsonElementToDictionary(JsonDocument.Parse(message).RootElement));

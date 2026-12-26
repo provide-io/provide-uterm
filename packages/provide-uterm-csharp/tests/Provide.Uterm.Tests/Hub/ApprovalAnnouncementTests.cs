@@ -26,7 +26,18 @@ public sealed class ApprovalAnnouncementTests
     private const string Corpus = "security_identity_golden.json";
 
     private static readonly (string Who, string Role)[] Everybody =
-        [("admin", "admin"), ("session_admin", "admin"), ("operator", "operator"), ("viewer", "viewer")];
+    [
+        ("admin", "admin"), ("tenant_admin", "admin"), ("outsider", "viewer"), ("session_admin", "admin"), ("operator", "operator"), ("viewer", "viewer"),
+    ];
+
+    /// <summary>Somebody of another tenant, whom a public session lets watch.</summary>
+    private sealed class Outsider : RecordingBrowser, IPolicySubject
+    {
+        public string SubjectId => "alice";
+        public string? TenantId => "globex";
+        public IReadOnlyList<string> Roles => ["admin"];
+        public bool OnlyWatches => true;
+    }
 
     private sealed class Holding : IFanoutPolicyGate
     {
@@ -43,13 +54,15 @@ public sealed class ApprovalAnnouncementTests
         public bool CanReadMember(Principal principal, string workerId) => workerId != "secret";
     }
 
-    /// <summary>One browser of each kind in a session, of which only the first may decide.</summary>
+    /// <summary>One browser of each kind in a session, of which only the first two may decide.</summary>
     private static Dictionary<string, RecordingBrowser> Watch(TermHub hub, string workerId)
     {
-        var browsers = Everybody.ToDictionary(one => one.Who, _ => new RecordingBrowser());
+        var browsers = Everybody.ToDictionary(one => one.Who, one => one.Who == "outsider" ? new Outsider() : new RecordingBrowser());
         foreach (var (who, role) in Everybody) hub.Conn.RegisterBrowser(workerId, browsers[who], role);
-        var decides = hub.DecidesApprovals;
-        hub.DecidesApprovals = (browser, role) => (role == "admin" && ReferenceEquals(browser, browsers["admin"])) || decides(browser, role);
+        var decides = hub.DecidesApproval;
+        hub.DecidesApproval = (browser, role, request) =>
+            (role == "admin" && (ReferenceEquals(browser, browsers["admin"]) || ReferenceEquals(browser, browsers["tenant_admin"])))
+            || decides(browser, role, request);
         return browsers;
     }
 
@@ -86,8 +99,8 @@ public sealed class ApprovalAnnouncementTests
             var gate = new Holding();
             var controller = new Controller(
                 UtermServer.FanoutHubFor(hub), new ControllerConfig { Authorizer = new Reader(), PolicyGate = gate });
-            controller.CreateGroup(new Group { GroupId = "g1", Name = "g", WorkerIds = [.. members] }, "alice");
             var alice = new Principal { SubjectId = "alice", Roles = StringSet.Of("admin") };
+            controller.CreateGroup(new Group { GroupId = "g1", Name = "g", WorkerIds = [.. members] }, alice.Identity);
             var held = (await controller.SendAsync("g1", Text(row, "command")!, alice, quiesceMs: 1, maxResponseMs: 200)).ApprovalId!;
 
             if (Text(row, "decision") == "expire")
@@ -148,7 +161,7 @@ public sealed class ApprovalAnnouncementTests
             {
                 var browser = browsers[Text(row, "who")!];
                 AssertSame(Text(row, "who")!, row.GetProperty("shown"), Told(browser, id).Where(f => (string)f["type"]! == "approval_pending").Select(f => f["command"]));
-                Assert.Equal(Text(row, "terminal"), browser.Frame("term")!["data"]);
+                Assert.Equal(Text(row, "terminal"), browser.Frame("term")?["data"] ?? "");
             }
         }
     }
@@ -160,7 +173,8 @@ public sealed class ApprovalAnnouncementTests
         var shown = Golden(Corpus, "approvals_shown");
         await using var s = await C100Server.StartAsync(new C100Server.Options
         {
-            Configure = cfg => cfg.Sessions = [new SessionDefinition { SessionId = "w1", Visibility = "public" }],
+            Configure = cfg => cfg.Sessions = [.. shown.GetProperty("tenants").EnumerateObject().Select(one =>
+                new SessionDefinition { SessionId = one.Name, Visibility = "public", TenantId = one.Value.GetString() })],
         });
         var now = new RealClock().Wall();
         foreach (var row in shown.GetProperty("held").EnumerateArray())
@@ -178,9 +192,11 @@ public sealed class ApprovalAnnouncementTests
         var tokens = new Dictionary<string, string>
         {
             ["admin"] = s.Token("alice", "admin"),
-            ["session_admin"] = s.TokenWith("guest", null, ["admin"], null, adminSessionScope: "w1"),
-            ["operator"] = s.Token("carol", "operator"),
-            ["viewer"] = s.Token("dave", "viewer"),
+            ["tenant_admin"] = s.TokenFor("erin", "acme", "admin"),
+            ["outsider"] = s.TokenFor("frank", "globex", "admin"),
+            ["session_admin"] = s.TokenWith("guest", "acme", ["admin"], null, adminSessionScope: "w1"),
+            ["operator"] = s.TokenFor("carol", "acme", "operator"),
+            ["viewer"] = s.TokenFor("dave", "acme", "viewer"),
         };
         foreach (var row in shown.GetProperty("later").EnumerateArray())
         {

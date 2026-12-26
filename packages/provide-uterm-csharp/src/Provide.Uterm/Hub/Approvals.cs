@@ -26,6 +26,10 @@ public sealed class ApprovalRequest
     public required string Id { get; set; }
     public required string WorkerId { get; set; }
     public required string SubmitterId { get; set; }
+
+    /// <summary>The tenant of whoever typed it: the same name in another is somebody else.</summary>
+    public string? SubmitterTenantId { get; set; }
+
     public required string Command { get; set; }
     public ApprovalStatus Status { get; set; } = ApprovalStatus.Pending;
     public double CreatedAt { get; set; }
@@ -121,6 +125,7 @@ public sealed class InMemoryApprovalStore
             Id = req.Id,
             WorkerId = req.WorkerId,
             SubmitterId = req.SubmitterId,
+            SubmitterTenantId = req.SubmitterTenantId,
             Command = req.Command,
             Status = req.Status,
             CreatedAt = req.CreatedAt,

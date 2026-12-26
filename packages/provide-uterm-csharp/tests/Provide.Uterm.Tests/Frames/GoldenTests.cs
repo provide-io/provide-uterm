@@ -54,11 +54,6 @@ public class GoldenTests
         hello.InputMode = "raw";
         hello.Protocol = new Dictionary<string, int> { ["selected"] = 2, ["server_min"] = 1, ["server_max"] = 2 };
 
-        var identityFull = FrameBuilders.NewIdentityFrame("user:alice");
-        identityFull.Claims = new Dictionary<string, object?> { ["role"] = "admin", ["n"] = 3L };
-        identityFull.Fingerprint = "SHA256:fp";
-        identityFull.Transport = "ws";
-
         return new Dictionary<string, IFrame>
         {
             ["error"] = FrameBuilders.MakeErrorFrame("boom"),
@@ -99,8 +94,6 @@ public class GoldenTests
             ["hijack_state_on"] = FrameBuilders.MakeHijackStateFrame(true, "alice", 99.5, "cooked"),
             ["hello"] = hello,
             ["status"] = FrameBuilders.CoerceWorkerStatusFrame(new Dictionary<string, object?> { ["cpu"] = 12.5, ["tag"] = "ok", ["ts"] = 6.5 }),
-            ["identity_defaults"] = FrameBuilders.NewIdentityFrame("user:bob"),
-            ["identity_full"] = identityFull,
             ["session_token"] = new SessionTokenFrame { Type = FrameTypeNames.SessionToken, Token = "tok", PlayerId = 3 },
             ["session_token_no_player"] = new SessionTokenFrame { Type = FrameTypeNames.SessionToken, Token = "tok2" },
             ["resume"] = new ResumeFrame { Type = FrameTypeNames.Resume, Token = "rtok", PlayerId = 7 },

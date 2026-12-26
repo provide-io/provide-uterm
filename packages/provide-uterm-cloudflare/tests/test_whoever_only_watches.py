@@ -11,11 +11,12 @@ session is, is for its own tenant. Replays ``events``, ``frames`` and the
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
 from cf_session_doubles import Edge, Registry, Socket
-from cf_tenants import CORPUS, SESSIONS, WHO
+from cf_tenants import CORPUS, SESSIONS, WHO, fleet_of_all
 
 EVENTS = CORPUS["events"]
 PUBLIC = EVENTS["session_id"]
@@ -128,6 +129,9 @@ async def test_whoever_comes_back_still_only_watches() -> None:
 
 async def test_whose_a_session_is_is_for_its_own_tenant() -> None:
     edge = _edge()
-    for person, owner in ((OUTSIDER, None), (INSIDER, "alice"), ("root", "alice")):
+    for person, whose in ((OUTSIDER, (None, None)), (INSIDER, ("alice", "acme")), ("root", ("alice", "acme"))):
         _, record = await edge.ask(f"/api/sessions/{PUBLIC}", headers=WHO[person])
-        assert (record["owner"], record["tenant_id"]) == (owner, "acme")
+        assert (record["owner"], record["tenant_id"]) == whose, person
+        listed = json.loads((await fleet_of_all().ask("/api/sessions", WHO[person])).body)
+        [record] = [record for record in listed if record["session_id"] == PUBLIC]
+        assert (record["owner"], record["tenant_id"]) == whose, person

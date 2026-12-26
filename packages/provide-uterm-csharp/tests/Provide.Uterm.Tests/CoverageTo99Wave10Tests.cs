@@ -57,26 +57,11 @@ public class CoverageTo99Wave10Tests
     }
 
     [Fact]
-    public void DeckMux_Identity_SurrogateAndClaims()
+    public void CanonicalJson_Surrogates()
     {
         var emoji = char.ConvertFromUtf32(0x1F600);
         var claims = new Dictionary<string, object?> { ["emoji"] = emoji, ["n"] = 1 };
-        var frame = new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = 1,
-            ["subject"] = "u1",
-            ["fingerprint"] = "fp",
-            ["transport"] = "ws",
-            ["claims"] = claims,
-            ["signature"] = "deadbeef",
-        };
-        _ = Identity.ParseIdentityFrame(frame, Encoding.UTF8.GetBytes("secret"));
-
         Assert.Equal("{\"emoji\":\"\\ud83d\\ude00\",\"n\":1}", global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(claims));
-
-        frame["claims"] = new List<object?> { "x" };
-        _ = Identity.ParseIdentityFrame(frame, null);
     }
 
     [Fact]

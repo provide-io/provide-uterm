@@ -396,6 +396,7 @@ public class HumanVncRouteTests
             ConnectorType = "shell",
             Visibility = "public",
             Owner = "dev-user",
+            TenantId = tenant,
         });
 
         var token = DevIdp.Setup(cfg.Auth, new DevIdp.Options

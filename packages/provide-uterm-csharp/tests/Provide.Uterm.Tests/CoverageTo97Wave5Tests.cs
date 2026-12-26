@@ -283,28 +283,6 @@ public class CoverageTo97Wave5Tests
         }
 
         await telnet.StopAsync();
-
-        await using var ssh = new SshGateway();
-        await ssh.StartAsync("127.0.0.1", FreePort());
-        ssh.OnAccept = async (client, ct) =>
-        {
-            await Task.Yield();
-            client.Dispose();
-        };
-        using (var c = new TcpClient())
-        {
-            await c.ConnectAsync(IPAddress.Loopback, ssh.Port);
-            await Task.Delay(50);
-        }
-
-        ssh.OnAccept = (_, _) => throw new Exception("ssh boom");
-        using (var c = new TcpClient())
-        {
-            await c.ConnectAsync(IPAddress.Loopback, ssh.Port);
-            await Task.Delay(50);
-        }
-
-        await ssh.StopAsync();
     }
 
     [Fact]
@@ -372,59 +350,8 @@ public class CoverageTo97Wave5Tests
     }
 
     [Fact]
-    public void DeckMux_Identity_And_CanonicalJsonEdges()
+    public void CanonicalJsonEdges()
     {
-        // IDictionary claims path (not Dictionary)
-        var claims = new DictOnlyClaims { ["role"] = "admin", ["n"] = 1.5, ["i"] = 2L, ["b"] = true };
-        var frame = new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = 1,
-            ["subject"] = "alice",
-            ["claims"] = claims,
-            ["fingerprint"] = "fp",
-            ["transport"] = "ws",
-        };
-        var id = Identity.ParseIdentityFrame(frame);
-        Assert.NotNull(id);
-
-        // Dictionary claims + signature miss
-        var secret = Encoding.UTF8.GetBytes("sekrit");
-        var frame2 = new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = 1,
-            ["subject"] = "bob",
-            ["claims"] = new Dictionary<string, object?> { ["a"] = 1 },
-            ["fingerprint"] = "f",
-            ["transport"] = "t",
-            ["signature"] = "",
-        };
-        Assert.Null(Identity.ParseIdentityFrame(frame2, secret));
-
-        // valid signature
-        var claimsDict = new Dictionary<string, object?>
-        {
-            ["z"] = 1,
-            ["a"] = "x",
-            ["list"] = new List<object?> { 1, "s", null },
-            ["nested"] = new Dictionary<string, object?> { ["k"] = 1.0 },
-            ["d"] = 1.5,
-        };
-        const string signed = """[1,"carol","fp2","ws",{"a":"x","d":1.5,"list":[1,"s",null],"nested":{"k":1.0},"z":1}]""";
-        var sig = Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(signed)));
-        var frame3 = new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = 1,
-            ["subject"] = "carol",
-            ["claims"] = claimsDict,
-            ["fingerprint"] = "fp2",
-            ["transport"] = "ws",
-            ["signature"] = sig,
-        };
-        Assert.NotNull(Identity.ParseIdentityFrame(frame3, secret));
-
         // string escapes in CanonicalJson
         _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize("a\"b\\c\n\r\t\b\f\u0001中文");
         _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(new List<object?>());
@@ -751,7 +678,6 @@ public class CoverageTo97Wave5Tests
         var cL = Root.Execute(new[] { "listen", "ws://127.0.0.1:9/ws", "--host", "127.0.0.1", "--port", FreePort().ToString(), "--once" }, o, e);
         if (cL != 0) throw new Exception("Listen failed: " + e.ToString());
         Assert.Equal(0, cL);
-        Assert.Equal(0, Root.Execute(new[] { "listen", "ws://127.0.0.1:9/ws", "--protocol", "ssh", "--host", "127.0.0.1", "--port", FreePort().ToString(), "--once" }, o, e));
         Assert.Equal(0, Root.Execute(new[] { "share", "--command", "true", "--once" }, o, e));
         Assert.Equal(1, Root.Execute(new[] { "tunnel" }, o, e));
         Assert.Equal(1, Root.Execute(new[] { "inspect" }, o, e));

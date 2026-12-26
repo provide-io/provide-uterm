@@ -24,12 +24,15 @@ import {
   extractRoles,
   findJwk,
   isAdminByAddress,
+  issuerOf,
   JwtValidationError,
   type Principal,
   parseJwtParts,
+  signInEndOf,
   tenantOf,
   validateClaims,
 } from "./jwt.ts";
+import { wallNow } from "./workerd.ts";
 
 /** How long a fetched JWKS is served without asking again. */
 export const JWKS_CACHE_TTL_S = 60;
@@ -318,6 +321,11 @@ export async function decodeJwt(token: string, config: JwtConfig, deps: DecodeJw
     throw new JwtValidationError(`failed to verify token: ${(error as Error).message}`);
   }
 
+  const signedInUntil = signInEndOf(claims, config);
+  if (signedInUntil !== undefined && (deps.now ?? wallNow()) >= signedInUntil) {
+    throw new JwtValidationError("token has expired");
+  }
+
   const commonName = String(claim(claims, "common_name") ?? "");
   // A Cloudflare Access service token carries a common name and no human
   // identity. An `email` claim means a user token, which can never be
@@ -336,7 +344,7 @@ export async function decodeJwt(token: string, config: JwtConfig, deps: DecodeJw
     isServiceToken && config.jwt_service_token_admin
       ? ["admin"]
       : [...extractRoles(claims, config), ...(isAdminByAddress(claims, config) ? ["admin"] : [])];
-  const who = { subjectId: subject, tenantId: tenantOf(claims, config) };
+  const who = { subjectId: subject, tenantId: tenantOf(claims, config), issuer: issuerOf(claims), signedInUntil };
   const scope = adminSessionScope(claims);
   if (scope === undefined || !roles.includes("admin")) {
     return { ...who, roles };

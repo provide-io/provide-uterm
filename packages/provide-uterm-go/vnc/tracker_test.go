@@ -1,10 +1,11 @@
 package vnc_test
 
 import (
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc"
 	"image/color"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc"
 )
 
 func TestFramebufferTracker(t *testing.T) {

@@ -128,7 +128,7 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleRevokeViewers(HttpContext ctx, string sessionId)
     {
-        var (p, _, err) = await TryGatedSession(ctx, sessionId, "session.control.update").ConfigureAwait(false);
+        var (p, def, err) = await TryGatedSession(ctx, sessionId, "session.control.update").ConfigureAwait(false);
         if (err is not null) return err;
         var (subject, refused) = await RequestedSubject(ctx, sessionId).ConfigureAwait(false);
         if (refused is not null) return refused;
@@ -178,7 +178,7 @@ public sealed partial class UtermServer
         var closed = targets.Count + streams;
         var detail = new Dictionary<string, object?> { ["closed"] = closed, ["revoked_at"] = revokedAt };
         if (subject is not null) detail["subject"] = subject;
-        Audit(ctx, "session.viewers.revoke", p!, sessionId, detail);
+        Audit(ctx, "session.viewers.revoke", p!, sessionId, def!.TenantId, detail);
         var answer = new Dictionary<string, object?>
         {
             ["session_id"] = sessionId,
@@ -199,15 +199,15 @@ public sealed partial class UtermServer
     /// </summary>
     private double? RevokeSession(HttpContext ctx, Principal p, string sessionId)
     {
-        // The embedder's service token is a global admin and revokes for
-        // everyone, so only other callers are held to a per-principal share.
-        var revoker = _deps.Authz.IsAdmin(p) ? null : p.SubjectId;
+        // The embedder's service token is an admin of the whole server and revokes for
+        // everyone, so only other callers are held to a share of their own.
+        var revoker = _deps.Authz.IsSystemAdmin(p) ? null : p.Identity;
         try
         {
             // The cap made room by dropping this principal's oldest cutoff, so
             // that session's earlier share tokens are admitted again: say so.
             return _deps.Authz.RevokeShareViewers(sessionId, _clock.Wall(), revoker, evicted =>
-                Audit(ctx, "session.viewers.cutoff_evicted", p, evicted, new() { ["revoked_session_id"] = sessionId }));
+                Audit(ctx, "session.viewers.cutoff_evicted", p, evicted, TenantOf(evicted), new() { ["revoked_session_id"] = sessionId }));
         }
         catch (ShareViewerRevocationsFullException)
         {

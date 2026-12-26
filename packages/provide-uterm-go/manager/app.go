@@ -39,7 +39,7 @@ type AppOptions struct {
 
 // CreateManagerApp builds a wired manager + HTTP handler, mirroring
 // create_manager_app. It returns the Server, the fully-wrapped handler
-// (CORS → auth → routes), and any configuration error.
+// (foreign pages → body limit → CORS → auth → routes), and any configuration error.
 func CreateManagerApp(cfg ManagerConfig, opts AppOptions) (*Server, http.Handler, error) {
 	getenv := opts.Getenv
 	if getenv == nil {
@@ -94,6 +94,7 @@ func CreateManagerApp(cfg ManagerConfig, opts AppOptions) (*Server, http.Handler
 		handler = auth.Wrap(handler)
 	}
 	handler = bodylimit.Wrap(corsMiddleware(origins, handler))
+	handler = refuseForeignPages(origins, admitsAnybodyHere(cfg.AuthTokenEnvVar, getenv), handler)
 
 	m.LoadState()
 	return s, handler, nil
@@ -139,6 +140,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /agent/{agent_id}/events", s.handleAgentEvents)
 	// Worker status self-report (agent_update.py).
 	mux.HandleFunc("POST /agent/{agent_id}/status", s.handleUpdateStatus)
+	// The sockets (app.py): the fleet for dashboards, and who wants the manager.
+	mux.HandleFunc("/ws/swarm", s.handleSwarmSocket)
+	mux.HandleFunc("/ws/mcp-client", s.handleMCPClientSocket)
 	return routeFallback(mux.ServeMux)
 }
 

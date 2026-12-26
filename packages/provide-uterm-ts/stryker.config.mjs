@@ -65,6 +65,7 @@ export default {
     "src/cloudflare/principal.ts",
     "src/cloudflare/profiles.ts",
     "src/cloudflare/registry.ts",
+    "src/cloudflare/resume-token.ts",
     "src/cloudflare/session-access.ts",
     "src/cloudflare/session-auth.ts",
     "src/cloudflare/session-entry.ts",

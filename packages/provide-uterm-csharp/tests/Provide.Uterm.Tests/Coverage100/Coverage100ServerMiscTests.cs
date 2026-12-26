@@ -38,11 +38,11 @@ public sealed class Coverage100ServerMiscTests
         var stranger = new RecordingWorker();
 
         TunnelFrame Frame(byte channel, byte[] payload) => new() { Channel = channel, Payload = payload };
-        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelHttp, "{nope"u8.ToArray())));
-        Assert.False(await s.Server.ProcessTunnelFrameAsync("tw", stranger, Frame(TunnelProtocol.ChannelHttp, Json(new { type = "http_req" }))));
-        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelData, Array.Empty<byte>())));
-        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelControl, "{nope"u8.ToArray())));
-        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelControl, Json(new { type = "other" }))));
+        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelHttp, "{nope"u8.ToArray()), new TunnelText()));
+        Assert.False(await s.Server.ProcessTunnelFrameAsync("tw", stranger, Frame(TunnelProtocol.ChannelHttp, Json(new { type = "http_req" })), new TunnelText()));
+        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelData, Array.Empty<byte>()), new TunnelText()));
+        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelControl, "{nope"u8.ToArray()), new TunnelText()));
+        Assert.True(await s.Server.ProcessTunnelFrameAsync("tw", worker, Frame(TunnelProtocol.ChannelControl, Json(new { type = "other" })), new TunnelText()));
 
         Assert.True(await s.Server.ProcessWorkerChunkAsync("tw", worker, new ControlChunk(new Dictionary<string, object?> { ["type"] = "other" })));
         Assert.True(await s.Server.ProcessWorkerChunkAsync("tw", worker, new DataChunk("")));

@@ -115,6 +115,40 @@ public class WebhookAuthorizationTests
         Assert.Equal("viewer", p.ResolveBrowserRole(prin, session));
     }
 
+    /// <summary>A connection profile is asked about by its id, as a session is.</summary>
+    [Theory]
+    [InlineData(true, "profile.read")]
+    [InlineData(false, "profile.mutate")]
+    public void The_policy_is_asked_about_a_profile(bool reads, string action)
+    {
+        var asked = "";
+        var allow = true;
+        var handler = new StubHandler
+        {
+            Responder = async request =>
+            {
+                asked = await request.Content!.ReadAsStringAsync();
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(allow ? "{\"allow\":true}" : "{\"allow\":false}", Encoding.UTF8, "application/json"),
+                };
+            },
+        };
+        using var http = new HttpClient(handler);
+        using var p = new WebhookAuthorizationProvider("http://192.0.2.1/check", "", 2, http);
+        var alice = new Principal { SubjectId = "alice", TenantId = "acme", Roles = StringSet.Of("operator") };
+        var profile = new Provide.Uterm.Server.ConnectionProfile { ProfileId = "p-1", Owner = "alice" };
+        bool Asks() => reads ? p.CanReadProfile(alice, profile) : p.CanMutateProfile(alice, profile);
+
+        Assert.True(Asks());
+        using var question = System.Text.Json.JsonDocument.Parse(asked);
+        Assert.Equal(action, question.RootElement.GetProperty("action").GetString());
+        Assert.Equal("{\"profile_id\":\"p-1\"}", question.RootElement.GetProperty("context").GetRawText());
+        Assert.Equal("acme", question.RootElement.GetProperty("principal").GetProperty("tenant_id").GetString());
+        allow = false;
+        Assert.False(Asks());
+    }
+
     [Fact]
     public void WebhookAuthz_NoSecret_AllowsUnsigned()
     {

@@ -150,7 +150,7 @@ internal sealed class ReplayFailingWorker : RecordingWorker
 }
 
 /// <summary>A browser connection that records the control frames broadcast to it.</summary>
-internal sealed class RecordingBrowser : IWorkerWs
+internal class RecordingBrowser : IWorkerWs
 {
     private readonly List<string> _payloads = new();
 
@@ -164,6 +164,15 @@ internal sealed class RecordingBrowser : IWorkerWs
         return Task.CompletedTask;
     }
 
+    /// <summary>What this browser was sent, as it was sent.</summary>
+    public IReadOnlyList<string> Payloads
+    {
+        get
+        {
+            lock (_payloads) return _payloads.ToArray();
+        }
+    }
+
     /// <summary>Every decoded control frame this browser received, in order.</summary>
     public List<Dictionary<string, object?>> Frames()
     {
@@ -175,7 +184,9 @@ internal sealed class RecordingBrowser : IWorkerWs
             var decoder = new ControlFrameDecoder();
             foreach (var chunk in decoder.Feed(payload))
             {
-                if (chunk is ControlChunk ctrl) frames.Add(ctrl.Control);
+                frames.Add(chunk is ControlChunk ctrl
+                    ? ctrl.Control
+                    : new Dictionary<string, object?> { ["type"] = "term", ["data"] = ((DataChunk)chunk).Data });
             }
         }
 
@@ -216,7 +227,7 @@ internal sealed class ApprovalHarness
         var workerWs = worker ?? new RecordingWorker();
         Assert.True(hub.Conn.RegisterWorker(WorkerId, workerWs));
         var browser = new RecordingBrowser();
-        hub.Conn.RegisterBrowser(WorkerId, browser, "admin", principalSubjectId: "submitter");
+        hub.Conn.RegisterBrowser(WorkerId, browser, "admin", principal: "submitter");
         // Sync harness factory. The browser above registers without
         // deferBroadcast, so there is no backlog to flush and this only
         // takes the lock — blocking here cannot wait on real I/O.

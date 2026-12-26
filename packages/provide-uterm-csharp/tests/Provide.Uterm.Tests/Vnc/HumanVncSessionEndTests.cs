@@ -98,7 +98,7 @@ public sealed class HumanVncSessionEndTests
     private static async Task<(C100Server Server, string Token)> StartAsync(string endpoint)
     {
         const string tenant = "acme";
-        var server = await C100Server.StartAsync(new() { Configure = config => config.Sessions[^1].AutoStart = false });
+        var server = await C100Server.StartAsync(new() { Configure = config => (config.Sessions[^1].AutoStart, config.Sessions[^1].TenantId) = (false, tenant) });
         server.Hub.Conn.RegisterWorker(C100Server.Session, new Silent());
         Assert.True(GraphicalTargetScope.TryForTenant(tenant, out var scope));
         await server.Deps.GraphicalTargets.CreateAsync(scope, new GraphicalTargetDefinition
