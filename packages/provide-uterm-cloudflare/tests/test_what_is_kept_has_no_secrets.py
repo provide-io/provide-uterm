@@ -62,18 +62,7 @@ async def test_what_a_worker_prints_is_kept_without_secrets(row: dict[str, str],
     assert [frame["data"] for frame in _kept(edge, "term")] == [row["output"]]
 
 
-def _is_text(data: str) -> bool:
-    try:
-        bytes.fromhex(data).decode()
-    except UnicodeDecodeError:
-        return False
-    return True
-
-
-_WHOLE = [row for row in FRAMES["tunnel_data"] if all(_is_text(frame["hex"]) for frame in row["frames"])]
-
-
-@pytest.mark.parametrize("row", _WHOLE, ids=lambda row: row["name"])
+@pytest.mark.parametrize("row", FRAMES["tunnel_data"], ids=lambda row: row["name"])
 async def test_what_a_tunnel_shows_is_kept_as_a_workers_output(row: dict[str, Any], edge: Edge) -> None:
     agent = await edge.join("/tunnel/s1", bearer(WORKER_BEARER))
     for frame in row["frames"]:
