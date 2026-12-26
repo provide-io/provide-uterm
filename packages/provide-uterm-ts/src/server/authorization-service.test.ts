@@ -131,6 +131,16 @@ describe("somebody who signed in and holds a link", () => {
     expect(await new Authorization().browserRole(signedIn(name, role, link), SESSION)).toBe(expected);
   });
 
+  it.each([
+    ["alice", "operator", "viewer"],
+    ["carol", "admin", "admin"],
+  ])("is no more than a viewer of a ushell session without being an admin: %s", async (name, role, expected) => {
+    const { asked, authorization } = noting();
+    const session = { ...SESSION, connector_type: "ushell" };
+    expect(await authorization.browserRole(signedIn(name, role, CONTROL), session)).toBe(expected);
+    expect(asked.some(([what]) => what === "browserRole")).toBe(expected === "admin");
+  });
+
   it("is let in by the link when the access of the token was taken back", async () => {
     const { asked, authorization } = noting();
     authorization.revocations.revoke("s1", 100);

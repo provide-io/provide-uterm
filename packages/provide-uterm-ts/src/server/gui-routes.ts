@@ -124,7 +124,7 @@ function attaching(route: FeatureRoute): FeatureRoute {
       const answer = await route.handle(app, call);
       if (answer.ok && app.registry.life(sessionId) !== life) {
         detach(app, sessionId);
-        return refusal(404, `unknown session: ${sessionId}`);
+        return Response.json({ error: "session not found" }, { status: 404 });
       }
       return answer;
     },
@@ -149,5 +149,7 @@ export const CONSOLES: ServerFeature = {
   ],
   install(app) {
     app.sessions.onRemoved.push((sessionId) => detach(app, sessionId));
+    // Without a worker, a browser or a lease, nobody could look at it either.
+    app.hub.registry.onRemoved.push((sessionId) => detach(app, sessionId));
   },
 };

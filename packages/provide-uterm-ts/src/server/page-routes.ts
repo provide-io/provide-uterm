@@ -12,7 +12,7 @@
  * are.
  */
 
-import { extractBearerToken } from "../serverauth/index.ts";
+import { extractBearerToken, nameInCookie } from "../serverauth/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import {
   type AppServices,
@@ -72,7 +72,10 @@ export function pageCookies(
   const secure = (request.headers.get("x-forwarded-proto") ?? "").toLowerCase().includes("https");
   const cookie = (name: string, value: string, sameSite = "lax", encrypted = secure) =>
     `${name}=${cookieValue(value)}; HttpOnly; Path=/; SameSite=${sameSite}${encrypted ? "; Secure" : ""}`;
-  const cookies = [cookie(auth.principal_cookie, principal.subject_id), cookie(auth.surface_cookie, surfaceOf(kind))];
+  const cookies = [
+    cookie(auth.principal_cookie, nameInCookie(principal.subject_id)),
+    cookie(auth.surface_cookie, surfaceOf(kind)),
+  ];
   const token = extractBearerToken(request.headers);
   if (auth.mode === "jwt" && principal.subject_id !== "anonymous" && token) {
     cookies.push(cookie(auth.token_cookie, token));

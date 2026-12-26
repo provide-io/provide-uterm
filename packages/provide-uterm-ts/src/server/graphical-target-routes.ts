@@ -106,7 +106,7 @@ function pixels(body: Body, name: string, fallback: number): number {
 }
 
 /** The target a request describes. Whether there can be one like it is the registry's to say. */
-async function described(request: Request): Promise<{ target: GraphicalTarget; named: boolean }> {
+async function described(request: Request): Promise<{ target: GraphicalTarget; given: Body }> {
   const body = await jsonBody(request);
   if (
     typeof body !== "object" ||
@@ -134,7 +134,28 @@ async function described(request: Request): Promise<{ target: GraphicalTarget; n
   if ("tenant_id" in given) {
     throw new Refused(422, "tenant_managed", "tenant_id is assigned from authenticated identity");
   }
-  return { target, named: "target_id" in given };
+  return { target, given };
+}
+
+/**
+ * Refuse an update that leaves out what no answer shows, and is set.
+ *
+ * Whoever sends back what they were shown leaves it out without knowing.
+ * Dropped, it would lock everybody out of the console; kept, it would go to the
+ * address in the update, which may be another.
+ */
+function refuseForgetting(existing: GraphicalTarget, given: Body): void {
+  const set = {
+    secret: existing.secret,
+    ca_secret_ref: existing.caSecretRef,
+    client_cert_secret_ref: existing.clientCertSecretRef,
+    client_key_secret_ref: existing.clientKeySecretRef,
+  };
+  const forgotten = Object.entries(set).flatMap(([name, value]) => (value === null || name in given ? [] : [name]));
+  if (forgotten.length > 0) {
+    const names = forgotten.join(", ");
+    throw new Refused(422, INVALID, `${names} is set and not in the update: send it again, or null to remove it`);
+  }
 }
 
 const shown = (target: GraphicalTarget): Record<string, unknown> => toWireDict(publicCopy(target));
@@ -205,8 +226,8 @@ export const GRAPHICAL_TARGETS: ServerFeature = {
     }),
 
     route("POST", PATH, "graphical.target.manage", async (targets, scope, { request, principal }) => {
-      const { target, named } = await described(request);
-      if (named) {
+      const { target, given } = await described(request);
+      if ("target_id" in given) {
         throw new Refused(422, INVALID, "target_id is server-assigned and cannot be supplied");
       }
       const created = targets.create(scope, {
@@ -221,7 +242,7 @@ export const GRAPHICAL_TARGETS: ServerFeature = {
 
     route("PUT", `${PATH}/{target_id}`, "graphical.target.manage", async (targets, scope, call) => {
       const targetId = call.params.target_id as string;
-      const { target } = await described(call.request);
+      const { target, given } = await described(call.request);
       if (target.targetId !== "" && target.targetId !== targetId) {
         throw new Refused(409, "target_id_mismatch", "target_id must match the request path");
       }
@@ -229,6 +250,7 @@ export const GRAPHICAL_TARGETS: ServerFeature = {
       if (existing === null) {
         throw new Refused(...NOT_FOUND);
       }
+      refuseForgetting(existing, given);
       const updated = targets.update(scope, {
         ...target,
         targetId,

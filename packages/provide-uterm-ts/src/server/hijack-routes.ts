@@ -79,6 +79,7 @@
  * than approximated.
  */
 
+import { parseJson } from "../control-channel/index.ts";
 import { extractPromptId, type HijackSession, type InputMode } from "../hub/index.ts";
 import type { AuthorizableSession } from "./authorization.ts";
 import { typedKeys } from "./event-log.ts";
@@ -325,7 +326,7 @@ function overBudget({ workerId, verb }: HijackPath, options: HijackRouteOptions)
 /** The body of a request, or an empty object when there is not one. */
 export async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
   try {
-    const parsed: unknown = await request.json();
+    const parsed = parseJson(await request.text());
     return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
   } catch {
     // A body that is absent or malformed is the same as one that said
