@@ -233,7 +233,7 @@ func TestRegisterBrowserAnonymousExempt(t *testing.T) {
 // failResumeStore errors on Create to exercise the quota rollback path.
 type failResumeStore struct{}
 
-func (failResumeStore) Create(context.Context, string, string, float64) (string, error) {
+func (failResumeStore) Create(context.Context, string, string, float64, string) (string, error) {
 	return "", errors.New("db down")
 }
 func (failResumeStore) Get(context.Context, string) (*ResumeSession, error)     { return nil, nil }

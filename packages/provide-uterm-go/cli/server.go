@@ -203,6 +203,21 @@ func buildServerFromConfig(
 		telemetry = telemetryWebhook
 	}
 	registry := NewSessionRegistry(cfg)
+	engine, err := bootstrap.New(controlPlaneConfig(cfg))
+	if err != nil {
+		return nil, err
+	}
+	if err := engine.Open(ctx); err != nil {
+		return nil, err
+	}
+	// Migrate before anything reads a store. Nothing did previously, so a
+	// missing schema went unnoticed; the graphical-target registry below is the
+	// first real consumer and needs its table to exist.
+	if err := engine.Migrate(ctx); err != nil {
+		_ = engine.Close(ctx)
+		return nil, err
+	}
+
 	h := hub.NewTermHub(hub.TermHubConfig{
 		OnWorkerEmpty:       registry.RemoveIfDeserted,
 		PolicyGate:          policy,
@@ -230,24 +245,9 @@ func buildServerFromConfig(
 		// governance.behavioral_audit_interval_s, mirroring the Python factory.
 		BehavioralAuditIntervalS: cfg.Governance.BehavioralAuditIntervalS,
 		// Match Python create_server_app: mint resume tokens on browser connect.
-		ResumeStore: hub.NewInMemoryResumeStore(clock, nil),
+		ResumeStore: hub.NewControlPlaneResumeStore(engine, clock),
 		ResumeTTLS:  300,
 	})
-
-	engine, err := bootstrap.New(controlPlaneConfig(cfg))
-	if err != nil {
-		return nil, err
-	}
-	if err := engine.Open(ctx); err != nil {
-		return nil, err
-	}
-	// Migrate before anything reads a store. Nothing did previously, so a
-	// missing schema went unnoticed; the graphical-target registry below is the
-	// first real consumer and needs its table to exist.
-	if err := engine.Migrate(ctx); err != nil {
-		_ = engine.Close(ctx)
-		return nil, err
-	}
 
 	// Before anybody can do anything that belongs into the log.
 	if cfg.Audit.ChainEnabled {

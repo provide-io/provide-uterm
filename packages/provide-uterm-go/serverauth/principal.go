@@ -27,6 +27,7 @@ package serverauth
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 )
@@ -97,6 +98,23 @@ type Principal struct {
 	// Gateway is the SSH gateway that they came through, "" for everybody else. What it
 	// opened is good for the one session it names.
 	Gateway string
+	// LinkHash is what the token of a link hashes to, "" for whoever is none: it tells the
+	// link from another one, and from the one that took its place.
+	LinkHash string
+}
+
+// Holder names whom something is given to that they alone may use: the person, whichever
+// sign-in they came with, or the link of somebody who did not sign in. Port of
+// resume.holder_of.
+func (p *Principal) Holder() string {
+	who := []any{"link"}
+	if p.IsOnlyALink() {
+		who = append(who, p.Link.LinkHash)
+	} else {
+		who = []any{p.Claims["iss"], p.TenantID, p.SubjectID}
+	}
+	text, _ := json.Marshal(who) // Texts and nulls always encode.
+	return string(text)
 }
 
 // IsOnlyALink reports whether the caller holds a tunnel link and did not sign in.

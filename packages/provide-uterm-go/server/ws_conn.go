@@ -156,6 +156,14 @@ func (c *browserConn) serverPrincipal() *serverauth.Principal { return c.princip
 // OnlyWatches implements hub.Watcher.
 func (c *browserConn) OnlyWatches() bool { return c.onlyWatches }
 
+// ResumeHolder is who a resume token is given to, or shown by, over this connection.
+func (c *browserConn) ResumeHolder() string {
+	if c.principal == nil {
+		return ""
+	}
+	return c.principal.Holder()
+}
+
 // UtermPrincipal exposes the resolved principal to the hub identity provider
 // (used for output redaction / role-scoped broadcasts when a provider is wired).
 func (c *browserConn) UtermPrincipal() any {

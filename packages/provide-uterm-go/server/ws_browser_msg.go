@@ -65,17 +65,21 @@ func resumedRole(role, issuedFor string) string {
 }
 
 // sameSession reports whether the session that a resume token was issued for is
-// still there, and not one made since under its id.
+// still there, and not one made since under its id. One of the configuration is the same
+// as before a restart, though it was made anew with this server.
 func (s *Server) sameSession(ctx context.Context, token *hub.ResumeSession) bool {
 	def, ok := s.deps.Registry.GetDefinition(ctx, token.WorkerID)
+	if configured, is := s.configuredAt[token.WorkerID]; ok && is && def.CreatedAt.Equal(configured) {
+		return true
+	}
 	return ok && float64(def.CreatedAt.UnixNano())/1e9 <= token.WallCreatedAt
 }
 
 // browserResume exchanges a resume token for the role and, if it was held when
 // the token's browser went, the hijack: the browser is said hello to again, with
 // a new token. A token is good for one resume, and one that did not come to
-// pass leaves it good. Returns whether bc owns the hijack now. Port of
-// _handle_resume.
+// pass leaves it good, unless somebody else shows it. Returns whether bc owns the
+// hijack now. Port of _handle_resume.
 func (s *Server) browserResume(ctx context.Context, workerID string, bc *browserConn, role string, owned bool, msg map[string]any) bool {
 	store := s.deps.Hub.ResumeStore()
 	if store == nil {
@@ -95,6 +99,11 @@ func (s *Server) browserResume(ctx context.Context, workerID string, bc *browser
 		return refuse("token_in_use")
 	}
 	session, err := store.Get(opCtx, oldTok)
+	if err == nil && session != nil && session.Holder != bc.ResumeHolder() {
+		// Whoever else shows it has seen it: from then on it is good for nobody.
+		_ = store.Revoke(opCtx, oldTok)
+		return refuse("another_holder")
+	}
 	if err != nil || session == nil || session.WorkerID != workerID {
 		return refuse("token_invalid")
 	}
@@ -140,7 +149,7 @@ func (s *Server) browserResume(ctx context.Context, workerID string, bc *browser
 // exchangeResumeToken uses up the token of session and gives bc another. The new
 // one comes first: with none to be had, the old one stays good.
 func (s *Server) exchangeResumeToken(ctx context.Context, bc *browserConn, store hub.ResumeTokenStore, session *hub.ResumeSession, role string) (string, error) {
-	token, err := store.Create(ctx, session.WorkerID, role, s.deps.Hub.ResumeTTLS())
+	token, err := store.Create(ctx, session.WorkerID, role, s.deps.Hub.ResumeTTLS(), session.Holder)
 	if err != nil {
 		return "", err
 	}

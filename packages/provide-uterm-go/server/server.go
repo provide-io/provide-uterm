@@ -199,6 +199,10 @@ type Server struct {
 
 	// sharePatterns are the paths that a session's share cookie is good for.
 	sharePatterns []*regexp.Regexp
+
+	// configuredAt is when each session of the configuration was made, which is with
+	// this server.
+	configuredAt map[string]time.Time
 }
 
 // fanoutAuthorizer adapts the server's current registry and authorization
@@ -271,6 +275,10 @@ func New(deps Deps) (*Server, error) {
 		startTime: deps.Clock.Wall(),
 
 		sharePatterns: shareSessionPatterns(&deps.Config.UI),
+		configuredAt:  make(map[string]time.Time, len(deps.Config.Sessions)),
+	}
+	for _, session := range deps.Config.Sessions {
+		s.configuredAt[session.SessionID] = session.CreatedAt
 	}
 	deps.Hub.MayDecide = s.mayDecide
 	deps.Hub.State.TenantOf = s.sessionTenant

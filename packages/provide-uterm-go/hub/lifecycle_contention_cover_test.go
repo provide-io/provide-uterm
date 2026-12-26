@@ -260,9 +260,9 @@ func TestReplaceBrowserResumeTokenRevokesTheSupersededToken(t *testing.T) {
 	store := NewInMemoryResumeStore(nil, nil)
 	h, _ := newTestHub(t, func(cfg *TermHubConfig) { cfg.ResumeStore = store })
 	ws := newBrowserWS("b")
-	first, err := store.Create(bg(), "w", "admin", 300)
+	first, err := store.Create(bg(), "w", "admin", 300, "")
 	mustTrue(t, err == nil, "create first token")
-	second, err := store.Create(bg(), "w", "admin", 300)
+	second, err := store.Create(bg(), "w", "admin", 300, "")
 	mustTrue(t, err == nil, "create second token")
 
 	mustTrue(t, h.ReplaceBrowserResumeToken(bg(), ws, first) == nil, "bind first token")
@@ -396,7 +396,7 @@ func TestRemoveDeadBrowsersDetachesResumeToken(t *testing.T) {
 	registerWorkerState(h, "w", &fakeWorkerWS{})
 	ws := newBrowserWS("b")
 	registerActiveBrowser(t, h, "w", ws, "admin")
-	token, err := store.Create(bg(), "w", "admin", 300)
+	token, err := store.Create(bg(), "w", "admin", 300, "")
 	mustTrue(t, err == nil, "create token")
 	mustTrue(t, h.ReplaceBrowserResumeToken(bg(), ws, token) == nil, "bind token")
 
