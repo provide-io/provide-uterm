@@ -62,6 +62,10 @@ export interface SessionDefinition {
   visibility: Visibility;
   /** Gone with its last browser. */
   ephemeral: boolean;
+  presence?: boolean;
+  auto_transfer_idle_s?: number;
+  keystroke_queue?: "display" | "replay";
+  keystroke_replay_confirm?: boolean;
 }
 
 /** What a running session knows about itself that its definition does not. */
@@ -193,5 +197,9 @@ export function sessionDefinitionFrom(entry: Readonly<Record<string, unknown>>, 
     tenant_id: (entry.tenant_id as string | null) ?? null,
     visibility: (entry.visibility as Visibility) ?? "public",
     ephemeral: (entry.ephemeral as boolean) ?? false,
+    presence: entry.presence === true,
+    auto_transfer_idle_s: (entry.auto_transfer_idle_s as number) ?? 30,
+    keystroke_queue: entry.keystroke_queue === "replay" ? "replay" : "display",
+    keystroke_replay_confirm: entry.keystroke_replay_confirm !== false,
   };
 }

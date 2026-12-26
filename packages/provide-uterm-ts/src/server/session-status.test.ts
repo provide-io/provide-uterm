@@ -13,6 +13,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { sessionFromBody } from "./session-body.ts";
 import { filterSessions, SessionRegistry } from "./session-registry.ts";
 import {
   INITIAL_RUNTIME_STATE,
@@ -24,6 +25,19 @@ import {
 const CREATED = "2026-01-01T00:00:00.000Z";
 
 describe("filling a configured entry out", () => {
+  it("keeps the DeckMux settings from a session creation body", () => {
+    const options = {
+      presence: true,
+      auto_transfer_idle_s: 12,
+      keystroke_queue: "replay",
+      keystroke_replay_confirm: false,
+    };
+    expect(sessionFromBody({ session_id: "example", ...options }, "public", CREATED)).toMatchObject(options);
+    for (const field of Object.keys(options)) {
+      expect(() => sessionFromBody({ session_id: "example", [field]: null }, "public", CREATED)).toThrow(field);
+    }
+  });
+
   it("takes the defaults the reference's own model takes", () => {
     expect(sessionDefinitionFrom({ session_id: "one" }, CREATED)).toEqual({
       session_id: "one",
@@ -39,6 +53,10 @@ describe("filling a configured entry out", () => {
       tenant_id: null,
       visibility: "public",
       ephemeral: false,
+      presence: false,
+      auto_transfer_idle_s: 30,
+      keystroke_queue: "display",
+      keystroke_replay_confirm: true,
     });
   });
 

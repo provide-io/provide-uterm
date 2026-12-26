@@ -227,6 +227,7 @@ export const SECTION_FIELD_SPECS = {
     presence: "bool",
     auto_transfer_idle_s: "int",
     keystroke_queue: ["display", "replay"],
+    keystroke_replay_confirm: "bool",
   },
 } as const;
 

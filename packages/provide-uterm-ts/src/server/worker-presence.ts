@@ -33,6 +33,7 @@ export async function workerJoined(hub: SessionHub, workerId: string, leaseEnded
 async function takeOff(hub: SessionHub, workerId: string, socket: WorkerSocket): Promise<boolean> {
   const { shouldBroadcast, wasHijacked } = hub.connections.deregisterWorker(workerId, socket);
   if (shouldBroadcast) {
+    hub.resetTurn?.(workerId);
     hub.events.closeWorker(workerId);
     const release = () => (wasHijacked ? tellReleased(hub, workerId) : undefined);
     // The reference tells of a tunnel's lease first.

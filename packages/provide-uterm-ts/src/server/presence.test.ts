@@ -5,8 +5,8 @@
 
 /** Who is in a session, as its browsers are told, and who of them drives. */
 
-import { afterEach, describe, expect, it } from "vitest";
-import { must } from "../testing/golden.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadGolden, must } from "../testing/golden.ts";
 import { NOW, serve } from "../testing/served.ts";
 import { type FakeSocket, joinBrowser, known, settled } from "../testing/socket-harness.ts";
 import type { BootstrapOptions } from "./bootstrap.ts";
@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 function build(options: BootstrapOptions = {}) {
-  const { hub } = serve([{ session_id: "w1" }], {}, options);
+  const { hub } = serve([{ session_id: "w1", presence: true }], {}, options);
   const join = async (principal = ALICE, workerId = "w1") => {
     const socket = await joinBrowser(hub, { principal, workerId });
     sockets.push(socket);
@@ -140,7 +140,7 @@ describe("what browsers say of themselves", () => {
     await bob.say({ type: "presence_update", scroll_range: 7 });
     expect(told(alice, "presence_update")).toEqual([]);
     await bob.say({ type: "queued_input", keys: "ls\r" });
-    expect(told(alice, "presence_update")).toMatchObject([{ user_id: "/bob", queued_keys: "ls↵" }]);
+    expect(told(alice, "presence_update")).toEqual([]);
     await bob.say({ type: "queued_input", keys: ["ls"] });
     expect(alice.news()).toEqual([]);
     expect(bob.closed).toBeUndefined();
@@ -161,12 +161,12 @@ describe("what browsers say of themselves", () => {
 
   it("hands control over when nobody has it, and back when its owner asks again", async () => {
     const { join } = build();
-    const [alice, bob] = [await join(), await join(BOB)];
+    const [alice, bob] = [await join(), await join(known("bob", ["admin"]))];
     await bob.say({ type: "queued_input", keys: "ls" });
     alice.news();
     await bob.say({ type: "control_request" });
     expect(told(alice, "control_transfer")).toEqual([
-      { type: "control_transfer", from_user_id: "", to_user_id: "/bob", reason: "handover", queued_keys: "ls" },
+      { type: "control_transfer", from_user_id: "", to_user_id: "/bob", reason: "handover", queued_keys: "" },
     ]);
     // Somebody else has it.
     await alice.say({ type: "control_request" });
@@ -175,4 +175,104 @@ describe("what browsers say of themselves", () => {
     await settled();
     expect(told(alice, "control_transfer")).toMatchObject([{ from_user_id: "/bob", to_user_id: "" }]);
   });
+});
+
+const hosted = loadGolden<{
+  cases: { queue: string; keys: string; display: string; transfer: string; public: string }[];
+  idle_s: number;
+  warn_s: number;
+}>("deckmux_hosted_golden.json");
+
+it("requires configured sessions to opt in", async () => {
+  const { hub } = serve([{ session_id: "w1" }]);
+  const browser = await joinBrowser(hub, { principal: ALICE });
+  sockets.push(browser);
+  expect(browser.of("hello")[0]?.presence_enabled).toBeFalsy();
+  expect(browser.of("presence_sync")).toEqual([]);
+  await browser.say({ type: "control_request" });
+  expect(browser.of("control_transfer")).toEqual([]);
+});
+
+it.each(hosted.cases)("keeps a $queue queue on the requesting tab", async (record) => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    const { hub } = serve([{ session_id: "w1", presence: true, keystroke_queue: record.queue }]);
+    const owner = await joinBrowser(hub, { principal: ALICE });
+    const sender = await joinBrowser(hub, { principal: known("carol", ["admin"]) });
+    const other = await joinBrowser(hub, { principal: known("carol", ["admin"]) });
+    sockets.push(owner, sender, other);
+    await owner.say({ type: "control_request" });
+    await sender.say({ type: "queued_input", keys: record.keys });
+    expect(sender.of("presence_update").at(-1)?.queued_keys).toBe(record.display);
+    expect(other.of("presence_update")).toEqual([]);
+    await vi.advanceTimersByTimeAsync((hosted.idle_s - hosted.warn_s) * 1000);
+    expect(owner.of("auto_transfer_warning")).toMatchObject([{ seconds_remaining: hosted.warn_s }]);
+    expect(sender.of("auto_transfer_warning")).toEqual([]);
+    await owner.say({ type: "presence_update", typing: true });
+    await vi.advanceTimersByTimeAsync(hosted.warn_s * 1000);
+    expect(sender.of("control_transfer")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync((hosted.idle_s - hosted.warn_s) * 1000);
+    expect(sender.of("control_transfer").at(-1)).toMatchObject({ queued_keys: record.transfer, reason: "auto_idle" });
+    expect(other.of("control_transfer").at(-1)?.queued_keys).toBe(record.public);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([0, 15, 200000])("honors idle limit %s and drops ineligible waiters", async (limit) => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    const { hub } = serve([{ session_id: "w1", presence: true, auto_transfer_idle_s: limit }]);
+    const owner = await joinBrowser(hub, { principal: ALICE });
+    const sender = await joinBrowser(hub, { role: "operator", principal: known("carol", ["operator"]) });
+    sockets.push(owner, sender);
+    const state = hub.registry.require("w1");
+    state.inputMode = "open";
+    await owner.say({ type: "control_request" });
+    await owner.type("a");
+    await owner.say({ type: "queued_input", keys: "x" });
+    await sender.say({ type: "queued_input", keys: 123 });
+    await sender.say({ type: "queued_input", keys: "" });
+    await sender.say({ type: "queued_input", keys: "a" });
+    await sender.say({ type: "queued_input", keys: "b" });
+    if (limit === 15) state.inputMode = "hijack";
+    await vi.advanceTimersByTimeAsync(limit === 200000 ? 86400000 : 30000);
+    expect(owner.of("control_transfer")).toHaveLength(1);
+    expect(sender.of("presence_update").at(-1)?.queued_keys).toBe("ab");
+    hub.resetTurn?.("w1");
+    await sender.say({ type: "control_request" });
+    expect(sender.of("control_transfer").at(-1)?.queued_keys).toBe("");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("retires a wait when the owner leaves", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    const { join } = build();
+    const owner = await join(),
+      waiter = await join(known("bruce", ["admin"]));
+    await owner.say({ type: "control_request" });
+    await waiter.say({ type: "control_request" });
+    await owner.leave();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(waiter.of("control_transfer")).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("delivers keys to a lone sender, never to the next requester", async () => {
+  const { join } = build();
+  const first = await join();
+  await first.say({ type: "queued_input", keys: "one" });
+  await first.say({ type: "control_request" });
+  expect(first.of("control_transfer").at(-1)?.queued_keys).toBe("one");
+  const second = await join(known("bob", ["admin"]));
+  const third = await join(known("carol", ["admin"]));
+  for (const peer of [second, third]) await peer.say({ type: "queued_input", keys: "later" });
+  await first.say({ type: "control_request" });
+  await second.say({ type: "control_request" });
+  expect(third.of("control_transfer").at(-1)?.queued_keys).toBe("");
 });

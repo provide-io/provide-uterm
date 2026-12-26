@@ -150,6 +150,10 @@ describe("HijackHost", () => {
     expect(deckMux?.handleMessage).toHaveBeenCalledWith({ type: "dm_owner_change", user_id: "u1" });
 
     instances[0]?.config?.onPresenceMessage?.({ type: "presence_update", user_id: "u1", name: "Alicia", cols: 101 });
+    instances[0]?.config?.onPresenceMessage?.({ type: "auto_transfer_warning", to_user_id: "u1", seconds_remaining: 10 });
+    expect(deckMux?.handleMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "dm_auto_transfer_warning", to_name: "Alicia", seconds_remaining: 10 }),
+    );
     instances[0]?.config?.onPresenceMessage?.({ type: "control_transfer", to_user_id: "u1", from_user_id: "u2" });
     instances[0]?.config?.onPresenceMessage?.({ type: "presence_leave", user_id: "u2" });
     expect(deckMux?.handleMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "dm_presence", user_id: "u1" }));

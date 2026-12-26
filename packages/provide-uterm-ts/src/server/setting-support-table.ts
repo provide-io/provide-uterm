@@ -205,9 +205,10 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "sessions.tenant_id": applied("the tenant it belongs to"),
   "sessions.visibility": applied("who may see it"),
   "sessions.ephemeral": applied("whether it goes with its last browser"),
-  "sessions.presence": warned("every session shows who is in it"),
-  "sessions.auto_transfer_idle_s": warned("it is 30 seconds for every session"),
-  "sessions.keystroke_queue": warned("queued keys are shown and not typed, in every session"),
+  "sessions.presence": applied("whether browsers meet one another"),
+  "sessions.auto_transfer_idle_s": applied("how long a waiting browser waits for an idle turn"),
+  "sessions.keystroke_queue": applied("whether a waiting browser displays or replays its own keys"),
+  "sessions.keystroke_replay_confirm": applied("whether a browser asks before replaying keys"),
 
   graphical_targets: applied("the consoles that are there from the start"),
 

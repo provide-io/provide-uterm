@@ -25,7 +25,7 @@ class FakeSocket {
   constructor() {
     FakeSocket.all.push(this);
   }
-  send() {}
+  send(_value: string) {}
   close() {
     this.readyState = FakeSocket.CLOSED;
     this.onclose?.();
@@ -85,5 +85,33 @@ describe("presence on <uterm-session>", () => {
 
     expect(socket.readyState).toBe(FakeSocket.CLOSED);
     expect(report).toHaveBeenCalledWith(expect.any(String), failure);
+  });
+});
+
+describe("a private turn", () => {
+  it.each([
+    ["replay", true, true, true],
+    ["replay", true, false, false],
+    ["replay", false, false, true],
+    ["display", false, true, false],
+  ] as const)("mode %s confirmation %s decision %s", async (mode, confirm, accept, replayed) => {
+    const socket = await connected(() => {});
+    const sent = vi.spyOn(socket, "send");
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(accept);
+    const say = (frame: Record<string, unknown>) => socket.onmessage?.({ data: encodeWsFrame(frame) });
+    say({ type: "hello", worker_online: true, role: "operator", input_mode: "open" });
+    say({
+      type: "presence_sync",
+      your_id: "me",
+      users: [],
+      config: { keystroke_replay_confirm: confirm, keystroke_queue: mode },
+    });
+    say({ type: "control_transfer", to_user_id: "other", queued_keys: "ignore" });
+    const key = element?.shadowRoot?.querySelector<HTMLButtonElement>(".mkey");
+    key?.click();
+    say({ type: "control_transfer", to_user_id: "me", queued_keys: "ls\r" });
+    expect(ask).toHaveBeenCalledTimes(mode === "replay" && confirm ? 1 : 0);
+    expect(sent.mock.calls.some((args) => args[0] === encodeWsFrame({ type: "input", data: "ls\r" }))).toBe(replayed);
+    expect(sent.mock.calls.some((args) => args[0] === encodeWsFrame({ type: "input", data: "ignore" }))).toBe(false);
   });
 });
