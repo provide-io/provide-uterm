@@ -45,7 +45,7 @@ public sealed class Client : IAsyncDisposable
             ws.Options.SetRequestHeader("Authorization", "Bearer " + _token);
         }
 
-        await ws.ConnectAsync(new Uri(_wsUrl), cancellationToken).ConfigureAwait(false);
+        await Transports.WebSocketDial.ConnectAsync(ws, new Uri(_wsUrl), cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
             _conn = ws;

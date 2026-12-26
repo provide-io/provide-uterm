@@ -249,7 +249,7 @@ public static class GatewayDrive
         var ws = new ClientWebSocket();
         try
         {
-            await ws.ConnectAsync(uri, ct).ConfigureAwait(false);
+            await Transports.WebSocketDial.ConnectAsync(ws, uri, ct).ConfigureAwait(false);
             return ws;
         }
         catch
