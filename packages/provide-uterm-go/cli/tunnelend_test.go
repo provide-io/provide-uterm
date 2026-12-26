@@ -208,6 +208,7 @@ type talker struct{ heard atomic.Int64 }
 
 func (p *talker) Read(b []byte) (int, error)  { p.heard.Add(1); return copy(b, "x"), nil }
 func (p *talker) Write(b []byte) (int, error) { return len(b), nil }
+func (p *talker) HangUp() bool                { return true }
 func (p *talker) Close() error                { return nil }
 
 // Nobody listens to a program once the tunnel has ended.
