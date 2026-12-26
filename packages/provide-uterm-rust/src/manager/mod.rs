@@ -54,7 +54,7 @@ pub use config::{ConfigError, Environment, ManagerConfig, MAX_AGENTS_LIMIT, MAX_
 pub use core::{AgentManager, Clock, ManagerOptions, SinkError, SinkId, StatusSink};
 pub use gate::{AgentSpawnPolicyGate, GateError, NoOpSpawnPolicyGate, WebhookSpawnPolicyGate};
 pub use handle::{GroupSignal, ManagedProcess, ProcessHandle, WaitTimeout};
-pub use http::{decode_json_map, MAX_BODY_BYTES};
+pub use http::decode_json_map;
 pub use models::{AgentStatus, InvalidBatch, SpawnBatchRequest, SwarmStatus};
 pub use process::{
     default_spawn_command, parse_agent_index, parse_worker_config, SpawnCommand, SpawnError,

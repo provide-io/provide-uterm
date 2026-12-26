@@ -13,12 +13,14 @@ use axum::Router;
 use serde_json::{json, Value};
 
 use super::commands;
-use super::http::{error_response, ok, query_param, with_status, JsonBody, MAX_BODY_BYTES};
+use super::http::{error_response, ok, query_param, with_status, JsonBody};
 use super::models::{as_float, as_int, object, rows, string, AgentStatus, Object};
 use super::sandbox::is_valid_agent_id;
 use super::validate::{is_falsy, validate, REGISTER_FIELDS, STATUS_FIELDS};
 use super::{lock, AgentManager};
 
+/// The most that the fields a worker made up may take of its record, as JSON.
+const MAX_EXTRA_BYTES: usize = 1024 * 1024;
 /// Fields only an operator may set; a worker naming one is refused.
 const OPERATOR_FIELDS: [&str; 9] = [
     "config",
@@ -210,7 +212,7 @@ async fn register(
     agent.last_update_time = now;
     // Extra fields accumulate across registrations, so the body limit alone
     // does not bound them.
-    if Value::Object(agent.extra.clone()).to_string().len() > MAX_BODY_BYTES {
+    if Value::Object(agent.extra.clone()).to_string().len() > MAX_EXTRA_BYTES {
         return unprocessable("agent status is too large");
     }
     fleet.agents.insert(agent_id, agent);

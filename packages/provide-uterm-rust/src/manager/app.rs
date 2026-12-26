@@ -100,6 +100,7 @@ pub fn create_manager_app(
     }
     router = router
         .layer(from_fn_with_state(Arc::new(origins), http::cors))
+        .layer(from_fn(http::limit_body))
         .layer(from_fn(http::limit_time));
     manager.load_state();
     Ok(ManagerApp { manager, router })

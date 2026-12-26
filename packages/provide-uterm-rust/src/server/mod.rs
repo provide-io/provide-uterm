@@ -184,6 +184,7 @@ mod wsframe;
 
 pub use self::core::ServerCore;
 pub use auth::{AdminPrincipal, AuthPrincipal, WorkerAccess};
+pub(crate) use body::with_whole_body;
 pub use body::{read_body, BodyShape, JsonBody, BODY_TIMEOUT, MAX_BODY_BYTES};
 pub use error::{
     json_of, json_response, ApiError, Invalid, GUI_FAILED, HUB_FAILED, SERVER_FAILED,
