@@ -255,8 +255,8 @@ impl ServerState {
     }
 
     /// Deletes a session with what is bound to its id: the tunnel credentials,
-    /// which would open a later session of the same name, and the webhooks,
-    /// which would be sent its output. The cutoffs of its share viewers stay
+    /// which would open a later session of the same name, the webhooks, which
+    /// would be sent its output, and its graphical consoles. The cutoffs of its share viewers stay
     /// for the same reason.
     ///
     /// # Errors
@@ -264,6 +264,7 @@ impl ServerState {
     /// The registry's refusal. What is bound to the session then stays.
     pub async fn remove_session(&self, session_id: &str) -> RegistryResult<()> {
         self.registry.delete(session_id).await?;
+        self.hub.registry().end_session(session_id);
         let _ = self.tunnels.delete_token(session_id);
         self.tunnels.discard_invites_for_session(session_id);
         if let Some(webhooks) = &self.webhooks {

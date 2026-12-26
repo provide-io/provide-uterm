@@ -65,8 +65,13 @@ pub(super) async fn connect(
                 return;
             }
         };
+        let end = state.hub.registry().session_end(&worker_id);
         let dialled = tokio::select! {
             dialled = dial(&state, &principal, &target_id) => dialled,
+            () = end.ended() => {
+                reader.close(NORMAL, SESSION_ENDED).await;
+                return;
+            }
             // Nobody is left to show it to.
             () = state.stopping() => Err(DialError::Refused("the server is stopping")),
         };
@@ -81,14 +86,22 @@ pub(super) async fn connect(
                 return;
             }
         };
-        if let Err(error) = relay(&state, &viewer, console, &sender, &mut reader).await {
+        if let Err(error) = relay(&state, &viewer, &end, console, &sender, &mut reader).await {
             log_warn(&format!(
                 "gui_vnc_relay_error worker_id={worker_id} error={error}"
             ));
         }
-        reader.close(NORMAL, "eof").await;
+        let reason = if end.has_ended() {
+            SESSION_ENDED
+        } else {
+            "eof"
+        };
+        reader.close(NORMAL, reason).await;
     })
 }
+
+/// Said when a console closes because its session was deleted.
+const SESSION_ENDED: &str = "session ended";
 
 /// Who may look: an operator who holds the session's lease, and of whom
 /// `POST gui/attach` would take a console for this session.

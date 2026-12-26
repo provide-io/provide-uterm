@@ -14,7 +14,9 @@
 //! which never takes this one.
 
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+
+use tokio_util::sync::CancellationToken;
 
 use super::errors::WorkerNotFound;
 use super::eventbus::Event;
@@ -64,6 +66,25 @@ pub(super) struct HubState {
     /// disconnecting.
     pub(super) token_latches: HashMap<String, Latch>,
     pub(super) principal_counts: HashMap<String, usize>,
+    /// The sessions whose end somebody waits for.
+    ends: HashMap<String, Weak<CancellationToken>>,
+}
+
+/// The end of a session, from [`WorkerRegistry::session_end`].
+#[derive(Debug, Clone)]
+pub struct SessionEnd(Arc<CancellationToken>);
+
+impl SessionEnd {
+    /// Resolves once the session was deleted.
+    pub async fn ended(&self) {
+        self.0.cancelled().await;
+    }
+
+    /// Whether the session was deleted.
+    #[must_use]
+    pub fn has_ended(&self) -> bool {
+        self.0.is_cancelled()
+    }
 }
 
 impl HubState {
@@ -188,6 +209,38 @@ impl WorkerRegistry {
         self.pop(worker_id).is_some()
     }
 
+    /// Tells of the end of the session of `worker_id`, if that comes while
+    /// somebody holds what this returns.
+    #[must_use]
+    pub fn session_end(&self, worker_id: &str) -> SessionEnd {
+        let ends = &mut self.lock().ends;
+        if let Some(end) = ends.get(worker_id).and_then(Weak::upgrade) {
+            return SessionEnd(end);
+        }
+        ends.retain(|_, end| end.strong_count() > 0);
+        let end = Arc::new(CancellationToken::new());
+        ends.insert(worker_id.to_owned(), Arc::downgrade(&end));
+        SessionEnd(end)
+    }
+
+    /// Closes the graphical consoles of a session that is no more.
+    ///
+    /// The state stays for as long as somebody is at the terminal, and the next
+    /// session under the id takes it over; the console it must not take over.
+    pub fn end_session(&self, worker_id: &str) {
+        let console = {
+            let mut state = self.lock();
+            if let Some(end) = state.ends.remove(worker_id).and_then(|end| end.upgrade()) {
+                end.cancel();
+            }
+            let worker = state.workers.get_mut(worker_id);
+            worker.and_then(|st| st.graphical_session.take())
+        };
+        if let Some(console) = console {
+            let _ = console.close();
+        }
+    }
+
     /// Removes a worker nothing refers to any more.
     pub(super) fn pop_if_idle(&self, worker_id: &str) -> bool {
         let removed = {
@@ -246,19 +299,24 @@ impl WorkerRegistry {
     }
 
     /// Attaches a console to an existing worker, returning the one it
-    /// replaces. Removing the worker closes it.
+    /// replaces. Removing the worker closes it, and so does the end of its
+    /// session: `end` is from before the console was dialled.
     ///
     /// # Errors
-    /// [`WorkerNotFound`] when the worker does not exist.
-    pub fn set_graphical_session(
+    /// [`WorkerNotFound`] when the worker does not exist, or its session has
+    /// ended.
+    pub fn attach_console(
         &self,
         worker_id: &str,
-        session: Option<Arc<dyn GraphicalSession>>,
+        console: Arc<dyn GraphicalSession>,
+        end: &SessionEnd,
     ) -> Result<Option<Arc<dyn GraphicalSession>>, WorkerNotFound> {
         self.lock()
             .workers
             .get_mut(worker_id)
-            .map(|st| std::mem::replace(&mut st.graphical_session, session))
+            // Under the lock, as a session is ended.
+            .filter(|_| !end.has_ended())
+            .map(|st| st.graphical_session.replace(console))
             .ok_or_else(|| WorkerNotFound(worker_id.to_owned()))
     }
 }

@@ -13,7 +13,6 @@ use std::sync::Arc;
 
 use hub_kit::*;
 use provide_uterm::bridge::InputMode;
-use provide_uterm::gui::{GraphicalSession, GuiError, RgbaImage};
 use provide_uterm::hub::*;
 use serde_json::{json, Value};
 
@@ -705,41 +704,4 @@ async fn a_dropped_acquire_finishes() {
     gate.add_permits(1);
     settle().await;
     assert!(kit.hub.is_current_dashboard_owner("w", &ws));
-}
-
-struct Console(Arc<AtomicU32>);
-
-impl GraphicalSession for Console {
-    fn screenshot(&self) -> Result<RgbaImage, GuiError> {
-        Err(GuiError::Session("no screen".to_owned()))
-    }
-
-    fn inject_pointer(&self, _: i64, _: i64, _: u8) -> Result<(), GuiError> {
-        Ok(())
-    }
-
-    fn inject_key(&self, _: u32, _: bool) -> Result<(), GuiError> {
-        Ok(())
-    }
-
-    fn close(&self) -> Result<(), GuiError> {
-        self.0.fetch_add(1, Ordering::SeqCst);
-        Ok(())
-    }
-}
-
-#[tokio::test]
-async fn removing_a_worker_closes_its_console() {
-    let kit = kit();
-    let closed = Arc::new(AtomicU32::new(0));
-    kit.hub.get_or_create("w");
-    let console = Arc::new(Console(Arc::clone(&closed)));
-    let replaced = kit
-        .hub
-        .registry()
-        .set_graphical_session("w", Some(console))
-        .unwrap();
-    assert!(replaced.is_none() && kit.hub.registry().graphical_session("w").is_some());
-    kit.hub.prune_if_idle("w");
-    assert_eq!(closed.load(Ordering::SeqCst), 1);
 }

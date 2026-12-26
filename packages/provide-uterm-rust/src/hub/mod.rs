@@ -104,7 +104,7 @@ pub use patternsafety::{
     DEFAULT_MAX_PATTERN_LENGTH,
 };
 pub use polling::GuardOutcome;
-pub use registry::WorkerRegistry;
+pub use registry::{SessionEnd, WorkerRegistry};
 pub use rest_input::{RestInputError, RestInputOutcome};
 pub use resthelpers::{
     compile_expect_regex, extract_prompt_id, snapshot_matches, MAX_EXPECT_REGEX_LEN,

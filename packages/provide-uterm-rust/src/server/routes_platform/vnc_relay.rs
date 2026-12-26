@@ -18,7 +18,7 @@ use tokio::time::{sleep, timeout};
 use tokio_util::io::StreamReader;
 use tokio_util::sync::PollSender;
 
-use crate::hub::TermHub;
+use crate::hub::{SessionEnd, TermHub};
 use crate::policy::PolicyError;
 use crate::server::{AppState, WsMessage, WsReader, WsSender};
 use crate::vnc::{
@@ -185,10 +185,11 @@ fn payload(message: WsMessage) -> Bytes {
     }
 }
 
-/// Relays until either side ends, and lets go of what the viewer holds down.
+/// Relays until either side or the session ends, and lets go of what the viewer holds down.
 pub(super) async fn relay(
     state: &AppState,
     viewer: &Viewer,
+    end: &SessionEnd,
     console: Console,
     sender: &WsSender,
     reader: &mut WsReader,
@@ -237,6 +238,7 @@ pub(super) async fn relay(
         ended = pumped => ended.map_err(|source| VncError::Io { step: "rfb relay to console", source }),
         () = drive(driver, &ready) => Ok(()),
         () = policy.watch(&pressed, watcher) => Ok(()),
+        () = end.ended() => Ok(()),
     };
     let _ = timeout(FAREWELL, farewell(&pressed, input, pump, screen)).await;
     ended

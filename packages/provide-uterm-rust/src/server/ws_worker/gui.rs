@@ -19,7 +19,7 @@ use super::console;
 use super::hijack::lease;
 use crate::graphical::Scope;
 use crate::gui::{encode_image, GraphicalSession, GuiError};
-use crate::hub::HijackSession;
+use crate::hub::{HijackSession, SessionEnd};
 use crate::pycompat::loads_strict;
 use crate::server::routes::RouteGroup;
 use crate::server::state::AppState;
@@ -119,6 +119,10 @@ pub(super) fn button_mask(name: &str) -> Option<u8> {
     }
 }
 
+fn no_session() -> ApiError {
+    ApiError::error(StatusCode::NOT_FOUND, "session not found")
+}
+
 fn failed(error: &GuiError) -> ApiError {
     ApiError::internal("gui", error, GUI_FAILED)
 }
@@ -148,6 +152,9 @@ async fn attach(
     let tenant = principal.tenant_id.as_deref().unwrap_or_default();
     let scope = Scope::for_tenant(tenant)
         .ok_or_else(|| ApiError::error(StatusCode::FORBIDDEN, "graphical target access denied"))?;
+    // Finding the target takes time, and the console decides how long it takes
+    // to answer.
+    let end = state.hub.registry().session_end(&worker_id);
     let registry = Arc::clone(&state.graphical);
     let wanted = target_id.clone();
     // The registry may read a database.
@@ -158,8 +165,11 @@ async fn attach(
         .ok_or_else(|| ApiError::error(StatusCode::NOT_FOUND, "target not found"))?;
 
     let block_private = state.config.security.block_private_connector_targets;
-    let session = console::open(&target, block_private, &SystemResolver).await?;
-    put(&state, &worker_id, &session)?;
+    let session = tokio::select! {
+        session = console::open(&target, block_private, &SystemResolver) => session?,
+        () = end.ended() => return Err(no_session()),
+    };
+    put(&state, &worker_id, &session, &end)?;
     log_info(&format!(
         "gui_attach_ok worker_id={worker_id} target_id={target_id}"
     ));
@@ -175,12 +185,13 @@ fn put(
     state: &AppState,
     worker_id: &str,
     session: &Arc<dyn GraphicalSession>,
+    end: &SessionEnd,
 ) -> Result<(), ApiError> {
     let hub = &state.hub;
     let _ = hub.get_or_create(worker_id);
     let attached = hub
         .registry()
-        .set_graphical_session(worker_id, Some(Arc::clone(session)));
+        .attach_console(worker_id, Arc::clone(session), end);
     match attached {
         Ok(previous) => {
             if let Some(Err(error)) = previous.map(|previous| previous.close()) {
@@ -191,6 +202,9 @@ fn put(
         // Removed again in between: nobody would ever close the new one.
         Err(error) => {
             let _ = session.close();
+            if end.has_ended() {
+                return Err(no_session());
+            }
             Err(ApiError::internal("gui_attach", &error, HUB_FAILED))
         }
     }
