@@ -16,11 +16,14 @@ import sys
 from pathlib import Path
 
 # What may be passed on as part of a work under AGPL-3.0-or-later.
-ALLOWED = frozenset({"Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "MPL-2.0", "Unlicense"})
+ALLOWED = frozenset({"Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "MPL-2.0", "PSF-2.0", "Unlicense"})
 
-# Packages whose licence is not where npm looks for it, with the version that
-# was read by hand. Another version has to be read again.
+# Packages whose licence npm does not know or names loosely, with the version
+# that was read by hand. Another version has to be read again. argparse calls
+# "Python-2.0" what is the licence of Python 2.2 and later, which its own text
+# says goes together with the GPL.
 READ_BY_HAND = {
+    ("node_modules/argparse", "2.0.1"): "PSF-2.0",
     ("node_modules/buildcheck", "0.0.7"): "MIT",
     ("node_modules/cpu-features", "0.0.10"): "MIT",
     ("node_modules/ssh2", "1.17.0"): "MIT",
@@ -36,7 +39,7 @@ def refused_packages(lock: Path) -> tuple[list[str], int]:
             continue
         count += 1
         version = package["version"]
-        licence = package.get("license") or READ_BY_HAND.get((place, version))
+        licence = READ_BY_HAND.get((place, version)) or package.get("license")
         if licence not in ALLOWED:
             refused.append(f"{place} {version}: {licence or 'states no licence'}")
     return refused, count
