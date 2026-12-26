@@ -34,6 +34,8 @@ export interface SocketConnection extends WorkerSocket {
   receiveMessage(idleS: number): Promise<string | Uint8Array | undefined>;
   /** Write one message. Rejects when the connection is over or its peer has stopped reading. */
   sendText(payload: string): Promise<void>;
+  /** Write one message, and wait until it is on its way. Rejects when the connection is over. */
+  deliver(payload: string): Promise<void>;
   /** Write one binary message, and wait until it is on its way. Rejects when the connection is over. */
   sendBytes(payload: Uint8Array): Promise<void>;
   /** End the connection. What was sent before goes out first. */

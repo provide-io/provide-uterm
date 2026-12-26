@@ -65,6 +65,7 @@ import type { InputPolicyGate } from "./input-policy.ts";
 import { type OutputPolicy, type Reader, rulesOf } from "./output-policy.ts";
 import { policyRole, type RoleHolder } from "./policy-role.ts";
 import type { TelemetryEvent, TelemetrySink } from "./telemetry-webhook.ts";
+import type { SessionPace } from "./ws/browser-outbox.ts";
 import type { BrowserPeer } from "./ws/browser-peer.ts";
 import type { BrowserJoinHook, BrowserLeaveHook, BrowserMessageHook } from "./ws/browser-socket.ts";
 
@@ -241,6 +242,8 @@ export class SessionHub {
   readonly resume: ResumeTokens;
   /** Asked, in order, before a browser's message is handled here. */
   readonly browserMessageHooks: BrowserMessageHook[] = [];
+  /** How fast each session may print for the browsers it has. */
+  readonly browserPaces = new Map<string, SessionPace>();
   /** What a browser's first hello says besides: what the parts of the server have to offer it. */
   readonly offers: Record<string, unknown> = {};
   /** Told of a browser once it was greeted and before it is shown the screen. */
