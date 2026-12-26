@@ -27,7 +27,7 @@ export const MAX_ANSWER_BYTES = 1_048_576;
 
 /** What to send, and how long it may take. */
 export interface OutboundRequest {
-  method: "GET" | "POST";
+  method: string;
   url: string;
   /** From the egress guard that checked the URL's host. */
   route: EgressRoute;
@@ -41,6 +41,8 @@ export interface OutboundRequest {
   ca?: string | undefined;
   /** Only the status is wanted: what else the answer says is not read, and may be of any length. */
   statusOnly?: boolean | undefined;
+  /** To read no more than this many bytes, and to say in {@link OutboundAnswer.more} whether there are more. */
+  readUpTo?: number | undefined;
   /** Ends it, wherever it has got to. */
   signal?: AbortSignal | undefined;
 }
@@ -55,6 +57,8 @@ export interface OutboundAnswer {
   status: number;
   headers: IncomingHttpHeaders;
   body: Buffer;
+  /** Whether the body goes on after what was asked for. */
+  more: boolean;
 }
 
 /** One end of a request: the endpoint's, or the proxy's. */
@@ -117,7 +121,7 @@ async function exchange(
   connection: Duplex,
   path: string,
   headers: Record<string, string>,
-  { method, body, statusOnly = false }: OutboundRequest,
+  { method, body, statusOnly = false, readUpTo }: OutboundRequest,
 ): Promise<OutboundAnswer> {
   const response = await new Promise<IncomingMessage>((resolve, reject) => {
     const request = httpRequest({ createConnection: () => connection, method, path, headers });
@@ -127,14 +131,24 @@ async function exchange(
   });
   const chunks: Buffer[] = [];
   let length = 0;
+  const most = readUpTo ?? MAX_ANSWER_BYTES;
   for await (const chunk of statusOnly ? [] : response) {
-    length += (chunk as Buffer).length;
-    if (length > MAX_ANSWER_BYTES) {
-      throw new Error(`the answer is longer than ${MAX_ANSWER_BYTES} bytes`);
-    }
     chunks.push(chunk as Buffer);
+    length += (chunk as Buffer).length;
+    if (length > most) {
+      break;
+    }
   }
-  return { status: response.statusCode as number, headers: response.headers, body: Buffer.concat(chunks) };
+  const more = length > most;
+  if (more && readUpTo === undefined) {
+    throw new Error(`the answer is longer than ${MAX_ANSWER_BYTES} bytes`);
+  }
+  return {
+    status: response.statusCode as number,
+    headers: response.headers,
+    body: Buffer.concat(chunks).subarray(0, most),
+    more,
+  };
 }
 
 /** Send over an open connection to the route's address. */

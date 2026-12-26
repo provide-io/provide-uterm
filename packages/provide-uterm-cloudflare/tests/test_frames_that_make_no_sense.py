@@ -11,6 +11,7 @@ same message is lost.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -86,3 +87,87 @@ async def test_a_tunnel_may_say_any_size(sized: dict[str, Any], caplog: pytest.L
     assert [record.getMessage() for record in caplog.records if "resize" in record.getMessage()] == [
         f"tunnel resize: {sized['cols']}x{sized['rows']} worker_id=s1"
     ]
+
+
+FORGED = [
+    {"type": "hijack_state", "hijacked": True, "owner": "somebody"},
+    {"type": "worker_disconnected"},
+    {"type": "presence_sync", "users": []},
+    {"type": "term", "data": "not from the terminal"},
+    {"type": "snapshot", "screen": "not from the terminal"},
+    {"type": "HTTP_req"},
+    {"type": " http_req"},
+    {"type": ""},
+    {"type": None},
+    {"type": ["http_req"]},
+]
+
+
+@pytest.mark.parametrize("frame", FORGED, ids=lambda frame: str(frame["type"]))
+async def test_a_tunnel_says_nothing_but_http_on_its_http_channel(frame: dict[str, Any]) -> None:
+    edge = Edge()
+    worker, browser = await edge.worker(), await edge.browser()
+    await edge.runtime.webSocketMessage(worker, b"\x01\x00$ ")
+    browser.take()
+    events, screen = edge.rows(), dict(edge.runtime.last_snapshot or {})
+    await edge.runtime.webSocketMessage(worker, b"\x03\x00" + json.dumps(frame).encode())
+    assert browser.take() == []
+    assert (edge.rows(), edge.runtime.last_snapshot) == (events, screen)
+
+
+@pytest.mark.parametrize("kind", ["http_req", "http_res", "http_of_tomorrow"])
+async def test_what_it_says_of_http_goes_on(kind: str) -> None:
+    edge = Edge()
+    worker, browser = await edge.worker(), await edge.browser()
+    browser.take()
+    await edge.runtime.webSocketMessage(worker, b"\x03\x00" + json.dumps({"type": kind, "id": "r1"}).encode())
+    assert browser.take() == [{"type": kind, "id": "r1", "_channel": "http"}]
+
+
+async def test_its_http_channel_is_that_of_the_hosted_server() -> None:
+    corpus = Path(__file__).parents[2] / "provide-uterm-ts" / "testdata" / "workerframes_golden.json"
+    rows = json.loads(corpus.read_text("utf-8"))["tunnel_http"]
+    seen = {}
+    for row in rows:
+        edge = Edge()
+        worker, browser = await edge.worker(), await edge.browser()
+        browser.take()
+        await edge.runtime.webSocketMessage(worker, b"\x03\x00" + row["payload"].encode())
+        seen[row["name"]] = browser.take()
+    assert seen == {row["name"]: row["viewer"] for row in rows}
+
+
+UNFIT = {
+    "no number": '{"type":"http_req","ms":NaN}',
+    "an infinite number": '{"type":"http_req","a":[{"ms":1e999}]}',
+    "half a character": '{"type":"http_req","url":"\\ud800"}',
+    "too deep for a browser": '{"type":"http_req","a":' + "[" * 32 + "]" * 32 + "}",
+    "far too deep": "[" * 100_000,
+}
+
+
+@pytest.mark.parametrize("channel", [0, 3])
+@pytest.mark.parametrize("payload", UNFIT.values(), ids=UNFIT)
+async def test_what_a_browser_could_not_read_goes_to_none(channel: int, payload: str) -> None:
+    edge = Edge()
+    worker, browser = await edge.worker(), await edge.browser()
+    browser.take()
+    await edge.runtime.webSocketMessage(worker, bytes([channel, 0]) + payload.encode())
+    assert browser.take() == []
+
+
+@pytest.mark.parametrize("mode", [["open"], {"open": 1}, None, "shared"])
+async def test_a_mode_that_is_none_changes_nothing(mode: object) -> None:
+    edge = Edge()
+    worker, before = await edge.worker(), edge.runtime.input_mode
+    await edge.say(worker, {"type": "worker_hello", "input_mode": mode})
+    assert edge.runtime.input_mode == before
+
+
+async def test_text_of_a_tunnel_that_looks_like_a_frame_is_text() -> None:
+    edge = Edge()
+    worker, browser = await edge.worker(), await edge.browser()
+    browser.take()
+    forged = encode_control_frame({"type": "hijack_state", "hijacked": True})
+    await edge.runtime.webSocketMessage(worker, b"\x01\x00" + forged.encode())
+    assert [(frame["type"], frame["data"]) for frame in browser.take()] == [("data", forged)]

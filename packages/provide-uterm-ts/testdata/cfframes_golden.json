@@ -273,6 +273,19 @@
         ]
       },
       "limits": {},
+      "name": "worker hello with a mode that is a list",
+      "raw": "\u0010\u000200000038:{\"type\":\"worker_hello\",\"input_mode\":[\"open\"],\"ts\":12.25}"
+    },
+    {
+      "browser": {
+        "frames": [
+          {
+            "ts": 12.25,
+            "type": "worker_hello"
+          }
+        ]
+      },
+      "limits": {},
       "name": "worker hello with a mode nobody knows",
       "raw": "\u0010\u000200000038:{\"type\":\"worker_hello\",\"input_mode\":\"shared\",\"ts\":12.25}"
     },
@@ -1188,6 +1201,300 @@
       "worker": {
         "error": "input too large"
       }
+    }
+  ],
+  "to_agent": [
+    {
+      "frame": "01006c730d",
+      "message": {
+        "data": "ls\r",
+        "ts": 12.25,
+        "type": "input"
+      },
+      "name": "what is typed"
+    },
+    {
+      "frame": "01000200",
+      "message": {
+        "data": "\u0002\u0000",
+        "ts": 12.25,
+        "type": "input"
+      },
+      "name": "a header that is typed"
+    },
+    {
+      "frame": "0100c3bcf09f9880",
+      "message": {
+        "data": "ü😀",
+        "ts": 12.25,
+        "type": "input"
+      },
+      "name": "a character of several bytes"
+    },
+    {
+      "frame": "03007b2274797065223a22687474705f616374696f6e222c226964223a227231222c22616374696f6e223a22666f7277617264227d",
+      "message": {
+        "action": "forward",
+        "id": "r1",
+        "type": "http_action"
+      },
+      "name": "an answer to a request"
+    },
+    {
+      "frame": "03007b2274797065223a22687474705f696e746572636570745f746f67676c65222c22656e61626c6564223a747275657d",
+      "message": {
+        "enabled": true,
+        "type": "http_intercept_toggle"
+      },
+      "name": "to stop requests"
+    },
+    {
+      "frame": "03007b2274797065223a22687474705f696e73706563745f746f67676c65222c22656e61626c6564223a66616c73657d",
+      "message": {
+        "enabled": false,
+        "type": "http_inspect_toggle"
+      },
+      "name": "to show requests"
+    },
+    {
+      "frame": null,
+      "message": {
+        "action": "pause",
+        "lease_s": 60,
+        "owner": "me",
+        "ts": 12.25,
+        "type": "control"
+      },
+      "name": "a pause"
+    },
+    {
+      "frame": null,
+      "message": {
+        "req_id": "r1",
+        "ts": 12.25,
+        "type": "snapshot_req"
+      },
+      "name": "a wish for the screen"
+    },
+    {
+      "frame": null,
+      "message": {
+        "req_id": "r1",
+        "ts": 12.25,
+        "type": "analyze_req"
+      },
+      "name": "a wish for an analysis"
+    }
+  ],
+  "tunnel_http": [
+    {
+      "name": "a request",
+      "payload": "{\"type\":\"http_req\",\"id\":\"r1\"}",
+      "sent": [
+        {
+          "_channel": "http",
+          "id": "r1",
+          "type": "http_req"
+        }
+      ]
+    },
+    {
+      "name": "an answer",
+      "payload": "{\"type\":\"http_res\",\"id\":\"r1\",\"status\":200}",
+      "sent": [
+        {
+          "_channel": "http",
+          "id": "r1",
+          "status": 200,
+          "type": "http_res"
+        }
+      ]
+    },
+    {
+      "name": "a type of tomorrow",
+      "payload": "{\"type\":\"http_of_tomorrow\"}",
+      "sent": [
+        {
+          "_channel": "http",
+          "type": "http_of_tomorrow"
+        }
+      ]
+    },
+    {
+      "name": "the beginning alone",
+      "payload": "{\"type\":\"http\"}",
+      "sent": [
+        {
+          "_channel": "http",
+          "type": "http"
+        }
+      ]
+    },
+    {
+      "name": "a channel of its own",
+      "payload": "{\"type\":\"http_req\",\"_channel\":\"term\"}",
+      "sent": [
+        {
+          "_channel": "http",
+          "type": "http_req"
+        }
+      ]
+    },
+    {
+      "name": "a hijack that is none",
+      "payload": "{\"type\":\"hijack_state\",\"hijacked\":true,\"owner\":\"me\"}",
+      "sent": []
+    },
+    {
+      "name": "a worker that did not leave",
+      "payload": "{\"type\":\"worker_disconnected\"}",
+      "sent": []
+    },
+    {
+      "name": "text that is not the terminal's",
+      "payload": "{\"type\":\"term\",\"data\":\"x\"}",
+      "sent": []
+    },
+    {
+      "name": "a screen that is not the terminal's",
+      "payload": "{\"type\":\"snapshot\",\"screen\":\"x\"}",
+      "sent": []
+    },
+    {
+      "name": "a type in capitals",
+      "payload": "{\"type\":\"HTTP_req\"}",
+      "sent": []
+    },
+    {
+      "name": "a type after a space",
+      "payload": "{\"type\":\" http_req\"}",
+      "sent": []
+    },
+    {
+      "name": "an empty type",
+      "payload": "{\"type\":\"\"}",
+      "sent": []
+    },
+    {
+      "name": "a type that is null",
+      "payload": "{\"type\":null}",
+      "sent": []
+    },
+    {
+      "name": "a type that is a list",
+      "payload": "{\"type\":[\"http_req\"]}",
+      "sent": []
+    },
+    {
+      "name": "no type",
+      "payload": "{\"id\":\"r1\"}",
+      "sent": [
+        {
+          "_channel": "http",
+          "id": "r1"
+        }
+      ]
+    },
+    {
+      "name": "a list",
+      "payload": "[]",
+      "sent": []
+    },
+    {
+      "name": "no JSON",
+      "payload": "{",
+      "sent": []
+    },
+    {
+      "name": "a number that is none",
+      "payload": "{\"type\":\"http_req\",\"ms\":NaN}",
+      "sent": []
+    },
+    {
+      "name": "an infinite number, deep inside",
+      "payload": "{\"type\":\"http_req\",\"a\":[{\"ms\":1e999}]}",
+      "sent": []
+    },
+    {
+      "name": "half a character",
+      "payload": "{\"type\":\"http_req\",\"url\":\"\\ud800\"}",
+      "sent": []
+    },
+    {
+      "name": "as deep as a browser reads",
+      "payload": "{\"type\":\"http_req\",\"a\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+      "sent": [
+        {
+          "_channel": "http",
+          "a": [
+            [
+              [
+                [
+                  [
+                    [
+                      [
+                        [
+                          [
+                            [
+                              [
+                                [
+                                  [
+                                    [
+                                      [
+                                        [
+                                          [
+                                            [
+                                              [
+                                                [
+                                                  [
+                                                    [
+                                                      [
+                                                        [
+                                                          [
+                                                            [
+                                                              [
+                                                                [
+                                                                  [
+                                                                    [
+                                                                      []
+                                                                    ]
+                                                                  ]
+                                                                ]
+                                                              ]
+                                                            ]
+                                                          ]
+                                                        ]
+                                                      ]
+                                                    ]
+                                                  ]
+                                                ]
+                                              ]
+                                            ]
+                                          ]
+                                        ]
+                                      ]
+                                    ]
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ],
+          "type": "http_req"
+        }
+      ]
+    },
+    {
+      "name": "deeper than a browser reads",
+      "payload": "{\"type\":\"http_req\",\"a\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+      "sent": []
     }
   ]
 }
