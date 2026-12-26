@@ -20,11 +20,16 @@ using Provide.Uterm.Screen;
 
 namespace Provide.Uterm.Manager;
 
-public sealed class ManagerConfig
+public sealed partial class ManagerConfig
 {
     public string Host { get; set; } = "127.0.0.1";
     public int Port { get; set; } = 8790;
     public string? AuthToken { get; set; }
+    public string AuthTokenEnvVar { get; set; } = ManagerAuth.TokenEnvVar;
+    public string AuthWorkerTokenEnvVar { get; set; } = "UTERM_MANAGER_WORKER_TOKEN";
+    public bool EnforcePerAgentWorkerToken { get; set; }
+    public HashSet<string> PublicPaths { get; set; } = ["/", "/dashboard", "/hijack", "/hijack/", "/hijack/hijack.html"];
+    public List<string> PublicPrefixes { get; set; } = ["/static/", "/hijack/assets/"];
     public string LogDir { get; set; } = ".uterm-manager-logs";
     public List<string> CorsOrigins { get; set; } = new() { "http://127.0.0.1:8790" };
 }
@@ -48,6 +53,10 @@ public sealed partial class AgentManager
     private readonly ConcurrentDictionary<string, AgentRecord> _agents = new();
     private readonly ConcurrentQueue<Dictionary<string, object?>> _timeseries = new();
     private readonly ManagerConfig _cfg;
+
+    internal event Action? Changed;
+    internal void Announce() => Changed?.Invoke();
+    internal int Clients;
 
     public AgentManager(ManagerConfig? cfg = null) => _cfg = cfg ?? new ManagerConfig();
 
@@ -78,6 +87,7 @@ public sealed partial class AgentManager
             ["agent_id"] = id,
             ["worker_type"] = workerType,
         });
+        Announce();
         return rec;
     }
 
@@ -91,6 +101,7 @@ public sealed partial class AgentManager
             ["event"] = "stop",
             ["agent_id"] = agentId,
         });
+        Announce();
         return true;
     }
 
@@ -129,6 +140,7 @@ public sealed partial class ManagerServer : IAsyncDisposable
     private bool _onlyHere;
     private HashSet<string> _origins = [];
     private string? _token;
+    private string? _workerToken;
 
     public ManagerServer(AgentManager manager) => _manager = manager;
 
@@ -149,6 +161,7 @@ public sealed partial class ManagerServer : IAsyncDisposable
     {
         var cfg = _manager.Config;
         _token = ManagerAuth.TokenFor(cfg, Getenv);
+        _workerToken = Getenv(cfg.AuthWorkerTokenEnvVar)?.Trim();
         _onlyHere = _token is null && !ManagerAuth.OptedOut(Getenv);
         IEnumerable<string> origins = Getenv("UTERM_CORS_ORIGINS") is { Length: > 0 } named
             ? named.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
@@ -227,6 +240,11 @@ public sealed partial class ManagerServer : IAsyncDisposable
         try
         {
             if (!await AcceptPageAsync(ctx).ConfigureAwait(false)) return;
+            if (ctx.WebSockets.IsWebSocketRequest)
+            {
+                await SocketAsync(ctx).ConfigureAwait(false);
+                return;
+            }
             if (!Authorize(ctx))
             {
                 await WriteResponse(ctx, 401, new { error = "Unauthorized" }).ConfigureAwait(false);
@@ -322,8 +340,12 @@ public sealed partial class ManagerServer : IAsyncDisposable
     {
         // A browser asks what it may send before it sends the token.
         if (_token is null || ctx.Request.Method == "OPTIONS") return true;
-        return ManagerAuth.IsOperator(
-            ManagerAuth.Presented(ctx.Request.Headers["Authorization"], ctx.Request.Headers["X-Api-Token"]), _token);
+        var cfg = _manager.Config;
+        var path = ctx.Request.Path.Value ?? "";
+        if (cfg.PublicPaths.Contains(path) || cfg.PublicPrefixes.Any(p => path.StartsWith(p, StringComparison.Ordinal))) return true;
+        return ManagerAuth.Allows(
+            ManagerAuth.Presented(ctx.Request.Headers.Authorization, ctx.Request.Headers["X-Api-Token"]),
+            _token, ctx.Request.Method, path, _workerToken, _workerToken, cfg.EnforcePerAgentWorkerToken);
     }
 
     private static async Task<Dictionary<string, object?>> ReadBody(HttpContext ctx)

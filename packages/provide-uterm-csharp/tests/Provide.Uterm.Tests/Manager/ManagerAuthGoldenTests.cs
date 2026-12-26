@@ -123,3 +123,74 @@ public sealed class ManagerAuthGoldenTests
         }
     }
 }
+
+public sealed class ManagerAuthSocketTests
+{
+    [Fact]
+    public async Task Both_sockets_close_without_an_operator_token()
+    {
+        await using var server = new ManagerServer(new AgentManager(new ManagerConfig { Port = 0, AuthToken = "operator" }));
+        await server.StartAsync();
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        foreach (var path in new[] { "/ws/swarm", "/ws/mcp-client" })
+        {
+            using var client = new System.Net.WebSockets.ClientWebSocket();
+            await client.ConnectAsync(new UriBuilder(server.BaseAddress!) { Scheme = "ws", Path = path }.Uri, stop.Token);
+            var close = await client.ReceiveAsync(new ArraySegment<byte>(new byte[1024]), stop.Token);
+            Assert.Equal(4403, (int?)close.CloseStatus);
+        }
+    }
+
+    [Fact]
+    public async Task A_worker_may_only_report_for_itself()
+    {
+        await using var server = new ManagerServer(new AgentManager(new ManagerConfig { Port = 0, AuthToken = "operator" }))
+        {
+            Getenv = name => name == "UTERM_MANAGER_WORKER_TOKEN" ? Golden("manager_auth_golden.json", "secret").GetString() : null,
+        };
+        await server.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Text(Golden("manager_auth_golden.json", "derived")[0], "token"));
+        using var own = await http.PostAsync("/agent/agent-1/register", new StringContent("{}"));
+        Assert.NotEqual(401, (int)own.StatusCode);
+        using var other = await http.PostAsync("/agent/agent-2/register", new StringContent("{}"));
+        Assert.Equal(401, (int)other.StatusCode);
+        using var control = await http.PostAsync("/agent/agent-1/pause", null);
+        Assert.Equal(401, (int)control.StatusCode);
+    }
+}
+
+public sealed class ManagerAuthWorkerGoldenTests
+{
+    [Fact]
+    public void Worker_scope_and_credentials_match_the_reference()
+    {
+        const string file = "manager_auth_golden.json";
+        foreach (var row in Rows(file, "derived", 9))
+            Assert.Equal(Text(row, "token"), ManagerAuth.Derive(Text(row, "secret")!, Text(row, "agent_id")!));
+        foreach (var row in Rows(file, "routes", 18))
+            Assert.Equal(Text(row, "agent_id"), ManagerAuth.ReportingAgent(Text(row, "method"), Text(row, "path")!));
+
+        var token = Golden(file, "operator_token").GetString()!;
+        var fleet = Golden(file, "fleet_token").GetString()!;
+        var secret = Golden(file, "secret").GetString()!;
+        var tokens = new Dictionary<string, string>
+        {
+            ["the operator token"] = token,
+            ["the fleet token"] = fleet,
+            ["this agent's own derived token"] = ManagerAuth.Derive(secret, "agent-1"),
+            ["another agent's derived token"] = ManagerAuth.Derive(secret, "agent-2"),
+            ["a token derived under the wrong secret"] = ManagerAuth.Derive("other-secret", "agent-1"),
+            ["no token at all"] = "",
+            ["a token that is nearly the operator's"] = token + " ",
+            ["the operator token in capitals"] = token.ToUpperInvariant(),
+            ["a token that is not ASCII"] = "résumé",
+        };
+        foreach (var row in Rows(file, "authorized", 180))
+        {
+            var allowed = ManagerAuth.Allows(tokens[Text(row, "token")!], token, Text(row, "method"), Text(row, "path")!,
+                fleet, row.GetProperty("has_secret").GetBoolean() ? secret : null, row.GetProperty("enforce_per_agent").GetBoolean());
+            Assert.Equal(row.GetProperty("authorized").GetBoolean(), allowed);
+        }
+    }
+}
