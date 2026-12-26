@@ -78,6 +78,7 @@ async fn private_queue(case: &Value) {
         .start()
         .await;
     let (mut owner, _) = browser(&server, "team", &server.tokens.admin).await;
+    let (mut other, _) = browser(&server, "team", &server.tokens.admin).await;
     let token = token("second", "admin", json!({}));
     let mut guest = Peer::new(
         server
@@ -90,6 +91,7 @@ async fn private_queue(case: &Value) {
     assert_eq!(roster["config"]["auto_transfer_idle_s"], 1);
     owner.send(json!({"type":"control_request"})).await;
     guest.until("control_transfer").await;
+    other.until("control_transfer").await;
     owner.until("control_transfer").await;
     guest
         .send(json!({"type":"queued_input","keys":case["keys"]}))
@@ -98,6 +100,11 @@ async fn private_queue(case: &Value) {
         guest.until("presence_update").await["queued_keys"],
         case["display"]
     );
+    let warning = other
+        .until_any(&["auto_transfer_warning", "control_transfer"])
+        .await;
+    assert_eq!(warning["type"], "auto_transfer_warning");
+    assert_eq!(warning["seconds_remaining"], 1);
     let transfer = guest.until("control_transfer").await;
     assert_eq!(transfer["queued_keys"], case["transfer"]);
     assert_eq!(transfer["reason"], "auto_idle");

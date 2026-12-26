@@ -55,6 +55,7 @@ struct Participant {
 #[derive(Clone, Default)]
 pub(super) struct Turns {
     tabs: HashMap<BrowserConn, String>,
+    revision: u64,
     store: Option<Arc<PresenceStore>>,
     owner: Option<Participant>,
     waiting: VecDeque<Participant>,
@@ -74,7 +75,8 @@ fn eligible(state: &WorkerTermState, who: &BrowserConn) -> bool {
 }
 
 struct Notice {
-    target: BrowserConn,
+    recipients: Vec<BrowserConn>,
+    revision: u64,
     frame: Event,
     public: Option<Event>,
 }
@@ -92,6 +94,7 @@ impl Turns {
             store.clear_owner();
         }
         *self = Self {
+            revision: self.revision.wrapping_add(1),
             tabs: std::mem::take(&mut self.tabs),
             ..Self::default()
         };
@@ -112,6 +115,7 @@ impl Turns {
                     owner.socket = other.clone();
                 } else {
                     self.owner = None;
+                    self.revision = self.revision.wrapping_add(1);
                     if let Some(store) = &self.store {
                         store.clear_owner();
                     }
@@ -146,7 +150,8 @@ impl Turns {
         suffix.reverse();
         pending.keys = suffix.into_iter().collect();
         Some(Notice {
-            target: pending.socket.clone(),
+            recipients: vec![pending.socket.clone()],
+            revision: self.revision,
             frame: object(
                 json!({"type":"presence_update","user_id":pending.user,"queued_keys":encode_keys_display(&pending.keys)}),
             ),
@@ -184,10 +189,12 @@ impl Turns {
             frame.insert("queued_keys".into(), sent.into());
         }
         self.owner = next;
+        self.revision = self.revision.wrapping_add(1);
         self.idle_at = now;
         self.warned = false;
         Some(Notice {
-            target,
+            recipients: vec![target],
+            revision: self.revision,
             frame,
             public: Some(public),
         })
@@ -297,34 +304,29 @@ impl TermHub {
     }
 
     async fn announce_turn(&self, id: &str, arrival: Arrival, notice: Notice) {
-        let target = &notice.target;
-        let owner = notice
-            .frame
-            .get("to_user_id")
-            .and_then(serde_json::Value::as_str)
-            .filter(|s| !s.is_empty() && notice.public.is_some());
-        let _ = self
-            .broadcast_while(
-                id,
-                &notice.frame,
-                |ws| ws == target,
-                |st| {
-                    st.worker_arrival == arrival
-                        && eligible(st, target)
-                        && (owner.is_none() || st.turns.holds(target))
-                },
-            )
-            .await;
+        let current = |st: &WorkerTermState| {
+            st.worker_arrival == arrival && st.turns.revision == notice.revision
+        };
         if let Some(public) = notice.public {
             let _ = self
                 .broadcast_while(
                     id,
                     &public,
-                    |ws| ws != target && !ws.socket().only_watches(),
-                    |st| st.worker_arrival == arrival,
+                    |ws| !notice.recipients.contains(ws) && !ws.socket().only_watches(),
+                    current,
                 )
                 .await;
         }
+        // The public send can yield to a disconnect, role change, or another
+        // transfer. Check that the same turn is still current before delivery.
+        let _ = self
+            .broadcast_while(
+                id,
+                &notice.frame,
+                |ws| notice.recipients.contains(ws) && !ws.socket().only_watches(),
+                |st| current(st) && notice.recipients.iter().any(|ws| eligible(st, ws)),
+            )
+            .await;
     }
 
     async fn wait_for_turn(&self, id: &str, arrival: Arrival, timer: &CancellationToken) {
@@ -353,7 +355,8 @@ impl TermHub {
                     );
                     return Some((
                         Some(Notice {
-                            target: owner.socket.clone(),
+                            recipients: turn.tabs.iter().filter(|(_, user)| **user == owner.user).map(|(ws, _)| ws.clone()).collect(),
+                            revision: turn.revision,
                             frame,
                             public: None,
                         }),

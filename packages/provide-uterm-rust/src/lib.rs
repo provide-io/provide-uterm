@@ -23,7 +23,7 @@ mod server_suites;
 
 #[cfg(not(mutation_slice))]
 pub mod annotation;
-#[cfg(any(not(mutation_slice), mutation_server))]
+#[cfg(not(mutation_core))]
 pub mod ansi;
 #[cfg_attr(
     all(mutation_slice, not(mutation_server)),
@@ -60,7 +60,7 @@ pub mod embed;
 pub mod emulator;
 #[cfg(not(mutation_core))]
 pub mod fanout;
-#[cfg(any(not(mutation_slice), mutation_server))]
+#[cfg(not(mutation_core))]
 pub mod fileio;
 #[cfg(not(mutation_slice))]
 pub mod filters;
@@ -117,7 +117,7 @@ pub mod termsession;
 mod testlog;
 #[cfg(any(not(mutation_slice), mutation_server))]
 pub mod transports;
-#[cfg(any(not(mutation_slice), mutation_server))]
+#[cfg(not(mutation_core))]
 pub mod tunnel;
 #[cfg(any(not(mutation_slice), mutation_server))]
 pub mod tunnelclient;
@@ -125,5 +125,5 @@ pub mod tunnelclient;
 pub mod vnc;
 #[cfg(any(not(mutation_slice), mutation_server))]
 pub mod vt;
-#[cfg(any(not(mutation_slice), mutation_server))]
+#[cfg(not(mutation_core))]
 mod wsalive;
