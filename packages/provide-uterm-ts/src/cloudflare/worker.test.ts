@@ -469,7 +469,7 @@ describe("a session that is asked for", () => {
     expect(((await connect(edge, body(MAX_BODY_BYTES))) as [number])[0]).toBe(200);
     expect(await connect(edge, body(MAX_BODY_BYTES + 1))).toEqual([413, { error: "request body too large" }]);
     // What every server reads.
-    expect(MAX_BODY_BYTES).toBe(2 * 1024 * 1024);
+    expect(MAX_BODY_BYTES).toBe(loadGolden<{ max_body_bytes: number }>("jsonnesting_golden.json").max_body_bytes);
     // Also when nothing is said of its length.
     const stream = new Response("x".repeat(MAX_BODY_BYTES + 1)).body;
     const sent = { method: "POST", body: stream, duplex: "half" } as RequestInit;
