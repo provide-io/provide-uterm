@@ -109,7 +109,10 @@ public sealed class CaptureRelayTests
         var bridge = new UtermServer.PamBridge(id, world.Hub, tunnel, writable, ct);
         try
         {
+            Assert.False(bridge.OnlyWatches);
             await bridge.StartAsync(http, ct);
+            await bridge.SendTextAsync(Provide.Uterm.ControlChannel.ControlChannelCodec.EncodeControlFrame(
+                new Dictionary<string, object?> { ["type"] = "hijack_state" }), ct);
             var peer = await desk.Opened.WaitAsync(ct);
             await peer.UntilAsync(far => far.Frames.Any(frame => frame.Channel == 1 &&
                 System.Text.Encoding.UTF8.GetString(frame.Payload).Contains("one\r\ntwo", StringComparison.Ordinal)));
