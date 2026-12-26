@@ -8,8 +8,7 @@ use serde_json::{json, Value};
 use super::obj;
 use crate::deckmux::protocol::Message;
 use crate::deckmux::{
-    identity_as_principal, AnonConn, Broadcaster, Conn, DeckMuxError, DeckMuxPresence, Principal,
-    QueueMode, ResolvedIdentity,
+    AnonConn, Broadcaster, Conn, DeckMuxError, DeckMuxPresence, Principal, QueueMode,
 };
 #[cfg(not(mutation_core))]
 use crate::hub::encode_worker_frame;
@@ -146,21 +145,6 @@ fn connect_principal_variants() {
     assert_eq!(
         user("w3", &Named("sre:carol", Some("")))["name"],
         "sre:carol"
-    );
-    let principal = identity_as_principal(ResolvedIdentity {
-        subject: "sre:alice".into(),
-        claims: obj(json!({"display_name": "Alice Smith"})),
-        fingerprint: "SHA256:abc".into(),
-    });
-    let u = user("w4", &principal);
-    assert_eq!(
-        (&u["user_id"], &u["name"], &u["initials"], &u["role"]),
-        (
-            &json!("/sre:alice"),
-            &json!("Alice Smith"),
-            &json!("AS"),
-            &json!("admin")
-        )
     );
 }
 

@@ -1,34 +1,30 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Lets a plain telnet or SSH client use a remote terminal: each connection is
-//! bridged to its own WebSocket on a terminal server.
+//! Lets a plain telnet or SSH client use a remote terminal.
 //!
-//! - [`TelnetWsGateway`] negotiates the client's terminal type and environment,
+//! - [`TelnetWsGateway`] bridges each connection to its own WebSocket on a
+//!   terminal server. It negotiates the client's terminal type and environment,
 //!   takes telnet out of its input, and gives its output telnet line ends.
-//! - [`SshWsGateway`] authenticates by public key where a resolver knows the
-//!   keys, and tells the upstream who connected.
+//!   It reconnects a WebSocket that drops, resumes the session with the token
+//!   the upstream issued, and follows same-origin redirects. It cannot tell its
+//!   clients apart, so it listens on loopback only unless told otherwise.
+//! - [`SshGateway`] lets people into a `uterm` server by the keys they have
+//!   registered there, and is known to that server by [`GatewayKeys`].
 //!
-//! Both reconnect a WebSocket that drops, resume the session with the token the
-//! upstream issued, and follow same-origin redirects. Every client is untrusted:
-//! connections, sessions, credentials, buffers and waits are all bounded, see
-//! [`GatewayLimits`].
-//!
-//! A gateway that cannot tell its clients apart (telnet always, SSH unless it
-//! requires a known key) only listens on loopback unless told otherwise.
+//! Every client is untrusted: connections, sessions, credentials, buffers and
+//! waits are all bounded, see [`GatewayLimits`].
 
 mod ask;
 mod control;
 mod dial;
 mod doorway;
-mod host_key;
 mod iac;
 mod key_files;
 mod limits;
 mod login;
 mod pump;
 mod server_client;
-mod ssh;
 mod telnet;
 mod token_file;
 mod visit;
@@ -51,13 +47,11 @@ pub use crate::client::wsconn::WsConnectError;
 pub(crate) use ask::Server;
 pub use ask::ServerAddressError;
 pub use control::{apply_redirect, ResumeToken, TextEncoding, UpstreamDecoder, UpstreamEvent};
-pub use host_key::{HostKey, HostKeyError};
 pub use iac::{derive_colormode, strip_iac, IacNegotiator, IacOutput, MAX_SUBNEGOTIATION_BYTES};
 pub use key_files::{GatewayKeys, KeyFileError, HOST_KEY_FILE, PASS_KEY_FILE};
 pub use limits::{is_loopback_bind_host, ConnectionLimiter, ConnectionSlot, GatewayLimits};
 pub use login::SshGateway;
 pub use server_client::GatewayServerError;
-pub use ssh::{SshGatewayOptions, SshWsGateway};
 pub use telnet::{TelnetGatewayOptions, TelnetWsGateway};
 pub use token_file::{parse_token_record, TokenFile};
 
@@ -94,9 +88,6 @@ pub enum GatewayError {
         /// `telnet` or `SSH`.
         protocol: &'static str,
     },
-    /// No host key.
-    #[error(transparent)]
-    HostKey(#[from] HostKeyError),
     /// The address cannot be listened on.
     #[error("cannot listen on {host} port {port}: {source}")]
     Bind {

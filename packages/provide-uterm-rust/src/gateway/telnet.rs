@@ -15,7 +15,7 @@ use tokio::time::Instant;
 
 use super::control::append_colormode;
 use super::iac::IacNegotiator;
-use super::pump::{Bytestream, Protocol, Session, READ_BYTES};
+use super::pump::{Bytestream, Session, READ_BYTES};
 use super::token_file::TokenFile;
 use super::{bind, serve, ConnectionLimiter, GatewayError, GatewayLimits, UpstreamOptions, LOGGER};
 
@@ -153,7 +153,7 @@ impl Shared {
         Session::new(
             Bytestream(reader),
             Bytestream(writer),
-            Protocol::Telnet(negotiator),
+            negotiator,
             &options.upstream,
             &options.limits,
         )
