@@ -20,6 +20,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc"
 	pb "github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc/gen/litevirt/v1"
 )
 
@@ -76,6 +77,12 @@ func (c *console) CloseSend() error {
 	return nil
 }
 
+// Close is the end of the connection to it.
+func (c *console) Close() error {
+	close(c.hungUp)
+	return nil
+}
+
 func (c *console) has(what []byte) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -121,8 +128,12 @@ func relayedAfter(t *testing.T, change func(*testServer)) (*testServer, *hub.Man
 	far := &console{pictures: make(chan []byte, 1), left: make(chan struct{}), hungUp: make(chan struct{})}
 	before := humanVncDial
 	t.Cleanup(func() { humanVncDial = before })
-	humanVncDial = func(context.Context, *Server, *graphical.Definition) (grpc.ClientConnInterface, string, func() error, *consoleRefusal) {
-		return far, "vm1", func() error { close(far.hungUp); return nil }, nil
+	humanVncDial = func(ctx context.Context, _ *Server, _ *graphical.Definition) (vnc.HumanConsole, *consoleRefusal) {
+		screen, err := vnc.OpenLitevirtConsole(ctx, far, "vm1")
+		if err != nil {
+			return nil, &consoleRefusal{detail: err.Error()}
+		}
+		return &litevirtScreen{screen, far}, nil
 	}
 	base, stop := wsServer(t, ts)
 	t.Cleanup(stop)

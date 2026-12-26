@@ -203,15 +203,15 @@ class _Answer:
 
     def can_end(self) -> bool:
         """Whether it can still be said that this has ended."""
-        return self._state in (_AHEAD, _STREAMS)
+        return self._state != _PASSES
 
     async def end(self, end: End) -> None:
-        if self._state == _STREAMS:
-            body, start = last_event(end), None
-        else:
+        if self._state == _AHEAD:
             body = json.dumps({"detail": end.detail}).encode()
             headers = [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]
             start = {"type": "http.response.start", "status": end.status, "headers": headers}
+        else:
+            body, start = last_event(end), None
         # Whoever has gone away already need not be told.
         with contextlib.suppress(Exception):
             if start is not None:

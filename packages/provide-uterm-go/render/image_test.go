@@ -152,22 +152,6 @@ func TestImageToANSIFramesSizeLimits(t *testing.T) {
 	}
 }
 
-func TestResizeBilinearGradient(t *testing.T) {
-	// A 2×1 black/white image scaled to 4×1 must interpolate monotonically.
-	img := image.NewRGBA(image.Rect(0, 0, 2, 1))
-	img.Set(0, 0, color.RGBA{A: 255})
-	img.Set(1, 0, color.RGBA{R: 255, G: 255, B: 255, A: 255})
-	out := resizeBilinear(img, 4, 1)
-	for i := 1; i < 4; i++ {
-		if out[i].R < out[i-1].R {
-			t.Fatalf("not monotone: %v", out)
-		}
-	}
-	if out[0].R > 64 || out[3].R < 192 {
-		t.Fatalf("endpoints off: %v", out)
-	}
-}
-
 // aGIF is an animation of n pictures of that size.
 func aGIF(t *testing.T, n, width, height int) []byte {
 	t.Helper()

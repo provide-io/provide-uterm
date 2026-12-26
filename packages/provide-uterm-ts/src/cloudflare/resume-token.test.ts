@@ -46,6 +46,9 @@ const golden = loadGolden<{
   scenarios: Scenario[];
   restarts: Scenario[];
 }>("resumerights_golden.json");
+const { tokens: OF_BOTH_WORKERS } = loadGolden<{
+  tokens: { name: string; token: string; visitor: Visitor }[];
+}>("cfresumetoken_golden.json");
 
 const principal = { subjectId: "ann", roles: ["admin"], tenantId: "acme", issuer: "https://idp" };
 const link = { role: "admin", digest: "a1" } as const;
@@ -53,6 +56,16 @@ const isFor = (one: Visitor, other: Visitor): boolean =>
   isResumeTokenOf(resumeTokenFor(JSON.stringify(one)), JSON.stringify(other));
 
 describe("a resume token", () => {
+  it.each(OF_BOTH_WORKERS)("is taken as the other Worker writes it, for $name", ({ token }) => {
+    // They have their random part in common, so whoever has the same mark is the same.
+    for (const other of OF_BOTH_WORKERS) {
+      expect([other.name, isResumeTokenOf(token, JSON.stringify(other.visitor))]).toEqual([
+        other.name,
+        other.token === token,
+      ]);
+    }
+  });
+
   it.each<[string, Visitor, Visitor, boolean]>([
     ["the same person, whatever else is new", { principal }, { principal: { ...principal, roles: [] }, link }, true],
     ["another person", { principal }, { principal: { ...principal, subjectId: "bob" } }, false],

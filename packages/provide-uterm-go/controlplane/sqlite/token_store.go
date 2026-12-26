@@ -60,19 +60,20 @@ func (s *tokenStore) GetSessionToken(
 func (s *tokenStore) CreateResumeToken(ctx context.Context, rec cp.ResumeTokenRecord) error {
 	_, err := s.conn.ExecContext(ctx, `
             INSERT INTO cp_resume_tokens(
-                token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at
+                token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at, holder
             )
-            VALUES(?, ?, ?, ?, ?, ?, ?)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(token_value) DO UPDATE SET
                 session_id = excluded.session_id,
                 role = excluded.role,
                 created_at = excluded.created_at,
                 expires_at = excluded.expires_at,
                 was_hijack_owner = excluded.was_hijack_owner,
-                revoked_at = excluded.revoked_at
+                revoked_at = excluded.revoked_at,
+                holder = excluded.holder
             `,
 		rec.TokenValue, rec.SessionID, rec.Role, rec.CreatedAt, rec.ExpiresAt,
-		boolToInt(rec.WasHijackOwner), rec.RevokedAt)
+		boolToInt(rec.WasHijackOwner), rec.RevokedAt, rec.Holder)
 	return err
 }
 
@@ -127,14 +128,14 @@ func (s *tokenStore) ConsumeResumeToken(
 // and (rec, revoked, nil) otherwise, where revoked reports revoked_at != NULL.
 func (s *tokenStore) scanResume(ctx context.Context, tokenValue string) (*cp.ResumeTokenRecord, bool, error) {
 	row := s.conn.QueryRowContext(ctx,
-		"SELECT token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at "+
+		"SELECT token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at, holder "+
 			"FROM cp_resume_tokens WHERE token_value = ?", tokenValue)
 	var (
 		rec       cp.ResumeTokenRecord
 		hijackInt int64
 	)
 	err := row.Scan(&rec.TokenValue, &rec.SessionID, &rec.Role, &rec.CreatedAt, &rec.ExpiresAt,
-		&hijackInt, &rec.RevokedAt)
+		&hijackInt, &rec.RevokedAt, &rec.Holder)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}

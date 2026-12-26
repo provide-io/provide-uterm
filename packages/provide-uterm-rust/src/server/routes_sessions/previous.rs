@@ -14,12 +14,10 @@ use serde_json::{json, Map, Value};
 use super::blocking;
 use crate::capturestate::{CaptureRecord, CaptureStateStore, PreviousChanges};
 use crate::hub::BrowserConn;
-use crate::pycompat::loads;
 use crate::server::audit::{Audit, SourceIp};
-use crate::server::body::read_body;
+use crate::server::body::json_object;
 use crate::server::{
-    json_of, json_response, ApiError, AppState, AuthPrincipal, SessionId, MAX_BODY_BYTES,
-    SERVER_FAILED,
+    json_of, json_response, ApiError, AppState, AuthPrincipal, SessionId, SERVER_FAILED,
 };
 use crate::serverauth::{Capability, Principal, Role};
 use crate::serverconfig::{
@@ -233,10 +231,7 @@ pub(super) async fn update(
     }
     // Read only now, so that nobody learns from a bad body what they may not.
     let invalid = || ApiError::unprocessable("invalid request body");
-    // Whatever its content type: no foreign page can send a PATCH unasked.
-    let body = read_body(request.into_body(), MAX_BODY_BYTES).await?;
-    let body = std::str::from_utf8(&body).ok();
-    let Some(Value::Object(body)) = body.and_then(|body| loads(body).ok()) else {
+    let Some(body) = json_object(request).await? else {
         return Err(invalid());
     };
     let changes = changes(&kept.definition, &body)?;

@@ -185,7 +185,13 @@ class WebSocketSessionConnector(SessionConnector):
 
     async def handle_input(self, data: str) -> list[dict[str, Any]]:
         if self.is_connected() and self._ws is not None:
-            await self._ws.send(data)
+            try:
+                await self._ws.send(data)
+            except Exception as exc:
+                logger.warning("websocket_connector send failed: %s", exc)
+                said = await self.last_output()
+                self._connected = False
+                return [*said, self._snapshot()]
             self._banner = f"Sent {len(data)} characters upstream."
         return [self._snapshot()]
 

@@ -6,11 +6,12 @@
 /** The shell that a session has in its object: what it answers, how it starts and when it ends. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { KEPT_CHARS } from "../shell/kept-screen.ts";
 import { BANNER, CLEAR_SCREEN, PROMPT } from "../shell/output.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { Deployment, ORIGIN, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
 import { loadGolden } from "../testing/golden.ts";
-import { type DurableObjectNamespace, SHELL_DOWNLOAD_BYTES, SHELL_FRAME_CHARS, SHELL_SCREEN_CHARS } from "./index.ts";
+import { type DurableObjectNamespace, SHELL_DOWNLOAD_BYTES, SHELL_FRAME_CHARS } from "./index.ts";
 
 const SHELL = "ushell-1";
 const PATH = `/api/sessions/${SHELL}`;
@@ -353,9 +354,38 @@ describe("what a session asks of its shell", () => {
     admin.take();
     await app.say(admin, { type: "snapshot_req" });
     expect(admin.take()).toMatchObject([{ type: "snapshot", screen: BANNER + PROMPT }]);
-    await app.told("POST", `${PATH}/clear`);
-    expect(admin.take()).toMatchObject([{ type: "snapshot", prompt_detected: { prompt_id: "ushell_prompt" } }]);
     expect(await app.told("GET", `${PATH}/snapshot`)).toMatchObject({ prompt_id: "ushell_prompt" });
+  });
+
+  it("is to clear the screen, and the line that is typed there", async () => {
+    const { app, admin } = await shell();
+    await app.say(admin, "half");
+    admin.take();
+    expect(await app.told("POST", `${PATH}/clear`)).toMatchObject({ status: 200 });
+    expect(admin.take()).toMatchObject([{ type: "term", data: CLEAR_SCREEN + PROMPT }]);
+    expect(await app.run(admin, "help clear")).toContain("erase the terminal screen");
+    const late = await app.admin();
+    const [screen] = late.take().filter(({ type }) => type === "snapshot");
+    expect(String(screen?.screen).startsWith(`${CLEAR_SCREEN}${PROMPT}help clear\r\n`)).toBe(true);
+  });
+
+  it("is a clear that a shell which was woken shows no new prompt after", async () => {
+    const { app, admin: before } = await shell();
+    await app.say(before, "half");
+    const [admin] = app.evict() as [FakeSocket];
+    await app.quiet();
+    admin.take();
+    await app.told("POST", `${PATH}/clear`);
+    await app.say(admin, "x");
+    expect(said(admin)).toBe(`${CLEAR_SCREEN}${PROMPT}x`);
+  });
+
+  it("is a screen for whoever comes after it was woken, too", async () => {
+    const { app } = await shell();
+    app.evict();
+    await app.quiet();
+    const late = await app.admin();
+    expect(late.take()).toMatchObject([{}, {}, { type: "snapshot", screen: BANNER + PROMPT }]);
   });
 
   it("is what it makes of itself", async () => {
@@ -396,7 +426,7 @@ describe("what a session asks of its shell", () => {
     web(() => new Response(`{"version": 2, "width": 4, "height": 1}\n${output}\n`));
     await app.say(admin, "cast --fps 1000 http://web.example/x\r");
     await vi.waitFor(async () => expect((await screen()).screen.endsWith(PROMPT)).toBe(true));
-    expect((await screen()).screen).toHaveLength(SHELL_SCREEN_CHARS);
+    expect([...(await screen()).screen]).toHaveLength(KEPT_CHARS);
     const pieces = events(app)
       .map(({ data }) => String((data as { data?: string }).data ?? ""))
       .filter((data) => data.includes("é"));

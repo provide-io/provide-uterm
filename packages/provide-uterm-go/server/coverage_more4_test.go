@@ -58,7 +58,7 @@ func TestBrowserConnCloseReportsAPeerThatIgnoresTheClose(t *testing.T) {
 		if err != nil {
 			return
 		}
-		bc := &browserConn{wsBase: wsBase{conn: conn}, closeGrace: grace}
+		bc := &browserConn{wsBase: wsBase{conn: conn, closeGrace: grace}}
 		started := time.Now()
 		err = bc.Close(context.Background(), 4410, "viewer access revoked")
 		if took := time.Since(started); took > grace+time.Second {

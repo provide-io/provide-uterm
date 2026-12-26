@@ -14,6 +14,7 @@ import (
 
 	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -39,7 +40,7 @@ func (s *Server) registerGraphicalTargetRoutes(mux *routetable.Table) {
 func (s *Server) resolveGraphicalScope(
 	w http.ResponseWriter, r *http.Request, capability string,
 ) (graphical.Scope, *serverauth.Principal, bool) {
-	p := s.resolvePrincipal(r)
+	p := principalOf(r)
 	if !s.deps.Authz.HasCapability(p, capability) {
 		detailError(w, http.StatusForbidden, "graphical target access denied")
 		return graphical.Scope{}, nil, false
@@ -123,15 +124,20 @@ func (s *Server) handleGetGraphicalTarget(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, target.PublicCopy())
 }
 
+func graphicalBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	return objectBody(w, r, func() {
+		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, bodyInvalid)
+	})
+}
+
 func (s *Server) handleCreateGraphicalTarget(w http.ResponseWriter, r *http.Request) {
 	scope, p, ok := s.resolveGraphicalScope(w, r, "graphical.target.manage")
 	if !ok {
 		return
 	}
 
-	body, valid := anyObject(r)
-	if !valid {
-		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, "invalid request body")
+	body, ok := graphicalBody(w, r)
+	if !ok {
 		return
 	}
 	if !graphicalKeysAllowed(body) {
@@ -181,9 +187,8 @@ func (s *Server) handleUpdateGraphicalTarget(w http.ResponseWriter, r *http.Requ
 	}
 	targetID := r.PathValue("target_id")
 
-	body, valid := anyObject(r)
-	if !valid {
-		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, "invalid request body")
+	body, ok := graphicalBody(w, r)
+	if !ok {
 		return
 	}
 	if !graphicalKeysAllowed(body) {
@@ -384,7 +389,7 @@ func getIntField(body map[string]any, key string, fallback int) (int, error) {
 	case int:
 		return v, nil
 	case string:
-		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil {
+		if n, err := pynumber.Int(v); err == nil {
 			return n, nil
 		}
 	}
@@ -497,6 +502,16 @@ func toGraphicalDefinition(target serverconfig.GraphicalTargetConfig) (*graphica
 		targetID = generateGraphicalTargetID()
 	}
 
+	config := seedConfig(target)
+	if protocol == graphical.ProtocolRfb {
+		// rfbs:// is no part of the endpoint, but asks for TLS where the config says nothing.
+		plain, secured := graphical.CutTLSScheme(endpoint)
+		if _, said := config["tls"]; secured && !said {
+			config["tls"] = true
+		}
+		endpoint = plain
+	}
+
 	// AddStatic validates and normalizes it.
 	var endpointPtr *string
 	if protocol != graphical.ProtocolMemory {
@@ -516,7 +531,7 @@ func toGraphicalDefinition(target serverconfig.GraphicalTargetConfig) (*graphica
 		Endpoint:    endpointPtr,
 		Width:       clampDimension(target.Width, 640),
 		Height:      clampDimension(target.Height, 480),
-		Config:      seedConfig(target),
+		Config:      config,
 		IsSystem:    true,
 		IsStatic:    true,
 	}

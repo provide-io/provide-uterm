@@ -8,11 +8,12 @@ Object's input-delivery guard so ownership cannot change across worker I/O.
 from __future__ import annotations
 
 import logging
-import secrets
 import time
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.uterm.cloudflare.api._hello import hello_frame
+from provide.uterm.cloudflare.auth.resume_token import is_resume_token_of, resume_token_for
+from provide.uterm.cloudflare.auth.visitor import NOBODY
 
 from provide.uterm.bridge.contracts import MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, negotiate_protocol_version
 
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_OPEN = 1
 _ROLE_RANK = {"viewer": 0, "operator": 1, "admin": 2}
 
 try:
@@ -49,6 +51,9 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
         return
 
     for frame in frames:
+        if getattr(ws, "readyState", _OPEN) != _OPEN:
+            # It was closed from here, and what else came with the message counts no more.
+            return
         if is_worker:
             # Declared str | None (not the narrow wire Literal) so the browser
             # branch below can hold runtime-only control types like "ack".
@@ -342,7 +347,11 @@ async def _handle_resume(runtime: RuntimeProtocol, ws: CFWebSocket, frame: dict[
         record = runtime.store.get_resume_token(old_token)
         if record is None or record.get("worker_id") != runtime.worker_id:
             return
-        runtime.store.revoke_resume_token(old_token)
+        visitor = runtime._visitor_on(ws) or NOBODY
+        if not is_resume_token_of(old_token, visitor):
+            # Whoever else shows it has seen it: from then on it is good for nobody.
+            runtime.store.revoke_resume_token(old_token)
+            return
 
         stored_role = str(record.get("role", "viewer"))
         current_role = runtime._socket_browser_role(ws)
@@ -392,9 +401,11 @@ async def _handle_resume(runtime: RuntimeProtocol, ws: CFWebSocket, frame: dict[
                 rejected_stale_owner = True
 
         if rejected_stale_owner:
+            # The token is good for another try.
             return
 
-        new_token = secrets.token_urlsafe(32)
+        runtime.store.revoke_resume_token(old_token)
+        new_token = resume_token_for(visitor)
         resume_ttl_s = float(getattr(runtime.config, "resume_ttl_s", 300))
         runtime.store.create_resume_token(new_token, runtime.worker_id, effective_role, resume_ttl_s)
         runtime.browser_resume_tokens[runtime.ws_key(ws)] = new_token

@@ -24,9 +24,9 @@ func (s *Server) registerSessionControlRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/sessions/{session_id}/clear", s.shared(s.handleClearSession))
 	mux.HandleFunc("POST /api/sessions/{session_id}/annotate", s.shared(s.handleAnnotateSession))
 	mux.HandleFunc("POST /api/sessions/{session_id}/analyze", s.shared(s.handleAnalyzeSession))
-	mux.HandleFunc("GET /api/sessions/{session_id}/snapshot", s.shared(s.handleSessionSnapshot))
+	mux.HandleFunc("GET /api/sessions/{session_id}/snapshot", s.atReaderDoor("session_id", s.shared(s.handleSessionSnapshot)))
 	mux.HandleFunc("GET /api/sessions/{session_id}/events", s.shared(s.handleSessionEvents))
-	mux.HandleFunc("GET /api/sessions/{session_id}/events/watch", s.shared(s.handleWatchSessionEvents))
+	mux.HandleFunc("GET /api/sessions/{session_id}/events/watch", s.atReaderDoor("session_id", s.shared(s.handleWatchSessionEvents)))
 }
 
 // sessionFor validates the id, loads the definition (404), and asks whether the
@@ -57,6 +57,9 @@ func (s *Server) gatedSession(w http.ResponseWriter, r *http.Request, cap string
 // readableSession is the session of a request that reads its terminal.
 func (s *Server) readableSession(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id, _, ok := s.sessionFor(w, r, s.deps.Authz.CanReadSession)
+	if ok {
+		s.letReaderIn(r, id)
+	}
 	return id, ok
 }
 
@@ -116,7 +119,7 @@ func (s *Server) handleSessionMode(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	mode := strings.TrimSpace(stringField(body, "input_mode"))
+	mode := stringField(body, "input_mode")
 	if mode != "open" && mode != "hijack" {
 		detailError(w, http.StatusUnprocessableEntity, "input_mode must be 'open' or 'hijack'")
 		return
@@ -201,7 +204,7 @@ func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	label := strings.TrimSpace(stringField(body, "label"))
 	if label == "" {
-		detailError(w, http.StatusBadRequest, "label is required")
+		detailError(w, http.StatusUnprocessableEntity, "label is required")
 		return
 	}
 	severity := stringField(body, "severity")

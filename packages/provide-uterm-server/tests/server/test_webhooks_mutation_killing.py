@@ -612,9 +612,9 @@ class TestRegistryCrud:
         ):
             view = MagicMock()
             cfg = await mgr.register("s1", _URL, event_bus=bus, view=view)
-            # the delivery loop is started with the exact (cfg, event_bus, view) — kills the
+            # the delivery loop is started with the exact (cfg, sub, view) — kills the
             # create_task(self._delivery_loop(None, ...)) / (..., None) arg mutants.
-            mgr._delivery_loop.assert_called_once_with(cfg, bus, view)
+            mgr._delivery_loop.assert_called_once_with(cfg, bus.subscribe.return_value, view)
             with pytest.raises(RuntimeError):
                 await mgr._tasks[cfg.webhook_id]
         log.error.assert_called_once()
@@ -626,12 +626,15 @@ class TestRegistryCrud:
     async def test_register_done_callback_silent_on_success(self) -> None:
         """A task that completes cleanly (event_bus=None) must NOT log — kills the
         condition mutants (`and`→`or`, `is not None`→`is None`)."""
-        mgr = _make_manager()
+        mgr, failed = _make_manager(), []
+        asyncio.get_running_loop().set_exception_handler(lambda _loop, context: failed.append(context))
         with patch("provide.uterm.server.webhooks.logger") as log:
             cfg = await mgr.register("s1", _URL, event_bus=None)
             await asyncio.wait_for(mgr._tasks[cfg.webhook_id], timeout=1.0)
             await asyncio.sleep(0)
         log.error.assert_not_called()
+        # No bus, so there is nothing to leave either.
+        assert failed == []
 
     async def test_unregister_found_true_unknown_false(self) -> None:
         mgr = _make_manager()
@@ -684,13 +687,30 @@ class TestRegistryCrud:
         mgr.forget_session("s1")
         assert mgr._blocked_counts == {}
 
+    @pytest.mark.parametrize(
+        ("wanted", "view", "heard"),
+        [
+            ({"event_types": ["snapshot"], "pattern": r"\$"}, None, {"event_types": ["snapshot"], "pattern": r"\$"}),
+            ({}, None, {"event_types": None, "pattern": None}),
+            # The pattern is the view's to apply: matching here would tell what it hides.
+            ({"pattern": r"\$"}, MagicMock(), {"event_types": None, "pattern": None}),
+        ],
+    )
+    async def test_what_a_webhook_hears(self, wanted: dict[str, Any], view: Any, heard: dict[str, Any]) -> None:
+        mgr, bus = _make_manager(), MagicMock()
+        with patch.object(mgr, "_delivery_loop", AsyncMock()):
+            cfg = await mgr.register("sess-X", _URL, event_bus=bus, view=view, **wanted)
+            bus.subscribe.assert_called_once_with("sess-X", **heard, beyond_worker=True)
+            await mgr._tasks[cfg.webhook_id]
+            await asyncio.sleep(0)
+        bus.unsubscribe.assert_called_once_with(bus.subscribe.return_value)
+
     async def test_a_session_with_too_many_watchers_gets_no_webhook(self) -> None:
         mgr = _make_manager()
         bus = MagicMock()
-        bus.require_room.side_effect = RuntimeError("full")
+        bus.subscribe.side_effect = RuntimeError("full")
         with pytest.raises(RuntimeError, match="full"):
             await mgr.register("s1", _URL, event_bus=bus)
-        bus.require_room.assert_called_once_with("s1")
         assert mgr.list_webhooks("s1") == []
 
     async def test_shutdown_cancels_live_tasks_and_clears(self) -> None:
@@ -732,7 +752,7 @@ class TestDeliveryLoop:
         mgr = _make_manager()
         await mgr._delivery_loop(_cfg(), None)  # returns without touching watch/_deliver
 
-    async def test_watch_called_with_session_event_types_and_pattern(self) -> None:
+    async def test_what_the_subscription_hears_is_delivered(self) -> None:
         mgr = _make_manager()
         delivered: list[tuple[WebhookConfig, dict[str, Any]]] = []
 
@@ -745,11 +765,6 @@ class TestDeliveryLoop:
         await queue.put(None)  # sentinel → loop returns
         sub = MagicMock()
         sub.queue = queue
-        watch_cm = MagicMock()
-        watch_cm.__aenter__ = AsyncMock(return_value=sub)
-        watch_cm.__aexit__ = AsyncMock(return_value=False)
-        bus = MagicMock()
-        bus.watch = MagicMock(return_value=watch_cm)
 
         cfg = WebhookConfig(
             webhook_id="wh1",
@@ -764,26 +779,19 @@ class TestDeliveryLoop:
             # `is not None` makes the loop consume the sentinel, deliver, then block on
             # an empty queue.get() forever. Bound it so that hang fails fast (a kill)
             # rather than stalling the mutmut worker past its 30s timeout.
-            await asyncio.wait_for(mgr._delivery_loop(cfg, bus), timeout=5.0)
+            await asyncio.wait_for(mgr._delivery_loop(cfg, sub), timeout=5.0)
         # delivered the queued event AND passed the real cfg (kills _deliver(None, item))
         assert delivered == [(cfg, ev)]
-        bus.watch.assert_called_once_with("sess-X", event_types=["snapshot"], pattern=r"\$", beyond_worker=True)
 
-    async def test_event_types_none_passes_none_to_watch(self) -> None:
+    async def test_the_end_of_the_bus_ends_it(self) -> None:
         mgr = _make_manager()
         queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
         await queue.put(None)
         sub = MagicMock()
         sub.queue = queue
-        watch_cm = MagicMock()
-        watch_cm.__aenter__ = AsyncMock(return_value=sub)
-        watch_cm.__aexit__ = AsyncMock(return_value=False)
-        bus = MagicMock()
-        bus.watch = MagicMock(return_value=watch_cm)
         # bounded: the `is None`→`is not None` sentinel mutant would hang here on the
         # now-empty queue; wait_for turns that into a fast TimeoutError kill.
-        await asyncio.wait_for(mgr._delivery_loop(_cfg(), bus), timeout=5.0)  # cfg.event_types is None
-        bus.watch.assert_called_once_with("s1", event_types=None, pattern=None, beyond_worker=True)
+        await asyncio.wait_for(mgr._delivery_loop(_cfg(), sub), timeout=5.0)
 
     async def test_with_a_view_only_what_it_shows_is_delivered(self) -> None:
         """Its failure is logged and skips that event alone: nobody can say what to hide in it."""
@@ -792,8 +800,6 @@ class TestDeliveryLoop:
         for item in ({"n": 1}, {"n": 2}, {"n": 3}, {"n": 4}, None):
             queue.put_nowait(item)
         sub = MagicMock(queue=queue)
-        watch_cm = MagicMock(__aenter__=AsyncMock(return_value=sub), __aexit__=AsyncMock(return_value=False))
-        bus = MagicMock(watch=MagicMock(return_value=watch_cm))
         down = RuntimeError("down")
         view = MagicMock(show=AsyncMock(side_effect=[None, down, {"shown": 3}, {"shown": 4}]))
         cfg = WebhookConfig("wh1", "s1", _URL, None, r"\$", None)
@@ -801,12 +807,10 @@ class TestDeliveryLoop:
             patch.object(mgr, "_deliver", AsyncMock()) as deliver,
             patch("provide.uterm.server.webhooks.logger") as log,
         ):
-            await asyncio.wait_for(mgr._delivery_loop(cfg, bus, view), timeout=5.0)
+            await asyncio.wait_for(mgr._delivery_loop(cfg, sub, view), timeout=5.0)
         assert [call.args for call in deliver.await_args_list] == [(cfg, {"shown": 3}), (cfg, {"shown": 4})]
         assert [call.args for call in view.show.await_args_list] == [({"n": n},) for n in (1, 2, 3, 4)]
         log.warning.assert_called_once_with("webhook_output_policy_failed webhook_id=%s error=%s", "wh1", down)
-        # The pattern is the view's to apply: matching here would tell what it hides.
-        bus.watch.assert_called_once_with("s1", event_types=None, pattern=None, beyond_worker=True)
 
 
 # ===========================================================================

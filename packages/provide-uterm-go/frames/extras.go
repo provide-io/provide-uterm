@@ -7,8 +7,8 @@ package frames
 
 import "encoding/json"
 
-// This file implements the extra="allow" policy for the four permissive
-// Python models (IdentityFrame, StatusFrame, PresenceUpdateFrame,
+// This file implements the extra="allow" policy for the three permissive
+// Python models (StatusFrame, PresenceUpdateFrame,
 // PresenceSyncFrame): unknown wire fields are captured into the struct's
 // Extra map on unmarshal and merged back on marshal, so they round-trip.
 
@@ -40,64 +40,6 @@ func extractExtras(data []byte, knownKeys ...string) map[string]any {
 		return nil
 	}
 	return m
-}
-
-// identityKnownKeys are the modelled wire fields of IdentityFrame.
-var identityKnownKeys = []string{"type", "version", "subject", "fingerprint", "transport", "claims", "signature"}
-
-// MarshalJSON serializes the modelled fields (omitting nil optionals, i.e.
-// exclude_none=True) merged with Extra.
-func (f IdentityFrame) MarshalJSON() ([]byte, error) {
-	known := map[string]any{
-		"type":        f.Type,
-		"version":     f.Version,
-		"subject":     f.Subject,
-		"fingerprint": f.Fingerprint,
-		"transport":   f.Transport,
-	}
-	if f.Claims != nil {
-		known["claims"] = f.Claims
-	}
-	if f.Signature != nil {
-		known["signature"] = *f.Signature
-	}
-	return marshalWithExtras(known, f.Extra)
-}
-
-// UnmarshalJSON decodes the modelled fields, applies the Pydantic defaults
-// (version=1, fingerprint="", transport="ssh") when the keys are absent, and
-// captures unknown fields into Extra.
-func (f *IdentityFrame) UnmarshalJSON(data []byte) error {
-	var s struct {
-		Type        string         `json:"type"`
-		Version     *int           `json:"version"`
-		Subject     string         `json:"subject"`
-		Fingerprint *string        `json:"fingerprint"`
-		Transport   *string        `json:"transport"`
-		Claims      map[string]any `json:"claims"`
-		Signature   *string        `json:"signature"`
-	}
-	if err := json.Unmarshal(data, &s); err != nil {
-		return err
-	}
-	f.Type = s.Type
-	f.Version = IdentityDefaultVersion
-	if s.Version != nil {
-		f.Version = *s.Version
-	}
-	f.Subject = s.Subject
-	f.Fingerprint = IdentityDefaultFingerprint
-	if s.Fingerprint != nil {
-		f.Fingerprint = *s.Fingerprint
-	}
-	f.Transport = IdentityDefaultTransport
-	if s.Transport != nil {
-		f.Transport = *s.Transport
-	}
-	f.Claims = s.Claims
-	f.Signature = s.Signature
-	f.Extra = extractExtras(data, identityKnownKeys...)
-	return nil
 }
 
 // statusKnownKeys are the modelled wire fields of StatusFrame.

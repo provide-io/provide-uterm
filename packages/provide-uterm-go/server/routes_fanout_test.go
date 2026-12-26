@@ -47,7 +47,7 @@ func TestAuditCommandsCorpus(t *testing.T) {
 		cfg.FanoutAllowUnknownMembers = true
 		deps.Audit = audit.NewTrail(slog.New(slog.NewJSONHandler(&log, nil)))
 	})
-	created := decodeBody(t, ts.do("POST", "/api/fanout/groups", `{"worker_ids":["w1"]}`, adminHeaders()).Body.String())
+	created := decodeBody(t, ts.do("POST", "/api/fanout/groups", `{"name":"g","worker_ids":["w1"]}`, adminHeaders()).Body.String())
 	path := "/api/fanout/groups/" + created.(map[string]any)["group_id"].(string) + "/send"
 	for _, row := range rows {
 		log.Reset()

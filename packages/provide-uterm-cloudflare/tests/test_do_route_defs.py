@@ -17,6 +17,7 @@ from provide.uterm.api_routes import API_ROUTES, RouteScope
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.do.session_runtime.io import _SessionRuntimeIoMixin
+from provide.uterm.cloudflare.do.session_runtime.withdrawal import _WithdrawalMixin
 from provide.uterm.cloudflare.state.store import SqliteStateStore
 
 
@@ -202,65 +203,6 @@ async def test_do_dispatches_every_session_route_def_to_its_declared_capability(
     assert all(handler.await_count == 0 for handler in global_handlers.values())
 
 
-async def test_connect_does_not_claim_an_unstarted_ushell_is_connected() -> None:
-    runtime = _Runtime()
-    runtime.worker_ws = None
-    runtime._ushell = object()
-
-    response = await route_http(runtime, _Request("/api/sessions/session-1/connect", "POST"))
-
-    assert response.status == 409
-    assert json.loads(response.body) == {"error": "no_worker"}
-
-
-async def test_started_ushell_is_connected_and_connect_is_idempotent() -> None:
-    runtime = _Runtime()
-    runtime.worker_ws = None
-    runtime._ushell = SimpleNamespace(stop=AsyncMock())
-    runtime._ushell_started = True
-
-    status = await route_http(runtime, _Request("/api/sessions/session-1"))
-    connect = await route_http(runtime, _Request("/api/sessions/session-1/connect", "POST"))
-
-    assert json.loads(status.body)["connected"] is True
-    assert connect.status == 200
-    assert json.loads(connect.body)["connected"] is True
-
-
-async def test_disconnect_stops_started_ushell_and_reflects_stopped_state() -> None:
-    runtime = _Runtime()
-    runtime.worker_ws = None
-    runtime._ushell = SimpleNamespace(stop=AsyncMock())
-    runtime._ushell_started = True
-
-    response = await route_http(runtime, _Request("/api/sessions/session-1/disconnect", "POST"))
-
-    runtime._ushell.stop.assert_awaited_once_with()
-    assert runtime._ushell_started is False
-    assert runtime.lifecycle_state == "stopped"
-    assert json.loads(response.body)["connected"] is False
-
-
-async def test_browser_start_transitions_native_ushell_to_running() -> None:
-    from provide.uterm.cloudflare.do.ushell import on_browser_connected
-
-    runtime = _Runtime()
-    runtime.worker_ws = None
-    runtime._ushell = SimpleNamespace(start=AsyncMock(), poll_messages=AsyncMock(return_value=[]))
-    runtime._ushell_started = False
-    runtime.lifecycle_state = "stopped"
-    runtime.broadcast_worker_frame = AsyncMock()
-    runtime.broadcast_to_browsers = AsyncMock()
-    runtime.env = SimpleNamespace(SESSION_REGISTRY=_Kv())
-
-    await on_browser_connected(runtime)
-
-    runtime._ushell.start.assert_awaited_once_with()
-    assert runtime._ushell_started is True
-    assert runtime.lifecycle_state == "running"
-    assert json.loads(runtime.env.SESSION_REGISTRY.values["session:session-1"])["lifecycle_state"] == "running"
-
-
 async def test_native_ushell_disconnect_remains_fleet_listed_offline_after_alarm() -> None:
     edge = Edge("ushell-1", for_everybody("ushell-1", owner="someone"))
     await edge.browser()
@@ -281,21 +223,20 @@ async def test_deleted_runtime_alarm_does_not_recreate_fleet_kv_or_reschedule() 
     runtime.ctx = SimpleNamespace(storage=SimpleNamespace(setAlarm=set_alarm))
     runtime.browser_sockets = {"browser": object()}
     runtime.raw_sockets = {"raw": object()}
-    runtime._ushell = SimpleNamespace(stop=AsyncMock())
-    runtime._ushell_started = True
+    shell = runtime._ushell = SimpleNamespace(stop=AsyncMock())
 
     deleted = await route_http(runtime, _Request("/api/sessions/session-1", "DELETE"))
     assert deleted.status == 200
-    runtime._ushell.stop.assert_awaited_once_with()
+    shell.stop.assert_awaited_once_with()
     assert runtime.worker_ws is None
     assert runtime.browser_sockets == {}
     assert runtime.raw_sockets == {}
-    assert runtime._ushell_started is False
+    assert runtime._ushell is None
     # The Worker boundary removes the fleet record after this successful DO
     # response; alarm must not recreate it from stale in-memory socket state.
     runtime.env.SESSION_REGISTRY.values.pop("session:session-1")
 
-    await _SessionRuntimeIoMixin.alarm(runtime)
+    await _WithdrawalMixin.alarm(runtime)
 
     assert "session:session-1" not in runtime.env.SESSION_REGISTRY.values
     set_alarm.assert_not_called()

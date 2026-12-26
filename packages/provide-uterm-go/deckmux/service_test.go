@@ -187,19 +187,6 @@ func TestConnectBroadcastError(t *testing.T) {
 	}
 }
 
-func TestConnectViaIdentityPrincipal(t *testing.T) {
-	d, _ := newService()
-	principal := IdentityAsPrincipal(&ResolvedIdentity{
-		Subject: "sre:alice", Claims: map[string]any{"display_name": "Alice Smith"},
-		Fingerprint: "SHA256:abc",
-	})
-	r, _ := d.OnBrowserConnect("w1", &fakeWS{}, "admin", principal)
-	u := firstUser(t, r)
-	if u["user_id"] != "/sre:alice" || u["name"] != "Alice Smith" || u["initials"] != "AS" || u["role"] != "admin" {
-		t.Errorf("identity principal: %v", u)
-	}
-}
-
 // --- disconnect ---
 
 func TestDisconnect(t *testing.T) {

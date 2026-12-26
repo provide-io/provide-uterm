@@ -72,7 +72,7 @@ async fn a_webhook_no_event_can_reach_is_refused() {
 async fn a_webhook_goes_on_with_the_sessions_next_worker() {
     let golden = golden("sessionwebhooks");
     let rows = golden["lives"].as_array().unwrap();
-    assert_eq!(rows.len(), 9);
+    assert_eq!(rows.len(), 10);
     for row in rows {
         let name = row["name"].as_str().unwrap();
         let mut receiver = Receiver::start(|_| status(200)).await;
@@ -80,16 +80,23 @@ async fn a_webhook_goes_on_with_the_sessions_next_worker() {
         let hub = hub(&server);
         let hook = json!({"url": receiver.url("/"), "event_types": row["event_types"]});
         let admin = &server.tokens.admin;
-        let reply = server.send("POST", HOOKS, admin, Some(&hook)).await;
-        assert_eq!(reply.status, 200, "{}", reply.body);
+        let register = || async {
+            let reply = server.send("POST", HOOKS, admin, Some(&hook)).await;
+            assert_eq!(reply.status, 200, "{}", reply.body);
+        };
+        let steps = row["steps"].as_array().unwrap();
+        if !steps.contains(&json!("register")) {
+            register().await;
+        }
         let here = || {
             hub.registry()
                 .get("s1")
                 .is_some_and(|st| st.worker_ws.is_some())
         };
         let mut peer = None;
-        for step in row["steps"].as_array().unwrap() {
+        for step in steps {
             match step.as_str().unwrap() {
+                "register" => register().await,
                 "connect" => peer = Some(worker(&server, "s1").await),
                 "disconnect" | "disconnect at once" => {
                     drop(peer.take());

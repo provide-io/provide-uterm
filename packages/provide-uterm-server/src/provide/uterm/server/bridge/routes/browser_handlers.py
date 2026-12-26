@@ -163,6 +163,23 @@ async def handle_browser_message(
     return owned_hijack
 
 
+def _worker_of(hub: TermHub, worker_id: str) -> WebSocket | None:
+    st = hub.registry.get(worker_id)
+    return None if st is None else st.worker_ws
+
+
+async def _pause_worker_of(hub: TermHub, ws: WebSocket, worker_id: str) -> bool:
+    """Tell the worker that stands now to pause for *ws*, which has the lease."""
+    generation = await hub.capture_browser_ownership(worker_id, ws)
+    sent, _reason = await hub.send_owned_worker(
+        worker_id,
+        {"type": "control", "action": "pause", "owner": "dashboard", "lease_s": 0, "ts": time.time()},
+        browser_ws=ws,
+        ownership_generation=generation,
+    )
+    return sent
+
+
 async def _handle_hijack_request(
     hub: TermHub,
     ws: WebSocket,
@@ -182,6 +199,7 @@ async def _handle_hijack_request(
     # Send pause to the worker *before* writing ownership — mirrors REST
     # hijack_acquire so that concurrent acquires see the worker as free
     # while the network send is in flight.
+    told = _worker_of(hub, worker_id)
     pause_sent = await hub.send_worker(
         worker_id,
         {"type": "control", "action": "pause", "owner": "dashboard", "lease_s": 0, "ts": time.time()},
@@ -208,6 +226,10 @@ async def _handle_hijack_request(
         await ws.send_text(encode_control_frame(make_error_frame(msg_text)))
         await ws.send_text(encode_control_frame(await hub.hijack_state_msg_for(worker_id, ws)))
         return owned_hijack
+    # Another worker may have taken its place before there was a lease to tell it
+    # of. One that comes from now on is told when it is registered.
+    if _worker_of(hub, worker_id) not in (None, told):
+        await _pause_worker_of(hub, ws, worker_id)
     await hub.broadcast_hijack_state(worker_id)
     hub.metric("hijack_acquires_total")
     hub.notify_hijack_changed(worker_id, enabled=True, owner="dashboard")
@@ -435,14 +457,7 @@ async def _try_reclaim_hijack(
     reclaimed_hijack, competing_owner = await hub.try_reclaim_hijack_status(worker_id, ws)
     if not reclaimed_hijack:
         return False, False, competing_owner
-    generation = await hub.capture_browser_ownership(worker_id, ws)
-    pause_sent, _reason = await hub.send_owned_worker(
-        worker_id,
-        {"type": "control", "action": "pause", "owner": "dashboard", "lease_s": 0, "ts": time.time()},
-        browser_ws=ws,
-        ownership_generation=generation,
-    )
-    if not pause_sent:
+    if not await _pause_worker_of(hub, ws, worker_id):
         await _rollback_reclaimed_hijack(hub, ws, worker_id)
         return False, False, False
     return True, True, False

@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"reflect"
 	"sync"
 	"time"
@@ -107,6 +108,9 @@ type SessionRegistryImpl struct {
 	// captureSocketMode is pam.capture_socket_mode: the permissions every
 	// capture session's socket is bound with, however the session was made.
 	captureSocketMode int
+	// ushellWeb makes the requests of the commands of every ushell session; nil lets
+	// them go wherever they are told. Wired by SetUshellWeb.
+	ushellWeb http.RoundTripper
 	// defaultVisibility is security.default_session_visibility: who may see a
 	// session created without a visibility.
 	defaultVisibility string
@@ -153,7 +157,8 @@ func NewSessionRegistry(cfg *serverconfig.UtermServerConfig) *SessionRegistryImp
 		ctx = transports.WithPeerCheck(ctx, func(ip string) error {
 			return server.AssertIPAllowed(ip, r.blocksPrivate(def.ConnectorConfig))
 		})
-		return connectPrepared(ctx, withCaptureSocketMode(def, r.captureSocketMode), r.prepareCapture)
+		def = withUshellWeb(withCaptureSocketMode(def, r.captureSocketMode), r.ushellWeb)
+		return connectPrepared(ctx, def, r.prepareCapture)
 	}
 	for _, def := range cfg.Sessions {
 		r.seed(def)
@@ -176,6 +181,10 @@ func (r *SessionRegistryImpl) SetWebhooks(webhooks *server.WebhookRegistry) {
 	defer r.mu.Unlock()
 	r.webhooks = webhooks
 }
+
+// SetUshellWeb wires what makes the requests of the commands of ushell. Call it once, at
+// server boot, before anything is started.
+func (r *SessionRegistryImpl) SetUshellWeb(web http.RoundTripper) { r.ushellWeb = web }
 
 // blocksPrivate reports whether a session with this connector_config is kept off
 // internal hosts: when the server says so, or the session does. A session can
@@ -200,6 +209,10 @@ func (r *SessionRegistryImpl) seed(def serverconfig.SessionDefinition) {
 		lifecycle: server.LifecycleStopped,
 		inputMode: def.InputMode,
 		createdAt: created.UTC().Format(time.RFC3339),
+	}
+	if r.hub != nil {
+		// In the same step: what is open is of another session, that had this id before.
+		r.hub.Registry.SessionCreated(def.SessionID)
 	}
 }
 

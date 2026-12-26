@@ -181,6 +181,42 @@ DRIVE_CASES: list[tuple[str, dict[str, Any], list[bytes], list[tuple[str, Any]]]
 ]
 
 
+FAILED_WRITES: list[tuple[str, list[bytes]]] = [
+    ("nothing left", []),
+    ("the last words left", [b"last words\r\n"]),
+    ("more than one read left", [b"one\r\n", b"two\r\n", bytes([0xC9, 0x0A])]),
+]
+
+
+class GoneTransport(ScriptedTransport):
+    """A telnet transport whose peer has gone: no write works, and the reads end."""
+
+    async def receive(self, size: int, timeout_ms: int) -> bytes:
+        if not self._chunks:
+            raise ConnectionError("Connection closed by remote")
+        return self._chunks.pop(0)
+
+    async def send(self, data: bytes) -> None:
+        raise ConnectionError("Send failed")
+
+
+async def _failed_write(name: str, left: list[bytes]) -> dict[str, Any]:
+    """What a write that finds the peer gone hands out: all that still waits, then the end."""
+    connector = _connector({})
+    connector._transport = GoneTransport(left)
+    await connector.start()
+    messages = [_fix(message) for message in await connector.handle_input("x")]
+    return {
+        "name": name,
+        "left": [chunk.decode("latin-1") for chunk in left],
+        "messages": messages,
+        "analysis": await connector.get_analysis(),
+        "connected": connector.is_connected(),
+        "typed_after": [_fix(message) for message in await connector.handle_input("y")],
+        "polled_after": await connector.poll_messages(),
+    }
+
+
 async def _mode_refusal() -> dict[str, Any]:
     """What the connector says about a mode it does not have."""
     connector = _connector({})
@@ -251,6 +287,7 @@ async def main_async() -> None:
             }
             for name, config, chunks, steps in DRIVE_CASES
         ],
+        "failed_writes": [await _failed_write(name, left) for name, left in FAILED_WRITES],
         "mode_refusal": await _mode_refusal(),
         "blocked_peer": await _blocked_peer(),
         "unknown_peer": await _unknown_peer(),

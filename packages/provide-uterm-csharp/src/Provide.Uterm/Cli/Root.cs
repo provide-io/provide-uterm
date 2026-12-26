@@ -26,7 +26,7 @@ public static class Root
 
     public static readonly string[] Subcommands =
     [
-        "proxy", "listen", "share", "tunnel", "inspect", "watch", "audit", "server",
+        "proxy", "listen", "gateway", "ssh-key", "share", "tunnel", "inspect", "watch", "audit", "server",
     ];
 
     public static int Execute(string[] args, TextWriter? outWriter = null, TextWriter? errWriter = null)
@@ -54,6 +54,8 @@ public static class Root
             {
                 "proxy" => RunProxy(rest, outWriter, errWriter),
                 "listen" => RunListen(rest, outWriter, errWriter),
+                "gateway" => SshCommands.GatewayAsync(rest, outWriter, WaitCancel).GetAwaiter().GetResult(),
+                "ssh-key" => SshCommands.SshKeyAsync(rest, outWriter).GetAwaiter().GetResult(),
                 "share" => RunShare(rest, outWriter, errWriter),
                 "tunnel" => RunTunnel(rest, outWriter, errWriter),
                 "inspect" => RunInspect(rest, outWriter, errWriter),
@@ -89,6 +91,8 @@ public static class Root
         w.WriteLine("Available Commands:");
         w.WriteLine("  proxy     browser WS → remote telnet/SSH/websocket");
         w.WriteLine("  listen    telnet client → remote WS terminal (gateway)");
+        w.WriteLine("  gateway   Let people log in to a server with ssh");
+        w.WriteLine("  ssh-key   The keys you log in with through an SSH gateway");
         w.WriteLine("  share     Share a local process over a tunnel");
         w.WriteLine("  tunnel    Tunnel client (connect)");
         w.WriteLine("  inspect   HTTP inspect proxy");
@@ -102,7 +106,7 @@ public static class Root
     // Long flags that never take a value; every other long flag requires one.
     private static readonly HashSet<string> BooleanFlags = new(StringComparer.Ordinal)
     {
-        "allow-unauthenticated", "help", "insecure-ssh", "once", "require-authorized-keys", "version",
+        "all", "allow-unauthenticated", "help", "insecure-ssh", "once", "require-authorized-keys", "version",
     };
 
     // argparse's negative-number pattern: such args are values, not options.
@@ -158,9 +162,9 @@ public static class Root
                     flags[key] = "true";
                 }
             }
-            else if (a is "-p" or "-h" or "-V")
+            else if (a is "-p" or "-s" or "-h" or "-V")
             {
-                var key = a switch { "-p" => "port", "-h" => "help", "-V" => "version", _ => a };
+                var key = a switch { "-p" => "port", "-s" => "server", "-h" => "help", "-V" => "version", _ => a };
                 if (key == "help" || key == "version")
                 {
                     flags[key] = "true";
@@ -665,32 +669,31 @@ public static class Root
             config.Server.Port = port;
         }
 
-        config.Server.DerivePublicBaseUrl();
+        if (host is not null || portStr is not null) config.Server.AssumeListeningAddress();
         // The async factory owns a control-plane engine, so runtime graphical
         // targets follow control_plane.backend: sqlite keeps them across
         // restarts, memory behaves as before. The engine is ours to dispose.
         var (server, devToken, engine) = await ServerFactory
             .CreateFromConfigAsync(config, Version).ConfigureAwait(false);
-        o.WriteLine($"uterm server listening on http://{config.Server.Host}:{config.Server.Port}");
-        // A server with the websocket auth gate switched off must say so. The
-        // variable mints an admin principal for browser sockets, and until now
-        // a server running that way was indistinguishable in its output from a
-        // normal one — the only safeguard was a comment telling operators not
-        // to set it.
-        if (string.Equals(Environment.GetEnvironmentVariable("UTERM_TEST_MODE"), "1", StringComparison.Ordinal))
-        {
-            o.WriteLine(TestModeBanner.Warning);
-        }
-        if (!string.IsNullOrEmpty(devToken))
-        {
-            o.WriteLine($"dev_token: {devToken}");
-        }
-
         try
         {
             await using (server)
             {
                 await server.StartAsync().ConfigureAwait(false);
+                o.WriteLine($"uterm server listening on http://{config.Server.Host}:{config.Server.Port}");
+                // A server with the websocket auth gate switched off must say so. The
+                // variable mints an admin principal for browser sockets, and until now
+                // a server running that way was indistinguishable in its output from a
+                // normal one — the only safeguard was a comment telling operators not
+                // to set it.
+                if (string.Equals(Environment.GetEnvironmentVariable("UTERM_TEST_MODE"), "1", StringComparison.Ordinal))
+                {
+                    o.WriteLine(TestModeBanner.Warning);
+                }
+                if (!string.IsNullOrEmpty(devToken))
+                {
+                    o.WriteLine($"dev_token: {devToken}");
+                }
                 if (f.ContainsKey("once"))
                 {
                     await server.StopAsync().ConfigureAwait(false);

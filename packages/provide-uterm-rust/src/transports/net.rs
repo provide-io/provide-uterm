@@ -81,6 +81,47 @@ impl CloseSignal {
     }
 }
 
+/// How long what the peer said last is still received after a failed send, if
+/// the reading does not end by itself.
+const LAST_OUTPUT: Duration = Duration::from_secs(2);
+
+/// A send that failed. Nothing more can be sent then, but what the peer said
+/// before that can still be received.
+#[derive(Default)]
+pub(super) struct SendFailure(watch::Sender<Option<(TransportClose, Deadline)>>);
+
+impl SendFailure {
+    /// Records `close` unless a send had already failed.
+    pub(super) fn note(&self, close: TransportClose) {
+        self.0.send_if_modified(|slot| {
+            let first = slot.is_none();
+            if first {
+                *slot = Some((close, Deadline::after(LAST_OUTPUT)));
+            }
+            first
+        });
+    }
+
+    /// Whether a send has failed.
+    pub(super) fn is_noted(&self) -> bool {
+        self.0.borrow().is_some()
+    }
+
+    /// Waits for a send to fail and for the time to pass that is left to the
+    /// peer's last output then.
+    pub(super) async fn given_up(&self) -> TransportClose {
+        let mut signal = self.0.subscribe();
+        let failed = signal.wait_for(Option::is_some).await;
+        let failed = failed.ok().and_then(|slot| slot.clone());
+        // Never absent: see `CloseSignal::wait`.
+        let Some((close, deadline)) = failed else {
+            return TransportClose::new(CloseInitiator::Unknown);
+        };
+        let _ = deadline.limit(std::future::pending::<()>()).await;
+        close
+    }
+}
+
 /// `host:port`, with an IPv6 literal bracketed.
 pub(super) fn join_host_port(host: &str, port: u16) -> String {
     if host.contains(':') {

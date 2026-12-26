@@ -4,8 +4,7 @@
 //! Taking a session's share links back (Go `routes_viewers.go`, Python
 //! `routes/viewers.py`).
 
-use axum::body::Body;
-use axum::extract::State;
+use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::post;
@@ -13,6 +12,7 @@ use serde_json::{json, Value};
 
 use crate::pycompat::loads_strict;
 use crate::server::audit::{Audit, SourceIp};
+use crate::server::body::{is_called_json, json_text};
 use crate::server::visits::{LINK_ENDED_CODE, LINK_ENDED_REASON};
 use crate::server::{
     json_response, read_body, ApiError, AppState, AuthPrincipal, RouteGroup, SessionId,
@@ -38,12 +38,19 @@ fn too_many(message: &str) -> ApiError {
 /// Nothing, blanks, `null` and `{}` mean every viewer. Anything else must be
 /// exactly `{"subject": "…"}`: a misspelt key is refused rather than taken for
 /// "everyone", whose sockets the caller meant to leave open.
-fn requested_subject(body: &[u8], session_id: &str) -> Result<Option<String>, ApiError> {
+fn requested_subject(
+    body: &[u8],
+    is_called_json: bool,
+    session_id: &str,
+) -> Result<Option<String>, ApiError> {
     let blank = |byte: &u8| b" \t\r\n".contains(byte);
     if body.iter().all(blank) {
         return Ok(None);
     }
-    // Refuses invalid UTF-8 and lone surrogates, as the reference does.
+    if !is_called_json {
+        return Err(invalid_body());
+    }
+    let body = json_text(body)?.as_bytes();
     let body = loads_strict(body).map_err(|_| invalid_body())?;
     let mut fields = match body {
         Value::Null => return Ok(None),
@@ -71,16 +78,17 @@ async fn revoke(
     principal: AuthPrincipal,
     source: SourceIp,
     SessionId(session_id): SessionId,
-    body: Body,
+    request: Request,
 ) -> Result<Response, ApiError> {
     // Who may not do this is told so before the body is looked at.
     let session = state
         .mutable_session(&principal, &session_id, Capability::SessionUpdate)
         .await?;
-    let body = read_body(body, SHARE_VIEWER_REVOKE_BODY_MAX_BYTES)
+    let is_called_json = is_called_json(request.headers());
+    let body = read_body(request.into_body(), SHARE_VIEWER_REVOKE_BODY_MAX_BYTES)
         .await
         .map_err(|_| invalid_body())?;
-    let subject = requested_subject(&body, &session_id)?;
+    let subject = requested_subject(&body, is_called_json, &session_id)?;
 
     forget_ended_sessions(&state).await;
     let revoked_at = match &subject {
@@ -187,7 +195,7 @@ mod tests {
     #[test]
     fn a_body_past_the_grammar_never_means_everyone() {
         for everyone in ["", " \t\r\n", "null", "{}", " {} "] {
-            assert_eq!(requested_subject(everyone.as_bytes(), "s"), Ok(None));
+            assert_eq!(requested_subject(everyone.as_bytes(), true, "s"), Ok(None));
         }
         for bad in [
             "\u{a0}",
@@ -199,19 +207,19 @@ mod tests {
             "{\"subject\":\"share:s:a\",\"x\":1}",
             "{",
         ] {
-            let error = requested_subject(bad.as_bytes(), "s").unwrap_err();
+            let error = requested_subject(bad.as_bytes(), true, "s").unwrap_err();
             assert_eq!(error.body()["detail"], "invalid request body", "{bad}");
         }
-        assert!(requested_subject(b"\xff", "s").is_err());
+        assert!(requested_subject(b"\xff", true, "s").is_err());
     }
 
     proptest! {
         #[test]
         fn a_subject_is_always_one_of_the_session(body in prop::collection::vec(any::<u8>(), 0..64),
                                                   tail in ".{0,20}", id in "[a-z]{1,4}") {
-            let _ = requested_subject(&body, "s");
+            let _ = requested_subject(&body, true, "s");
             let body = serde_json::json!({"subject": format!("share:{id}:{tail}")}).to_string();
-            let read = requested_subject(body.as_bytes(), "s");
+            let read = requested_subject(body.as_bytes(), true, "s");
             prop_assert_eq!(read.is_ok(), id == "s" && !tail.is_empty());
         }
     }

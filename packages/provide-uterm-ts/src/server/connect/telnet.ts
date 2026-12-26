@@ -41,7 +41,6 @@ export function telnetTransport(policy: TargetPolicy): TelnetConnectorTransport 
         throw error.cause instanceof EgressBlockedError ? error.cause : error;
       }),
     disconnect: () => transport.disconnect(),
-    isConnected: () => transport.isConnected(),
     peerIp: () => transport.peerIp(),
     receive: (size, timeoutMs) => transport.receive(size, timeoutMs),
     send: (data) => transport.send(data),

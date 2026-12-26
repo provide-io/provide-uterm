@@ -57,6 +57,10 @@ const TAPPED_READS: usize = 16;
 /// save shell history or an editor's swap file.
 const STOP_GRACE: Duration = Duration::from_secs(1);
 
+/// How long what the child said last is still read once a write has found it
+/// gone, if the reading does not end by itself.
+const LAST_OUTPUT: Duration = Duration::from_secs(2);
+
 struct State {
     /// Between `start` and `stop`.
     attached: bool,
@@ -80,6 +84,9 @@ pub(super) struct Shared {
     /// the child blocks, which is the point of backpressure.
     hold: watch::Sender<bool>,
     input: WaitingInput,
+    /// True once a write has found the child gone. What it said last is then
+    /// read whatever holds it back, as nobody asks for it after the end.
+    gone: watch::Sender<bool>,
     /// True once stopping, to interrupt a blocked write.
     closed: watch::Sender<bool>,
 }
@@ -223,6 +230,7 @@ impl PtyConnector {
                 size: size(&config, TerminalSize::DEFAULT)?,
                 hold: watch::Sender::new(false),
                 input: WaitingInput::default(),
+                gone: watch::Sender::new(false),
                 closed: watch::Sender::new(false),
             }),
             running: tokio::sync::Mutex::default(),
@@ -313,11 +321,13 @@ impl PtyConnector {
         .await?;
 
         self.shared.closed.send_replace(false);
+        self.shared.gone.send_replace(false);
         self.shared.input.clear();
         {
             let mut state = lock(&self.shared.state);
             state.attached = true;
             state.connected = true;
+            self.shared.hold(&state);
         }
         let (stop, stopping) = oneshot::channel();
         let tap = lock(&self.tap).take();
@@ -439,7 +449,8 @@ impl PtyConnector {
     /// Output a child left behind when it exited is still delivered.
     pub fn poll_messages(&self) -> Vec<Frame> {
         let mut state = lock(&self.shared.state);
-        if !state.attached || state.flow_paused || !state.dirty {
+        let held = state.flow_paused && state.connected;
+        if !state.attached || held || !state.dirty {
             return Vec::new();
         }
         state.dirty = false;
@@ -488,7 +499,7 @@ impl PtyConnector {
                 vec![self.shared.snapshot(&state)]
             }
         };
-        self.shared.hold.send_replace(state.flow_paused);
+        self.shared.hold(&state);
         frames
     }
 
@@ -572,9 +583,24 @@ async fn blocking<T: Send + 'static>(
 /// is full.
 pub(super) async fn read_loop<R: AsyncRead + Unpin>(
     shared: Arc<Shared>,
-    mut terminal: R,
+    terminal: R,
     tap: Option<Tap>,
 ) {
+    let mut gone = shared.gone.subscribe();
+    let given_up = async {
+        // The sender lives as long as `shared`.
+        let _ = gone.wait_for(|gone| *gone).await;
+        tokio::time::sleep(LAST_OUTPUT).await;
+    };
+    tokio::select! {
+        biased;
+        () = read_to_the_end(&shared, terminal, tap) => {}
+        () = given_up => {}
+    }
+    lock(&shared.state).connected = false;
+}
+
+async fn read_to_the_end<R: AsyncRead + Unpin>(shared: &Shared, mut terminal: R, tap: Option<Tap>) {
     let mut hold = shared.hold.subscribe();
     let mut buf = vec![0; READ_SIZE];
     loop {
@@ -596,26 +622,33 @@ pub(super) async fn read_loop<R: AsyncRead + Unpin>(
                 }
             }
             // Linux reports the last close as EIO, macOS as end of file.
-            _ => {
-                lock(&shared.state).connected = false;
-                return;
-            }
+            _ => return,
         }
     }
 }
 
 /// Types into the terminal until the child is gone or the connector stops.
-async fn write_loop<W: AsyncWrite + Unpin>(shared: Arc<Shared>, mut terminal: W) -> W {
+pub(super) async fn write_loop<W: AsyncWrite + Unpin>(shared: Arc<Shared>, mut terminal: W) -> W {
     let mut closed = shared.closed.subscribe();
     tokio::select! {
         () = stopped(&mut closed) => {}
         // The terminal fails the moment the child exits.
-        _ = shared.input.write_to(&mut terminal) => lock(&shared.state).connected = false,
+        _ = shared.input.write_to(&mut terminal) => {
+            let state = lock(&shared.state);
+            shared.gone.send_replace(true);
+            shared.hold(&state);
+        }
     }
     terminal
 }
 
 impl Shared {
+    /// Holds the reading while there is backpressure and the child is there.
+    fn hold(&self, state: &State) {
+        let gone = *self.gone.borrow();
+        self.hold.send_replace(state.flow_paused && !gone);
+    }
+
     pub(super) fn feed(&self, data: &[u8]) {
         let mut state = lock(&self.state);
         let text = state.decoder.decode(data);

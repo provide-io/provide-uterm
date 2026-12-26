@@ -17,6 +17,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sessionid"
 )
 
 // What a create asks for that no session can be is refused in the reference's
@@ -24,7 +25,7 @@ import (
 func TestCreateRefusesWhatNoSessionCanBe(t *testing.T) {
 	r := newTestRegistry(t)
 	types := "['" + strings.Join(connectors.RegisteredTypes(), "', '") + "']"
-	long := strings.Repeat("a", serverconfig.MaxSessionIDBytes+1)
+	long := strings.Repeat("a", sessionid.MaxBytes+1)
 	for _, row := range []struct {
 		field string
 		value any

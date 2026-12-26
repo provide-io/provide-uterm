@@ -257,9 +257,15 @@ class SshSessionConnector(SessionConnector):
 
     async def handle_input(self, data: str) -> list[dict[str, Any]]:
         stdin = self._stdin
-        if stdin is not None:
-            stdin.write(data.encode("utf-8", errors="replace"))
-            await stdin.drain()
+        if self.is_connected() and stdin is not None:
+            try:
+                stdin.write(data.encode("utf-8", errors="replace"))
+                await stdin.drain()
+            except Exception as exc:
+                logger.warning("ssh_connector send failed: %s", exc)
+                said = await self.last_output()
+                self._connected = False
+                return [*said, self._snapshot()]
             self._banner = f"Sent {len(data)} characters upstream."
         return [self._snapshot()]
 

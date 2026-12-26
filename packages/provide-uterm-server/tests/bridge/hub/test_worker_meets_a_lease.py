@@ -16,6 +16,7 @@ import pytest
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder
 from provide.uterm.server.bridge.hub import TermHub, connection, lease
 from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
+from provide.uterm.server.bridge.routes import browser_handlers
 
 LEASE_S = 60
 
@@ -102,8 +103,11 @@ async def test_a_worker_is_told_nothing_if_nobody_has_the_lease(leases: dict[str
 
 async def test_the_first_worker_of_a_session_is_told_nothing() -> None:
     hub, newcomer = TermHub(), _socket()
-    assert await _connects(hub, newcomer) is False
+    with patch.object(connection, "close_replaced", AsyncMock()) as close_replaced:
+        assert await _connects(hub, newcomer) is False
     assert newcomer.sent == []
+    # It takes nobody's place.
+    close_replaced.assert_not_called()
 
 
 @pytest.mark.parametrize("leases", [{"rest_s": LEASE_S}, {"dashboard_s": LEASE_S}])
@@ -166,7 +170,7 @@ async def test_nobody_types_into_a_worker_that_is_being_told() -> None:
 
     newcomer.send_text = slowly
     connecting = asyncio.create_task(hub.register_worker("w1", newcomer))
-    await told.wait()
+    await asyncio.wait_for(told.wait(), 2)
     typing = asyncio.create_task(hub.send_owned_worker("w1", {"type": "status"}, rest_hijack_id="h1"))
     release = asyncio.create_task(hub.release_rest_hijack("w1", "h1"))
     await asyncio.sleep(0.01)
@@ -188,9 +192,51 @@ async def test_a_worker_that_is_gone_while_it_is_told_does_not_stand() -> None:
 
     newcomer.send_text = hangs
     connecting = asyncio.create_task(hub.register_worker("w1", newcomer))
-    await told.wait()
+    await asyncio.wait_for(told.wait(), 2)
     connecting.cancel()
     with pytest.raises(asyncio.CancelledError):
         await connecting
     assert state.worker_ws is stood
     assert not state.owned_input_fence.locked()
+
+
+@pytest.mark.parametrize("tunnel", [False, True])
+async def test_a_worker_that_takes_the_place_between_pause_and_lease_is_told_too(tunnel: bool) -> None:
+    hub, state = _hub()
+    state.input_mode = "hijack"
+    first, browser, newcomer = state.worker_ws, _socket(), _socket()
+    state.browsers[browser] = "admin"
+    send_worker = hub.send_worker
+
+    async def then_replaced(worker_id: str, msg: dict[str, Any], **how: Any) -> bool:
+        sent = await send_worker(worker_id, msg, **how)
+        if state.worker_ws is first:
+            await _connects(hub, newcomer, is_tunnel_worker=tunnel)
+        return sent
+
+    with patch.object(hub, "send_worker", then_replaced):
+        assert await browser_handlers._handle_hijack_request(hub, browser, "w1", "admin", False) is True
+
+    assert state.hijack_owner is browser
+    for told, times in ((first, 1), (newcomer, 0 if tunnel else 1)):
+        assert [(frame["action"], frame["owner"]) for frame in told.sent] == [("pause", "dashboard")] * times
+
+
+async def test_a_worker_that_is_gone_when_the_lease_is_taken_is_not_missed() -> None:
+    hub, state = _hub()
+    state.input_mode = "hijack"
+    first, browser = state.worker_ws, _socket()
+    state.browsers[browser] = "admin"
+    acquire = hub.try_acquire_ws_hijack
+
+    async def then_gone(worker_id: str, ws: Any) -> tuple[bool, str | None]:
+        acquired = await acquire(worker_id, ws)
+        state.worker_ws = None
+        return acquired
+
+    with patch.object(hub, "try_acquire_ws_hijack", then_gone):
+        assert await browser_handlers._handle_hijack_request(hub, browser, "w1", "admin", False) is True
+    assert len(first.sent) == 1
+    newcomer = _socket()
+    await _connects(hub, newcomer)
+    assert [frame["action"] for frame in newcomer.sent] == ["pause"]

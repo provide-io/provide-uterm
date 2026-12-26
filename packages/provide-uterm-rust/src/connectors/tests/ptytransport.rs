@@ -185,6 +185,21 @@ async fn a_connector_runs_what_is_typed() {
     connector.stop().await.expect("stop");
 }
 
+/// Somebody types after the program has ended.
+#[tokio::test]
+async fn a_program_is_heard_to_its_end() {
+    let connector = pty(&json!({"command": "/bin/echo", "args": ["last words"]}));
+    for _ in 0..5 {
+        connector.start().await.expect("start");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        connector.handle_input("typed\n").await.expect("input");
+        eventually("the end", || !connector.is_connected()).await;
+        shows(&*connector, "last words").await;
+        connector.handle_input("typed\n").await.expect("input");
+        connector.stop().await.expect("stop");
+    }
+}
+
 #[tokio::test]
 async fn a_connector_says_why_its_program_cannot_run() {
     let connector = pty(&json!({"command": "/definitely/not/a/program"}));

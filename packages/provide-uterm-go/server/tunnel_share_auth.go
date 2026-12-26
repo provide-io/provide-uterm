@@ -59,7 +59,7 @@ func (s *Server) tunnelTokensLive(r *http.Request, sessionID string, entry tunne
 	// Expiry: expires_at is unix seconds, same units as the server clock. A
 	// zero/unset expiry is treated as already-expired (fail closed, matching the
 	// Python guard) — every real tunnel token carries a future expiry.
-	if s.clock.Wall() > entry.ExpiresAt {
+	if s.clock.Wall() >= entry.ExpiresAt {
 		s.logger.Info("tunnel_token_expired", "session_id", sessionID)
 		return false
 	}
@@ -110,6 +110,7 @@ func (s *Server) resolveShareprincipal(r *http.Request) *serverauth.Principal {
 			Scopes:            serverauth.NewSet("*"),
 			AdminSessionScope: &scope,
 			Claims:            map[string]any{},
+			LinkHash:          entry.ControlTokenHash,
 		}
 	}
 	if tunnel.VerifyToken(provided, entry.ShareTokenHash) {
@@ -121,6 +122,7 @@ func (s *Server) resolveShareprincipal(r *http.Request) *serverauth.Principal {
 			Claims:    map[string]any{},
 			// Revoked by rotating the tunnel's tokens, never by the viewer cutoff.
 			TunnelShare: true,
+			LinkHash:    entry.ShareTokenHash,
 		}
 	}
 	s.logger.Info("tunnel_token_validation_failed", "session_id", sessionID, "source_ip", src)

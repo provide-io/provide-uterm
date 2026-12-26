@@ -6,7 +6,9 @@
 package audit
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -200,5 +202,23 @@ func TestALineHasNoLimit(t *testing.T) {
 	head := chain.Head()
 	if result := Verify(path, &head); !result.OK || result.Count != 2 {
 		t.Errorf("%+v", result)
+	}
+}
+
+func TestTheLogHasNoWholeFingerprintAndTheChainHas(t *testing.T) {
+	var log bytes.Buffer
+	trail := NewTrail(slog.New(slog.NewJSONHandler(&log, nil)))
+	path := filepath.Join(t.TempDir(), "audit.log")
+	if err := trail.Open(t.Context(), path, &heads{}, fixedClock{}); err != nil {
+		t.Fatal(err)
+	}
+	short := "SHA256:" + strings.Repeat("a", 32)
+	whole := short + strings.Repeat("b", 11)
+	trail.Record(Event{Action: "a", Detail: map[string]any{"fingerprint": whole, "two": whole + " " + whole, "n": 1, "longer": whole + "b"}})
+	if text := log.String(); strings.Count(text, short+"...") != 3 || strings.Count(text, whole) != 1 {
+		t.Error(text)
+	}
+	if text := read(t, path); !strings.Contains(text, `"fingerprint":"`+whole+`"`) {
+		t.Error(text)
 	}
 }

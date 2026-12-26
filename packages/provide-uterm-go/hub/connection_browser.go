@@ -40,7 +40,7 @@ func (c *ConnectionManager) RegisterBrowser(
 	// Everything past the increment is guarded so a failure rolls the quota
 	// slot back (mirroring the Python try/except BaseException).
 	if hub.resumeStore != nil {
-		token, err := hub.resumeStore.Create(ctx, workerID, role, hub.resumeTTLS)
+		token, err := hub.resumeStore.Create(ctx, workerID, role, hub.resumeTTLS, HolderOf(ws))
 		if err != nil {
 			c.rollbackBrowserQuota(ws)
 			hub.lock.Unlock()

@@ -179,6 +179,7 @@ func (s *Server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusNotFound, "unknown key: "+keyID)
 		return
 	}
+	s.visits.RightWithdrawn()
 	s.audit(r, "api_key.revoke", "", nil, map[string]any{"key_id": keyID, "tenant_id": s.deps.APIKeys.TenantOf(keyID)})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key_id": keyID})
 }

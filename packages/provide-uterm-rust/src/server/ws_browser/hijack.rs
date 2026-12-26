@@ -6,7 +6,7 @@
 use serde_json::{json, Map, Value};
 
 use super::socket::{Browser, Gone};
-use crate::hub::{HijackDenied, OwnedInputDenied, Role};
+use crate::hub::{HijackDenied, OwnedInputDenied, Role, TUNNEL_STEPPED};
 use crate::server::log_warn;
 use crate::server::state::AppState;
 
@@ -52,7 +52,7 @@ impl Browser {
             Err(HijackDenied::OpenMode) => {
                 return self.tell("Hijack not available in open input mode.").await;
             }
-            Err(HijackDenied::NoWorker | HijackDenied::Unsupported) => NO_WORKER,
+            Err(HijackDenied::NoWorker) => NO_WORKER,
             Err(HijackDenied::AlreadyHijacked) => {
                 hub.metric("hijack_conflicts_total", 1);
                 TAKEN
@@ -82,6 +82,7 @@ impl Browser {
             }
             // The lease ended just now, which the browser hears separately.
             Err(OwnedInputDenied::NotOwner) => Ok(()),
+            Err(OwnedInputDenied::Unsupported) => self.tell(TUNNEL_STEPPED).await,
             Err(_) => self.tell(NO_WORKER).await,
         }
     }

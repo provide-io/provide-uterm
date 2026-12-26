@@ -8,16 +8,18 @@ package serverconfig
 import (
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sessionid"
 )
 
 // A configured session id is capped like a created one, so its recording can
 // always be retired within the 255-byte filename limit.
 func TestConfiguredSessionIDIsCapped(t *testing.T) {
-	if _, err := validateSessionID(strings.Repeat("a", MaxSessionIDBytes)); err != nil {
-		t.Fatalf("a %d-byte id was refused: %v", MaxSessionIDBytes, err)
+	if _, err := validateSessionID(strings.Repeat("a", sessionid.MaxBytes)); err != nil {
+		t.Fatalf("a %d-byte id was refused: %v", sessionid.MaxBytes, err)
 	}
-	_, err := validateSessionID(strings.Repeat("a", MaxSessionIDBytes+1))
+	_, err := validateSessionID(strings.Repeat("a", sessionid.MaxBytes+1))
 	if err == nil || !strings.Contains(err.Error(), "at most 200 bytes") {
-		t.Fatalf("a %d-byte id = %v, want refused", MaxSessionIDBytes+1, err)
+		t.Fatalf("a %d-byte id = %v, want refused", sessionid.MaxBytes+1, err)
 	}
 }

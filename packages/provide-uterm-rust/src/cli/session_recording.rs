@@ -40,15 +40,20 @@ const MIN_FLUSH_INTERVAL: Duration = Duration::from_millis(1);
 /// What an entry costs in the queue besides its text.
 const ENTRY_OVERHEAD: usize = 256;
 
-/// A screen that asks for a secret: its last line names one and ends in a
-/// colon. `None` only if the pattern were wrong.
-static PASSWORD_PROMPT: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?i)(?:password|passphrase)[^\n]*:\s*$").ok());
+/// `None` only if the pattern were wrong.
+static PASSWORD: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?i)password|passphrase").ok());
 
+/// Whether a screen asks for a secret: its last line names one and ends in a
+/// colon.
 fn at_password_prompt(text: &str) -> bool {
-    let pattern = PASSWORD_PROMPT.as_ref();
+    let last_line = text.trim_end().rsplit('\n').next().unwrap_or_default();
     // Without the pattern everything typed counts as a secret.
-    pattern.is_none_or(|pattern| pattern.is_match(text.trim_end()))
+    let names_one = || {
+        let pattern = PASSWORD.as_ref();
+        pattern.is_none_or(|pattern| pattern.is_match(last_line))
+    };
+    last_line.ends_with(':') && names_one()
 }
 
 /// Why a session is not recorded, or not completely.
@@ -566,6 +571,28 @@ impl Observer for SessionRecorder {
         state.matches = Matches::default();
         if let Some(recording) = state.open.take() {
             self.queue.stop(recording);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::at_password_prompt;
+
+    #[test]
+    fn a_prompt_is_the_last_line_of_the_screen() {
+        for (screen, asks) in [
+            ("login as: tim\nPassword:", true),
+            ("[sudo] password for tim: \n\n", true),
+            ("Enter passphrase for key 'k':", true),
+            ("password: ok:", true),
+            ("Password:\n$", false),
+            ("password\nlogin:", false),
+            ("password", false),
+            ("login:", false),
+            ("", false),
+        ] {
+            assert_eq!(at_password_prompt(screen), asks, "{screen:?}");
         }
     }
 }

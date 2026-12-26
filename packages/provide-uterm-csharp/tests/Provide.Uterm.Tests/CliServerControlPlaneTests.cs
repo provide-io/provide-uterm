@@ -96,6 +96,29 @@ public sealed class CliServerControlPlaneTests
         Directory.Delete(dir, recursive: true);
     }
 
+    /// <summary>A start that fails with the database open says why, ends, and leaves the database closed.</summary>
+    [Fact]
+    public async Task ServerCommand_ThatCannotStart_SaysWhyAndEnds()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"cli-cp-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        var db = Path.Combine(dir, "cp.db");
+        using var taken = new TcpListener(IPAddress.Loopback, 0);
+        taken.Start();
+        using var o = new StringWriter();
+        using var e = new StringWriter();
+        var ended = Task.Run(() => Root.Execute(
+            ["server", "--config", WriteConfig(dir, "sqlite", db), "--host", "127.0.0.1", "--port", ((IPEndPoint)taken.LocalEndpoint).Port.ToString()],
+            o, e));
+
+        Assert.Equal(1, await ended.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.Empty(o.ToString());
+        Assert.Contains("address already in use", e.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(db));
+        Assert.False(File.Exists(db + "-wal"));
+        Directory.Delete(dir, recursive: true);
+    }
+
     /// <summary>
     /// A database written by one run is still readable by the next: the point of
     /// wiring the CLI at all.
@@ -132,7 +155,7 @@ public sealed class CliServerControlPlaneTests
             }
         }
 
-        Assert.Equal([1L, 2L, 3L], versions);
+        Assert.Equal([1L, 2L, 3L, 4L, 5L], versions);
 
         Directory.Delete(dir, recursive: true);
     }

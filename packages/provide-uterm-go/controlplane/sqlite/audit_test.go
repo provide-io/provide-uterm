@@ -69,3 +69,23 @@ func TestAuditHeadSurvivesReopen(t *testing.T) {
 	}
 	_ = reopened.Close(ctx)
 }
+
+// Whoever began a transaction may have gone by its end. The next one begins all the same.
+func TestATransactionEndsForWhoeverHasGone(t *testing.T) {
+	t.Parallel()
+	e := newPlane(t)
+	for _, end := range []func(cp.Tx, context.Context) error{cp.Tx.Rollback, cp.Tx.Commit} {
+		ctx, gone := context.WithCancel(context.Background())
+		tx, err := e.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gone()
+		if err := end(tx, ctx); err != nil {
+			t.Error(err)
+		}
+	}
+	if err := e.SetAuditHead(context.Background(), 1, "aa"); err != nil {
+		t.Error(err)
+	}
+}

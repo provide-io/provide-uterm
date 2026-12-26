@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, cast
 from provide.telemetry import get_tracer
 from provide.uterm.cloudflare._invitations import unseal
 from provide.uterm.cloudflare._session_ids import is_a_shell, path_of
+from provide.uterm.cloudflare.auth.visitor import NOBODY, SIGNED_OUT, Visitor
 from provide.uterm.same_secret import same_secret
 
 from provide.uterm.json_nesting import loads
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.api.http_routes import route_http
     from provide.uterm.cloudflare.api.http_routes._session import delete_session, make_room
     from provide.uterm.cloudflare.auth.jwt import extract_bearer_or_cookie
+    from provide.uterm.cloudflare.auth.visitor import End, Rights
     from provide.uterm.cloudflare.cf_types import Response
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
     from provide.uterm.cloudflare.state.registry import is_described, is_of_another
@@ -70,6 +72,7 @@ class _FetchMixin:
         _tunnel_worker_token_hash: str | None
         _entry_lock: Any
         _credentials_at: float
+        _registry_unreadable: bool
         _entry_due_at: float
         _meta_stored: bool
         _runtime_activation_recorded: bool
@@ -83,14 +86,24 @@ class _FetchMixin:
         def _learn_what_it_is(self, entry: dict[str, Any]) -> None: ...
         def _store_what_it_is(self) -> None: ...
         def _admit(self) -> None: ...
-        async def join(self, ws: Any, role: str, browser_role: str, **about: bool) -> bool: ...
+        async def catch_up_shell(self) -> None: ...
+        async def join(
+            self,
+            ws: Any,
+            role: str,
+            browser_role: str,
+            visitor: Visitor = NOBODY,
+            *,
+            is_tunnel: bool = False,
+            only_watches: bool = False,
+        ) -> bool: ...
+        async def visitor_of(self, request: Any) -> Visitor: ...
+        def rights_of(self, visitor: Visitor) -> Rights: ...
+        def end_of(self, visitor: Visitor | None, role: str, *, only_watches: bool = False) -> End | None: ...
+        async def end_without_right(self) -> None: ...
         async def resolve_principal(self, request: Any) -> tuple[Any, Response | None]: ...
-        async def browser_role_for_request(self, request: Any) -> str: ...
         def is_the_agent(self, token: str, request: Any) -> bool: ...
-        async def is_there_for(self, request: Any) -> bool: ...
-        async def is_of_the_tenant(self, request: Any) -> bool: ...
         async def may_use_a_shell(self, request: Any) -> bool: ...
-        async def may_read_session(self, request: Any, role: str) -> bool: ...
         def _restore_state(self) -> None: ...
 
     async def _redeem_tunnel_invite(self, request: Any) -> Response:
@@ -151,7 +164,7 @@ class _FetchMixin:
             return Response.json({"page": page, "role": role, "token": token})
 
     async def _take_other_credentials(self, request: Any) -> Response:
-        """Forget the tunnel's tokens: the Worker is about to write others, or none.
+        """Forget the tunnel's tokens, and end what they opened: the Worker is about to write others, or none.
 
         The registry may go on for a minute to show what was there before. An
         entry from before this moment is worth nothing from now on, neither to
@@ -169,6 +182,8 @@ class _FetchMixin:
             self._credentials_at = max(self._credentials_at, credentials_at)
             self.store.save_tunnel_invite_state(self.worker_id, {**persisted, "_credentials_at": self._credentials_at})
         self._learn_credentials({})
+        self._registry_unreadable = False
+        await self.end_without_right()
         self._entry_due_at = 0.0
         self.report_later()
         return Response.json({"ok": True})
@@ -267,6 +282,7 @@ class _FetchMixin:
         # skipped entirely and the request falls through to _resolve_principal()
         # which permits all callers in those modes.  In JWT mode, from_env()
         # guarantees worker_bearer_token is set (ValueError otherwise).
+        visitor = NOBODY
         _is_worker_ws = upgrade_header == "websocket" and path.startswith(("/ws/worker/", "/tunnel/", "/ws/raw/"))
         if _is_worker_ws and self.config.worker_bearer_token:
             token = extract_bearer_or_cookie(request)
@@ -275,9 +291,11 @@ class _FetchMixin:
             if token and same_secret(token, self.config.worker_bearer_token):
                 valid_worker_token = True
                 auth_type = "global_bearer"
-            if token and self.is_the_agent(token, request):
+            elif token and self.is_the_agent(token, request):
                 valid_worker_token = True
                 auth_type = "tunnel_session"
+                # Only this one can be taken back.
+                visitor = Visitor(tunnel=self._tunnel_worker_token_hash)
             if not valid_worker_token:
                 logger.info("tunnel_token_validated worker_id=%s valid=false", self.worker_id)
                 return Response(
@@ -297,8 +315,14 @@ class _FetchMixin:
         # Whoever connects as a worker or types raw did not say who he is.
         if is_a_shell(self.worker_id) and (_is_worker_ws or not await self.may_use_a_shell(request)):
             return Response.json({"error": "forbidden"}, status=403)
-        if not _is_worker_ws and not await self.is_there_for(request):
-            return self._gone(path)
+        if not _is_worker_ws:
+            visitor = await self.visitor_of(request)
+            if self.end_of(visitor, "viewer") is SIGNED_OUT:
+                # That happened just now.
+                return Response.json({"error": "authentication required"}, status=401)
+            if not self.rights_of(visitor).there:
+                return self._gone(path)
+        await self.catch_up_shell()
         if upgrade_header == "websocket":
             from js import WebSocketPair  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
 
@@ -308,7 +332,6 @@ class _FetchMixin:
             elif path.startswith("/ws/raw/"):
                 socket_role = "raw"
 
-            # Resolve browser role from JWT (defaults to "admin" in dev/none mode).
             # Workers and raw sockets authenticate via bearer token, not JWT —
             # they are unconditionally admitted and assigned "admin" role.
             if socket_role in ("worker", "raw"):
@@ -325,16 +348,11 @@ class _FetchMixin:
                         status=403,
                         headers={"content-type": "application/json"},
                     )
-                browser_role = await self.browser_role_for_request(request)
-                # Enforce session visibility before upgrading browser WebSockets.
-                if not await self.may_read_session(request, browser_role):
-                    return Response(
-                        json.dumps({"error": "forbidden"}),
-                        status=403,
-                        headers={"content-type": "application/json"},
-                    )
-
-                only_watches = not await self.is_of_the_tenant(request)
+                # Nobody has waited for anything since they were judged, nor does anybody from here on.
+                rights = self.rights_of(visitor)
+                if not rights.reads:
+                    return Response.json({"error": "forbidden"}, status=403)
+                browser_role, only_watches = rights.role, rights.only_watches
 
             # Meanwhile the registry and the keys of the sign-in were asked.
             if self._deleted_at is not None:
@@ -346,6 +364,7 @@ class _FetchMixin:
                 server,
                 socket_role,
                 browser_role,
+                visitor,
                 is_tunnel=path.startswith("/tunnel/"),
                 only_watches=only_watches,
             ):

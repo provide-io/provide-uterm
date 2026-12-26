@@ -48,6 +48,7 @@ pub(super) fn resume(value: &str) -> ResumeTokenRecord {
         expires_at: FAR,
         was_hijack_owner: true,
         revoked_at: None,
+        holder: None,
     }
 }
 
@@ -598,6 +599,7 @@ fn reaping_drops_what_is_strictly_older_than_the_cutoff() {
                 let token = ResumeTokenRecord {
                     expires_at,
                     revoked_at,
+                    holder: None,
                     ..resume(value)
                 };
                 tokens.create_resume_token(&token).unwrap();

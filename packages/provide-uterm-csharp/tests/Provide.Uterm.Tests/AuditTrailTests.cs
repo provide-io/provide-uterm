@@ -131,7 +131,7 @@ public sealed class AuditTrailTests
     public async Task Every_change_to_a_group_is_recorded()
     {
         var golden = Golden("fanout_routes_golden.json", "audit").EnumerateArray().ToList();
-        Assert.Equal(8, golden.Count);
+        Assert.Equal(7, golden.Count);
         await using var s = await Audited.StartAsync(cfg => cfg.Sessions[^1].TenantId = "acme", tenant: "acme");
         s.Server.Hub.Conn.RegisterWorker(C100Server.Session, new RecordingWorker());
         var other = """{"grantee":"intruder@example.org"}""";
@@ -139,12 +139,11 @@ public sealed class AuditTrailTests
         var said = new List<object>();
         foreach (var (method, path, body) in new[]
                  {
-                     ("POST", "", """{"worker_ids":["demo"],"quiesce_ms":1}"""),
+                     ("POST", "", """{"worker_ids":["demo"],"quiesce_ms":1,"name":"fleet"}"""),
                      ("POST", "", """{"worker_ids":["demo"],"quiesce_ms":1,"name":"prod fleet"}"""),
                      ("POST", "/send", """{"data":"uptime\\r"}"""),
-                     ("POST", "/send", "{}"),
+                     ("POST", "/send", """{"data":""}"""),
                      ("POST", "/grants", other),
-                     ("POST", "/grants", "{}"),
                      ("DELETE", "", null),
                  })
         {
@@ -163,11 +162,11 @@ public sealed class AuditTrailTests
             said.Add(new { @event = Text(record, "action"), principal = "operator@example.org", tenant_id = Text(record, "tenant_id"), detail });
         }
 
-        AssertSame("the records", golden[..7], JsonSerializer.SerializeToElement(said));
+        AssertSame("the records", golden[..6], JsonSerializer.SerializeToElement(said));
 
-        (_, var group, _) = await s.DoAsync("POST", "/api/fanout/groups", """{"worker_ids":["demo"],"quiesce_ms":1}""");
+        (_, var group, _) = await s.DoAsync("POST", "/api/fanout/groups", """{"worker_ids":["demo"],"quiesce_ms":1,"name":"fleet"}""");
         var rows = Rows("fanout_routes_golden.json", "audit_commands", 6);
-        foreach (var row in rows.Append(JsonSerializer.SerializeToElement(new { data = new string('x', 300), command = Text(golden[7].GetProperty("detail"), "command") })))
+        foreach (var row in rows.Append(JsonSerializer.SerializeToElement(new { data = new string('x', 300), command = Text(golden[6].GetProperty("detail"), "command") })))
         {
             var (_, _, records) = await s.DoAsync(
                 "POST", $"/api/fanout/groups/{Text(group, "group_id")}/send", JsonSerializer.Serialize(new { data = Text(row, "data") }));

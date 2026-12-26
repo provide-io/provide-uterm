@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
     from provide.uterm.cloudflare.cf_types import CFWebSocket, DurableObject
     from provide.uterm.cloudflare.config import CloudflareConfig
+    from provide.uterm.cloudflare.do.ushell import SessionShell
     from provide.uterm.cloudflare.state.registry import is_described, is_outdated, kv_text
     from provide.uterm.cloudflare.state.store import SqliteStateStore
 else:
@@ -48,6 +49,7 @@ from .fetch import _FetchMixin
 from .flow_control import FlowController
 from .io import _SessionRuntimeIoMixin
 from .lifecycle import _LifecycleMixin
+from .withdrawal import _WithdrawalMixin
 from .ws_helpers import _WsHelperMixin
 
 logger = logging.getLogger(__name__)
@@ -68,6 +70,7 @@ class SessionRuntime(
     _AuthMixin,
     _FetchMixin,
     _LifecycleMixin,
+    _WithdrawalMixin,
     DurableObject,
 ):
     """Durable Object runtime for one worker/session channel."""
@@ -122,6 +125,10 @@ class SessionRuntime(
         self._meta_stored = False
         # When the Worker last changed the tunnel's tokens, as it said itself.
         self._credentials_at = 0.0
+        # What the alarm is set to, see wake_at.
+        self._alarm_at: float | None = None
+        # Which sockets the object ended itself, until it hears that they are closed.
+        self._ended_sockets: set[str] = set()
         # BLAKE2b digests of the tunnel-issued bearer tokens. The plain
         # values exist only in the JSON response of the create/rotate API;
         # the DO never sees them in cleartext. See provide.uterm.tunnel.
@@ -149,9 +156,12 @@ class SessionRuntime(
         # delivery, and lease transitions in one serialized state-owner section.
         self._input_delivery_lock = asyncio.Lock()
 
-        # ushell — set for sessions whose worker_id starts with "ushell-".
-        self._ushell: Any = None  # UshellConnector | None
-        self._ushell_started: bool = False
+        # What stands in the place of a worker in a session that is a shell.
+        self._ushell: SessionShell | None = None
+        # What was typed of a line there when it was last put away.
+        self._typed_before: str | None = None
+        # Browsers that nothing could be sent to, until they are let go.
+        self._leaving: set[asyncio.Task[None]] = set()
 
         self._restore_state()
         self.recall_sockets()
@@ -173,8 +183,8 @@ class SessionRuntime(
         a revoked token goes on working here: revoking writes nulls over them.
         An entry that is not there is a session that was deleted, and its tokens
         end as well. One that cannot be read says nothing, and what was known
-        last stands. Whoever is in already stays in: a token is judged when a
-        socket opens.
+        last stands. Whoever came with a token that has ended goes with it, see
+        end_without_right.
 
         What the session is, is learned once and changed here from then on. As
         long as nobody said, the session is private and nobody's. That is an

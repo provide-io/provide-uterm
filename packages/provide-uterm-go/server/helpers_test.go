@@ -76,12 +76,9 @@ func TestBridgeHelpers(t *testing.T) {
 			t.Fatalf("wsHijackErrorMessage(%q)=%q", c.in, got)
 		}
 	}
-	if intField(map[string]any{"x": 3}, "x", 0) != 3 || intField(nil, "x", 9) != 9 {
-		t.Fatal("intField")
-	}
 }
 
-func TestSourceIPAndQueryInt(t *testing.T) {
+func TestSourceIP(t *testing.T) {
 	r := httptest.NewRequest("GET", "/x?n=250", http.NoBody)
 	r.RemoteAddr = "10.0.0.5:1234"
 	if sourceIP(r) != "10.0.0.5" {
@@ -90,20 +87,6 @@ func TestSourceIPAndQueryInt(t *testing.T) {
 	r.RemoteAddr = ""
 	if sourceIP(r) != "unknown" {
 		t.Fatal("sourceIP empty")
-	}
-	if queryInt(r, "n", 10, 1, 100) != 100 { // clamped to max
-		t.Fatal("queryInt clamp max")
-	}
-	if queryInt(r, "missing", 7, 1, 100) != 7 {
-		t.Fatal("queryInt default")
-	}
-	r2 := httptest.NewRequest("GET", "/x?n=bad", http.NoBody)
-	if queryInt(r2, "n", 5, 1, 100) != 5 {
-		t.Fatal("queryInt unparseable")
-	}
-	r3 := httptest.NewRequest("GET", "/x?n=0", http.NoBody)
-	if queryInt(r3, "n", 5, 2, 100) != 2 {
-		t.Fatal("queryInt clamp min")
 	}
 }
 

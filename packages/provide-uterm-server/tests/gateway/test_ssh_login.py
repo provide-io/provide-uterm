@@ -15,7 +15,7 @@ import asyncssh
 import pytest
 
 from provide.uterm.gateway import ssh_server, ssh_visit
-from provide.uterm.gateway.server_client import NoAnswerError, Visitor
+from provide.uterm.gateway.server_client import NoAnswerError, NoSshLoginError, Visitor
 from provide.uterm.gateway.ssh_server import Doorway, peer_address
 
 from .live import LOOPBACK, ROOT, live, new_key
@@ -421,12 +421,19 @@ async def test_nothing_but_a_known_key_logs_in(tmp_path: Path) -> None:
             assert why in banner
 
 
-async def test_no_answer_is_not_a_yes_and_says_so(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        (NoAnswerError, "The server cannot be asked at the moment. Please try again later."),
+        (NoSshLoginError, "This server has no SSH login."),
+    ],
+)
+async def test_no_answer_is_not_a_yes_and_says_so(tmp_path: Path, answer: type[Exception], said: str) -> None:
     key = new_key()
     async with live(tmp_path) as at:
         await at.add_key(key)
-        with mock.patch.object(at.gateway, "is_known", side_effect=NoAnswerError):
-            assert await _refused(at, key) == [f"{ssh_visit.CANNOT_ASK}\r\n"]
+        with mock.patch.object(at.gateway, "is_known", side_effect=answer):
+            assert await _refused(at, key) == [f"{said}\r\n"]
 
 
 async def test_a_certificate_opens_nothing(tmp_path: Path) -> None:

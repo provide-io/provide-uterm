@@ -11,6 +11,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 )
 
 // captureConfig is a capture connector's connector_config, read.
@@ -117,7 +119,7 @@ func pyInt(value any) (int, error) {
 		}
 		return int(v), nil
 	case string:
-		number, err := strconv.Atoi(strings.TrimSpace(v))
+		number, err := pynumber.Int(v)
 		if err != nil {
 			return 0, fmt.Errorf("invalid literal for int() with base 10: '%s'", v)
 		}

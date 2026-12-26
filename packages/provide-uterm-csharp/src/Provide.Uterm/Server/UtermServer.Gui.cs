@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Numerics;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Provide.Uterm.Gui;
 using Provide.Uterm.Hub;
@@ -37,14 +39,15 @@ public sealed partial class UtermServer
         if (authError is not null) return authError;
         if (!_deps.Authz.HasCapability(p, "graphical.session.attach"))
         {
-            return DetailError(403, "insufficient privileges");
+            return BridgeError(403, "insufficient privileges");
         }
 
-        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
-        var targetId = Str(body, "target_id");
-        if (string.IsNullOrWhiteSpace(targetId))
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        var targetId = GuiText(body, "target_id").Trim();
+        if (targetId.Length == 0)
         {
-            return DetailError(422, "target_id is required for gui attach");
+            return BridgeError(422, "target_id is required for gui attach");
         }
 
         IGraphicalSession session;
@@ -52,13 +55,13 @@ public sealed partial class UtermServer
         {
             if (!GraphicalTargetScope.TryForTenant(p.TenantId ?? string.Empty, out var scope))
             {
-                return DetailError(403, "graphical target access denied");
+                return BridgeError(403, "graphical target access denied");
             }
 
             var target = await _deps.GraphicalTargets.GetAsync(scope, targetId);
             if (target is null)
             {
-                return DetailError(404, "target not found");
+                return BridgeError(404, "target not found");
             }
 
             var protocol = target.Protocol.Trim().ToLowerInvariant();
@@ -88,7 +91,7 @@ public sealed partial class UtermServer
                         ["host"] = rfbHost,
                         ["reason"] = ex.Message,
                     });
-                    return DetailError(403, AttachEgressRefused);
+                    return BridgeError(403, AttachEgressRefused);
                 }
 
                 var client = new Vnc.RfbClient();
@@ -106,7 +109,7 @@ public sealed partial class UtermServer
                         ["target"] = target.TargetId,
                         ["error"] = ex.Message,
                     });
-                    return DetailError(502, AttachRfbFailed);
+                    return BridgeError(502, AttachRfbFailed);
                 }
 
                 session = client;
@@ -115,22 +118,22 @@ public sealed partial class UtermServer
             {
                 // litevirt targets are a canonical protocol, but this C# port ships
                 // no litevirt (gRPC) client — attach is not supported here.
-                return DetailError(501, "graphical protocol not supported: litevirt");
+                return BridgeError(501, "graphical protocol not supported: litevirt");
             }
             else
             {
-                return DetailError(501, "graphical protocol not supported: " + protocol);
+                return BridgeError(501, "graphical protocol not supported: " + protocol);
             }
 
             if (!_deps.Hub.Registry.Attach(life, session)) return BridgeError(404, "session not found");
         }
         catch (ArgumentOutOfRangeException ex)
         {
-            return DetailError(422, ex.Message);
+            return BridgeError(422, ex.Message);
         }
         catch (ArgumentException ex)
         {
-            return DetailError(422, ex.Message);
+            return BridgeError(422, ex.Message);
         }
         catch (GraphicalTargetException ex)
         {
@@ -144,7 +147,7 @@ public sealed partial class UtermServer
                 ["target"] = targetId,
                 ["error"] = ex.Message,
             });
-            return DetailError(500, AttachFailed);
+            return BridgeError(500, AttachFailed);
         }
 
         return Results.Json(new { ok = true, target_id = targetId }, JsonOpts);
@@ -172,10 +175,11 @@ public sealed partial class UtermServer
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
-        var x = Int(body, "x", 0);
-        var y = Int(body, "y", 0);
-        var button = Str(body, "button", "left");
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        var x = GuiNumber(body, "x");
+        var y = GuiNumber(body, "y");
+        var button = GuiText(body, "button", "left");
         byte mask = button switch
         {
             "left" => 1,
@@ -185,7 +189,7 @@ public sealed partial class UtermServer
         };
         if (mask == 0)
         {
-            return DetailError(422, "invalid button: must be left, middle, or right");
+            return BridgeError(422, "invalid button: must be left, middle, or right");
         }
 
         sess!.InjectPointer(x, y, mask);
@@ -197,12 +201,13 @@ public sealed partial class UtermServer
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
-        var text = Str(body, "text");
-        foreach (var ch in text)
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        var text = GuiText(body, "text");
+        foreach (var character in text.EnumerateRunes())
         {
-            sess!.InjectKey((uint)ch, true);
-            sess.InjectKey((uint)ch, false);
+            sess!.InjectKey((uint)character.Value, true);
+            sess.InjectKey((uint)character.Value, false);
         }
 
         return Used(ctx, workerId, hijackId);
@@ -212,8 +217,9 @@ public sealed partial class UtermServer
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
-        var keyName = Str(body, "key_name");
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        var keyName = GuiText(body, "key_name");
         uint sym = keyName switch
         {
             "Enter" => 0xFF0D,
@@ -235,15 +241,27 @@ public sealed partial class UtermServer
     {
         var (sess, early) = await RequireGraphicalSessionAsync(ctx, workerId, hijackId).ConfigureAwait(false);
         if (early is not null) return early;
-        var body = await ReadJsonObject(ctx).ConfigureAwait(false) ?? [];
-        var startX = Int(body, "start_x", 0);
-        var startY = Int(body, "start_y", 0);
-        var endX = Int(body, "end_x", 0);
-        var endY = Int(body, "end_y", 0);
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        var startX = GuiNumber(body, "start_x");
+        var startY = GuiNumber(body, "start_y");
+        var endX = GuiNumber(body, "end_x");
+        var endY = GuiNumber(body, "end_y");
         sess!.InjectPointer(startX, startY, 1);
         sess.InjectPointer(endX, endY, 1);
         sess.InjectPointer(endX, endY, 0);
         return Used(ctx, workerId, hijackId);
+    }
+
+    /// <summary>A text for the console, or <paramref name="dflt"/> for anything else.</summary>
+    private static string GuiText(Dictionary<string, JsonElement> body, string key, string dflt = "") =>
+        body.TryGetValue(key, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString()! : dflt;
+
+    /// <summary>A whole number for the console, which may be written as a text, or 0 for anything else.</summary>
+    private static int GuiNumber(Dictionary<string, JsonElement> body, string key)
+    {
+        var written = !body.TryGetValue(key, out var el) ? "" : el.ValueKind == JsonValueKind.Number ? el.GetRawText() : GuiText(body, key);
+        return (int)BigInteger.Clamp(WholeNumberText(written) ?? 0, int.MinValue, int.MaxValue);
     }
 
     /// <summary>The answer to whoever drove the console, whose lease lasts as long as the sign-in he came with.</summary>

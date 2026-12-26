@@ -111,6 +111,7 @@ async fn serve(
             return;
         }
     }
+    hub.touch_activity(id);
     report(state, id).await;
     let connected = make_worker_connected_frame(id, Some(state.clock.wall()));
     let ended = match broadcast(state, id, &connected).await {
@@ -226,13 +227,18 @@ impl Output {
     }
 }
 
-/// Tells the browsers what the terminal says.
+/// What the terminal says is the session's output like that of any worker: it is
+/// activity, shown to the browsers, and one of the session's events.
 async fn show(state: &AppState, id: &str, text: String) -> Result<(), HubError> {
     if text.is_empty() {
         return Ok(());
     }
-    let frame = make_term_frame(text, Some(state.clock.wall()));
-    broadcast(state, id, &frame).await
+    state.hub.touch_activity(id);
+    let frame = make_term_frame(text.as_str(), Some(state.clock.wall()));
+    broadcast(state, id, &frame).await?;
+    let event = Event::from_iter([("data".to_owned(), text.into())]);
+    state.hub.append_event(id, "term", event);
+    Ok(())
 }
 
 async fn handle(
@@ -263,6 +269,7 @@ async fn handle(
             }
         }
         TunnelMessage::Http(message) => {
+            hub.touch_activity(id);
             hub.broadcast(id, &message).await?;
             let kind = message.get("type").and_then(|kind| kind.as_str());
             let kind = kind.unwrap_or("http").to_owned();

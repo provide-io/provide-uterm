@@ -30,11 +30,14 @@ pub fn default_rules() -> Vec<RedactionRule> {
             "[SLACK_TOKEN_REDACTED]",
         ),
         (
-            r"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b",
+            // At most 32 places where another token could begin: no header of a
+            // real one has any, and each of them is tried.
+            r"\beyJ[A-Za-z0-9_-][A-Za-z0-9_]*(?:-[A-Za-z0-9_]*){0,32}\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b",
             "[JWT_REDACTED]",
         ),
         (
-            r"-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----",
+            // One without its end was cut off: all that follows is taken for it.
+            r"-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----(?:[\s\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|[\s\S]*)",
             "[PRIVATE_KEY_REDACTED]",
         ),
         (

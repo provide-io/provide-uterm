@@ -6,11 +6,8 @@
 package cli
 
 import (
-	"errors"
-	"fmt"
 	"log/slog"
 	"reflect"
-	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -20,6 +17,9 @@ import (
 // list that has it, "" outside one.
 func eachSetting(config, byDefault reflect.Value, prefix, of string, visit func(name, of string, value, usual reflect.Value)) {
 	for i := range config.NumField() {
+		if !config.Type().Field(i).IsExported() {
+			continue
+		}
 		value, usual := config.Field(i), byDefault.Field(i)
 		name := prefix + config.Type().Field(i).Tag.Get("json")
 		var entry reflect.Value
@@ -42,26 +42,15 @@ func eachSetting(config, byDefault reflect.Value, prefix, of string, visit func(
 	}
 }
 
-// refuseUnservedSettings holds cfg to what this server does with each setting: one
-// that must not be ignored is an error, and logger is told of one that has no
-// effect. A setting at its default asks for nothing. Neither says the value:
-// half of these settings are credentials.
-func refuseUnservedSettings(cfg *serverconfig.UtermServerConfig, logger *slog.Logger) error {
-	var refusals []string
+// tellOfUnservedSettings tells logger of each setting that cfg has and this server does
+// nothing with. A setting at its default asks for nothing. The value is not said: half
+// of these settings are credentials.
+func tellOfUnservedSettings(cfg *serverconfig.UtermServerConfig, logger *slog.Logger) {
 	eachSetting(reflect.ValueOf(*cfg), reflect.ValueOf(*serverconfig.DefaultServerConfig()), "", "",
 		func(name, of string, value, usual reflect.Value) {
 			support := settingSupports[name]
-			if support.handling == settingApplied || reflect.DeepEqual(value.Interface(), usual.Interface()) {
-				return
+			if support.handling == settingWarned && !reflect.DeepEqual(value.Interface(), usual.Interface()) {
+				logger.Warn("setting_without_effect", "name", name, "reason", support.reason, "entry", of)
 			}
-			if support.handling == settingRefused {
-				refusals = append(refusals, fmt.Sprintf("%s: the Go server does not implement this setting: %s", name, support.reason))
-				return
-			}
-			logger.Warn("setting_without_effect", "name", name, "reason", support.reason, "entry", of)
 		})
-	if len(refusals) > 0 {
-		return errors.New(strings.Join(refusals, "\n"))
-	}
-	return nil
 }

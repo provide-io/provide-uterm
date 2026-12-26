@@ -134,6 +134,7 @@ func TestUshellEgressCorpus(t *testing.T) {
 		}
 		connector := shell.NewUshellConnector("s1", shell.ConnectorConfig{Web: transport})
 		connector.Start()
+		connector.PollMessages() // the welcome
 		var said strings.Builder
 		show := func(frames []shell.Frame) {
 			for _, frame := range frames {
@@ -144,6 +145,7 @@ func TestUshellEgressCorpus(t *testing.T) {
 		}
 		show(connector.HandleInput(t.Context(), row.Line+"\r")[1:]) // without the echo
 		for deadline := time.Now().Add(5 * time.Second); !strings.HasSuffix(said.String(), shell.Prompt) && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
 			show(connector.PollMessages())
 		}
 		connector.Stop()

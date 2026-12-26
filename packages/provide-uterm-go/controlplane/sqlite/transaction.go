@@ -46,12 +46,14 @@ func newTransaction(conn *sql.Conn, onClose func(ctx context.Context)) *Transact
 // Conn exposes the underlying connection to the stores bound to this tx.
 func (t *Transaction) Conn() *sql.Conn { return t.conn }
 
-// Commit commits the underlying transaction and releases the tx-lock.
+// Commit commits the underlying transaction and releases the tx-lock. It does so also
+// for whoever has gone meanwhile, as Rollback does: a transaction that stayed open would
+// be in the way of every one after it.
 func (t *Transaction) Commit(ctx context.Context) error {
 	if t.closed {
 		return nil
 	}
-	_, err := t.conn.ExecContext(ctx, "COMMIT")
+	_, err := t.conn.ExecContext(context.WithoutCancel(ctx), "COMMIT")
 	t.closed = true
 	if t.onClose != nil {
 		t.onClose(ctx)
@@ -64,7 +66,7 @@ func (t *Transaction) Rollback(ctx context.Context) error {
 	if t.closed {
 		return nil
 	}
-	_, err := t.conn.ExecContext(ctx, "ROLLBACK")
+	_, err := t.conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK")
 	t.closed = true
 	if t.onClose != nil {
 		t.onClose(ctx)

@@ -92,7 +92,7 @@ impl PatternDetector {
             if seen.contains(rule.category.as_str()) || !rule.applies_to(event_type) {
                 continue;
             }
-            let Some(found) = rule.pattern.find(text) else {
+            let Some(found) = rule.find(text) else {
                 continue;
             };
             seen.insert(rule.category.as_str());

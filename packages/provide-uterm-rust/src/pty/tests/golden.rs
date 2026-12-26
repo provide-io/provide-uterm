@@ -5,13 +5,18 @@
 //! read returned. The corpora over the public interface are in
 //! `tests/pty_golden.rs`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::ffi::OsString;
 use std::path::Path;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
 
 use serde_json::json;
+use tokio::io::{AsyncRead, ReadBuf};
 
 use super::*;
+use crate::pty::connector::{read_loop, write_loop};
 use crate::pty::{child_environment, Additions};
 
 const GOLDEN: &str = concat!(
@@ -136,6 +141,65 @@ fn sessions() {
 
 fn latin1(text: &str) -> Vec<u8> {
     text.chars().map(|c| u8::try_from(c).unwrap()).collect()
+}
+
+/// What a terminal still holds, one read each, and its end.
+struct Reads(VecDeque<Vec<u8>>);
+
+impl AsyncRead for Reads {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        into: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        into.put_slice(&self.0.pop_front().unwrap_or_default());
+        Poll::Ready(Ok(()))
+    }
+}
+
+/// A terminal that is held before what was typed finds it gone.
+#[tokio::test]
+async fn failed_writes() {
+    for case in cases(&golden(), "failed_writes", 4) {
+        let name = case["name"].as_str().unwrap();
+        let connector = build(&json!({"command": "/bin/sh"})).unwrap();
+        connector.shared().attach();
+        connector.handle_control("flow_pause");
+        let left = case["left"].as_array().unwrap().iter();
+        let left = Reads(left.map(|read| latin1(read.as_str().unwrap())).collect());
+        let had_output = !left.0.is_empty();
+        let reading = read_loop(Arc::clone(connector.shared()), left, None);
+        let (terminal, program) = tokio::io::duplex(64);
+        drop(program);
+        let writing = write_loop(Arc::clone(connector.shared()), terminal);
+        let typing = async {
+            if case["flow_paused"] == false {
+                connector.handle_control("flow_resume");
+            }
+            connector.handle_input("x");
+        };
+        soon(async { tokio::join!(reading, writing, typing) }).await;
+        assert_eq!(connector.is_connected(), case["connected"], "{name}");
+        let shown = Value::Object({
+            let mut frame = connector.snapshot();
+            frame.remove("ts");
+            frame
+        });
+        assert_eq!(json!([shown]), case["messages"], "{name}");
+        // Told by the next poll here, the reading being a task of its own.
+        let polled = untimed(connector.poll_messages());
+        let want = if had_output {
+            &case["messages"]
+        } else {
+            &case["polled_after"]
+        };
+        assert_eq!(&polled, want, "{name}");
+        assert_eq!(
+            untimed(connector.poll_messages()),
+            case["polled_after"],
+            "{name}"
+        );
+    }
 }
 
 /// With a real child: `cat` on a raw terminal repeats what was written.

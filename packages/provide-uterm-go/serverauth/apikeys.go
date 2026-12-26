@@ -185,14 +185,20 @@ func (s *ApiKeyStore) Revoke(keyID string) bool {
 	return false
 }
 
-// TenantOf is the tenant that the key belongs to, "" for one that is not there.
-func (s *ApiKeyStore) TenantOf(keyID string) string {
+// Find is the key of that id as it is now, also one that was revoked or has expired.
+func (s *ApiKeyStore) Find(keyID string) (key ApiKey, known bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if record, ok := s.keys[keyID]; ok {
-		return record.TenantID
+		return *record, true
 	}
-	return ""
+	return ApiKey{}, false
+}
+
+// TenantOf is the tenant that the key belongs to, "" for one that is not there.
+func (s *ApiKeyStore) TenantOf(keyID string) string {
+	key, _ := s.Find(keyID)
+	return key.TenantID
 }
 
 // ListKeys ports ApiKeyStore.list_keys.

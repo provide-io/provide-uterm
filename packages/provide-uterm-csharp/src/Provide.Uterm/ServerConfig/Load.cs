@@ -85,6 +85,12 @@ public static class ConfigLoader
             Take<bool>(t, "chain_enabled", v => cfg.Audit.ChainEnabled = v);
             Take<string>(t, "chain_file", v => cfg.Audit.ChainFile = v);
         });
+        Take<TomlTable>(root, "session_persistence", t =>
+        {
+            Take<long>(t, "previous_keep_days", v => cfg.SessionPersistence.PreviousKeepDays = Clamped(v));
+            Take<long>(t, "previous_scrollback_lines", v => cfg.SessionPersistence.PreviousScrollbackLines = Clamped(v));
+            Take<string>(t, "state_dir", v => cfg.SessionPersistence.StateDir = v);
+        });
         Take<TomlTable>(root, "security", t => ApplySecurity(cfg.Security, t));
         Take<TomlTable>(root, "governance", t => ApplyGovernance(cfg.Governance, t));
         Take<TomlTable>(root, "webhooks", t => Take<bool>(t, "allow_loopback_destinations", v => cfg.Webhooks.AllowLoopbackDestinations = v));

@@ -6,19 +6,19 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"image"
 	"io"
-	"net"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
@@ -33,7 +33,7 @@ import (
 func (s *Server) registerBridgeRESTRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/acquire", s.authenticated(s.handleHijackAcquire))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/heartbeat", s.authenticated(s.handleHijackHeartbeat))
-	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/snapshot", s.authenticated(s.handleHijackSnapshot))
+	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/snapshot", s.atReaderDoor("worker_id", s.authenticated(s.handleHijackSnapshot)))
 	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/events", s.authenticated(s.handleHijackEvents))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/send", s.authenticated(s.handleHijackSend))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/step", s.authenticated(s.handleHijackStep))
@@ -154,11 +154,11 @@ func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	owner := strings.TrimSpace(stringField(body, "owner"))
-	if owner == "" {
-		owner = "operator"
+	owner, badOwner := boundedText(body, "owner", "operator", 1, longestOwner)
+	leaseS, badLease := readLease(body)
+	if !refuseField(w, cmp.Or(badOwner, badLease)) {
+		return
 	}
-	leaseS := hubClampLease(intField(body, "lease_s", 90))
 	ctx := r.Context()
 	_, _ = s.deps.Hub.CleanupExpiredHijack(ctx, workerID)
 
@@ -186,6 +186,7 @@ func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "hijack_acquired",
 		map[string]any{"hijack_id": hijackID, "owner": owner, "lease_s": leaseS})
 	_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
+	s.endWithTheRight(r, workerID, hijackID)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,
 		"worker_id":        workerID,
@@ -213,12 +214,16 @@ func (s *Server) handleHijackHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	leaseS := hubClampLease(intField(body, "lease_s", 90))
+	leaseS, err := readLease(body)
+	if !refuseField(w, err) {
+		return
+	}
 	newExpires := s.deps.Hub.ExtendHijackLease(workerID, hijackID, hs.Owner, leaseS, s.clock.Monotonic())
 	if newExpires == nil {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
+	s.leaseUsed(r, workerID, hijackID)
 	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "hijack_heartbeat",
 		map[string]any{"hijack_id": hijackID, "lease_s": leaseS})
 	_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
@@ -238,13 +243,17 @@ func (s *Server) handleHijackSnapshot(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeHubRoute(w, r, workerID, hubRead) {
 		return
 	}
+	s.letReaderIn(r, workerID)
 	ctx := r.Context()
 	hs, _ := s.deps.Hub.GetRestSession(ctx, workerID, hijackID)
 	if hs == nil {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	waitMS := queryInt(r, "wait_ms", 1500, 50, 10000)
+	waitMS, ok := boundedQueryInt(w, r, "wait_ms", 1500, 50, maxSnapshotWaitMS)
+	if !ok {
+		return
+	}
 	snapshot, _ := s.deps.Hub.WaitForSnapshot(ctx, workerID, hs, waitMS)
 	// Holding the lease grants input, not a way around the output policy.
 	snapshot, ok = s.redactedSnapshot(w, r, workerID, snapshot)
@@ -277,8 +286,14 @@ func (s *Server) handleHijackEvents(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	afterSeq := queryInt(r, "after_seq", 0, 0, 1<<30)
-	limit := queryInt(r, "limit", 200, 1, 2000)
+	afterSeq, ok := boundedQueryInt(w, r, "after_seq", 0, 0, math.MaxInt)
+	if !ok {
+		return
+	}
+	limit, ok := boundedQueryInt(w, r, "limit", 200, 1, 2000)
+	if !ok {
+		return
+	}
 	data := s.deps.Hub.GetHijackEventsData(workerID, hijackID, hs, afterSeq, limit)
 	rows, _ := data["rows"].([]map[string]any)
 	rows, ok = s.redactedEvents(w, r, workerID, rows)
@@ -319,14 +334,17 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.deps.Authz.HasCapability(p, "graphical.session.attach") {
-		detailError(w, http.StatusForbidden, "insufficient privileges")
+		bridgeError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
 
-	body, _ := anyObject(r) // none is an empty one here
+	body, ok := jsonObjectBody(w, r)
+	if !ok {
+		return
+	}
 	targetID := strings.TrimSpace(stringField(body, "target_id"))
 	if targetID == "" {
-		detailError(w, http.StatusUnprocessableEntity, "target_id is required for gui attach")
+		bridgeError(w, http.StatusUnprocessableEntity, "target_id is required for gui attach")
 		return
 	}
 
@@ -337,7 +355,7 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 	}
 	scope, scopeOK := graphical.ScopeForTenant(tenant)
 	if !scopeOK {
-		detailError(w, http.StatusForbidden, "graphical target access denied")
+		bridgeError(w, http.StatusForbidden, "graphical target access denied")
 		return
 	}
 
@@ -347,7 +365,7 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if target == nil {
-		detailError(w, http.StatusNotFound, "target not found")
+		bridgeError(w, http.StatusNotFound, "target not found")
 		return
 	}
 
@@ -359,7 +377,7 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 			s.logger.Info("gui_attach_timed_out", "target", target.TargetID)
 			refused = &consoleRefusal{http.StatusBadGateway, attachHandshakeFailed}
 		}
-		detailError(w, refused.status, refused.detail)
+		bridgeError(w, refused.status, refused.detail)
 		return
 	}
 
@@ -376,7 +394,7 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 // it is ready, over all addresses of the host; shorter in tests.
 var attachLimit = 15 * time.Second
 
-// consoleDialTimeout is how much of that one address of the console has to answer.
+// consoleDialTimeout is how much of that one address of a litevirt console has to answer.
 const consoleDialTimeout = 10 * time.Second
 
 // What a refused or failed attach tells the caller, matching the reference's
@@ -407,8 +425,7 @@ const (
 func (s *Server) buildGraphicalSession(
 	ctx context.Context, target *graphical.Definition,
 ) (gui.GraphicalSession, io.Closer, context.CancelFunc, *consoleRefusal) {
-	protocol := strings.ToLower(strings.TrimSpace(target.Protocol))
-	switch protocol {
+	switch protocol := protocolOf(target); protocol {
 	case graphical.ProtocolMemory:
 		return gui.NewMemoryGraphicalSession(target.Width, target.Height), nil, nil, nil
 	case graphical.ProtocolLitevirt:
@@ -424,19 +441,11 @@ func (s *Server) buildGraphicalSession(
 func (s *Server) buildRfbSession(
 	ctx context.Context, target *graphical.Definition,
 ) (gui.GraphicalSession, io.Closer, context.CancelFunc, *consoleRefusal) {
-	host, port, err := graphical.ParseRfbEndpoint(target.Endpoint)
-	if err != nil {
-		return nil, nil, nil, &consoleRefusal{http.StatusForbidden, "invalid endpoint: " + err.Error()}
-	}
-
-	addresses, refused := s.checkedConsoleAddresses(ctx, target, host)
+	conn, refused := s.dialRfbTarget(ctx, target)
 	if refused != nil {
 		return nil, nil, nil, refused
 	}
-
-	client, err := vnc.DialRFB(ctx, host, port, func(ctx context.Context, network, address string) (net.Conn, error) {
-		return egress.DialFirst(ctx, dialConsole, network, address, addresses, consoleDialTimeout)
-	})
+	client, err := vnc.NewRFBClient(ctx, conn)
 	if err != nil {
 		// The registry entry is valid and the console is not answering, so this
 		// is a gateway failure rather than a bad request.
@@ -531,167 +540,6 @@ func (s *Server) handleHijackGUIScreenshot(w http.ResponseWriter, r *http.Reques
 func (s *Server) requireGraphicalSession(w http.ResponseWriter, r *http.Request, workerID, hijackID string) (gui.GraphicalSession, bool) {
 	_, sess, ok := s.leasedGraphicalSession(w, r, workerID, hijackID, hubHijack)
 	return sess, ok
-}
-
-// leasedGraphicalSession returns the caller's lease and the graphical session it
-// covers, or writes the refusal. Reading the console and driving it are both
-// bound to the principal the lease was acquired by, not to whoever knows its
-// id; a lease nobody in particular acquired binds nobody. Port of
-// _leased_graphical_session.
-func (s *Server) leasedGraphicalSession(
-	w http.ResponseWriter, r *http.Request, workerID, hijackID string, kind hubAuthKind,
-) (*hub.HijackSession, gui.GraphicalSession, bool) {
-	if !s.authorizeHubRoute(w, r, workerID, kind) {
-		return nil, nil, false
-	}
-	hs, _ := s.deps.Hub.GetRestSession(r.Context(), workerID, hijackID)
-	if hs == nil {
-		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
-		return nil, nil, false
-	}
-	if hs.AcquiredBy != nil && *hs.AcquiredBy != identityOf(principalOf(r)) {
-		bridgeError(w, http.StatusForbidden, "hijack lease not owned by caller")
-		return nil, nil, false
-	}
-	console := s.deps.Hub.Registry.Console(workerID)
-	if console == nil {
-		bridgeError(w, http.StatusNotFound, "No graphical session attached.")
-		return nil, nil, false
-	}
-	return hs, console, true
-}
-
-func (s *Server) handleHijackGUIClick(w http.ResponseWriter, r *http.Request) {
-	workerID, hijackID, ok := bridgeParams(w, r, true)
-	if !ok {
-		return
-	}
-	sess, ok := s.requireGraphicalSession(w, r, workerID, hijackID)
-	if !ok {
-		return
-	}
-	body, _ := anyObject(r) // none is an empty one here
-	x := intField(body, "x", 0)
-	y := intField(body, "y", 0)
-	button := stringField(body, "button")
-	var mask uint8
-	switch button {
-	case "left", "":
-		mask = 1
-	case "middle":
-		mask = 2
-	case "right":
-		mask = 4
-	default:
-		detailError(w, http.StatusUnprocessableEntity, "invalid button: must be left, middle, or right")
-		return
-	}
-	if err := sess.InjectPointer(x, y, mask); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_click_failed", err, "worker_id", workerID)
-		return
-	}
-	if err := sess.InjectPointer(x, y, 0); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_click_failed", err, "worker_id", workerID)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleHijackGUIType(w http.ResponseWriter, r *http.Request) {
-	workerID, hijackID, ok := bridgeParams(w, r, true)
-	if !ok {
-		return
-	}
-	sess, ok := s.requireGraphicalSession(w, r, workerID, hijackID)
-	if !ok {
-		return
-	}
-	body, _ := anyObject(r) // none is an empty one here
-	text := stringField(body, "text")
-	for _, r := range text {
-		// Basic uint32 translation for standard ASCII
-		if err := sess.InjectKey(uint32(r), true); err != nil {
-			s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_type_failed", err, "worker_id", workerID)
-			return
-		}
-		if err := sess.InjectKey(uint32(r), false); err != nil {
-			s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_type_failed", err, "worker_id", workerID)
-			return
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleHijackGUIKey(w http.ResponseWriter, r *http.Request) {
-	workerID, hijackID, ok := bridgeParams(w, r, true)
-	if !ok {
-		return
-	}
-	sess, ok := s.requireGraphicalSession(w, r, workerID, hijackID)
-	if !ok {
-		return
-	}
-	body, _ := anyObject(r) // none is an empty one here
-	keyName := stringField(body, "key_name")
-	var sym uint32
-	switch keyName {
-	case "Enter":
-		sym = 0xFF0D
-	case "Tab":
-		sym = 0xFF09
-	case "Esc":
-		sym = 0xFF1B
-	case "Backspace":
-		sym = 0xFF08
-	case "Up":
-		sym = 0xFF52
-	case "Down":
-		sym = 0xFF54
-	case "Left":
-		sym = 0xFF51
-	case "Right":
-		sym = 0xFF53
-	default:
-		sym = 0
-	}
-	if err := sess.InjectKey(sym, true); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_key_failed", err, "worker_id", workerID)
-		return
-	}
-	if err := sess.InjectKey(sym, false); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_key_failed", err, "worker_id", workerID)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleHijackGUIDrag(w http.ResponseWriter, r *http.Request) {
-	workerID, hijackID, ok := bridgeParams(w, r, true)
-	if !ok {
-		return
-	}
-	sess, ok := s.requireGraphicalSession(w, r, workerID, hijackID)
-	if !ok {
-		return
-	}
-	body, _ := anyObject(r) // none is an empty one here
-	startX := intField(body, "start_x", 0)
-	startY := intField(body, "start_y", 0)
-	endX := intField(body, "end_x", 0)
-	endY := intField(body, "end_y", 0)
-	if err := sess.InjectPointer(startX, startY, 1); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_drag_failed", err, "worker_id", workerID)
-		return
-	}
-	if err := sess.InjectPointer(endX, endY, 1); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_drag_failed", err, "worker_id", workerID)
-		return
-	}
-	if err := sess.InjectPointer(endX, endY, 0); err != nil {
-		s.hideError(w, bridgeError, http.StatusInternalServerError, guiOperationFailed, "gui_drag_failed", err, "worker_id", workerID)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 type GraphicalSessionManager struct {

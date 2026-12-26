@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
@@ -18,6 +19,7 @@ from provide.uterm.server.app.factory_tunnel_auth import with_link
 from provide.uterm.server.authorization import AuthorizationService
 from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.server.bridge.routes import ws_gui_vnc
 from provide.uterm.server.models import AuthConfig, SessionDefinition
 from provide.uterm.server.policy import SessionPolicyResolver
 from provide.uterm.server.withdrawal import CHANGED, LINK_ENDED, SIGNED_OUT, UNANSWERED, End, NoAnswerError, Visit
@@ -205,22 +207,38 @@ async def test_an_api_key_that_is_gone_ends_what_it_opened(door: str, how: str) 
     assert (world.judge.lost(visit), world.judge.lost(others)) == (True, False)
     assert refusal(await world.judge.judge(visit)) == (4403, 401, SIGN_IN)
     assert await world.judge.judge(others) is None
-    # The link gives as much, and is still good.
-    assert await world.judge.judge(linked) is None
+    # The link is still good, and gives as much, but for a console: that needs a sign-in.
+    left = await world.judge.judge(linked)
+    assert left is None if door != CONSOLE else refusal(left) == (4403, 403, PRIVILEGES)
     world.tokens.clear()
     assert refusal(await world.judge.judge(linked)) == (4410, 401, SIGN_IN)
 
 
 async def test_a_link_without_its_key_is_that_of_somebody_who_never_signed_in() -> None:
     """What they may in general is known here then, and no engine is asked."""
-    engine = Engine()
-    world = World(engine)
+    world = World(Engine())
     who = world.key()
     visit = await world.visit(CONSOLE, who, DRIVES)
-    engine.says = {"graphical.session.attach": {"allow": False}}
-    assert await world.judge.judge(visit) == CHANGED
     assert world.keys.revoke(who.subject_id.removeprefix("apikey:"))
-    assert await world.judge.judge(visit) is None
+    # The engine says yes to everything.
+    assert await world.judge.judge(visit) == CHANGED
+
+
+@pytest.mark.parametrize("link", [WATCHES, DRIVES])
+async def test_a_console_is_not_opened_with_a_link_alone(link: Principal) -> None:
+    world = World()
+    nobody = with_link(NOBODY, link)
+    door = SimpleNamespace(
+        app=SimpleNamespace(
+            state=SimpleNamespace(
+                uterm_authz=world.authz,
+                uterm_registry=SimpleNamespace(get_definition=mock.AsyncMock(return_value=world.session)),
+            )
+        )
+    )
+    assert await ws_gui_vnc._may_attach(door, nobody, "s1") is False  # type: ignore[arg-type]
+    state = {"uterm_principal": nobody, "uterm_share_token": "watch" if link is WATCHES else "drive"}
+    assert await world.judge.judge(Visit("s1", CONSOLE, state)) == CHANGED
 
 
 async def test_a_name_that_looks_like_an_api_key_is_a_name() -> None:

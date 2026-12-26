@@ -69,7 +69,19 @@ public sealed class AuthConfig
     public List<string> WebhookIdpForwardHeaders { get; set; } = new();
     /// <summary>Cookies sent to it besides those that carry credentials.</summary>
     public List<string> WebhookIdpForwardCookies { get; set; } = new();
+
+    /// <summary>The SSH gateways that people may log in through.</summary>
+    public List<GatewayConfig> Gateways { get; set; } = [];
+
+    /// <summary>For how long somebody's own SSH key is good after they last signed in.</summary>
+    public int SshKeyMaxIdleDays { get; set; } = 30;
 }
+
+/// <summary>An SSH gateway that people may log in through.</summary>
+/// <param name="Id">What it goes by.</param>
+/// <param name="PublicKey">The PEM of the P-256 key that proves its passes.</param>
+/// <param name="AllowAdmin">Whether an admin who comes through it is one.</param>
+public sealed record GatewayConfig(string Id, string PublicKey, bool AllowAdmin = false);
 
 public sealed class ServerBindConfig
 {
@@ -80,12 +92,26 @@ public sealed class ServerBindConfig
     public List<string> AllowedOrigins { get; set; } = new();
     public int? MaxSessions { get; set; }
 
+    // What PublicBaseUrl says when nobody wrote it out.
+    private string? _assumedBaseUrl;
+
+    /// <summary>Whether <see cref="PublicBaseUrl"/> was written out.</summary>
+    internal bool NamesPublicAddress => PublicBaseUrl != _assumedBaseUrl;
+
+    /// <summary>Have an address, if nobody wrote one out.</summary>
     public void DerivePublicBaseUrl()
     {
-        if (string.IsNullOrWhiteSpace(PublicBaseUrl))
-        {
-            PublicBaseUrl = $"http://{Host}:{Port}";
-        }
+        if (string.IsNullOrWhiteSpace(PublicBaseUrl)) AssumeListeningAddress();
+    }
+
+    /// <summary>
+    /// Take where the server listens for its address, though nobody has said that it is. It
+    /// stays <c>https</c> where that was.
+    /// </summary>
+    public void AssumeListeningAddress()
+    {
+        var scheme = PublicBaseUrl.StartsWith("https://", StringComparison.Ordinal) ? "https" : "http";
+        PublicBaseUrl = _assumedBaseUrl = $"{scheme}://{(Host.Contains(':') ? $"[{Host}]" : Host)}:{Port}";
     }
 }
 
@@ -163,6 +189,19 @@ public sealed class ControlPlaneConfig
 
     /// <summary>How many seconds a row that has expired is kept.</summary>
     public long ReapRetentionS { get; set; } = 604_800;
+}
+
+/// <summary>What stays of the sessions of captured logins, and where; see docs/operations/recording-data-handling.md.</summary>
+public sealed class SessionPersistenceConfig
+{
+    /// <summary>For how many days a session that has ended can be read; 0 keeps none.</summary>
+    public int PreviousKeepDays { get; set; }
+
+    /// <summary>How many of the rows that have gone off above its last screen are kept with it.</summary>
+    public int PreviousScrollbackLines { get; set; } = 1000;
+
+    /// <summary>The directory of the files, for the server's user alone.</summary>
+    public string? StateDir { get; set; }
 }
 
 /// <summary>The tamper-evident log of audited actions; see docs/worm-audit.md.</summary>
@@ -325,6 +364,7 @@ public sealed class UtermServerConfig
     public AuthConfig Auth { get; set; } = new();
     public ControlPlaneConfig ControlPlane { get; set; } = new();
     public AuditConfig Audit { get; set; } = new();
+    public SessionPersistenceConfig SessionPersistence { get; set; } = new();
     public UiConfig Ui { get; set; } = new();
     public RecordingConfig Recording { get; set; } = new();
     public ProfileStoreConfig Profiles { get; set; } = new();

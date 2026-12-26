@@ -57,7 +57,10 @@ class _Hub:
         open_mode: bool = False,
         pause_sent: bool = True,
         acquire: tuple[bool, str | None] = (True, None),
+        then: Any = "first",
     ) -> None:
+        self.registry, self._then, self._worker = self, then, SimpleNamespace(worker_ws="first")
+        self.owned_sends: list[tuple[dict[str, Any], Any, int]] = []
         self.ws = ws
         self._open_mode = open_mode
         self._pause_sent = pause_sent
@@ -69,6 +72,21 @@ class _Hub:
         self.notifications: list[tuple[str, bool, str | None]] = []
         self.events: list[tuple[str, str, dict[str, Any]]] = []
 
+    def get(self, worker_id: str) -> Any:
+        assert worker_id == WID, f"registry.get got {worker_id!r}"
+        return self._worker
+
+    async def capture_browser_ownership(self, worker_id: str, ws: Any) -> int:
+        assert (worker_id, ws) == (WID, self.ws), f"capture_browser_ownership got {(worker_id, ws)!r}"
+        return 7
+
+    async def send_owned_worker(
+        self, worker_id: str, msg: dict[str, Any], *, browser_ws: Any, ownership_generation: int
+    ) -> tuple[bool, str | None]:
+        assert worker_id == WID, f"send_owned_worker got {worker_id!r}"
+        self.owned_sends.append((msg, browser_ws, ownership_generation))
+        return False, "no_worker"
+
     async def is_input_open_mode(self, worker_id: str) -> bool:
         assert worker_id == WID, f"is_input_open_mode got {worker_id!r}"
         return self._open_mode
@@ -76,6 +94,7 @@ class _Hub:
     async def send_worker(self, worker_id: str, msg: dict[str, Any]) -> bool:
         assert worker_id == WID, f"send_worker got {worker_id!r}"
         self.worker_sends.append(msg)
+        self._worker = self._then if self._then is None else SimpleNamespace(worker_ws=self._then)
         return self._pause_sent
 
     async def try_acquire_ws_hijack(self, worker_id: str, ws: Any) -> tuple[bool, str | None]:
@@ -186,6 +205,23 @@ async def test_a_successful_acquire_broadcasts_counts_notifies_and_records() -> 
     assert hub.notifications == [(WID, True, "dashboard")]
     assert hub.events == [(WID, "hijack_acquired", {"owner": "dashboard_ws"})]
     assert (ws.sent, hub.unowned_sends) == ([], [])
+
+
+async def test_a_worker_that_took_the_place_meanwhile_is_told_as_the_first_was() -> None:
+    """And if it cannot be told, the lease stands: the next one is told when it comes."""
+    ws = _WS()
+    hub = _Hub(ws, then="second")
+    assert await _handle_hijack_request(hub, ws, WID, "admin", owned_hijack=False) is True
+    assert hub.owned_sends == [(PAUSE, ws, 7)]
+    assert hub.broadcasts == [WID]
+
+
+@pytest.mark.parametrize("then", ["first", None])
+async def test_no_other_worker_is_told_where_there_is_none(then: Any) -> None:
+    ws = _WS()
+    hub = _Hub(ws, then=then)
+    assert await _handle_hijack_request(hub, ws, WID, "admin", owned_hijack=False) is True
+    assert hub.owned_sends == []
 
 
 async def test_a_non_admin_is_refused_before_the_worker_is_touched() -> None:

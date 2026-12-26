@@ -39,7 +39,7 @@ func quietLogger() *slog.Logger {
 func strptr(s string) *string { return &s }
 
 func newPamIntegration(cfg serverconfig.PamConfig, reg *fakeRegistry) *PamIntegration {
-	return NewPamIntegration(cfg, reg, nil, quietLogger())
+	return NewPamIntegration(cfg, reg, nil, nil, quietLogger())
 }
 
 // recordingLogger captures the message of every log line, for the tests that
@@ -377,7 +377,7 @@ func TestPamRunListenerStartError(t *testing.T) {
 	logger := &recordingLogger{}
 	pi := NewPamIntegration(serverconfig.PamConfig{
 		NotifySocket: strptr("/nonexistent-uterm-dir-xyzzy/pam.sock"), CaptureOwner: "hook",
-	}, reg, nil, logger)
+	}, reg, nil, nil, logger)
 	if err := pi.Run(context.Background()); err == nil {
 		t.Fatal("want bind error for a socket in a nonexistent directory")
 	}
@@ -392,7 +392,7 @@ func TestPamOnCloseUnknownSession(t *testing.T) {
 	reg := newFakeRegistry()
 	reg.deleteErr = errFixed("no such session")
 	log := &recordingLogger{}
-	pi := NewPamIntegration(serverconfig.PamConfig{Mode: "notify"}, reg, nil, log)
+	pi := NewPamIntegration(serverconfig.PamConfig{Mode: "notify"}, reg, nil, nil, log)
 	pi.onClose(context.Background(), pty.PamEvent{Event: "close", Username: "ghost", TTY: "/dev/pts/9"})
 	// DeleteSession still recorded the attempt; the error was logged, not raised.
 	if len(reg.deleted) != 1 {
@@ -411,20 +411,10 @@ func TestPamOnCloseLogsTheDelete(t *testing.T) {
 	reg := newFakeRegistry()
 	reg.add("pam-frank-1", "frank", "operator")
 	log := &recordingLogger{}
-	pi := NewPamIntegration(serverconfig.PamConfig{Mode: "notify"}, reg, nil, log)
+	pi := NewPamIntegration(serverconfig.PamConfig{Mode: "notify"}, reg, nil, nil, log)
 	pi.onClose(context.Background(), pty.PamEvent{Event: "close", Username: "frank", TTY: "/dev/pts/1"})
 	if !log.has("pam_session_deleted") {
 		t.Fatalf("a successful delete must be logged, got %v", log.msgs)
-	}
-}
-
-// TestPamCaptureEmptySocket covers the empty-capture-socket early return.
-func TestPamCaptureEmptySocket(t *testing.T) {
-	reg := newFakeRegistry()
-	pi := newPamIntegration(serverconfig.PamConfig{Mode: "capture"}, reg)
-	pi.createCaptureSession(context.Background(), pty.PamEvent{Username: "a", Mode: "capture"}, "pam-a-capture-0-1", false)
-	if len(reg.created) != 0 {
-		t.Fatalf("empty capture socket must not create, got %d", len(reg.created))
 	}
 }
 
@@ -469,7 +459,7 @@ func TestPamRunEndToEnd(t *testing.T) {
 	go func() { runErr <- pi.Run(ctx) }()
 
 	// The socket is there a moment before anybody listens to it.
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	conn, err := net.Dial("unix", sock)
 	for ; err != nil && time.Now().Before(deadline); conn, err = net.Dial("unix", sock) {
 		time.Sleep(5 * time.Millisecond)

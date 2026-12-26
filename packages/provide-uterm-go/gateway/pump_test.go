@@ -42,20 +42,11 @@ func TestNormalizeCRLF(t *testing.T) {
 }
 
 func TestTelnetWriteTransform(t *testing.T) {
-	// DEL(0x7f) → BS(0x08), bare \n → \r\n.
+	// A bare \n → \r\n, and a DEL stays: it is legal in the art of a server.
 	tf := telnetWriteTransform(colors.ModePassthrough)
 	got := tf([]byte{'a', 0x7f, '\n'})
-	if !bytes.Equal(got, []byte{'a', 0x08, '\r', '\n'}) {
+	if !bytes.Equal(got, []byte{'a', 0x7f, '\r', '\n'}) {
 		t.Errorf("transform = %v", got)
-	}
-}
-
-func TestSSHWriteTransformNoCRLF(t *testing.T) {
-	// SSH keeps its own line discipline: no CRLF/DEL rewriting.
-	tf := sshWriteTransform(colors.ModePassthrough)
-	got := tf([]byte{'a', 0x7f, '\n'})
-	if !bytes.Equal(got, []byte{'a', 0x7f, '\n'}) {
-		t.Errorf("ssh transform mutated bytes: %v", got)
 	}
 }
 

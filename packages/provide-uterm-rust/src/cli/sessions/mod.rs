@@ -40,7 +40,8 @@ use self::entry::{bridge_mode, Entry};
 use self::keeper::CaptureKeeper;
 use super::{RecorderError, SessionRecorder};
 use crate::annotation::PatternDetector;
-use crate::capturestate::{login_identity, CaptureRecord, CaptureStateStore};
+use crate::audit::legible_fingerprints;
+use crate::capturestate::CaptureStateStore;
 use crate::connectors::{self, Connector, ConnectorError};
 use crate::hub::{SharedClock, TermHub, WorkerEmptyFn};
 use crate::recording::{self, Store};
@@ -72,8 +73,11 @@ fn info(message: &str) {
     provide_telemetry::get_logger(Some(LOGGER)).info(message);
 }
 
+/// Warns, showing no key's fingerprint whole: the key of a host can be why a
+/// session did not start.
 fn warn(message: &str) {
-    provide_telemetry::get_logger(Some(LOGGER)).warn(message);
+    let message = legible_fingerprints(message);
+    provide_telemetry::get_logger(Some(LOGGER)).warn(&message);
 }
 
 /// Makes a session's connector, not yet started.
@@ -386,53 +390,6 @@ impl Inner {
         let enabled = definition.recording_enabled;
         recorder.set_enabled(enabled.unwrap_or(self.recording.enabled_by_default));
         Ok(Entry::new(definition, Some(Arc::new(recorder)), keeper))
-    }
-
-    fn restore(&self, store: &CaptureStateStore, pam: &PamConfig, record: CaptureRecord) {
-        let id = record.session_id().to_owned();
-        let socket = record.definition.connector_config.get("socket_path");
-        let socket = socket.and_then(Value::as_str).unwrap_or_default();
-        if !keeper::socket_confined(pam, socket) {
-            warn(&format!(
-                "capture_state_restore_refused session_id={id} reason=socket_not_confined"
-            ));
-            store.end_record(&record);
-        } else if !login_identity(&id).is_some_and(keeper::login_alive) {
-            info(&format!("capture_state_login_gone session_id={id}"));
-            store.end_record(&record);
-        } else if self.adopt(store, record) {
-            info(&format!("capture_state_restored session_id={id}"));
-        }
-    }
-
-    /// Puts a restored session among the others. `false` leaves its record for
-    /// the next start: its id is taken, or there is no more room.
-    fn adopt(&self, store: &CaptureStateStore, record: CaptureRecord) -> bool {
-        let id = record.session_id().to_owned();
-        let mut sessions = lock(&self.sessions);
-        if sessions.entries.contains_key(&id) || sessions.reserved.contains_key(&id) {
-            return false;
-        }
-        if sessions.entries.len() >= self.max_sessions {
-            warn(&format!(
-                "capture_state_restore_skipped session_id={id} reason=session_limit"
-            ));
-            return false;
-        }
-        let definition = record.definition.clone();
-        store.adopt(record);
-        match self.entry(definition) {
-            Ok(entry) => {
-                sessions.entries.insert(id, Arc::new(entry));
-                true
-            }
-            Err(error) => {
-                warn(&format!(
-                    "capture_state_restore_skipped session_id={id} reason={error}"
-                ));
-                false
-            }
-        }
     }
 
     /// Reserves `id` for a new session, waiting for whoever holds it.

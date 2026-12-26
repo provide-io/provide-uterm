@@ -5,10 +5,13 @@
 
 use std::collections::BTreeSet;
 
-use regex::Regex;
+use regex::{Match, Regex};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+
+/// The group that says whether a match of a rule counts.
+const FOUND: &str = "found";
 
 /// A contiguous range of recording event sequence numbers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -104,5 +107,21 @@ impl DetectionRule {
     #[must_use]
     pub fn applies_to(&self, event_type: &str) -> bool {
         self.event_types.contains(event_type)
+    }
+
+    /// The first match in `text`.
+    ///
+    /// If the pattern has a group named `found`, a match in which it has no part
+    /// is none, and the search goes on after it. So a pattern can pass over a
+    /// text at once in which one start after the other would read all the rest
+    /// in vain.
+    #[must_use]
+    pub fn find<'t>(&self, text: &'t str) -> Option<Match<'t>> {
+        let mut names = self.pattern.capture_names().flatten();
+        if !names.any(|name| name == FOUND) {
+            return self.pattern.find(text);
+        }
+        let mut matches = self.pattern.captures_iter(text);
+        matches.find(|found| found.name(FOUND).is_some())?.get(0)
     }
 }

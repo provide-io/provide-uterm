@@ -298,6 +298,23 @@ describe("sending", () => {
     socket.writeError = new Error("EPIPE");
     await expect(transport.send(Uint8Array.from([1]))).rejects.toThrow("Connection lost");
     expect(transport.isConnected()).toBe(false);
+    await expect(transport.send(Uint8Array.from([1]))).rejects.toThrow("Not connected");
+    await expect(transport.setSize(100, 40)).rejects.toThrow("Not connected");
+  });
+
+  it("still hands over what came before a send failed", async () => {
+    const { transport, socket } = await connected([[97], [98]]);
+    socket.writeError = new Error("EPIPE");
+    socket.close = async () => {
+      throw new Error("already gone");
+    };
+    await expect(transport.send(Uint8Array.from([1]))).rejects.toThrow("Connection lost");
+    expect([...(await transport.receive(4096, 100))]).toStrictEqual([97]);
+    expect([...(await transport.receive(4096, 100))]).toStrictEqual([98]);
+    await expect(transport.receive(4096, 100)).rejects.toThrow("Connection closed by remote");
+    await expect(transport.receive(4096, 100)).rejects.toThrow("Not connected");
+    await transport.connect("h", 1);
+    expect(transport.isConnected()).toBe(true);
   });
 });
 
