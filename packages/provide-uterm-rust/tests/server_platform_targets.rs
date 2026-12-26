@@ -16,7 +16,9 @@ use provide_uterm::controlplane::{bootstrap, Config};
 use provide_uterm::graphical::{
     ControlPlaneRegistry, Definition, InMemoryRegistry, Registry, Scope, PAYLOAD_KEYS,
 };
-use provide_uterm::server::{seed_graphical_targets, GraphicalTargetBody, SeedError};
+use provide_uterm::server::{
+    seed_graphical_targets, GraphicalTargetBody, SeedError, MAX_BODY_BYTES,
+};
 use provide_uterm::serverconfig::{ConnectorConfig, GraphicalTargetConfig};
 use serde_json::{json, Value};
 use server_support::{config, golden, object, token, Reply, TestServer};
@@ -347,7 +349,7 @@ async fn bad_bodies_are_refused() {
         );
     }
     // Any content type will do, as in the reference, but not any size.
-    let huge = format!(r#"{{"secret":"{}"}}"#, "x".repeat(1 << 20));
+    let huge = format!(r#"{{"secret":"{}"}}"#, "x".repeat(MAX_BODY_BYTES));
     let reply = server.raw("POST", TARGETS, &headers, &huge).await;
     assert_eq!(reply.status, 413);
     let body = json!({"target_id": "another", "endpoint": "vm:1"});
