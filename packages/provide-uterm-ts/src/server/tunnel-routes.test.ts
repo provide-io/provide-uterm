@@ -459,7 +459,11 @@ describe("the tokens of a tunnel", () => {
       const { logger, events } = recording();
       const server = serve([], { tunnel: { ip_binding: binding } }, { logger });
       const made = await server.app.handle(
-        new Request("http://127.0.0.1/api/tunnels", { method: "POST", headers: OPERATOR, body: "{}" }),
+        new Request("http://127.0.0.1/api/tunnels", {
+          method: "POST",
+          headers: { ...OPERATOR, "content-type": "application/json" },
+          body: "{}",
+        }),
         "192.0.2.1",
       );
       const { tunnel_id: id, share_url } = await made.json();

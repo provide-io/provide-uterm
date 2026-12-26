@@ -9,6 +9,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -57,23 +59,6 @@ func TestWatchWSURL(t *testing.T) {
 	}
 	if got := watchWSURL("http://h:8080", "x"); got != "ws://h:8080/ws/browser/x/term" {
 		t.Errorf("http→ws = %q", got)
-	}
-}
-
-func TestParseHTTPFrames(t *testing.T) {
-	req := makeChannelFrame(map[string]any{"_channel": "http", "type": "http_req", "id": "1", "method": "GET", "url": "/a"})
-	// A non-http control frame must be ignored.
-	other := makeChannelFrame(map[string]any{"_channel": "term", "type": "snapshot"})
-	frames := parseHTTPFrames("noise" + req + "gap" + other)
-	if len(frames) != 1 || frames[0]["type"] != "http_req" {
-		t.Fatalf("frames = %v", frames)
-	}
-}
-
-func TestParseHTTPFramesMalformedHeader(t *testing.T) {
-	// DLE STX but a non-hex length → skipped, no panic.
-	if got := parseHTTPFrames("\x10\x02zzzzzzzz:{}"); len(got) != 0 {
-		t.Errorf("malformed header should yield no frames, got %v", got)
 	}
 }
 
@@ -193,5 +178,31 @@ func TestDecodeBody(t *testing.T) {
 	}
 	if got := decodeBody("", false, false, 0); got != "" {
 		t.Errorf("empty = %q", got)
+	}
+}
+
+// TestWatchFramesCorpus replays watch_golden.json § frames.
+func TestWatchFramesCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/watch_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var golden struct {
+		Frames []struct {
+			Name     string
+			Messages []string
+			Read     [][]map[string]any
+		}
+	}
+	if err := json.Unmarshal(raw, &golden); err != nil || len(golden.Frames) == 0 {
+		t.Fatalf("%d rows, %v", len(golden.Frames), err)
+	}
+	for _, row := range golden.Frames {
+		frames := newHTTPFrames()
+		for i, message := range row.Messages {
+			if got := frames.read(message); len(got) != len(row.Read[i]) || len(got) > 0 && !reflect.DeepEqual(got, row.Read[i]) {
+				t.Errorf("%s: message %d: %v, want %v", row.Name, i, got, row.Read[i])
+			}
+		}
 	}
 }

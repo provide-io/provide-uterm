@@ -167,7 +167,8 @@ type ask struct {
 	claims    document
 	anonymous bool
 	header    map[string]string
-	body      any
+	// body is sent as JSON, or as it is when it is bytes.
+	body any
 }
 
 type reply struct {
@@ -207,15 +208,19 @@ func (s *provenServer) do(a ask) reply {
 	s.Helper()
 	method := a.method
 	var body []byte
-	if a.body != nil {
+	headers := a.headers()
+	if raw, asItIs := a.body.([]byte); asItIs {
+		body = raw
+	} else if a.body != nil {
 		body, _ = json.Marshal(a.body)
 		method = cmp.Or(method, http.MethodPost)
+		headers.Set("Content-Type", "application/json")
 	}
 	req, err := http.NewRequest(method, s.url+a.path, bytes.NewReader(body))
 	if err != nil {
 		s.Fatal(err)
 	}
-	req.Header = a.headers()
+	req.Header = headers
 	resp, err := (&http.Transport{DisableKeepAlives: true}).RoundTrip(req) // follows no redirect
 	if err != nil {
 		return reply{} // not up yet

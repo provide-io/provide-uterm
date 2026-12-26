@@ -11,9 +11,9 @@
 
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { BIND_ALL, GATEWAY_SSH_PORT } from "../defaults/index.ts";
+import { BIND_ALL, GATEWAY_SSH_PORT, LOOPBACK } from "../defaults/index.ts";
 import { createKeys, type GatewayKeys, loadKeys } from "../gateway/key-files.ts";
-import { ServerClient } from "../gateway/server-client.ts";
+import { NoSshLoginError, ServerClient } from "../gateway/server-client.ts";
 import { startSshGateway } from "../gateway/ssh-gateway.ts";
 import { isGatewayId } from "../serverconfig/gateways.ts";
 import { type Command, parsed, portOf, type Surroundings, UsageError } from "./command.ts";
@@ -58,6 +58,23 @@ function needed(name: string, value: string | undefined): string {
   return value;
 }
 
+/**
+ * Ask the server once about a key that nobody has, to learn whether it has the doors.
+ *
+ * One that does not answer may do so later.
+ *
+ * @throws {Error} If it has none.
+ */
+async function needsSshLogin(server: ServerClient, keys: GatewayKeys): Promise<void> {
+  try {
+    await server.isKnown({ fingerprint: keys.hostKeyFingerprint, address: LOOPBACK });
+  } catch (error) {
+    if (error instanceof NoSshLoginError) {
+      throw new Error(`${server.url} has no SSH login`);
+    }
+  }
+}
+
 /** Serve SSH until told to stop. */
 async function run(argv: readonly string[], { print, until }: Surroundings): Promise<number> {
   const text = { type: "string" } as const;
@@ -78,6 +95,7 @@ async function run(argv: readonly string[], { print, until }: Surroundings): Pro
   const [directory, wanted] = [needed("--keys", values.keys), portOf("--port", values.port)];
   const keys = loadKeys(directory);
   const server = new ServerClient({ url, gatewayId, key: keys.passKey, caFile: values.ca });
+  await needsSshLogin(server, keys);
   const gateway = await startSshGateway({
     server,
     keys,

@@ -36,6 +36,14 @@ viewer is sent, however it is cut. The bytes are UTF-8, and a character may begi
 and end in the next one of its channel: what is unfinished waits. It is given out
 as a replacement character when the channel ends, or, if the row says `ends`, the
 connection, before the viewer is told that the worker is gone.
+It is the session's output like that of any other worker, so it is among its events too, as
+events of the type `term`: `kept` is what those hold in `data`, in their order. What is
+secret is replaced there, and one event holds at most `event_chars` characters, however many
+bytes or halves of a pair those are.
+
+`activity` is what keeps a session from being disconnected for its silence, once nobody
+watches it: whether a frame of a `worker` or a `tunnel` `counts`, or that it `connects`,
+which has no payload. A worker's payload is what it sends, a tunnel's a frame in hexadecimal.
 
 Usage (from the repository root)::
 
@@ -67,6 +75,10 @@ OUT = Path(__file__).with_name("workerframes_golden.json")
 NOW = 1000.0
 STILL_HERE = "still here"
 HUGE = "9" * 400
+#: The least a hub can be told to keep of one event.
+EVENT_CHARS = 256
+#: What an AWS access key looks like. This is none.
+SECRET = "AKIA" + "ABCDEFGH" * 2
 
 # (name, payload) — the JSON text of one frame.
 WORKER: list[tuple[str, str]] = [
@@ -130,6 +142,12 @@ TUNNEL_CONTROL: list[tuple[str, str]] = [
     ("no object", "[1]"),
 ]
 
+
+def _in_text(payload: str) -> str:
+    """A payload as a frame of the control channel."""
+    return f"\x10\x02{len(payload.encode()):08x}:{payload}"
+
+
 #: Its number does not matter: every channel but those of the control and of HTTP is terminal output.
 OTHER_CHANNEL = 2
 _DATA, _END = 0, 1
@@ -176,6 +194,10 @@ TUNNEL_DATA: list[tuple[str, bool, list[tuple[int, int, bytes]]]] = [
     ("another channel ends", False, [*_frames(b"\xe2\x82"), (OTHER_CHANNEL, _END, b""), *_frames(b"\xac")]),
     ("the connection ends in a character", True, _frames(b"a\xf0\x9f\x98")),
     ("the connection ends between two", True, _frames(b"a")),
+    ("a key", False, _frames(f"id {SECRET}!".encode())),
+    ("as much as an event keeps", False, _frames(("\U0001f600" * EVENT_CHARS).encode())),
+    ("more than an event keeps", False, _frames(("\u00e9" * EVENT_CHARS + "b").encode(), b"c")),
+    ("a key where an event is cut off", False, _frames(("-" * (EVENT_CHARS - 10) + SECRET).encode())),
     (
         "the connection ends in one of each channel",
         True,
@@ -184,10 +206,61 @@ TUNNEL_DATA: list[tuple[str, bool, list[tuple[int, int, bytes]]]] = [
 ]
 
 
-def _data_row(name: str, ends: bool, frames: list[tuple[int, int, bytes]]) -> dict[str, Any]:
-    hub = TermHub(resolve_browser_role=lambda _ws, _id: "operator", allow_workers_without_token=True)
+#: (door, name, what is sent or nothing for that it connects)
+ACTIVITY: list[tuple[str, str, str | bytes | None]] = [
+    ("worker", "it connects", None),
+    ("worker", "output", "a"),
+    ("worker", "a screen", _in_text('{"type":"snapshot","screen":"a"}')),
+    ("tunnel", "it connects", None),
+    ("tunnel", "output", encode_frame(CHANNEL_DATA, b"a")),
+    ("tunnel", "output of another channel", encode_frame(OTHER_CHANNEL, b"a")),
+    ("tunnel", "a request", encode_frame(CHANNEL_HTTP, b'{"type":"http_req","id":"r1"}')),
+    ("tunnel", "a request that nobody can be sent", encode_frame(CHANNEL_HTTP, b"[]")),
+    ("tunnel", "a screen", encode_frame(CHANNEL_CONTROL, b'{"type":"snapshot","screen":"a"}')),
+    ("tunnel", "the size of the terminal", encode_frame(CHANNEL_CONTROL, b'{"type":"resize","cols":80,"rows":25}')),
+]
+
+
+def _server() -> tuple[TermHub, FastAPI]:
+    hub = TermHub(
+        resolve_browser_role=lambda _ws, _id: "operator",
+        allow_workers_without_token=True,
+        max_event_data_chars=EVENT_CHARS,
+    )
     app = FastAPI()
     app.include_router(hub.create_router(extra_route_registrars=[register_tunnel_routes]))
+    return hub, app
+
+
+def _activity_row(door: str, name: str, sent: str | bytes | None) -> dict[str, Any]:
+    hub, app = _server()
+    path = "/ws/worker/w1/term" if door == "worker" else "/tunnel/w1"
+    with TestClient(app) as client, connect_test_ws(client, "/ws/browser/w1/term") as viewer:
+        while viewer.receive_json()["type"] != "hijack_state":
+            pass
+        state = hub.registry.require("w1")
+        state.last_activity_at = 0.0
+        with client.websocket_connect(path) as worker:
+            while viewer.receive_json()["type"] != "worker_connected":
+                pass
+            if sent is not None:
+                state.last_activity_at = 0.0
+                # What comes behind it is told to the viewer, and is no activity.
+                if isinstance(sent, bytes):
+                    worker.send_bytes(sent)
+                    worker.send_bytes(encode_frame(CHANNEL_CONTROL, b'{"type":"open","input_mode":"open"}'))
+                else:
+                    worker.send_text(sent)
+                    worker.send_text(_in_text('{"type":"worker_hello","input_mode":"open"}'))
+                while viewer.receive_json()["type"] != "hijack_state":
+                    pass
+            counts = state.last_activity_at > 0.0
+    shown = sent.hex() if isinstance(sent, bytes) else sent
+    return {"door": door, "name": name, "sent": shown, "counts": counts}
+
+
+def _data_row(name: str, ends: bool, frames: list[tuple[int, int, bytes]]) -> dict[str, Any]:
+    hub, app = _server()
     shown = ""
     with TestClient(app) as client, client.websocket_connect("/tunnel/w1") as agent:
         with connect_test_ws(client, "/ws/browser/w1/term") as viewer:
@@ -202,17 +275,15 @@ def _data_row(name: str, ends: bool, frames: list[tuple[int, int, bytes]]) -> di
             # The next thing a viewer is told that is no output.
             while (frame := viewer.receive_json())["type"] == "term":
                 shown += frame["data"]
+            events = hub.registry.require("w1").events
+            kept = [event["data"]["data"] for event in events if event["type"] == "term"]
     return {
         "name": name,
         "ends": ends,
         "frames": [{"channel": channel, "flags": flags, "hex": payload.hex()} for channel, flags, payload in frames],
         "shown": shown,
+        "kept": "".join(kept),
     }
-
-
-def _in_text(payload: str) -> str:
-    """A payload as a frame of the control channel."""
-    return f"\x10\x02{len(payload.encode()):08x}:{payload}"
 
 
 def _row(name: str, payload: str, path: str, send: Callable[[Any, str], None], more: Callable[[Any], None]) -> Any:
@@ -278,6 +349,8 @@ def _build() -> dict[str, Any]:
             "tunnel_http": [_tunnel(CHANNEL_HTTP)(*case) for case in TUNNEL_HTTP],
             "tunnel_control": [_tunnel(CHANNEL_CONTROL)(*case) for case in TUNNEL_CONTROL],
             "tunnel_data": [_data_row(*case) for case in TUNNEL_DATA],
+            "event_chars": EVENT_CHARS,
+            "activity": [_activity_row(*case) for case in ACTIVITY],
         }
 
 
@@ -285,7 +358,9 @@ def main() -> int:
     """Write the golden corpus and report what it covers."""
     corpus = _build()
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"wrote {OUT} ({len(WORKER) + len(TUNNEL_HTTP) + len(TUNNEL_CONTROL) + len(TUNNEL_DATA)} rows)")
+    print(
+        f"wrote {OUT} ({len(WORKER) + len(TUNNEL_HTTP) + len(TUNNEL_CONTROL) + len(TUNNEL_DATA) + len(ACTIVITY)} rows)"
+    )
     return 0
 
 

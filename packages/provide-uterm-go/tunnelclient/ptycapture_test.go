@@ -156,6 +156,23 @@ func TestTtyProxyReadWrite(t *testing.T) {
 	}
 }
 
+// Ctrl+C ends an attached terminal, for in raw mode it is a key like any other.
+func TestTtyProxyEndsWithCtrlC(t *testing.T) {
+	in, keys, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.Close(); _ = keys.Close() }()
+	p := &TtyProxy{in: in}
+	_, _ = keys.Write([]byte("ls\x03rm"))
+	if got, err := io.ReadAll(p); string(got) != "ls" || err != nil {
+		t.Errorf("read %q, %v", got, err)
+	}
+	if n, err := p.Read(make([]byte, 1)); n != 0 || err != io.EOF {
+		t.Errorf("it goes on: %d, %v", n, err)
+	}
+}
+
 func TestTtyProxyRawModeOnRealPty(t *testing.T) {
 	ptmx, tty, err := pty.Open()
 	if err != nil {

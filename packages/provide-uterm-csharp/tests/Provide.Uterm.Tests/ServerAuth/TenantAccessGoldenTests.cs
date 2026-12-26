@@ -204,16 +204,19 @@ public sealed class TenantAccessGoldenTests
             using var http = Client(server, name);
             var (_, sessions) = await SendAsync(http, "GET", "/api/sessions");
             var owners = new SortedDictionary<string, string?>(StringComparer.Ordinal);
+            var tenants = new SortedDictionary<string, string?>(StringComparer.Ordinal);
             foreach (var one in sessions.EnumerateArray())
             {
                 var id = Text(one, "session_id")!;
                 owners[id] = Text(one, "owner");
-                Assert.Equal(owners[id], Text((await SendAsync(http, "GET", $"/api/sessions/{id}")).Body, "owner"));
+                tenants[id] = Text(one, "tenant_id");
+                var (_, alone) = await SendAsync(http, "GET", $"/api/sessions/{id}");
+                Assert.Equal((owners[id], tenants[id]), (Text(alone, "owner"), Text(alone, "tenant_id")));
             }
 
             var (status, _) = await SendAsync(http, "DELETE", "/api/sessions", """{"filter": {}}""");
             var deleted = Ids.Where(id => !server.Deps.Registry.TryGetDefinition(id, out _)).Order(StringComparer.Ordinal);
-            AssertSame(name, row, new { bulk_delete = status, deleted, listed = owners.Keys, owners });
+            AssertSame(name, row, new { bulk_delete = status, deleted, listed = owners.Keys, owners, tenants });
         }
     }
 
@@ -222,7 +225,7 @@ public sealed class TenantAccessGoldenTests
     {
         var events = Golden(Corpus, "events");
         var written = events.GetProperty("written").EnumerateArray().ToList();
-        Assert.Equal(9, written.Count);
+        Assert.Equal(10, written.Count);
         var insiders = events.GetProperty("insiders").EnumerateArray().Select(one => one.GetString()).ToList();
         foreach (var name in Asking)
         {

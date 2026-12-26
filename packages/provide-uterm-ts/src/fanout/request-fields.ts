@@ -64,6 +64,15 @@ export function textField(fields: BodyFields, name: string, longest = Number.POS
   return value;
 }
 
+/** The text field `name`, which has to say something. */
+export function neededText(fields: BodyFields, name: string, longest?: number): string {
+  const value = textField(fields, name, longest);
+  if (value === "") {
+    throw new UnusableBodyError(`${name} is required`);
+  }
+  return value;
+}
+
 /** The optional number `name` as `read` takes it from a number or text, null being absent. */
 function numberField(
   fields: BodyFields,

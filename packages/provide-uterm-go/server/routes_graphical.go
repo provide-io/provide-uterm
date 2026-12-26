@@ -129,7 +129,7 @@ func (s *Server) handleCreateGraphicalTarget(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	body, valid := decodeJSONBody(r)
+	body, valid := anyObject(r)
 	if !valid {
 		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, "invalid request body")
 		return
@@ -181,7 +181,7 @@ func (s *Server) handleUpdateGraphicalTarget(w http.ResponseWriter, r *http.Requ
 	}
 	targetID := r.PathValue("target_id")
 
-	body, valid := decodeJSONBody(r)
+	body, valid := anyObject(r)
 	if !valid {
 		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, "invalid request body")
 		return

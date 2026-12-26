@@ -119,6 +119,8 @@ export interface SessionHubOptions {
   allowWorkersWithoutToken?: boolean | undefined;
   /** End the connection of a worker that sends a frame which is not what it says, rather than drop the frame. */
   rejectInvalidWorkerFrames?: boolean | undefined;
+  /** How much of one piece of output an event keeps, in characters. */
+  maxEventDataChars?: number | undefined;
   /** Messages per second one browser may type. */
   browserRate?: number | undefined;
   /** Who decides what callers may do. The server's own rules unless something else is given. */
@@ -283,7 +285,7 @@ export class SessionHub {
     this.#sleep = options.sleep ?? realSleep;
     this.inputPolicy = options.inputPolicy;
     this.keystrokes = new KeystrokeTracker({ now });
-    this.events = new EventLog(this.registry, wallNow);
+    this.events = new EventLog(this.registry, wallNow, options.maxEventDataChars);
     this.approvals = new InMemoryApprovalStore({ now: wallNow });
     this.approvalFlow = new ApprovalFlow(this);
     this.approvals.onExpired = (request) => this.approvalFlow.expire(request);

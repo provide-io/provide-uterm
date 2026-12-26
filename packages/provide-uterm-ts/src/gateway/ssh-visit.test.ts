@@ -9,12 +9,20 @@ import { getEventListeners } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ColorMode } from "../colors/index.ts";
 import { encodeControlFrame, encodeTerminalData } from "../control-channel/index.ts";
-import { NoAnswerError, NotLetInError, type Person, type SocketEnd, type TerminalSocket } from "./server-client.ts";
+import {
+  NoAnswerError,
+  NoSshLoginError,
+  NotLetInError,
+  type Person,
+  type SocketEnd,
+  type TerminalSocket,
+} from "./server-client.ts";
 import {
   CANNOT_ASK,
   LOST,
   MAX_RECONNECTS,
   NO_SESSIONS,
+  NO_SSH_LOGIN,
   NOT_LET_IN,
   NOT_OPENED,
   VISIT_TIMES,
@@ -183,6 +191,7 @@ async function visited(terminal: Terminal, server: ReturnType<typeof serverWith>
 describe("who comes in", () => {
   it.each([
     [new NoAnswerError(), CANNOT_ASK],
+    [new NoSshLoginError(), NO_SSH_LOGIN],
     [new NotLetInError(), NOT_LET_IN],
     [{ ...ALICE, sessions: [] }, `${GREETING}${NO_SESSIONS}`],
     [

@@ -12,7 +12,6 @@ import (
 	"net"
 	"os/signal"
 	"strconv"
-	"sync"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -62,7 +61,8 @@ func newTunnelCmd() *cobra.Command {
 }
 
 // runTunnel registers a TCP tunnel, opens the tunnel channel, binds the local
-// listener, and relays connections through the tunnel until SIGINT/SIGTERM.
+// listener, and relays connections through the tunnel until SIGINT/SIGTERM or until the
+// server ends it.
 func runTunnel(ctx context.Context, opts tunnelOptions, out io.Writer) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -88,6 +88,7 @@ func runTunnel(ctx context.Context, opts tunnelOptions, out io.Writer) error {
 	_, _ = fmt.Fprintf(out, "Tunneling localhost:%d...\n", opts.Port)
 	if info.ShareURL != "" {
 		_, _ = fmt.Fprintf(out, "  Share: %s\n", info.ShareURL)
+		sayHowLong(out, info)
 	}
 	_, _ = fmt.Fprintln(out, "\nConnected. Press Ctrl+C to stop.")
 
@@ -110,82 +111,33 @@ func runTunnel(ctx context.Context, opts tunnelOptions, out io.Writer) error {
 	return serveTunnel(sigCtx, ln, client)
 }
 
-// serveTunnel accepts local TCP connections and relays each through the tunnel
-// until ctx is cancelled. Like the Python CLI, a single CHANNEL_TCP stream is
-// multiplexed, so it is designed for one active connection at a time. Exposed
-// for tests that bind :0.
+// serveTunnel forwards what connects to ln through the tunnel until ctx is cancelled, or
+// the server ends the tunnel, which is an error. Exposed for tests that bind :0.
 func serveTunnel(ctx context.Context, ln net.Listener, client *tunnelclient.Client) error {
+	defer func() { _ = ln.Close() }()
+	// To give up a read or a write in the middle would end the connection without a word.
+	// The caller closes it.
+	uncut := context.WithoutCancel(ctx)
+	forward := newTCPForward(func(message []byte) error { return client.SendRaw(uncut, message) })
+	defer forward.end()
+	stopped := make(chan error, 2)
 	go func() {
-		<-ctx.Done()
-		_ = ln.Close()
+		stopped <- endedByServer(forward.run(func() ([]byte, error) { return client.RecvRaw(uncut) }))
 	}()
-	for {
-		conn, err := ln.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				stopped <- err
+				return
 			}
-			return err
+			go forward.serve(conn)
 		}
-		handleTunnelConn(ctx, conn, client)
+	}()
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-stopped:
+		return err
 	}
-}
-
-// handleTunnelConn bridges one local TCP connection through the tunnel: local
-// bytes are framed on ChannelTCP, and inbound ChannelTCP frames are written back
-// to the connection until either side ends.
-func handleTunnelConn(ctx context.Context, conn net.Conn, client *tunnelclient.Client) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	defer func() { _ = conn.Close() }()
-
-	var wg sync.WaitGroup
-	wg.Add(2)
-
-	go func() {
-		<-ctx.Done()
-		_ = conn.Close()
-	}()
-
-	// local TCP → WS (ChannelTCP frames, EOF on close)
-	go func() {
-		defer wg.Done()
-		defer cancel()
-		buf := make([]byte, 4096)
-		for {
-			n, rerr := conn.Read(buf)
-			if n > 0 {
-				if err := client.SendData(ctx, buf[:n], tunnelclient.ChannelTCP); err != nil {
-					return
-				}
-			}
-			if rerr != nil {
-				_ = client.SendEOF(ctx, tunnelclient.ChannelTCP)
-				return
-			}
-		}
-	}()
-
-	// WS (ChannelTCP frames) → local TCP
-	go func() {
-		defer wg.Done()
-		defer cancel()
-		for {
-			frame, rerr := client.Recv(ctx)
-			if rerr != nil {
-				return
-			}
-			if frame.Channel != tunnelclient.ChannelTCP {
-				continue
-			}
-			if frame.IsEOF() {
-				return
-			}
-			if _, werr := conn.Write(frame.Payload); werr != nil {
-				return
-			}
-		}
-	}()
-
-	wg.Wait()
 }

@@ -7,6 +7,8 @@ package screen
 
 import (
 	"bytes"
+	"encoding/json"
+	"os"
 	"testing"
 )
 
@@ -102,5 +104,38 @@ func TestCP437FullTableRoundTrip(t *testing.T) {
 	// Round trip: encode(decode(b)) == b for every byte.
 	if got := EncodeCP437(decoded); !bytes.Equal(got, all) {
 		t.Errorf("encode(decode(all bytes)) diverged: %v", got)
+	}
+}
+
+// TestCP437Corpus replays the encodes and decodes of session_adapters_golden.json.
+func TestCP437Corpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/session_adapters_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		Name, Text string
+		Bytes      []int
+	}
+	var corpus struct{ Encodes, Decodes []row }
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Encodes) == 0 || len(corpus.Decodes) == 0 {
+		t.Fatalf("%d and %d rows, %v", len(corpus.Encodes), len(corpus.Decodes), err)
+	}
+	bytesOf := func(row row) []byte {
+		out := []byte{}
+		for _, b := range row.Bytes {
+			out = append(out, byte(b))
+		}
+		return out
+	}
+	for _, row := range corpus.Encodes {
+		if got := EncodeCP437(row.Text); !bytes.Equal(got, bytesOf(row)) {
+			t.Errorf("%s: %v, want %v", row.Name, got, row.Bytes)
+		}
+	}
+	for _, row := range corpus.Decodes {
+		if got := DecodeCP437(bytesOf(row)); got != row.Text {
+			t.Errorf("%s: %q, want %q", row.Name, got, row.Text)
+		}
 	}
 }
