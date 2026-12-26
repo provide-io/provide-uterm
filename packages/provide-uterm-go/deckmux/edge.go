@@ -5,7 +5,11 @@
 
 package deckmux
 
-import "math"
+import (
+	"math"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
+)
 
 // ViewportToEdgeRange converts a viewport scroll position to (topPct,
 // heightPct) edge-bar fractions in [0,1], each rounded to 4 decimals.
@@ -17,7 +21,7 @@ func ViewportToEdgeRange(scrollTopLine, visibleLines, totalLines int) (topPct, h
 	}
 	top := float64(scrollTopLine) / float64(totalLines)
 	height := math.Min(float64(visibleLines)/float64(totalLines), 1.0-top)
-	return round4(top), round4(height)
+	return pynumber.Round(top, 4), pynumber.Round(height, 4)
 }
 
 // LineToEdgePosition converts a single line number to an edge-bar position in
@@ -26,18 +30,11 @@ func LineToEdgePosition(line, totalLines int) float64 {
 	if totalLines <= 0 {
 		return 0.0
 	}
-	return round4(math.Min(float64(line)/float64(totalLines), 1.0))
+	return pynumber.Round(math.Min(float64(line)/float64(totalLines), 1.0), 4)
 }
 
 // ScrollCenterLine returns the center line of a viewport (scrollTop +
 // visibleLines//2), matching Python scroll_center_line.
 func ScrollCenterLine(scrollTop, visibleLines int) int {
 	return scrollTop + visibleLines/2
-}
-
-// round4 rounds to 4 decimal places. Python's round() uses banker's rounding,
-// but none of the DeckMux edge values land on an exact 4th-decimal .5
-// tie, so half-away-from-zero is indistinguishable here.
-func round4(x float64) float64 {
-	return math.Round(x*1e4) / 1e4
 }

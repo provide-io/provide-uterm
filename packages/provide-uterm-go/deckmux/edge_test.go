@@ -36,11 +36,11 @@ func TestViewportToEdgeRange(t *testing.T) {
 
 func TestViewportToEdgeRangeRounding(t *testing.T) {
 	top, _ := ViewportToEdgeRange(1, 24, 3) // 1/3
-	if top != round4(1.0/3.0) || top == round5(1.0/3.0) {
+	if top != 0.3333 || top == round5(1.0/3.0) {
 		t.Errorf("top rounding = %v", top)
 	}
 	_, height := ViewportToEdgeRange(0, 1, 3) // 1/3
-	if height != round4(1.0/3.0) || height == round5(1.0/3.0) {
+	if height != 0.3333 || height == round5(1.0/3.0) {
 		t.Errorf("height rounding = %v", height)
 	}
 }
@@ -66,7 +66,7 @@ func TestLineToEdgePosition(t *testing.T) {
 }
 
 func TestLineToEdgePositionRounding(t *testing.T) {
-	if got := LineToEdgePosition(1, 3); got != round4(1.0/3.0) {
+	if got := LineToEdgePosition(1, 3); got != 0.3333 {
 		t.Errorf("= %v", got)
 	}
 }

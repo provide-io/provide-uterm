@@ -177,7 +177,7 @@ func (e *DetectionEngine) GetScreenSaverStatus() map[string]any {
 		"enabled":     e.screenSaver.Enabled(),
 		"screens_dir": e.screenSaver.GetScreensDir(),
 		"saved_count": e.screenSaver.GetSavedCount(),
-		"namespace":   e.screenSaver.Namespace(),
+		"namespace":   orNil(e.screenSaver.Namespace()),
 	}
 }
 
@@ -204,7 +204,7 @@ func (e *DetectionEngine) DebugState() map[string]any {
 	}
 	return map[string]any{
 		"idle_threshold_s": e.idleThreshold,
-		"namespace":        e.namespace,
+		"namespace":        orNil(e.namespace),
 		"screen_buffer": map[string]any{
 			"size":                    bm.Len(),
 			"max_size":                bm.MaxSize(),
