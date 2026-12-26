@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 
@@ -192,5 +193,42 @@ func TestGUIAttachLitevirtHandshakeFailureIsFixedText(t *testing.T) {
 		"HTTP", "10.9.8.7", "RFB")
 	if !strings.Contains(logs.String(), "gui_attach_handshake_failed") || !strings.Contains(logs.String(), "gt-lv") {
 		t.Fatalf("handshake failure not logged: %s", logs.String())
+	}
+}
+
+// A console that takes the connection and then says nothing holds an attach for the
+// limit and no longer, whatever it speaks and however many addresses its host has.
+func TestGUIAttachHasOneLimitForTheWholeHandshake(t *testing.T) {
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = silent.Close() })
+	limit := attachLimit
+	attachLimit = 100 * time.Millisecond
+	t.Cleanup(func() { attachLimit = limit })
+	if limit != 15*time.Second {
+		t.Errorf("the limit is %v", limit)
+	}
+
+	rfb := &graphical.Definition{
+		TargetID: "gt-rfb", TenantID: "acme", Protocol: graphical.ProtocolRfb,
+		Endpoint: strPtrLocal(silent.Addr().String()), Width: 64, Height: 48,
+	}
+	ts, logs := attachErrorServer(t, rfb, insecureLitevirtTarget(silent.Addr().String()))
+	for _, target := range []string{"gt-rfb", "gt-lv"} {
+		started := time.Now()
+		rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"`+target+`"}`, tenantHeaders("admin", "acme"))
+		if waited := time.Since(started); waited < 100*time.Millisecond || waited > 5*time.Second {
+			t.Errorf("%s: it waited for %v", target, waited)
+		}
+		if rec.Code != http.StatusBadGateway {
+			t.Errorf("%s: status = %d", target, rec.Code)
+		}
+		assertAttachBody(t, rec.Body.String(), "gui handshake failed: the console did not complete the handshake", "127.0.0.1")
+		if !strings.Contains(logs.String(), "gui_attach_timed_out") {
+			t.Errorf("%s: it is not logged: %s", target, logs)
+		}
+		logs.Reset()
 	}
 }

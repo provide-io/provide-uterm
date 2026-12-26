@@ -193,14 +193,13 @@ func startFakeRFB(t *testing.T) (string, int) {
 
 func TestBuildRfbSessionInvalidEndpoint(t *testing.T) {
 	ts := newTestServer(t, nil)
-	rec := httptest.NewRecorder()
-	sess, closer, cancel, ok := ts.srv.buildRfbSession(rec, httptest.NewRequest("POST", "/", http.NoBody),
+	sess, closer, cancel, refused := ts.srv.buildRfbSession(t.Context(),
 		&graphical.Definition{TargetID: "gt-rfb", Protocol: graphical.ProtocolRfb})
-	if ok || sess != nil || closer != nil || cancel != nil {
+	if refused == nil || sess != nil || closer != nil || cancel != nil {
 		t.Fatal("missing endpoint accepted")
 	}
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "invalid endpoint: ") {
-		t.Fatalf("invalid endpoint = %d %s", rec.Code, rec.Body.String())
+	if refused.status != http.StatusForbidden || !strings.Contains(refused.detail, "invalid endpoint: ") {
+		t.Fatalf("invalid endpoint = %+v", refused)
 	}
 }
 
@@ -209,11 +208,10 @@ func TestBuildRfbSessionConnectsWithDefaultGuard(t *testing.T) {
 	ts.srv.egress = nil
 	host, port := startFakeRFB(t)
 	endpoint := host + ":" + strconv.Itoa(port)
-	rec := httptest.NewRecorder()
-	sess, closer, cancel, ok := ts.srv.buildRfbSession(rec, httptest.NewRequest("POST", "/", http.NoBody),
+	sess, closer, cancel, refused := ts.srv.buildRfbSession(t.Context(),
 		&graphical.Definition{TargetID: "gt-rfb", Protocol: graphical.ProtocolRfb, Endpoint: &endpoint})
-	if !ok || sess == nil || closer == nil || cancel != nil {
-		t.Fatalf("rfb session = %v %v %v %v (%d %s)", sess, closer, cancel != nil, ok, rec.Code, rec.Body.String())
+	if refused != nil || sess == nil || closer == nil || cancel != nil {
+		t.Fatalf("rfb session = %v %v %v %+v", sess, closer, cancel != nil, refused)
 	}
 	_ = closer.Close()
 }
@@ -237,14 +235,13 @@ func TestBuildLitevirtSessionBoundsTheDrainOfAStuckLoop(t *testing.T) {
 	t.Cleanup(func() { newLitevirtSession, litevirtDrainTimeout = origNew, origDrain })
 
 	endpoint := "127.0.0.1:1"
-	rec := httptest.NewRecorder()
-	sess, closer, cancel, ok := ts.srv.buildLitevirtSession(rec, httptest.NewRequest("POST", "/", http.NoBody),
+	sess, closer, cancel, refused := ts.srv.buildLitevirtSession(t.Context(),
 		&graphical.Definition{TargetID: "gt-lv", Protocol: graphical.ProtocolLitevirt, Endpoint: &endpoint,
 			Config: map[string]any{"vm_name": "vm1", "insecure_no_tls": true}})
-	if ok || sess != nil || closer != nil || cancel != nil {
+	if refused == nil || sess != nil || closer != nil || cancel != nil {
 		t.Fatal("unready litevirt session accepted")
 	}
-	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), attachHandshakeFailed) {
-		t.Fatalf("handshake failure = %d %s", rec.Code, rec.Body.String())
+	if refused.status != http.StatusBadGateway || refused.detail != attachHandshakeFailed {
+		t.Fatalf("handshake failure = %+v", refused)
 	}
 }

@@ -316,7 +316,7 @@ func TestStartsCorpus(t *testing.T) {
 		got := "refused"
 		if err == nil {
 			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/agents", nil))
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/agents", nil))
 			got = map[int]string{http.StatusOK: "open", http.StatusUnauthorized: "authenticated"}[rec.Code]
 		}
 		if got != row.Start {

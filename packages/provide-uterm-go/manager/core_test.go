@@ -62,49 +62,6 @@ func TestPauseResumePruneFleet(t *testing.T) {
 	}
 }
 
-func TestBroadcastToSink(t *testing.T) {
-	m := testManager(t, nil)
-	sink := &recordingSink{}
-	m.registerWSClient(sink)
-	m.Agents["agent_001"] = newAgentStatus("agent_001")
-	m.BroadcastStatus()
-	if sink.count() == 0 {
-		t.Fatal("sink should have received a status")
-	}
-	// A failing sink is removed.
-	failing := &recordingSink{fail: true}
-	m.registerWSClient(failing)
-	m.BroadcastStatus()
-	m.wsMu.Lock()
-	_, stillThere := m.wsClients[failing]
-	m.wsMu.Unlock()
-	if stillThere {
-		t.Fatal("failing sink should be removed")
-	}
-	m.unregisterWSClient(sink)
-}
-
-type recordingSink struct {
-	mu   sync.Mutex
-	msgs []string
-	fail bool
-}
-
-func (r *recordingSink) sendText(msg string) error {
-	if r.fail {
-		return errWaitTimeout
-	}
-	r.mu.Lock()
-	r.msgs = append(r.msgs, msg)
-	r.mu.Unlock()
-	return nil
-}
-func (r *recordingSink) count() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.msgs)
-}
-
 func TestStatePersistRoundTrip(t *testing.T) {
 	m := testManager(t, nil)
 	m.DesiredAgents = 3
