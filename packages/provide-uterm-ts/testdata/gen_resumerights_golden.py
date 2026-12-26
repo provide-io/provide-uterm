@@ -37,6 +37,7 @@ import contextlib
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -233,6 +234,19 @@ class _Server:
         self._tokens[browser] = hello["resume_token"]
         return {name: hello[name] for name in ("role", "can_hijack", "hijacked", "hijacked_by_me")}
 
+    def _leave(self, socket: Any, stack: contextlib.ExitStack) -> None:
+        """Hang up, and let the server see to it: the test client ends it at once otherwise."""
+        hub = self._client.app.state.uterm_hub  # type: ignore[attr-defined]
+
+        def connected() -> int:
+            return sum(len(pace.outboxes) for pace in list(hub.browser_paces.values()))
+
+        before = connected()
+        socket.close()
+        while connected() == before:
+            time.sleep(0.001)
+        stack.close()
+
     def run(self, step: dict[str, Any]) -> dict[str, Any]:
         done = dict(step)
         do, browser = step["do"], step.get("browser", "")
@@ -243,7 +257,7 @@ class _Server:
             self._sockets[browser] = (stack.enter_context(connect_test_ws(self._client, url, headers=headers)), stack)
             assert self._hello(browser) is not None
         elif do == "leave":
-            self._sockets.pop(browser)[1].close()
+            self._leave(*self._sockets.pop(browser))
         elif do == "recreate":
             assert self._client.delete("/api/sessions/s1", headers=ADMIN).status_code == 200
             created = self._client.post("/api/sessions", json={**SESSION, "input_mode": self._mode}, headers=ADMIN)
