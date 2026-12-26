@@ -266,12 +266,13 @@ func (c *HijackClient) requestObject(
 	return object(v), nil
 }
 
-// object is the answer of an endpoint that answers an object.
+// object is the answer of an endpoint that answers an object. Another one is its data, as
+// the tools show it.
 func object(v any) map[string]any {
 	if m, ok := v.(map[string]any); ok {
 		return m
 	}
-	return map[string]any{"raw": v}
+	return map[string]any{"data": v}
 }
 
 // requestAny issues a request whose successful body may be any JSON value

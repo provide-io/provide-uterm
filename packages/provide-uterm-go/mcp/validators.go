@@ -222,11 +222,14 @@ func validateSessionCreateConfig(connectorType string, urlArg *string, port *int
 	return nil
 }
 
+// withoutBreaks drops what a URL is read without, as in the reference and in browsers.
+var withoutBreaks = strings.NewReplacer("\t", "", "\r", "", "\n", "")
+
 // urlHostname returns the lowercased hostname of a URL (no port, no brackets),
 // matching urllib.parse.urlparse(url).hostname. Returns "" when absent or the
 // URL cannot be parsed.
 func urlHostname(raw string) string {
-	u, err := url.Parse(raw)
+	u, err := url.Parse(withoutBreaks.Replace(raw))
 	if err != nil {
 		return ""
 	}

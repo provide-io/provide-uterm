@@ -71,7 +71,7 @@ func TestEveryToolIsGuardedByItsOwnPolicy(t *testing.T) {
 		for _, tool := range tools {
 			name := tool.Tool.Name
 			required := corpus.ToolRoles[name]
-			got := invoke(t, tool, map[string]any{})
+			got := invoke(t, tool, neededArgs(t, tool))
 			denied := got["error"] == "authorization_denied"
 			if want := corpus.Roles[role] < corpus.Roles[required]; denied != want {
 				t.Errorf("%s as %s: denied = %v, Python %v", name, role, denied, want)
@@ -81,6 +81,24 @@ func TestEveryToolIsGuardedByItsOwnPolicy(t *testing.T) {
 			}
 		}
 	}
+}
+
+// neededArgs is a value for each argument that a tool cannot be called without.
+func neededArgs(t *testing.T, tool serverTool) map[string]any {
+	t.Helper()
+	var schema struct {
+		Properties map[string]struct{ Type string }
+		Required   []string
+	}
+	if err := json.Unmarshal(tool.Tool.RawInputSchema, &schema); err != nil {
+		t.Fatal(err)
+	}
+	values := map[string]any{"string": "x", "integer": 1, "number": 1, "array": []any{"x"}}
+	args := map[string]any{}
+	for _, name := range schema.Required {
+		args[name] = values[schema.Properties[name].Type]
+	}
+	return args
 }
 
 // The ids become path segments of the REST call, so a bad one never gets there.
@@ -95,7 +113,9 @@ func TestGUIToolsRejectBadIDs(t *testing.T) {
 			if tool.Tool.Name == "gui_hijack_begin" && args["worker_id"] == "w1" {
 				continue // takes no hijack id
 			}
-			if got := invoke(t, tool, args); got["success"] != false {
+			all := neededArgs(t, tool)
+			maps.Copy(all, args)
+			if got := invoke(t, tool, all); got["success"] != false {
 				t.Errorf("%s %v = %v", tool.Tool.Name, args, got)
 			}
 		}

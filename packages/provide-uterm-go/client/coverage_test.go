@@ -63,8 +63,8 @@ func TestRequestObjectNonMapDefensive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := data["raw"]; !ok {
-		t.Fatalf("non-object body should be wrapped under raw: %v", data)
+	if _, ok := data["data"]; !ok {
+		t.Fatalf("a body that is no object is its data: %v", data)
 	}
 }
 
