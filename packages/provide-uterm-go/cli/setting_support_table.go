@@ -125,7 +125,6 @@ var settingSupports = map[string]settingSupport{
 	"security.referrer_policy":                 responseHeader("Referrer-Policy"),
 	"security.permissions_policy":              responseHeader("Permissions-Policy"),
 	"security.block_private_connector_targets": applied("which addresses a session may connect to"),
-	"security.metrics_require_auth":            withoutEffect("the metrics are for a known caller only, whatever it says"),
 	"security.default_session_visibility":      applied("who may see a session that does not say"),
 	"security.egress_proxy_url":                applied("what its webhooks are reached through"),
 

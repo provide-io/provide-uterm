@@ -211,7 +211,6 @@ type SecurityConfig struct {
 	ReferrerPolicy               *string `json:"referrer_policy" toml:"referrer_policy"`
 	PermissionsPolicy            *string `json:"permissions_policy" toml:"permissions_policy"`
 	BlockPrivateConnectorTargets bool    `json:"block_private_connector_targets" toml:"block_private_connector_targets"`
-	MetricsRequireAuth           bool    `json:"metrics_require_auth" toml:"metrics_require_auth"`
 	DefaultSessionVisibility     string  `json:"default_session_visibility" toml:"default_session_visibility"`
 	// EgressProxyURL is a proxy every webhook request leaves through, session
 	// webhooks and the operator's alike. Unset, those requests connect directly,
