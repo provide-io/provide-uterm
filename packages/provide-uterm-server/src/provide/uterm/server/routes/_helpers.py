@@ -90,7 +90,7 @@ async def refuse_programs(request: Request, connector_type: str) -> None:
 
 def session_record(record: dict[str, Any], *, within: bool) -> dict[str, Any]:
     """The record of a session as an answer shows it. Whose it is, is for those *within* its tenant."""
-    return record if within else record | {"owner": None}
+    return record if within else record | {"owner": None, "tenant_id": None}
 
 
 def refuse_tenant(payload: dict[str, Any]) -> None:

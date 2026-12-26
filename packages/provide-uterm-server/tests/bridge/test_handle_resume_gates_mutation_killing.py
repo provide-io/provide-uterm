@@ -49,6 +49,7 @@ from typing import Any
 import pytest
 
 from provide.uterm.server.bridge.hub.ext import EVENT_RESUME_FAILED
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes import browser_handlers
 from provide.uterm.server.bridge.routes.browser_handlers import _handle_resume
 
@@ -99,7 +100,7 @@ class _Store:
         revoke_raises: BaseException | None = None,
     ) -> None:
         self.get_calls: list[str] = []
-        self.create_calls: list[tuple[str, str, float]] = []
+        self.create_calls: list[tuple[str, str, float, str | None]] = []
         self.consume_calls: list[str] = []
         self.revoke_calls: list[str] = []
         self._get_result = get_result
@@ -113,8 +114,8 @@ class _Store:
         self.get_calls.append(token)
         return self._get_result
 
-    async def create(self, worker_id: str, role: str, ttl_s: float) -> str | None:
-        self.create_calls.append((worker_id, role, ttl_s))
+    async def create(self, worker_id: str, role: str, ttl_s: float, *, holder: str | None) -> str | None:
+        self.create_calls.append((worker_id, role, ttl_s, holder))
         if self._create_raises is not None:
             raise self._create_raises
         return self._create_result
@@ -209,11 +210,12 @@ class _Rollback:
         self.calls.append((hub, ws, worker_id))
 
 
-WS = SimpleNamespace(name="browser-ws")
+WS = SimpleNamespace(name="browser-ws", state=SimpleNamespace(uterm_principal=Principal("ann")))
+HOLDER = '[null, null, "ann"]'
 
 
 def _session(*, worker_id: str = WID, role: str = "viewer", was_hijack_owner: bool = False) -> Any:
-    return SimpleNamespace(worker_id=worker_id, role=role, was_hijack_owner=was_hijack_owner)
+    return SimpleNamespace(worker_id=worker_id, role=role, was_hijack_owner=was_hijack_owner, holder=HOLDER)
 
 
 def _install(
@@ -306,6 +308,26 @@ async def test_a_resume_for_a_different_worker_is_rejected_without_consuming(_pi
 
 
 # ---------------------------------------------------------------------------
+# Whose the token is
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("holder", ['[null, null, "bob"]', None])
+@pytest.mark.parametrize("worker_id", [WID, "some-other-worker"])
+async def test_a_token_of_somebody_else_is_used_up(_pinned: _Logger, holder: str | None, worker_id: str) -> None:
+    session, on_resume = _session(worker_id=worker_id, was_hijack_owner=True), _OnResume(True)
+    session.holder = holder
+    store = _Store(get_result=session)
+    result = await _handle_resume(
+        _Hub(store=store, on_resume=on_resume), WS, WID, "viewer", {"token": TOKEN}, owned_hijack=True
+    )
+    assert result is True
+    assert store.revoke_calls == [TOKEN]
+    assert store.create_calls == store.consume_calls == on_resume.calls == []
+    assert _pinned.warning_calls == [((EVENT_RESUME_FAILED,), {"worker_id": WID, "reason": "another_holder"})]
+
+
+# ---------------------------------------------------------------------------
 # The `_on_resume` callback gate
 # ---------------------------------------------------------------------------
 
@@ -340,7 +362,7 @@ async def test_an_accepting_resume_callback_proceeds_past_the_gate(
     # let it through rather than aborting with `callback_rejected`.
     assert result is False
     assert on_resume.calls == [(TOKEN, session)]
-    assert store.create_calls == [(WID, "viewer", TTL)]
+    assert store.create_calls == [(WID, "viewer", TTL, HOLDER)]
     assert not any(kwargs.get("reason") == "callback_rejected" for _args, kwargs in _pinned.warning_calls)
 
 
@@ -470,7 +492,7 @@ async def test_a_consume_failure_after_create_revokes_and_rolls_back(monkeypatch
     _, _, rollback = _install(monkeypatch, select_role=("admin", True), reclaim=(True, True, False))
     with pytest.raises(_ConsumeError):
         await _handle_resume(hub, WS, WID, "viewer", {"token": TOKEN}, owned_hijack=True)
-    assert store.create_calls == [(WID, "admin", TTL)]
+    assert store.create_calls == [(WID, "admin", TTL, HOLDER)]
     assert store.revoke_calls == [TOKEN_NEW]
     assert rollback.calls == [(hub, WS, WID)]
 

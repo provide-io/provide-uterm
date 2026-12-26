@@ -75,7 +75,7 @@ def sse_capability_handlers() -> dict[str, Callable[..., object]]:
         if not await authz.can_read_session(principal, definition):
             raise HTTPException(status_code=403, detail="insufficient privileges")
 
-        event_bus = getattr(request.app.state.uterm_hub, "event_bus", None)
+        event_bus = request.app.state.uterm_hub.event_bus
         if event_bus is not None:
             # Now: the stream subscribes once its answer has begun.
             with refusals_answered():

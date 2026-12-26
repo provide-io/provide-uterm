@@ -37,6 +37,7 @@ from fastapi import WebSocketException
 
 from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.hub.ext import EVENT_SESSION_REGISTERED
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
 
 # ---------------------------------------------------------------------------
@@ -77,10 +78,10 @@ class _FakeResumeStore:
 
     def __init__(self, token: str = "RESUME-TOK") -> None:  # noqa: S107 - test stub token, not a secret
         self.token = token
-        self.create_calls: list[tuple[str, str, float]] = []
+        self.create_calls: list[tuple[str, str, float, str | None]] = []
 
-    async def create(self, worker_id: str, role: str, ttl_s: float) -> str:
-        self.create_calls.append((worker_id, role, ttl_s))
+    async def create(self, worker_id: str, role: str, ttl_s: float, *, holder: str | None) -> str:
+        self.create_calls.append((worker_id, role, ttl_s, holder))
         return self.token
 
     async def mark_hijack_owner(self, token: str, owned: bool) -> None:  # pragma: no cover - unused here
@@ -387,8 +388,11 @@ class TestRegisterBrowserResumeToken:
         result = await hub.register_browser("w1", ws, "operator")
         assert result["resume_token"] == "TOK-XYZ"
         assert hub._ws_to_resume_token[ws] == "TOK-XYZ"
-        # create() invoked with exactly (worker_id, role, ttl).
-        assert store.create_calls == [("w1", "operator", hub._resume_ttl_s)]
+        # create() invoked with exactly (worker_id, role, ttl), and for whom.
+        assert store.create_calls == [("w1", "operator", hub._resume_ttl_s, None)]
+        ws.state.uterm_principal = Principal("ann")
+        await hub.register_browser("w1", ws, "operator")
+        assert store.create_calls[1:] == [("w1", "operator", hub._resume_ttl_s, '[null, null, "ann"]')]
 
     async def test_binding_arms_the_detach_latch_for_the_minted_token(self) -> None:
         """The mint must go through ``_bind_resume_token_locked``, not a raw

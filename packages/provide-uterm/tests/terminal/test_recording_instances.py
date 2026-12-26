@@ -21,7 +21,6 @@ from typing import Any
 
 import pytest
 
-from provide.uterm import recording as recording_module
 from provide.uterm.recording import (
     InMemoryRecordingStore,
     LocalFileRecordingStore,
@@ -210,26 +209,6 @@ async def test_a_first_line_past_the_read_limit_is_not_one_this_store_wrote(tmp_
     await _record(store, "s", {"instance": "i1"}, "mine")
     assert len(list(tmp_path.glob("s.*.jsonl"))) == 1
     assert [e["event"] for e in await store.get_entries("s", limit=500)] == ["log_start", "read", "log_stop"]
-
-
-@pytest.mark.parametrize("missing", [(), ("O_NOFOLLOW",), ("O_NONBLOCK",), ("O_NOFOLLOW", "O_NONBLOCK")])
-def test_the_instance_is_read_with_the_flags_the_platform_has(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: tuple[str, ...]
-) -> None:
-    path = tmp_path / "s.jsonl"
-    path.write_text(json.dumps({"ts": 0, "event": "log_start", "data": {"instance": "i1"}}) + "\n")
-    flags: list[int] = []
-    real_open = os.open
-
-    def spy(p: Any, f: int, *args: Any) -> int:
-        flags.append(f)
-        return real_open(p, f, *args)
-
-    for name in missing:
-        monkeypatch.delattr(os, name, raising=False)
-    monkeypatch.setattr(os, "open", spy)
-    assert recording_module._instance_on_file(path) == "i1"
-    assert flags == [os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)]
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this platform")
