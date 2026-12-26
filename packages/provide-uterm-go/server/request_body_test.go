@@ -7,7 +7,6 @@ package server
 
 import (
 	"encoding/hex"
-	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -28,28 +27,30 @@ func TestUnreadableBodiesCorpus(t *testing.T) {
 		Details      []*string
 	}
 	decodeCorpus(t, "requestbodies", "routes", &routes)
-	ts := profileServer(t)
-	ts.srv.deps.Webhooks = &fakeWebhooks{}
-	ts.setupWorker(t, "s1")
-	made := func(path, body, key string) string {
-		id, _ := decode(t, ts.do("POST", path, body, adminHeaders()).Body.Bytes())[key].(string)
-		return id
+	// A server of its own hears each: there is a limit on how many hijacks are asked for.
+	fresh := func() (*testServer, *strings.Replacer) {
+		ts := profileServer(t)
+		ts.srv.deps.Webhooks = &fakeWebhooks{}
+		ts.setupWorker(t, "s1")
+		made := func(path, body, key string) string {
+			id, _ := decode(t, ts.do("POST", path, body, adminHeaders()).Body.Bytes())[key].(string)
+			return id
+		}
+		return ts, strings.NewReplacer(
+			"{profile}", made("/api/profiles", `{"name": "p"}`, "profile_id"),
+			"{group}", made("/api/fanout/groups", `{"name": "g"}`, "group_id"),
+			"{lease}", acquireLease(t, ts, "s1", adminHeaders()),
+		)
 	}
-	places := strings.NewReplacer(
-		"{profile}", made("/api/profiles", `{"name": "p"}`, "profile_id"),
-		"{group}", made("/api/fanout/groups", `{"name": "g"}`, "group_id"),
-		"{lease}", acquireLease(t, ts, "s1", adminHeaders()),
-	)
-	callers := 0 // each from an address of its own, for the limit on requests
 	for _, route := range routes {
 		if strings.HasPrefix(route.Path, "/api/graphical-targets") || strings.HasPrefix(route.Path, "/api/keys") {
 			continue // which this server does not have
 		}
 		for i, body := range bodies {
-			callers++
 			if route.Statuses[i] < 400 || body.Name == "an empty object" {
 				continue
 			}
+			ts, places := fresh()
 			sent := []byte(`{"a": 1}`) // of a type that is no JSON
 			if body.Body == nil {
 				sent = nil
@@ -57,7 +58,6 @@ func TestUnreadableBodiesCorpus(t *testing.T) {
 				sent, _ = hex.DecodeString(*body.Body)
 			}
 			r := httptest.NewRequest(route.Method, places.Replace(route.Path), strings.NewReader(string(sent)))
-			r.RemoteAddr = fmt.Sprintf("192.0.2.%d:1", callers%250)
 			for name, value := range adminHeaders() {
 				r.Header.Set(name, value)
 			}
@@ -73,6 +73,7 @@ func TestUnreadableBodiesCorpus(t *testing.T) {
 			}
 		}
 	}
+	ts, places := fresh()
 	if rec := ts.do("POST", places.Replace("/worker/s1/hijack/{lease}/send"), `{}`, adminHeaders()); rec.Code != 422 {
 		t.Errorf("a send of no keys: %d %s", rec.Code, rec.Body)
 	}
