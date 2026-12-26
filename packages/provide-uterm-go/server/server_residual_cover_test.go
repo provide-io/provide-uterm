@@ -277,7 +277,7 @@ func TestPamCaptureSocketConfinedResolveFailures(t *testing.T) {
 	for _, failOn := range []string{socket, dir} {
 		t.Run(filepath.Base(failOn), func(t *testing.T) {
 			log := &recordingLogger{}
-			pi := NewPamIntegration(serverconfig.PamConfig{CaptureSocketDir: strptr(dir)}, newFakeRegistry(), nil, log)
+			pi := NewPamIntegration(serverconfig.PamConfig{CaptureSocketDir: strptr(dir)}, newFakeRegistry(), nil, nil, log)
 			orig := filepathAbs
 			filepathAbs = func(p string) (string, error) {
 				if p == failOn {
@@ -300,7 +300,7 @@ func TestPamRelayCallsFailBeforeSending(t *testing.T) {
 	srv, hits := countingServer(t, nil)
 	log := &recordingLogger{}
 	pi := NewPamIntegration(serverconfig.PamConfig{Mode: "notify", RelayURL: strptr(srv.URL), RelayToken: strptr("t")},
-		newFakeRegistry(), nil, log)
+		newFakeRegistry(), nil, nil, log)
 	pi.forwardToRelay(context.Background(), map[string]any{"bad": make(chan int)})
 	if !log.has("pam_relay_forward_failed") || hits.Load() != 0 {
 		t.Fatalf("unencodable event: logged=%v hits=%d", log.has("pam_relay_forward_failed"), hits.Load())
@@ -308,7 +308,7 @@ func TestPamRelayCallsFailBeforeSending(t *testing.T) {
 
 	log2 := &recordingLogger{}
 	bad := NewPamIntegration(serverconfig.PamConfig{Mode: "notify", RelayURL: strptr("http://127.0.0.1:1/\x7f"), RelayToken: strptr("t")},
-		newFakeRegistry(), nil, log2)
+		newFakeRegistry(), nil, nil, log2)
 	bad.forwardToRelay(context.Background(), map[string]any{"event": "open"})
 	if !log2.has("pam_relay_forward_failed") {
 		t.Fatal("malformed relay URL not logged on forward")
