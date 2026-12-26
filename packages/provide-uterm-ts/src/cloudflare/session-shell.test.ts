@@ -684,11 +684,11 @@ describe("sessions kill", () => {
       get: () => ({ fetch: async () => new Response("", { status: 503 }) }),
     };
     app.kv.entries.set("session:s2", JSON.stringify({ session_id: "s2" }));
-    expect(await app.run(admin, "sessions kill s2")).toContain("sessions failed: s2 answered 503");
+    expect(await app.run(admin, "sessions kill s2")).toBe(`\x1b[31merror:\x1b[0m s2 answered 503\r\n${PROMPT}`);
     expect(app.kv.entries.has("session:s2")).toBe(true);
     delete app.env.SESSION_RUNTIME;
-    expect(await app.run(admin, "sessions kill s2")).toContain(
-      "sessions failed: SESSION_RUNTIME DO binding not available",
+    expect(await app.run(admin, "sessions kill s2")).toBe(
+      `\x1b[31merror:\x1b[0m SESSION_RUNTIME DO binding not available\r\n${PROMPT}`,
     );
   });
 
