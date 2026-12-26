@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import APIRouter, FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from provide.telemetry import get_logger
+from provide.uterm.server.body_limit import RequestBodyLimit
 from provide.uterm.server.json_bodies import JsonBodyNesting
 
 from provide.uterm.manager.auth import admits_anybody_here, setup_auth
@@ -110,8 +111,9 @@ def create_manager_app(
         allow_headers=["*"],
     )
 
-    # How deep a body nests is checked before a route parses it.
+    # How long a body is, and how deep it nests, is checked before a route parses it.
     app.add_middleware(JsonBodyNesting)
+    app.add_middleware(RequestBodyLimit)
 
     # Before all else, whose page a request comes from.
     app.add_middleware(

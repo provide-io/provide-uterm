@@ -183,6 +183,7 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/server/json_bodies.py": (
         "packages/provide-uterm-server/tests/server/test_json_nesting_doors.py",
     ),
+    "src/provide/uterm/server/body_limit.py": ("packages/provide-uterm-server/tests/server/test_body_limit.py",),
 }
 OWN_SUITES_MUTATION_TESTS: Final[tuple[str, ...]] = tuple(
     dict.fromkeys(suite for suites in OWN_SUITES.values() for suite in suites)

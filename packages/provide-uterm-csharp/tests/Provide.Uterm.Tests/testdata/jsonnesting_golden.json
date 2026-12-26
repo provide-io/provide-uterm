@@ -688,10 +688,363 @@
       }
     }
   ],
+  "lengths": [
+    {
+      "after": "\"}",
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 200,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 200,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "app": "server",
+      "before": "{\"display_name\"",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 422,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "app": "server",
+      "before": "{\"display_name\"",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 422,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "{\"display_name\"",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "{\"display_name\"",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 401,
+      "who": null
+    },
+    {
+      "after": "\"}",
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 401,
+      "who": null
+    },
+    {
+      "after": "\"}",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 413,
+      "who": null
+    },
+    {
+      "after": "\"}",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "{\"display_name\":\"d\",\"x\":\"",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "status": 413,
+      "who": null
+    },
+    {
+      "after": "",
+      "app": "server",
+      "before": "",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "POST",
+      "path": "/api/nowhere",
+      "status": 404,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "app": "server",
+      "before": "",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "POST",
+      "path": "/api/nowhere",
+      "status": 404,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "POST",
+      "path": "/api/nowhere",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "server",
+      "before": "",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "POST",
+      "path": "/api/nowhere",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "app": "manager",
+      "before": "{\"count\":0,\"x\":\"",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "POST",
+      "path": "/swarm/desired",
+      "status": 200,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "app": "manager",
+      "before": "{\"count\":0,\"x\":\"",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "POST",
+      "path": "/swarm/desired",
+      "status": 200,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "manager",
+      "before": "{\"count\":0,\"x\":\"",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "POST",
+      "path": "/swarm/desired",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "\"}",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "manager",
+      "before": "{\"count\":0,\"x\":\"",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "POST",
+      "path": "/swarm/desired",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "app": "manager",
+      "before": "",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 200,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "app": "manager",
+      "before": "",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 200,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "manager",
+      "before": "",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "manager",
+      "before": "",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 413,
+      "who": "admin"
+    },
+    {
+      "after": "",
+      "app": "manager",
+      "before": "",
+      "bytes": 2097152,
+      "declared": true,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 401,
+      "who": null
+    },
+    {
+      "after": "",
+      "app": "manager",
+      "before": "",
+      "bytes": 2097152,
+      "declared": false,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 401,
+      "who": null
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "manager",
+      "before": "",
+      "bytes": 2097153,
+      "declared": true,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 413,
+      "who": null
+    },
+    {
+      "after": "",
+      "answer": {
+        "detail": "request body too large"
+      },
+      "app": "manager",
+      "before": "",
+      "bytes": 2097153,
+      "declared": false,
+      "method": "POST",
+      "path": "/swarm/pause",
+      "status": 413,
+      "who": null
+    }
+  ],
   "limits": {
     "control_frame": 32,
     "other": 64
   },
+  "max_body_bytes": 2097152,
   "texts": [
     {
       "limit": 64,
