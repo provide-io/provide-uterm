@@ -103,8 +103,11 @@ async def test_a_worker_is_told_nothing_if_nobody_has_the_lease(leases: dict[str
 
 async def test_the_first_worker_of_a_session_is_told_nothing() -> None:
     hub, newcomer = TermHub(), _socket()
-    assert await _connects(hub, newcomer) is False
+    with patch.object(connection, "close_replaced", AsyncMock()) as close_replaced:
+        assert await _connects(hub, newcomer) is False
     assert newcomer.sent == []
+    # It takes nobody's place.
+    close_replaced.assert_not_called()
 
 
 @pytest.mark.parametrize("leases", [{"rest_s": LEASE_S}, {"dashboard_s": LEASE_S}])

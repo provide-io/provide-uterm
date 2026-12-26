@@ -143,16 +143,16 @@ reason = 'cast("DICT[STR, ANY]", ...) — typing.cast runtime no-op; type-string
 # them). The equivalence reasons are unchanged — verified against the mutants/
 # tree, which still shows exactly these four cast() variants.
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_88"
+mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_91"
 reason = "cast(None, _snapshot) — typing.cast runtime no-op; value returned unchanged."
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_92"
+mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_95"
 reason = 'cast("XXdict[str, Any]XX", _snapshot) — typing.cast runtime no-op.'
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_93"
+mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_96"
 reason = 'cast("dict[str, any]", _snapshot) — typing.cast runtime no-op.'
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_94"
+mutant = "provide.uterm.server.bridge.hub.connection.xǁConnectionManagerǁregister_browser__mutmut_97"
 reason = 'cast("DICT[STR, ANY]", _snapshot) — typing.cast runtime no-op.'
 
 # Dead initial values: `browser_count = -1` is ALWAYS overwritten by
