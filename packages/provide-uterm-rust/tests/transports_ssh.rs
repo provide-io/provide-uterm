@@ -670,21 +670,29 @@ async fn a_server_that_is_not_ssh_fails_the_connect() {
     assert!(matches!(error, TransportError::Connect { .. }), "{error:?}");
 }
 
-/// Go's port applies its timeout to the dial only, and hangs here.
+/// The bound is on all of the dial: a server may accept and say nothing, or say
+/// who it is and no more.
 #[tokio::test]
 async fn a_server_that_never_speaks_times_out() {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let options = ConnectOptions {
-        timeout: Duration::from_millis(100),
-        ..options()
-    };
-    // The kernel completes the connection; nobody answers it.
-    let error = try_connect(port, &options).await.err().unwrap();
-    assert!(
-        matches!(error, TransportError::ConnectTimeout { .. }),
-        "{error:?}"
-    );
+    assert_eq!(ConnectOptions::default().timeout, Duration::from_secs(30));
+    for said in ["", "SSH-2.0-silent\r\n"] {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let options = ConnectOptions {
+            timeout: Duration::from_millis(100),
+            ..options()
+        };
+        let (error, _stream) = tokio::join!(try_connect(port, &options), async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            stream.write_all(said.as_bytes()).await.unwrap();
+            stream
+        });
+        let error = error.err().unwrap();
+        assert!(
+            matches!(error, TransportError::ConnectTimeout { .. }),
+            "{said:?} {error:?}"
+        );
+    }
 }
 
 #[tokio::test]
