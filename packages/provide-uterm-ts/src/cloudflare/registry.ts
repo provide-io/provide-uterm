@@ -41,6 +41,7 @@ export interface RegistryEnv {
 
 /** What a session says about itself beyond its status. */
 export interface SessionMeta {
+  input_mode?: string | undefined;
   display_name?: string;
   created_at?: number;
   connector_type?: string;
