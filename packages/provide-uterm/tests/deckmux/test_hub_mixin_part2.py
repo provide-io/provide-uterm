@@ -153,29 +153,6 @@ async def test_queued_input_unknown_user_ignored() -> None:
 
 
 @pytest.mark.asyncio
-async def test_cleanup_removes_state() -> None:
-    hub = _FakeHub()
-    ws = _FakeWS()
-    await hub.deckmux_on_browser_connect("w1", ws, "viewer")
-    # Force transfer manager creation
-    hub._get_transfer_manager("w1")
-    assert "w1" in hub._presence_stores
-    assert "w1" in hub._transfer_managers
-
-    hub.deckmux_cleanup("w1")
-
-    assert "w1" not in hub._presence_stores
-    assert "w1" not in hub._transfer_managers
-
-
-@pytest.mark.asyncio
-async def test_cleanup_idempotent() -> None:
-    hub = _FakeHub()
-    hub.deckmux_cleanup("nonexistent")
-    # Should not raise
-
-
-@pytest.mark.asyncio
 async def test_identity_jwt_user() -> None:
     hub = _FakeHub()
     ws = _FakeWS()
@@ -352,28 +329,6 @@ async def test_unknown_message_type_ignored() -> None:
 
     await hub.deckmux_handle_message("w1", ws, {"type": "unknown_msg"})
     hub.broadcast.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_connect_prunes_idle_users() -> None:
-    """Stale users (idle > 60 s) are removed before sync is built for new connector."""
-    import time
-
-    hub = _FakeHub()
-    ws_stale = _FakeWS()
-    # Connect a user, then backdate their activity to make them appear idle
-    await hub.deckmux_on_browser_connect("w1", ws_stale, "viewer")
-    store = hub._get_presence_store("w1")
-    stale_id = ws_stale._deckmux_anon_id
-    store._users[stale_id].last_activity_at = time.time() - 60  # 60 s ago (> 30 s threshold)
-
-    # New user connects — stale user should be pruned from the sync
-    ws_new = _FakeWS()
-    result = await hub.deckmux_on_browser_connect("w1", ws_new, "operator")
-    assert result is not None
-    user_ids = [u["user_id"] for u in result["users"]]
-    assert stale_id not in user_ids
-    assert ws_new._deckmux_anon_id in user_ids
 
 
 @pytest.mark.asyncio

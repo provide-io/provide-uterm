@@ -79,7 +79,7 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
 
         Body fields:
             url (str): URL to POST events to.
-            event_types (list[str], optional): Filter to specific event types.
+            event_types (list[str], optional): Filter to specific event types; not empty.
             pattern (str, optional): Regex filter on snapshot screen text.
             secret (str, optional): HMAC-SHA256 signing key.
         """
@@ -104,8 +104,13 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
         event_types = payload.get("event_types")
-        if event_types is not None and not isinstance(event_types, list):
-            raise HTTPException(status_code=422, detail="event_types must be a list")
+        # An empty list, too: no event would ever reach the webhook.
+        if event_types is not None and not (
+            event_types
+            and isinstance(event_types, list)
+            and all(kind and isinstance(kind, str) for kind in event_types)
+        ):
+            raise HTTPException(status_code=422, detail="event_types must be a list of event types")
 
         pattern = payload.get("pattern")
         try:

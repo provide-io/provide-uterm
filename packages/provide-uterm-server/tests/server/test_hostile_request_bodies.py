@@ -97,5 +97,6 @@ def test_an_api_key_lifetime_that_is_not_a_number(client: Any, expires: Any) -> 
 
 def test_an_api_key_lifetime_that_is_a_number(client: Any) -> None:
     for expires in (None, 60, "60"):
-        response = client.post("/api/keys", json={"name": "k", "scopes": ["viewer"], "expires_in_s": expires})
+        body = {"name": "k", "scopes": ["viewer"], "expires_in_s": expires}
+        response = client.post("/api/keys", json=body, headers={"x-uterm-tenant": "acme"})
         assert response.status_code == 200, response.text

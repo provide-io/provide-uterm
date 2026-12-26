@@ -17,7 +17,6 @@
     ]
   },
   "containers": {
-    "cleanup_replaces_the_store": true,
     "config_ignored_on_second_call": 5,
     "configured_idle_s": 5,
     "configured_queue_mode": "replay",
@@ -302,6 +301,57 @@
       ]
     }
   },
+  "idle": {
+    "joiner_sync": {
+      "config": {
+        "auto_transfer_idle_s": 30,
+        "keystroke_queue": "display"
+      },
+      "type": "presence_sync",
+      "users": [
+        {
+          "color": "#3498db",
+          "cols": 0,
+          "initials": "CC",
+          "is_owner": false,
+          "name": "Coral Cobra",
+          "pin": null,
+          "queued_keys": "",
+          "role": "viewer",
+          "rows": 0,
+          "scroll_line": 0,
+          "scroll_range": [
+            0,
+            0
+          ],
+          "selection": null,
+          "total_lines": 0,
+          "typing": false,
+          "user_id": "00000000000000000000000000000001"
+        },
+        {
+          "color": "#607d8b",
+          "cols": 0,
+          "initials": "OT",
+          "is_owner": false,
+          "name": "Onyx Tiger",
+          "pin": null,
+          "queued_keys": "",
+          "role": "viewer",
+          "rows": 0,
+          "scroll_line": 0,
+          "scroll_range": [
+            0,
+            0
+          ],
+          "selection": null,
+          "total_lines": 0,
+          "typing": false,
+          "user_id": "00000000000000000000000000000002"
+        }
+      ]
+    }
+  },
   "joining": {
     "broadcast_after_first": [],
     "broadcast_after_leave": [
@@ -447,12 +497,58 @@
       ]
     }
   },
-  "prune": {
-    "ghost_id": "00000000000000000000000000000001",
-    "ghost_survived": false,
-    "users_after_join": [
-      "00000000000000000000000000000002"
-    ]
+  "last_one_out": {
+    "broadcast_on_grant": [
+      {
+        "msg": {
+          "from_user_id": "",
+          "queued_keys": "",
+          "reason": "handover",
+          "to_user_id": "sre:alice",
+          "type": "control_transfer"
+        },
+        "worker_id": "w1"
+      }
+    ],
+    "broadcast_on_leave": [
+      {
+        "msg": {
+          "type": "presence_leave",
+          "user_id": "sre:alice"
+        },
+        "worker_id": "w1"
+      }
+    ],
+    "kept": [],
+    "sync_again": {
+      "config": {
+        "auto_transfer_idle_s": 30,
+        "keystroke_queue": "display"
+      },
+      "type": "presence_sync",
+      "users": [
+        {
+          "color": "#607d8b",
+          "cols": 0,
+          "initials": "AL",
+          "is_owner": false,
+          "name": "Alice",
+          "pin": null,
+          "queued_keys": "",
+          "role": "viewer",
+          "rows": 0,
+          "scroll_line": 0,
+          "scroll_range": [
+            0,
+            0
+          ],
+          "selection": null,
+          "total_lines": 0,
+          "typing": false,
+          "user_id": "sre:alice"
+        }
+      ]
+    }
   },
   "queue": {
     "broadcast_after_no_text": [
@@ -655,6 +751,148 @@
           "total_lines": 0,
           "typing": false,
           "user_id": "00000000000000000000000000000001"
+        }
+      ]
+    }
+  },
+  "tabs": {
+    "broadcast_after_second": [
+      {
+        "msg": {
+          "config": {
+            "auto_transfer_idle_s": 30,
+            "keystroke_queue": "display"
+          },
+          "type": "presence_sync",
+          "users": [
+            {
+              "color": "#3498db",
+              "cols": 0,
+              "initials": "CC",
+              "is_owner": false,
+              "name": "Coral Cobra",
+              "pin": null,
+              "queued_keys": "",
+              "role": "viewer",
+              "rows": 0,
+              "scroll_line": 0,
+              "scroll_range": [
+                0,
+                0
+              ],
+              "selection": null,
+              "total_lines": 0,
+              "typing": false,
+              "user_id": "00000000000000000000000000000001"
+            },
+            {
+              "color": "#607d8b",
+              "cols": 0,
+              "initials": "AL",
+              "is_owner": true,
+              "name": "Alice",
+              "pin": null,
+              "queued_keys": "",
+              "role": "operator",
+              "rows": 0,
+              "scroll_line": 7,
+              "scroll_range": [
+                0,
+                0
+              ],
+              "selection": null,
+              "total_lines": 0,
+              "typing": false,
+              "user_id": "sre:alice"
+            }
+          ]
+        },
+        "worker_id": "w1"
+      }
+    ],
+    "closed": {
+      "first": {
+        "broadcast": [],
+        "users": [
+          "00000000000000000000000000000001",
+          "sre:alice"
+        ]
+      },
+      "first_again": {
+        "broadcast": [],
+        "users": [
+          "00000000000000000000000000000001",
+          "sre:alice"
+        ]
+      },
+      "never_joined": {
+        "broadcast": [],
+        "users": [
+          "00000000000000000000000000000001",
+          "sre:alice"
+        ]
+      },
+      "second": {
+        "broadcast": [
+          {
+            "msg": {
+              "type": "presence_leave",
+              "user_id": "sre:alice"
+            },
+            "worker_id": "w1"
+          }
+        ],
+        "users": [
+          "00000000000000000000000000000001"
+        ]
+      }
+    },
+    "second_sync": {
+      "config": {
+        "auto_transfer_idle_s": 30,
+        "keystroke_queue": "display"
+      },
+      "type": "presence_sync",
+      "users": [
+        {
+          "color": "#3498db",
+          "cols": 0,
+          "initials": "CC",
+          "is_owner": false,
+          "name": "Coral Cobra",
+          "pin": null,
+          "queued_keys": "",
+          "role": "viewer",
+          "rows": 0,
+          "scroll_line": 0,
+          "scroll_range": [
+            0,
+            0
+          ],
+          "selection": null,
+          "total_lines": 0,
+          "typing": false,
+          "user_id": "00000000000000000000000000000001"
+        },
+        {
+          "color": "#607d8b",
+          "cols": 0,
+          "initials": "AL",
+          "is_owner": true,
+          "name": "Alice",
+          "pin": null,
+          "queued_keys": "",
+          "role": "operator",
+          "rows": 0,
+          "scroll_line": 7,
+          "scroll_range": [
+            0,
+            0
+          ],
+          "selection": null,
+          "total_lines": 0,
+          "typing": false,
+          "user_id": "sre:alice"
         }
       ]
     }

@@ -26,10 +26,12 @@ interface Step {
 
 const {
   idp_replay: replays,
+  idp_principal: principals,
   answer_limit: limits,
   secret: SECRET,
 } = loadGolden<{
   idp_replay: { name: string; steps: Step[] }[];
+  idp_principal: { answer: unknown; principal: Record<string, unknown> | null }[];
   answer_limit: { webhook: string; body: string; padded_to: number; taken: boolean }[];
   secret: string;
 }>("webhookanswers_golden.json");
@@ -75,6 +77,7 @@ const signing =
     return { headers: { "X-Uterm-Timestamp": String(at), "X-Uterm-Signature": signature }, body: answer };
   };
 
+const NOBODY = { subject_id: "anonymous", roles: ["viewer"], scopes: [], claims: {}, display_name: null };
 const refusedFor = (error: string) => [["auth.webhook_idp_failure", { url: "https://idp.example/who?***", error }]];
 
 describe("what the service is asked", () => {
@@ -212,6 +215,18 @@ describe("what an answer makes of a caller", () => {
     expect(await asking().from()).toMatchObject({ roles: new Set(["viewer"]), scopes: new Set(), claims: {} });
   });
 
+  it.each(principals)("is what the reference takes $answer for", async ({ answer, principal }) => {
+    wire.answer = signing(() => answer);
+    const who = await asking().from();
+    // Nothing here shows a display name, which has to be one all the same.
+    const { display_name: _, ...caller } = principal ?? NOBODY;
+    expect({ ...who, roles: [...who.roles].sort(), scopes: [...who.scopes].sort() }).toEqual({
+      ...caller,
+      tenant_id: null,
+      admin_session_scope: null,
+    });
+  });
+
   it.each([
     ["[]", "webhook IdP response is not a JSON object"],
     ["null", "webhook IdP response is not a JSON object"],
@@ -219,7 +234,10 @@ describe("what an answer makes of a caller", () => {
     ["{}", "webhook IdP response missing subject_id"],
     ['{"subject_id": " "}', "webhook IdP response missing subject_id"],
     ['{"subject_id": 5}', "webhook IdP response missing subject_id"],
-    ['{"subject_id": "ada", "roles": null}', "roles is not iterable"],
+    ['{"subject_id": "ada", "roles": null}', "webhook IdP response roles must be a list of strings"],
+    ['{"subject_id": "ada", "roles": "admin"}', "webhook IdP response roles must be a list of strings"],
+    ['{"subject_id": "ada", "roles": ["admin", 5]}', "webhook IdP response roles must be a list of strings"],
+    ['{"subject_id": "ada", "display_name": 5}', "webhook IdP response display_name must be a string"],
     ['{"subject_id": "ada", "scopes": "all"}', "webhook IdP response scopes must be a list of strings"],
     ['{"subject_id": "ada", "scopes": ["a", 5]}', "webhook IdP response scopes must be a list of strings"],
     ['{"subject_id": "ada", "claims": []}', "webhook IdP response claims must be an object"],

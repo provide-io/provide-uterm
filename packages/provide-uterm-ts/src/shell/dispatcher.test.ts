@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { CommandDispatcher, heading, PROMPT } from "./index.ts";
+import { CommandDispatcher, type CommandOutput, type DispatcherOptions, errorMsg, heading, PROMPT } from "./index.ts";
 
 interface DispatcherGolden {
   prompt: string;
@@ -17,14 +17,17 @@ interface DispatcherGolden {
 
 const golden = loadGolden<DispatcherGolden>("dispatcher_golden.json");
 
-/** A dispatcher carrying the same help the reference had. */
-function dispatcher(options: { context?: Record<string, string>; commands?: Record<string, () => string[]> } = {}) {
-  return new CommandDispatcher({
-    help: golden.help,
-    commandHelp: golden.command_help,
-    ...(options.context === undefined ? {} : { context: options.context }),
-    ...(options.commands === undefined ? {} : { commands: options.commands }),
-  });
+type Options = { context?: Record<string, string>; commands?: Record<string, () => string[]> };
+
+/** A dispatcher whose commands all write lines. */
+function made(options: DispatcherOptions = {}) {
+  const dispatcher = new CommandDispatcher(options);
+  return { dispatch: async (line: string) => (await dispatcher.dispatch(line)) as CommandOutput };
+}
+
+/** One carrying the same help the reference had. */
+function dispatcher(options: Options = {}) {
+  return made({ help: golden.help, commandHelp: golden.command_help, ...options });
 }
 
 describe("where a line goes", () => {
@@ -112,7 +115,7 @@ describe("where a line goes", () => {
 describe("a dispatcher built with nothing", () => {
   it("still answers every built-in", async () => {
     // A host that supplies no commands and no help still has a usable shell.
-    const bare = new CommandDispatcher();
+    const bare = made();
     expect(await bare.dispatch("")).toEqual([PROMPT]);
     expect(await bare.dispatch("clear")).toEqual([`\x1b[2J\x1b[H${PROMPT}`]);
     expect((await bare.dispatch("exit"))[0]).toContain("Goodbye");
@@ -124,7 +127,7 @@ describe("a dispatcher built with nothing", () => {
 
   it("quotes a command name the way the reference does", async () => {
     // So a message read in a transcript is the same message.
-    const bare = new CommandDispatcher();
+    const bare = made();
     expect((await bare.dispatch("plain"))[0]).toContain("'plain'");
     // A name holding an apostrophe is quoted the other way round rather than
     // escaped, which is what Python's `repr` does.
@@ -135,7 +138,7 @@ describe("a dispatcher built with nothing", () => {
   });
 
   it("shows a name with no description as just the name", async () => {
-    const output = (await new CommandDispatcher({ context: { alone: "" } }).dispatch("env"))[0] as string;
+    const output = (await made({ context: { alone: "" } }).dispatch("env"))[0] as string;
     expect(output).toContain("alone");
   });
 });
@@ -265,5 +268,28 @@ describe("the commands a host supplies", () => {
   it("matches a supplied command by its lowercased name", async () => {
     const dispatch = dispatcher({ commands: { fetch: () => ["fetched", PROMPT] } });
     expect(await dispatch.dispatch("FETCH x")).toEqual(["fetched", PROMPT]);
+  });
+});
+
+describe("a command that fails", () => {
+  it.each([
+    ["what went wrong", new Error("no such thing"), "no such thing"],
+    ["its kind, where it says nothing", new TypeError(""), "TypeError"],
+    ["what is no error", "a word", "a word"],
+  ])("says %s, and the session goes on", async (_name, thrown, said) => {
+    const failing = made({
+      commands: {
+        say: () => {
+          throw thrown;
+        },
+      },
+    });
+    expect(await failing.dispatch("SAY it")).toEqual([errorMsg(`say failed: ${said}`) + PROMPT]);
+    expect(await failing.dispatch("")).toEqual([PROMPT]);
+  });
+
+  it.each(["constructor", "toString", "__proto__"])("knows no command that nobody gave it: %s", async (name) => {
+    expect((await made().dispatch(name))[0]).toContain("unknown command");
+    expect((await made().dispatch(`help ${name}`))[0]).toContain("no help for");
   });
 });

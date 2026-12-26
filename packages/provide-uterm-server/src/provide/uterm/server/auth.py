@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import re
+import string
 import threading
 import time  # noqa: F401  # re-exported so legacy ``auth.time`` monkeypatches reach the webhook replay clock
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote, unquote
 
 from provide.telemetry import get_logger
 from provide.uterm.server.api_keys import canonical_tenant_id
@@ -46,6 +48,7 @@ __all__ = [
     "Principal",
     "WebhookIdentityProvider",
     "extract_bearer_token",
+    "name_in_cookie",
     "resolve_http_principal",
 ]
 
@@ -86,6 +89,15 @@ def _admin_session_scope_from_claims(claims: dict[str, Any]) -> str | None:
     if not _ADMIN_SESSION_SCOPE.fullmatch(text):
         raise ValueError(f"invalid {_ADMIN_SESSION_SCOPE_CLAIM} claim")
     return text
+
+
+# A cookie carries printable ASCII. The percent sign is the escape, so it is one itself.
+_PLAIN_IN_COOKIE = (string.punctuation + " ").replace("%", "")
+
+
+def name_in_cookie(name: str) -> str:
+    """The principal cookie's text for *name*, whatever characters a token has put in it."""
+    return quote(name, safe=_PLAIN_IN_COOKIE, errors="replace")
 
 
 def extract_bearer_token(headers: Any) -> str | None:
@@ -265,7 +277,7 @@ class LocalIdentityProvider(IdentityProvider):
             cookies = {}
         principal = (
             headers.get(self.auth.principal_header)
-            or self._cookie_value(cookies, self.auth.principal_cookie)
+            or unquote(self._cookie_value(cookies, self.auth.principal_cookie) or "")
             or "anonymous"
         )
         role_raw = headers.get(self.auth.role_header) or self._cookie_value(cookies, self.auth.role_cookie)

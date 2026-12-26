@@ -46,6 +46,7 @@ import {
   unsignedIdentityComplaint,
 } from "./config-guards.ts";
 import { registerHostedConnectors } from "./connect/index.ts";
+import { outboundWay } from "./feature.ts";
 import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
 import { INITIAL_METRICS } from "./operations.ts";
 import type { OutputPolicy } from "./output-policy.ts";
@@ -59,6 +60,7 @@ import { sessionDefinitionFrom } from "./session-status.ts";
 import { refuseUnservedSettings } from "./setting-support.ts";
 import { TelemetryWebhook } from "./telemetry-webhook.ts";
 import { resumesInto } from "./terminal-sockets.ts";
+import { ushellSend } from "./ushell-web.ts";
 import { governanceWebhook } from "./webhook-question.ts";
 
 /**
@@ -184,6 +186,7 @@ export interface BootstrappedServer {
 interface SecuritySettings extends SecurityHeaderConfig {
   dev_mode_acknowledged: boolean;
   block_private_connector_targets: boolean;
+  ushell_block_private_addresses: boolean;
   egress_proxy_url: string | null;
 }
 
@@ -334,6 +337,10 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     // it is stateless, and each recording wraps it in streams of its own.
     detector: new PatternDetector(),
     blockPrivateConnectorTargets: security.block_private_connector_targets,
+    ushellSend: ushellSend(
+      security.ushell_block_private_addresses,
+      outboundWay({ config, outbound: options.outbound }),
+    ),
   });
   const sessions = new SessionLifecycle({
     registry,

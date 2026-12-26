@@ -389,6 +389,7 @@ CI execution:
 ## Security & Quality
 
 - **Auth modes** — `dev_token` (local), `jwt` (production), `header`, `api_key`, `webhook`; fail-closed on misconfiguration <!-- pragma: allowlist secret -->
+- **API keys** — how a program, such as a monitor that reads `/api/metrics`, [logs in](docs/operations/runbook.md#logging-a-program-in-api-keys)
 - **Security headers** — CSP, HSTS, X-Frame-Options, SRI integrity hashes (configurable per-header)
 - **100% branch coverage** — enforced via `--cov-fail-under=100` in every package
 - **Pre-commit** — ruff, reuse, codespell, bandit, detect-secrets on every commit; mypy/ty/frontend hooks are manual-staged

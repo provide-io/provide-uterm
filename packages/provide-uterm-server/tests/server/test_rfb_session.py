@@ -15,6 +15,7 @@ test can join it and assert on settled state.
 
 from __future__ import annotations
 
+import socket
 import struct
 import threading
 from io import BytesIO
@@ -506,3 +507,16 @@ def test_closing_mid_read_is_silent_rather_than_logged_as_a_failure() -> None:
 
     assert not session._thread.is_alive()
     assert session._closed.is_set()
+
+
+def test_closing_wakes_the_reader_of_a_console_that_says_nothing() -> None:
+    """Closing a stream does not: the thread and its connection stayed for as long as the server ran."""
+    console, ours = socket.socketpair()
+    reader, writer = ours.makefile("rb", buffering=0), ours.makefile("wb", buffering=0)
+    ours.close()
+    session = RfbGraphicalSession(reader, writer, 2, 2)  # type: ignore[arg-type]
+    session.close()
+    session._thread.join(timeout=5.0)
+    assert not session._thread.is_alive()
+    with console:
+        assert console.recv(1) == b""

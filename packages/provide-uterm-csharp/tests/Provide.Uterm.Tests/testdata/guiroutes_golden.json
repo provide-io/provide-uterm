@@ -163,6 +163,101 @@
   "str_field_absent": "",
   "str_field_default": "d",
   "str_field_default_used": "d",
+  "ends": [
+    {
+      "name": "the session is deleted, nobody there",
+      "there": [],
+      "event": "session deleted",
+      "console_open": false,
+      "attached_afterwards": false,
+      "page_open": false
+    },
+    {
+      "name": "the session is deleted, everybody there",
+      "there": [
+        "worker",
+        "browser",
+        "lease"
+      ],
+      "event": "session deleted",
+      "console_open": false,
+      "attached_afterwards": false,
+      "page_open": false
+    },
+    {
+      "name": "the worker goes, nobody else there",
+      "there": [
+        "worker"
+      ],
+      "event": "worker gone",
+      "console_open": false,
+      "attached_afterwards": false,
+      "page_open": true
+    },
+    {
+      "name": "the worker goes, a browser there",
+      "there": [
+        "worker",
+        "browser"
+      ],
+      "event": "worker gone",
+      "console_open": true,
+      "attached_afterwards": true,
+      "page_open": true
+    },
+    {
+      "name": "the worker goes, a lease held",
+      "there": [
+        "worker",
+        "lease"
+      ],
+      "event": "worker gone",
+      "console_open": false,
+      "attached_afterwards": false,
+      "page_open": true
+    },
+    {
+      "name": "the last browser goes, the worker there",
+      "there": [
+        "worker",
+        "browser"
+      ],
+      "event": "browser gone",
+      "console_open": true,
+      "attached_afterwards": true,
+      "page_open": true
+    },
+    {
+      "name": "the lease is given back",
+      "there": [
+        "worker",
+        "lease"
+      ],
+      "event": "lease released",
+      "console_open": true,
+      "attached_afterwards": true,
+      "page_open": true
+    },
+    {
+      "name": "another console is attached",
+      "there": [
+        "worker"
+      ],
+      "event": "attached again",
+      "console_open": false,
+      "attached_afterwards": true,
+      "page_open": true,
+      "status": 200
+    }
+  ],
+  "deleted_while_dialled": {
+    "status": 404,
+    "response": {
+      "error": "session not found"
+    },
+    "console_open": false,
+    "attached_afterwards": false
+  },
   "cases": [
     {
       "name": "attaching without the capability",

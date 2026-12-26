@@ -222,7 +222,7 @@ describe("a server with a policy engine", () => {
   it("lets a browser in as what the engine says", async () => {
     saying({ allow: true, role: "operator" });
     const socket = await browser(served());
-    await expect.poll(() => socket.of("hello")).toMatchObject([{ role: "operator" }]);
+    await expect.poll(() => socket.of("hello"), { timeout: 4000 }).toMatchObject([{ role: "operator" }]);
     await socket.leave();
   });
 

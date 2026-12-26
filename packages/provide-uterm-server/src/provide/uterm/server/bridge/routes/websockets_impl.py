@@ -430,12 +430,7 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
         await hub.touch_activity(worker_id)
         _dm_disconnect: Any = getattr(hub, "deckmux_on_browser_disconnect", None)
         if _dm_disconnect is not None:
-            import os as _os
-
-            _dm_disc_principal = None
-            if _os.environ.get("UTERM_TEST_MODE") != "1":
-                _dm_disc_principal = getattr(getattr(websocket, "state", None), "uterm_principal", None)
-            await _dm_disconnect(worker_id, websocket, principal=_dm_disc_principal)
+            await _dm_disconnect(worker_id, websocket)
         # cleanup_task may be None if the handshake raised before it was
         # created (e.g. a mid-handshake disconnect); guard both references.
         if cleanup_task is not None:

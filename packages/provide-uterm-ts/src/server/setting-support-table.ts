@@ -143,7 +143,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "security.referrer_policy": applied(RESPONSE_HEADER),
   "security.permissions_policy": applied(RESPONSE_HEADER),
   "security.block_private_connector_targets": applied("which addresses a session may connect to"),
-  "security.ushell_block_private_addresses": warned("no session here runs the commands of ushell"),
+  "security.ushell_block_private_addresses": applied("which addresses the commands of ushell may ask"),
   "security.default_session_visibility": applied("who may see a session that was made without saying"),
   "security.egress_proxy_url": applied("what webhooks and key sets are reached through"),
 

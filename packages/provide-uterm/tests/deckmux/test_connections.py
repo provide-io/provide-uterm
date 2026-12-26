@@ -1,0 +1,87 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""Somebody is present for as long as one of their connections is open."""
+
+from __future__ import annotations
+
+import time
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+
+from provide.uterm.deckmux._service import DeckMuxPresence
+
+ALICE = SimpleNamespace(subject_id="alice", display_name="Alice")
+BOB = SimpleNamespace(subject_id="bob", display_name="Bob")
+
+
+@pytest.fixture
+def service() -> DeckMuxPresence:
+    return DeckMuxPresence(SimpleNamespace(broadcast=AsyncMock()))
+
+
+def _sent(service: DeckMuxPresence) -> list[dict[str, Any]]:
+    sent = [call.args[1] for call in service._hub.broadcast.await_args_list]
+    service._hub.broadcast.reset_mock()
+    return sent
+
+
+async def test_who_only_watches_stays(service: DeckMuxPresence) -> None:
+    """Half a minute without a scroll or a key took a connected browser off everybody's list."""
+    await service.on_browser_connect("w1", object(), "viewer", ALICE)
+    service.get_presence_store("w1").get("alice").last_activity_at = time.time() - 3600  # type: ignore[union-attr]
+    sync = await service.on_browser_connect("w1", object(), "viewer", BOB)
+    assert sync is not None
+    assert [user["user_id"] for user in sync["users"]] == ["alice", "bob"]
+
+
+@pytest.mark.parametrize("closed_first", [0, 1])
+async def test_one_of_two_tabs(service: DeckMuxPresence, closed_first: int) -> None:
+    tabs = [object(), object()]
+    await service.on_browser_connect("w1", object(), "viewer", BOB)
+    for tab in tabs:
+        await service.on_browser_connect("w1", tab, "operator", ALICE)
+    _sent(service)
+    await service.on_browser_disconnect("w1", tabs.pop(closed_first))
+    assert _sent(service) == []
+    assert service.get_presence_store("w1").get("alice") is not None
+    await service.on_browser_disconnect("w1", tabs[0])
+    assert _sent(service) == [{"type": "presence_leave", "user_id": "alice"}]
+
+
+async def test_a_second_tab_takes_nothing_from_the_first(service: DeckMuxPresence) -> None:
+    first = object()
+    await service.on_browser_connect("w1", first, "viewer", ALICE)
+    await service.handle_message("w1", first, {"type": "control_request"}, ALICE)
+    await service.handle_message("w1", first, {"type": "presence_update", "scroll_line": 7}, ALICE)
+    before = service.get_presence_store("w1").get("alice").to_dict()  # type: ignore[union-attr]
+    sync = await service.on_browser_connect("w1", object(), "operator", ALICE)
+    assert sync is not None
+    assert sync["users"] == [{**before, "role": "operator"}]
+    assert before["is_owner"]
+
+
+async def test_a_connection_that_never_joined_takes_nobody_away(service: DeckMuxPresence) -> None:
+    await service.on_browser_connect("w1", object(), "viewer", ALICE)
+    _sent(service)
+    await service.on_browser_disconnect("w1", object())
+    await service.on_browser_disconnect("w2", object())
+    assert _sent(service) == []
+    assert service.get_presence_store("w1").count == 1
+    assert "w2" not in service.presence_stores
+
+
+async def test_nothing_is_kept_when_the_last_one_leaves(service: DeckMuxPresence) -> None:
+    """What was typed into the queue, too: the next one under the id is another session."""
+    first, second = object(), object()
+    await service.on_browser_connect("w1", first, "viewer", ALICE)
+    await service.on_browser_connect("w1", second, "viewer", BOB)
+    await service.handle_message("w1", first, {"type": "queued_input", "keys": "secret"}, ALICE)
+    await service.on_browser_disconnect("w1", first)
+    assert service.get_presence_store("w1").count == 1
+    await service.on_browser_disconnect("w1", second)
+    assert (service.presence_stores, service.transfer_managers, service.connections) == ({}, {}, {})
