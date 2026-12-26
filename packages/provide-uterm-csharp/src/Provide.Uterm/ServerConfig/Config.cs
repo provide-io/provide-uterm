@@ -303,7 +303,7 @@ public sealed class SessionDefinition
     internal static bool ConnectsElsewhere(string connectorType) => connectorType is "ssh" or "telnet" or "websocket";
 
     /// <summary>What <see cref="ConnectorType"/> may be.</summary>
-    public static readonly IReadOnlyList<string> ConnectorTypes = ["pty", "shell", "ssh", "telnet", "ushell", "websocket"];
+    public static readonly IReadOnlyList<string> ConnectorTypes = ["pty", "pty_capture", "shell", "ssh", "telnet", "ushell", "websocket"];
 
     public string SessionId { get; set; } = "";
     public string DisplayName { get; set; } = "";

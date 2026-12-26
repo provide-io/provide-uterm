@@ -301,7 +301,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             change(def);
             Describe(st, def);
             st.InputMode = def.InputMode;
-            // No connector here takes a new config while it runs.
+            // A running capture may clear this after applying the new settings.
             st.ConfigPendingRestart |= st.Connected && !ReferenceEquals(startedWith, def.ConnectorConfig);
             return st.Clone();
         }

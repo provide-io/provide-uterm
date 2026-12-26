@@ -88,14 +88,17 @@ what each command takes.
 
 ## Sessions
 
-The server runs sessions of the types `shell`, `ushell`, `telnet`, `ssh` and
+The server runs sessions of the types `shell`, `ushell`, `pty`, `pty_capture`, `telnet`, `ssh` and
 `websocket`. A session that cannot reach its other side tries again, up to five
 seconds apart; one whose other side has ended, or refuses it for good, stops and
 says why in `last_error`. An `ssh` session trusts the host keys of the
 `known_hosts` file it names, and refuses a key that is marked `@revoked` there.
 
-A session of the type `pty` or `pty_capture` can be made, but stops when it is
-started: this port starts no program for a session yet.
+On Unix, `pty_capture` receives framed output and terminal sizes from local
+producers on an absolute `socket_path` in a trusted directory. The socket mode
+defaults to 0600 and also accepts 0660. Input requires a `stdin_socket_path`
+or, on Linux, an announcement from the capture login or its descendants.
+Producer disconnects leave the terminal available for reconnection.
 
 ## Settings
 

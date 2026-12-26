@@ -191,8 +191,7 @@ public sealed class RequestBodyTests
             var (status, answer) = await SendAsync(
                 world.Http, Text(row, "method")!, await world.PathAsync(Text(row, "path")!), body.ToJsonString());
             var expected = row.GetProperty("status").GetInt32();
-            // One type fewer: this port does not host captured logins yet.
-            var detail = Text(row, "detail")?.Replace("'pty_capture', ", "", StringComparison.Ordinal);
+            var detail = Text(row, "detail");
             if (status != expected || (detail is not null && detail != Told(answer))) wrong.Add($"{row}: {status} {Told(answer)}");
         }
 
