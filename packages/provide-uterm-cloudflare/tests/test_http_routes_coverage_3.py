@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -35,6 +36,7 @@ class _Runtime(Reader):
         worker_ws: object | None = None,
         worker_id: str = "w",
     ) -> None:
+        self._entry_lock = asyncio.Lock()
         self.worker_id = worker_id
         self.meta: dict = {
             "display_name": self.worker_id,

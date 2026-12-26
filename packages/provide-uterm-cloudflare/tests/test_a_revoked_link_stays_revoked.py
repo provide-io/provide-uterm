@@ -11,7 +11,9 @@ what it read then went along.
 
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import Awaitable
 from types import SimpleNamespace
 from typing import Any
 
@@ -31,11 +33,19 @@ class _LaggingRegistry(Registry):
     """What the object reads may be older than what the Worker wrote."""
 
     lags_behind: dict[str, str] | None = None
+    # A write that is on its way arrives when this is set.
+    arrives: asyncio.Event | None = None
 
     async def get(self, key: str) -> str | JsNull:
         if self.lags_behind is None:
             return await super().get(key)
         return self.lags_behind.get(key, JsNull())
+
+    async def put(self, key: str, value: str) -> None:
+        arrives, self.arrives = self.arrives, None
+        if arrives is not None:
+            await arrives.wait()
+        await super().put(key, value)
 
 
 class _Tunnel:
@@ -93,6 +103,67 @@ async def test_the_agents_leaving_does_not_bring_a_revoked_link_back(sleeps: boo
 
     tunnel.registry.lags_behind = None
     assert (await tunnel.guest(), (await tunnel.agent())[0]) == (401, 403)
+
+
+async def _while_the_object_writes(tunnel: _Tunnel, change: Awaitable[Any]) -> None:
+    """Have the Worker do something after the object has read the entry, and before its write arrives."""
+    arrives = tunnel.registry.arrives = asyncio.Event()
+    write = asyncio.ensure_future(tunnel.edge.runtime.report_to_registry(connected=False))
+    await asyncio.sleep(0)
+    changed = asyncio.ensure_future(change)
+    for _ in range(20):
+        await asyncio.sleep(0)
+    arrives.set()
+    await asyncio.gather(write, changed)
+
+
+@pytest.mark.parametrize("change", [handle_tunnel_revoke_tokens, handle_tunnel_rotate_tokens])
+async def test_a_write_that_is_on_its_way_does_not_bring_a_token_back(change: Any) -> None:
+    tunnel = _Tunnel()
+    await tunnel.agent()
+    await _while_the_object_writes(tunnel, tunnel.change(change))
+    assert not {hash_token(AGENT), hash_token(SHARE)} & set(tunnel.digests)
+    assert tunnel.edge.runtime._credentials_at > 0
+
+
+async def test_a_write_that_is_on_its_way_does_not_bring_a_deleted_session_back() -> None:
+    tunnel = _Tunnel()
+    await tunnel.agent()
+
+    async def delete() -> None:
+        assert (await tunnel.edge.ask("/api/sessions/s1", method="DELETE", headers=signed_in()))[0] == 200
+        await tunnel.registry.delete("session:s1")
+
+    await _while_the_object_writes(tunnel, delete())
+    assert tunnel.registry.entry("s1") is None
+    assert await tunnel.edge.runtime.report_to_registry(connected=True)
+    assert tunnel.registry.entry("s1") is None
+
+
+async def test_what_the_worker_writes_of_the_status_is_put_right() -> None:
+    """Its copy of the entry is as old as what it read."""
+    tunnel = _Tunnel()
+    _, agent = await tunnel.agent()
+    lags_behind = dict(tunnel.registry.data)
+    await tunnel.edge.runtime.webSocketClose(agent, 1000, "")
+    tunnel.registry.lags_behind, tunnel.edge.alarm = lags_behind, None
+    await tunnel.change(handle_tunnel_rotate_tokens)
+    tunnel.registry.lags_behind = None
+    assert (tunnel.registry.entry("s1") or {})["connected"] is True
+    assert tunnel.edge.alarm is not None
+    await tunnel.edge.runtime.alarm()
+    assert (tunnel.registry.entry("s1") or {})["connected"] is False
+
+
+async def test_the_alarm_of_a_hijack_stays_as_it_is() -> None:
+    tunnel = _Tunnel()
+    await tunnel.agent()
+    acquired = await tunnel.edge.ask("/worker/s1/hijack/acquire", method="POST", body={}, headers=signed_in())
+    assert acquired[0] == 200
+    alarm = tunnel.edge.alarm
+    assert alarm is not None
+    await tunnel.change(handle_tunnel_rotate_tokens)
+    assert tunnel.edge.alarm == alarm
 
 
 async def test_a_link_that_is_revoked_ends_at_once() -> None:
