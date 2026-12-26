@@ -253,7 +253,7 @@ internal sealed partial record GatewayPass(
     /// An IPv6 address as RFC 5952 writes it, in digits only: .NET writes some with an IPv4
     /// address at the end.
     /// </summary>
-    private static string Shortest(IPAddress address)
+    internal static string Shortest(IPAddress address)
     {
         var bytes = address.GetAddressBytes();
         var groups = Enumerable.Range(0, 8).Select(at => (bytes[2 * at] << 8) | bytes[(2 * at) + 1]).ToArray();

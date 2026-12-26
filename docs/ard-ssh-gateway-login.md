@@ -312,8 +312,9 @@ no longer the person's to see (`docs/security-considerations.md`).
   connections at a time that are not logged in yet per address (an IPv6 address
   counts by its /64), and 1,000 connections in all. A connection has 10 shells at
   most.
-- The TypeScript gateway offers no key exchange that withstands a quantum
-  computer, since its SSH library has none.
+- The TypeScript and C# gateways offer no key exchange that withstands a quantum
+  computer, since their SSH libraries have none. The C# one exchanges keys over
+  P-384 and P-256 only.
 - A terminal is taken to have at most 1,000 columns and 1,000 rows, whatever its
   client says when it asks for one or when its window changes. The number of
   pixels is not used.
