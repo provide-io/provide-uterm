@@ -97,7 +97,9 @@ func TestShareBridgesCorpus(t *testing.T) {
 			}
 		}
 		terminal := &silentTerminal{over: make(chan struct{}), wanted: want + lastWord}
-		bridgeShare(ctx, client, terminal)
+		if err := bridgeShare(ctx, client, terminal); err != nil {
+			t.Errorf("%s: it ends with %v", row.Name, err)
+		}
 		cancel()
 		_ = client.Close()
 		terminal.mu.Lock()

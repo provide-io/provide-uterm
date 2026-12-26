@@ -282,6 +282,7 @@ func (ts *testServer) do(method, target string, body string, headers map[string]
 	var req *http.Request
 	if body != "" {
 		req = httptest.NewRequest(method, target, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
 	} else {
 		req = httptest.NewRequest(method, target, http.NoBody)
 	}

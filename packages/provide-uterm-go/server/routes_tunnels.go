@@ -35,7 +35,7 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, ok := requiredJSONBody(w, r)
+	body, ok := requiredBody(w, r)
 	if !ok {
 		return
 	}

@@ -150,7 +150,10 @@ func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
 		s.refuseRate(w, r, workerID, "rest_acquire")
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := optionalBody(w, r)
+	if !ok {
+		return
+	}
 	owner := strings.TrimSpace(stringField(body, "owner"))
 	if owner == "" {
 		owner = "operator"
@@ -206,7 +209,10 @@ func (s *Server) handleHijackHeartbeat(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := optionalBody(w, r)
+	if !ok {
+		return
+	}
 	leaseS := hubClampLease(intField(body, "lease_s", 90))
 	newExpires := s.deps.Hub.ExtendHijackLease(workerID, hijackID, hs.Owner, leaseS, s.clock.Monotonic())
 	if newExpires == nil {
@@ -317,7 +323,7 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, _ := decodeJSONBody(r)
+	body, _ := anyObject(r) // none is an empty one here
 	targetID := strings.TrimSpace(stringField(body, "target_id"))
 	if targetID == "" {
 		detailError(w, http.StatusUnprocessableEntity, "target_id is required for gui attach")
@@ -564,7 +570,7 @@ func (s *Server) handleHijackGUIClick(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, _ := anyObject(r) // none is an empty one here
 	x := intField(body, "x", 0)
 	y := intField(body, "y", 0)
 	button := stringField(body, "button")
@@ -600,7 +606,7 @@ func (s *Server) handleHijackGUIType(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, _ := anyObject(r) // none is an empty one here
 	text := stringField(body, "text")
 	for _, r := range text {
 		// Basic uint32 translation for standard ASCII
@@ -625,7 +631,7 @@ func (s *Server) handleHijackGUIKey(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, _ := anyObject(r) // none is an empty one here
 	keyName := stringField(body, "key_name")
 	var sym uint32
 	switch keyName {
@@ -668,7 +674,7 @@ func (s *Server) handleHijackGUIDrag(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, _ := anyObject(r) // none is an empty one here
 	startX := intField(body, "start_x", 0)
 	startY := intField(body, "start_y", 0)
 	endX := intField(body, "end_x", 0)

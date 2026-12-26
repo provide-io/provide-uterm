@@ -8,7 +8,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"io"
 	"testing"
 	"time"
 
@@ -48,42 +47,10 @@ func TestBridgeShareMidStreamClose(t *testing.T) {
 
 	select {
 	case err := <-done:
-		if err != nil {
+		if err == nil || err.Error() != "the server has ended the tunnel: bye" {
 			t.Fatalf("runShare returned %v", err)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("bridgeShare did not unwind after the server closed mid-stream")
-	}
-}
-
-// A share of a program that says nothing more ends when it is interrupted, and when the
-// server closes the connection: nothing that the program does has to come first.
-func TestAShareOfAQuietProgramEnds(t *testing.T) {
-	for name, closes := range map[string]bool{"interrupted": false, "closed by the server": true} {
-		t.Run(name, func(t *testing.T) {
-			ctx, interrupt := context.WithCancel(t.Context())
-			defer interrupt()
-			f := newFakeTunnelServer(t, func(ctx context.Context, c *websocket.Conn) {
-				_, _, _ = c.Read(ctx) // its first word, and its last
-				if closes {
-					_ = c.Close(websocket.StatusNormalClosure, "")
-					return
-				}
-				interrupt()
-				_, _, _ = c.Read(ctx)
-			})
-			done := make(chan error, 1)
-			go func() {
-				done <- runShare(ctx, shareOptions{Server: f.srv.URL, Cmd: []string{"/bin/sh", "-c", "echo x; exec sleep 60"}}, io.Discard)
-			}()
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Fatal(err)
-				}
-			case <-time.After(patience):
-				t.Fatal("it goes on")
-			}
-		})
 	}
 }

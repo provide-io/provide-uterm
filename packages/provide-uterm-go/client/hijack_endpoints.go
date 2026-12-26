@@ -219,6 +219,38 @@ func (c *HijackClient) SessionEvents(ctx context.Context, sessionID string, limi
 	return c.requestAny(ctx, "GET", path+"/events", params, 0)
 }
 
+// ListPreviousSessions lists the ended sessions that the caller may still open. A server
+// that has them names `sessions.previous` in its health capabilities.
+func (c *HijackClient) ListPreviousSessions(ctx context.Context) (any, error) {
+	return c.requestAny(ctx, "GET", "/api/previous-sessions", nil, 0)
+}
+
+// GetPreviousSession returns one ended session.
+func (c *HijackClient) GetPreviousSession(ctx context.Context, sessionID string) (map[string]any, error) {
+	id, err := safeID(sessionID, "session_id")
+	if err != nil {
+		return nil, err
+	}
+	return c.requestObject(ctx, "GET", "/api/previous-sessions/"+id, nil, nil, 0)
+}
+
+// UpdatePreviousSession sets who owns an ended session and who may see it; an empty
+// string leaves that as it is.
+func (c *HijackClient) UpdatePreviousSession(ctx context.Context, sessionID, owner, visibility string) (map[string]any, error) {
+	id, err := safeID(sessionID, "session_id")
+	if err != nil {
+		return nil, err
+	}
+	changes := map[string]any{}
+	if owner != "" {
+		changes["owner"] = owner
+	}
+	if visibility != "" {
+		changes["visibility"] = visibility
+	}
+	return c.requestObject(ctx, "PATCH", "/api/previous-sessions/"+id, changes, nil, 0)
+}
+
 // WatchOptions configures WatchSessionEvents. TimeoutMS defaults to 5000 and
 // MaxEvents to 50 when zero; EventTypes/Pattern are only sent when set.
 type WatchOptions struct {

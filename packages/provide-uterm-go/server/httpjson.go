@@ -9,14 +9,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"math"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 )
 
@@ -100,30 +98,6 @@ func bridgeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]any{"error": msg})
 }
 
-// jsonObjectBody decodes a body that must be a JSON object, or answers 422 and
-// returns ok=false. Unlike decodeJSONBody it takes neither an empty body nor
-// null for an object. Port of fanout/_routes._json_object.
-func jsonObjectBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
-	raw, err := io.ReadAll(r.Body)
-	r.Body = io.NopCloser(bytes.NewReader(raw))
-	body, ok := decodeJSONBody(r)
-	if err != nil || !ok || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
-		detailError(w, http.StatusUnprocessableEntity, "request body must be a JSON object")
-		return nil, false
-	}
-	return body, true
-}
-
-// requiredJSONBody is decodeJSONBody for a handler that would otherwise act on
-// the defaults of a body it could not read: that is a 422 and ok=false.
-func requiredJSONBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
-	body, ok := decodeJSONBody(r)
-	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
-	}
-	return body, ok
-}
-
 // watchPattern reads the pattern query parameter of an event watch (nil when
 // absent). One an event watch cannot use is a 422 and ok=false. Port of
 // routes/_helpers.watch_pattern.
@@ -138,39 +112,6 @@ func watchPattern(w http.ResponseWriter, r *http.Request) (pattern *string, ok b
 	}
 	return &text, true
 }
-
-// decodeJSONBody decodes the request body into a map. A missing/empty body
-// yields an empty map (ok=true) so optional-body routes behave like FastAPI's
-// `request: Model | None = None`. A malformed body yields ok=false.
-func decodeJSONBody(r *http.Request) (map[string]any, bool) {
-	if r.Body == nil {
-		return map[string]any{}, true
-	}
-	raw, err := io.ReadAll(r.Body)
-	if err != nil || !boundedjson.Within(raw, boundedjson.MaxDepth) {
-		return nil, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(spellNonFinite(raw)))
-	dec.UseNumber()
-	var m map[string]any
-	if err := dec.Decode(&m); err != nil {
-		// EOF (empty body) is treated as an empty object, matching the
-		// optional-body Pydantic default; any other error is a real parse
-		// failure.
-		if err.Error() == "EOF" {
-			return map[string]any{}, true
-		}
-		return nil, false
-	}
-	if m == nil {
-		m = map[string]any{}
-	}
-	return plainNumbers(m).(map[string]any), true
-}
-
-// nonFinite finds the numbers Python's json reads and JSON does not have. A
-// string is matched whole, so that what is in one is left alone.
-var nonFinite = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|NaN|-?Infinity`)
 
 // spellNonFinite writes each NaN and Infinity in a body as a number past the
 // largest double, so that the body is read and the field that holds one is

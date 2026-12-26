@@ -27,6 +27,7 @@ func TestTheServerKeepsProfilesWhereItIsTold(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/profiles",
 		strings.NewReader(`{"name":"box","connector_type":"ssh","host":"box.example"}`))
 	request.Header.Set("Authorization", "Bearer "+bundle.devToken)
+	request.Header.Set("Content-Type", "application/json")
 	answer := httptest.NewRecorder()
 	bundle.srv.Handler().ServeHTTP(answer, request)
 	kept, err := os.ReadFile(filepath.Join(cfg.Profiles.Directory, "profiles.json"))
