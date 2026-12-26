@@ -82,8 +82,10 @@ describe.each([false, true])("receive at EOF with controlChannel=%s", (controlCh
       return next;
     };
     const session = new TransportSession({ transport, receiveEncoding: encoding, controlChannel, rows: 1 });
+    const capture = session.beginCapture();
     await session.connect();
     await untilDisconnected(session);
+    expect(capture.text).toBe(text);
     expect(String(session.snapshot().screen).trimEnd()).toBe(text);
     expect(session.snapshot().raw_tail).toBe(text);
   });

@@ -68,7 +68,7 @@ export interface TransportSessionOptions {
 export class TransportSession {
   readonly #transport: SessionTransport;
   readonly #emulator: TerminalEmulator;
-  readonly #decoder: ControlFrameDecoder | undefined;
+  readonly #controlChannel: boolean;
   readonly #watchers: Array<(snapshot: Record<string, unknown>, raw: string) => void> = [];
   readonly #controlWatchers: Array<(frame: Record<string, unknown>) => void> = [];
   #captures: TerminalCapture[] = [];
@@ -86,7 +86,7 @@ export class TransportSession {
       ...(options.rows === undefined ? {} : { rows: options.rows }),
       ...(options.receiveEncoding === undefined ? {} : { receiveEncoding: options.receiveEncoding }),
     });
-    this.#decoder = options.controlChannel === true ? new ControlFrameDecoder() : undefined;
+    this.#controlChannel = options.controlChannel === true;
   }
 
   /** Open the transport and start reading from it. */
@@ -231,6 +231,7 @@ export class TransportSession {
 
   /** Read until the transport closes. */
   async #readLoop(): Promise<void> {
+    const decoder = this.#controlChannel ? new ControlFrameDecoder() : undefined;
     while (this.#connected) {
       let raw: string | undefined;
       try {
@@ -247,15 +248,13 @@ export class TransportSession {
       if (raw === undefined || raw === "") {
         continue;
       }
-      const terminal = this.#decoder === undefined ? raw : this.#separateControlFrames(raw);
+      const terminal = decoder === undefined ? raw : this.#separateControlFrames(decoder, raw);
       if (terminal === undefined) {
         // The chunk was control frames only: nothing was drawn, so a caller
         // waiting for the screen to move must not be woken by it.
         continue;
       }
-      for (const capture of [...this.#captures]) {
-        capture.append(terminal);
-      }
+      const captures = [...this.#captures];
       for (const watcher of this.#watchers) {
         try {
           watcher({}, terminal);
@@ -269,11 +268,16 @@ export class TransportSession {
       //
       // Drawing and bumping the counter are adjacent with no await between,
       // so their order is not observable and swapping them changes nothing.
-      this.#emulator.process(toBytes(terminal));
+      const text = this.#emulator.process(toBytes(terminal));
+      for (const capture of captures) capture.append(text);
       this.#changeSeq += 1;
       this.#wake();
     }
-    if (this.#emulator.finish()) this.#changeSeq += 1;
+    const tail = this.#emulator.finish();
+    if (tail) {
+      for (const capture of this.#captures) capture.append(tail);
+      this.#changeSeq += 1;
+    }
     this.#wake();
   }
 
@@ -284,9 +288,9 @@ export class TransportSession {
    * only control frames. Frames reaching the emulator would render raw JSON
    * onto the operator's screen.
    */
-  #separateControlFrames(raw: string): string | undefined {
+  #separateControlFrames(decoder: ControlFrameDecoder, raw: string): string | undefined {
     const parts: string[] = [];
-    for (const event of (this.#decoder as ControlFrameDecoder).feed(raw)) {
+    for (const event of decoder.feed(raw)) {
       if ("data" in event) {
         parts.push((event as DataChunk).data);
         continue;

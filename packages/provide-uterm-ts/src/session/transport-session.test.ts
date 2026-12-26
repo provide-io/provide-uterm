@@ -125,6 +125,7 @@ describe("TransportSession lifecycle", () => {
     await transport.feed("\xc3");
     await transport.feed(encodeControlFrame({ type: "ping" }));
     await transport.feed("\xa9\xe2\x82");
+    await transport.feed("\x10\x02");
     expect(session.snapshot().raw_tail).toBe("é");
     await session.close();
     expect(session.snapshot().raw_tail).toBe("é\ufffd");
