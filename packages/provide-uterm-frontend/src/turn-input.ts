@@ -46,7 +46,7 @@ export class TurnInput {
         this.confirm = config.keystroke_replay_confirm;
       }
       const users = Array.isArray(message.users) ? message.users : [];
-      const owner = users.find((user) => user?.is_owner === true)?.user_id;
+      const owner = message.owner_id ?? users.find((user) => user?.is_owner === true)?.user_id;
       this.owner = typeof owner === "string" ? owner : "";
     } else if (message.type === "presence_leave" && message.user_id === this.owner) {
       this.owner = "";

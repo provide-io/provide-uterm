@@ -38,7 +38,7 @@ async function build(folder: string): Promise<void> {
   for (const name of ["provide-uterm-frontend", "provide-uterm-app"]) {
     await promisify(execFile)(process.execPath, [vite, "build", "--outDir", folder, "--logLevel", "error"], {
       cwd: join(REPO_ROOT, "packages", name),
-      env: { PATH: process.env.PATH },
+      env: { PATH: process.env.PATH, HOME: folder },
     });
   }
   await copyFile(join(folder, ".vite/manifest.json"), join(folder, "vite-manifest.json"));

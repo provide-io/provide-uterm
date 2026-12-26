@@ -15,6 +15,7 @@
  */
 
 import { isDescribed, isOutdated, readKvSession, type SessionMeta, type SessionRegistryKV } from "./registry.ts";
+import { turnSettings } from "./turns.ts";
 import { monotonicNow } from "./workerd.ts";
 
 /** How long what the registry said is believed. */
@@ -45,6 +46,7 @@ export class SessionEntry {
   issuedIp: string | undefined;
   expiresAt: number | undefined;
   presence = false;
+  turns: Record<string, unknown> = {};
   /** What the session is, once the registry said. */
   meta: SessionMeta | undefined;
   /** The registry could not be asked, so whether it knows the session is open. */
@@ -95,7 +97,9 @@ export class SessionEntry {
     this.controlTokenHash = digest(entry.control_token_hash);
     this.issuedIp = digest(entry.issued_ip);
     this.expiresAt = typeof entry.expires_at === "number" ? entry.expires_at : undefined;
-    this.presence = Boolean(entry.presence);
+    const settings = turnSettings(entry);
+    this.turns = typeof settings === "string" ? {} : settings;
+    this.presence = this.turns.presence === true;
     if (isDescribed(entry)) {
       this.meta = entry;
     }

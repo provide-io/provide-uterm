@@ -217,6 +217,23 @@ the tables of the Python one in `packages/provide-uterm-cloudflare`, so it can
 take over a deployment of that. What it deliberately does otherwise is in
 [`docs/cloudflare-divergence-matrix.md`](../../docs/cloudflare-divergence-matrix.md#the-typescript-worker).
 
+On `POST /api/connect`, set `presence` to `true` to let browsers see each
+other and request an advisory turn. A turn never changes input permissions or
+hijack leases. A waiting browser gets a private preview of its own keys. With
+`keystroke_queue` set to `replay` instead of the default `display`, that browser
+can send those keys through the normal input path when its turn starts.
+`keystroke_replay_confirm` defaults to `true`. Set `auto_transfer_idle_s` to
+zero to disable automatic handoff, or to a positive number of seconds to wait
+for an idle owner (default 30). Only the owner gets a warning in the last ten
+seconds. Session settings override `DECKMUX_KEYSTROKE_QUEUE`,
+`DECKMUX_KEYSTROKE_REPLAY_CONFIRM` and `DECKMUX_AUTO_TRANSFER_IDLE_S`.
+
+The Durable Object keeps advisory turns and queued keys in memory. If the
+object is evicted, those turns and keys are lost. Each tab loses its queued
+keys on disconnect. A tunnel's screen clears when its agent disconnects.
+The finished tunnel expires after `SESSION_RETENTION_S` seconds (default
+86400, allowed range 1 through 2147483647). Reconnecting cancels expiry.
+
 A session belongs to the tenant of whoever made it. The tenant is the claim of
 their token that `JWT_TENANT_CLAIM` names, `tenant_id` unless it is set. Others
 at most watch a session while it is public. An admin without a tenant administers

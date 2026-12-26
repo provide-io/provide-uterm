@@ -308,7 +308,10 @@ export function lifecycleStateAfter(
 /** What an arriving browser is told of who else is there, and of how they share the keyboard. */
 export const presenceSync = (
   others: readonly string[],
-  config: Pick<CloudflareConfig, "deckmux_auto_transfer_idle_s" | "deckmux_keystroke_queue">,
+  config: Pick<
+    CloudflareConfig,
+    "deckmux_auto_transfer_idle_s" | "deckmux_keystroke_queue" | "deckmux_keystroke_replay_confirm"
+  >,
   now: number,
 ): Record<string, unknown> => ({
   type: "presence_sync",
@@ -316,6 +319,7 @@ export const presenceSync = (
   config: {
     auto_transfer_idle_s: config.deckmux_auto_transfer_idle_s,
     keystroke_queue: config.deckmux_keystroke_queue,
+    keystroke_replay_confirm: config.deckmux_keystroke_replay_confirm,
   },
   ts: now,
 });

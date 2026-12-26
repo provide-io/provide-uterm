@@ -90,6 +90,7 @@ export interface CloudflareConfig {
   security_ushell_block_private_addresses: boolean;
   deckmux_auto_transfer_idle_s: number;
   deckmux_keystroke_queue: string;
+  deckmux_keystroke_replay_confirm: boolean;
   resume_ttl_s: number;
   hijack_lease_s: number;
   resume_enabled: boolean;
@@ -244,6 +245,7 @@ export function defaultConfig(): CloudflareConfig {
     // its Cloudflare package cannot import from the core one.
     deckmux_auto_transfer_idle_s: DEFAULT_AUTO_TRANSFER_IDLE_S,
     deckmux_keystroke_queue: "display",
+    deckmux_keystroke_replay_confirm: true,
     resume_ttl_s: 300,
     hijack_lease_s: 60,
     resume_enabled: true,
@@ -353,6 +355,9 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     return value === null || value === "" ? fallback : value;
   };
 
+  const queue = orElse("DECKMUX_KEYSTROKE_QUEUE", defaults.deckmux_keystroke_queue);
+  if (queue !== "display" && queue !== "replay")
+    throw new CloudflareConfigError("DECKMUX_KEYSTROKE_QUEUE must be 'display' or 'replay'");
   const mode = (get("AUTH_MODE") ?? "jwt").trim().toLowerCase() || "jwt";
   if (mode !== "jwt") {
     // dev and none are gone rather than gated: on a Worker they would be an
@@ -455,10 +460,15 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     deckmux_auto_transfer_idle_s: readInt(
       get("DECKMUX_AUTO_TRANSFER_IDLE_S"),
       String(DEFAULT_AUTO_TRANSFER_IDLE_S),
-      1,
+      0,
       "DECKMUX_AUTO_TRANSFER_IDLE_S",
     ),
-    deckmux_keystroke_queue: orElse("DECKMUX_KEYSTROKE_QUEUE", defaults.deckmux_keystroke_queue),
+    deckmux_keystroke_queue: queue,
+    deckmux_keystroke_replay_confirm: readSwitch(
+      get("DECKMUX_KEYSTROKE_REPLAY_CONFIRM"),
+      true,
+      "DECKMUX_KEYSTROKE_REPLAY_CONFIRM",
+    ),
     resume_ttl_s: readInt(get("RESUME_TTL_S"), "300", 30, "RESUME_TTL_S"),
     // Clamped from both ends: a zero-second lease disables hijacking, and an
     // hour-plus one holds a session hostage past any plausible use.
