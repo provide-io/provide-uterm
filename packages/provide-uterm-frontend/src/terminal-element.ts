@@ -485,15 +485,7 @@ export class TerminalElement extends LitElement {
       this.connected = true;
       this.updateStatus(true);
       this.events.opened();
-      // Parity with uterm-session / browser role: hub may deliver the current
-      // screen only as a control ``snapshot`` (and on connect often already
-      // has one). Request one so a quiet shell still paints and clears the
-      // loading overlay instead of staying on "Initializing…".
-      try {
-        ws.send(encodeWsFrame({ type: "snapshot_req" }));
-      } catch {
-        // Best-effort; reconnect path will retry.
-      }
+      // The server requests a fresh screen for joining browsers.
     };
     ws.onmessage = (event) => {
       const payload = typeof event.data === "string" ? event.data : "";

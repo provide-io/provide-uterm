@@ -107,11 +107,21 @@ public sealed class TerminalEmulator
     /// sequence for the next one. .NET's UTF-8 decoder replaces an ill-formed
     /// sequence with one U+FFFD per maximal subpart, as Python's does.
     /// </summary>
-    private static string DecodeStream(Decoder decoder, ReadOnlySpan<byte> data)
+    internal static string DecodeStream(Decoder decoder, ReadOnlySpan<byte> data, bool flush = false)
     {
-        var chars = new char[decoder.GetCharCount(data, flush: false)];
-        var count = decoder.GetChars(data, chars, flush: false);
+        var chars = new char[decoder.GetCharCount(data, flush)];
+        var count = decoder.GetChars(data, chars, flush);
         return new string(chars, 0, count);
+    }
+
+    internal void Finish()
+    {
+        lock (_gate)
+        {
+            if (_decoder is null) return;
+            var tail = DecodeStream(_decoder, [], flush: true);
+            if (tail.Length > 0) ProcessLocked(tail);
+        }
     }
 
     private void ProcessLocked(string text)

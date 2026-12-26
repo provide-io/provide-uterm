@@ -158,6 +158,25 @@ public sealed class PictureCorpusTests
         }
     }
 
+    [Theory]
+    [InlineData("aaAA", true)]
+    [InlineData("AaAA", false)]
+    public void Only_ancillary_png_chunks_may_be_ignored(string tag, bool accepted)
+    {
+        var row = Read("pictures_golden.json").GetProperty("rows").EnumerateArray()
+            .First(r => r.GetProperty("data").GetBytesFromBase64()[0] == 137);
+        var bytes = row.GetProperty("data").GetBytesFromBase64();
+        byte[] chunk = new byte[12];
+        System.Text.Encoding.ASCII.GetBytes(tag).CopyTo(chunk, 4);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(chunk.AsSpan(8),
+            Provide.Uterm.Gui.Png.Crc32(chunk.AsSpan(4, 4)));
+        byte[] modified = [.. bytes[..33], .. chunk, .. bytes[33..]];
+        if (accepted)
+            Assert.Equal(PictureReader.Decode(bytes, 4, 2, "16").Frames, PictureReader.Decode(modified, 4, 2, "16").Frames);
+        else
+            Assert.Throws<InvalidDataException>(() => PictureReader.Decode(modified, 4, 2, "16"));
+    }
+
     [Fact]
     public void Validate_the_requested_mode_before_decoding()
     {

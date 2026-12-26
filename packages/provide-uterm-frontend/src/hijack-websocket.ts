@@ -216,7 +216,7 @@ export function connectWs(state: HijackState, handlers: HijackHandlers): void {
     if (storedToken) {
       wsSend(state, { type: "resume", token: storedToken });
     }
-    wsSend(state, { type: "snapshot_req" });
+    // The server coalesces joining browsers into one screen request.
     startHeartbeat(state);
     handlers.onSocketOpen?.();
   };

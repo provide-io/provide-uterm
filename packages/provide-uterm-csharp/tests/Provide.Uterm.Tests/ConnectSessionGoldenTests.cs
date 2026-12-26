@@ -45,6 +45,7 @@ public sealed class ConnectSessionGoldenTests
         public List<string> Sent { get; } = [];
         public int Closes { get; private set; }
         public bool IsConnected() => Closes == 0;
+        public Queue<byte[]>? Reads { get; init; }
         public byte[]? Incoming { get; set; }
         public TaskCompletionSource Drained { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -68,6 +69,8 @@ public sealed class ConnectSessionGoldenTests
 
         public async Task<byte[]> ReceiveAsync(int maxBytes, TimeSpan timeout, CancellationToken cancellationToken = default)
         {
+            if (Reads is not null)
+                return Reads.TryDequeue(out var read) ? read : throw new EndOfStreamException();
             if (Incoming is { } first)
             {
                 Incoming = null;
@@ -87,6 +90,54 @@ public sealed class ConnectSessionGoldenTests
         obj.TryGetProperty("additional_headers", out var value) ? value.Deserialize<Dictionary<string, string>>()! : [];
 
     private static TimeSpan Seconds(JsonElement obj, string key) => TimeSpan.FromSeconds(obj.GetProperty(key).GetDouble());
+
+    [Fact]
+    public async Task Latin1_data_round_trips_around_a_control_frame()
+    {
+        var frame = ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?> { ["type"] = "ping" });
+        var wire = new Wire { Incoming = [0xe9, .. Encoding.ASCII.GetBytes(frame), 0xf1] };
+        var options = new TransportSessionOptions { ControlFrames = true, ReceiveEncoding = ReceiveEncoding.Latin1 };
+        await using var session = new TransportSession(wire, _ => Task.CompletedTask, options);
+        var seen = new List<object?>();
+        session.AddControlFrameWatch(payload => seen.Add(payload["type"]));
+        await session.ConnectAsync();
+        await wire.Drained.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("ping", Assert.Single(seen));
+        Assert.Equal("éñ", session.Emulator().RawTail);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Decoding_survives_read_boundaries_and_disconnect(bool frames)
+    {
+        var rows = JsonSerializer.Deserialize<JsonElement>(
+            File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "testdata", "sessionreads_golden.json")));
+        Assert.Equal(5, rows.GetArrayLength());
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        foreach (var row in rows.EnumerateArray())
+        {
+            var wire = new Wire
+            {
+                Reads = new Queue<byte[]>(row.GetProperty("reads").EnumerateArray()
+                    .Select(read => Convert.FromHexString(read.GetString()!))),
+            };
+            var options = new TransportSessionOptions
+            {
+                ControlFrames = frames,
+                ReceiveEncoding = Text(row, "encoding") switch
+                {
+                    "utf-8" => ReceiveEncoding.Utf8,
+                    "cp437" => ReceiveEncoding.Cp437,
+                    _ => throw new InvalidDataException(),
+                },
+            };
+            await using var session = new TransportSession(wire, _ => Task.CompletedTask, options);
+            await session.ConnectAsync(limit.Token);
+            while (session.IsConnected()) await Task.Delay(1, limit.Token);
+            Assert.Equal(Text(row, "text"), session.Emulator().RawTail);
+        }
+    }
 
     [Theory]
     [InlineData("telnet")]
