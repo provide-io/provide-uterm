@@ -16,17 +16,20 @@ killed==100 with no real subprocess.
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import os
 import sys
 import termios
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 
 from provide.uterm.pty.connector import PTYConnector
+
+from ._connector_helpers import REFUSAL, REFUSED, fork_parent
 
 
 def _conn(**config: Any) -> PTYConnector:
@@ -407,7 +410,7 @@ def _parent_patches() -> list[Any]:
         patch("provide.uterm.pty.connector.fcntl.fcntl", return_value=0),
         patch("provide.uterm.pty.connector.termios.tcgetattr", return_value=[0, 0, 0, 0xFF, 0, 0, []]),
         patch("provide.uterm.pty.connector.termios.tcsetattr"),
-        patch("provide.uterm.pty.connector.os.fork", return_value=4242),
+        fork_parent(),
         patch("provide.uterm.pty.connector.os.close"),
         patch("provide.uterm.pty.connector.fcntl.ioctl"),
     ]
@@ -422,7 +425,40 @@ async def test_start_parent_branch_sets_state_and_keeps_the_slave() -> None:
     assert conn._slave_fd == 32
     assert conn._child_pid == 4242
     assert conn._connected is True
-    close_mock.assert_not_called()
+    assert close_mock.call_args_list == [call(REFUSED), call(REFUSAL)]
+
+
+@pytest.mark.parametrize(
+    ("number", "error", "why"),
+    [
+        (errno.ENOENT, ValueError, "no such file or directory"),
+        (errno.EACCES, ValueError, "permission denied"),
+        (errno.EAGAIN, RuntimeError, os.strerror(errno.EAGAIN).lower()),
+        (errno.ENOMEM, RuntimeError, "cannot allocate memory"),
+    ],
+)
+async def test_start_says_why_the_program_cannot_be_run(number: int, error: type[Exception], why: str) -> None:
+    """A ValueError ends the session; without room for another program there may be some later."""
+    conn = _conn()
+    patches = _parent_patches()
+    patches[4] = fork_parent(refused=str(number).encode())
+    stop = patch.object(conn, "stop", AsyncMock())
+    with (
+        patches[0],
+        patches[1],
+        patches[2],
+        patches[3],
+        patches[4],
+        patches[5] as close_mock,
+        patches[6],
+        stop as stopped,
+    ):
+        with pytest.raises(error) as raised:
+            await conn.start()
+    assert (type(raised.value), str(raised.value)) == (error, f"cannot run {conn._command}: {why}")
+    assert close_mock.call_args_list == [call(REFUSED), call(REFUSAL)]
+    assert (conn._child_pid, conn._master_fd, conn._slave_fd, conn._connected) == (4242, 31, 32, False)
+    stopped.assert_awaited_once_with()
 
 
 @pytest.mark.parametrize(
@@ -453,7 +489,7 @@ async def test_start_sets_master_nonblocking_and_clears_echo() -> None:
         patch("provide.uterm.pty.connector.fcntl.fcntl", return_value=0) as fcntl_mock,
         patch("provide.uterm.pty.connector.termios.tcgetattr", return_value=[0, 0, 0, 0xFF, 0, 0, []]),
         patch("provide.uterm.pty.connector.termios.tcsetattr") as tcset_mock,
-        patch("provide.uterm.pty.connector.os.fork", return_value=4242),
+        fork_parent(),
         patch("provide.uterm.pty.connector.os.close"),
         patch("provide.uterm.pty.connector.fcntl.ioctl"),
     ):
@@ -475,7 +511,7 @@ async def test_start_pam_authenticates_with_username_and_password() -> None:
         patch("provide.uterm.pty.connector.fcntl.fcntl", return_value=0),
         patch("provide.uterm.pty.connector.termios.tcgetattr", return_value=[0, 0, 0, 0xFF, 0, 0, []]),
         patch("provide.uterm.pty.connector.termios.tcsetattr"),
-        patch("provide.uterm.pty.connector.os.fork", return_value=4242),
+        fork_parent(),
         patch("provide.uterm.pty.connector.os.close"),
         patch("provide.uterm.pty.connector.fcntl.ioctl"),
         patch.object(conn._uid_map, "resolve", return_value=None),

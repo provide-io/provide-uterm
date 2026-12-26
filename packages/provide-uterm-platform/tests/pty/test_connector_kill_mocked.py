@@ -192,7 +192,7 @@ def test_the_child_takes_the_terminal_it_was_given() -> None:
         patch.object(connector_module, "os", said),
         patch.object(connector_module.fcntl, "ioctl", said.ioctl),
     ):
-        conn._child_exec(3, 4, None, {"PATH": "/bin"})
+        conn._child_exec(3, 4, None, {"PATH": "/bin"}, 9)
     assert said.mock_calls == [
         call.close(3),
         call.setsid(),

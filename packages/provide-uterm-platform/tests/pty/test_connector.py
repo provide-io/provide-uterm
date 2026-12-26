@@ -10,7 +10,7 @@ import asyncio
 import os
 import sys
 from types import ModuleType
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 
 import pytest
 
@@ -194,11 +194,14 @@ async def test_stop_without_start_is_safe() -> None:
     await make_connector().stop()
 
 
-async def test_start_with_run_as_uid_sets_env() -> None:
+async def test_only_root_gives_a_program_to_somebody() -> None:
+    """Its own user is no exception: the groups are set anew, which root alone may."""
+    if os.geteuid() == 0:
+        pytest.skip("test only applies when not root")
     conn = make_connector("/bin/echo", ["x"], run_as_uid=os.geteuid())
-    await conn.start()
-    assert conn.is_connected()
-    await conn.stop()
+    with pytest.raises(ValueError, match="^cannot run /bin/echo: operation not permitted$"):
+        await conn.start()
+    assert not conn.is_connected()
 
 
 async def test_start_master_fd_is_nonblocking() -> None:
@@ -248,6 +251,8 @@ async def test_start_pam_path_mocked_as_root() -> None:
     with (
         patch("provide.uterm.pty.connector.os.geteuid", return_value=0),
         patch("provide.uterm.pty.connector.PamSession", return_value=mock_pam),
+        # What only root may, in the child too.
+        patch.multiple("provide.uterm.pty.connector.os", setgid=DEFAULT, initgroups=DEFAULT, setuid=DEFAULT),
     ):
         conn = make_connector("/bin/echo", ["x"], username="nobody", password="secret")
         await conn.start()
@@ -263,8 +268,12 @@ async def test_start_username_without_password_skips_pam() -> None:
     if os.geteuid() == 0:
         pytest.skip("test only applies when not root")
     conn = make_connector("/bin/echo", ["x"], username="nobody")
-    await conn.start()
-    await conn.stop()
+    with (
+        patch("provide.uterm.pty.connector.PamSession") as pam,
+        pytest.raises(ValueError, match="operation not permitted"),
+    ):
+        await conn.start()
+    pam.assert_not_called()
 
 
 # ── _register ─────────────────────────────────────────────────────────────────
