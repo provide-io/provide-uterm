@@ -26,7 +26,7 @@ import { SSH_REMOTE_PORT, TELNET_HOST } from "../defaults/index.ts";
 import { assertIpAllowed } from "../egress/index.ts";
 import { pyInt } from "../pycompat/index.ts";
 import { decodeCp437 } from "../screen/index.ts";
-import type { SessionConnector, WorkerMessage } from "./base.ts";
+import { lastOutput, type SessionConnector, type WorkerMessage } from "./base.ts";
 import {
   boundedBuffer,
   controlBanner,
@@ -328,7 +328,13 @@ export class SshSessionConnector implements SessionConnector {
     if (session !== undefined && !this.#ended) {
       // Sent as UTF-8, unlike telnet's CP437: a modern shell reads UTF-8, and
       // this connector's own overlay is the only thing that speaks CP437.
-      await session.write(new TextEncoder().encode(data));
+      try {
+        await session.write(new TextEncoder().encode(data));
+      } catch {
+        const said = await lastOutput(this);
+        this.#ended = true;
+        return [...said, this.#snapshot()];
+      }
       this.#banner = `Sent ${data.length} characters upstream.`;
     }
     return [this.#snapshot()];
