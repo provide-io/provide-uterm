@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 LEASE = "lease"
+#: Where a lease that is watched has its id.
+_HIJACK_ID = "uterm_hijack_id"
 
 
 async def end_lease(hub: TermHub, worker_id: str, lease: HijackSession) -> bool:
@@ -57,16 +59,35 @@ async def end_lease(hub: TermHub, worker_id: str, lease: HijackSession) -> bool:
     return True
 
 
+def _visits(request: Request) -> Visits | None:
+    visits = getattr(getattr(request.scope.get("app"), "state", None), "uterm_visits", None)
+    return visits if isinstance(visits, Visits) else None
+
+
+def carry_over(request: Request, worker_id: str, hijack_id: str) -> None:
+    """Have the lease last as long as the sign-in of *request*, if it is a newer one of whoever has the lease.
+
+    The lease is from now on held with all that came with *request*, which was let in
+    to drive the session: a link that came with the sign-in before counts no more.
+    """
+    visits, state = _visits(request), request.scope.get("state", {})
+    newer = state.get("uterm_principal")
+    for visit in () if visits is None or newer is None else visits.of(worker_id):
+        if visit.state.get(_HIJACK_ID) == hijack_id and newer.outlasts(visit.state["uterm_principal"]):
+            visit.state = dict(state) | {_HIJACK_ID: hijack_id}
+            visit.changed.set()
+
+
 async def end_with_the_right(hub: TermHub, request: Request, worker_id: str, hijack_id: str) -> None:
     """Have the lease end when whoever took it with *request* may no longer drive the session."""
-    visits = getattr(getattr(request.scope.get("app"), "state", None), "uterm_visits", None)
-    if not isinstance(visits, Visits):
+    visits = _visits(request)
+    if visits is None:
         return
     for other in visits.of(worker_id):
         if other.door == LEASE and other.is_gone():
             visits.close(other)
     # A copy: the request is over, and the lease is not.
-    visit = visits.open(worker_id, LEASE, dict(request.scope.get("state", {})))
+    visit = visits.open(worker_id, LEASE, dict(request.scope.get("state", {})) | {_HIJACK_ID: hijack_id})
     ending: set[asyncio.Task[None]] = set()
 
     async def take_back() -> None:

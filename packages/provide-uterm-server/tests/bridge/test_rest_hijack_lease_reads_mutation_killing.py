@@ -128,6 +128,10 @@ class _HeartbeatMissingSessionHub:
         return
 
 
+class _NotAsked:
+    """A request whose sign-in carries nothing over, for there is no lease: looking at it fails."""
+
+
 async def test_heartbeat_missing_session_returns_exact_404() -> None:
     """First ``hs is None`` guard: kills mutmut_10 (the error dict replaced
     with ``None``, which ``JSONResponse`` renders as JSON ``null`` -- not a
@@ -136,7 +140,7 @@ async def test_heartbeat_missing_session_returns_exact_404() -> None:
     ``clamp_lease``/``extend_hijack_lease`` would raise ``AttributeError``."""
     hub = _HeartbeatMissingSessionHub()
     req = HijackHeartbeatRequest(lease_s=90)
-    resp = await _run(_hijack_heartbeat(hub, WID, HID, req))
+    resp = await _run(_hijack_heartbeat(hub, _NotAsked(), WID, HID, req))
     _assert_invalid_session_404(resp)
     assert hub.calls == [(WID, HID)]
 
@@ -178,7 +182,7 @@ async def test_heartbeat_expired_lease_returns_exact_404() -> None:
     hs = HijackSession(hijack_id=HID, owner="alice", lease_expires_at=500.0)
     hub = _HeartbeatExtendFailsHub(hs=hs, lease_s_in=555, lease_s_out=300)
     req = HijackHeartbeatRequest(lease_s=555)
-    resp = await _run(_hijack_heartbeat(hub, WID, HID, req))
+    resp = await _run(_hijack_heartbeat(hub, _NotAsked(), WID, HID, req))
     _assert_invalid_session_404(resp)
     assert hub.extend_calls == [(WID, HID, "alice", 300, MONO)]
 
@@ -208,7 +212,9 @@ class _HeartbeatHub(_HeartbeatExtendFailsHub):
         self.broadcast_calls.append(worker_id)
 
 
-async def test_heartbeat_success_appends_event_broadcasts_and_returns_exact_payload() -> None:
+async def test_heartbeat_success_appends_event_broadcasts_and_returns_exact_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Happy path: kills mutmut_45/46/47/50 (``None``-substituted/dropped
     arguments on the ``append_event(worker_id, "hijack_heartbeat", {...})``
     call -- the strict fake asserts ``data`` by exact dict equality, so a
@@ -222,7 +228,10 @@ async def test_heartbeat_success_appends_event_broadcasts_and_returns_exact_payl
     hs = HijackSession(hijack_id=HID, owner="alice", lease_expires_at=500.0)
     hub = _HeartbeatHub(hs=hs, lease_s_in=555, lease_s_out=300, new_expires=130.0)
     req = HijackHeartbeatRequest(lease_s=555)
-    result = await _run(_hijack_heartbeat(hub, WID, HID, req))
+    request, carried = object(), []
+    monkeypatch.setattr(rest, "carry_over", lambda *args: carried.append(args))
+    result = await _run(_hijack_heartbeat(hub, request, WID, HID, req))
+    assert carried == [(request, WID, HID)]
     assert result == {
         "ok": True,
         "worker_id": WID,
@@ -518,12 +527,12 @@ async def test_register_rest_routes_registers_exact_routes_and_forwards_hub(monk
     monkeypatch.setattr(rest, "register_gui_routes", _recorder("gui"))
     monkeypatch.setattr(rest, "register_gui_vnc_ws_routes", _recorder("vnc"))
 
-    heartbeat_calls: list[tuple[Any, str, str, Any]] = []
+    heartbeat_calls: list[tuple[Any, Any, str, str, Any]] = []
     snapshot_calls: list[tuple[Any, Any, str, str, int]] = []
     events_calls: list[tuple[Any, Any, str, str, int, int]] = []
 
-    async def fake_heartbeat(hub: Any, worker_id: str, hijack_id: str, request: Any) -> Any:
-        heartbeat_calls.append((hub, worker_id, hijack_id, request))
+    async def fake_heartbeat(hub: Any, http_request: Any, worker_id: str, hijack_id: str, request: Any) -> Any:
+        heartbeat_calls.append((hub, http_request, worker_id, hijack_id, request))
         return {"ok": "heartbeat"}
 
     async def fake_snapshot(hub: Any, request: Any, worker_id: str, hijack_id: str, wait_ms: int) -> Any:
@@ -566,8 +575,8 @@ async def test_register_rest_routes_registers_exact_routes_and_forwards_hub(monk
 
     heartbeat_endpoint = routes_by_path["/worker/{worker_id}/hijack/{hijack_id}/heartbeat"].endpoint
     req = HijackHeartbeatRequest(lease_s=42)
-    result = await _run(heartbeat_endpoint(worker_id="w1", hijack_id="h1", request=req))
-    assert heartbeat_calls == [(sentinel_hub, "w1", "h1", req)]
+    result = await _run(heartbeat_endpoint(http_request="asks", worker_id="w1", hijack_id="h1", request=req))
+    assert heartbeat_calls == [(sentinel_hub, "asks", "w1", "h1", req)]
     assert result == {"ok": "heartbeat"}
 
     snapshot_endpoint = routes_by_path["/worker/{worker_id}/hijack/{hijack_id}/snapshot"].endpoint

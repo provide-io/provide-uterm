@@ -503,25 +503,26 @@ def agent(who: Principal = ALICE, *, own: bool = True) -> Visit:
     return Visit("s1", AGENT, {"uterm_principal": who} | ({AGENT_TOKEN: "run"} if own else {}))
 
 
-@pytest.mark.parametrize("how", ["revoked", "rotated", "expired", "there is none"])
-async def test_an_agent_ends_with_the_token_it_came_with(how: str) -> None:
+@pytest.mark.parametrize("how", ["revoked", "rotated", "there is none"])
+async def test_an_agent_ends_when_its_token_is_taken_back(how: str) -> None:
     world = World()
     world.tokens["s1"] |= {"worker_token_hash": hash_token("run"), "expires_at": NOW + 5}
     runs = agent()
     assert world.judge.let_in(runs)
     assert not world.judge.lost(runs)
-    assert world.judge.good_for_s(runs) == 5
-    assert await world.judge.judge(runs) is None
+    # That its token expires is nothing to it, now or later.
+    for passes_s in (0, 5, 5000):
+        world.now += passes_s
+        assert world.judge.good_for_s(runs) == math.inf
+        assert not world.judge.lost(runs)
+        assert await world.judge.judge(runs) is None
     if how == "revoked":
         del world.tokens["s1"]
     elif how == "rotated":
         world.tokens["s1"]["worker_token_hash"] = hash_token("another")
-    elif how == "expired":
-        world.now += 5
     else:
         del world.tokens["s1"]["worker_token_hash"]
     assert world.judge.lost(runs)
-    assert world.judge.good_for_s(runs) == math.inf
     end = await world.judge.judge(runs)
     assert end is not None
     assert (end.code, end.reason) == (4410, "the token of this tunnel is no longer valid")

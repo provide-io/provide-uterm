@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from provide.uterm.tunnel.pty_capture import SpawnedPty
 
 from provide.uterm.cli._opener import open_named
-from provide.uterm.cli._tunnel_socket import say_ended, tunnel_socket
+from provide.uterm.cli._tunnel_socket import say_ended, say_how_long, tunnel_socket
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
@@ -226,6 +226,7 @@ def _cmd_share(args: argparse.Namespace) -> None:
     print("Sharing terminal session...")
     print(f"  View:    {share_url}")
     print(f"  Control: {control_url}")
+    say_how_long(tunnel_info)
     print()
     print("Connected. Press Ctrl+C to stop sharing.")
 
