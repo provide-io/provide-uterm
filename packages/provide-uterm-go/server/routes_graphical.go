@@ -6,6 +6,7 @@
 package server
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
@@ -302,6 +303,7 @@ func parseGraphicalTargetBody(body map[string]any) (target *graphical.Definition
 	if t.Protocol, err = getStringField(body, "protocol", graphical.ProtocolRfb); err != nil {
 		return nil, false, false, err
 	}
+	t.Protocol = cmp.Or(t.Protocol, graphical.ProtocolRfb)
 	if t.Endpoint, err = getStringPtrField(body, "endpoint"); err != nil {
 		return nil, false, false, err
 	}

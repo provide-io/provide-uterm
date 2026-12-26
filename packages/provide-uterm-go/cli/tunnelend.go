@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sshkeytext"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
 // What a time can be in the reference: from the year 1 up to the year 10000.
@@ -43,6 +44,14 @@ func whyEnded(err error) string {
 	}
 	// It is shown in a terminal, and it is not this program that has written it.
 	return strings.TrimSpace(sshkeytext.WithoutControls(closed.Reason))
+}
+
+// notOpened is the error of a command whose tunnel cannot be opened.
+func notOpened(err error) error {
+	if refused := (*tunnelclient.RefusedError)(nil); errors.As(err, &refused) {
+		return fmt.Errorf("the server does not open the tunnel: %w", err)
+	}
+	return fmt.Errorf("cannot connect to tunnel: %w", err)
 }
 
 // endedByServer is the error of a command whose tunnel the server has ended, as the

@@ -158,20 +158,18 @@ func (d *Definition) PublicCopy() *Definition {
 	return c
 }
 
-// Validate ports GraphicalTargetDefinition.Validate. It normalizes Protocol and
+// Validate ports GraphicalTargetDefinition.Validate. It normalizes
 // Endpoint in place and returns an *Error (CodeInvalid) on any violation.
 func (d *Definition) Validate() error {
 	if !namePattern.MatchString(d.TargetID) {
 		return newError(CodeInvalid, "target_id must be a safe identifier")
 	}
 
-	protocol := strings.ToLower(strings.TrimSpace(d.Protocol))
-	if _, ok := supportedProtocols[protocol]; !ok {
+	if _, ok := supportedProtocols[d.Protocol]; !ok {
 		return newError(CodeInvalid, "unsupported protocol")
 	}
-	d.Protocol = protocol
 
-	switch protocol {
+	switch d.Protocol {
 	case ProtocolRfb:
 		host, port, err := ParseRfbEndpoint(d.Endpoint)
 		if err != nil {
