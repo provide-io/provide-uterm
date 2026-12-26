@@ -37,7 +37,7 @@ from harness.matrix import ERROR, FAIL, PASS, UNSUPPORTED, Cell
 from harness.otherside import ANSWER, GOODBYE, GREETING, LAST_WORDS, LETTERS, LOGGED_IN, OTHER_SIDES, QUESTION
 from harness.scenario import schema
 
-from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, encode_control_frame
+from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
@@ -119,7 +119,7 @@ class Hosting:
             ("quiet", "connected", True, "as its state says"),
             ("quiet", "told", False, "no browser is told that it has"),
             ("answered", "seen", True, "what is typed reaches the other side, and its answer the browser"),
-            ("late", "seen", True, "whoever comes later and asks for the screen sees what the others see"),
+            ("late", "seen", True, "whoever comes later sees what the others see, without asking for it"),
         ]
         as_it_is = {"heard": self.hears, "whole": self.shows, "split": self.shows}
         steps += [
@@ -372,8 +372,7 @@ class _Session:
         parts = self._hosting.letters
         self.steps["letters"] = await browser.reads(parts)
         async with self.opened() as late:
-            # As every page does when it opens.
-            await late.socket.send(encode_control_frame({"type": "snapshot_req"}))
+            # It does not ask for the screen: whoever joins is shown it.
             await self._shows("late", late, self._hosting.answers_with)
             self.steps["letters_late"] = await late.reads(parts, on_screen=True)
         self.steps["letters_recorded"] = await self._recorded(parts)
