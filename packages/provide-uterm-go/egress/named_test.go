@@ -18,7 +18,7 @@ func TestANamedClientTakesARedirectForTheAnswer(t *testing.T) {
 		http.Redirect(w, r, "/elsewhere", http.StatusFound)
 	}))
 	defer server.Close()
-	answer, err := NamedClient().Get(server.URL)
+	answer, err := NamedClient(nil).Get(server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}

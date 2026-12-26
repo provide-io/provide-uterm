@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/client"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // BadToken is the credential presented for a step with auth "bad": a value no
@@ -130,7 +131,7 @@ func newStepRunner(opts ClientOptions) *stepRunner {
 		baseURL: strings.TrimRight(opts.BaseURL, "/"),
 		token:   opts.Token,
 		obs:     obs,
-		http:    &http.Client{Transport: obs},
+		http:    egress.NamedClient(obs),
 	}
 }
 

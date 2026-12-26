@@ -57,32 +57,27 @@ func TestABrowserThatReadsSlowlyHoldsUpNobodyElse(t *testing.T) {
 	readUntil(`"pong"`)
 
 	const frames, size = 400, 64 << 10 // far more than sockets hold by themselves
-	got := make(chan int, 1)
-	go func() {
-		all := 0
-		for all < frames*size {
-			select {
-			case text := <-fast.data:
-				all += len(text)
-			case <-fast.frames:
-			case <-ctx.Done():
-				got <- all
-				return
-			}
-		}
-		got <- all
-	}()
-	began := time.Now()
-	for range frames {
+	printing := time.Duration(0)
+	for frame := range frames {
+		began := time.Now()
 		if err := ts.hub.Broadcast(ctx, "s1", map[string]any{"type": "term", "data": strings.Repeat(".", size)}); err != nil {
 			t.Fatal(err)
 		}
+		printing += time.Since(began)
+		// The other one has read this before the next comes: one that falls behind, as
+		// it may on a busy machine, would rightly get a screen instead.
+		for got := 0; got < size; {
+			select {
+			case text := <-fast.data:
+				got += len(text)
+			case <-fast.frames:
+			case <-ctx.Done():
+				t.Fatalf("the other browser got %d of %d characters of frame %d", got, size, frame)
+			}
+		}
 	}
-	if took := time.Since(began); took > outboxHoldUp*5 {
-		t.Errorf("printing took %s", took)
-	}
-	if all := <-got; all != frames*size {
-		t.Errorf("the other browser got %d of %d characters", all, frames*size)
+	if printing > outboxHoldUp*5 {
+		t.Errorf("printing took %s", printing)
 	}
 	if read := readUntil("the last screen"); read >= frames {
 		t.Errorf("%d frames came before the last screen", read)
