@@ -46,9 +46,9 @@ which a session is used:
 4. type an accented letter, a wide one and an emoji. The other side says which
    bytes it heard, and prints the three, once whole and once cut in the middle
    of each;
-5. open a second browser, which asks for the screen as every page does, and see
-   the same answer and the same letters there; then find them in the recording,
-   with what was typed;
+5. open a second browser, which does not ask for the screen, and see the same
+   answer and the same letters there; then find them in the recording, with what
+   was typed;
 6. have the other side end, see its last words, and see what becomes of the
    session: it stays over, and does not begin its program anew by itself;
 7. start it again, and see the other side come back in the browser that stayed;
