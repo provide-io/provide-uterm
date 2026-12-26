@@ -127,7 +127,10 @@ func (s *Server) handleSessionMode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAnalyzeSession(w http.ResponseWriter, r *http.Request) {
-	id, _, ok := s.sessionFor(w, r, s.deps.Authz.CanReadSessionWithoutLink)
+	// It gives the session's worker something to do, which is more than watching.
+	id, _, ok := s.sessionFor(w, r, func(p *serverauth.Principal, def *serverconfig.SessionDefinition) bool {
+		return s.deps.Authz.Belongs(p, def) && s.deps.Authz.CanReadSessionWithoutLink(p, def)
+	})
 	if !ok {
 		return
 	}
@@ -232,7 +235,7 @@ func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 	// The hub redacts what enters its ring; the audit log gets that copy too.
 	evt, _ := s.deps.Hub.AppendEventData(r.Context(), id, "annotation", ann.Data()) // never fails
 	annotated, _ := evt["data"].(map[string]any)
-	s.audit(r, "session.annotate", id, annotated)
+	s.audit(r, "session.annotate", id, s.sessionTenant(id), annotated)
 	writeJSON(w, http.StatusOK, map[string]any{"ts": ts, "seq": evt["seq"]})
 }
 

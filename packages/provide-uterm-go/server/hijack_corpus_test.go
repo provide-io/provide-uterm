@@ -129,6 +129,8 @@ func TestHijackLeaseCorpus(t *testing.T) {
 		Name         string
 		AcquiredBy   *string `json:"acquired_by"`
 		SessionOwner string  `json:"session_owner"`
+		Tenant       *string
+		HisTenant    *string `json:"requester_tenant"`
 		Requester    string
 		Admin        bool
 		Status       int
@@ -137,14 +139,21 @@ func TestHijackLeaseCorpus(t *testing.T) {
 	for _, row := range rows {
 		// Whoever is no admin may still hijack this one session, which is what
 		// lets a stranger reach the release at all.
-		sessionAdmin := func(subject string) map[string]string {
+		signedIn := func(subject string, tenant *string) map[string]string {
 			headers := as(subject, "admin")
+			if tenant != nil {
+				headers["X-Tenant"] = *tenant
+			}
+			return headers
+		}
+		sessionAdmin := func(subject string, tenant *string) map[string]string {
+			headers := signedIn(subject, tenant)
 			headers["X-Admin-Session-Scope"] = "w1"
 			return headers
 		}
-		requester := sessionAdmin(row.Requester)
+		requester := sessionAdmin(row.Requester, row.HisTenant)
 		if row.Admin {
-			requester = as(row.Requester, "admin")
+			requester = signedIn(row.Requester, row.HisTenant)
 		}
 		status := 0
 		var ts *testServer
@@ -165,8 +174,9 @@ func TestHijackLeaseCorpus(t *testing.T) {
 		})
 		ts.setupWorker(t, "w1")
 		ts.reg.add("w1", row.SessionOwner, "public")
+		ts.reg.inTenant("w1", row.Tenant)
 		if row.AcquiredBy != nil {
-			ts.do("POST", "/worker/w1/hijack/acquire", `{}`, sessionAdmin(*row.AcquiredBy))
+			ts.do("POST", "/worker/w1/hijack/acquire", `{}`, sessionAdmin(*row.AcquiredBy, row.Tenant))
 		} else {
 			// Every caller of this port's route is signed in; only the hub's
 			// own API can make a lease nobody owns.

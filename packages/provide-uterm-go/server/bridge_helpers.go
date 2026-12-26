@@ -85,7 +85,7 @@ func (s *Server) redactedSnapshot(
 		return nil, true
 	}
 	redacted, err := s.deps.Hub.Router.RedactSnapshotForRecipient(
-		r.Context(), workerID, snapshot, &browserConn{principal: principalOf(r)})
+		r.Context(), workerID, snapshot, s.readerOf(r, workerID))
 	if err != nil {
 		s.logger.Warn("snapshot_output_policy_unavailable", "worker_id", workerID, "error", err.Error())
 		detailError(w, http.StatusServiceUnavailable, outputPolicyUnavailable)

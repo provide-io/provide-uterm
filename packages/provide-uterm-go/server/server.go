@@ -207,7 +207,7 @@ func (a fanoutAuthorizer) CanReadMember(ctx context.Context, p *serverauth.Princ
 		return false
 	}
 	definition, ok := a.registry.GetDefinition(ctx, workerID)
-	return ok && a.authz.CanReadSession(p, definition)
+	return ok && a.authz.Belongs(p, definition) && a.authz.CanReadSession(p, definition)
 }
 
 // New assembles a Server from deps. It validates required dependencies, builds
@@ -263,6 +263,7 @@ func New(deps Deps) (*Server, error) {
 		sharePatterns: shareSessionPatterns(&deps.Config.UI),
 	}
 	deps.Hub.MayDecide = s.mayDecide
+	deps.Hub.State.TenantOf = s.sessionTenant
 	s.computeAllowedOrigins()
 	policy, _ := deps.Hub.PolicyGate().(fanout.PolicyGate)
 	if policy == nil && configured(deps.Config.Governance.PolicyWebhookURL) {

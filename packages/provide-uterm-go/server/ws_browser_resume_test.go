@@ -354,9 +354,7 @@ func TestBrowserWSTestMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
-	conn.SetReadLimit(1 << 20)
-	bc := &browserClient{conn: conn, frames: make(chan map[string]any, 64), data: make(chan string, 64)}
-	go bc.readLoop(ctx)
+	bc := newBrowserClient(ctx, conn)
 	defer func() { _ = bc.conn.Close(websocket.StatusNormalClosure, "") }()
 
 	hello := bc.waitFrame(t, "hello", 5*time.Second)

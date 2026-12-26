@@ -107,6 +107,7 @@ func startLitevirtGRPC(t *testing.T) string {
 func TestGUIAttachMemorySuccess(t *testing.T) {
 	ts := attachTestServer(t, memoryTarget("gt-mem", "acme"))
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 
 	rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-mem"}`, tenantHeaders("admin", "acme"))
 	if rec.Code != http.StatusOK {
@@ -132,6 +133,7 @@ func TestGUIAttachLitevirtRegistryDriven(t *testing.T) {
 	}
 	ts := attachTestServer(t, tgt)
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 
 	rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-lv"}`, tenantHeaders("admin", "acme"))
 	if rec.Code != http.StatusOK {
@@ -156,6 +158,7 @@ func TestGUIAttachLitevirtMetadataEndpointBlocked(t *testing.T) {
 	}
 	ts := attachTestServer(t, tgt)
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-meta"}`, tenantHeaders("admin", "acme"))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("metadata attach = %d %s (want 403)", rec.Code, rec.Body.String())
@@ -165,6 +168,7 @@ func TestGUIAttachLitevirtMetadataEndpointBlocked(t *testing.T) {
 func TestGUIAttachUnknownTarget404(t *testing.T) {
 	ts := attachTestServer(t, memoryTarget("gt-mem", "acme"))
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"nope"}`, tenantHeaders("admin", "acme"))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown target = %d %s", rec.Code, rec.Body.String())
@@ -175,6 +179,7 @@ func TestGUIAttachCapabilityDenied403(t *testing.T) {
 	// Viewer lacks graphical.session.attach → 403 before the hijack gate.
 	ts := attachTestServer(t, memoryTarget("gt-mem", "acme"))
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-mem"}`, tenantHeaders("viewer", "acme"))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("viewer attach = %d", rec.Code)
@@ -185,6 +190,7 @@ func TestGUIAttachHijackDenied403(t *testing.T) {
 	// Operator has graphical.session.attach but not session.control.hijack → 403.
 	ts := attachTestServer(t, memoryTarget("gt-mem", "acme"))
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-mem"}`, tenantHeaders("operator", "acme"))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("operator attach = %d", rec.Code)
@@ -195,6 +201,7 @@ func TestGUIAttachCrossTenantDenied404(t *testing.T) {
 	// Target belongs to tenant "acme"; admin scoped to "beta" cannot see it → 404.
 	ts := attachTestServer(t, memoryTarget("gt-mem", "acme"))
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("beta"))
 	rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-mem"}`, tenantHeaders("admin", "beta"))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("cross-tenant attach = %d %s", rec.Code, rec.Body.String())
@@ -232,6 +239,7 @@ func TestGUIAttachRfbUnreachableConsole502(t *testing.T) {
 	}
 	ts := attachTestServer(t, rfb)
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-rfb"}`, tenantHeaders("admin", "acme"))
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("unreachable rfb attach = %d %s", rec.Code, rec.Body.String())
@@ -247,6 +255,7 @@ func TestGUIAttachRfbCloudMetadataRefusedBeforeDial(t *testing.T) {
 	}
 	ts := attachTestServer(t, rfb)
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-meta"}`, tenantHeaders("admin", "acme"))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("metadata rfb attach = %d %s", rec.Code, rec.Body.String())
@@ -256,6 +265,7 @@ func TestGUIAttachRfbCloudMetadataRefusedBeforeDial(t *testing.T) {
 func TestGUIAttachMissingTargetID422(t *testing.T) {
 	ts := attachTestServer(t, memoryTarget("gt-mem", "acme"))
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	rec := ts.do("POST", "/worker/w1/gui/attach", `{}`, tenantHeaders("admin", "acme"))
 	if rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("missing target_id = %d", rec.Code)
@@ -266,6 +276,7 @@ func TestGUIAttachNoTenantScope403(t *testing.T) {
 	// Admin without a tenant claim: capability + hijack pass, but no tenant scope.
 	ts := attachTestServer(t, memoryTarget("gt-mem", "acme"))
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-mem"}`, adminHeaders())
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("no-tenant attach = %d %s", rec.Code, rec.Body.String())

@@ -31,7 +31,7 @@ func TestADeletedSessionLeavesNoConsole(t *testing.T) {
 		}
 		return s.hub.Registry.Console("one") != nil
 	}}.answer(t, document{
-		"sessions": []any{document{"session_id": "one", "connector_type": "shell", "auto_start": false}},
+		"sessions": []any{document{"session_id": "one", "tenant_id": "acme", "connector_type": "shell", "auto_start": false}},
 		"graphical_targets": []any{document{"target_id": "screen", "tenant_id": "acme", "protocol": "memory",
 			"width": 8, "height": 8}},
 	})

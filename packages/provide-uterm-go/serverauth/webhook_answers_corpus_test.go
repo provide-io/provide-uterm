@@ -74,6 +74,7 @@ func TestWhoAnAnswerNamesCorpus(t *testing.T) {
 			Answer    json.RawMessage
 			Principal *struct {
 				SubjectID   string  `json:"subject_id"`
+				TenantID    *string `json:"tenant_id"`
 				DisplayName *string `json:"display_name"`
 				Roles       []string
 				Scopes      []string
@@ -96,7 +97,7 @@ func TestWhoAnAnswerNamesCorpus(t *testing.T) {
 		var want *Principal
 		if named := row.Principal; named != nil {
 			want = &Principal{
-				SubjectID: named.SubjectID, DisplayName: named.DisplayName, Claims: named.Claims,
+				SubjectID: named.SubjectID, TenantID: named.TenantID, DisplayName: named.DisplayName, Claims: named.Claims,
 				Roles: NewSet(named.Roles...), Scopes: NewSet(named.Scopes...),
 			}
 		}

@@ -25,16 +25,13 @@ const GenesisHash = "00000000000000000000000000000000000000000000000000000000000
 // recordKeys are the fields of every audit record: all of them and no others.
 // Mirrors _RECORD_KEYS.
 var recordKeys = []string{
-	"seq", "ts", "mono_ns", "action", "principal",
-	"session_id", "source_ip", "detail", "prev_hash", "record_hash",
+	"seq", "ts", "mono_ns", "action", "principal", "tenant_id",
+	"session_id", "session_tenant_id", "source_ip", "detail", "prev_hash", "record_hash",
 }
 
 // payloadKeys are the fields covered by the record hash (every field EXCEPT the
 // record's own hash). Mirrors _canonical_payload.
-var payloadKeys = []string{
-	"seq", "ts", "mono_ns", "action", "principal",
-	"session_id", "source_ip", "detail", "prev_hash",
-}
+var payloadKeys = recordKeys[:len(recordKeys)-1]
 
 // Result is the outcome of verifying an audit chain. Mirrors VerifyResult.
 type Result struct {

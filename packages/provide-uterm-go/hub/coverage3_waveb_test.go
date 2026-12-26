@@ -14,7 +14,7 @@ import (
 func TestBrowserPrincipalTypedNil(t *testing.T) {
 	ws := newBrowserWS("x")
 	ws.principal = (*Principal)(nil) // typed nil inside the interface
-	mustEqual(t, browserPrincipalSubjectID(ws), (*string)(nil), "typed-nil principal exempt")
+	mustEqual(t, browserPrincipal(ws), (*Principal)(nil), "typed-nil principal exempt")
 }
 
 func TestRollbackNoPrincipal(t *testing.T) {

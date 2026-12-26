@@ -37,14 +37,14 @@ func TestWSBrowserFanoutSendRouted(t *testing.T) {
 	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{
 		GroupID: "grp", Name: "g", WorkerIDs: []string{"wx", "wy"},
 		Mode: "parallel", QuiesceMS: 20, MaxResponseMS: 50, DivergenceThreshold: 0.8,
-	}, "admin1"); err != nil {
+	}, "/admin1"); err != nil {
 		t.Fatalf("create owned group: %v", err)
 	}
 	// A group owned by someone else — admin1 must not be able to fan-out to it.
 	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{
 		GroupID: "other", Name: "o", WorkerIDs: []string{"wz"},
 		Mode: "parallel", QuiesceMS: 20, MaxResponseMS: 50, DivergenceThreshold: 0.8,
-	}, "bob"); err != nil {
+	}, "/bob"); err != nil {
 		t.Fatalf("create other group: %v", err)
 	}
 
@@ -101,7 +101,7 @@ func TestWSBrowserFanoutSendRequiresGlobalAdminWithoutWorkerInput(t *testing.T) 
 	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{
 		GroupID: "viewer-group", Name: "g", WorkerIDs: []string{"fanout-target"},
 		Mode: "parallel", QuiesceMS: 20, MaxResponseMS: 50, DivergenceThreshold: 0.8,
-	}, "scoped1"); err != nil {
+	}, "/scoped1"); err != nil {
 		t.Fatalf("create scoped-admin group: %v", err)
 	}
 
@@ -150,7 +150,7 @@ func TestWSBrowserFanoutSendTakesOnlyText(t *testing.T) {
 	if _, err := d.srv.fanout.CreateGroup(&fanout.Group{
 		GroupID: "grp", Name: "g", WorkerIDs: []string{"wx"},
 		Mode: "parallel", QuiesceMS: 20, MaxResponseMS: 50, DivergenceThreshold: 0.8,
-	}, "admin1"); err != nil {
+	}, "/admin1"); err != nil {
 		t.Fatal(err)
 	}
 	for _, value := range []any{nil, 5, true, []any{"grp"}, map[string]any{"a": "grp"}} {
@@ -195,7 +195,7 @@ func TestSocketSendsAreAudited(t *testing.T) {
 	groupID := row.Records[0].Detail["group_id"].(string)
 	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{
 		GroupID: groupID, WorkerIDs: []string{"wx"}, Mode: "parallel", QuiesceMS: 1, MaxResponseMS: 1,
-	}, "admin1"); err != nil {
+	}, "/admin1"); err != nil {
 		t.Fatal(err)
 	}
 	base, stop := wsServer(t, ts)

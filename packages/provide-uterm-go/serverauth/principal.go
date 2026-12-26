@@ -112,6 +112,12 @@ func (p *Principal) WithLink(link *Principal) *Principal {
 	return &both
 }
 
+// NamesSession reports whether this is a grant for that one session: a share or control
+// link, or an admin of it alone.
+func (p *Principal) NamesSession(sessionID string) bool {
+	return p.AdminSessionScope != nil && *p.AdminSessionScope == sessionID || strings.HasPrefix(p.SubjectID, "share:"+sessionID+":")
+}
+
 // Name returns DisplayName when set, else SubjectID (Principal.name property).
 func (p *Principal) Name() string {
 	if p.DisplayName != nil && *p.DisplayName != "" {

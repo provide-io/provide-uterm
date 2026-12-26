@@ -46,13 +46,15 @@ func emptyNil(text string) any {
 	return text
 }
 
-func (h *TermHub) mayDecide(ws BrowserConn, role string) bool {
-	return role == "admin" && h.MayDecide != nil && h.MayDecide(ws)
+func (h *TermHub) mayDecide(ws BrowserConn, role string, request *ApprovalRequest) bool {
+	return role == "admin" && h.MayDecide != nil && h.MayDecide(ws, request)
 }
 
 // tellOfApproval sends the browsers of workerID one of two frames, by whether they
-// can decide; nil is none.
-func (h *TermHub) tellOfApproval(ctx context.Context, workerID string, deciders, others map[string]any) error {
+// can decide about request; nil is none. Whoever only watches hears of neither.
+func (h *TermHub) tellOfApproval(
+	ctx context.Context, workerID string, request *ApprovalRequest, deciders, others map[string]any,
+) error {
 	toDeciders, err := encodeBrowserFrame(deciders)
 	if err != nil {
 		return err
@@ -65,10 +67,10 @@ func (h *TermHub) tellOfApproval(ctx context.Context, workerID string, deciders,
 	payloads := map[BrowserConn]string{}
 	for _, browser := range h.startedBrowsers(workerID) {
 		payload := toOthers
-		if h.mayDecide(browser.ws, browser.role) {
+		if h.mayDecide(browser.ws, browser.role, request) {
 			payload = toDeciders
 		}
-		if payload != "" {
+		if payload != "" && !OnlyWatches(browser.ws) {
 			payloads[browser.ws] = payload
 			told = append(told, browser)
 		}
@@ -96,7 +98,7 @@ func (h *TermHub) startedBrowsers(workerID string) []browserRole {
 
 // announceHold tells everybody in the session of request that it waits.
 func (h *TermHub) announceHold(ctx context.Context, request *ApprovalRequest) error {
-	return h.tellOfApproval(ctx, request.WorkerID,
+	return h.tellOfApproval(ctx, request.WorkerID, request,
 		approvalPendingFrame(request, request.Command),
 		approvalPendingFrame(request, WithoutSecrets(request.Command)))
 }
@@ -106,7 +108,7 @@ func (h *TermHub) announceHold(ctx context.Context, request *ApprovalRequest) er
 func (h *TermHub) AnnounceFanoutHold(ctx context.Context, request *ApprovalRequest) {
 	ctx = context.WithoutCancel(ctx) // whoever sent it need not stay for that
 	for _, workerID := range request.WorkerIDs {
-		_ = h.tellOfApproval(ctx, workerID, approvalPendingFrame(request, request.Command), nil)
+		_ = h.tellOfApproval(ctx, workerID, request, approvalPendingFrame(request, request.Command), nil)
 	}
 }
 
@@ -115,7 +117,7 @@ func (h *TermHub) AnnounceFanoutHold(ctx context.Context, request *ApprovalReque
 func (h *TermHub) AnnounceFanoutOutcome(ctx context.Context, request *ApprovalRequest, outcome, detail string) {
 	ctx = context.WithoutCancel(ctx)
 	for _, workerID := range request.WorkerIDs {
-		_ = h.tellOfApproval(ctx, workerID, outcomeFrame(request, outcome, detail), nil)
+		_ = h.tellOfApproval(ctx, workerID, request, outcomeFrame(request, outcome, detail), nil)
 		h.keepOutcome(ctx, workerID, request, outcome, detail)
 	}
 }
@@ -123,7 +125,7 @@ func (h *TermHub) AnnounceFanoutOutcome(ctx context.Context, request *ApprovalRe
 // announceOutcome tells everybody in the session of request what became of it.
 func (h *TermHub) announceOutcome(ctx context.Context, request *ApprovalRequest, outcome, detail string) error {
 	h.keepOutcome(ctx, request.WorkerID, request, outcome, detail)
-	return h.Router.Broadcast(ctx, request.WorkerID, outcomeFrame(request, outcome, detail))
+	return h.Router.broadcastToThePeople(ctx, request.WorkerID, outcomeFrame(request, outcome, detail))
 }
 
 func outcomeFrame(request *ApprovalRequest, outcome, detail string) map[string]any {
@@ -138,15 +140,15 @@ func (h *TermHub) keepOutcome(ctx context.Context, workerID string, request *App
 }
 
 // ShowPendingApprovals shows ws, which just connected to workerID as role, what
-// waits there, if it can decide.
+// waits there and it can decide.
 func (h *TermHub) ShowPendingApprovals(ctx context.Context, workerID string, ws BrowserConn, role string) {
 	waiting := slices.DeleteFunc(h.Approvals.PendingApprovals(), func(request *ApprovalRequest) bool {
 		return request.WorkerID != workerID && !slices.Contains(request.WorkerIDs, workerID)
 	})
-	if len(waiting) == 0 || !h.mayDecide(ws, role) {
-		return
-	}
 	for _, listed := range waiting {
+		if !h.mayDecide(ws, role, listed) {
+			continue
+		}
 		// It may have been decided while the one before it was sent, and ws was told
 		// so then.
 		request := h.Approvals.Get(listed.ID)

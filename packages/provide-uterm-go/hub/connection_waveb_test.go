@@ -214,7 +214,7 @@ func TestRegisterBrowserPrincipalQuota(t *testing.T) {
 		t.Fatalf("expected 1008 quota rejection, got %v", err)
 	}
 	h.lock.Lock()
-	count := h.principalBrowserCounts["alice"]
+	count := h.principalBrowserCounts["/alice"]
 	h.lock.Unlock()
 	mustEqual(t, count, 1, "count stays at 1 after rejection")
 }
@@ -253,7 +253,7 @@ func TestRegisterBrowserRollbackOnResumeError(t *testing.T) {
 		t.Fatal("expected resume store error")
 	}
 	h.lock.Lock()
-	_, counted := h.principalBrowserCounts["bob"]
+	_, counted := h.principalBrowserCounts["/bob"]
 	h.lock.Unlock()
 	mustFalse(t, counted, "quota rolled back on failure")
 }
