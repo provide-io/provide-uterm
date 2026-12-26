@@ -7,8 +7,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 The TypeScript port of the provide-uterm terminal session platform: libraries
 that are wire-compatible with the Python reference, held to 100% line, branch,
-and function coverage, and a server on top of them that serves the session core
-(`partial`; [what it serves](#the-server)). It runs on Node.js >= 26
+and function coverage, and on top of them the command `uterm-ts` and a server
+(`partial`; [what it serves and what not](#the-server)). It runs on Node.js >= 26
 (`engines.node`) and is built with TypeScript 7.
 
 Label vocabulary (`served`, `unserved`, `unsupported`, `partial`, `N/A`):
@@ -88,14 +88,20 @@ sign-in and the capture library are refused.
 It does **not** serve:
 
 - litevirt consoles;
-- PAM capture, previous sessions, or any state that outlives the process
-  except the recordings.
+- PAM logins and their capture;
+- previous sessions, or any state that outlives the process except the
+  recordings, the audit log and the connection profiles;
+- a fleet of agents: there is no counterpart of `uterm-manager`.
 
 Some of these exist here as tested libraries.
 
+### The other commands
+
+`uterm-ts --help` lists them, and `uterm-ts COMMAND --help` says what one takes.
+
 `uterm-ts proxy HOST PORT` puts a telnet host in a browser, and
 `uterm-ts listen WS_URL` a terminal of a server within reach of telnet clients.
-Both say with `--help` what else they take. `listen` differs from the reference
+`listen` differs from the reference
 in three ways: it has no SSH listener, whose login
 [is being rebuilt](../../docs/ard-ssh-gateway-login.md); what a client types
 while it is being asked for its terminal is kept; and connections, idle sessions
@@ -119,7 +125,12 @@ latest 5,000 requests are kept, and at most 64 MiB of them.
 `uterm-ts audit verify PATH` checks an audit log against its hash chain, and with
 `--expected-seq` and `--expected-hash` that it ends where it should.
 
-### Adding to it
+### In a container
+
+`docker/Dockerfile.typescript` makes an image of the server with the web
+interface; [`docker/README.md`](../../docker/README.md) says how to run it.
+
+### Adding to the server
 
 Each part is a `ServerFeature` in a file of its own, with its routes, its
 WebSockets and its background work, and one line in

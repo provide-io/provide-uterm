@@ -13,8 +13,8 @@ the scope/de-scope source of truth for multi-language security parity.
 
 ## TypeScript runtime status
 
-`uterm-ts server` of `packages/provide-uterm-ts` serves the session core of
-this matrix from Node, over HTTP and WebSockets:
+`uterm-ts server` of `packages/provide-uterm-ts` serves this matrix from Node,
+over HTTP and WebSockets, but for what is named below the table:
 
 | Surface | TypeScript routes |
 |---|---|
@@ -36,17 +36,20 @@ this matrix from Node, over HTTP and WebSockets:
 | Tunnels and share links | `POST /api/connect`, `POST /api/tunnels`, `DELETE` and `POST …/rotate` of `/api/tunnels/{id}/tokens`, and `/s/{id}`, which exchanges a link for a cookie; `WS /tunnel/{id}`, with the exchanges of a web server that is inspected or intercepted |
 | Operations | `/api/metrics`, `/api/metrics/prometheus`, `/api/security-posture`; the counters need credentials too |
 
-Sessions run on the `shell`, `telnet`, `ssh`, `websocket` and `pty` connectors.
-It does not serve litevirt consoles, sessions
-kept across a restart, or PAM capture. It authenticates in every mode of the
-reference, webhook included. It refuses to start with a setting whose protection it does not implement; the
+Sessions run on the `shell`, `telnet`, `ssh`, `websocket`, `pty` and `ushell`
+connectors. It does not serve litevirt consoles, sessions kept across a restart,
+or PAM logins and their capture. It authenticates in every mode of the
+reference, webhook included. It refuses to start with a setting whose protection
+it does not implement; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 
 It is a server of the live matrix (`conformance/live`), and
-`UTERM_TEST_BACKEND=typescript` runs the browser suites against it. Those of
-hijack, resume, recovery, reconnection and DeckMux pass; the ones that need
-`uterm proxy` wait for it,
-and so does its place in the CI job `multi-backend-playwright`.
+`UTERM_TEST_BACKEND=typescript` runs the browser suites against it. CI does both,
+in the jobs `live-matrix` and `multi-backend-playwright`.
+
+`uterm-ts` has every command of `uterm`: `server`, `proxy`, `listen`, `share`,
+`tunnel`, `inspect`, `watch` and `audit`. Its `listen` has no SSH listener, whose
+login [is being rebuilt](./ard-ssh-gateway-login.md) for every language.
 
 ## Multi-session fan-out
 
