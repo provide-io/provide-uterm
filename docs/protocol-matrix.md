@@ -133,7 +133,7 @@ A pass is `Authorization: UtermGateway TOKEN`; the corpora are `gatewaypass`,
 | Surface | Python | Elsewhere |
 |---|---|---|
 | `/docs`, `/redoc` and `/openapi.json` | served; they come with the web framework | not there |
-| A host name to listen on that has several addresses, as `localhost` has | listens on all of them | TypeScript: on its IPv4 address |
+| A host name to listen on that has several addresses, as `localhost` has | listens on all of them | Rust and TypeScript: on its IPv4 address |
 | Half of a character in what a client sends (`"\ud800"` in JSON) | becomes `?` | Go: becomes U+FFFD |
 | `render` in a `ushell` session | PNG, APNG, GIF, JPEG, WebP, BMP, TIFF and more | Go: PNG, APNG, GIF and JPEG. Rust: all but a TIFF in YCbCr or Lab colours. TypeScript: also WebP, BMP and TIFF, with the exceptions its README names. What is not read is refused by name |
 
