@@ -25,8 +25,8 @@ export const MAX_UNSENT_BYTES = 16 * 1024 * 1024;
 /** How often a peer is asked whether it is still there, and how long it has to answer. */
 export const PING_INTERVAL_MS = 20_000;
 
-/** How long a peer has to answer a close, in milliseconds. */
-const CLOSE_TIMEOUT_MS = 5000;
+/** How long a peer has to answer a close, in milliseconds. A server that ends waits no longer for any. */
+export const CLOSE_TIMEOUT_MS = 5000;
 
 /** What a peer is told when the server stops: to come back to the next one. */
 const SERVICE_RESTART = 1012;

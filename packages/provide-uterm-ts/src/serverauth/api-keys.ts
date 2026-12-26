@@ -166,6 +166,17 @@ export class ApiKeyStore {
     return this.#keys.get(keyId)?.tenantId;
   }
 
+  /**
+   * Until when a key is good, in wall-clock seconds: long ago once it was revoked.
+   *
+   * No key is forgotten here, so an id that is not known is a name that somebody
+   * else gave, and nothing here ends it.
+   */
+  goodUntil(keyId: string): number {
+    const { revoked = false, expiresAt = Number.POSITIVE_INFINITY } = this.#keys.get(keyId) ?? {};
+    return revoked ? Number.NEGATIVE_INFINITY : expiresAt;
+  }
+
   /** The live keys one tenant owns. Nothing for a tenant that is not one. */
   listKeysForTenant(tenantId: string): ApiKey[] {
     const tenant = canonicalTenantId(tenantId);

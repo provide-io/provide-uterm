@@ -140,8 +140,7 @@ describe("a setting that must not be ignored", () => {
     const warn = vi.fn<Logger["warn"]>();
     const document = {
       server: { title: "x" },
-      session_persistence: { previous_keep_days: 7, state_dir: "/x" },
-      pam: { notify_socket: "/run/x" },
+      pam: { require_peer_uids: [0] },
     };
     let message = "";
     try {
@@ -149,10 +148,7 @@ describe("a setting that must not be ignored", () => {
     } catch (error) {
       ({ message } = error as Error);
     }
-    expect(message.split("\n").map((line) => line.split(":")[0])).toEqual([
-      "pam.notify_socket",
-      "session_persistence.previous_keep_days",
-    ]);
+    expect(message.split("\n").map((line) => line.split(":")[0])).toEqual(["pam.require_peer_uids"]);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -176,12 +172,6 @@ describe("a setting without effect", () => {
     expect(JSON.stringify(told)).not.toContain("telltale");
   });
 
-  it("is an empty text too, where there is a text by default", () => {
-    expect(warningsOf({ pam: { auto_session_command: "" } }).map(([fields]) => fields.name)).toEqual([
-      "pam.auto_session_command",
-    ]);
-  });
-
   it("is said for each session that has it", () => {
     const sessions = [{ session_id: "a", presence: true }, { session_id: "b" }, { session_id: "c", presence: true }];
     expect(warningsOf({ sessions }).map(([fields]) => fields.session_id)).toEqual(["a", "c"]);
@@ -190,7 +180,7 @@ describe("a setting without effect", () => {
   it("is said to the server's own log when nobody brings one", () => {
     const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     try {
-      bootstrapServer({ document: { pam: { auto_session_command: "x" } } });
+      bootstrapServer({ document: { tunnel: { token_transport: "both" } } });
       expect(write.mock.calls.join("")).toContain("provide.uterm.server.config");
     } finally {
       write.mockRestore();

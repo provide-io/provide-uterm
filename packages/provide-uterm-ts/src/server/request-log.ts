@@ -5,6 +5,7 @@
 
 /** Counts and logs each request, and names it. */
 
+import { legibleFingerprints } from "../sshlogin/index.ts";
 import type { Logger } from "../telemetry/index.ts";
 import type { SessionHub } from "./session-hub.ts";
 
@@ -25,7 +26,8 @@ export async function loggedRequest(
   const sent = request.headers.get("x-request-id");
   const requestId = sent !== null && REQUEST_ID.test(sent) ? sent : crypto.randomUUID();
   // The path is as sent, percent-encoded.
-  const line = { request_id: requestId, method: request.method, path: new URL(request.url).pathname };
+  const path = legibleFingerprints(new URL(request.url).pathname);
+  const line = { request_id: requestId, method: request.method, path };
   const started = performance.now();
   store.metric("http_requests_total");
   let response: Response;

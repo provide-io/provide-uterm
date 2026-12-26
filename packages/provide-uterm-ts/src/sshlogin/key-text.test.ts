@@ -14,6 +14,7 @@ import {
   MIN_RSA_BITS,
   parsePublicKey,
   SshKeyTextError,
+  wireStrings,
   withoutControls,
 } from "./index.ts";
 
@@ -62,6 +63,41 @@ describe("the line of a key", () => {
     expect(cleanName(`a${" ".repeat(1_000_000)}b`)).toBeUndefined();
   });
 
+  /** The line of an RSA key of these numbers. */
+  const rsa = (...numbers: Buffer[]) => {
+    const parts = [Buffer.from("ssh-rsa"), ...numbers].flatMap((part) => {
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(part.length);
+      return [length, part];
+    });
+    return `ssh-rsa ${Buffer.concat(parts).toString("base64")}`;
+  };
+  const EXPONENT = Buffer.from([1, 0, 1]);
+  /** 3072 bits, of which the first and the last are set. */
+  const modulus = Buffer.concat([Buffer.from([0x80]), Buffer.alloc(382), Buffer.from([1])]);
+  const positive = Buffer.concat([Buffer.from([0]), modulus]);
+
+  it("may have space around it", () => {
+    const line = rsa(EXPONENT, positive);
+    expect(read(` \t${line} \n`)).toEqual(read(line));
+    expect(read(line)).toMatchObject({ key_type: "ssh-rsa", text: line });
+  });
+
+  it.each([
+    ["a negative one", [EXPONENT, modulus]],
+    ["an empty one", [Buffer.alloc(0), positive]],
+    ["one alone", [EXPONENT]],
+    ["none", []],
+    ["one more", [EXPONENT, positive, EXPONENT]],
+  ])("holds two numbers, and not %s", (_name, numbers) => {
+    expect(read(rsa(...numbers))).toMatchObject({ refused: "damaged" });
+  });
+
+  it("is made of strings, and one may be empty", () => {
+    expect(wireStrings(Buffer.alloc(4))).toEqual([Buffer.alloc(0)]);
+    expect(wireStrings(Buffer.alloc(3))).toBeUndefined();
+  });
+
   it("goes by the numbers of the other ports", () => {
     expect({
       max_line_bytes: MAX_KEY_LINE_BYTES,
@@ -76,6 +112,10 @@ describe("the name of a key", () => {
   it.each(names)("$text", ({ text, name, shown }) => {
     expect(cleanName(text) ?? null).toBe(name);
     expect(withoutControls(text)).toBe(shown);
+  });
+
+  it("loses all the space around it", () => {
+    expect(cleanName("   my  key   ")).toBe("my  key");
   });
 
   it("is none with half a character in it", () => {

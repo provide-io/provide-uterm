@@ -46,6 +46,7 @@ import {
   ResumeTokens,
   redactEventsForRecipient,
   redactForRecipient,
+  redactTextsForRecipient,
   type StartupBacklog,
   StateStore,
   WORKER_SEND_TIMEOUT_S,
@@ -55,7 +56,7 @@ import {
   withTimeout,
 } from "../hub/index.ts";
 import { RateLimiter } from "../ratelimit/index.ts";
-import { digestsMatch, type ServerPrincipal } from "../serverauth/index.ts";
+import { digestsMatch } from "../serverauth/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { ApprovalFlow } from "./approval-flow.ts";
 import type { AuthorizableSession } from "./authorization.ts";
@@ -437,21 +438,6 @@ export class SessionHub {
     }
   }
 
-  /** Close the browsers of `workerId` whose principal `chosen` picks, and say how many that were. */
-  closeBrowsers(
-    workerId: string,
-    chosen: (principal: ServerPrincipal) => boolean,
-    code: number,
-    reason: string,
-  ): number {
-    const peers = [...(this.registry.get(workerId)?.browsers.keys() ?? [])] as BrowserPeer[];
-    const leaving = peers.filter((peer) => chosen(peer.principal));
-    for (const peer of leaving) {
-      peer.close(code, reason);
-    }
-    return leaving.length;
-  }
-
   /** Tell whoever is told what happens to sessions, if anybody is. */
   report(
     event: string,
@@ -612,6 +598,11 @@ export class SessionHub {
   /** `screen` as `reader` may read it. */
   screenFor(workerId: string, screen: Record<string, unknown>, reader: Reader): Promise<Record<string, unknown>> {
     return redactForRecipient(this.outputRules, screen, { workerId, ws: reader, role: undefined }, "snapshot");
+  }
+
+  /** What a session showed, as `reader` may read it. The rules are asked for once for all of it. */
+  textsFor(workerId: string, texts: readonly string[], reader: Reader): Promise<readonly string[]> {
+    return redactTextsForRecipient(this.outputRules, texts, { workerId, ws: reader, role: undefined });
   }
 
   /** The newest events of a worker, oldest first, as `reader` may read them. */

@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { workerArrival } from "../../hub/index.ts";
 import type { Logger } from "../../telemetry/index.ts";
-import { loadGolden } from "../../testing/golden.ts";
+import { loadGolden, must } from "../../testing/golden.ts";
 import { FakeSocket, joinBrowser, joinWorker, settled, WORKER_TOKEN } from "../../testing/socket-harness.ts";
 import { SessionHub, type SessionHubOptions } from "../session-hub.ts";
 import { presentedWorkerToken, serveWorker } from "./worker-socket.ts";
@@ -21,6 +21,10 @@ const { worker_admission: ADMISSION } = loadGolden<{
     worker: boolean;
   }[];
 }>("security_identity_golden.json");
+
+const { inactive } = loadGolden<{
+  inactive: { name: string; stands: string | null; closed: { code: number; reason: string }[] }[];
+}>("hub_connection_golden.json");
 
 const {
   worker: FRAMES,
@@ -89,6 +93,20 @@ describe("letting a worker in", () => {
     expect(info).toHaveBeenCalledWith({ worker_id: "w1" }, "worker_replaced_before_registration");
     expect(hub.registry.get("w1")?.workerWs).toBe(newer);
     await newer.leave();
+  });
+
+  it.each(inactive)("closes one that is not the worker's any more: $name", async ({ stands, closed }) => {
+    const { hub } = build();
+    const worker = await joinWorker(hub);
+    if (stands !== null) {
+      await joinWorker(hub);
+    } else {
+      must(hub.registry.get("w1"), "the worker").workerWs = undefined;
+      await worker.type("still here");
+    }
+    // Without a word, the end of the conversation closes it.
+    expect([worker.closed ?? { code: 1000, reason: "" }]).toEqual(closed);
+    await worker.leave();
   });
 
   it("refuses one more than the hub holds", async () => {

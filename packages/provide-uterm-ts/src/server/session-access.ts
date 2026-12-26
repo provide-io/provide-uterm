@@ -10,13 +10,19 @@
  * may not touch a session learns nothing about whether their body was right.
  */
 
+import { CAP_GRAPHICAL_ATTACH } from "../gui/index.ts";
+import type { BrowserRole } from "../hub/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import type { AuthorizableSession } from "./authorization.ts";
+import type { Authorization } from "./authorization-service.ts";
 import { type AppServices, type RouteCall, refusal } from "./feature.ts";
 import type { Reader } from "./output-policy.ts";
 import { SessionValidationError } from "./session-body.ts";
 import { SessionConflictError, UnknownSessionError } from "./session-lifecycle.ts";
 import type { SessionDefinition, SessionRuntimeStatus } from "./session-status.ts";
+
+/** What a caller is told whom nobody knows. */
+export const UNAUTHENTICATED = "authentication required";
 
 /** What a caller is told who may not. */
 export const INSUFFICIENT_PRIVILEGES = "insufficient privileges";
@@ -66,10 +72,67 @@ export interface SessionReader extends Reader {
 /** The caller of a request, as a reader of a session it may read. */
 export async function readerOf(
   { hub }: AppServices,
-  { principal }: RouteCall,
+  { principal, visit }: RouteCall,
   session: AuthorizableSession,
 ): Promise<SessionReader> {
-  return { principal, onlyWatches: !(await hub.authorization.reaches(principal, session)) };
+  const onlyWatches = !(await hub.authorization.reaches(principal, session));
+  if (visit !== undefined) {
+    visit.onlyWatches = onlyWatches;
+  }
+  return { principal, onlyWatches };
+}
+
+/** What a browser is in a session, and whether it is there to watch and has no part in it. */
+export interface TerminalStanding {
+  role: BrowserRole;
+  onlyWatches: boolean;
+}
+
+/**
+ * What a browser of `principal` may be at the terminal of `session`, or nothing when it may not be there.
+ *
+ * A worker that connected without a session behind it has no owner and no
+ * visibility to go by, so only an admin of the whole server may watch it,
+ * unless the deployment lets others. It is of no tenant, so whoever has one at
+ * most watches it.
+ */
+export async function terminalStanding(
+  authorization: Authorization,
+  principal: ServerPrincipal,
+  session: AuthorizableSession | undefined,
+  allowAdhocObservers: boolean,
+): Promise<TerminalStanding | undefined> {
+  if (session === undefined) {
+    const isHere = principal.tenant_id === null;
+    if (isHere && (await authorization.isAdmin(principal))) {
+      return { role: "admin", onlyWatches: false };
+    }
+    if (!allowAdhocObservers) {
+      return undefined;
+    }
+    return { role: isHere && principal.roles.has("operator") ? "operator" : "viewer", onlyWatches: !isHere };
+  }
+  if (!(await authorization.canReadSession(principal, session))) {
+    return undefined;
+  }
+  const onlyWatches = !(await authorization.reaches(principal, session));
+  return { role: await authorization.browserRole(principal, session), onlyWatches };
+}
+
+/**
+ * Whether `principal` may attach a console to `session`: what `POST gui/attach`
+ * asks. The right to consoles is the caller's own; the terminal, which a console
+ * is part of, a control link drives too.
+ */
+export async function mayAttachConsole(
+  authorization: Authorization,
+  principal: ServerPrincipal,
+  session: AuthorizableSession,
+): Promise<boolean> {
+  return (
+    (await authorization.hasCapability(principal, CAP_GRAPHICAL_ATTACH)) &&
+    (await authorization.canDriveSession(principal, session, "session.control.hijack"))
+  );
 }
 
 /** What `reader` is told of a session. Whose it is, is for the people of its tenant. */

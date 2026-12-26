@@ -14,7 +14,7 @@ import {
 } from "../deckmux/protocol.ts";
 import { makeHijackStateFrame } from "../frames/index.ts";
 import { monoToWall } from "./frames.ts";
-import type { Connection, WorkerTermState } from "./models.ts";
+import type { Connection, HijackSession, WorkerTermState } from "./models.ts";
 
 /** It says something else to its owner than to the rest. */
 export const HIJACK_STATE_FRAME_TYPE = "hijack_state";
@@ -28,7 +28,7 @@ export const HIJACK_STATE_FRAME_TYPE = "hijack_state";
  * render its JSON onto the user's screen.
  */
 export function encodeBrowserFrame(message: Record<string, unknown>): string {
-  if (String(message.type ?? "") === "term") {
+  if (message.type === "term") {
     return encodeTerminalData(String(message.data ?? ""));
   }
   return encodeControlFrame(message);
@@ -96,8 +96,7 @@ export function hijackStateFrame(hub: HijackStanding, state: WorkerTermState, ws
   const isRest = hub.hasValidRestLease(state);
   // A live REST lease is the one that governs the deadline shown; the
   // dashboard expiry only applies when no REST lease is held.
-  const leaseExpiresAt =
-    isRest && state.hijackSession !== undefined ? state.hijackSession.leaseExpiresAt : state.hijackOwnerExpiresAt;
+  const leaseExpiresAt = isRest ? (state.hijackSession as HijackSession).leaseExpiresAt : state.hijackOwnerExpiresAt;
   return makeHijackStateFrame({
     hijacked: hub.isHijacked(state),
     owner: hijackOwnerLabel(hub.isDashboardHijackActive(state), isRest, state.hijackOwner === ws) ?? null,

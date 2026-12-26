@@ -6,6 +6,7 @@
 /** The WebSocket under a tunnel, from the end that has something to share. */
 
 import { once } from "node:events";
+import type { Duplex } from "node:stream";
 import { WebSocket } from "ws";
 import { WS_OPEN_TIMEOUT } from "../defaults/index.ts";
 import { decodeFrame, type TunnelFrame } from "../tunnel/index.ts";
@@ -46,12 +47,14 @@ export class TunnelEnded extends Error {
 /**
  * Open the WebSocket at `url`.
  *
+ * @param over The connection to its server, when there is one already.
  * @throws {Error} When the server does not take it, or `signal` aborts first.
  */
 export async function connectTunnelSocket(
   url: string,
   headers: Record<string, string>,
   signal: AbortSignal,
+  over?: Duplex,
 ): Promise<TunnelSocket> {
   if (!/^wss?:\/\//.test(url)) {
     throw new Error("the server names no WebSocket for the tunnel");
@@ -64,6 +67,7 @@ export async function connectTunnelSocket(
     perMessageDeflate: false,
     // Said out loud, since the environment can lower the default.
     rejectUnauthorized: true,
+    ...(over && { createConnection: () => over }),
   });
   const closed = new Promise<void>((resolve) => {
     ws.once("close", () => resolve());

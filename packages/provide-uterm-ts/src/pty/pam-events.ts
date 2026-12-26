@@ -46,6 +46,10 @@ export interface PamEvent {
   mode: PamMode;
   /** Where to reach the captured terminal, when there is one. */
   captureSocket: string | undefined;
+  /** The public keys that sshd took, as `publickey <type> <blob>`, when it says. */
+  sshAuthInfo: string[] | undefined;
+  /** When the process of the login began, in clock ticks since the system did: a pid is used again. */
+  startTicks: number | undefined;
 }
 
 /**
@@ -108,6 +112,9 @@ export function parsePamEvent(line: Uint8Array): PamEvent | undefined {
     // Narrowed rather than trusted: only this exact word reaches capture.
     mode: (data as Record<string, unknown>).mode === "capture" ? "capture" : "notify",
     captureSocket: pyTruthyString((data as Record<string, unknown>).capture_socket),
+    sshAuthInfo: textsOf((data as Record<string, unknown>).ssh_auth_info),
+    // Zero is what a sender writes that could not read it.
+    startTicks: pyInt((data as Record<string, unknown>).start_ticks ?? 0) || undefined,
   };
 }
 
@@ -141,6 +148,12 @@ export function pamPeerAllowed(peerUid: number | undefined, allowed?: readonly n
  */
 export function pamLineAcceptable(line: Uint8Array): boolean {
   return line.length <= MAX_PAM_LINE;
+}
+
+/** The texts in a list, or nothing when there are none. */
+function textsOf(value: unknown): string[] | undefined {
+  const texts = Array.isArray(value) ? value.filter((one): one is string => typeof one === "string" && one !== "") : [];
+  return texts.length > 0 ? texts : undefined;
 }
 
 /** A value as `str(x or "")` gives it: a null or a false becomes empty. */

@@ -41,9 +41,7 @@ describe("a URL with credentials in it", () => {
     ["governance.policy_webhook_url", { governance: { policy_webhook_url: at("http") } }],
     ["governance.telemetry_webhook_url", { governance: { telemetry_webhook_url: at("http") } }],
     ["recording.webhook_url", { recording: { webhook_url: at("http") } }],
-    ["pam.relay_url", { pam: { relay_url: at("https") } }],
     ["pam.relay_url", { pam: { relay_url: at("http") } }],
-    ["pam.capture_owner_hook_url", { pam: { capture_owner_hook_url: at("https") } }],
     ["security.egress_proxy_url", { security: { egress_proxy_url: at("http") } }],
     ["security.egress_proxy_url", { security: { egress_proxy_url: at("socks5") } }],
   ])("%s is named and not quoted", (name, document) => {
@@ -53,6 +51,13 @@ describe("a URL with credentials in it", () => {
     expect(words).toContain(field);
     expect(words).not.toContain(SECRET);
   });
+
+  it.each([[{ pam: { relay_url: at("https") } }], [{ pam: { capture_owner_hook_url: at("https") } }]])(
+    "is not quoted by a server that takes it: %#",
+    (document) => {
+      expect(said(document)).not.toContain(SECRET);
+    },
+  );
 
   it("is not quoted by the policy gate that cannot reach it", async () => {
     const gate = new WebhookInputPolicyGate({

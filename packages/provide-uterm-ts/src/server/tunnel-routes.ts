@@ -109,7 +109,7 @@ async function quickConnect(app: AppServices, call: RouteCall): Promise<Response
 function links(app: AppServices, call: RouteCall, tunnelId: string, grant: TunnelGrant) {
   const base = publicBaseUrl(app, call);
   return {
-    ws_endpoint: `${base.replace(/^http/, "ws")}/tunnel/${tunnelId}`,
+    ws_endpoint: `${base.replace("http", "ws")}/tunnel/${tunnelId}`,
     worker_token: grant.workerToken,
     share_url: `${base}/s/${tunnelId}?invite=${grant.shareInvite}`,
     control_url: `${base}/s/${tunnelId}?invite=${grant.controlInvite}`,

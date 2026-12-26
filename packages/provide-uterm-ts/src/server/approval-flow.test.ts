@@ -280,10 +280,12 @@ describe("a command that waits", () => {
       meanwhile = undefined;
       return HOLD(text, {} as InputPolicyContext);
     });
-    const browser = await joinBrowser(hub, { role: "operator" });
+    const principal = { ...known("eve", ["operator"]), tenant_id: "acme" };
+    const browser = await joinBrowser(hub, { role: "operator", principal });
     await browser.type("hold 1\r");
     await browser.type("hold 2\r");
     const [first] = hub.approvals.pending();
+    expect(first).toMatchObject({ submitterId: "eve", submitterTenantId: "acme" });
     const peer = first?.originBrowser as BrowserPeer;
     meanwhile = async () => void hub.heldInput.keep(peer, "ls\r");
     await hub.approvalFlow.resolve("w1", first?.id as string, true);
@@ -399,6 +401,7 @@ describe("a command that waits", () => {
       id: "stray",
       workerId: "w1",
       submitterId: "nobody",
+      submitterTenantId: null,
       command: "ls\n",
       status: "pending",
       createdAt: 1_700_000_000,
@@ -433,6 +436,7 @@ describe("who is shown a command that waits", () => {
         workerIds,
         isFanout: workerIds.length > 0,
         submitterId: "typist",
+        submitterTenantId: null,
         command: `echo ${id}\n`,
         status: "pending",
         createdAt: 1_700_000_000,
@@ -455,6 +459,7 @@ describe("who is shown a command that waits", () => {
         id,
         workerId: "w1",
         submitterId: "typist",
+        submitterTenantId: null,
         command: id,
         status: "pending",
         createdAt: 1_700_000_000,

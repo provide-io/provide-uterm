@@ -26,11 +26,10 @@ import { NullRecordingStore } from "../recording/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { stillSessions } from "../testing/sessions.ts";
-import { createServerApp, UNAUTHENTICATED_DETAIL } from "./app.ts";
+import { createServerApp } from "./app.ts";
 import { bootstrapServer, SERVER_VERSION, ServerBootstrapError } from "./bootstrap.ts";
 import { SESSION_HUB_REST_ACQUIRE_RATE, SESSION_HUB_REST_SEND_RATE } from "./session-hub.ts";
 import { SessionRegistry } from "./session-registry.ts";
-import { parseListQuery } from "./session-routes.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
 
 /** No recordings: the no-op store, which holds none. */
@@ -206,7 +205,7 @@ describe("the orderings the refusals depend on", () => {
   it("names the refusal exactly once, so no port invents its own wording", async () => {
     const { app } = server();
     expect(await (await app.handle(new Request(`${BASE}/api/sessions`))).json()).toEqual({
-      detail: UNAUTHENTICATED_DETAIL,
+      detail: "authentication required",
     });
   });
 });
@@ -421,22 +420,6 @@ describe("fetching one session", () => {
     });
     const health = (await (await app.handle(new Request(`${BASE}/api/health`))).json()) as { uptime_s: number };
     expect(health.uptime_s).toBe(0);
-  });
-});
-
-describe("reading a list query", () => {
-  it("takes the reference's own defaults when nothing was asked for", () => {
-    expect(parseListQuery(new URLSearchParams())).toEqual({
-      tag: [],
-      connector_type: undefined,
-      visibility: undefined,
-      state: undefined,
-      q: undefined,
-      sort: "created_at",
-      order: "desc",
-      limit: 50,
-      offset: 0,
-    });
   });
 });
 
