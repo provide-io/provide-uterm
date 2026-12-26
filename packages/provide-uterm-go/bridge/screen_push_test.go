@@ -6,6 +6,7 @@
 package bridge
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -81,10 +82,26 @@ func TestRepaintSendsTheScreenAtOnce(t *testing.T) {
 
 func TestAWorkerSaysFramesOfItsOwn(t *testing.T) {
 	b, _ := pushingBridge(time.Hour)
-	b.Say([]map[string]any{{"type": "worker_hello"}, {"type": "snapshot"}})
+	b.Say([]map[string]any{{"type": "worker_hello"}, {"type": "snapshot"}, {"type": "term", "data": "printed"}})
 	for _, want := range []string{"worker_hello", "snapshot"} {
 		if f := <-b.sendQ; f.control["type"] != want {
 			t.Errorf("%v, want %s", f.control, want)
 		}
+	}
+	if f := <-b.sendQ; !f.isTerm || f.data != "printed" {
+		t.Errorf("%+v, want output", f)
+	}
+}
+
+func TestTheEndOfASessionWaitsForNobodyWhoIsGone(t *testing.T) {
+	b, _ := pushingBridge(time.Hour)
+	b.sendQ = make(chan queuedFrame) // nobody takes anything
+	ended := make(chan struct{})
+	close(ended)
+	ctx, cancel := context.WithCancel(t.Context())
+	time.AfterFunc(10*time.Millisecond, cancel)
+	b.endLoop(ctx, ended)
+	if ctx.Err() == nil {
+		t.Error("said its last to nobody")
 	}
 }

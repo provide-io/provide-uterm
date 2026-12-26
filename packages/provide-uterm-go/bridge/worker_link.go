@@ -333,18 +333,23 @@ func (b *TermBridge) AttachSession() {
 		if len(raw) == 0 {
 			return
 		}
-		// The hub keeps so many characters of one event and no more, and a client
-		// that comes back reads the events: what is longer goes in pieces.
-		for data := b.encodeTermBytes(raw); data != ""; {
-			piece := screen.FirstChars(data, defaults.MaxEventDataChars)
-			if !b.enqueue(queuedFrame{isTerm: true, data: piece}) {
-				b.logger.Debug("term_bridge_drop", "worker_id", b.workerID, "reason", "queue_full")
-				break
-			}
-			data = data[len(piece):]
-		}
+		b.enqueueOutput(b.encodeTermBytes(raw))
 		b.screenChanged()
 	})
+}
+
+// enqueueOutput has what the terminal printed sent. The hub keeps so many characters of
+// one event and no more, and a client that comes back reads the events: what is longer
+// goes in pieces.
+func (b *TermBridge) enqueueOutput(data string) {
+	for data != "" {
+		piece := screen.FirstChars(data, defaults.MaxEventDataChars)
+		if !b.enqueue(queuedFrame{isTerm: true, data: piece}) {
+			b.logger.Debug("term_bridge_drop", "worker_id", b.workerID, "reason", "queue_full")
+			break
+		}
+		data = data[len(piece):]
+	}
 }
 
 // enqueue offers a frame to the send queue, dropping it (returning false) when
@@ -488,6 +493,8 @@ func (b *TermBridge) dialAndServe(
 	}
 	*attempt = 0
 	conn.SetReadLimit(int64(b.maxWSMessageBytes))
+	b.AttachSession()
+	b.enqueueHello() // before anything that the worker has to say
 	if err := b.observer.Connected(); err != nil {
 		_ = conn.CloseNow()
 		return 0, false, err
@@ -531,7 +538,7 @@ func (b *TermBridge) handlePermanentError(status int, permanentURL bool) bool {
 	return false
 }
 
-// serveConnection runs one connection lifetime: emit the handshake, then run
+// serveConnection runs one connection lifetime: offer the resume token, then run
 // the send + recv (+ optional heartbeat) goroutines until any of them exits.
 // Port of _handle_connection. It returns what ended the connection — the
 // first read, write or stream error — or nil when the bridge is stopping or the
@@ -543,8 +550,6 @@ func (b *TermBridge) serveConnection(ctx context.Context, conn *websocket.Conn) 
 	defer cancel()
 	defer func() { _ = conn.CloseNow() }()
 
-	b.AttachSession()
-	b.enqueueHello()
 	if token := b.ResumeToken(); token != "" {
 		b.enqueue(queuedFrame{control: map[string]any{"type": "resume", "token": token}})
 	}

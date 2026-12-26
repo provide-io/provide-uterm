@@ -60,7 +60,7 @@ Highlights:
 - server `routes/*` + `app/*` + `runtime` (HTTP/WS) → `server`; `audit_chain` →
   `audit`; `capture_state` / `capture_record` → `capturestate`; the egress guard
   (`conformance/EGRESS_GUARD.md`) → `egress`
-- server `connectors/*` (shell/ssh/telnet/websocket sessions) → `connectors`
+- server `connectors/*` (shell/ssh/telnet/websocket/ushell sessions) → `connectors`
 - server `bridge/fanout` (difflib-exact divergence controller) → `fanout`
 - server `gateway` (telnet/SSH listener) → `gateway`
 - server `tunnel` / `tunnel_invites` / `pam_tunnel` → `tunnel`; cli

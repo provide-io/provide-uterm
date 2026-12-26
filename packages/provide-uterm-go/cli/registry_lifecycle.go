@@ -8,6 +8,7 @@ package cli
 import (
 	"context"
 	"maps"
+	"net/http"
 	"reflect"
 	"time"
 
@@ -386,6 +387,16 @@ func withCaptureSocketMode(def serverconfig.SessionDefinition, mode int) serverc
 	}
 	config["socket_mode"] = mode
 	def.ConnectorConfig = config
+	return def
+}
+
+// withUshellWeb hands a ushell session's connector what makes its requests, over anything
+// that its stored config says.
+func withUshellWeb(def serverconfig.SessionDefinition, web http.RoundTripper) serverconfig.SessionDefinition {
+	if def.ConnectorType != "ushell" {
+		return def
+	}
+	def.ConnectorConfig = map[string]any{connectors.UshellWebKey: web}
 	return def
 }
 

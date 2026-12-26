@@ -120,7 +120,7 @@ var settingSupports = map[string]settingSupport{
 	"security.referrer_policy":                 responseHeader("Referrer-Policy"),
 	"security.permissions_policy":              responseHeader("Permissions-Policy"),
 	"security.block_private_connector_targets": applied("which addresses a session may connect to"),
-	"security.ushell_block_private_addresses":  withoutEffect("this server runs no ushell session, so none asks the web"),
+	"security.ushell_block_private_addresses":  applied("which addresses the commands of ushell may reach"),
 	"security.default_session_visibility":      applied("who may see a session that does not say"),
 	"security.egress_proxy_url":                applied("what its webhooks are reached through"),
 
