@@ -63,24 +63,32 @@ public sealed partial class UtermServer
         string.IsNullOrEmpty(_deps.Config.ControlPlane.Backend) ? "memory" : _deps.Config.ControlPlane.Backend;
 
     /// <summary>What is there after a restart, and what is not.</summary>
-    private IResult HandleDurability() => Results.Json(new
+    private IResult HandleDurability()
     {
-        control_plane_backend = ControlPlaneBackend,
-        durable_state = ControlPlaneBackend == "sqlite" ? new[] { "resume_tokens" } : [],
-        process_local_state = new[]
-        {
+        // Without a gateway there are no registered SSH keys, kept or not.
+        string[] keys = _gateways is null ? [] : ["ssh_keys"];
+        var keeps = ControlPlaneBackend == "sqlite";
+        string[] kept = keeps ? ["resume_tokens", .. keys] : [];
+        string[] lost =
+        [
             "tunnel_tokens", "webhook_registrations", "fanout_groups", "approvals", "leases",
-            "live_session_arbitration", "session_registry_runtime_state",
-        },
-        ha_safe = false,
-        notes = new[]
+            "live_session_arbitration", "session_registry_runtime_state", .. keeps ? [] : keys,
+        ];
+        return Results.Json(new
         {
-            "SQLite mode persists only the resume-token store wired into the factory.",
-            "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
-            "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
-            "Run one active FastAPI control-plane instance, or use the durable backend for HA deployments.",
-        },
-    });
+            control_plane_backend = ControlPlaneBackend,
+            durable_state = kept,
+            process_local_state = lost,
+            ha_safe = false,
+            notes = new[]
+            {
+                "SQLite mode persists only the resume-token store" + (keys.Length > 0 ? " and the registered SSH keys." : " wired into the factory."),
+                "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
+                "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
+                "Run one active FastAPI control-plane instance, or use the durable backend for HA deployments.",
+            },
+        });
+    }
 
     private const int LongestOwner = 200;
 

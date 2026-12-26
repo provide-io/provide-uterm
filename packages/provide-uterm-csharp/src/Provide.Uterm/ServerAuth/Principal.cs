@@ -41,6 +41,9 @@ public sealed class Principal
     /// </summary>
     public string? TunnelShareRole { get; init; }
 
+    /// <summary>The SSH gateway through which they came, with a pass for the one session that they opened.</summary>
+    public string? Gateway { get; init; }
+
     /// <summary>
     /// When the sign-in runs out that this came with, in seconds since 1970, and opens nothing
     /// more; null where the server does not know of an end.
@@ -74,6 +77,7 @@ public sealed class Principal
             DisplayName = DisplayName,
             AdminSessionScope = AdminSessionScope,
             TunnelShareRole = TunnelShareRole,
+            Gateway = Gateway,
             SignedInUntil = SignedInUntil,
             Link = link,
         };

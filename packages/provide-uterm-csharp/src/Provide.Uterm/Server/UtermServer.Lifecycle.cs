@@ -61,6 +61,7 @@ public sealed partial class UtermServer
             (string line) => Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server").Warn(line));
         UseFrameworkRefusalBodies(app);
         WatchOpenDoors(app);
+        JudgePasses(app);
         RefuseStrangers(app);
         MapRoutes(app);
         _app = app;

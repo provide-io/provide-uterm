@@ -414,7 +414,9 @@ public sealed partial class UtermServer
         Task TellAsync(Dictionary<string, object?> answer) =>
             conn.SendTextAsync(ControlChannel.ControlChannelCodec.EncodeControlFrame(answer), ct);
         var principal = conn.Principal;
-        if (!_deps.Authz.IsAdmin(principal))
+
+        // A gateway's pass is good for the session it names, not for a group.
+        if (principal.Gateway is not null || !_deps.Authz.IsAdmin(principal))
         {
             await TellAsync(new() { ["type"] = "error", ["message"] = "global admin role required" }).ConfigureAwait(false);
             return;

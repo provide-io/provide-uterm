@@ -465,7 +465,6 @@ export class Session {
     this.registry.register(socket, "worker");
     this.state.workerGeneration = generation;
     if (before !== undefined) {
-      finishTunnel(this, before);
       this.refuseWorker(before);
     }
     return true;

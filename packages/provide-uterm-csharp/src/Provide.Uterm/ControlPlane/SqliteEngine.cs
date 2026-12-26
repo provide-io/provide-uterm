@@ -349,6 +349,7 @@ public sealed class SqliteEngine : IEngine, IAsyncDisposable
     public IApprovalStore Approvals() => new SqliteApprovalStore(this);
     public ILeaseStore Leases() => new SqliteLeaseStore(this);
     public IGraphicalTargetStore GraphicalTargets() => new SqliteGraphicalTargetStore(this);
+    public ISshKeyStore SshKeys() => new SqliteSshKeyStore(this);
 
     public async ValueTask DisposeAsync() => await CloseAsync().ConfigureAwait(false);
 

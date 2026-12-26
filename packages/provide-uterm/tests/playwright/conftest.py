@@ -41,6 +41,11 @@ def browser_type_launch_args(browser_type_launch_args: dict) -> dict:
     return {**browser_type_launch_args, "args": args}
 
 
+#: A test with a browser that has not ended by then hangs.
+_BROWSER_TEST_LIMIT_S = 180
+
+
+@pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(items: list) -> None:
     """Mark all PT playwright tests and move ALL playwright-marked tests to the end.
 
@@ -48,6 +53,8 @@ def pytest_collection_modifyitems(items: list) -> None:
     always run after all other tests, regardless of how pytest discovers them.
     Without this, PT playwright tests can end up interleaved with tests from
     other packages (e.g. provide-uterm-cloudflare), corrupting asyncio state.
+    It has to be the last to order them: pytest itself puts all that share a
+    browser next to the first test with an argument ``page``, whatever that is.
     """
     marker = pytest.mark.playwright
     # First pass: add marker to PT playwright tests by path.
@@ -64,6 +71,10 @@ def pytest_collection_modifyitems(items: list) -> None:
         else:
             other_items.append(item)
     items[:] = other_items + playwright_items
+    # Not every wait for a browser has a limit of its own.
+    for item in playwright_items:
+        if item.get_closest_marker("timeout") is None:
+            item.add_marker(pytest.mark.timeout(_BROWSER_TEST_LIMIT_S))
 
 
 # ---------------------------------------------------------------------------

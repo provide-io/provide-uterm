@@ -207,15 +207,26 @@ describe("the agent of a tunnel", () => {
     await send(app, agent, shows("\u20ac"));
     expect(browser.take()).toEqual([{ type: "term", data: "\u20ac" }]);
     await send(app, agent, half);
-    // Another one takes its place, and is not told to go on with it.
+    // Another one takes its place. It does not go on with that, and nobody is told.
     const second = await app.connect(PATH, { token: WORKER_TOKEN });
-    expect(browser.take()).toMatchObject([{ type: "term", data: "\ufffd" }, { type: "worker_connected" }]);
+    expect(browser.take()).toMatchObject([{ type: "worker_connected" }]);
     await app.hangUp(agent);
+    expect(browser.take()).toEqual([]);
     await send(app, second, shows("x"));
     expect(browser.take()).toEqual([{ type: "term", data: "x" }]);
     await send(app, second, half);
     await app.hangUp(second);
     expect(browser.take()).toMatchObject([{ type: "term", data: "\ufffd" }, { type: "worker_disconnected" }]);
+  });
+
+  it("has nothing kept of a character that it did not finish when its session is deleted", async () => {
+    const { app, agent } = await running();
+    await send(app, agent, encodeFrame(CHANNEL_DATA, Buffer.from("\u20ac").subarray(0, 2)));
+    const path = `/api/sessions/${PATH.split("/").at(-1)}`;
+    const answer = await app.ask(path, { method: "DELETE", token: await tokenFor("admin-1", ["admin"]) });
+    expect(answer.status).toBe(200);
+    await app.hangUp(agent);
+    expect(app.ctx.rows("session_events")).toBe(0);
   });
 
   it("has nothing missed by a browser that is just connecting", async () => {

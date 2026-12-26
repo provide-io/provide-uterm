@@ -28,6 +28,7 @@ public sealed partial class UtermServer
         Sweep(_deps.ApprovalSweepInterval ?? DefaultApprovalSweepInterval, _deps.Hub.Approvals.CleanupExpired);
         Sweep(TunnelTokenSweepInterval, ForgetEndedTunnelTokens);
         Sweep(TimeSpan.FromSeconds(_deps.Config.ControlPlane.ReapIntervalS), SweepControlPlaneAsync);
+        if (_gateways is { } logins) _sweeps.Add(KeepLookingAsync(logins, _sweeping.Token));
         if (_captureState is { } kept) Sweep(PreviousSessionSweepInterval, kept.Prune);
         if (_deps.Config.Recording.RetentionS > 0 && _recording is LocalFileStore files)
         {

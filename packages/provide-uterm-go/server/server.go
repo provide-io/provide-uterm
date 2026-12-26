@@ -37,6 +37,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 // WebhookManager is the optional session-webhook surface. When nil, the webhook
@@ -149,9 +150,8 @@ type Server struct {
 	// Vite + vanilla manifests. Built in registerPageRoutes from deps.FrontendDir.
 	ui *uiManifests
 
-	// viewerStreams are the open event streams of share viewers, which a
-	// viewer revoke ends (routes_sse.go, routes_viewers.go).
-	viewerStreams shareViewerStreams
+	// visits is what is open with a right, and ends with it (open_doors.go).
+	visits *withdrawal.Visits
 
 	// browserPaces are how far the browsers of each session are behind
 	// (browser_outbox.go).
@@ -282,6 +282,7 @@ func New(deps Deps) (*Server, error) {
 	}
 	deps.Hub.MayDecide = s.mayDecide
 	deps.Hub.State.TenantOf = s.sessionTenant
+	s.watchOver()
 	s.computeAllowedOrigins()
 	policy, _ := deps.Hub.PolicyGate().(fanout.PolicyGate)
 	if policy == nil && configured(deps.Config.Governance.PolicyWebhookURL) {
@@ -437,5 +438,8 @@ func (s *Server) Shutdown() {
 		webserver.Shutdown(s.httpSrv, webserver.ShutdownLimit)
 	}
 	s.sweepWG.Wait()
+	for _, visit := range s.visits.All() {
+		visit.Close()
+	}
 	s.deps.Hub.Shutdown()
 }

@@ -141,27 +141,27 @@ func TestServerInitTruncatedDesktopNameIsReported(t *testing.T) {
 
 // A console that says nothing is given up when the time is over, and one that has
 // answered stays when it is.
-func TestDialRFBEndsWithItsContext(t *testing.T) {
+func TestAnRFBClientEndsWithItsContext(t *testing.T) {
 	ours, theirs := net.Pipe()
 	defer func() { _ = theirs.Close() }()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	if _, err := DialRFB(ctx, "host", 5900, dialTo(ours)); err == nil {
+	if _, err := NewRFBClient(ctx, ours); err == nil {
 		t.Error("a silent console was attached")
 	}
 
 	conn := newScriptedConn(t, handshakeBytes(4, 2))
-	if _, err := DialRFB(ctx, "host", 5900, dialTo(conn)); err == nil {
+	if _, err := NewRFBClient(ctx, conn); err == nil {
 		t.Error("a console was attached after the time was over")
 	}
 
 	// The answer and the end of the time may come together.
-	if _, err := DialRFB(ctx, "host", 5900, dialTo(slowToClose{newScriptedConn(t, handshakeBytes(4, 2))})); err == nil {
+	if _, err := NewRFBClient(ctx, slowToClose{newScriptedConn(t, handshakeBytes(4, 2))}); err == nil {
 		t.Error("a console was attached although the time was over when it answered")
 	}
 
 	ctx, cancel = context.WithCancel(context.Background())
-	client, err := DialRFB(ctx, "host", 5900, dialTo(newScriptedConn(t, handshakeBytes(4, 2))))
+	client, err := NewRFBClient(ctx, newScriptedConn(t, handshakeBytes(4, 2)))
 	if err != nil {
 		t.Fatal(err)
 	}

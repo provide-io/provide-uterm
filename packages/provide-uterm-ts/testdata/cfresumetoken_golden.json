@@ -1,0 +1,148 @@
+{
+  "generator": "packages/provide-uterm-ts/testdata/gen_cfresumetoken_golden.py",
+  "tokens": [
+    {
+      "name": "a person",
+      "token": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr.gnt3TBkUvSg2-_CJjeJPwCBVddujOkv5BYXfadBhrBo",
+      "visitor": {
+        "principal": {
+          "issuer": "https://idp.example",
+          "roles": [
+            "admin"
+          ],
+          "subjectId": "ann",
+          "tenantId": "acme"
+        }
+      }
+    },
+    {
+      "name": "the same with less to do, a sign-in that ends and a link",
+      "token": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr.gnt3TBkUvSg2-_CJjeJPwCBVddujOkv5BYXfadBhrBo",
+      "visitor": {
+        "link": {
+          "digest": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+          "role": "admin"
+        },
+        "principal": {
+          "issuer": "https://idp.example",
+          "roles": [
+            "viewer"
+          ],
+          "signedInUntil": 1900000000,
+          "subjectId": "ann",
+          "tenantId": "acme"
+        }
+      }
+    },
+    {
+      "name": "a person of no tenant",
+      "token": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr.So124jALkniBP12DGZofagSR8tuvrIzjZcK7KQH1l7s",
+      "visitor": {
+        "principal": {
+          "issuer": "https://idp.example",
+          "roles": [],
+          "subjectId": "ann"
+        }
+      }
+    },
+    {
+      "name": "a person of no issuer",
+      "token": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr.PatanjikPTxtWB8o_XPBo1pc42DzNFeRHjA__USouHQ",
+      "visitor": {
+        "principal": {
+          "roles": [],
+          "subjectId": "ann",
+          "tenantId": "acme"
+        }
+      }
+    },
+    {
+      "name": "a name alone",
+      "token": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr.830XagDHZUh5paPpyhjQeG16zKBpuUic_tSrWZXhOBk",
+      "visitor": {
+        "principal": {
+          "roles": [],
+          "subjectId": "ann"
+        }
+      }
+    },
+    {
+      "name": "a name with signs that JSON writes in its own way",
+      "token": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr.qkB0IojwrjwMc90lPrpGhVFtQwMcJvaNEeSXNpZc7ZY",
+      "visitor": {
+        "principal": {
+          "issuer": "https://idp.example",
+          "roles": [
+            "admin"
+          ],
+          "subjectId": "a\"b\\c/d\n\t\u0001\u007f<&>",
+          "tenantId": "acme"
+        }
+      }
+    },
+    {
+      "name": "a name beyond ASCII",
+      "token": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr.hPgyk1mC3SILoTkRykGX29FuXf86XTnr7RIcfnMLEC8",
+      "visitor": {
+        "principal": {
+          "issuer": "https://idp.example",
+          "roles": [
+            "admin"
+          ],
+          "subjectId": "Zo\u00eb \u6771\u4eac \ud83d\ude00 \u2028",
+          "tenantId": "acme"
+        }
+      }
+    },
+    {
+      "name": "a name with half a surrogate pair",
+      "token": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr.Ld54QIdOpzJTlsBKX4Ak4GzV9l1ad2RiPIW79xt1AkA",
+      "visitor": {
+        "principal": {
+          "issuer": "https://idp.example",
+          "roles": [
+            "admin"
+          ],
+          "subjectId": "a\ud83d",
+          "tenantId": "acme"
+        }
+      }
+    },
+    {
+      "name": "whoever has a link",
+      "token": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr.NX2rW0tA8CzmXHivZ1nGhjnbj1dYwmPLc5KBrX1XFMM",
+      "visitor": {
+        "link": {
+          "digest": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+          "role": "admin"
+        }
+      }
+    },
+    {
+      "name": "the same when the link ends",
+      "token": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr.NX2rW0tA8CzmXHivZ1nGhjnbj1dYwmPLc5KBrX1XFMM",
+      "visitor": {
+        "link": {
+          "digest": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+          "expiresAt": 1900000000,
+          "role": "admin"
+        }
+      }
+    },
+    {
+      "name": "whoever has another link",
+      "token": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr.RleNSmevRTURBrs1YoISoq7K6tt3RqZyTY7od_q_vm0",
+      "visitor": {
+        "link": {
+          "digest": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+          "role": "admin"
+        }
+      }
+    },
+    {
+      "name": "somebody with neither",
+      "token": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr.Q_WNSWZOHq5JcWuhQu_rmYNtmhwWMwduNDbHXy6rF0Y",
+      "visitor": {}
+    }
+  ]
+}

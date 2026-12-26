@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
@@ -20,16 +21,34 @@ import (
 // not verify (see [SignedWebhook]) is the least privilege.
 type WebhookAuthorizationProvider struct {
 	SignedWebhook
+	// unanswered is told of each question that got no answer; nil for nobody.
+	unanswered func(question string)
 }
 
 // NewWebhookAuthorizationProvider builds a provider. A nil guard is one with the
 // defaults.
 func NewWebhookAuthorizationProvider(url, secret string, timeoutS float64, guard *egress.Guard) *WebhookAuthorizationProvider {
-	return &WebhookAuthorizationProvider{*NewSignedWebhook(url, secret, timeoutS, guard)}
+	return &WebhookAuthorizationProvider{SignedWebhook: *NewSignedWebhook(url, secret, timeoutS, guard)}
 }
 
-func (w *WebhookAuthorizationProvider) ask(body []byte, into any) bool {
-	return w.Ask(context.Background(), body, into)
+// hearing is w with unanswered told of each question that gets no answer.
+func (w *WebhookAuthorizationProvider) hearing(unanswered func(question string)) *WebhookAuthorizationProvider {
+	heard := *w
+	heard.unanswered = unanswered
+	return &heard
+}
+
+// ask is what the webhook answers to payload, nil if it gives no answer: one that is
+// away or fails, whose signature is not its own or that says nothing. What it says is a
+// map, because encoding/json matches a struct's fields in any letter case.
+func (w *WebhookAuthorizationProvider) ask(action string, payload map[string]any) map[string]any {
+	payload["action"] = action
+	var said map[string]any
+	body, err := json.Marshal(payload)
+	if (err != nil || !w.Ask(context.Background(), body, &said) || said == nil) && w.unanswered != nil {
+		w.unanswered(action)
+	}
+	return said
 }
 
 func (w *WebhookAuthorizationProvider) check(p *Principal, action string, extra map[string]any) bool {
@@ -55,16 +74,9 @@ func (w *WebhookAuthorizationProvider) check(p *Principal, action string, extra 
 			"scopes":     scopes,
 			"claims":     p.Claims,
 		},
-		"action":  action,
 		"context": extra,
 	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return false
-	}
-	// A map, because encoding/json matches a struct's fields in any letter case.
-	var parsed map[string]any
-	return w.ask(body, &parsed) && parsed["allow"] == true
+	return w.ask(action, payload)["allow"] == true
 }
 
 // CapabilitiesFor posts action=capabilities; empty on error.
@@ -75,17 +87,15 @@ func (w *WebhookAuthorizationProvider) CapabilitiesFor(p *Principal) Set {
 	payload := map[string]any{
 		"subject_id": p.SubjectID,
 		"tenant_id":  p.TenantID,
-		"action":     "capabilities",
 	}
-	// Only string values: json.Marshal cannot fail.
-	body, _ := json.Marshal(payload)
-	var parsed struct {
-		Capabilities []string `json:"capabilities"`
+	capabilities := NewSet()
+	listed, _ := w.ask("capabilities", payload)["capabilities"].([]any)
+	for _, one := range listed {
+		if name, is := one.(string); is {
+			capabilities[name] = struct{}{}
+		}
 	}
-	if !w.ask(body, &parsed) {
-		return NewSet()
-	}
-	return NewSet(parsed.Capabilities...)
+	return capabilities
 }
 
 func (w *WebhookAuthorizationProvider) HasCapability(p *Principal, capability string) bool {
@@ -167,22 +177,13 @@ func (w *WebhookAuthorizationProvider) ResolveBrowserRole(p *Principal, session 
 			"roles":      roles,
 		},
 		"session_id": sid,
-		"action":     "resolve_role",
 	}
-	// Only string / []string values: json.Marshal cannot fail.
-	body, _ := json.Marshal(payload)
-	var parsed struct {
-		Role string `json:"role"`
+	role, _ := w.ask("resolve_role", payload)["role"].(string)
+	role = strings.ToLower(strings.TrimSpace(role))
+	if slices.Contains(browserRoles, role) {
+		return role
 	}
-	if !w.ask(body, &parsed) {
-		return "viewer"
-	}
-	switch strings.ToLower(strings.TrimSpace(parsed.Role)) {
-	case "admin", "operator", "viewer":
-		return strings.ToLower(strings.TrimSpace(parsed.Role))
-	default:
-		return "viewer"
-	}
+	return "viewer"
 }
 
 // Ensure interface compliance.

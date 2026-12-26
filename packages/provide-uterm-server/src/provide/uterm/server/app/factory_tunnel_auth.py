@@ -55,7 +55,7 @@ def share_session_id_for(path: str, patterns: tuple[re.Pattern[str], ...]) -> st
 def with_link(own: Principal, link: Principal) -> Principal:
     """Whoever signed in as *own* and holds *link*; anonymous callers go by the link's name."""
     if own.subject_id == "anonymous":
-        return Principal(subject_id=link.subject_id, link=link)
+        return Principal.with_only(link)
     return replace(own, link=link)
 
 

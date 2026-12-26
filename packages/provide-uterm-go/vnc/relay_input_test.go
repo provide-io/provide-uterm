@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 func key(down, which byte) []byte { return []byte{ClientKeyEvent, down, 0, 0, 0, 0, 0, which} }
@@ -109,7 +111,7 @@ func TestARelayDoesNotWaitForeverForItsConsole(t *testing.T) {
 		console.recv = make(chan []byte, 1)
 		opened := make(chan context.Context, 1)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			serveRelay(w, r, nil, &fakeClientConn{stream: console, streamCtx: opened}, "vm1", allowPolicy{}, "s", "l", "p", "op")
+			serveRelay(w, r, nil, &withdrawal.Visit{}, &fakeClientConn{stream: console, streamCtx: opened}, "vm1", allowPolicy{}, "s", "l", "p", "op")
 		}))
 		defer server.Close()
 		viewer, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http"), nil)
@@ -132,14 +134,25 @@ func TestARelayDoesNotWaitForeverForItsConsole(t *testing.T) {
 	}
 }
 
-// The end of the session ends the page of its console: what is pressed is let go of,
+// The end of the session, or of the right to it, ends the page of its console: what is pressed is let go of,
 // nothing more gets in, and the viewer is told, whether the picture moves or not.
 func TestARelayEndsWithItsSession(t *testing.T) {
+	over := make(chan struct{})
+	relayEnds(t, over, &withdrawal.Visit{}, func() { close(over) }, websocket.StatusNormalClosure, "session ended")
+}
+
+func TestARelayEndsWithTheRightToIt(t *testing.T) {
+	right, end := &withdrawal.Visit{}, withdrawal.AccessChanged
+	relayEnds(t, nil, right, func() { right.Finish(end) }, websocket.StatusCode(end.Code), end.Reason)
+}
+
+func relayEnds(t *testing.T, over <-chan struct{}, right *withdrawal.Visit, ends func(), code websocket.StatusCode, reason string) {
+	t.Helper()
 	console := &fakeClientStream{recv: make(chan []byte)}
 	defer close(console.recv)
-	over, opened := make(chan struct{}), make(chan context.Context, 1)
+	opened := make(chan context.Context, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		serveRelay(w, r, over, &fakeClientConn{stream: console, streamCtx: opened}, "vm1", allowPolicy{}, "s", "l", "p", "op")
+		serveRelay(w, r, over, right, &fakeClientConn{stream: console, streamCtx: opened}, "vm1", allowPolicy{}, "s", "l", "p", "op")
 	}))
 	defer server.Close()
 	viewer, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http"), nil)
@@ -156,10 +169,10 @@ func TestARelayEndsWithItsSession(t *testing.T) {
 	for deadline := time.Now().Add(relayGrace); !bytes.Equal(sent(), pressed) && time.Now().Before(deadline); {
 		time.Sleep(time.Millisecond)
 	}
-	close(over)
+	ends()
 	_ = viewer.Write(t.Context(), websocket.MessageBinary, key(1, 'b'))
 	_, _, err = viewer.Read(t.Context())
-	if ended := (websocket.CloseError{}); !errors.As(err, &ended) || ended.Code != websocket.StatusNormalClosure || ended.Reason != "session ended" {
+	if ended := (websocket.CloseError{}); !errors.As(err, &ended) || ended.Code != code || ended.Reason != reason {
 		t.Errorf("the viewer is told %v", err)
 	}
 	select {

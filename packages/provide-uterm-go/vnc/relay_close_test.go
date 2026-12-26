@@ -22,6 +22,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	pb "github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc/gen/litevirt/v1"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 // drawingConsole draws without end, and is slow to read what it is sent.
@@ -90,7 +91,7 @@ func TestADrawingConsoleIsNotCutOff(t *testing.T) {
 			t.Fatal(err)
 		}
 		pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			serveRelay(w, r, nil, conn, "vm1", allowPolicy{}, "s", "l", "p", "op")
+			serveRelay(w, r, nil, &withdrawal.Visit{}, conn, "vm1", allowPolicy{}, "s", "l", "p", "op")
 		}))
 		viewer, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(pages.URL, "http"), nil)
 		if err != nil {
@@ -136,7 +137,7 @@ func TestADrawingConsoleIsNotCutOff(t *testing.T) {
 func TestAPageIsToldThatItsConsoleEnded(t *testing.T) {
 	console := &fakeClientStream{recv: make(chan []byte)}
 	pages := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		serveRelay(w, r, nil, &fakeClientConn{stream: console}, "vm1", allowPolicy{}, "s", "l", "p", "op")
+		serveRelay(w, r, nil, &withdrawal.Visit{}, &fakeClientConn{stream: console}, "vm1", allowPolicy{}, "s", "l", "p", "op")
 	}))
 	defer pages.Close()
 	viewer, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(pages.URL, "http"), nil)

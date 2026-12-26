@@ -25,12 +25,18 @@ from provide.uterm.cloudflare.api._tunnel_api import consume_tunnel_invite
 from provide.uterm.cloudflare.api.http_routes._hijack import route_hijack
 from provide.uterm.cloudflare.api.http_routes._shared import compile_expect_regex
 from provide.uterm.cloudflare.api.ws_routes import handle_socket_message
-from provide.uterm.cloudflare.auth.visitor import Visitor
+from provide.uterm.cloudflare.auth.resume_token import mark_of
+from provide.uterm.cloudflare.auth.visitor import NOBODY, Visitor
 from provide.uterm.cloudflare.contracts import frame_json
 
 from provide.uterm.identity import identity_in
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.tunnel.token_hash import hash_token
+
+
+def _token(random: str) -> str:
+    """A token as a browser gets it that shows nothing."""
+    return f"{random}.{mark_of(random, NOBODY)}"
 
 
 async def test_rest_heartbeat_uses_authenticated_acquirer_not_display_owner() -> None:
@@ -292,15 +298,16 @@ async def test_browser_hijack_release_reports_failed_resume(monkeypatch: pytest.
 async def test_resume_rejects_owner_when_pause_cannot_be_restored(monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = _runtime()
     runtime.worker_ws = _BlockingWorkerWs()
-    runtime.store.create_resume_token("old-owner", runtime.worker_id, "admin", 60)
-    runtime.store.mark_resume_hijack_owner("old-owner", True)
+    runtime.store.create_resume_token(_token("old-owner"), runtime.worker_id, "admin", 60)
+    runtime.store.mark_resume_hijack_owner(_token("old-owner"), True)
     monkeypatch.setattr(runtime, "push_worker_control", AsyncMock(return_value=False))
     resumed = _BrowserWs()
 
-    await handle_socket_message(runtime, resumed, frame_json("resume", token="old-owner"), is_worker=False)
+    await handle_socket_message(runtime, resumed, frame_json("resume", token=_token("old-owner")), is_worker=False)
 
     assert runtime.hijack.session is None
     assert resumed.sent == []
+    assert runtime.store.get_resume_token(_token("old-owner")) is not None
 
 
 async def test_resume_rejects_lease_that_expires_while_worker_pause_succeeds(
@@ -309,8 +316,8 @@ async def test_resume_rejects_lease_that_expires_while_worker_pause_succeeds(
     runtime = _runtime()
     monkeypatch.setattr(runtime.config, "hijack_lease_s", 1)
     runtime.worker_ws = _BlockingWorkerWs()
-    runtime.store.create_resume_token("expiring-owner", runtime.worker_id, "admin", 60)
-    runtime.store.mark_resume_hijack_owner("expiring-owner", True)
+    runtime.store.create_resume_token(_token("expiring-owner"), runtime.worker_id, "admin", 60)
+    runtime.store.mark_resume_hijack_owner(_token("expiring-owner"), True)
     actions: list[str] = []
 
     async def delayed_control(action: str, *, owner: str, lease_s: int) -> bool:
@@ -323,7 +330,7 @@ async def test_resume_rejects_lease_that_expires_while_worker_pause_succeeds(
     monkeypatch.setattr(runtime, "push_worker_control", delayed_control)
     resumed = _BrowserWs()
 
-    await handle_socket_message(runtime, resumed, frame_json("resume", token="expiring-owner"), is_worker=False)
+    await handle_socket_message(runtime, resumed, frame_json("resume", token=_token("expiring-owner")), is_worker=False)
 
     socket_id = runtime.ws_key(resumed)
     assert actions == ["pause", "resume"]
@@ -452,17 +459,17 @@ async def test_browser_owner_disconnect_can_resume_before_competitor() -> None:
     runtime.worker_ws = worker
     owner = _BrowserWs()
     runtime.browser_sockets[runtime.ws_key(owner)] = owner
-    runtime.store.create_resume_token("owner-token", runtime.worker_id, "admin", 60)
-    runtime.browser_resume_tokens[runtime.ws_key(owner)] = "owner-token"
+    runtime.store.create_resume_token(_token("owner-token"), runtime.worker_id, "admin", 60)
+    runtime.browser_resume_tokens[runtime.ws_key(owner)] = _token("owner-token")
     await handle_socket_message(runtime, owner, frame_json("hijack_request"), is_worker=False)
 
     await runtime.webSocketClose(owner, 1000, "gone")
     assert runtime.hijack.session is None
-    record = runtime.store.get_resume_token("owner-token")
+    record = runtime.store.get_resume_token(_token("owner-token"))
     assert record is not None and record["was_hijack_owner"] is True
 
     resumed = _BrowserWs()
-    await handle_socket_message(runtime, resumed, frame_json("resume", token="owner-token"), is_worker=False)
+    await handle_socket_message(runtime, resumed, frame_json("resume", token=_token("owner-token")), is_worker=False)
 
     assert runtime.hijack.session is not None
     assert runtime.browser_hijack_owner[runtime.ws_key(resumed)] == runtime.hijack.session.hijack_id
@@ -476,20 +483,20 @@ async def test_stale_resume_cannot_steal_from_competing_browser() -> None:
     runtime.worker_ws = worker
     owner = _BrowserWs()
     runtime.browser_sockets[runtime.ws_key(owner)] = owner
-    runtime.store.create_resume_token("stale-token", runtime.worker_id, "admin", 60)
-    runtime.browser_resume_tokens[runtime.ws_key(owner)] = "stale-token"
+    runtime.store.create_resume_token(_token("stale-token"), runtime.worker_id, "admin", 60)
+    runtime.browser_resume_tokens[runtime.ws_key(owner)] = _token("stale-token")
     await handle_socket_message(runtime, owner, frame_json("hijack_request"), is_worker=False)
     await runtime.webSocketClose(owner, 1000, "gone")
 
     competitor = _BrowserWs()
-    runtime.store.create_resume_token("competitor-token", runtime.worker_id, "admin", 60)
-    runtime.browser_resume_tokens[runtime.ws_key(competitor)] = "competitor-token"
+    runtime.store.create_resume_token(_token("competitor-token"), runtime.worker_id, "admin", 60)
+    runtime.browser_resume_tokens[runtime.ws_key(competitor)] = _token("competitor-token")
     await handle_socket_message(runtime, competitor, frame_json("hijack_request"), is_worker=False)
     competing_session = runtime.hijack.session
     assert competing_session is not None
 
     stale = _BrowserWs()
-    await handle_socket_message(runtime, stale, frame_json("resume", token="stale-token"), is_worker=False)
+    await handle_socket_message(runtime, stale, frame_json("resume", token=_token("stale-token")), is_worker=False)
 
     assert runtime.hijack.session is competing_session
     assert runtime.browser_hijack_owner[runtime.ws_key(competitor)] == competing_session.hijack_id
