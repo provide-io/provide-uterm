@@ -38,6 +38,7 @@
     "security_mode": "strict",
     "security_permissions_policy": null,
     "security_referrer_policy": null,
+    "security_ushell_block_private_addresses": false,
     "security_x_content_type_options": null,
     "security_x_frame_options": null,
     "tunnel_ip_binding": false,
@@ -90,6 +91,7 @@
     "security_mode": "strict",
     "security_permissions_policy": null,
     "security_referrer_policy": null,
+    "security_ushell_block_private_addresses": false,
     "security_x_content_type_options": null,
     "security_x_frame_options": null,
     "tunnel_ip_binding": false,
@@ -375,6 +377,51 @@
     },
     {
       "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES must be true or false",
+      "name": "where a shell may go, read from ''",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": " ",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES must be true or false",
+      "name": "where a shell may go, read from ' '",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "maybe",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES must be true or false",
+      "name": "where a shell may go, read from 'maybe'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "yess",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES must be true or false",
+      "name": "where a shell may go, read from 'yess'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "2",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES must be true or false",
+      "name": "where a shell may go, read from '2'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
         "BACKPRESSURE_ACK_GRACE_S": "soon",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
@@ -425,6 +472,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -484,6 +532,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": true,
@@ -543,6 +592,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -602,6 +652,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -661,6 +712,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -722,6 +774,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -780,6 +833,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -841,6 +895,7 @@
         "security_mode": "dev",
         "security_permissions_policy": "camera=()",
         "security_referrer_policy": "no-referrer",
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": "nosniff",
         "security_x_frame_options": "DENY",
         "tunnel_ip_binding": true,
@@ -938,6 +993,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1010,6 +1066,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1069,6 +1126,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1128,6 +1186,7 @@
         "security_mode": "dev",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1187,6 +1246,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1246,6 +1306,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1305,6 +1366,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1364,6 +1426,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1423,6 +1486,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1482,6 +1546,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1542,6 +1607,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1603,6 +1669,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1662,6 +1729,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1721,6 +1789,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1780,6 +1849,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1842,6 +1912,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -1901,6 +1972,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": true,
@@ -1960,6 +2032,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": true,
@@ -2019,6 +2092,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -2078,6 +2152,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -2137,6 +2212,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -2196,6 +2272,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -2255,6 +2332,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,
@@ -2316,6 +2394,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": true,
@@ -2368,6 +2447,606 @@
           "max_ws_message_bytes": 1048576
         },
         "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": true,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "1",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from 1"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": true,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "true",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from true"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": true,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": " Yes ",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from  Yes "
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": true,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "y",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from y"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": true,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "ON",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from ON"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "0",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from 0"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "False",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from False"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "no",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from no"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "n",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from n"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES": "off",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "where a shell may go, read from off"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
         "resume_enabled": false,
         "resume_ttl_s": 300,
         "security_csp": null,
@@ -2375,6 +3054,7 @@
         "security_mode": "strict",
         "security_permissions_policy": null,
         "security_referrer_policy": null,
+        "security_ushell_block_private_addresses": false,
         "security_x_content_type_options": null,
         "security_x_frame_options": null,
         "tunnel_ip_binding": false,

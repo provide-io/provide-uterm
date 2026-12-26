@@ -76,6 +76,18 @@ sessions from before this rule, and for ids that the registry does not know.
 Share and control links and invitations never open one, no worker or raw socket
 connects to one, and nobody but an admin finds one in the listing.
 
+Its commands `fetch`, `render` and `cast` ask whatever address an admin names.
+Set the variable `SECURITY_USHELL_BLOCK_PRIVATE_ADDRESSES = "true"` to keep them
+to the internet, as `security.ushell_block_private_addresses` does on the hosted
+server. It is off by default, and a value that is neither yes nor no stops the
+Worker. Each request, that of a redirect too, then passes the guard of the
+webhooks: loopback, private, link-local and cloud metadata addresses are refused
+in every spelling, as are names of a single part. A Worker cannot resolve a name
+to look at its addresses; Cloudflare connects it to no private one. The metadata
+address of a cloud (`169.254.169.254`) hands out the credentials of the machine
+that asks. A Worker has no such machine, but switch the setting on wherever its
+requests can reach a network of your own.
+
 ## Operator action — sessions stored as public by mistake
 
 Until the fix "keep a session private until somebody said what it is", one miss

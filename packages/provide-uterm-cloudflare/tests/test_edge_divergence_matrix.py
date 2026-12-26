@@ -24,6 +24,7 @@ from cf_session_doubles import WORKER_BEARER, Edge, Registry, bearer, request, s
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes._dispatch import route_http
 from provide.uterm.cloudflare.config import CloudflareConfig
+from provide.uterm.cloudflare.do._outbound import leads_inside
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 from provide.uterm.cloudflare.entry import Default
 from provide.uterm.cloudflare.entry.registry import _extract_worker_id
@@ -364,6 +365,25 @@ def test_edge_lifecycle_refusals_match_the_shared_contract() -> None:
         assert cell["expected"]["status_code"] == 501, operation
     assert refusals["browser_quota"]["expected"]["error"] == "per_principal_browser_quota_unsupported"
     assert refusals["governed_input"]["expected"]["error"] == "unsupported_governance"
+
+
+# ---------------------------------------------------------------------------
+# Row: a name that leads inside
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("url", "refused"),
+    [
+        ("http://inside.example/", False),
+        ("http://10.0.0.5/", True),
+        ("http://intranet/", True),
+        ("http://metadata.google.internal/", True),
+    ],
+)
+def test_edge_does_not_know_where_a_name_leads(url: str, refused: bool) -> None:
+    """Matrix row "A name that leads inside": a Worker cannot resolve one."""
+    assert leads_inside(url) is refused
 
 
 # ---------------------------------------------------------------------------
