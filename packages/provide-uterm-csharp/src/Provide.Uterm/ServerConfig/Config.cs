@@ -183,6 +183,14 @@ public sealed class SecurityConfig
     public string? PermissionsPolicy { get; set; }
     public bool DevModeAcknowledged { get; set; }
     public bool BlockPrivateConnectorTargets { get; set; }
+
+    /// <summary>
+    /// Whether <c>fetch</c>, <c>render</c> and <c>cast</c> of a <c>ushell</c> session reach the
+    /// internet only. Off, they reach whatever the server does: switch it on in a cloud, where
+    /// the metadata address hands out the server's own credentials.
+    /// </summary>
+    public bool UshellBlockPrivateAddresses { get; set; }
+
     public string DefaultSessionVisibility { get; set; } = "public";
     public EgressProxy? EgressProxyUrl { get; set; }
 }

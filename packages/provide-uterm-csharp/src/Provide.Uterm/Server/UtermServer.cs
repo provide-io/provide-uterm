@@ -87,6 +87,7 @@ public sealed partial class UtermServer : IAsyncDisposable
     private readonly object _resumeGate = new();
     private readonly Dictionary<object, string> _browserResumeTokens = new();
     private readonly DeckMuxPresence _deckMux;
+    private readonly HttpClient? _ushellWeb;
     private readonly Action<int, bool>? _browserFragmentObserved;
     private readonly Action<int, bool>? _workerFragmentObserved;
     private readonly Action<int, bool>? _tunnelFragmentObserved;
@@ -99,6 +100,7 @@ public sealed partial class UtermServer : IAsyncDisposable
         _startTime = _clock.Wall();
         _resumeTokens = new ResumeTokenStore(_clock);
         _deckMux = new DeckMuxPresence(new HubDeckMuxBroadcaster(_deps.Hub));
+        _ushellWeb = UshellWebGuard.ClientFor(deps.Config.Security);
 
         // An admin of the one session, by a share link say, may not decide.
         deps.Hub.DecidesApprovals = (browser, role) => role == "admin" && browser is BrowserWsConn { Principal: var who } && deps.Authz.IsAdmin(who);

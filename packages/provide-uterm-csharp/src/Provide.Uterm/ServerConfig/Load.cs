@@ -125,6 +125,7 @@ public static class ConfigLoader
         Take<string>(t, "default_session_visibility", v => s.DefaultSessionVisibility = v);
         Take<bool>(t, "dev_mode_acknowledged", v => s.DevModeAcknowledged = v);
         Take<bool>(t, "block_private_connector_targets", v => s.BlockPrivateConnectorTargets = v);
+        Take<bool>(t, "ushell_block_private_addresses", v => s.UshellBlockPrivateAddresses = v);
         Take<string>(t, "egress_proxy_url", v => s.EgressProxyUrl = EgressProxy.Parse(v));
     }
 
