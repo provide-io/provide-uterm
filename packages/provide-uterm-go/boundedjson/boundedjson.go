@@ -22,20 +22,29 @@ var ErrTooDeep = errors.New("JSON nests too deep")
 // Within reports whether at most depth arrays and objects are open at any place of
 // text. It counts brackets outside strings, and finds no other fault.
 func Within[T string | []byte](text T, depth int) bool {
-	open, inString := 0, false
-	for i := 0; i < len(text); i++ {
-		char := text[i]
-		switch {
-		case inString && char == '\\':
-			i++ // what is escaped ends no string
-		case char == '"':
-			inString = !inString
-		case inString:
-		case char == '[' || char == '{':
+	open, inString, escaped := 0, false, false
+	for i := range len(text) {
+		if inString {
+			if escaped {
+				escaped = false
+				continue
+			}
+			switch text[i] {
+			case '\\':
+				escaped = true
+			case '"':
+				inString = false
+			}
+			continue
+		}
+		switch text[i] {
+		case '"':
+			inString = true
+		case '[', '{':
 			if open++; open > depth {
 				return false
 			}
-		case char == ']' || char == '}':
+		case ']', '}':
 			open--
 		}
 	}
