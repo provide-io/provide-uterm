@@ -19,6 +19,7 @@
 import { createServer, type Server as HttpServer } from "node:http";
 import { WebSocketServer } from "ws";
 import { BIND_ALL } from "../defaults/index.ts";
+import { keepAlive } from "../transports/keep-alive.ts";
 import { listenOn } from "../transports/listen.ts";
 
 /** The largest message a connection may send, matching the Worker's own cap. */
@@ -204,6 +205,7 @@ export async function startWebSocketServer(
       return;
     }
     sockets.handleUpgrade(request, socket, head, (raw) => {
+      keepAlive(raw);
       const connection = connectionFor(raw as unknown as RawSocket, pathOf(request.url), peerOf(request.socket));
       void handler(connection).catch((error: unknown) => {
         // One connection's failure ends that connection and nothing else.

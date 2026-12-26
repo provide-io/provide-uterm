@@ -43,12 +43,20 @@ which a session is used:
 2. open a browser socket, and see what the other side says;
 3. wait longer than a connector waits for one read, while the other side says
    nothing, and see the session stay; then type, and see the answer;
-4. open a second browser, which asks for the screen as every page does, and see
-   the same answer there;
-5. have the other side end, see its last words, and see what becomes of the
+4. type an accented letter, a wide one and an emoji. The other side says which
+   bytes it heard, and prints the three, once whole and once cut in the middle
+   of each;
+5. open a second browser, which asks for the screen as every page does, and see
+   the same answer and the same letters there; then find them in the recording,
+   with what was typed;
+6. have the other side end, see its last words, and see what becomes of the
    session: it stays over, and does not begin its program anew by itself;
-6. start it again, and see the other side come back in the browser that stayed;
-7. delete it, and see the browser told.
+7. start it again, and see the other side come back in the browser that stayed;
+8. delete it, and see the browser told.
+
+Telnet and SSH sessions read code page 437, as the reference does, so what an
+other side prints in UTF-8 is shown as that. `hosting.json` has it, under `shows`,
+and under `hears` the bytes that reach an other side.
 
 In `hosting_telnet_late` nobody listens at the address for the first second, and
 the session has to come to it all the same. `hosting_ssh_revoked` is the other way round: the server's key is in

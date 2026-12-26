@@ -23,7 +23,7 @@ from harness.drivers import DriverError, DriverSpec, start_server
 from harness.expectations import check_all
 from harness.hosting import CONTRACT, SERVER_TIMEOUT_S, Hosting, judge, load_contract, run_hosting
 from harness.matrix import ERROR, FAIL, PASS, UNSUPPORTED
-from harness.otherside import ANSWER, GREETING, LOGGED_IN, OTHER_SIDES
+from harness.otherside import ANSWER, GREETING, LETTERS, LOGGED_IN, OTHER_SIDES
 from harness.registry import LANGUAGES, REPO_ROOT, available
 
 if TYPE_CHECKING:
@@ -38,6 +38,9 @@ GOOD: dict[str, dict[str, Any]] = {
     "quiet": {"lifecycle_state": "running", "connected": True, "last_error": None, "told": False},
     "answered": {"seen": True},
     "late": {"seen": True},
+    "letters": {"heard": LETTERS.encode().hex(), "whole": LETTERS, "split": LETTERS},
+    "letters_late": {"heard": LETTERS.encode().hex(), "whole": LETTERS, "split": LETTERS},
+    "letters_recorded": {"heard": LETTERS.encode().hex(), "whole": LETTERS, "split": LETTERS, "typed": True},
     "ended": {"seen": True, "lifecycle_state": "stopped", "connected": False, "last_error": ENDED},
     "again": {"started": 200, "greeted": True, "answered": True},
     "deleted": {"status": 200, "told": True},
@@ -86,6 +89,7 @@ class TestTheContract:
             {"telnet": {"not_hosted": {"python": "why not"}}},
             {"telnet": {"not_hosted": {"cobol": "nobody wrote it"}}},
             {"telnet": {"ends": "sometime"}},
+            {"telnet": {"hears": "é"}},
             {"telnet": {"greets": "a slip"}},
             {"fax": {}},
         ],
@@ -101,6 +105,13 @@ class TestTheContract:
         path.write_text(json.dumps({**json.loads(CONTRACT.read_text()), "ssh": None}).replace('"ssh": null, ', ""))
         with pytest.raises(ValueError, match="'ssh' is a required property"):
             load_contract(path)
+
+    def test_says_what_code_page_437_makes_of_the_letters(self) -> None:
+        # What the reference's telnet and SSH sessions read, and what telnet types.
+        contract = {hosting.name: hosting for hosting in load_contract()}
+        assert contract["telnet"].shows == contract["ssh"].shows == LETTERS.encode().decode("cp437")
+        assert bytes.fromhex(contract["telnet"].hears) == LETTERS.encode("cp437", errors="replace")
+        assert contract["ssh"].hears == contract["pty"].hears == LETTERS.encode().hex()
 
 
 class TestTheVerdict:
@@ -135,6 +146,12 @@ class TestTheVerdict:
             ("quiet", "told", True),
             ("answered", "seen", False),
             ("late", "seen", False),
+            ("letters", "heard", "e93f3f"),
+            ("letters", "whole", None),
+            ("letters", "split", "\ufffd\ufffd界🙂"),
+            ("letters_late", "split", "Ã©ç\x95\x8c"),
+            ("letters_recorded", "whole", "e?"),
+            ("letters_recorded", "typed", False),
             ("ended", "seen", False),
             ("ended", "lifecycle_state", "running"),
             ("ended", "connected", True),

@@ -97,6 +97,11 @@ describe("sending to a worker", () => {
   });
 });
 
+it("lets no worker in without a token unless it is told to", () => {
+  expect(new SessionHub({}).admitsWorker("")).toBe(false);
+  expect(new SessionHub({ allowWorkersWithoutToken: true }).admitsWorker("")).toBe(true);
+});
+
 describe("the event log", () => {
   it("hands back an event for a worker that has gone, and stores nothing", async () => {
     const { hub } = hubWithClock();
