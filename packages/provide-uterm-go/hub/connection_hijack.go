@@ -34,7 +34,7 @@ func (c *ConnectionManager) DisconnectWorker(ctx context.Context, workerID strin
 			continue
 		}
 		ws = st.WorkerWS
-		st.WorkerWS = nil
+		st.clearWorker()
 		st.WorkerGeneration++
 		wasHijacked = st.HijackSession != nil || st.HijackOwner != nil
 		st.HijackSession = nil
