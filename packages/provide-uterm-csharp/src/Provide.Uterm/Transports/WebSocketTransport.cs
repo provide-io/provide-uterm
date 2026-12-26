@@ -259,6 +259,15 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
             await DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
             throw new TransportClosedException("connection closed", close);
         }
+        catch (OperationCanceledException ex) when (ws.State == WebSocketState.Aborted
+            && ex.InnerException is WebSocketException or AggregateException { InnerException: WebSocketException })
+        {
+            // ReadAsync does not take a caller token. A missed pong aborts the socket in
+            // ManagedWebSocket itself, so the reference's status is available locally only.
+            var close = new TransportClose(CloseInitiator.Local, (int)WebSocketCloseStatus.InternalServerError, "keepalive ping timeout");
+            await DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+            throw new TransportClosedException("connection closed", close, ex);
+        }
         catch (Exception ex) when (IsSocketFailure(ex))
         {
             var close = CloseFromSocket(ws, ex);
