@@ -4,10 +4,10 @@
   "title": "Uterm live harness hosting contract",
   "description": "What a server shows of a session of each connector type. Every server hosts every type, except where the type names the server and says why.",
   "type": "object",
-  "required": ["shell", "ushell", "telnet", "telnet_late", "ssh", "ssh_revoked", "websocket", "pty", "pty_capture"],
+  "required": ["shell", "ushell", "telnet", "telnet_late", "ssh", "ssh_cp437", "ssh_revoked", "websocket", "pty", "pty_capture"],
   "additionalProperties": false,
   "patternProperties": {
-    "^(shell|ushell|telnet|telnet_late|ssh|ssh_revoked|websocket|pty|pty_capture)$": {
+    "^(shell|ushell|telnet|telnet_late|ssh|ssh_cp437|ssh_revoked|websocket|pty|pty_capture)$": {
       "type": "object",
       "additionalProperties": false,
       "properties": {

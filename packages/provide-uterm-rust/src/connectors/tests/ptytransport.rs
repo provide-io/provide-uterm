@@ -210,7 +210,10 @@ async fn a_program_is_heard_to_its_end() {
 async fn a_connector_says_why_its_program_cannot_run() {
     let connector = pty(&json!({"command": "/definitely/not/a/program"}));
     let error = connector.start().await.expect_err("no program").to_string();
-    assert!(error.starts_with("spawn: No such file"), "{error}");
+    assert_eq!(
+        error,
+        "cannot run /definitely/not/a/program: no such file or directory"
+    );
 }
 
 #[tokio::test]

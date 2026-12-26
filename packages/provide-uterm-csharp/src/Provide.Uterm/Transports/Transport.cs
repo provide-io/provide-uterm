@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.Defaults;
+using Provide.Uterm.Emulator;
+
 namespace Provide.Uterm.Transports;
 
 public static class TransportDefaults
@@ -19,6 +22,21 @@ public sealed class WsOptions
     public string Origin { get; set; } = "";
     public Dictionary<string, string> Headers { get; set; } = new();
     public bool SendBinary { get; set; }
+    public TimeSpan OpenTimeout { get; set; } = TimeSpan.FromSeconds(TerminalDefaults.WsOpenTimeout);
+    public TimeSpan PingInterval { get; set; } = TimeSpan.FromSeconds(TerminalDefaults.WsPingInterval);
+    public TimeSpan PingTimeout { get; set; } = TimeSpan.FromSeconds(TerminalDefaults.WsPingTimeout);
+    public TimeSpan CloseTimeout { get; set; } = TimeSpan.FromSeconds(TerminalDefaults.WsCloseTimeout);
+
+    /// <summary>For text messages only. Sessions default to Latin-1, raw transports to UTF-8.</summary>
+    public ReceiveEncoding? TextFrameEncoding { get; set; }
+
+    internal WsOptions ForSession(string url)
+    {
+        var copy = (WsOptions)MemberwiseClone();
+        copy.Url = url;
+        copy.TextFrameEncoding ??= ReceiveEncoding.Latin1;
+        return copy;
+    }
 }
 
 public sealed class SshKeyAuth

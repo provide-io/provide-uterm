@@ -93,6 +93,9 @@ func newSSHKeyAddCmd() *cobra.Command {
 	cmd := at.flags(&cobra.Command{
 		Use: "add FILE", Short: "register a public key", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if cmd.Flags().Changed("role") && !slices.Contains(gatewaylogin.Roles, role) {
+				return usageErrorf("--role must be one of %s, got %q", strings.Join(gatewaylogin.Roles, ", "), role)
+			}
 			line, key, err := readPublicKey(args[0])
 			if err != nil {
 				return err
@@ -107,12 +110,9 @@ func newSSHKeyAddCmd() *cobra.Command {
 			switch given {
 			case 0:
 			case 3:
-				if !slices.Contains(gatewaylogin.Roles, role) {
-					return fmt.Errorf("--role must be one of %s, got %q", strings.Join(gatewaylogin.Roles, ", "), role)
-				}
 				body["subject"], body["role"], body["expires_in_s"] = subject, role, days*dayS
 			default:
-				return errors.New("a key for somebody else needs --subject, --role and --days")
+				return usageErrorf("a key for somebody else needs --subject, --role and --days")
 			}
 			answer, err := at.ask(cmd.Context(), http.MethodPost, "", body)
 			if err != nil {

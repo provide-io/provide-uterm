@@ -108,3 +108,19 @@ func TestTokenFileDefault(t *testing.T) {
 		t.Fatal("token file default should be non-empty")
 	}
 }
+
+func TestUsageErrorsExitTwo(t *testing.T) {
+	for _, args := range [][]string{
+		{"unknown"}, {"proxy"}, {"proxy", "host", "bad"}, {"proxy", "host", "1", "--transport", "bad"},
+		{"listen", "unused", "--color-mode", "bad"}, {"listen", "unused", "--port", "bad"},
+		{"watch", "id", "--layout", "bad"}, {"tunnel", "1"}, {"tunnel", "bad", "--server", "unused"},
+		{"inspect", "bad", "--server", "unused"}, {"inspect", "1", "--server", "unused", "--intercept-timeout-action", "bad"},
+		{"gateway"}, {"ssh-key", "unknown"}, {"ssh-key", "add", "missing", "--server", "unused", "--role", "bad"},
+		{"audit"}, {"audit", "verify", "missing", "--expected-hash", "bad"}, {"server", "--unknown"},
+	} {
+		var out, errw bytes.Buffer
+		if code := Execute(args, &out, &errw); code != 2 || errw.Len() == 0 {
+			t.Errorf("%v: code=%d err=%q", args, code, errw.String())
+		}
+	}
+}

@@ -186,3 +186,31 @@ def test_response_headers_keep_order_and_repeats() -> None:
         (b"TE", b"x"),
         (b"set-cookie", b"b"),
     ]
+
+
+async def test_browser_decision_during_notification_is_applied(wire: _Wire, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The browser may answer while sending the request frame is still suspended."""
+    from provide.uterm.transports.ws_dial import NoRedirectConnection
+    from provide.uterm.tunnel.intercept import InterceptDecision, InterceptGate
+
+    resolved = asyncio.Event()
+    send = NoRedirectConnection.send
+    resolve = InterceptGate.resolve
+
+    async def paused(self: NoRedirectConnection, data: bytes) -> None:
+        await send(self, data)
+        frame = decode_frame(data)
+        if frame.channel == CHANNEL_HTTP and json.loads(frame.payload)["type"] == "http_req":
+            await asyncio.wait_for(resolved.wait(), timeout=2)
+
+    def received(self: InterceptGate, rid: str, decision: InterceptDecision) -> bool:
+        resolved.set()
+        return resolve(self, rid, decision)
+
+    monkeypatch.setattr(NoRedirectConnection, "send", paused)
+    monkeypatch.setattr(InterceptGate, "resolve", received)
+    wire.action = {"action": "drop"}
+    response = await wire.ask(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+    assert resolved.is_set()
+    assert response.startswith(b"HTTP/1.1 502 ")
+    assert wire.requests == []

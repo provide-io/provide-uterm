@@ -25,4 +25,7 @@ public enum ReceiveEncoding
     /// program writes: the shell connector.
     /// </summary>
     Utf8 = 1,
+
+    /// <summary>Each byte represents the character of the same number.</summary>
+    Latin1 = 2,
 }

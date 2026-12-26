@@ -6,16 +6,13 @@
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import io
-import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 
-from provide.uterm.cli import _cmd_proxy
 from provide.uterm.cli._watch_app import HttpFrames
 from provide.uterm.cli.watch import extract_tunnel_id
 
@@ -40,32 +37,6 @@ def test_parse_http_frames_skips_non_http_and_bad_json() -> None:
 def test_parse_http_frames_skips_json_that_nests_too_deep(levels: int, frames: int) -> None:
     payload = '{"_channel":"http","x":' + "[" * levels + "]" * levels + "}"
     assert len(HttpFrames().read(f"\x10\x02{len(payload):08x}:{payload}")) == frames
-
-
-def test_cmd_proxy_ssh_transport_missing_attr_exits() -> None:
-    """AttributeError when SSHTransport is None (cli/__init__.py:83-84)."""
-    args = argparse.Namespace(
-        transport="ssh",
-        host="127.0.0.1",
-        bbs_port=23,
-        port=0,
-        path="/ws",
-        cols=80,
-        rows=24,
-        title="t",
-        no_ui=True,
-    )
-    mod = ModuleType("provide.uterm.transports.ssh")
-    # SSHTransport absent → getattr None → AttributeError
-    with (
-        patch.dict(sys.modules, {"provide.uterm.transports.ssh": mod}),
-        patch("importlib.import_module", return_value=mod),
-        pytest.raises(SystemExit) as exc,
-        contextlib.redirect_stderr(io.StringIO()) as err,
-    ):
-        _cmd_proxy(args)
-    assert exc.value.code == 1
-    assert "asyncssh" in err.getvalue() or "SSH" in err.getvalue()
 
 
 def test_watch_app_handle_http_res_unknown_id() -> None:
@@ -120,8 +91,8 @@ def test_cmd_inspect_prints_without_intercept_flag() -> None:
         contextlib.redirect_stdout(io.StringIO()) as out,
     ):
         arun.side_effect = KeyboardInterrupt
-        with contextlib.suppress(KeyboardInterrupt):
-            _cmd_inspect(args)
+        _cmd_inspect(args)
+        arun.call_args.args[0].close()
     text = out.getvalue()
     assert "Inspecting HTTP" in text
     assert "Intercept: ON" not in text

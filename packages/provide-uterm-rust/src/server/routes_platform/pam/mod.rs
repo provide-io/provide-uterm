@@ -158,16 +158,12 @@ impl Integration {
         let capture = capture.filter(|path| !path.is_empty() && pam.mode == PamMode::Capture);
         let (id, created) = {
             let mut logins = self.logins.lock().await;
-            if adopted {
-                let id = login::session_id(&event, self.start_ticks);
-                if self.state.registry.definition(&id).await.is_some() {
-                    // Restored with its screen and owner, or just opened. Its
-                    // close is still to come, when nothing tells the id any more.
-                    logins.open(&event, self.now());
-                    return;
-                }
+            let id = login::session_id(&event, self.start_ticks);
+            if adopted && self.state.registry.definition(&id).await.is_some() {
+                // A restored session still needs to be found by its close.
+                logins.remember(&event, &id, self.now());
+                return;
             }
-            let id = logins.open(&event, self.now());
             let session = match capture {
                 Some(socket) => capture_session(pam, &event, &id, &name, socket),
                 None if pam.auto_session => Some(notify_session(pam, &event, &id, &name)),
@@ -177,6 +173,10 @@ impl Integration {
                 Some(session) => self.create(&id, session).await,
                 None => false,
             };
+            if adopted && !created {
+                return;
+            }
+            logins.remember(&event, &id, self.now());
             (id, created)
         };
         if created && capture.is_some() && pam.capture_owner == CaptureOwner::Hook {

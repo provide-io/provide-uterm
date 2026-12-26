@@ -193,6 +193,13 @@ async def ssh(folder: Path) -> AsyncIterator[dict[str, Any]]:
 
 
 @contextlib.asynccontextmanager
+async def ssh_cp437(folder: Path) -> AsyncIterator[dict[str, Any]]:
+    """A channel configured for code page 437 in both directions."""
+    async with ssh(folder) as config:
+        yield {**config, "encoding": "cp437"}
+
+
+@contextlib.asynccontextmanager
 async def ssh_revoked(folder: Path) -> AsyncIterator[dict[str, Any]]:
     """The same, with a key that was good for this host and is revoked for all."""
     async with ssh(folder) as connector_config:
@@ -292,6 +299,7 @@ OTHER_SIDES: Final = {
     "telnet": telnet,
     "telnet_late": telnet_late,
     "ssh": ssh,
+    "ssh_cp437": ssh_cp437,
     "ssh_revoked": ssh_revoked,
     "websocket": websocket,
     "pty": program,

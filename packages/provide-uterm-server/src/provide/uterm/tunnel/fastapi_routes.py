@@ -41,6 +41,7 @@ from provide.uterm.server.withdrawal import VISIT
 from provide.uterm.server.withdrawal_judge import AGENT_TOKEN, good_until
 from provide.uterm.server.ws_denial import refuse_handshake
 from provide.uterm.tunnel.protocol import (
+    CHANNEL_DATA,
     CHANNEL_HTTP,
     decode_control,
     decode_frame,
@@ -52,6 +53,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 _new_decoder = codecs.getincrementaldecoder("utf-8")
 _HIJACK_CLEANUP_INTERVAL_S = 1.0
+SHARE_SCREEN_CHARS = 32_768
 
 
 async def _periodic_hijack_cleanup(hub: TermHub, worker_id: str) -> None:  # pragma: no cover — cancelled on disconnect
@@ -104,6 +106,7 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
             return
         registry = getattr(getattr(app, "state", object()), "uterm_registry", None)
         output = _TerminalText()
+        terminal = tokens.get("tunnel_type", "terminal") == "terminal"
         cleanup_task: asyncio.Task[None] | None = None
         try:
             await hub.touch_activity(worker_id)
@@ -129,11 +132,12 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
 
                 frame = decode_frame(raw)
 
+                shared_by = websocket if terminal and frame.channel == CHANNEL_DATA else None
                 if frame.is_control:
                     await _handle_control(hub, websocket, worker_id, frame.payload)
                 elif frame.is_eof:
                     logger.info("tunnel_eof worker_id=%s channel=%d", worker_id, frame.channel)
-                    await _show(hub, worker_id, output.end(frame.channel))
+                    await _show(hub, worker_id, output.end(frame.channel), shared_by)
                 elif frame.channel == CHANNEL_HTTP:
                     # HTTP inspection: broadcast structured JSON as control frame
                     try:
@@ -145,7 +149,7 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
                     await hub.broadcast(worker_id, http_msg)
                     await hub.append_event(worker_id, http_msg.get("type", "http"), http_msg)
                 else:
-                    await _show(hub, worker_id, output.more(frame.channel, frame.payload))
+                    await _show(hub, worker_id, output.more(frame.channel, frame.payload), shared_by)
         except WebSocketDisconnect:
             # Normal tunnel worker disconnect; the finally block below performs cleanup.
             pass
@@ -155,11 +159,25 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
             await see_through(hub, _agent_left(hub, websocket, worker_id, registry, cleanup_task, output))
 
 
-async def _show(hub: TermHub, worker_id: str, text: str) -> None:
+async def _show(hub: TermHub, worker_id: str, text: str, shared_by: WebSocket | None = None) -> None:
     """It is the session's output as any worker's is: activity, for its viewers, and one of its events."""
     if text:
+        now = time.time()
+        if shared_by is not None:
+            # A sharing agent cannot answer snapshot requests. Keep a
+            # connection-local tail for the usual per-reader snapshot path.
+            async with hub._lock:
+                state = hub.registry.get(worker_id)
+                if state is None or state.worker_ws is not shared_by:
+                    return
+                previous = (state.last_snapshot or {}).get("screen", "")
+                state.last_snapshot = {
+                    "type": "snapshot",
+                    "screen": (previous + text)[-SHARE_SCREEN_CHARS:],
+                    "ts": now,
+                }
         await hub.touch_activity(worker_id)
-        await hub.broadcast(worker_id, cast("dict[str, Any]", make_term_frame(text, ts=time.time())))
+        await hub.broadcast(worker_id, cast("dict[str, Any]", make_term_frame(text, ts=now)))
         await hub.append_event(worker_id, "term", {"data": text})
 
 

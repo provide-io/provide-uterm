@@ -68,6 +68,7 @@ func act(t *testing.T, c *transportConnector, name string) {
 		"the screen cleared":              c.Clear,
 	}
 	typed := map[string]string{
+		"CP437 input":                       "é界🙂",
 		"input sent upstream":               map[bool]string{true: "ls -la\r\n", false: "list\r\n"}[c.kind == "ssh"],
 		"input outside ASCII sent upstream": map[bool]string{true: "echo naïve\r\n", false: "naïve\r\n"}[c.kind == "ssh"],
 		"input the endpoint cannot spell":   "naïve\r\n",
@@ -93,11 +94,10 @@ func listen(c *transportConnector) func() string {
 	build := c.build
 	c.build = func() *termsession.TransportSession {
 		session := build()
-		decode := session.Decoder()
-		session.AddWatch(func(_ map[string]any, raw []byte) {
+		session.AddTextWatch(func(_ map[string]any, raw []byte) {
 			mu.Lock()
 			defer mu.Unlock()
-			said.WriteString(decode(raw))
+			said.Write(raw)
 		})
 		return session
 	}
@@ -132,7 +132,7 @@ func (e endingTransport) Receive(ctx context.Context, most int, timeout time.Dur
 // TestTelnetAndSSHSessionsCorpus replays § drive_cases of telnetconnector and
 // sshconnector.
 func TestTelnetAndSSHSessionsCorpus(t *testing.T) {
-	for kind, encoding := range map[string]termsession.SendEncoding{"telnet": termsession.EncodingCP437, "ssh": termsession.EncodingUTF8} {
+	for _, kind := range []string{"telnet", "ssh"} {
 		var corpus struct {
 			Drives []driven `json:"drive_cases"`
 		}
@@ -141,7 +141,13 @@ func TestTelnetAndSSHSessionsCorpus(t *testing.T) {
 			t.Fatalf("%s: %d rows", kind, len(corpus.Drives))
 		}
 		for _, row := range corpus.Drives {
+			opts := termsession.Options{SendEncoding: termsession.EncodingCP437}
 			if kind == "ssh" {
+				var err error
+				opts, err = sshEncoding(row.Config)
+				if err != nil {
+					t.Fatal(err)
+				}
 				row.Config["insecure_no_host_check"] = true
 			}
 			built, err := Build("sess-1", "Demo Session", kind, row.Config)
@@ -156,7 +162,7 @@ func TestTelnetAndSSHSessionsCorpus(t *testing.T) {
 					transport = endingTransport{wire}
 				}
 				return termsession.New(transport, func(context.Context) error { return nil },
-					termsession.Options{SendEncoding: encoding})
+					opts)
 			}
 			said := listen(c)
 			if err := c.Start(t.Context()); err != nil {
@@ -169,11 +175,18 @@ func TestTelnetAndSSHSessionsCorpus(t *testing.T) {
 					if err := json.Unmarshal(chunk, &one); err != nil {
 						t.Fatal(err)
 					}
+					if !one.Binary && kind == "ssh" {
+						wire.inbound <- []byte(one.Data)
+						continue
+					}
 					text = one.Data
 				}
 				wire.inbound <- controlchannel.ChannelStrToBytes(text)
 			}
 			row.check(t, c, said)
+			if row.Name == "incomplete UTF-8 at EOF" && !strings.Contains(c.Snapshot().Screen, "�") {
+				t.Error("incomplete character missing from screen")
+			}
 			sent := []string{}
 			for _, data := range wire.sent {
 				sent = append(sent, controlchannel.WSBytesToChannelStr(data))

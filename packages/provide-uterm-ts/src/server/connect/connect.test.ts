@@ -415,6 +415,24 @@ describe("ssh", () => {
     expect(ended).toBe(true);
   });
 
+  it.each([
+    { settings: {}, text: "é界🙂", bytes: Buffer.from("é界🙂") },
+    { settings: { encoding: "cp437" }, text: "é╔", bytes: Buffer.from([130, 201]) },
+  ])("uses the same encoding in both directions with $settings", async ({ settings, text, bytes }) => {
+    const typed: Buffer[] = [];
+    const { port } = await host(anybody, (channel) => {
+      channel.on("data", (data: Buffer) => {
+        typed.push(data);
+        channel.write(data);
+      });
+    });
+    const connector = made("ssh", { host: HERE, port, known_hosts: knownHosts(port, HOST.public), ...settings });
+    await connector.start();
+    await connector.handleInput(text);
+    await printed(connector, text);
+    expect(Buffer.concat(typed)).toEqual(bytes);
+  });
+
   it("hears nothing more from a shell that has ended", async () => {
     const { port } = await host(anybody, (channel) => {
       channel.end("bye");
@@ -675,3 +693,18 @@ describe("a program of this machine's", () => {
     expect([...CONNECTORS.keys()].sort()).toEqual(["pty", "pty_capture", "ssh", "telnet", "ushell", "websocket"]);
   });
 });
+
+const { modes } = loadGolden<{ modes: { configured: string; set_before: string | null; welcome: string }[] }>(
+  "ushellscreen_golden.json",
+);
+it.each(modes)(
+  "ushell starts in $configured with $set_before set before polling",
+  async ({ configured, set_before, welcome }) => {
+    const shell = made("ushell", { input_mode: configured });
+    await shell.start();
+    if (set_before !== null) {
+      expect(await shell.setMode(set_before)).toMatchObject([{ type: "worker_hello", input_mode: set_before }]);
+    }
+    expect(await shell.pollMessages()).toMatchObject([{ type: "worker_hello", input_mode: welcome }, { type: "term" }]);
+  },
+);

@@ -45,6 +45,13 @@ public static class TerminalDefaults
     /// <summary>Most characters a hub retains per terminal event.</summary>
     public const int MaxEventDataChars = 8192;
 
+    /// <summary>Ask idle peers for a reply so an abandoned socket is eventually released.</summary>
+    internal static void ConfigureWebSockets(Microsoft.AspNetCore.Builder.WebSocketOptions options)
+    {
+        options.KeepAliveInterval = TimeSpan.FromSeconds(WsPingInterval);
+        options.KeepAliveTimeout = TimeSpan.FromSeconds(WsPingTimeout);
+    }
+
     /// <summary>Default resume-token file path (~/.uterm/session_token).</summary>
     public static string TokenFile()
     {

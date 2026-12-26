@@ -39,12 +39,15 @@ fn what_is_wrong_with_the_configuration_is_there_to_stay() {
             (std::io::ErrorKind::WouldBlock, false),
             (std::io::ErrorKind::OutOfMemory, false),
         ] {
-            let failed = |context| {
-                let source = kind.into();
-                refused(PtyError::Io { context, source })
+            let failed = PtyError::Spawn {
+                command: "program".to_owned(),
+                source: kind.into(),
             };
-            assert_eq!(failed("spawn"), wanted, "{kind}");
-            assert!(!failed("bind socket"));
+            assert_eq!(refused(failed), wanted, "{kind}");
+            assert!(!refused(PtyError::Io {
+                context: "bind socket",
+                source: kind.into()
+            }));
         }
     }
 }

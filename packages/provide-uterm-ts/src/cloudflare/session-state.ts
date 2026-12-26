@@ -26,6 +26,7 @@ import type { CloudflareConfig } from "./config.ts";
 import { isDescribed, type SessionMeta } from "./registry.ts";
 import type { SessionEntry } from "./session-entry.ts";
 import { UNKNOWN_WORKER_ID } from "./session-fetch.ts";
+import { isAShell } from "./session-id.ts";
 import { wallToMono } from "./session-io.ts";
 import { SqliteStateStore } from "./store.ts";
 import { type DurableObjectContext, monotonicNow, wallAt, wallNow } from "./workerd.ts";
@@ -81,7 +82,7 @@ export class SessionState {
   /** When the tokens of its tunnel were changed last, in seconds since the epoch. */
   credentialsAt = 0;
   #metaStored = false;
-  #inputMode: SessionInputMode = "hijack";
+  #inputMode: SessionInputMode | undefined;
   /** What the worker last made of the screen. */
   analysis: string | undefined;
   #snapshot: Snapshot | undefined;
@@ -129,8 +130,9 @@ export class SessionState {
       this.lifecycle = "deleted";
       return;
     }
-    if (row.input_mode === "open") {
-      this.#inputMode = "open";
+    // A snapshot alone can create a row with SQLite's default mode.
+    if (!this.awaitingShellDescription) {
+      this.#inputMode = row.input_mode === "open" ? "open" : "hijack";
     }
     if (typeof row.last_snapshot === "object" && row.last_snapshot !== null) {
       const { typed, ...snapshot } = row.last_snapshot as Snapshot & { typed?: unknown };
@@ -168,6 +170,11 @@ export class SessionState {
     if (this.activationSeq === 0) {
       this.activationSeq = this.store.recordRuntimeActivation(this.workerId, this.incarnation).activation_seq;
     }
+    // Keep a shell's initial mode alongside its metadata. Later registry
+    // snapshots must never override a change stored in this object.
+    if (this.#inputMode === undefined && isAShell(this.workerId) && !this.awaitingShellDescription) {
+      this.inputMode = this.#initialShellMode();
+    }
     if (this.described && !this.#metaStored) {
       this.learn(this.meta);
     }
@@ -184,6 +191,7 @@ export class SessionState {
       return;
     }
     this.meta = {
+      input_mode: said.input_mode,
       display_name: said.display_name || this.workerId,
       connector_type: said.connector_type || "unknown",
       created_at: said.created_at || wallNow(),
@@ -206,8 +214,17 @@ export class SessionState {
     return isDescribed(this.meta);
   }
 
+  /** A generated shell can be reached before its creation is visible in KV. */
+  get awaitingShellDescription(): boolean {
+    return !this.described && /^ushell-[a-f0-9]{12}$/.test(this.workerId);
+  }
+
+  #initialShellMode(): SessionInputMode {
+    return this.awaitingShellDescription || this.meta.input_mode === "hijack" ? "hijack" : "open";
+  }
+
   get inputMode(): SessionInputMode {
-    return this.#inputMode;
+    return this.#inputMode ?? (isAShell(this.workerId) ? this.#initialShellMode() : "hijack");
   }
 
   set inputMode(mode: SessionInputMode) {
@@ -252,7 +269,7 @@ export class SessionState {
     this.store.forget();
     this.meta = defaultMeta(this.workerId);
     this.credentialsAt = 0;
-    this.#inputMode = "hijack";
+    this.#inputMode = undefined;
     this.#clear();
   }
 

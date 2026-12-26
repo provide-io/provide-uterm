@@ -6,12 +6,11 @@
 
 Two complementary subcommands:
 
-``proxy``  (browser WS -> telnet/SSH)
+``proxy``  (browser WS -> telnet)
     Accepts browser WebSocket connections and proxies to a remote BBS.
 
         uterm proxy bbs.example.com 23
         uterm proxy bbs.example.com 23 --port 9000 --path /ws/term
-        uterm proxy bbs.example.com 22 --transport ssh
 
 ``listen``  (telnet client -> WebSocket server)
     Accepts traditional telnet clients and proxies to a remote WebSocket
@@ -30,9 +29,6 @@ Requires the ``[cli]`` extra::
 
     pip install 'provide-uterm[cli]'
 
-SSH support additionally requires the ``[ssh]`` extra::
-
-    pip install 'provide-uterm[cli,ssh]'
 """
 
 from __future__ import annotations
@@ -57,12 +53,16 @@ from provide.uterm.server.models import UiConfig
 _FRONTEND_DIR = Path(__file__).resolve().parent.parent / "server" / "frontend"
 
 # ---------------------------------------------------------------------------
-# Subcommand: proxy  (WS server -> outbound telnet/SSH)
+# Subcommand: proxy  (WS server -> outbound telnet)
 # ---------------------------------------------------------------------------
 
 
 def _cmd_proxy(args: argparse.Namespace) -> None:
     """Start the WsTerminalProxy server."""
+    if args.transport == "ssh":
+        print("error: SSH proxy is unavailable without authentication and host key verification", file=sys.stderr)
+        sys.exit(1)
+
     try:
         import uvicorn
         from fastapi import FastAPI
@@ -75,26 +75,9 @@ def _cmd_proxy(args: argparse.Namespace) -> None:
         )
         sys.exit(1)
 
-    transport_factory: Callable[[], ConnectionTransport] | None = None
-    if args.transport == "ssh":
-        try:
-            import importlib
+    from provide.uterm.transports.telnet import TelnetTransport
 
-            _ssh_mod = importlib.import_module("provide.uterm.transports.ssh")
-            ssh_transport_cls = getattr(_ssh_mod, "SSHTransport", None)
-            if ssh_transport_cls is None:
-                raise AttributeError("SSHTransport")
-            transport_factory = cast("Callable[[], ConnectionTransport]", ssh_transport_cls)
-        except (ImportError, AttributeError):
-            print(
-                "error: SSH transport requires asyncssh: pip install 'provide-uterm[ssh]'",
-                file=sys.stderr,
-            )
-            sys.exit(1)
-    else:
-        from provide.uterm.transports.telnet import TelnetTransport
-
-        transport_factory = cast("Callable[[], ConnectionTransport]", TelnetTransport)
+    transport_factory = cast("Callable[[], ConnectionTransport]", TelnetTransport)
 
     proxy = WsTerminalProxy(
         args.host,
@@ -188,8 +171,8 @@ def _build_parser() -> argparse.ArgumentParser:
     # ---- proxy subcommand ----
     proxy_p = sub.add_parser(
         "proxy",
-        help="browser WS -> remote telnet/SSH (start a WS server)",
-        description=("Accept browser WebSocket connections and proxy them to a remote telnet/SSH host."),
+        help="browser WS -> remote telnet (start a WS server)",
+        description=("Accept browser WebSocket connections and proxy them to a remote telnet host."),
     )
     proxy_p.add_argument("host", metavar="HOST", help="remote BBS hostname or IP")
     proxy_p.add_argument("bbs_port", metavar="PORT", type=int, help="remote BBS port")
@@ -217,7 +200,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--transport",
         choices=["telnet", "ssh"],
         default="telnet",
-        help="outbound transport protocol (default: telnet)",
+        help="outbound transport (default: telnet, SSH proxy unavailable)",
     )
     proxy_p.set_defaults(func=_cmd_proxy)
 

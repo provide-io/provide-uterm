@@ -274,7 +274,12 @@ function openTunnel(app: AppServices, call: RouteCall): SocketHandler | Response
       }
       // One whose token was changed meanwhile is closed by now.
       if (visit.end === undefined) {
-        await serveTunnel(hub, connection, { workerId, arrival, onConnected });
+        await serveTunnel(hub, connection, {
+          workerId,
+          arrival,
+          onConnected,
+          terminal: !isShared || tunnels.typeOf(workerId) === "terminal",
+        });
       }
     })
   );

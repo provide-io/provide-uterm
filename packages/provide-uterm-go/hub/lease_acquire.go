@@ -139,7 +139,7 @@ func (lm *HijackLeaseManager) TryAcquireRest(
 		st := lm.registry.Get(workerID)
 		// Only null the SAME socket (a mid-send reconnect must be preserved).
 		if st != nil && st.WorkerWS == workerWS {
-			st.WorkerWS = nil
+			st.clearWorker()
 		}
 		lm.lock.Unlock()
 		return false, "no_worker", nil

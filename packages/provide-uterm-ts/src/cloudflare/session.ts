@@ -259,9 +259,6 @@ export class Session {
     }
     // Its shell starts once this browser was told of the session.
     const starts = kind === "browser" && isAShell(this.state.workerId) && !this.online;
-    if (starts) {
-      this.state.inputMode = "open";
-    }
     const actions = onSocketOpen({
       role: kind,
       deleted: false,
@@ -753,6 +750,7 @@ export class Session {
 
   async #writeRegistry(connected: boolean | null): Promise<void> {
     const { state } = this;
+    if (state.awaitingShellDescription) return;
     const done = await updateKvSession(this.env, this.state.workerId, {
       connected,
       hijacked: this.state.hijack.session !== undefined,

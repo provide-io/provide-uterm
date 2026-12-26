@@ -21,6 +21,11 @@
     "shows": "├⌐τòî≡ƒÖé"
   },
   "ssh": {
+    "ends": "stopped"
+  },
+  "ssh_cp437": {
+    "connector_type": "ssh",
+    "hears": "823f3f",
     "ends": "stopped",
     "shows": "├⌐τòî≡ƒÖé"
   },
@@ -32,15 +37,9 @@
     "ends": "stopped"
   },
   "pty": {
-    "ends": "stopped",
-    "not_hosted": {
-      "csharp": "the C# server starts no program for a session"
-    }
+    "ends": "stopped"
   },
   "pty_capture": {
-    "ends": "running",
-    "not_hosted": {
-      "csharp": "C# has no capture connector"
-    }
+    "ends": "running"
   }
 }

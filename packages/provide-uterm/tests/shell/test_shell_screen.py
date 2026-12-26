@@ -196,3 +196,15 @@ async def test_corpus_sessions(row: dict[str, Any]) -> None:
         else:
             await session.clear()
         assert await session.late() == step["screen"]
+
+
+@pytest.mark.parametrize(
+    ("configured", "set_before"), [("open", None), ("hijack", None), ("open", "hijack"), ("hijack", "open")]
+)
+async def test_welcome_keeps_the_session_mode(configured: str, set_before: str | None) -> None:
+    shell = UshellConnector("s1", config={"input_mode": configured})
+    await shell.start()
+    if set_before is not None:
+        await shell.set_mode(set_before)
+    hello, _ = await shell.poll_messages()
+    assert hello["input_mode"] == (set_before or configured)

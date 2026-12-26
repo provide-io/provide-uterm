@@ -34,7 +34,7 @@ public sealed class SessionFieldsTests
     [InlineData("""{}""", "session_id is required")]
     [InlineData("""{"session_id": null}""", "session_id is required")]
     [InlineData("""{"session_id": "a b"}""", "session_id must match ^[\\w\\-]+$, got: 'a b'")]
-    [InlineData("""{"session_id": "new", "connector_type": "carrier-pigeon"}""", "connector_type must be one of ['pty', 'shell', 'ssh', 'telnet', 'ushell', 'websocket'], got: 'carrier-pigeon'")]
+    [InlineData("""{"session_id": "new", "connector_type": "carrier-pigeon"}""", "connector_type must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket'], got: 'carrier-pigeon'")]
     [InlineData("""{"session_id": "new", "connector_config": []}""", "connector_config must be an object")]
     [InlineData("""{"session_id": "new", "tags": "a"}""", "tags must be a list of strings")]
     [InlineData("""{"session_id": "new", "input_mode": "closed"}""", "input_mode must be 'open' or 'hijack', got: 'closed'")]

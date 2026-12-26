@@ -98,17 +98,22 @@ impl Logins {
 
     /// Gives an opening login its id. `now` is on a clock that only goes
     /// forward.
-    pub(super) fn open(&mut self, event: &PamEvent, now: Duration) -> String {
+    #[cfg(test)]
+    fn open(&mut self, event: &PamEvent, now: Duration) -> String {
         let id = session_id(event, self.start_ticks);
+        self.remember(event, &id, now);
+        id
+    }
+
+    pub(super) fn remember(&mut self, event: &PamEvent, id: &str, now: Duration) {
         let login = Login {
-            session_id: id.clone(),
+            session_id: id.to_owned(),
             gone_since: None,
         };
         let key = key(event);
         self.open.shift_remove(&key);
         self.open.insert(key.clone(), login);
         self.prune(now, Some(&key));
-        id
     }
 
     /// The id of a closing login, which is forgotten.

@@ -170,19 +170,16 @@ class TestCmdProxy:
         assert len(captured_factory) == 1
         assert captured_factory[0] is not None
 
-    def test_ssh_transport_selected(self) -> None:
-        """--transport ssh uses SSHTransport, or exits cleanly if asyncssh missing."""
-        mock_uvicorn = MagicMock()
-        mock_ssh_module = MagicMock()
-        mock_ssh_module.SSHTransport = MagicMock()
-        with (
-            patch.dict("sys.modules", {"uvicorn": mock_uvicorn, "provide.uterm.transports.ssh": mock_ssh_module}),
-        ):
-            # Just verify the SSH branch is exercised without raising unexpectedly
-            try:
-                main(["proxy", "bbs.example.com", "22", "--transport", "ssh"])
-            except SystemExit as exc:
-                assert exc.code == 1  # only acceptable exit is missing-dep
+    @pytest.mark.parametrize("uvicorn", [None, MagicMock()])
+    def test_ssh_refused_before_import_or_bind(self, uvicorn, capsys) -> None:
+        with patch.dict(sys.modules, {"uvicorn": uvicorn}), pytest.raises(SystemExit) as exc:
+            main(["proxy", "host", "22", "--transport", "ssh"])
+        assert exc.value.code == 1
+        assert capsys.readouterr().err == (
+            "error: SSH proxy is unavailable without authentication and host key verification\n"
+        )
+        if uvicorn is not None:
+            uvicorn.run.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -230,22 +227,3 @@ class TestCmdListen:
             ws_srv.close()
 
         assert b"gateway works!" in data
-
-
-class TestCmdProxySshImportError:
-    def test_ssh_import_error_exits(self) -> None:
-        """SSH import failure in _cmd_proxy prints error to stderr and exits with code 1."""
-
-        original = sys.modules.get("provide.uterm.transports.ssh")
-        sys.modules["provide.uterm.transports.ssh"] = None  # type: ignore[assignment]
-        try:
-            captured = io.StringIO()
-            with pytest.raises(SystemExit) as exc_info, contextlib.redirect_stderr(captured):
-                main(["proxy", "bbs.example.com", "23", "--transport", "ssh"])
-            assert exc_info.value.code == 1
-            assert "asyncssh" in captured.getvalue().lower() or "ssh" in captured.getvalue().lower()
-        finally:
-            if original is None:
-                sys.modules.pop("provide.uterm.transports.ssh", None)
-            else:
-                sys.modules["provide.uterm.transports.ssh"] = original

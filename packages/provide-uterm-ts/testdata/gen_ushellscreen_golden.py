@@ -136,9 +136,24 @@ async def _session_row(name: str, steps: list[dict[str, Any]]) -> dict[str, Any]
     return {"name": name, "steps": done}
 
 
+async def _mode(configured: str, set_before: str | None) -> dict[str, Any]:
+    shell = UshellConnector("s1", config={"input_mode": configured})
+    await shell.start()
+    if set_before is not None:
+        await shell.set_mode(set_before)
+    hello, _ = await shell.poll_messages()
+    return {"configured": configured, "set_before": set_before, "welcome": hello["input_mode"]}
+
+
 async def _build() -> dict[str, Any]:
     before = await UshellConnector("s1").get_snapshot()
     return {
+        "modes": [
+            await _mode("open", None),
+            await _mode("hijack", None),
+            await _mode("open", "hijack"),
+            await _mode("hijack", "open"),
+        ],
         "lines": KEPT_LINES,
         "chars": KEPT_CHARS,
         "clear": CLEAR_SCREEN,

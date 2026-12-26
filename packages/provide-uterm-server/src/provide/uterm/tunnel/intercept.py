@@ -9,7 +9,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
-from typing import Any, TypedDict
+from typing import TYPE_CHECKING, Any, TypedDict
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 logger = logging.getLogger(__name__)
 
@@ -122,15 +125,20 @@ class InterceptGate:
         """Number of requests currently awaiting a browser decision."""
         return len(self._pending)
 
-    async def await_decision(self, rid: str) -> InterceptDecision:
-        """Block until browser sends http_action or timeout expires."""
+    async def await_decision(
+        self, rid: str, announce: Callable[[], Awaitable[None]] | None = None
+    ) -> InterceptDecision:
+        """Register before announcing, then wait for the browser or the deadline."""
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[InterceptDecision] = loop.create_future()
         self._pending[rid] = fut
         try:
-            return await asyncio.wait_for(fut, timeout=self.timeout_s)
-        except TimeoutError:
-            return _default_decision(self.timeout_action)
+            if announce is not None:
+                await announce()
+            try:
+                return await asyncio.wait_for(fut, timeout=self.timeout_s)
+            except TimeoutError:
+                return _default_decision(self.timeout_action)
         finally:
             self._pending.pop(rid, None)
 

@@ -3,11 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 
-"""I/O, broadcast, and alarm mixin for SessionRuntime.
-
-Provides ``_SessionRuntimeIoMixin`` with request helpers, hijack state
-broadcast, worker I/O, and the alarm handler.
-"""
+"""SessionRuntime request handling, broadcasts, worker I/O and alarms."""
 
 from __future__ import annotations
 
@@ -21,6 +17,7 @@ import uuid
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
+from provide.uterm.cloudflare._session_ids import is_a_shell, is_generated_shell
 from provide.uterm.cloudflare.api._body import read_text
 from provide.uterm.cloudflare.auth.visitor import READS_TOO_SLOWLY
 
@@ -316,6 +313,10 @@ class _SessionRuntimeIoMixin:
         invites = self.store.load_tunnel_invite_state(self.worker_id) or {}
         self._credentials_at = float(invites.get("_credentials_at") or 0.0)
         self._alarm_at = invites.get("_alarm_at")
+        # A named, ad-hoc shell starts open. A newly created shell must
+        # first learn its mode from the registry, which can lag creation.
+        if is_a_shell(self.worker_id) and not is_generated_shell(self.worker_id):
+            self.input_mode = "open"
         row = self.store.load_session(self.worker_id)
         if row is None:
             return
@@ -418,6 +419,8 @@ class _SessionRuntimeIoMixin:
         async with self._entry_lock:
             if self._deleted_at is not None:
                 return True
+            if is_generated_shell(self.worker_id) and not is_described(self.meta):
+                return False
             done = await update_kv_session(
                 self.env,
                 self.worker_id,

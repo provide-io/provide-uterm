@@ -247,7 +247,7 @@ internal static class NativeUnixPty
             var rc = posix_spawn(out var pid, file, actionsMem, attrMem, argv, envp);
             if (rc != 0)
             {
-                throw new ProgramStartException(file, Marshal.GetPInvokeErrorMessage(rc));
+                throw new ProgramStartException(file, Marshal.GetPInvokeErrorMessage(rc), rc);
             }
 
             return new SafeUnixFdStream(master, slave, new UnixChild(pid));
@@ -357,11 +357,12 @@ internal static class NativeUnixPty
 }
 
 /// <summary>A program that could not be started.</summary>
-internal sealed class ProgramStartException(string file, string reason) : Exception($"cannot start {file}: {reason}")
+internal sealed class ProgramStartException(string file, string reason, int error = 0) : Exception($"cannot start {file}: {reason}")
 {
     internal string File { get; } = file;
 
     internal string Reason { get; } = reason;
+    internal int Error { get; } = error;
 }
 
 /// <summary>
@@ -484,7 +485,7 @@ internal sealed class SafeUnixFdStream(int master, int slave, UnixChild child) :
         }
     }
 
-    private int ReadOnce(Span<byte> buffer)
+    internal int ReadOnce(Span<byte> buffer)
     {
         lock (_lock)
         {
@@ -533,7 +534,7 @@ internal sealed class SafeUnixFdStream(int master, int slave, UnixChild child) :
         }
     }
 
-    private int WriteOnce(ReadOnlySpan<byte> buffer)
+    internal int WriteOnce(ReadOnlySpan<byte> buffer)
     {
         lock (_lock)
         {

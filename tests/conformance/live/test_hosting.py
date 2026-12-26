@@ -107,9 +107,10 @@ class TestTheContract:
             load_contract(path)
 
     def test_says_what_code_page_437_makes_of_the_letters(self) -> None:
-        # What the reference's telnet and SSH sessions read, and what telnet types.
         contract = {hosting.name: hosting for hosting in load_contract()}
-        assert contract["telnet"].shows == contract["ssh"].shows == LETTERS.encode().decode("cp437")
+        assert contract["telnet"].shows == contract["ssh_cp437"].shows == LETTERS.encode().decode("cp437")
+        assert contract["ssh"].shows == LETTERS
+        assert contract["ssh_cp437"].hears == contract["telnet"].hears
         assert bytes.fromhex(contract["telnet"].hears) == LETTERS.encode("cp437", errors="replace")
         assert contract["ssh"].hears == contract["pty"].hears == LETTERS.encode().hex()
 
@@ -207,7 +208,7 @@ class TestAnOtherSideThatIsNotTrusted:
         assert cell.status == FAIL
         assert [one.expectation.path for one in cell.failures] == [path]
 
-    @pytest.mark.parametrize("name", ["ssh", "ssh_revoked"])
+    @pytest.mark.parametrize("name", ["ssh", "ssh_cp437", "ssh_revoked"])
     async def test_whoever_trusts_it_and_logs_in_is_noticed(self, tmp_path: Path, name: str) -> None:
         # Or nobody would ever be seen to, whatever a server does.
         async with OTHER_SIDES[name](tmp_path) as config:

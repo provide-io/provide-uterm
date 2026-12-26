@@ -80,6 +80,14 @@ public static class ConfigLoader
             Take<long>(t, "reap_interval_s", v => cfg.ControlPlane.ReapIntervalS = v);
             Take<long>(t, "reap_retention_s", v => cfg.ControlPlane.ReapRetentionS = v);
         });
+        Take<TomlTable>(root, "pam", t =>
+        {
+            Take<string>(t, "mode", v => cfg.Pam.Mode = v);
+            Take<string>(t, "capture_socket_dir", v => cfg.Pam.CaptureSocketDir = v);
+            Take<long>(t, "capture_socket_mode", v => cfg.Pam.CaptureSocketMode = Clamped(v));
+            Take<string>(t, "capture_owner", v => cfg.Pam.CaptureOwner = v);
+            Take<string>(t, "tenant_id", v => cfg.Pam.TenantId = v);
+        });
         Take<TomlTable>(root, "audit", t =>
         {
             Take<bool>(t, "chain_enabled", v => cfg.Audit.ChainEnabled = v);

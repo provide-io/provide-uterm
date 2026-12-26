@@ -40,7 +40,7 @@ func newTunnelCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			port, err := strconv.Atoi(args[0])
 			if err != nil {
-				return fmt.Errorf("PORT must be an integer: %q", args[0])
+				return usageErrorf("PORT must be an integer: %q", args[0])
 			}
 			f := cmd.Flags()
 			opts := tunnelOptions{Port: port}
