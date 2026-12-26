@@ -33,7 +33,10 @@ import {
 import { defaultRedactionRules, type Redactor, StreamRedactor } from "../redaction/index.ts";
 import { encodeCp437, MAX_ESCAPE_CARRY, splitIncompleteEscape, stripAnsi } from "../screen/index.ts";
 import { type ControlChannelMode, SessionLogger } from "../session-logger/index.ts";
+import { getLogger, type Logger } from "../telemetry/index.ts";
+import { errorText } from "./error-text.ts";
 import { type RecordingWebhookOptions, WebhookRecordingStore } from "./recording-webhook.ts";
+import { SettledScreens } from "./settled-screens.ts";
 
 /** The `[recording]` section, as the runtime reads it. */
 export interface RecordingSettings {
@@ -173,6 +176,9 @@ export interface SessionRecordingOptions {
    * is stateless, and each recording wraps it in streams of its own.
    */
   detector?: PatternDetector | undefined;
+  /** Seconds that only go forward. */
+  mono?: (() => number) | undefined;
+  logger?: Logger | undefined;
 }
 
 /**
@@ -252,6 +258,8 @@ export class SessionRecording {
    */
   readonly #readAnnotationKeys = new Set<string>();
   readonly #snapshotOnlyKeys = new Set<string>();
+  readonly #screens: SettledScreens;
+  readonly #failures: Logger;
   /** The last frame {@link logOutbound} queued, settled either way. */
   #outbound: Promise<void> = Promise.resolve();
 
@@ -265,6 +273,8 @@ export class SessionRecording {
     this.#store = store;
     this.#settings = settings;
     this.#detector = options.detector;
+    this.#screens = new SettledScreens(settings.screenIntervalS, options.mono ?? (() => performance.now() / 1000));
+    this.#failures = options.logger ?? getLogger("provide.uterm.server.runtime");
     if (options.detector !== undefined) {
       this.#sendStream = new StreamingDetector(options.detector);
       this.#readStream = new StreamingDetector(options.detector);
@@ -342,9 +352,48 @@ export class SessionRecording {
     // would clear the pending key a snapshot recorded in the meantime, and the
     // next chunk would record that match a second time. A frame that fails
     // fails its own caller and does not stop the frames queued behind it.
-    const run = this.#outbound.then(() => this.#logOutboundNow(message));
+    return this.#inTurn(() => this.#logOutboundNow(message));
+  }
+
+  #inTurn(log: () => Promise<void>): Promise<void> {
+    const run = this.#outbound.then(log);
     this.#outbound = run.catch(() => undefined);
     return run;
+  }
+
+  /**
+   * Record the session's screen when it has changed and one is due, at
+   * `recording.screen_interval_s`. The reference's `_record_settled_screen`.
+   *
+   * A connector that streams its output sends a screen only when a viewer asks
+   * for one, and without this the recording of a session that nobody watched
+   * holds its opening screen and nothing after it.
+   *
+   * @param take Gives the screen. One that fails is not worth the session: it
+   *   is said, and tried again an interval on.
+   */
+  logSettledScreen(take: () => Promise<WorkerMessage>): Promise<void> {
+    return this.#inTurn(async () => {
+      const screens = this.#screens;
+      // Past its quota the recording drops every write, so none is drawn for it.
+      if (this.#logger === undefined || this.#logger.quotaReached || !screens.isDue()) {
+        return;
+      }
+      let message: WorkerMessage;
+      try {
+        message = await take();
+      } catch (error) {
+        screens.failed();
+        const said = { session_id: this.#sessionId, error: errorText(error) };
+        this.#failures.warn(said, "hosted_session_settled_screen_failed");
+        return;
+      }
+      if (!screens.isKept(String(message.screen ?? ""))) {
+        // Its output was looked through as it came. To do so again once an
+        // interval would annotate anew whatever stays on the screen.
+        await this.#logSnapshot(message, false);
+      }
+    });
   }
 
   /** {@link logOutbound}, once every frame handed over before it is done. */
@@ -366,6 +415,7 @@ export class SessionRecording {
     if (type === "snapshot") {
       await this.#logSnapshot(message);
     } else if (type === "term") {
+      this.#screens.noteOutput();
       await this.#scanOutput(data);
     }
   }
@@ -397,8 +447,9 @@ export class SessionRecording {
   }
 
   /** The reference's `_log_snapshot`: note the prompt, then record the screen. */
-  async #logSnapshot(message: WorkerMessage): Promise<void> {
+  async #logSnapshot(message: WorkerMessage, isAnnotated = true): Promise<void> {
     const screen = String(message.screen ?? "");
+    this.#screens.kept(screen);
     // Read as text, as the reference now does. A rendered screen carries SGR
     // codes and ends each row with a reset, which hides a trailing
     // "Password:" from the prompt check — so the next thing typed would be
@@ -412,6 +463,9 @@ export class SessionRecording {
     }
     await logger.logScreen(message, encodeCp437(screen));
     this.#eventSeq += 1;
+    if (!isAnnotated) {
+      return;
+    }
     for (const annotation of this.#detector?.detect("read", text, this.#eventSeq) ?? []) {
       // The snapshot path DEDUPES (the rule is on the key sets): a match the
       // stream or an earlier snapshot already recorded is skipped; a new one

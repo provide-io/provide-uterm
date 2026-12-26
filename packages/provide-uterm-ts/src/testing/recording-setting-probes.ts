@@ -126,6 +126,13 @@ export const recordingProbes = (
     ask: recorded((events) => events.includes("send")),
     answers: [false, true],
   }),
+  "recording.screen_interval_s": () => ({
+    given: over(session({ connector_type: "ushell" }), RECORDED),
+    set: { recording: { screen_interval_s: 0.25 } },
+    // Its opening screen, and the one after something was typed that nobody read.
+    ask: recorded((events) => events.filter((event) => event === "read").length > 1, "ls\r", 700),
+    answers: [false, true],
+  }),
   "recording.flush_interval_s": () => ({
     given: over(session({}), RECORDED, { recording: { flush_batch_size: 100 } }),
     set: { recording: { flush_interval_s: 0.02 } },

@@ -192,7 +192,6 @@ refused:
 
 | Setting | Because the server |
 |---|---|
-| `recording.screen_interval_s` | samples no screens between those a session sends |
 | `session_persistence.persist_capture`, `session_persistence.previous_keep_days` | keeps no captured sessions |
 | `pam.notify_socket` | listens for no logins |
 

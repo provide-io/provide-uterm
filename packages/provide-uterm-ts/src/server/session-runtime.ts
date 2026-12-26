@@ -44,11 +44,11 @@ import {
 import { EgressBlockedError } from "../egress/index.ts";
 import type { InputMode } from "../hub/index.ts";
 import { NullRecordingStore, type RecordingStore } from "../recording/index.ts";
-import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import type { Send } from "../shell/web.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { within } from "./connect/byte-reader.ts";
+import { errorText } from "./error-text.ts";
 import type { SessionHub } from "./session-hub.ts";
 import { type RecordingSettings, recordingSettingsFrom, SessionRecording } from "./session-recording.ts";
 import type { SessionRegistry } from "./session-registry.ts";
@@ -136,17 +136,6 @@ export function connectorSettings(definition: SessionDefinition, rules: Connecto
         block_private_connector_targets: rules.blockPrivate || pyTruthy(own.block_private_connector_targets),
       }
     : settings;
-}
-
-const ERROR_REDACTOR = new StreamRedactor(defaultRedactionRules());
-
-/**
- * What went wrong, as `last_error` and the log carry it.
- *
- * Without secrets: a connector's error can quote what the connector was given.
- */
-function errorText(error: unknown): string {
-  return ERROR_REDACTOR.redact(error instanceof Error ? error.message : String(error));
 }
 
 /** Whether trying again could change it. */
@@ -246,6 +235,7 @@ export class SessionRuntimes {
     if (recording === undefined) {
       recording = new SessionRecording(sessionId, this.#recordingStore, this.#recordingSettings, {
         detector: this.#detector,
+        logger: this.#logger,
       });
       this.#recordings.set(sessionId, recording);
     }

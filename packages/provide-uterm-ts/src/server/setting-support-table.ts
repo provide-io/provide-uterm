@@ -121,7 +121,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "recording.webhook_timeout_s": applied("how long that service has to answer"),
   "recording.flush_interval_s": applied("how long an event may wait to be written"),
   "recording.flush_batch_size": applied("how many events may wait to be written"),
-  "recording.screen_interval_s": refused("it records the screens a session sends and samples none in between"),
+  "recording.screen_interval_s": applied("how often a changing screen is recorded that nobody reads"),
 
   "profiles.directory": applied("where the connection profiles are kept"),
 
