@@ -7,6 +7,7 @@ package serverauth
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,6 +19,7 @@ import (
 	jwt "github.com/golang-jwt/jwt/v5"
 	ptel "github.com/provide-io/provide-telemetry/go"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -257,6 +259,13 @@ func (p *LocalIdentityProvider) PrincipalFromJWTToken(token string) (*Principal,
 		jwt.WithIssuedAt(),
 		jwt.WithTimeFunc(p.now),
 	)
+	parts := strings.SplitN(token, ".", 3) // the header, the claims, the signature
+	for _, part := range parts[:len(parts)-1] {
+		// What is no base64 is left to the parser to refuse.
+		if text, _ := base64.RawURLEncoding.DecodeString(part); !boundedjson.Within(text, boundedjson.MaxDepth) {
+			return nil, boundedjson.ErrTooDeep
+		}
+	}
 	claims := jwt.MapClaims{}
 	if _, err := parser.ParseWithClaims(token, claims, p.jwtKeyFunc); err != nil {
 		return nil, err

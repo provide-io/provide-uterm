@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
@@ -94,7 +95,7 @@ func createTunnel(ctx context.Context, server string, body map[string]any, token
 		return tunnelInfo{}, fmt.Errorf("tunnel creation failed (HTTP %d): %s", resp.StatusCode, string(raw))
 	}
 	var info tunnelInfo
-	if err := json.Unmarshal(raw, &info); err != nil {
+	if err := boundedjson.Unmarshal(raw, &info); err != nil {
 		return tunnelInfo{}, fmt.Errorf("invalid tunnel response: %w", err)
 	}
 	return info, nil

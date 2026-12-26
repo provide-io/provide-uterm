@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
@@ -220,7 +221,7 @@ func (s *inspectSession) receiveActions(ctx context.Context) {
 func decodeActionMessage(isText bool, data []byte) (map[string]any, bool) {
 	var msg map[string]any
 	if isText {
-		if json.Unmarshal(data, &msg) != nil {
+		if boundedjson.Unmarshal(data, &msg) != nil {
 			return nil, false
 		}
 		switch typeOf(msg) {
@@ -237,7 +238,7 @@ func decodeActionMessage(isText bool, data []byte) (map[string]any, bool) {
 	if derr != nil || frame.Channel != tunnelclient.ChannelHTTP {
 		return nil, false
 	}
-	if json.Unmarshal(frame.Payload, &msg) != nil {
+	if boundedjson.Unmarshal(frame.Payload, &msg) != nil {
 		return nil, false
 	}
 	return msg, true

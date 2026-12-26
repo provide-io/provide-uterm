@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
@@ -70,7 +71,7 @@ func (b *BehavioralAuditWebhook) AuditConnection(
 		return policyDecision(nil), nil
 	}
 	var said map[string]any
-	_ = json.Unmarshal(answer.Body, &said) // no object says no decision
+	_ = boundedjson.Unmarshal(answer.Body, &said) // no object says no decision
 	if decision, ok := readDecision(said); ok {
 		return decision, nil
 	}
