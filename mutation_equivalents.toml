@@ -1374,35 +1374,35 @@ reason = """In the reserved_sender branch, `error = None if ok else "no_worker"`
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_338"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_321"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` forced to None.
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_339"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_322"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` forced to "no_worker" (`ok and False`).
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_340"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_323"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` forced to None (`ok or True`).
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_341"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_324"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` with the literal mangled to "XXno_workerXX".
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
 every path through the rest of the function is unchanged."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_342"
+mutant = "provide.uterm.server.bridge.routes.browser_handlers.x__handle_input__mutmut_325"
 reason = """In the reserved_sender branch, `error = None if ok else "no_worker"` with the literal upper-cased to "NO_WORKER".
 `error` is only ever compared with "invalid_owner", which neither None nor any
 "no_worker" spelling equals, and `ok` alone decides the send-failed branch, so
