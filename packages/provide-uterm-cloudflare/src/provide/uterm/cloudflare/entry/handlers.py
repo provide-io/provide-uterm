@@ -20,6 +20,7 @@ from provide.uterm.cloudflare._session_ids import is_a_shell, path_of
 from provide.uterm.cloudflare.api._body import body_problem, read_json_or_default
 from provide.uterm.cloudflare.api._cross_site import changes_state, is_cross_site
 from provide.uterm.cloudflare.api._delete_sessions import delete_sessions
+from provide.uterm.cloudflare.auth.jwt import Principal
 from provide.uterm.cloudflare.entry import auth as _auth_mod
 from provide.uterm.cloudflare.entry.admission import turn_away
 from provide.uterm.cloudflare.entry.auth import _is_admin, _require_jwt, _resolve_principal_id
@@ -28,6 +29,8 @@ from provide.uterm.cloudflare.entry.share_tokens import _attach_share_token_cook
 from provide.uterm.cloudflare.entry.spa import _resolve_spa_route, _spa_response
 
 logger = logging.getLogger(__name__)
+
+_NOBODY = Principal(subject_id="anonymous", roles=())
 
 
 def _entry_attr(name: str) -> Any:
@@ -51,8 +54,14 @@ async def _decode_jwt_principal(request: object, config: CloudflareConfig) -> An
     Indirection via :mod:`provide.uterm.cloudflare.entry.auth` keeps tests
     able to patch ``entry.auth._decode_jwt_principal`` to inject fake
     principals.
+
+    ``None`` is for a deployment where nobody signs in. Whoever had to and whose
+    token has run out since it was looked at is somebody without a role.
     """
-    return await _auth_mod._decode_jwt_principal(request, config)
+    principal = await _auth_mod._decode_jwt_principal(request, config)
+    if principal is None and config.jwt.mode == "jwt":  # ty:ignore[unresolved-attribute]
+        return _NOBODY
+    return principal
 
 
 _STATIC_ASSET_PATH = re.compile(r"^/[a-zA-Z0-9._/-]+\.(?:html|css|js)$")

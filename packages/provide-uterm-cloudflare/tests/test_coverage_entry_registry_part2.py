@@ -117,14 +117,14 @@ async def test_handle_connect_bad_json_uses_defaults() -> None:
 
 async def test_handle_connect_dev_mode_sets_public_no_owner() -> None:
     """In dev/none mode, quick-connect sessions must be public with no owner."""
-    from provide.uterm.cloudflare.config import CloudflareConfig
+    from provide.uterm.cloudflare.config import CloudflareConfig, JwtConfig
     from provide.uterm.cloudflare.entry.handlers import _handle_connect
 
     async def _text() -> str:
         return json.dumps({})
 
     kv = AsyncMock()
-    cfg = CloudflareConfig()  # defaults to dev/none
+    cfg = CloudflareConfig(jwt=JwtConfig(mode="dev"))
     resp = await _handle_connect(
         SimpleNamespace(method="POST", text=_text, headers=SimpleNamespace(get=lambda k, d=None: None)),
         SimpleNamespace(SESSION_REGISTRY=kv),
