@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 from provide.uterm.cli._opener import open_named
 from provide.uterm.cli._tcp_forward import TcpForward
-from provide.uterm.cli._tunnel_socket import say_ended, tunnel_socket
+from provide.uterm.cli._tunnel_socket import say_ended, say_how_long, tunnel_socket
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.tunnel.protocol import CHANNEL_TCP, encode_control
 
@@ -109,6 +109,7 @@ def _cmd_tunnel(args: argparse.Namespace) -> None:
     print(f"Tunneling localhost:{local_port}...")
     if share_url:
         print(f"  Share: {share_url}")
+        say_how_long(tunnel_info)
     print("\nConnected. Press Ctrl+C to stop.")
 
     try:

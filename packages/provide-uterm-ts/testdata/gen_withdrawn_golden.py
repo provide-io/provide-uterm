@@ -33,9 +33,19 @@ expires, and by the clock. The rules are in ``docs/security-considerations.md``.
   opened ``/tunnel/{id}`` with: that of the ``tunnel``, or the one of ``every worker``, which
   nothing here ends. ``tokens`` is what the tunnel has then, with the seconds until they end;
   null is a tunnel whose tokens were revoked. ``let_in`` is whether the same token opens
-  another socket at that moment, ``as`` how the open one ends, null if it stays, and
-  ``good_for_s`` when it ends if nothing else happens. A token may be ``issued_to`` one
-  address; the agent comes from ``192.0.2.7``.
+  another socket at that moment, and ``as`` how the open one ends, null if it stays: that a
+  token expires ends no agent. A token may be ``issued_to`` one address; the agent comes
+  from ``192.0.2.7``.
+* ``forgotten``: whether the server may forget the tokens of a tunnel that expire in so many
+  seconds, with an agent there that came with the ``tunnel``'s own token, with that of
+  ``every worker``, or none. Those that a connected agent came with are kept, for it ends
+  when they are revoked, however late.
+* ``newer_sign_ins``: whether a lease that was taken over HTTP with the sign-in ``before`` is
+  carried over by a ``newer`` one that uses it. ``good_until`` null is an end nobody knows.
+* ``leases``: what that comes to on a server that takes JWTs: one lease, step after step, on
+  the session s1 of alice in the tenant acme. ``ends_in_s`` is the end of the sign-in ``by``
+  which it is used, counted from the beginning, and ``lasts_s`` when the lease ends after
+  that if nothing uses it with a newer one; null is a lease that has ended.
 * ``scenarios``: what one server does, step after step, with the ``sessions`` of ``wire``.
   A step is a request by a ``person`` with a ``link``, and has the ``status`` of its answer.
   What is named by ``keep`` stays open or waits. ``ended`` is what ended after the step, by
@@ -64,6 +74,7 @@ from typing import Any
 from unittest import mock
 
 import jwt
+from _withdrawn_sign_ins import JWT_KEY, NOW, forgotten, leases, newer_sign_ins
 from starlette.testclient import TestClient
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, encode_control_frame
@@ -145,8 +156,6 @@ def patience() -> list[dict[str, Any]]:
 
 # -- judging ---------------------------------------------------------------------------
 
-NOW = 1_800_000_000.0
-JWT_KEY = "not-a-secret-only-for-this-corpus-xx"  # pragma: allowlist secret
 #: What refuses a token that has ended: here it is asked about long after.
 NO_EXPIRY = "jwt.PyJWT._validate_exp"
 
@@ -378,7 +387,6 @@ async def agents() -> list[dict[str, Any]]:
             agent = Visit("s1", AGENT, state)
             assert world.judge.let_in(agent) is own
             end = await world.judge.judge(agent) if own else None
-            ends_in_s = world.judge.good_for_s(agent) if own else math.inf
             socket: Any = SimpleNamespace(client=SimpleNamespace(host="192.0.2.7"))
             with mock.patch("provide.uterm.tunnel.fastapi_routes.time.time", return_value=NOW):
                 let_in = not own or _is_the_tunnels_agent(socket, "run", world.tokens["s1"])
@@ -389,7 +397,8 @@ async def agents() -> list[dict[str, Any]]:
                 "let_in": let_in,
                 "as": None if end is None else NAMES[end.reason],
             }
-            rows.append(row | {"good_for_s": None if ends_in_s == math.inf else ends_in_s})
+            assert not own or world.judge.good_for_s(agent) == math.inf
+            rows.append(row)
     return rows
 
 
@@ -735,6 +744,9 @@ def main() -> None:
         "sign_ins": sign_ins(),
         "engine": asyncio.run(engine()),
         "agents": asyncio.run(agents()),
+        "forgotten": forgotten(),
+        "newer_sign_ins": newer_sign_ins(),
+        "leases": leases(),
         "wire": WIRE,
         "scenarios": scenarios(),
     }

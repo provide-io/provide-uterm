@@ -148,15 +148,38 @@ def test_whoever_is_closed_is_told_a_reason_of_the_corpus() -> None:
             assert end["status"] in (401, 403, 404)
 
 
-def test_an_agent_is_there_for_as_long_as_its_token_lets_it_in() -> None:
+def test_an_agent_ends_only_when_its_token_is_taken_back() -> None:
     rows = CORPUS["agents"]
     assert {row["as"] for row in rows} == {None, "tunnel"}
     for row in rows:
+        gone = row["tokens"] is None or row["tokens"]["worker"] != "run"
         if row["came_with"] == "every worker":
-            assert (row["let_in"], row["as"], row["good_for_s"]) == (True, None, None), row
-        elif row["as"] == "tunnel":
-            assert not row["let_in"], row
+            assert (row["let_in"], row["as"]) == (True, None), row
         else:
-            # The address was judged at the door, and a socket does not change it.
-            assert row["let_in"] or "issued_to" in row["tokens"], row
-            assert row["good_for_s"] == row["tokens"].get("expires_in_s"), row
+            assert row["as"] == ("tunnel" if gone else None), row
+            assert not (gone and row["let_in"]), row
+    [ended] = [row for row in rows if (row["came_with"], row["change"]) == ("tunnel", "it ends")]
+    assert not ended["let_in"]
+
+
+def test_no_token_is_forgotten_that_could_still_be_taken_back_from_an_agent() -> None:
+    assert not any(row["forgotten"] for row in CORPUS["forgotten"] if row["agent"] == "tunnel")
+    assert any(row["forgotten"] for row in CORPUS["forgotten"])
+
+
+def test_a_lease_lasts_as_long_as_the_newest_sign_in_of_whoever_took_it() -> None:
+    for row in CORPUS["newer_sign_ins"]:
+        old, new = row["before"], row["newer"]
+        if row["carries"]:
+            assert old | {"good_until": 0} == new | {"good_until": 0}, row
+            assert new["good_until"] > old["good_until"], row
+    for lease in CORPUS["leases"]:
+        [took, *steps] = lease["steps"]
+        lasts = took["by"]["ends_in_s"]
+        for step in steps:
+            who = step["by"] or {}
+            same = all(who.get(name) == took["by"][name] for name in ("subject", "tenant"))
+            if same and step["how"] in ("heartbeat", "send") and step["status"] == 200:
+                lasts = max(lasts, who["ends_in_s"])
+            assert step["lasts_s"] in (lasts, None), lease["name"]
+            assert step["lasts_s"] is not None or step["by"] is None, lease["name"]

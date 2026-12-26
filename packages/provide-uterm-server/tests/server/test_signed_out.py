@@ -156,6 +156,55 @@ def test_a_lease_that_was_taken_over_http_ends(client: TestClient) -> None:
         assert client.post("/worker/s1/hijack/acquire", json={}, headers=signed_in("boss", "admin")).status_code == 200
 
 
+def _use(client: TestClient, lease: str, how: str, who: dict[str, str]) -> int:
+    body = {"heartbeat": {"lease_s": 600}, "send": {"keys": "x"}, "step": {}}[how]
+    return client.post(f"/worker/s1/hijack/{lease}/{how}", json=body, headers=who).status_code
+
+
+def _lease(client: TestClient, who: dict[str, str]) -> str:
+    taken = client.post("/worker/s1/hijack/acquire", json={"lease_s": 600}, headers=who)
+    assert taken.status_code == 200, taken.text
+    return str(taken.json()["hijack_id"])
+
+
+@pytest.mark.parametrize("how", ["heartbeat", "send"])
+def test_a_newer_sign_in_that_uses_a_lease_carries_it_over(client: TestClient, how: str) -> None:
+    with worker_of(client, "s1", "hijack") as worker:
+        began = time.monotonic()
+        lease = _lease(client, signed_in("root", "admin", for_s=2))
+        newer = signed_in("root", "admin", for_s=5)
+        assert _use(client, lease, how, newer) == 200
+        # An older one that is still used does not shorten it again.
+        assert _use(client, lease, how, signed_in("root", "admin", for_s=3)) == 200
+        while time.monotonic() - began < 3.2:
+            assert _use(client, lease, how, newer) == 200
+            time.sleep(0.2)
+        heard(worker, lambda frame: isinstance(frame, dict) and frame.get("action") == "resume")
+        assert 3.5 < time.monotonic() - began < 12
+        assert _use(client, lease, how, signed_in("root", "admin")) == 404
+
+
+@pytest.mark.parametrize(
+    ("how", "newer"),
+    [
+        ("heartbeat", {"name": "boss", "role": "admin"}),
+        ("send", {"name": "boss", "role": "admin"}),
+        ("heartbeat", {"name": "root", "role": "admin", "tenant_id": "acme"}),
+        ("heartbeat", {"name": "root", "role": "viewer"}),
+        ("step", {"name": "root", "role": "admin"}),
+    ],
+    ids=["another person", "another person sends", "of another tenant", "who may no more", "a step"],
+)
+def test_nobody_else_carries_it_over(client: TestClient, how: str, newer: dict[str, Any]) -> None:
+    with worker_of(client, "s1", "hijack") as worker:
+        lease = _lease(client, signed_in("root", "admin", for_s=2))
+        _use(client, lease, how, signed_in(**newer))
+        began = time.monotonic()
+        heard(worker, lambda frame: isinstance(frame, dict) and frame.get("action") == "resume")
+        assert time.monotonic() - began < 10
+        assert _use(client, lease, "heartbeat", signed_in("root", "admin")) == 404
+
+
 def test_what_waits_or_streams_is_told(client: TestClient) -> None:
     short, answers = signed_in(for_s=2), {}
 
