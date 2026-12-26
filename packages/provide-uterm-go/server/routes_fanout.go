@@ -29,9 +29,10 @@ const (
 )
 
 // registerFanoutRoutes wires the fan-out group CRUD + send + grant routes. Port
-// of fanout/_routes.register_fanout_routes. Every route requires an
-// global administrator. Error bodies use the {"error": ...} envelope of the
-// Python JSONResponse handlers (bridgeError), not the {"detail": ...} /api shape.
+// of fanout/_routes.register_fanout_routes. Every route requires a
+// global administrator. What a group or a send comes to is told in the {"error": ...}
+// envelope of the Python JSONResponse handlers (bridgeError); who may ask, and what
+// for, in the {"detail": ...} /api shape.
 func (s *Server) registerFanoutRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/fanout/groups", s.authenticated(s.fanoutAdmin(s.handleFanoutCreate)))
 	mux.HandleFunc("GET /api/fanout/groups", s.authenticated(s.fanoutAdmin(s.handleFanoutList)))
@@ -46,7 +47,7 @@ func (s *Server) registerFanoutRoutes(mux *routetable.Table) {
 func (s *Server) fanoutAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.deps.Authz.IsAdmin(principalOf(r)) {
-			bridgeError(w, http.StatusForbidden, "admin role required")
+			detailError(w, http.StatusForbidden, "global admin role required")
 			return
 		}
 		next(w, r)
@@ -278,7 +279,7 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 	result, err := s.fanout.Send(r.Context(), groupID, data, p, quiesceMS, maxResponseMS)
 	if err != nil {
 		if errors.Is(err, fanout.ErrAdminRequired) || errors.Is(err, fanout.ErrPrincipalRequired) {
-			bridgeError(w, http.StatusForbidden, "admin role required")
+			bridgeError(w, http.StatusForbidden, "global admin role required")
 		} else {
 			bridgeError(w, http.StatusServiceUnavailable, err.Error())
 		}

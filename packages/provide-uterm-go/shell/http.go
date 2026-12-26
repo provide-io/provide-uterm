@@ -40,9 +40,9 @@ type answer struct {
 	location string
 }
 
-// allowed is the address that raw is, if the shell may ask it. It sees every
-// address before that is asked, that of a redirect too: the one place for a rule
-// on where the shell may go.
+// allowed is the address that raw is, if the shell can ask it. It sees every
+// address before that is asked, that of a redirect too. Where the shell may go
+// beyond that is for whoever runs it: see [ConnectorConfig].Web.
 func allowed(raw string) (*url.URL, error) {
 	scheme, _, _ := strings.Cut(raw, ":")
 	if scheme = strings.ToLower(scheme); scheme != "http" && scheme != "https" {

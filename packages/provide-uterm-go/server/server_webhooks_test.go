@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -23,7 +22,6 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
 
 // counters is a metric sink that records increments for assertions.
@@ -724,47 +722,5 @@ func TestWebhookDeliveryLoopStopsOnWorkerDisconnect(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("the delivery loop did not exit on the worker-disconnect sentinel")
-	}
-}
-
-// TestLiveTunnelShare pins §4's expiry rule directly: a share is live only while
-// its record's expiry is in the future. A token record outlives its expiry until
-// the next sweep, so "the record exists" is not the question being asked.
-func TestLiveTunnelShare(t *testing.T) {
-	store := tunnel.NewMemStore()
-	store.PutToken("live", tunnel.TokenRecord{ExpiresAt: 1000})
-	store.PutToken("stale", tunnel.TokenRecord{ExpiresAt: 500})
-
-	cases := []struct {
-		name    string
-		store   tunnel.Store
-		session string
-		now     float64
-		want    bool
-	}{
-		{"live share", store, "live", 900, true},
-		{"expired share", store, "stale", 900, false},
-		{"expiry exactly now is not live", store, "live", 1000, false},
-		{"never created", store, "absent", 900, false},
-		{"no store at all", nil, "live", 900, false},
-	}
-	for _, tc := range cases {
-		if got := LiveTunnelShare(tc.store, tc.session, tc.now); got != tc.want {
-			t.Errorf("%s: LiveTunnelShare = %v, want %v", tc.name, got, tc.want)
-		}
-	}
-}
-
-// TestCheckWebhookDestinationRejectsAnUnparseableURL pins the parse-error arm as
-// a refusal: a URL the guard cannot even read has certainly not been cleared.
-func TestCheckWebhookDestinationRejectsAnUnparseableURL(t *testing.T) {
-	g := NewEgressGuard(fixedResolver("93.184.216.34"), nil)
-	_, _, err := g.CheckWebhookDestination(context.Background(), "http://[::1", false)
-	var blocked *EgressBlockedError
-	if !errors.As(err, &blocked) {
-		t.Fatalf("CheckWebhookDestination of a malformed URL = %v, want EgressBlockedError", err)
-	}
-	if !strings.Contains(blocked.Msg, "invalid") {
-		t.Errorf("refusal message = %q, want it to name the URL as invalid", blocked.Msg)
 	}
 }

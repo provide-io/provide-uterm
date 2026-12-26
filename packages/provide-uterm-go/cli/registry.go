@@ -47,7 +47,9 @@ type sessionEntry struct {
 	// bridge is the worker-side link that attaches this session to the hub
 	// (nil when no hub is wired, or the session is stopped). See
 	// registry_worker.go.
-	bridge    *bridge.TermBridge
+	bridge *bridge.TermBridge
+	// linked is that the bridge has a connection to the hub.
+	linked    bool
 	lastErr   *string
 	stoppedAt *float64
 	createdAt string
@@ -209,9 +211,14 @@ func (r *SessionRegistryImpl) recordingEnabled(def serverconfig.SessionDefinitio
 	return r.recDeflt
 }
 
+// connectedLocked reports whether a session can be used: its connector is up, and the
+// hub reaches it, if there is one. Caller holds r.mu.
+func connectedLocked(e *sessionEntry) bool {
+	return e.conn != nil && e.conn.IsConnected() && (e.bridge == nil || e.linked)
+}
+
 // snapshotStatus builds the wire status for an entry (caller holds r.mu).
 func (r *SessionRegistryImpl) snapshotStatus(e *sessionEntry) *server.SessionStatus {
-	connected := e.conn != nil && e.conn.IsConnected()
 	tags := e.def.Tags
 	if tags == nil {
 		tags = []string{}
@@ -223,7 +230,7 @@ func (r *SessionRegistryImpl) snapshotStatus(e *sessionEntry) *server.SessionSta
 		ConnectorType:    e.def.ConnectorType,
 		LifecycleState:   e.lifecycle,
 		InputMode:        e.inputMode,
-		Connected:        connected,
+		Connected:        connectedLocked(e),
 		AutoStart:        e.def.AutoStart,
 		Tags:             tags,
 		RecordingEnabled: r.recordingEnabled(e.def),
@@ -466,7 +473,7 @@ func (r *SessionRegistryImpl) remove(ctx context.Context, id string, only *sessi
 	}
 	r.retiring[id] = make(chan struct{})
 	// Released however this returns, a panic in the teardown included. A panic
-	// while r.mu is still held (in takeBridge, say) must not re-lock it.
+	// while r.mu is still held (in takeRunning, say) must not re-lock it.
 	locked := true
 	defer func() {
 		if !locked {
@@ -477,13 +484,9 @@ func (r *SessionRegistryImpl) remove(ctx context.Context, id string, only *sessi
 	}()
 	store := r.recording
 	e, ok := r.entries[id]
-	var br *bridge.TermBridge
-	var conn connectors.Connector
-	var rec *sessionRecorder
-	var keeper *captureKeeper
+	var old runningSession
 	if ok {
-		br = takeBridge(e)
-		conn, rec, keeper = e.conn, e.recorder, e.keeper
+		old = takeRunning(e)
 		delete(r.entries, id)
 		for i, oid := range r.order {
 			if oid == id {
@@ -502,7 +505,7 @@ func (r *SessionRegistryImpl) remove(ctx context.Context, id string, only *sessi
 	capture := r.capture
 	locked = false
 	r.mu.Unlock()
-	stopRemoved(ctx, id, br, rec, keeper, conn)
+	stopRemoved(ctx, id, old)
 	if capture != nil {
 		// After the stop, whose last screen this keeps.
 		capture.End(id)
@@ -516,10 +519,7 @@ func (r *SessionRegistryImpl) remove(ctx context.Context, id string, only *sessi
 // a stop that hangs must not hold the id forever, so past the timeout it is
 // logged and left running, and the delete goes on to retire and release. A
 // panic in it is recovered and logged for the same reason.
-func stopRemoved(
-	ctx context.Context, id string, br *bridge.TermBridge, rec *sessionRecorder, keeper *captureKeeper,
-	conn connectors.Connector,
-) {
+func stopRemoved(ctx context.Context, id string, old runningSession) {
 	logger := registryLogger(ctx)
 	timeout := removalStopTimeout // read once: the goroutine may outlive this call
 	done := make(chan struct{})
@@ -530,17 +530,9 @@ func stopRemoved(
 				logger.Warn("session_removal_stop_panicked", "session_id", id, "panic", fmt.Sprint(p))
 			}
 		}()
-		// Same order as StopSession: detach from the hub before the connector
-		// goes, or a worker whose socket outlived its terminal keeps
-		// reconnecting against a session id the registry can no longer list.
-		stopBridge(br)
-		settleRecording(rec)
-		saveLastScreen(keeper)
-		if conn != nil {
-			stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
-			defer cancel()
-			_ = conn.Stop(stopCtx)
-		}
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+		defer cancel()
+		old.stop(stopCtx)
 	}()
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -550,8 +542,8 @@ func stopRemoved(
 		logger.Warn("session_removal_stop_timed_out", "session_id", id, "timeout_s", timeout.Seconds())
 		// The stop is left running; whatever it still writes must not reach
 		// the store once the recording is retired and the id released.
-		if rec != nil {
-			rec.retire()
+		if old.recorder != nil {
+			old.recorder.retire()
 		}
 	}
 }

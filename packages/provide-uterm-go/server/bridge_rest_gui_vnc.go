@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,6 +19,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/policy"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc"
@@ -79,10 +81,26 @@ func (s *Server) handleHumanVnc(w http.ResponseWriter, r *http.Request) {
 
 	humanVncServe(
 		w, r, cc, vmName,
-		&policy.Strict{},
+		&leasePolicy{hub: s.deps.Hub, workerID: relay.WorkerID},
 		relay.SessionID, relay.LeaseID,
 		relay.PrincipalID, relay.PrincipalRole,
 	)
+}
+
+// leasePolicy lets in input for as long as its lease is held, which the relay asks
+// for each key, click and paste: the lease may be released, taken over or expire
+// while a viewer is there, who goes on watching then. Port of _may_inject.
+type leasePolicy struct {
+	policy.Strict
+	hub      *hub.TermHub
+	workerID string
+}
+
+func (p *leasePolicy) CanInject(sessionID, leaseID, principalID, principalRole string) error {
+	if !p.hub.CheckHijackValid(p.workerID, leaseID) {
+		return errors.New(policy.ErrNoActiveLease)
+	}
+	return p.Strict.CanInject(sessionID, leaseID, principalID, principalRole)
 }
 
 // resolveHumanVnc enforces authz, hijack presence, lease ownership, tenant-
@@ -93,14 +111,12 @@ func (s *Server) resolveHumanVnc(w http.ResponseWriter, r *http.Request) (*human
 	if !ok {
 		return nil, false
 	}
-	// Same capability gate as GUI inject (session.control.hijack).
-	if !s.authorizeHubRoute(w, r, workerID, hubHijack) {
-		return nil, false
-	}
-
 	p := principalOf(r)
 	if p == nil {
 		detailError(w, http.StatusUnauthorized, "authentication required")
+		return nil, false
+	}
+	if !s.authorizeConsole(w, r, workerID) { // as POST gui/attach asks
 		return nil, false
 	}
 

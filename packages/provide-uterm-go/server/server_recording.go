@@ -21,9 +21,9 @@ import (
 // recording.Store in Deps.Recording (a NullStore when unconfigured), gated by
 // CanReadRecording after the session-exists check.
 func (s *Server) registerRecordingRoutes(mux *routetable.Table) {
-	mux.HandleFunc("GET /api/sessions/{session_id}/recording", s.authenticated(s.handleRecordingMeta))
-	mux.HandleFunc("GET /api/sessions/{session_id}/recording/entries", s.authenticated(s.handleRecordingEntries))
-	mux.HandleFunc("GET /api/sessions/{session_id}/recording/download", s.authenticated(s.handleRecordingDownload))
+	mux.HandleFunc("GET /api/sessions/{session_id}/recording", s.shared(s.handleRecordingMeta))
+	mux.HandleFunc("GET /api/sessions/{session_id}/recording/entries", s.shared(s.handleRecordingEntries))
+	mux.HandleFunc("GET /api/sessions/{session_id}/recording/download", s.shared(s.handleRecordingDownload))
 }
 
 // RecordingFlusher is implemented by a registry whose sessions buffer what they
@@ -61,9 +61,6 @@ func (s *Server) recordingError(w http.ResponseWriter, id string, err error) {
 // returns ok=false.
 func (s *Server) recordingGate(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return "", false
-	}
 	def, ok := s.definitionOr404(w, r, id)
 	if !ok {
 		return "", false

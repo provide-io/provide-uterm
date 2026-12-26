@@ -10,7 +10,6 @@ package shell
 var helpText = Heading("ushell commands") +
 	FmtKVDefault("help [cmd]", "this help text, or detail for <cmd>") +
 	FmtKVDefault("clear", "erase the terminal screen") +
-	FmtKVDefault("py <expr>", "evaluate Python expression or statement") +
 	FmtKVDefault("sessions", "list active sessions from KV registry") +
 	FmtKVDefault("sessions kill <id>", "force-terminate a session DO") +
 	FmtKVDefault("kv list", "list all KV session keys") +
@@ -30,9 +29,6 @@ var helpText = Heading("ushell commands") +
 var commandHelp = map[string]string{
 	"help":  "help [cmd] — show all commands or detail for <cmd>.\r\n",
 	"clear": "clear — erase the terminal screen (ANSI reset).\r\n",
-	"py": "py <expr> — evaluate a Python expression or exec a statement.\r\n" +
-		"Variables persist across py calls for the session lifetime.\r\n" +
-		"Available: json, datetime, re, hashlib, base64, plus safe builtins.\r\n",
 	"sessions": "sessions — list all sessions from the KV registry.\r\n" +
 		"sessions kill <id> — force-terminate a session Durable Object.\r\n",
 	"kv": "kv list                  — list all KV keys with session: prefix.\r\n" +

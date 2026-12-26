@@ -7,10 +7,6 @@
 // multiplexes one operator's input to a GROUP of worker sessions and collects /
 // compares their output (divergence detection). Port of
 // provide.uterm.server.bridge.fanout.
-//
-// Go's regexp is RE2 (linear time), so the Python ReDoS pattern-safety scanner is
-// unnecessary for error_pattern validation; a length bound plus a compile check
-// is retained.
 package fanout
 
 import (
@@ -19,17 +15,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"regexp"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
-
-// maxErrorPatternLen bounds a group's error_pattern. Port of
-// rest_helpers.MAX_EXPECT_REGEX_LEN.
-const maxErrorPatternLen = 200
 
 var (
 	// ErrPrincipalRequired means dispatch was attempted without a resolved,
@@ -43,7 +33,7 @@ var (
 )
 
 // GroupRejectedError is a group [Controller.CreateGroup] refuses to create: too
-// many members, or an error_pattern that is too long or does not compile. Its
+// many members, or an error_pattern that cannot be searched for. Its
 // message is written for the caller and is safe to return to it, which is what
 // distinguishes it from any other error that reaches the route — those are
 // server faults and are not echoed. Port of FanOutGroupRejectedError (the
@@ -160,13 +150,13 @@ func newHexID() string {
 // -- Group CRUD --------------------------------------------------------------
 
 // CreateGroup validates and persists a new group, returning its GroupID. It
-// enforces the max group size and validates error_pattern (bounded length +
-// compilable) exactly like the Python create_group. Port of create_group.
+// enforces the max group size and refuses an error_pattern that cannot be
+// searched for, like the Python create_group. Port of create_group.
 func (c *Controller) CreateGroup(group *Group, principal string) (string, error) {
 	if len(group.WorkerIDs) > c.maxGroupSize {
 		return "", &GroupRejectedError{fmt.Sprintf("Group size %d exceeds max %d", len(group.WorkerIDs), c.maxGroupSize)}
 	}
-	if _, err := validateErrorPattern(group.ErrorPattern); err != nil {
+	if _, err := hub.CompileErrorPattern(group.ErrorPattern); err != nil {
 		return "", &GroupRejectedError{err.Error()}
 	}
 	group.CreatedBy = principal
@@ -411,7 +401,7 @@ func (c *Controller) sendSequential(
 	frame := inputFrame(data, sentAt)
 	// error_pattern is validated at create time; a compile failure here is
 	// impossible for a persisted group, so a nil re disables the stop check.
-	errRe, _ := validateErrorPattern(group.ErrorPattern)
+	errRe, _ := hub.CompileErrorPattern(group.ErrorPattern)
 
 	results := make([]SessionResult, len(group.WorkerIDs))
 	stopped := false
@@ -466,21 +456,4 @@ func (c *Controller) result(group *Group, data, sendID string, sentAt float64, r
 		DivergentSessions: divergent,
 		FailedSessions:    failed,
 	}
-}
-
-// validateErrorPattern bounds and compiles a group's error_pattern. An empty
-// pattern is valid and returns (nil, nil). Port of the compile_expect_regex
-// bound applied by create_group (Go RE2 makes the ReDoS scanner unnecessary).
-func validateErrorPattern(pattern string) (*regexp.Regexp, error) {
-	if pattern == "" {
-		return nil, nil
-	}
-	if length := utf8.RuneCountInString(pattern); length > maxErrorPatternLen {
-		return nil, fmt.Errorf("error_pattern too long: %d > %d", length, maxErrorPatternLen)
-	}
-	re, err := regexp.Compile(pattern)
-	if err != nil {
-		return nil, fmt.Errorf("invalid error_pattern: %w", err)
-	}
-	return re, nil
 }
