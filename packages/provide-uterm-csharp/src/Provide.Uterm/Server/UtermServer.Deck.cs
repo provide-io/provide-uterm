@@ -19,11 +19,27 @@ public sealed partial class UtermServer
     // receives it privately and has to use the normal input path to submit it.
     private readonly Dictionary<string, DeckRoom> _turns = new(StringComparer.Ordinal);
 
-    private sealed record Notice(BrowserWsConn To, Dictionary<string, object?> Frame);
+    internal sealed record Notice(BrowserWsConn To, Dictionary<string, object?> Frame, long Revision);
 
-    private sealed class DeckRoom(PresenceStore store, SessionDefinition definition)
+    internal sealed class DeckRoom(PresenceStore store, SessionDefinition definition)
     {
         public Dictionary<BrowserWsConn, string> Members { get; } = [];
+        private long _revision;
+
+        // Other sockets may have stalled since this notice was prepared.
+        // A later turn by the same user must not receive an earlier queue.
+        public bool MaySend(WorkerTermState current, Notice notice)
+        {
+            var tab = notice.To;
+            if (_revision != notice.Revision || current.WorkerWs != _worker || current.WorkerArrival != _arrival
+                || !tab.IsActive || !current.Browsers.ContainsKey(tab) || !Members.TryGetValue(tab, out var user)) return false;
+            if (notice.Frame.GetValueOrDefault("queued_keys") is not string { Length: > 0 }) return true;
+            if (!Eligible(current, tab)) return false;
+            return notice.Frame["type"] is "presence_update"
+                ? user == notice.Frame["user_id"] as string
+                : user == notice.Frame["to_user_id"] as string && store.GetOwner()?.UserId == user;
+        }
+
         private readonly List<BrowserWsConn> _waiting = [];
         private readonly Dictionary<BrowserWsConn, string> _keys = [];
         private IWorkerWs? _worker;
@@ -59,6 +75,7 @@ public sealed partial class UtermServer
             {
                 _worker = current.WorkerWs;
                 _arrival = current.WorkerArrival;
+                _revision++;
                 _keys.Clear();
                 _waiting.Clear();
                 store.ClearOwner();
@@ -85,7 +102,7 @@ public sealed partial class UtermServer
                     var frame = presence!.ToDict();
                     frame["type"] = "presence_update";
                     frame["queued_keys"] = DeckKeys.Display(raw);
-                    return [new(tab, frame)];
+                    return [new(tab, frame, _revision)];
             }
             return [];
         }
@@ -111,13 +128,14 @@ public sealed partial class UtermServer
                     ["from_user_id"] = owner,
                     ["to_user_id"] = Members[next],
                     ["seconds_remaining"] = Math.Ceiling(remaining),
-                }))];
+                }, _revision))];
             }
             return [];
         }
 
         private List<Notice> Transfer(double now, string from, BrowserWsConn? to, string reason)
         {
+            _revision++;
             var user = to == null ? "" : Members[to];
             var keys = "";
             if (to == null) store.ClearOwner();
@@ -126,14 +144,18 @@ public sealed partial class UtermServer
                 store.SetOwner(user);
                 keys = _keys.GetValueOrDefault(to, "");
                 if (definition.KeystrokeQueue != "replay") keys = DeckKeys.Display(keys);
-                Forget(to);
+                foreach (var (member, name) in Members)
+                    if (name == user) Forget(member);
             }
             Reset(now);
-            return [.. Members.Keys.Select(tab => new Notice(tab, new()
+            Notice For(BrowserWsConn tab) => new(tab, new()
             {
                 ["type"] = "control_transfer", ["from_user_id"] = from, ["to_user_id"] = user,
                 ["reason"] = reason, ["queued_keys"] = tab == to ? keys : "",
-            }))];
+            }, _revision);
+            var notices = Members.Keys.Where(tab => tab != to).Select(For).ToList();
+            if (to != null) notices.Add(For(to));
+            return notices;
         }
     }
 
@@ -168,14 +190,19 @@ public sealed partial class UtermServer
     private async Task DeckTurnAsync(string id, BrowserWsConn? tab, Dictionary<string, object?>? frame, CancellationToken ct)
     {
         List<Notice> notices;
+        DeckRoom? room;
         lock (_deps.Hub.SharedLock)
         {
-            if (!_turns.TryGetValue(id, out var room) || _deps.Hub.Registry.Get(id) is not { } current) return;
+            if (!_turns.TryGetValue(id, out room) || _deps.Hub.Registry.Get(id) is not { } current) return;
             notices = room.Step(_clock.Monotonic(), current, tab, frame);
         }
         foreach (var notice in notices)
         {
-            if (!notice.To.IsActive || !_deps.Hub.Conn.IsBrowserRegistered(id, notice.To)) continue;
+            lock (_deps.Hub.SharedLock)
+            {
+                if (_turns.GetValueOrDefault(id) != room || _deps.Hub.Registry.Get(id) is not { } current
+                    || !room.MaySend(current, notice)) continue;
+            }
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(TimeSpan.FromSeconds(2));
             try
