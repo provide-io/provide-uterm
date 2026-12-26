@@ -107,21 +107,6 @@ var roundTripCases = []struct {
 		policyIgnore,
 	},
 	{"resume", ResumeFrame{Type: TypeResume, Token: "tok", PlayerID: Ptr(2)}, policyForbid},
-	{"identity_min", NewIdentityFrame("user:bob"), policyAllow},
-	{
-		"identity_full",
-		IdentityFrame{
-			Type:        TypeIdentity,
-			Version:     2,
-			Subject:     "user:alice",
-			Fingerprint: "SHA256:fp",
-			Transport:   "ws",
-			Claims:      map[string]any{"role": "admin"},
-			Signature:   Ptr("sig"),
-			Extra:       map[string]any{"custom": "x"},
-		},
-		policyAllow,
-	},
 	{"session_token", SessionTokenFrame{Type: TypeSessionToken, Token: "tok", PlayerID: Ptr(3)}, policyForbid},
 	{"resume_ok", ResumeOkFrame{Type: TypeResumeOk}, policyForbid},
 	{"resume_failed", ResumeFailedFrame{Type: TypeResumeFailed, Reason: Ptr("expired")}, policyForbid},
@@ -324,7 +309,6 @@ func TestDecodeFrameErrors(t *testing.T) {
 		{"missing_type", `{"data":"x"}`},
 		{"forbid_bad_field_type", `{"type":"term","data":5}`},
 		{"ignore_bad_field_type", `{"type":"hello","ts":"x"}`},
-		{"allow_identity_bad_field", `{"type":"identity","version":"x"}`},
 		{"allow_status_bad_field", `{"type":"status","ts":"x"}`},
 		{"allow_presence_update_bad_field", `{"type":"presence_update","user_id":5}`},
 		{"allow_presence_sync_bad_field", `{"type":"presence_sync","users":5}`},
@@ -390,30 +374,6 @@ func TestRequiredZeroValuesSerialize(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("got %s want %s", data, tc.want)
 		}
-	}
-}
-
-func TestIdentityDecodeDefaults(t *testing.T) {
-	got, err := DecodeFrame([]byte(`{"type":"identity","subject":"user:bob"}`))
-	if err != nil {
-		t.Fatalf("DecodeFrame: %v", err)
-	}
-	f, ok := got.(*IdentityFrame)
-	if !ok {
-		t.Fatalf("got %T", got)
-	}
-	want := NewIdentityFrame("user:bob")
-	if !reflect.DeepEqual(*f, want) {
-		t.Fatalf("defaults not applied:\n got %#v\nwant %#v", *f, want)
-	}
-	// Explicit values are honored over defaults.
-	got, err = DecodeFrame([]byte(`{"type":"identity","subject":"s","version":3,"fingerprint":"fp","transport":"ws"}`))
-	if err != nil {
-		t.Fatalf("DecodeFrame: %v", err)
-	}
-	f = got.(*IdentityFrame)
-	if f.Version != 3 || f.Fingerprint != "fp" || f.Transport != "ws" {
-		t.Fatalf("explicit fields lost: %#v", f)
 	}
 }
 

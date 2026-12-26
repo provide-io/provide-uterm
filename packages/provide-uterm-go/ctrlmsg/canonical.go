@@ -29,8 +29,7 @@ import (
 //	json.dumps(v, sort_keys=True, separators=(",", ":"))
 //
 // would (ensure_ascii=True, the default). Reproducing this byte-for-byte is
-// load-bearing: make_identity signs this text, so any
-// divergence would break signature parity with the Python producers.
+// load-bearing: what is hashed and compared is this text, in every port.
 //
 // Byte-for-byte parity guarantees:
 //   - Object keys are sorted by Unicode code point. Go string comparison is

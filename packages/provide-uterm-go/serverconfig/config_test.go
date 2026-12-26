@@ -121,7 +121,6 @@ func TestConfigFromMappingErrors(t *testing.T) {
 		{"bad session_id", map[string]any{"sessions": []any{map[string]any{"session_id": "bad id!", "connector_type": "shell"}}}, "session_id must match"},
 		{"bad input_mode", map[string]any{"sessions": []any{map[string]any{"session_id": "s1", "connector_type": "shell", "input_mode": "bad"}}}, "invalid input_mode"},
 		{"bad visibility", map[string]any{"sessions": []any{map[string]any{"session_id": "s1", "connector_type": "shell", "visibility": "test"}}}, "invalid visibility"},
-		{"proxy secret", map[string]any{"auth": map[string]any{"require_upstream_proxy_secret": true}}, "upstream_proxy_secret is required"},
 		{"webhook http routable", map[string]any{"auth": map[string]any{"webhook_idp_url": "http://evil.example.com/x"}}, "must use https://"},
 	}
 	for _, tc := range cases {

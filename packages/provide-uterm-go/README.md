@@ -106,13 +106,8 @@ The configuration document is the one every backend reads, and
 setting in it what this server does:
 
 - **applied**: it acts on the setting. That is almost all of them;
-- **refused**: ignoring the setting would leave a protection off or lose data,
-  so the server does not start when it is set to anything but its default:
-  `auth.require_upstream_proxy_secret`, since no upstream proxy's signature is
-  checked;
 - **warned**: ignoring it is harmless, and the server logs
-  `setting_without_effect` with its name: `auth.upstream_proxy_secret`,
-  `tunnel.token_transport`, `governance.external_connectors`, the `presence`,
+  `setting_without_effect` with its name: `tunnel.token_transport`, `governance.external_connectors`, the `presence`,
   `auto_transfer_idle_s` and `keystroke_queue` of a session, and the
   `description` and `is_static` of a graphical target.
 

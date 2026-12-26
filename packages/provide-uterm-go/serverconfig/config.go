@@ -83,9 +83,6 @@ type AuthConfig struct {
 	RequireJWTInProduction bool     `json:"require_jwt_in_production" toml:"require_jwt_in_production"`
 	TrustedProxyIPs        []string `json:"trusted_proxy_ips" toml:"trusted_proxy_ips"`
 
-	UpstreamProxySecret        *string `json:"upstream_proxy_secret" toml:"upstream_proxy_secret"`
-	RequireUpstreamProxySecret bool    `json:"require_upstream_proxy_secret" toml:"require_upstream_proxy_secret"`
-
 	IdentityProvider                string   `json:"identity_provider" toml:"identity_provider"`
 	DelegateRoles                   bool     `json:"delegate_roles" toml:"delegate_roles"`
 	WebhookIDPURL                   *string  `json:"webhook_idp_url" toml:"webhook_idp_url"`

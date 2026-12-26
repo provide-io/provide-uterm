@@ -168,9 +168,7 @@ func buildServerFromConfig(
 		return nil, err
 	}
 	logger := ptel.GetLogger(ctx, "provide.uterm")
-	if err := refuseUnservedSettings(cfg, logger); err != nil {
-		return nil, err
-	}
+	tellOfUnservedSettings(cfg, logger)
 
 	apiKeys := serverauth.NewApiKeyStore()
 	clock := hub.NewRealClock()
