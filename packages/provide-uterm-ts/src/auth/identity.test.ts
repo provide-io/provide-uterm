@@ -97,6 +97,12 @@ describe("fingerprintFromOpensshBlob", () => {
     expect(binary?.fingerprint).toBe(text?.fingerprint);
   });
 
+  it.each([0x20, 0x0a, 0x0d, 0xa0])("takes a key as it is that ends in %i", (last) => {
+    const head = Buffer.from("0000000b7373682d6564323535313900000020", "hex");
+    const wire = Buffer.concat([head, Buffer.alloc(31, 7), Buffer.from([last])]);
+    expect(fingerprintFromOpensshBlob(wire)).toBe(fingerprintFromOpensshBlob(`ssh-ed25519 ${wire.toString("base64")}`));
+  });
+
   it("gives different keys different fingerprints", () => {
     const seen = golden.blobs
       .filter((entry) => ["openssh text", "rsa", "ecdsa", "security key"].includes(entry.name))

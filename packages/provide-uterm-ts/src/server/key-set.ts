@@ -11,6 +11,7 @@
  * server ask the issuer again and again, or hold up whoever's key is known.
  */
 
+import { parseJson } from "../control-channel/index.ts";
 import { failureText, type OutboundWay, sendChecked } from "../egress/index.ts";
 import { type PublishedKey, publishedKey } from "../serverauth/index.ts";
 
@@ -101,7 +102,7 @@ export class KeySet {
       if (status !== 200) {
         throw new Error(`HTTP ${status}`);
       }
-      this.#keys = keysIn(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)));
+      this.#keys = keysIn(parseJson(new TextDecoder("utf-8", { fatal: true }).decode(body)));
     } catch (error) {
       this.#failedAt = this.#mono();
       throw new Error(`the signing keys could not be fetched: ${failureText(error, url)}`);

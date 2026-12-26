@@ -20,6 +20,7 @@ use serde_json::{json, Map, Number, Value};
 use thiserror::Error;
 
 use super::files::MAX_RECORD_BYTES;
+use crate::pycompat::loads_strict;
 use crate::serverconfig::{ConfigError, ConfigValue, ConnectorTypes, Loc, SessionDefinition};
 
 /// The format written, and the newest one read. A change that an older build
@@ -309,7 +310,7 @@ impl CaptureRecord {
     /// The bytes are not what this server, or another build of it, writes.
     pub fn parse(content: &[u8], session_id: &str, kind: RecordKind) -> Result<Self, RecordError> {
         // Not UTF-8, not JSON (NaN included) and nested too deep are all this.
-        let Ok(Value::Object(mut data)) = serde_json::from_slice(content) else {
+        let Ok(Value::Object(mut data)) = loads_strict(content) else {
             return refuse("not an object");
         };
         match data.get("format").and_then(Value::as_i64) {

@@ -47,6 +47,9 @@ const REACT_ENTRY = "src/main.tsx";
 /** The entry of the script of a page without it, and that script's name when nothing says. */
 const PLAIN_ENTRY = "src/hijack.ts";
 const PLAIN_SCRIPT = "hijack.js";
+/** The entry of the script of a bare terminal, and that of the page whose styles it has. */
+const TERMINAL_ENTRY = "src/terminal.ts";
+const TERMINAL_PAGE = "terminal.html";
 
 const NOSCRIPT =
   "<noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript>";
@@ -78,13 +81,17 @@ function entryOf(manifest: unknown, name: string): Readonly<Record<string, unkno
 const scriptTag = (assets: string, name: string) =>
   `<script type='module' src='${escapeHtml(assets)}/${escapeHtml(name)}'></script>`;
 
+/** What loads the styles of an entry of a manifest. */
+function styleTags(css: unknown, assets: string): string {
+  return (Array.isArray(css) ? css : [])
+    .map((name) => `<link rel='stylesheet' href='${escapeHtml(assets)}/${escapeHtml(pyStr(name))}'>`)
+    .join("");
+}
+
 /** What loads the React application, or nothing without a build of it. */
 function reactTags(manifest: unknown, assets: string): string {
   const { css, file } = entryOf(manifest, REACT_ENTRY) ?? {};
-  const styles = (Array.isArray(css) ? css : []).map(
-    (name) => `<link rel='stylesheet' href='${escapeHtml(assets)}/${escapeHtml(pyStr(name))}'>`,
-  );
-  return styles.join("") + (file ? scriptTag(assets, pyStr(file)) : "");
+  return styleTags(css, assets) + (file ? scriptTag(assets, pyStr(file)) : "");
 }
 
 /**
@@ -109,14 +116,18 @@ function cdnTags(ui: UiSettings): string {
 }
 
 /**
- * What the page is told.
+ * `data` as JSON that can stand in a page.
  *
- * JSON has a `<` in strings only, where the escape means the same, and without
+ * It has a `<` in strings only, where the escape means the same, and without
  * one the text can neither end its element nor open another.
  */
+function pageJson(data: Readonly<Record<string, unknown>>): string {
+  return pyJsonDumps(data, { sortKeys: false, separators: [", ", ": "] }).replaceAll("<", "\\u003c");
+}
+
+/** What the page is told. */
 export function bootstrapTag(data: Readonly<Record<string, unknown>>): string {
-  const json = pyJsonDumps(data, { sortKeys: false, separators: [", ", ": "] }).replaceAll("<", "\\u003c");
-  return `<script type='application/json' id='app-bootstrap'>${json}</script>`;
+  return `<script type='application/json' id='app-bootstrap'>${pageJson(data)}</script>`;
 }
 
 /** The side of the interface a page belongs to. */
@@ -155,5 +166,41 @@ export function renderPage(page: Page, ui: UiSettings, build: FrontendBuild): st
     NOSCRIPT,
     bootstrapTag(data),
     "</body></html>",
+  ].join("");
+}
+
+/**
+ * The page of a bare terminal on the socket at `wsPath`.
+ *
+ * For whoever has a socket and no server around it.
+ *
+ * @returns Nothing when the build has no terminal: the names of its files are its own.
+ */
+export function terminalPage(
+  title: string,
+  assets: string,
+  wsPath: string,
+  ui: UiSettings,
+  { vanilla }: Pick<FrontendBuild, "vanilla">,
+): string | undefined {
+  const { file } = entryOf(vanilla, TERMINAL_ENTRY) ?? {};
+  if (file === undefined) {
+    return undefined;
+  }
+  return [
+    "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'>",
+    "<meta name='viewport' content='width=device-width, initial-scale=1.0, maximum-scale=1.0'>",
+    `<title>${escapeHtml(title)}</title>`,
+    styleTags(entryOf(vanilla, TERMINAL_PAGE)?.css, assets),
+    cdnTags(ui),
+    scriptTag(assets, pyStr(file)),
+    "</head><body><div id='app'></div><script type='module'>",
+    "await customElements.whenDefined('uterm-terminal');",
+    "const terminal = document.createElement('uterm-terminal');",
+    `terminal.config = ${pageJson({ wsUrl: wsPath, title })};`,
+    "document.getElementById('app').appendChild(terminal);",
+    "window.demoTerminal = terminal;",
+    "terminal.connect();",
+    "</script></body></html>",
   ].join("");
 }

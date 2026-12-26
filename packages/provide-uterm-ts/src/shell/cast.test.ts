@@ -56,6 +56,14 @@ describe("a recording", () => {
     },
   );
 
+  it("skips a line that nests deeper than 64 levels", async () => {
+    const event = (levels: number) => `[0, "o", "b", ${"[".repeat(levels - 1)}${"]".repeat(levels - 1)}]`;
+    expect(await frames(HEADER, '[0, "o", "a"]', event(64))).toEqual([CLEAR_SCREEN, "ab"]);
+    for (const levels of [65, 5000, 200_000]) {
+      expect(await frames(HEADER, '[0, "o", "a"]', event(levels))).toEqual([CLEAR_SCREEN, "a"]);
+    }
+  });
+
   it("writes what is no text as the reference does", async () => {
     expect(await frames(HEADER, '[0, "o", null]')).toEqual([CLEAR_SCREEN, "None"]);
   });

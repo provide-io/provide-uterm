@@ -8,6 +8,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
+use crate::pycompat::strip;
+
 /// `CPython`'s `int()` with a fallback: booleans count as 0 and 1, floats
 /// truncate, and strings may carry whitespace, a sign, digit separators and
 /// any Unicode decimal digits. A missing, unusable or too small value gives
@@ -31,8 +33,7 @@ fn truncate(number: f64) -> Option<i64> {
 
 /// `int(text)`: a base-ten literal, or `None` where `CPython` raises.
 fn parse_int(text: &str) -> Option<i64> {
-    // `str.strip()` also drops the ASCII separators U+001C..U+001F.
-    let text = text.trim_matches(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c));
+    let text = strip(text);
     let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
     let mut magnitude = 0i64;
     let mut after_digit = false;
@@ -53,6 +54,27 @@ fn parse_int(text: &str) -> Option<i64> {
     } else {
         magnitude.saturating_neg()
     })
+}
+
+/// `float(text)`, or `None` where `CPython` raises. Infinities and what is no
+/// number are floats too.
+pub(crate) fn parse_float(text: &str) -> Option<f64> {
+    let mut plain = String::with_capacity(text.len());
+    let mut separated = false;
+    for c in strip(text).chars() {
+        let digit = digit(c);
+        let after_digit = plain.ends_with(|c: char| c.is_ascii_digit());
+        if separated && digit.is_none() || c == '_' && !after_digit {
+            return None;
+        }
+        separated = c == '_';
+        if let Some(digit) = digit {
+            plain.push_str(&digit.to_string());
+        } else if !separated {
+            plain.push(c);
+        }
+    }
+    (!separated).then(|| plain.parse().ok()).flatten()
 }
 
 /// The value of one Unicode decimal digit. They come in contiguous runs of ten

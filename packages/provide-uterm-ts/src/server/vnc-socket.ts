@@ -18,7 +18,7 @@ import { canInject } from "../policy/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { type ByteSource, DEFAULT_UPDATE_DRIVE_INTERVAL_S, runHumanRelay } from "../vnc/index.ts";
 import { highestRole } from "./authorization.ts";
-import { type AppServices, type RouteCall, refusal, type ServerFeature } from "./feature.ts";
+import { type AppServices, perApp, type RouteCall, refusal, type ServerFeature } from "./feature.ts";
 import { graphicalTargetsOf } from "./graphical-target-routes.ts";
 import { blocksPrivate } from "./gui-routes.ts";
 import { lastQueryValue } from "./query-params.ts";
@@ -37,6 +37,22 @@ export const CONSOLE_CLOSE_TIMEOUT_MS = 1000;
 
 /** A character that is no byte, which a text message may hold and RFB cannot. */
 const NO_BYTE = /[^\0-\xff]/;
+
+/** What closes each open page, by its session. */
+const pagesOf = perApp(() => new Map<string, Set<() => void>>());
+
+/** Call `end` if the session goes, until what this returns is called. */
+function untilSessionEnds(app: AppServices, sessionId: string, end: () => void): () => void {
+  const pages = pagesOf(app);
+  const open = pages.get(sessionId) ?? new Set();
+  pages.set(sessionId, open.add(end));
+  return () => {
+    open.delete(end);
+    if (open.size === 0) {
+      pages.delete(sessionId);
+    }
+  };
+}
 
 const INSUFFICIENT = "insufficient privileges";
 
@@ -143,7 +159,7 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
   }
   const { logger } = app.hub;
   const targetId = lastQueryValue(url.searchParams, "target_id");
-  return async (connection) => {
+  const relay: SocketHandler = async (connection) => {
     const reason = await refused(app, principal, workerId, hijackId);
     if (reason !== undefined) {
       logger.info({ worker_id: workerId, reason }, "gui_vnc_denied");
@@ -203,8 +219,24 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
     console.resume();
     connection.close(1000, "eof");
   };
+  return async (connection, gone) => {
+    // The relay ends with the page it is for.
+    const stay = untilSessionEnds(app, workerId, () => connection.close(1000, "session ended"));
+    try {
+      await relay(connection, gone);
+    } finally {
+      stay();
+    }
+  };
 }
 
 export const CONSOLE_RELAY: ServerFeature = {
   sockets: [{ template: "/worker/{worker_id}/hijack/{hijack_id}/gui/vnc", open: openRelay }],
+  install(app) {
+    app.sessions.onRemoved.push((sessionId) => {
+      for (const end of [...(pagesOf(app).get(sessionId) ?? [])]) {
+        end();
+      }
+    });
+  },
 };

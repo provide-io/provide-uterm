@@ -12,8 +12,8 @@ human-relay, and fan-out authorization/governance**.
 and the `Y`/`N` qualifiers are defined once in
 [`docs/parity-labels.md`](./parity-labels.md). The served server backends are
 Python (FastAPI), Go, C#, Rust, and Cloudflare; the TypeScript server is
-`partial`: it serves sessions and their terminals, and is named below where it
-serves a control.
+`partial` (no PAM, no state kept across a restart, no manager), and is named
+below where it serves a control.
 
 | Surface | Python FastAPI | Cloudflare Worker | Go | C# | Rust | Notes |
 |---|:---:|:---:|:---:|:---:|:---:|---|
@@ -28,11 +28,12 @@ serves a control.
 | GUI inject principal-bound (`acquired_by`) | Y | N/A | Y | Y | Y | Cross-language |
 | Hijack `pending` blocks WS acquire | Y | N/A (REST hijack) | Y | Y | Y | Cross-language |
 
-TypeScript has no column in this table, because its server has few of these
-surfaces: it authenticates in every mode, with key sets, Cloudflare Access tokens
+TypeScript has no column in this table. Its server authenticates in every mode, with key sets, Cloudflare Access tokens
 (read as Go does), API keys and the signed identity webhook, applies the local role
-rules or the authorization webhook on every route and WebSocket, and lets a pending hijack block the
-next one. A setting for a protection it does
+rules or the authorization webhook on every route and WebSocket, lets a pending
+hijack block the next one, relays a console to a browser through the input
+filter under a lease bound to its principal, and pins the xterm files of a CDN
+with `ui.xterm_cdn_integrity`. A setting for a protection it does
 not implement stops it at startup, rather than being ignored; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 

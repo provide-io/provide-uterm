@@ -24,6 +24,7 @@ import { WebSocket } from "ws";
 import { ControlFrameDecoder, encodeControlFrame } from "../control-channel/index.ts";
 import { replacePrivateFile } from "../file-io/index.ts";
 import { DEV_TOKEN_PATH_ENV, devTokenPath } from "../server/dev-token-file.ts";
+import { noTerminal } from "../testing/command.ts";
 import { runUterm } from "./main.ts";
 import { SERVER_USAGE, TEST_MODE_ENV, TEST_MODE_WARNING } from "./server.ts";
 
@@ -57,6 +58,7 @@ function start(argv: string[], { config, env = {} }: { config?: string; env?: Re
     env: { [DEV_TOKEN_PATH_ENV]: tokenPath, ...env },
     say: (line) => said.push(line),
     print: () => undefined,
+    terminal: noTerminal,
     until: () => {
       ready();
       return stopped;

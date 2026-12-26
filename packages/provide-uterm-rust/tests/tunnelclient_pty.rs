@@ -223,8 +223,8 @@ async fn share_bridges_output_and_input_until_the_child_exits() {
         }
         output.extend(frame.payload);
         if !sent && output.windows(5).any(|w| w == b"ready") {
-            // The server sends input unframed.
-            peer.send_bytes(b"typed\n".to_vec()).await;
+            let typed = encode_frame(CHANNEL_DATA, b"typed\n", FLAG_DATA);
+            peer.send_bytes(typed).await;
             sent = true;
         }
     }

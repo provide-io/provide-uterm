@@ -24,12 +24,28 @@ interface Row {
 const { unusable } = loadGolden<{ unusable: Row[] }>("security_requests_golden.json");
 const rows = unusable.filter(({ path }) => path === "/api/keys");
 
+const { api_key: MADE } = loadGolden<{
+  api_key: {
+    tenant: string | null;
+    body: Record<string, unknown>;
+    status: number;
+    detail: string | null;
+    tenant_id: string | null;
+    logs_in: number | null;
+  }[];
+}>("serverlogins_golden.json");
+
 const KEYS = { auth: { ...JWT_AUTH, api_keys_enabled: true } };
 const VIEWING = { name: "k", scopes: ["viewer"] };
 
 /** An admin of one tenant. */
-const adminOf = (tenant: string) => {
-  const claims = { sub: `root-${tenant}`, roles: ["admin"], tenant_id: tenant, iss: "provide-uterm" };
+const adminOf = (tenant: string | null) => {
+  const claims = {
+    sub: `root-${tenant}`,
+    roles: ["admin"],
+    ...(tenant === null ? {} : { tenant_id: tenant }),
+    iss: "provide-uterm",
+  };
   const token = encodeJwt({ ...claims, aud: "provide-uterm-server", exp: NOW + 60 }, JWT_SECRET);
   return { Authorization: `Bearer ${token}` };
 };
@@ -59,17 +75,26 @@ describe("a request for a key", () => {
     expect(await ask(serve([], KEYS), "POST", "/api/keys", body)).toEqual({ status: 422, body: { detail } });
   });
 
+  it.each(MADE)("by an admin of $tenant, for $body: $status", async (row) => {
+    const server = serve([], KEYS);
+    const { status, body } = await ask(server, "POST", "/api/keys", row.body, adminOf(row.tenant));
+    expect([status, body.detail ?? null, body.tenant_id ?? null]).toEqual([row.status, row.detail, row.tenant_id]);
+    const logsIn = body.key && (await ask(server, "GET", "/api/sessions", undefined, { "X-API-Key": body.key })).status;
+    expect(logsIn ?? null).toBe(row.logs_in);
+    expect((await ask(server, "GET", "/api/keys")).body).toHaveLength(row.status === 200 ? 1 : 0);
+  });
+
   it("hands the key out once, and writes down who asked", async () => {
     const log = recording();
     const server = serve([], KEYS, { logger: log.logger });
     const body = { name: null, scopes: ["viewer", " admin", "viewer"], expires_in_s: 61.9 };
-    const made = await ask(server, "POST", "/api/keys", body);
+    const made = await ask(server, "POST", "/api/keys", body, adminOf("acme"));
     const { key, key_id: keyId } = made.body;
     expect(key).toMatch(/^[\w-]{43}$/);
     const known = {
       key_id: expect.stringMatching(/^[0-9a-f]{16}$/),
       name: "None",
-      tenant_id: "",
+      tenant_id: "acme",
       scopes: ["admin", "viewer"],
       created_at: NOW,
       expires_at: NOW + 61,
@@ -79,10 +104,10 @@ describe("a request for a key", () => {
     expect(listed.body).toEqual([{ ...known, last_used_at: null, revoked: false }]);
     expect(log.events("audit_event")).toContainEqual({
       action: "api_key.create",
-      principal: "root",
+      principal: "root-acme",
       session_id: "",
       source_ip: "unknown",
-      detail: { key_id: keyId, name: "None", tenant_id: "" },
+      detail: { key_id: keyId, name: "None", tenant_id: "acme" },
     });
     // Nowhere but in that answer.
     expect(JSON.stringify([listed.body, log.lines])).not.toContain(key);
@@ -93,7 +118,7 @@ describe("taking a key back", () => {
   it("ends it, and is written down", async () => {
     const log = recording();
     const server = serve([], KEYS, { logger: log.logger });
-    const { key_id: keyId } = (await ask(server, "POST", "/api/keys", VIEWING)).body;
+    const { key_id: keyId } = (await ask(server, "POST", "/api/keys", VIEWING, adminOf("acme"))).body;
     expect(await ask(server, "DELETE", `/api/keys/${keyId}`)).toEqual({
       status: 200,
       body: { ok: true, key_id: keyId },

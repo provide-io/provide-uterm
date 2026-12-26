@@ -9,10 +9,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ServerPrincipal } from "../serverauth/index.ts";
+import { type HeaderAuthSettings, principalFromHeaders, type ServerPrincipal } from "../serverauth/index.ts";
+import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { ADMIN, bearer, serve, VIEWER } from "../testing/served.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
+import { cookiesOf } from "./cookies.ts";
 import type { AppServices, RouteCall } from "./feature.ts";
 import type { PageKind } from "./page-html.ts";
 import { cookieValue, pageCookies } from "./page-routes.ts";
@@ -29,6 +31,10 @@ const { cookies: COOKIES } = loadGolden<{
     set: string[];
   }[];
 }>("pages_golden.json");
+
+const { principal_cookie: NAMES } = loadGolden<{
+  principal_cookie: { subject: string; set: string; read: string }[];
+}>("serverlogins_golden.json");
 
 const PAGES = ["", "connect", "session/s1", "operator/s1", "replay/s1", "inspect/s1"];
 
@@ -171,15 +177,19 @@ describe("the cookies of a page", () => {
     expect(pageCookies({ config } as unknown as AppServices, call, row.kind, sessionId)).toEqual(row.set);
   });
 
+  it.each(NAMES)("carry the name $subject, and give it back", async ({ subject, set, read }) => {
+    const answer = await get(build(), "/app/", bearer(subject, ["admin"]));
+    expect(answer.status).toBe(200);
+    const [cookie] = (answer.headers.getSetCookie()[0] as string).split("; HttpOnly");
+    expect(cookie).toBe(`uterm_principal=${set}`);
+    const cookies = Object.fromEntries(cookiesOf(new Headers({ cookie: cookie as string })));
+    const settings = SERVER_CONFIG_DEFAULTS.auth as unknown as HeaderAuthSettings;
+    expect(principalFromHeaders(new Headers(), cookies, settings).subject_id).toBe(read);
+  });
+
   it("cannot say more than one value, whoever it is", () => {
     // The reference fails here: neither is Latin-1, or may be in a cookie.
     expect(cookieValue("\u20ac")).toBe('"\\342\\202\\254"');
     expect(cookieValue("a\r\nSet-Cookie: x=1;\u007f")).toBe('"a\\015\\012Set-Cookie: x=1\\073\\177"');
-  });
-
-  it("say who somebody is whose name is in any script", async () => {
-    const answer = await get(build(), "/app/", bearer("\u5f20\u4f1f", ["viewer"]));
-    expect(answer.status).toBe(200);
-    expect(answer.headers.getSetCookie()[0]).toContain('uterm_principal="\\345\\274\\240');
   });
 });

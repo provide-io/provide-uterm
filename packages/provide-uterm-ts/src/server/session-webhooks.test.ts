@@ -9,7 +9,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { verifyWebhookSignature } from "../serverauth/index.ts";
-import { loadGolden } from "../testing/golden.ts";
+import { loadGolden, must } from "../testing/golden.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { ADMIN, ask, bearer, NOW, OPERATOR, serve, VIEWER } from "../testing/served.ts";
 import { type FakeSocket, joinWorker, WORKER_TOKEN } from "../testing/socket-harness.ts";
@@ -17,6 +17,11 @@ import type { BootstrapOptions, BootstrappedServer } from "./bootstrap.ts";
 import { MAX_WATCHERS_PER_WORKER } from "./event-subscription.ts";
 
 type Document = Record<string, unknown>;
+
+const { event_types: EVENT_TYPES, lives: LIVES } = loadGolden<{
+  event_types: { event_types: unknown; status: number; detail?: string; listed: number }[];
+  lives: { name: string; event_types: string[] | null; steps: string[]; delivered: string[]; listed: boolean }[];
+}>("sessionwebhooks_golden.json");
 
 const HOOKS = "/api/sessions/s1/webhooks";
 const PUBLIC_URL = "https://93.184.216.34/in";
@@ -149,9 +154,6 @@ describe("a webhook", () => {
     [{ url: "http:///in" }, "webhook url must include a host"],
     [{ url: "http://169.254.169.254/" }, "webhook url host is not allowed"],
     [{ url: "http://10.0.0.1/" }, "webhook url host is not allowed"],
-    [{ url: PUBLIC_URL, event_types: "snapshot" }, "event_types must be a list"],
-    [{ url: PUBLIC_URL, event_types: [] }, "event_types must not be empty"],
-    [{ url: PUBLIC_URL, event_types: ["snapshot", 1] }, "event_types must be a list of strings"],
     [{ url: PUBLIC_URL, pattern: 1 }, "webhook pattern must be a string"],
     [{ url: PUBLIC_URL, pattern: "(" }, "invalid pattern: not a valid regex"],
     [{ url: PUBLIC_URL, pattern: "(a+)+$" }, "invalid pattern: may take too long"],
@@ -172,6 +174,13 @@ describe("a webhook", () => {
     const [first] = (await ask(server, "GET", HOOKS)).body.webhooks;
     await ask(server, "DELETE", `${HOOKS}/${first.webhook_id}`);
     expect((await ask(server, "POST", HOOKS, { url: PUBLIC_URL })).status).toBe(200);
+  });
+
+  it.each(EVENT_TYPES)("asks for events as $event_types: $status", async ({ event_types, status, detail, listed }) => {
+    const server = serve();
+    const answer = await ask(server, "POST", HOOKS, { url: PUBLIC_URL, event_types });
+    expect([answer.status, answer.body.detail]).toEqual([status, detail]);
+    expect((await ask(server, "GET", HOOKS)).body.webhooks).toHaveLength(listed);
   });
 
   it.each<[string, Document, number]>([
@@ -223,14 +232,45 @@ describe("what a webhook is sent", () => {
     expect(arrived).toHaveLength(1);
   });
 
-  it("goes on with the session's next worker", async () => {
-    const { server, worker } = await build();
-    await ask(server, "POST", HOOKS, { url, event_types: ["snapshot"] });
-    await show(worker, "the first");
-    await delivered(1);
-    await worker.leave();
-    await show(await connected(server), "the second");
-    expect(await delivered(2)).toEqual(["the first", "the second"]);
+  it.each(LIVES)("goes on for as long as the session: $name", async (row) => {
+    const auth = { ...JWT_AUTH, worker_bearer_token: WORKER_TOKEN };
+    const server = serve([{ session_id: "s1", owner: "olga" }], { auth });
+    const types = row.event_types === null ? {} : { event_types: row.event_types };
+    expect((await ask(server, "POST", HOOKS, { url, ...types })).status).toBe(200);
+    let worker: FakeSocket | undefined;
+    const steps: Record<string, () => unknown> = {
+      wait: aWhile,
+      connect: async () => {
+        worker = await connected(server);
+      },
+      disconnect: () => worker?.leave(),
+      "disconnect at once": async () => {
+        const left = worker?.leave();
+        worker = await connected(server);
+        await left;
+      },
+      kick: async () => {
+        expect((await ask(server, "POST", "/worker/s1/disconnect_worker", {})).status).toBe(200);
+      },
+      delete: () => ask(server, "DELETE", "/api/sessions/s1"),
+    };
+    const screens = () =>
+      arrived
+        .map(({ body }) => JSON.parse(body).event)
+        .filter(({ type }) => type === "snapshot")
+        .map(({ data }) => data.screen);
+    for (const step of row.steps) {
+      const { [step]: known = () => show(must(worker, "a worker"), step.slice("show ".length)) } = steps;
+      await known();
+      if (row.delivered.includes(step.slice("show ".length))) {
+        // Before the session goes, and what was not sent yet with it.
+        await vi.waitFor(() => expect(screens()).toContain(step.slice("show ".length)));
+      }
+    }
+    const { status, body } = await ask(server, "GET", HOOKS);
+    expect(status === 200 && body.webhooks.length > 0).toBe(row.listed);
+    await aWhile();
+    expect(screens()).toEqual(row.delivered);
   });
 
   it("is what whoever registered it may see, and nothing when that is not known", async () => {

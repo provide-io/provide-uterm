@@ -11,6 +11,7 @@
  * as none, and none is not a yes.
  */
 
+import { parseJson } from "../control-channel/index.ts";
 import { assertWebhookTargetAllowed, type Resolver } from "../egress/index.ts";
 import type { OutboundPost } from "../egress/send.ts";
 import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
@@ -138,7 +139,7 @@ export class PolicyWebhook {
     if (answer.status !== 200 || !responseSignatureOk(secret, answer.body, answer.headers, now())) {
       return undefined;
     }
-    return JSON.parse(answer.body.toString()) as Record<string, unknown>;
+    return parseJson(answer.body.toString()) as Record<string, unknown>;
   }
 
   #headers(body: string): Record<string, string> {

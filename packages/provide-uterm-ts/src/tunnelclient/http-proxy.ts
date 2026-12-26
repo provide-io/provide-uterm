@@ -147,7 +147,7 @@ export function forwardedResponseHeaders(headers: Iterable<readonly [string, str
 }
 
 /** A size somebody can read at a glance. */
-function humanSize(bytes: number): string {
+export function humanSize(bytes: number): string {
   if (bytes < 1024) {
     return `${bytes}B`;
   }

@@ -6,11 +6,21 @@
 /** Which consoles there are, for whom, and what may be changed about them. */
 
 import { describe, expect, it, vi } from "vitest";
-import { InMemoryGraphicalTargetRegistry } from "../graphical/index.ts";
+import { InMemoryGraphicalTargetRegistry, scopeForTenant } from "../graphical/index.ts";
+import { loadGolden, must } from "../testing/golden.ts";
 import { ask, bearer, NOW, serve } from "../testing/served.ts";
+import { built } from "../testing/sharing.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
+import { graphicalTargetsOf } from "./graphical-target-routes.ts";
 
 type Document = Record<string, unknown>;
+
+const { updates: UPDATES } = loadGolden<{
+  updates: {
+    target: Document;
+    cases: { created: Document; body: Document; status: number; detail: Document | null; stored: Document }[];
+  };
+}>("graphicaltargets_golden.json");
 
 const PATH = "/api/graphical-targets";
 const ACME = bearer("olga", ["operator"], "acme");
@@ -179,6 +189,21 @@ describe("a change to a target", () => {
     });
     const named = await ask(server, "PUT", path, { display_name: "Den", protocol: "memory" }, ACME);
     expect(named.body.display_name).toBe("Den");
+  });
+
+  it.each(UPDATES.cases)("forgets no secret in silence: $created, then $body", async (row) => {
+    const { server, app } = built(() => serve([]));
+    const { target_id: id } = await created(server, { ...UPDATES.target, ...row.created });
+    const { status, body } = await ask(server, "PUT", `${PATH}/${id}`, { ...UPDATES.target, ...row.body }, ACME);
+    expect([status, body.detail ?? null]).toEqual([row.status, row.detail]);
+    const scope = must(scopeForTenant("acme"), "a scope");
+    const kept = must(graphicalTargetsOf(app).get(scope, id as string), "the target");
+    expect({
+      secret: kept.secret,
+      ca_secret_ref: kept.caSecretRef,
+      client_cert_secret_ref: kept.clientCertSecretRef,
+      client_key_secret_ref: kept.clientKeySecretRef,
+    }).toEqual(row.stored);
   });
 
   it("is refused where there is none to change", async () => {

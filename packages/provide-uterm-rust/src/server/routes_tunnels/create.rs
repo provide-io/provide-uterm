@@ -72,12 +72,17 @@ pub(super) async fn quick_connect(
     body: JsonBody,
 ) -> Result<Response, ApiError> {
     let payload = body.object(BodyShape::Dict)?;
-    if !state.authz.can_create_session(&principal).await {
-        return Err(ApiError::insufficient());
-    }
     let given =
         |key: &str, default: &str| payload.get(key).map_or_else(|| default.to_owned(), text);
     let connector_type = given("connector_type", "ssh");
+    if !state.authz.can_create_session(&principal).await
+        || !state
+            .authz
+            .can_use_connector(&principal, &connector_type)
+            .await
+    {
+        return Err(ApiError::insufficient());
+    }
     let mut name = display_name(&payload, &connector_type);
     if name.is_empty() {
         name.clone_from(&connector_type);

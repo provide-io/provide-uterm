@@ -169,6 +169,7 @@ impl LocalIdentityProvider {
             display_name: None,
             admin_session_scope,
             tunnel_share: false,
+            link: None,
         })
     }
 

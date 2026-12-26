@@ -314,7 +314,7 @@ fn mount_paths() {
 
 /// Pydantic's reading of loose spellings, recorded from
 /// `AuthConfig(clock_skew_seconds=…)`, `AuthConfig(webhook_idp_timeout_s=…)`
-/// and `SecurityConfig(metrics_require_auth=…)`.
+/// and `SecurityConfig(block_private_connector_targets=…)`.
 #[test]
 fn loose_spellings() {
     let kind = |result: Result<String, ConfigError>| match result {
@@ -368,10 +368,10 @@ fn loose_spellings() {
         assert_eq!(timeout(json!(text)), want, "{text}");
     }
     let flag = |value: Value| {
-        let value = json!({"metrics_require_auth": value});
+        let value = json!({"block_private_connector_targets": value});
         kind(
             SecurityConfig::from_value(&(&value).into())
-                .map(|s| s.metrics_require_auth.to_string()),
+                .map(|s| s.block_private_connector_targets.to_string()),
         )
     };
     for (value, want) in [

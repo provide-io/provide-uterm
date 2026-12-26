@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 use url::Url;
 
 use crate::hub::MetricFn;
-use crate::pycompat::{dumps, DumpsOptions};
+use crate::pycompat::{dumps, loads_strict, DumpsOptions};
 use crate::recording::{Event, Meta, Query, Result, Store};
 use crate::serverauth::{
     bearer_headers, names_a_host, Egress, HttpClient, WebhookError, EGRESS_RESOLVE_TIMEOUT_S,
@@ -97,7 +97,7 @@ impl Endpoint {
     async fn get(&self, url: &Url) -> std::result::Result<Option<Value>, WebhookError> {
         let headers = bearer_headers(self.secret.as_ref())?;
         let answer = self.http.get(url.as_str(), headers).await?;
-        Ok(serde_json::from_slice(&answer.body).ok())
+        Ok(loads_strict(&answer.body).ok())
     }
 }
 

@@ -25,6 +25,7 @@
  * before it reaches an operating system, which is where that check belongs.
  */
 
+import { parseJson } from "../control-channel/index.ts";
 import { pyInt } from "../pycompat/index.ts";
 
 /** The two events a PAM module sends. */
@@ -75,9 +76,9 @@ export function parsePamEvent(line: Uint8Array): PamEvent | undefined {
     // Decoded leniently on purpose: bytes that are not valid text still have
     // to be *read* before they can be refused, and a decoder that threw would
     // make a malformed line indistinguishable from a closed socket.
-    // Not trimmed first: `JSON.parse` already ignores surrounding
+    // Not trimmed first: `parseJson` already ignores surrounding
     // whitespace, which is what the reference's `strip()` was for.
-    data = JSON.parse(new TextDecoder().decode(line));
+    data = parseJson(new TextDecoder().decode(line));
   } catch {
     return undefined;
   }

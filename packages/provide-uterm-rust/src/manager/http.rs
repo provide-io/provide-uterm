@@ -16,6 +16,7 @@ use axum::Json;
 use serde_json::Value;
 
 use super::models::{object, Object};
+use crate::pycompat::loads_strict;
 
 /// Largest request body accepted.
 pub const MAX_BODY_BYTES: usize = 1024 * 1024;
@@ -30,7 +31,7 @@ pub fn decode_json_map(body: &[u8]) -> Option<Object> {
     if body.trim_ascii().is_empty() {
         return Some(Object::new());
     }
-    match serde_json::from_slice(body).ok()? {
+    match loads_strict(body).ok()? {
         Value::Object(map) => Some(map),
         Value::Null => Some(Object::new()),
         _ => None,
