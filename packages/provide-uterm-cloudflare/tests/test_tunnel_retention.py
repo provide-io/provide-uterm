@@ -94,3 +94,16 @@ async def test_stale_alarm_cannot_remove_an_active_tunnel_after_sleep() -> None:
     edge.runtime.store.save_tunnel_invite_state("s1", {"_tunnel_due": time.time()})
     await edge.wake().alarm()
     assert edge.registry.entry("s1")
+
+
+async def test_expiry_without_registry_still_fences_a_late_worker() -> None:
+    edge = _edge()
+    await edge.hang_up(await _agent(edge))
+    runtime = edge.wake()
+    runtime.env.SESSION_REGISTRY = None
+    runtime.store.save_tunnel_invite_state("s1", {"_tunnel_due": time.time() - 1})
+    await runtime.alarm()
+    late = Socket()
+    assert not await runtime.register_worker_socket(cast("CFWebSocket", late))
+    assert late.closed == (1001, "session deleted")
+    assert edge.wake().lifecycle_state == "deleted"

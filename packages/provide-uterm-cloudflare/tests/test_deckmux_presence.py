@@ -452,3 +452,11 @@ async def test_failed_turn_delivery_cancels_the_obsolete_broadcast() -> None:
     await edge.say(owner, {"type": "control_request"})
     assert not edge.runtime.turns.owner
     assert not next_browser.sent
+
+
+def test_invalid_worker_queue_mode_is_rejected() -> None:
+    import pytest
+    from cf_session_doubles import Edge
+
+    with pytest.raises(ValueError, match="DECKMUX_KEYSTROKE_QUEUE"):
+        Edge(DECKMUX_KEYSTROKE_QUEUE="broadcast")
