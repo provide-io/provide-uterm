@@ -172,9 +172,9 @@ describe("a setting without effect", () => {
     expect(JSON.stringify(told)).not.toContain("telltale");
   });
 
-  it("is said for each session that has it", () => {
+  it("does not warn about a session opting into presence", () => {
     const sessions = [{ session_id: "a", presence: true }, { session_id: "b" }, { session_id: "c", presence: true }];
-    expect(warningsOf({ sessions }).map(([fields]) => fields.session_id)).toEqual(["a", "c"]);
+    expect(warningsOf({ sessions })).toEqual([]);
   });
 
   it("is said to the server's own log when nobody brings one", () => {
