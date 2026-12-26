@@ -67,7 +67,9 @@ class Turns:
 
     def _eligible(self, ws: Any) -> bool:
         role = self.rt._socket_browser_role(ws)
-        return self.rt._meets_people(ws) and (role == "admin" or (role == "operator" and self.rt.input_mode == "open"))
+        return bool(
+            self.rt._meets_people(ws) and (role == "admin" or (role == "operator" and self.rt.input_mode == "open"))
+        )
 
     def _people(self) -> dict[str, Any]:
         return {

@@ -258,9 +258,7 @@ class _SessionRuntimeIoMixin:
                     else:
                         ws.close(WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON)
                 return False
-            # A hibernation callback may wrap the same edge WebSocket in a new
-            # Python proxy. The server-issued generation, not proxy identity,
-            # determines whether it is the current worker.
+            # After hibernation a new proxy can wrap the same socket. Check its generation.
             self.worker_ws = ws
             return True
 
@@ -317,16 +315,14 @@ class _SessionRuntimeIoMixin:
         invites = self.store.load_tunnel_invite_state(self.worker_id) or {}
         self._credentials_at = float(invites.get("_credentials_at") or 0.0)
         self._alarm_at = invites.get("_alarm_at")
-        # A named, ad-hoc shell starts open. A newly created shell must
-        # first learn its mode from the registry, which can lag creation.
+        # Generated shells wait for the registry to supply the configured input mode.
         if is_a_shell(self.worker_id) and not is_generated_shell(self.worker_id):
             self.input_mode = "open"
         row = self.store.load_session(self.worker_id)
         if row is None:
             return
         deleted_at = row.get("deleted_at")
-        # Durable Object SQL exposes NULL as Pyodide's JsNull proxy rather than
-        # Python None.  Treat only real numeric timestamps as tombstones.
+        # Only numeric timestamps are tombstones. SQL NULL arrives as a Pyodide JsNull proxy.
         if isinstance(deleted_at, (float, int)):
             self._deleted_at = float(deleted_at)
             # An earlier version left the session's data where it was.
