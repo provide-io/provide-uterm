@@ -202,6 +202,12 @@ fn opted_out(environment: &Environment) -> bool {
     matches!(value.as_str(), "1" | "true" | "yes")
 }
 
+/// Whether being on this machine is all it takes: no token is set, and nobody
+/// said that others may come.
+pub(super) fn admits_anybody_here(config: &ManagerConfig, environment: &Environment) -> bool {
+    environment.get(&config.auth_token_env_var).is_empty() && !opted_out(environment)
+}
+
 /// Builds the policy the configuration asks for, or `None` when the manager
 /// runs unauthenticated: on a loopback bind, or by explicit opt-out.
 ///

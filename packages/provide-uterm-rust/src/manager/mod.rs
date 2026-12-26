@@ -26,6 +26,7 @@ mod auth;
 mod commands;
 mod config;
 mod core;
+mod foreign_pages;
 mod gate;
 mod handle;
 mod http;
