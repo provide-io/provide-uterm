@@ -3377,6 +3377,18 @@
       }
     ]
   },
+  "frames": {
+    "analysis": true,
+    "control_transfer": false,
+    "fanout_input": false,
+    "http_req": true,
+    "input_mode_changed": true,
+    "presence_leave": false,
+    "presence_sync": false,
+    "presence_update": false,
+    "snapshot": true,
+    "worker_connected": true
+  },
   "groups": {
     "made": [
       {

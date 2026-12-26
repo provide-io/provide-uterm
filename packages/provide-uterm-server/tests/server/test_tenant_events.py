@@ -190,6 +190,29 @@ def test_nothing_that_an_outsiders_terminal_hears_says_who(tmp_path: Path) -> No
         assert "alexandria" not in str(frames)
 
 
+def test_an_outsider_is_not_told_who_types_from_elsewhere(tmp_path: Path) -> None:
+    path = f"/ws/browser/{PUBLIC}/term"
+    with (
+        shared_server(tmp_path) as client,
+        worker_of(client, PUBLIC),
+        client.websocket_connect(path, headers=NAMESAKE) as outsider,
+        client.websocket_connect(path, headers=ALICE) as alice,
+    ):
+        for socket in (outsider, alice):
+            heard(socket, is_type("hijack_state"))
+        hub = client.app.state.uterm_hub  # type: ignore[attr-defined]
+        for frame in (
+            {"type": "fanout_input", "group_id": "g", "send_id": "s", "command": "ls", "from_principal": "alice"},
+            {"type": "term", "data": "the end"},
+        ):
+            client.portal.call(hub.broadcast, PUBLIC, frame)  # type: ignore[union-attr]
+        told = [
+            sum(map(is_type("fanout_input"), heard(socket, lambda frame: "the end" in str(frame))))
+            for socket in (outsider, alice)
+        ]
+        assert told == [0, 1]
+
+
 class _Hides:
     """An output policy that hides one word, whoever reads."""
 

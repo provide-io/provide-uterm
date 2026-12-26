@@ -32,6 +32,8 @@ The other parts:
   and ``watching``, the data as those read it who are not of its tenant; null
   if they do not get that event. The ``insiders`` read it as it was written. It
   is the same for ``GET .../events``, ``.../events/watch`` and ``.../events/stream``.
+- ``frames``: which frames that the hub sends to all browsers of a session
+  reach those who are not of its tenant.
 - ``makes``: every request that makes a session or a profile. It gets the
   tenant of whoever makes it, and ``refused`` is the answer to one that says
   which tenant.
@@ -395,6 +397,39 @@ def _events() -> dict[str, Any]:
     return {"session_id": session_id, "written": rows, "insiders": insiders}
 
 
+FRAMES = ["analysis", "fanout_input", "http_req", "input_mode_changed", "presence_update", "presence_sync"]
+FRAMES += ["presence_leave", "control_transfer", "snapshot", "worker_connected"]
+
+
+def _frames() -> dict[str, bool]:
+    from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
+
+    session_id = IDS[2]
+    path = f"/ws/browser/{session_id}/term"
+    got: dict[str, list[str]] = {}
+    with _server() as client, _worker(client, session_id):
+        hub = client.app.state.uterm_hub
+        for name in ("alice of acme", STRANGER):
+            decoder = ControlFrameDecoder()
+            with client.websocket_connect(path, headers=_headers(name)) as browser:
+                browser.send_text(encode_control_frame({"type": "ping"}))
+                seen: list[Any] = []
+
+                def until(kind: str, browser: Any = browser, decoder: Any = decoder, seen: Any = seen) -> None:
+                    while kind not in seen:
+                        frames = decoder.feed(browser.receive_text())
+                        seen += [getattr(frame, "control", {}).get("type") for frame in frames]
+
+                until("pong")
+                seen.clear()
+                for kind in [*FRAMES, "the_end"]:
+                    client.portal.call(hub.broadcast, session_id, {"type": kind, "screen": "", "cols": 80, "rows": 25})
+                until("the_end")
+                got[name] = [kind for kind in seen if kind in FRAMES]
+    assert got["alice of acme"] == FRAMES
+    return {kind: kind in got[STRANGER] for kind in FRAMES}
+
+
 _PROFILE = {"name": "p", "connector_type": "ssh", "host": "192.0.2.1"}
 _LOGIN = {"event": "open", "username": "alice", "tty": "pts/7"}
 
@@ -645,6 +680,7 @@ def corpus() -> dict[str, Any]:
         "sockets": _sockets(),
         "lists": _lists(),
         "events": _events(),
+        "frames": _frames(),
         "makes": _makes(),
         "profiles": _profiles(),
         "logins": _logins(),
