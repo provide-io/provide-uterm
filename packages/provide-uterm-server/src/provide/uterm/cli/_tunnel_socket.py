@@ -104,10 +104,11 @@ async def tunnel_socket(ws_endpoint: str, worker_token: str) -> AsyncGenerator[T
         sys.exit(1)
 
     headers = {"Authorization": f"Bearer {worker_token}"} if worker_token else {}
-    dial = websockets.connect(ws_endpoint, additional_headers=headers, create_connection=NoRedirectConnection)
     async with unquoted(ws_endpoint):
         try:
-            ws = await dial
+            ws = await websockets.connect(
+                ws_endpoint, additional_headers=headers, create_connection=NoRedirectConnection
+            )
         except websockets.InvalidStatus as exc:
             say_refused(exc)
         async with ws:
