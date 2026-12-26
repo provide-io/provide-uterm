@@ -51,7 +51,7 @@ public sealed class AuditTrailTests
         internal async Task<(int Status, JsonElement Body, JsonElement Records)> DoAsync(string method, string path, string? body = null)
         {
             records.Clear();
-            using var request = new HttpRequestMessage(new HttpMethod(method), path) { Content = body is null ? null : new StringContent(body) };
+            using var request = new HttpRequestMessage(new HttpMethod(method), path) { Content = body is null ? null : new StringContent(body, null, "application/json") };
             using var response = await Http.SendAsync(request);
             var answer = await response.Content.ReadAsStringAsync();
             return (
