@@ -8,6 +8,8 @@ and the _handle_ws_control_frame redirect branch."""
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 from provide.uterm.gateway._gateway import (
@@ -22,6 +24,17 @@ from provide.uterm.gateway._gateway import (
 
 
 class TestApplyRedirect:
+    def test_shared_paths(self) -> None:
+        corpus = Path(__file__).resolve().parents[4] / "spec/gateway_redirects.json"
+        paths = json.loads(corpus.read_text(encoding="utf-8"))
+        origin = "wss://host.example"
+        current = origin + "/old?q=1"
+        limit = paths["max_bytes"]
+        for path in [*paths["accepted"], "/" + "a" * (limit - 1)]:
+            assert _apply_redirect(current, path) == origin + path
+        for path in [*paths["rejected"], "/" + "é" * (limit // 2)]:
+            assert _apply_redirect(current, path) is None
+
     def test_same_origin_swap(self) -> None:
         result = _apply_redirect("ws://host:8787/ws/terminal", "/ws/other?x=1")
         assert result == "ws://host:8787/ws/other?x=1"

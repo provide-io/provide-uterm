@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/coder/websocket"
 
@@ -107,18 +108,18 @@ func telnetWriteTransform(mode colors.ColorMode) func([]byte) []byte {
 // ok=false for a relative, protocol-relative, or absolute (cross-origin) path.
 // Mirrors _apply_redirect.
 func applyRedirect(currentURL, path string) (string, bool) {
-	if path == "" || strings.HasPrefix(path, "//") || strings.Contains(path, "://") || !strings.HasPrefix(path, "/") {
+	const maxRedirectBytes = 8 * 1024
+	if len(path) > maxRedirectBytes || !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") ||
+		strings.Contains(path, "://") || strings.ContainsAny(path, " #") || strings.IndexFunc(path, unicode.IsControl) >= 0 {
 		return "", false
 	}
 	u, err := url.Parse(currentURL)
 	if err != nil {
 		return "", false
 	}
-	newPath, newQuery, _ := strings.Cut(path, "?")
-	u.Path = newPath
-	u.RawQuery = newQuery
-	u.Fragment = ""
-	return u.String(), true
+	// Keep escapes intact. Assigning the escaped path to URL.Path would encode it twice.
+	origin := url.URL{Scheme: u.Scheme, User: u.User, Host: u.Host}
+	return origin.String() + path, true
 }
 
 // pumpConfig carries everything one WebSocket pump attempt needs. The client
@@ -152,7 +153,7 @@ func pumpOnce(ctx context.Context, wsURL string, cfg pumpConfig) (int, error) {
 		return -1, err
 	}
 	conn.SetReadLimit(1 << 20) // Match the upstream gateway message limit.
-	defer conn.CloseNow() //nolint:errcheck // best-effort close on pump exit
+	defer conn.CloseNow()      //nolint:errcheck // best-effort close on pump exit
 
 	if cfg.st.token != nil {
 		if err := sendPumpFrame(ctx, conn, resumeFrame(cfg.st.token)); err != nil {

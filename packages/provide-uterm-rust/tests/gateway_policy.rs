@@ -129,6 +129,29 @@ fn total_connections_are_limited() {
 }
 
 #[test]
+fn shared_redirect_paths() {
+    let raw = std::fs::read_to_string("../../spec/gateway_redirects.json").unwrap();
+    let doc: Value = serde_json::from_str(&raw).unwrap();
+    for value in cases(&doc, "accepted", 4) {
+        let path = value.as_str().unwrap();
+        assert_eq!(
+            apply_redirect(URL, path).unwrap(),
+            format!("wss://host.example{path}")
+        );
+    }
+    for value in cases(&doc, "rejected", 13) {
+        assert_eq!(
+            apply_redirect(URL, value.as_str().unwrap()),
+            None,
+            "{value}"
+        );
+    }
+    let limit = usize::try_from(doc["max_bytes"].as_u64().unwrap()).unwrap();
+    assert!(apply_redirect(URL, &format!("/{}", "a".repeat(limit - 1))).is_some());
+    assert!(apply_redirect(URL, &format!("/{}", "é".repeat(limit / 2))).is_none());
+}
+
+#[test]
 fn redirects() {
     for (path, want) in [
         ("/ws/game?room=5", Some("wss://host.example/ws/game?room=5")),
@@ -346,6 +369,7 @@ proptest! {
     fn redirects_stay_on_the_origin(path in "[/a-z@:?#\\\\ .%]{0,20}|/\\PC{0,20}") {
         if let Some(url) = apply_redirect(URL, &path) {
             let uri: tokio_tungstenite::tungstenite::http::Uri = url.parse().unwrap();
+            prop_assert!(!path.contains(char::is_control));
             prop_assert_eq!(uri.scheme_str(), Some("wss"));
             prop_assert_eq!(uri.authority().unwrap().as_str(), "host.example");
             prop_assert_eq!(uri.path_and_query().unwrap().as_str(), path);

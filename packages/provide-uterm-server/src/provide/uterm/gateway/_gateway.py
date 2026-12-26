@@ -10,8 +10,9 @@ import asyncio
 import contextlib
 import json
 import os
+import re
 from typing import TYPE_CHECKING, Any, Protocol, cast
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     import collections.abc
@@ -281,6 +282,10 @@ def _require_websockets() -> None:
 _GATEWAY_HELLO_FRAME: dict[str, Any] = {"type": "hello", "v": 1, "features": ["supports_redirect"]}
 
 
+_MAX_REDIRECT_BYTES = 8 * 1024
+_INVALID_REDIRECT = re.compile(r"[#\x00-\x20\x7f-\x9f\ud800-\udfff]")
+
+
 def _apply_redirect(current_url: str, path: str) -> str | None:
     """Validate and apply a same-origin redirect path to *current_url*.
 
@@ -289,23 +294,15 @@ def _apply_redirect(current_url: str, path: str) -> str | None:
 
     - does not start with ``/`` (relative path — open-redirect risk)
     - starts with ``//`` (protocol-relative — could redirect to a different host)
-    - contains ``://`` (absolute URL — explicit cross-origin attempt)
+    - contains ``://`` or a space, control, fragment or invalid Unicode
+    - exceeds the UTF-8 byte limit
     """
-    if not path:
+    if len(path) > _MAX_REDIRECT_BYTES or not path.startswith("/") or path.startswith("//"):
         return None
-    if path.startswith("//"):
-        return None
-    if "://" in path:
-        return None
-    if not path.startswith("/"):
+    if "://" in path or _INVALID_REDIRECT.search(path) or len(path.encode()) > _MAX_REDIRECT_BYTES:
         return None
     parsed = urlsplit(current_url)
-    # Split off the query string from the path if present.
-    if "?" in path:
-        new_path, new_query = path.split("?", 1)
-    else:
-        new_path, new_query = path, ""
-    return urlunsplit((parsed.scheme, parsed.netloc, new_path, new_query, ""))
+    return f"{parsed.scheme}://{parsed.netloc}{path}"
 
 
 async def _run_gateway_session(

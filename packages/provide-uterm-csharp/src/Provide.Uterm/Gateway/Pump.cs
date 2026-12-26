@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Text;
+
 namespace Provide.Uterm.Gateway;
 
 /// <summary>
@@ -94,6 +96,8 @@ public static class GatewayPump
         path.StartsWith('/')
         && !path.StartsWith("//", StringComparison.Ordinal)
         && !path.Contains("://", StringComparison.Ordinal)
+        && Encoding.UTF8.GetByteCount(path) <= 8 * 1024
+        && !path.Any(c => c is ' ' or '#' || char.IsControl(c))
             ? new Uri(currentUrl).GetLeftPart(UriPartial.Authority) + path
             : null;
 

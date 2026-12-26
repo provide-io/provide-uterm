@@ -8,10 +8,45 @@ package gateway
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/colors"
 )
+
+func TestSharedRedirectPaths(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(sharedcorpus.RepoRoot(t), "spec", "gateway_redirects.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths struct {
+		MaxBytes int      `json:"max_bytes"`
+		Accepted []string `json:"accepted"`
+		Rejected []string `json:"rejected"`
+	}
+	if err := json.Unmarshal(raw, &paths); err != nil {
+		t.Fatal(err)
+	}
+	if len(paths.Accepted) != 4 || len(paths.Rejected) != 13 || paths.MaxBytes < 1 {
+		t.Fatal("incomplete redirect corpus")
+	}
+	const origin = "wss://host.example"
+	const current = origin + "/old?q=1"
+	for _, path := range append(paths.Accepted, "/"+strings.Repeat("a", paths.MaxBytes-1)) {
+		if got, ok := applyRedirect(current, path); !ok || got != origin+path {
+			t.Errorf("redirect changed an accepted path of %d bytes", len(path))
+		}
+	}
+	for _, path := range append(paths.Rejected, "/"+strings.Repeat("é", paths.MaxBytes/2)) {
+		if _, ok := applyRedirect(current, path); ok {
+			t.Errorf("accepted %.32q (%d bytes)", path, len(path))
+		}
+	}
+}
 
 func TestApplyRedirect(t *testing.T) {
 	cur := "wss://host.example/ws/terminal?x=1"

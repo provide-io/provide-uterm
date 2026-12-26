@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ControlFrameDecoder, encodeControlFrame, encodeTerminalData } from "../control-channel/index.ts";
 import {
@@ -65,6 +66,19 @@ describe("what an upstream says", () => {
 });
 
 describe("where a redirect leads", () => {
+  it("preserves accepted paths and rejects invalid paths across ports", () => {
+    const file = new URL("../../../../spec/gateway_redirects.json", import.meta.url);
+    const paths: { max_bytes: number; accepted: string[]; rejected: string[] } = JSON.parse(readFileSync(file, "utf8"));
+    const origin = "wss://host.example";
+    const current = `${origin}/old?q=1`;
+    for (const path of [...paths.accepted, `/${"a".repeat(paths.max_bytes - 1)}`]) {
+      expect(applyRedirect(current, path)).toBe(origin + path);
+    }
+    for (const path of [...paths.rejected, `/${"é".repeat(paths.max_bytes / 2)}`]) {
+      expect(applyRedirect(current, path)).toBeUndefined();
+    }
+  });
+
   it.each([
     ["ws://host:9/one?a=1", "/two", "ws://host:9/two"],
     ["wss://user:pw@host/one", "/two?b=2?3", "wss://user:pw@host/two?b=2?3"], // pragma: allowlist secret
