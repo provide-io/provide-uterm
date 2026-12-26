@@ -3,7 +3,7 @@
     {
       "detail": {
         "group_id": "<uuid>",
-        "name": ""
+        "name": "fleet"
       },
       "event": "fanout.create_group",
       "principal": "operator@example.org",
@@ -41,15 +41,6 @@
     {
       "detail": {
         "grantee": "intruder@example.org",
-        "group_id": "<uuid>"
-      },
-      "event": "fanout.grant_access",
-      "principal": "operator@example.org",
-      "tenant_id": "acme"
-    },
-    {
-      "detail": {
-        "grantee": "",
         "group_id": "<uuid>"
       },
       "event": "fanout.grant_access",
@@ -131,18 +122,20 @@
       "grants": [],
       "max_response_ms": 10000,
       "mode": "parallel",
-      "name": "",
+      "name": "fleet",
       "quiesce_ms": 500,
       "stop_on_first_error": false,
-      "worker_ids": []
+      "worker_ids": [
+        "w1"
+      ]
     },
     "group_id_is_hex": true,
     "group_id_length": 32,
     "response": {
       "body": {
         "group_id": "<uuid>",
-        "name": "",
-        "session_count": 0
+        "name": "fleet",
+        "session_count": 1
       },
       "status": 200
     }
@@ -232,10 +225,10 @@
     "body": null,
     "status": 204
   },
-  "grant_default_call": [
+  "grant_call": [
     "grant_access",
     "<uuid>",
-    "acme/",
+    "acme/intruder@example.org",
     "acme/operator@example.org"
   ],
   "list": {
