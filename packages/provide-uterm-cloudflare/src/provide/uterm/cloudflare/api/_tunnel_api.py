@@ -14,6 +14,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
+from provide.uterm.cloudflare._invitations import seal
 from provide.uterm.cloudflare._session_ids import is_a_shell
 from provide.uterm.cloudflare.api._ask_session import ask_the_session
 from provide.uterm.cloudflare.api._body import NAMES_A_TENANT, read_json_or_default
@@ -57,10 +58,10 @@ def _issue_tunnel_invites(
     entry.update(
         {
             "share_invite_hash": hash_token(share_invite),
-            "share_invite_token": share_token,
+            "share_invite_token": seal(share_token, share_invite),
             "share_invite_expires_at": expires_at,
             "control_invite_hash": hash_token(control_invite),
-            "control_invite_token": control_token,
+            "control_invite_token": seal(control_token, control_invite),
             "control_invite_expires_at": expires_at,
         }
     )
@@ -77,12 +78,6 @@ def _clear_tunnel_invites(entry: dict[str, Any]) -> None:
         "control_invite_expires_at",
     ):
         entry.pop(key, None)
-
-
-def _clear_tunnel_invite(entry: dict[str, Any], role: str) -> None:
-    prefix = "control" if role == "operator" else "share"
-    for suffix in ("hash", "token", "expires_at"):
-        entry.pop(f"{prefix}_invite_{suffix}", None)
 
 
 def _requested_ttl(raw: Any) -> int | None:
