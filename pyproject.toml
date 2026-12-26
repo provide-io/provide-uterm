@@ -964,6 +964,7 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/server/test_ssh_keys.py",
     "packages/provide-uterm-server/tests/server/test_gateway_config.py",
     "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
+    "packages/provide-uterm-server/tests/server/test_ssh_keys_page.py",
     "packages/provide-uterm-server/tests/server/test_gateway_login.py",
     "packages/provide-uterm-server/tests/gateway/test_key_files.py",
     "packages/provide-uterm-server/tests/gateway/test_server_client.py",

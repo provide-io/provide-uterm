@@ -47,6 +47,10 @@ ACT_KEY = "key"
 ACT_SESSIONS = "sessions"
 ACT_OPEN = "open"
 
+#: Where a person registers a key. A gateway names it to whoever it refuses, and
+#: it does not know where the server has its other pages.
+KEYS_PAGE = "/app/ssh-keys"
+
 #: The longest time a pass may be good for, the most any clock may be off by,
 #: and what a gateway gives the passes it makes.
 MAX_PASS_LIFETIME_S = 60

@@ -14,9 +14,13 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from fastapi import APIRouter, Body, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from provide.uterm.server.audit import audit_event
+from provide.uterm.server.config_schema import mount_prefix
+from provide.uterm.server.gateway_pass import KEYS_PAGE
 from provide.uterm.server.routes._helpers import authz, principal, source_ip
+from provide.uterm.server.routes.pages import _is_secure_request, _set_page_cookies
 from provide.uterm.server.ssh_key_text import (
     MAX_KEY_NAME_CHARS,
     PublicKey,
@@ -33,6 +37,7 @@ from provide.uterm.server.ssh_keys import (
     TooManySshKeysError,
     is_ordinary_sign_in,
 )
+from provide.uterm.server.ui import ssh_keys_page_html
 
 if TYPE_CHECKING:
     from provide.uterm.control.plane.ssh_key import SshKeyRecord
@@ -54,6 +59,28 @@ def create_ssh_keys_router() -> APIRouter:
     # A fingerprint may hold a slash.
     router.add_api_route("/{fingerprint:path}", remove_ssh_key, methods=["DELETE"])
     return router
+
+
+def create_ssh_keys_page_router(app_path: str) -> APIRouter:
+    """The page for SSH keys among the other pages, and where every gateway says it is."""
+    router = APIRouter()
+    page = f"{mount_prefix(app_path)}/ssh-keys"
+    router.add_api_route(page, ssh_keys_view, methods=["GET"], response_class=HTMLResponse)
+    if page != KEYS_PAGE:
+        # Relative, so that it holds behind a proxy that serves this below a path.
+        async def moved() -> RedirectResponse:
+            return RedirectResponse(f"..{page}")
+
+        router.add_api_route(KEYS_PAGE, moved, methods=["GET"], response_class=RedirectResponse)
+    return router
+
+
+async def ssh_keys_view(request: Request) -> HTMLResponse:
+    cfg = request.app.state.uterm_config
+    response = HTMLResponse(ssh_keys_page_html(cfg.server.title, cfg.ui.assets_path, mount_prefix(cfg.ui.app_path)))
+    who = principal(request).name
+    _set_page_cookies(response, request, cfg, who, "operator", secure=_is_secure_request(request))
+    return response
 
 
 async def list_ssh_keys(

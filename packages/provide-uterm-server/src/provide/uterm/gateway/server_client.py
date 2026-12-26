@@ -28,6 +28,7 @@ from provide.uterm.server.gateway_pass import (
     ACT_KEY,
     ACT_OPEN,
     ACT_SESSIONS,
+    KEYS_PAGE,
     is_gateway_id,
     is_safe_origin,
     make_pass,
@@ -154,7 +155,7 @@ class ServerClient:
     @property
     def keys_page(self) -> str:
         """Where a person registers a key."""
-        return f"{self._base}/app/ssh-keys"
+        return f"{self._base}{KEYS_PAGE}"
 
     async def aclose(self) -> None:
         await self._http.aclose()

@@ -58,10 +58,13 @@ def install_routers(
     if gateway_logins is not None:
         from provide.uterm.server.app.gateways import GatewaySocketGuard
         from provide.uterm.server.routes.gateway import create_gateway_router
-        from provide.uterm.server.routes.ssh_keys import create_ssh_keys_router
+        from provide.uterm.server.routes.ssh_keys import create_ssh_keys_page_router, create_ssh_keys_router
 
         app.include_router(create_gateway_router(), dependencies=[Depends(require_authenticated)])
         app.include_router(create_ssh_keys_router(), dependencies=[Depends(require_authenticated)])
+        app.include_router(
+            create_ssh_keys_page_router(config.ui.app_path), dependencies=[Depends(require_authenticated)]
+        )
         app.add_middleware(GatewaySocketGuard, logins=gateway_logins)
     app.include_router(create_approvals_router(), dependencies=[Depends(require_authenticated)])
     # Graphical-target CRUD is gated by capability + tenant scope inside each

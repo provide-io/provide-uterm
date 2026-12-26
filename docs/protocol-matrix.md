@@ -113,6 +113,7 @@ The design, and what every port is held to, is in
 | `GET /api/gateway/sessions` | pass, `act` `sessions` | `subject`, `role`, `sessions` |
 | `WS /ws/browser/{id}/term` | pass, `act` `open`, `sid` | the terminal; closed with 4403 when the key ends |
 | `GET`, `POST /api/ssh-keys`, `DELETE /api/ssh-keys/{fingerprint}` | an ordinary login | the registered keys |
+| `GET /app/ssh-keys` | any login | the page for one's own keys, or where it is with another `ui.app_path` |
 
 A pass is `Authorization: UtermGateway TOKEN`; the corpora are `gatewaypass`,
 `sshkeys` and `gatewaylogin`.

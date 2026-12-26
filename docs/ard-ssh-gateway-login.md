@@ -256,6 +256,14 @@ role, when it was added and by whom, when it was last used, an optional expiry.
 | `POST /api/ssh-keys` | signed in | `public_key`, `name`; an admin also `subject`, `role`, `expires_in_s` |
 | `DELETE /api/ssh-keys/{fingerprint}` | the person, an admin of the tenant | ends its connections; 404 for anybody else |
 
+The page `/app/ssh-keys` shows a person their own keys, adds one and removes one;
+keys for others are given with `uterm ssh-key`. It is there when the server has a
+gateway. With another `ui.app_path` it is among the other pages, and
+`/app/ssh-keys`, which is what every gateway names, leads there with a relative
+307. It loads nothing from another host, not even xterm.js: what runs in it could
+register a key. It does not send a private key that somebody pastes. The corpus
+`pages` holds it as `ssh-keys`.
+
 A key is shown with everything it holds and with `refused`: null while it is good,
 else `idle_key` or `expired_key`. A field that is not in the table is an error, and
 so is a body that is not `application/json`, which a form on another page could send.

@@ -150,6 +150,7 @@ GATEWAY_LOGIN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/server/routes/gateway.py": ("packages/provide-uterm-server/tests/server/test_gateway_login.py",),
     "src/provide/uterm/server/routes/ssh_keys.py": (
         "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
+        "packages/provide-uterm-server/tests/server/test_ssh_keys_page.py",
         "packages/provide-uterm-server/tests/server/test_gateway_login.py",
     ),
     "src/provide/uterm/gateway/key_files.py": ("packages/provide-uterm-server/tests/gateway/test_key_files.py",),
