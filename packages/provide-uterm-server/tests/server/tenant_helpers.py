@@ -50,9 +50,9 @@ def session(session_id: str, visibility: str = "private", **settings: Any) -> di
 
 
 SESSIONS = [
-    session("acmes", owner="alice", tenant_id="acme"),
+    session("acmes", presence=True, owner="alice", tenant_id="acme"),
     session("acmes-operators", "operator", owner="alice", tenant_id="acme"),
-    session("acmes-public", "public", owner="alice", tenant_id="acme"),
+    session("acmes-public", "public", presence=True, owner="alice", tenant_id="acme"),
     session("nobodys", owner="alice"),
     session("nobodys-operators", "operator"),
 ]

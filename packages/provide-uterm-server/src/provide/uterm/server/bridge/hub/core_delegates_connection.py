@@ -28,6 +28,8 @@ async def register_worker(
 ) -> bool:
     """Register *ws* as the active worker for *worker_id*."""
     result = await hub.connection_mgr.register_worker(worker_id, ws, is_tunnel_worker=is_tunnel_worker, arrival=arrival)
+    if reset := getattr(hub, "reset_turn", None):
+        reset(worker_id)
     await hub.emit_telemetry("session.registered", worker_id=worker_id, metadata={"session_type": "worker"})
     return result
 
@@ -76,6 +78,8 @@ async def deregister_worker(hub: TermHub, worker_id: str, ws: WebSocket) -> tupl
     """Deregister the worker WS and notify the EventBus on disconnect."""
     should_broadcast, was_hijacked = await hub.connection_mgr.deregister_worker(worker_id, ws)
     if should_broadcast:
+        if reset := getattr(hub, "reset_turn", None):
+            reset(worker_id)
         if hub._event_bus is not None:
             hub._event_bus.close_worker(worker_id)
         if hub._operation_event_bus is not None:

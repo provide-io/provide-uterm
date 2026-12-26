@@ -445,6 +445,10 @@ class SessionRegistry:
             tenant_id=payload.get("tenant_id"),
             visibility=visibility_raw,
             ephemeral=bool(payload.get("ephemeral")),
+            presence=payload.get("presence", False),
+            auto_transfer_idle_s=payload.get("auto_transfer_idle_s", 30),
+            keystroke_queue=payload.get("keystroke_queue", "display"),
+            keystroke_replay_confirm=payload.get("keystroke_replay_confirm", True),
         )
         reservation = await self._reserve_for_create(session.session_id)
         try:
