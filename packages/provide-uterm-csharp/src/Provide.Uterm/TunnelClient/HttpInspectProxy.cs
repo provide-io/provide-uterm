@@ -135,7 +135,7 @@ public sealed class HttpInspectProxy(int targetPort, InterceptGate gate, Func<by
         var json = message switch
         {
             [TunnelProtocol.ChannelHttp, _, _, ..] => message.AsMemory(2),
-            [(byte)'{', ..] => message.AsMemory(),
+            [(byte)'{' or (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n', ..] => message.AsMemory(),
             _ => default,
         };
         if (json.IsEmpty) return null;
@@ -146,7 +146,8 @@ public sealed class HttpInspectProxy(int targetPort, InterceptGate gate, Func<by
             var order = ControlChannelCodec.JsonElementToDictionary(said.RootElement);
             return order.TryGetValue("type", out var type) && Orders.Contains(type as string) ? order : null;
         }
-        catch (JsonException)
+        // JsonDocument can defer string decoding until a property is read.
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
             return null;
         }
