@@ -113,12 +113,13 @@ public sealed partial class UtermServer : IAsyncDisposable
             Options = id =>
             {
                 _deps.Registry.TryGetDefinition(id, out var session);
-                return new()
+                var options = new Dictionary<string, object?>
                 {
                     ["auto_transfer_idle_s"] = session?.AutoTransferIdleS ?? 30,
                     ["keystroke_queue"] = session?.KeystrokeQueue ?? "display",
-                    ["keystroke_replay_confirm"] = session?.KeystrokeReplayConfirm ?? true,
                 };
+                if (session != null) options["keystroke_replay_confirm"] = session.KeystrokeReplayConfirm;
+                return options;
             },
         };
         _ushellWeb = UshellWebGuard.ClientFor(deps.Config.Security);

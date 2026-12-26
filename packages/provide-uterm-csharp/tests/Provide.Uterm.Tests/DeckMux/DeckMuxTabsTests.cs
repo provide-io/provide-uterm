@@ -78,31 +78,34 @@ public sealed class DeckMuxTabsTests
     [Fact]
     public async Task An_idle_handoff_returns_queued_keys_only_to_the_sender()
     {
-        await using var server = await C100Server.StartAsync(new() { Configure = config =>
+        foreach (var row in SecurityCorpus.Rows("deckmux_hosted_golden.json", "cases", 2))
         {
-            var session = config.Sessions[^1];
-            session.AutoStart = false;
-            session.Presence = true;
-            session.AutoTransferIdleS = 1;
-            session.KeystrokeQueue = "replay";
-        } });
-        using var first = await server.BrowserAsync(server.AdminToken);
-        var config = (await NextAsync(first, "presence_sync")).GetProperty("config");
-        Assert.Equal(1, config.GetProperty("auto_transfer_idle_s").GetInt32());
-        Assert.True(config.GetProperty("keystroke_replay_confirm").GetBoolean());
-        using var second = await server.BrowserAsync(server.Token("second", "admin"));
-        _ = await PresentAsync(second);
-        await SendAsync(first, new() { ["type"] = "control_request" });
-        _ = await NextAsync(first, "control_transfer");
-        _ = await NextAsync(second, "control_transfer");
-        await SendAsync(second, new() { ["type"] = "queued_input", ["keys"] = "secret\r" });
-        Assert.Equal("secret↵", (await NextAsync(second, "presence_update")).GetProperty("queued_keys").GetString());
-        var held = await NextAsync(first, "presence_update", "control_transfer");
-        Assert.Equal("control_transfer", held.GetProperty("type").GetString());
-        Assert.Equal("", held.GetProperty("queued_keys").GetString());
-        var got = await NextAsync(second, "control_transfer");
-        Assert.Equal("auto_idle", got.GetProperty("reason").GetString());
-        Assert.Equal("secret\r", got.GetProperty("queued_keys").GetString());
+            await using var server = await C100Server.StartAsync(new() { Configure = config =>
+            {
+                var session = config.Sessions[^1];
+                session.AutoStart = false;
+                session.Presence = true;
+                session.AutoTransferIdleS = 1;
+                session.KeystrokeQueue = SecurityCorpus.Text(row, "queue")!;
+            } });
+            using var first = await server.BrowserAsync(server.AdminToken);
+            var config = (await NextAsync(first, "presence_sync")).GetProperty("config");
+            Assert.Equal(1, config.GetProperty("auto_transfer_idle_s").GetInt32());
+            Assert.True(config.GetProperty("keystroke_replay_confirm").GetBoolean());
+            using var second = await server.BrowserAsync(server.Token("second", "admin"));
+            _ = await PresentAsync(second);
+            await SendAsync(first, new() { ["type"] = "control_request" });
+            _ = await NextAsync(first, "control_transfer");
+            _ = await NextAsync(second, "control_transfer");
+            await SendAsync(second, new() { ["type"] = "queued_input", ["keys"] = SecurityCorpus.Text(row, "keys") });
+            Assert.Equal(SecurityCorpus.Text(row, "display"), (await NextAsync(second, "presence_update")).GetProperty("queued_keys").GetString());
+            var held = await NextAsync(first, "presence_update", "control_transfer");
+            Assert.Equal("control_transfer", held.GetProperty("type").GetString());
+            Assert.Equal(SecurityCorpus.Text(row, "public"), held.GetProperty("queued_keys").GetString());
+            var got = await NextAsync(second, "control_transfer");
+            Assert.Equal("auto_idle", got.GetProperty("reason").GetString());
+            Assert.Equal(SecurityCorpus.Text(row, "transfer"), got.GetProperty("queued_keys").GetString());
+        }
     }
 
     [Fact]
