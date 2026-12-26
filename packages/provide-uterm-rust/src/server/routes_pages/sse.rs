@@ -19,7 +19,7 @@ use tokio::sync::mpsc;
 use tokio::time::{timeout, Instant};
 
 use super::streams::{admit, Slot, Watched};
-use crate::hub::{BrowserConn, Event, EventBusError, EventReader, WatchError};
+use crate::hub::{BrowserConn, Event, EventBusError, EventReader, Until, WatchError};
 use crate::pycompat::{dumps_map_bounded, DumpsLimits, DumpsOptions};
 use crate::server::routes_sessions::{policy_unavailable, watch_filter};
 use crate::server::{ApiError, AppState, AuthPrincipal, PathId, QueryParams};
@@ -179,9 +179,14 @@ pub(super) async fn stream(
     let types: Vec<&str> = types.iter().map(String::as_str).collect();
     let types = (!types.is_empty()).then_some(types.as_slice());
     let reader = BrowserConn::recipient(Some(state.hub_principal(&principal)));
-    let events = state
-        .hub
-        .read_events(bus, &id, types, pattern.as_deref(), Some(&reader));
+    let events = state.hub.read_events(
+        bus,
+        &id,
+        types,
+        pattern.as_deref(),
+        Some(&reader),
+        Until::WorkerGone,
+    );
     let events = events.await.map_err(|error| not_watched(&error))?;
     let (out, items) = mpsc::channel(1);
     let relay = Relay {

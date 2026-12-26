@@ -15,7 +15,9 @@ use tokio::sync::oneshot;
 
 use super::webhook_delivery::{Address, Courier, Ended, SharedCourier};
 use super::webhook_guard::WebhookGuard;
-use crate::hub::{new_real_clock, EventReader, MetricFn, SharedClock, TermHub, WatchError};
+use crate::hub::{
+    new_real_clock, EventBusError, EventReader, MetricFn, SharedClock, TermHub, Until, WatchError,
+};
 use crate::pycompat::display_url;
 use crate::server::{ServerCore, WebhookManager, WebhookRejected, WebhookRequest};
 use crate::serverauth::{Egress, SystemResolver, Trace};
@@ -125,8 +127,8 @@ fn lock(entries: &Entries) -> MutexGuard<'_, IndexMap<String, Entry>> {
 /// delivers what the hub's event bus reports.
 ///
 /// The loops belong to the hub's background tasks, so they end with the
-/// server, and with the registry. A session's webhooks fall silent when its
-/// worker disconnects, as in the reference.
+/// server, and with the registry. A session's webhooks go on with whichever
+/// worker comes next, until they are unregistered or the session is deleted.
 pub struct WebhookRegistry {
     hub: TermHub,
     courier: SharedCourier,
@@ -186,9 +188,14 @@ impl WebhookRegistry {
         let types: Vec<&str> = request.event_types.iter().map(String::as_str).collect();
         let types = (!types.is_empty()).then_some(types.as_slice());
         let (pattern, reader) = (request.pattern.as_deref(), request.reader.as_ref());
-        let events = self
-            .hub
-            .read_events(bus, &request.session_id, types, pattern, reader);
+        let events = self.hub.read_events(
+            bus,
+            &request.session_id,
+            types,
+            pattern,
+            reader,
+            Until::Removed,
+        );
         events.await.map(Some).map_err(|error| match error {
             WatchError::Bus(error) => WebhookRejected(error.to_string()),
             WatchError::Policy(error) => {

@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use super::entry::Entry;
 use super::worker::screen_of;
 use super::Inner;
-use crate::hub::{PolicyGateError, WatchError};
+use crate::hub::{EventBusError, PolicyGateError, Until, WatchError};
 use crate::server::{RegistryError, RegistryResult, SessionAnnotation, SessionStatus, WatchParams};
 
 type Object = Map<String, Value>;
@@ -103,7 +103,14 @@ impl Inner {
         let types = (!types.is_empty()).then_some(types.as_slice());
         let pattern = params.pattern.as_deref().filter(|p| !p.is_empty());
         let events = hub
-            .read_events(bus, session_id, types, pattern, params.reader.as_ref())
+            .read_events(
+                bus,
+                session_id,
+                types,
+                pattern,
+                params.reader.as_ref(),
+                Until::WorkerGone,
+            )
             .await
             .map_err(|error| match error {
                 WatchError::Bus(error) => RegistryError::Invalid(error.to_string()),

@@ -28,6 +28,7 @@ use serde_json::{json, Value};
 use server_admin_kit::{clock, status, until, Names, Receiver};
 use server_support::{config, golden, object, padded_answer, session, Reply, TestServer};
 
+const EVENT_TYPES: &str = "event_types must be a list of event types";
 const NOW: f64 = 1_700_000_000.123_456;
 
 struct Rig {
@@ -213,18 +214,9 @@ async fn what_a_webhook_needs() {
             "webhook url must include a host",
         ),
         (json!({"url": "http://[::1"}), "webhook url is invalid"),
-        (
-            json!({"url": url, "event_types": "snapshot"}),
-            "event_types must be a list",
-        ),
-        (
-            json!({"url": url, "event_types": [7]}),
-            "event_types must be a list of strings",
-        ),
-        (
-            json!({"url": url, "event_types": []}),
-            "event_types must not be empty",
-        ),
+        (json!({"url": url, "event_types": "snapshot"}), EVENT_TYPES),
+        (json!({"url": url, "event_types": [7]}), EVENT_TYPES),
+        (json!({"url": url, "event_types": []}), EVENT_TYPES),
         (
             json!({"url": url, "pattern": 7}),
             "webhook pattern must be a string",
@@ -542,8 +534,6 @@ async fn loopback_is_closed_to_a_shared_session() {
     rig.server.stop().await;
 }
 
-/// Go `TestWebhookDeliveryLoopStopsOnWorkerDisconnect`, and what ends one
-/// besides.
 #[tokio::test]
 async fn deliveries_end_with_the_webhook_and_with_the_server() {
     let mut receiver = Receiver::start(|_| status(200)).await;
@@ -556,8 +546,10 @@ async fn deliveries_end_with_the_webhook_and_with_the_server() {
     assert_eq!(bus.subscriber_count("demo"), 0);
 
     let id = rig.hook(url.clone()).await;
+    // It is the session's, not the worker's.
     bus.close_worker("demo");
     rig.publish(json!({"type": "x"}));
+    receiver.next().await;
     assert!(rig.webhooks.get(&id).is_some());
     rig.hook(url.clone()).await;
     rig.webhooks.shutdown().await;

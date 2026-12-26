@@ -83,7 +83,7 @@ pub use errors::{
 pub use event_reader::{EventReader, Unread, WatchError};
 pub use eventbus::{
     Delivery, Event, EventBus, EventBusError, EventBusOptions, MetricFn, PendingOverrideFn,
-    Subscription, DEFAULT_MAX_QUEUE_BYTES, DEFAULT_MAX_QUEUE_DEPTH,
+    Subscription, Until, DEFAULT_MAX_QUEUE_BYTES, DEFAULT_MAX_QUEUE_DEPTH,
     DEFAULT_MAX_SUBSCRIBERS_PER_WORKER,
 };
 pub use ext::{
