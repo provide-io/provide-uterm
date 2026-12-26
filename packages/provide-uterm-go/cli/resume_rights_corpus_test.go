@@ -21,6 +21,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
 
@@ -260,7 +261,7 @@ func (c resumeScenario) play(t *testing.T, settings document) {
 // reference by packages/provide-uterm-ts/testdata/gen_resumerights_golden.py: what a
 // resume token gives whoever presents it, also to a server that was started again.
 func TestResumeRightsCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/resumerights_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "resumerights_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

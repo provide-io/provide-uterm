@@ -12,11 +12,12 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 func readCorpus(t *testing.T, name string, into any) {
 	t.Helper()
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/" + name + "_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, name+"_golden.json"))
 	if err == nil {
 		err = json.Unmarshal(raw, into)
 	}

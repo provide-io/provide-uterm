@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // telltale is a value that would betray itself in a message.
@@ -57,7 +58,7 @@ func TestEverySettingIsDecidedOn(t *testing.T) {
 		t.Errorf("the configuration has\n%v\nthe table\n%v", known, decided)
 	}
 
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/configschema_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "configschema_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

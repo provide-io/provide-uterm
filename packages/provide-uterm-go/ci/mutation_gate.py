@@ -48,6 +48,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess  # nosec
 import sys
 import tempfile
@@ -172,7 +173,9 @@ GO_TEST_FLAGS = "-vet=off -count=1"
 def gremlins_env(environ: dict[str, str]) -> dict[str, str]:
     """`environ` with GO_TEST_FLAGS appended to any GOFLAGS already set."""
     goflags = f"{environ.get('GOFLAGS', '')} {GO_TEST_FLAGS}".strip()
-    return {**environ, "GOFLAGS": goflags}
+    # Each mutant runs in a copy of the module without its TypeScript
+    # sibling. A missing fixture fails the test and looks like a kill.
+    return {**environ, "GOFLAGS": goflags, "UTERM_TEST_REPO_ROOT": str(MODULE_ROOT.parent.parent)}
 
 
 MODULE_ROOT = Path(__file__).resolve().parent.parent
@@ -333,15 +336,22 @@ def run_gremlins(
             f"./{package}/",
         ]
         try:
-            proc = subprocess.run(  # nosec
-                cmd,
-                cwd=MODULE_ROOT,
-                env=gremlins_env(dict(os.environ)),
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=timeout_s,
-            )
+            # Make the unmutated coverage run see the same layout as a
+            # gremlins worker. Otherwise a new checkout-relative read can
+            # pass the baseline and then falsely kill every mutation.
+            with tempfile.TemporaryDirectory() as scratch:
+                if Path(scratch).resolve().is_relative_to(MODULE_ROOT):
+                    raise RuntimeError("mutation scratch must be outside the module")
+                isolated = shutil.copytree(MODULE_ROOT, Path(scratch) / "module", symlinks=True)
+                proc = subprocess.run(  # nosec
+                    cmd,
+                    cwd=isolated,
+                    env=gremlins_env(dict(os.environ)),
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=timeout_s,
+                )
         except subprocess.TimeoutExpired as expired:
             # Surface whatever gremlins managed to say. Captured output is lost
             # on a kill otherwise, and "it hung" without a package name is the

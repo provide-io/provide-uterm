@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 const (
@@ -156,21 +158,11 @@ func TestPamRefusesAnOwnerAndATimeoutThatMeanNothing(t *testing.T) {
 // sharedCorpus reads one of the corpora every port replays.
 func sharedCorpus(t *testing.T, name string) []byte {
 	t.Helper()
-	dir, err := os.Getwd()
+	blob, err := os.ReadFile(sharedcorpus.Path(t, name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for {
-		blob, err := os.ReadFile(filepath.Join(dir, "packages", "provide-uterm-ts", "testdata", name))
-		if err == nil {
-			return blob
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatalf("%s not found above cwd", name)
-		}
-		dir = parent
-	}
+	return blob
 }
 
 // Anybody can sign with a blank secret, and so answer who owns a login.

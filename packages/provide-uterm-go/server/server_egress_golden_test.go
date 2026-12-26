@@ -12,6 +12,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // egressGolden mirrors testdata/egress_golden.json, produced by the real Python
@@ -104,7 +106,7 @@ func securityConnectorsCorpus(t *testing.T, section string, into any) {
 // port, which must not be empty.
 func decodeCorpus(t *testing.T, name, section string, into any) {
 	t.Helper()
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/" + name + "_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, name+"_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,12 +13,14 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // TestOwnerChangesCorpus replays reports_golden.json § owner_changes: who gives a
 // session to whom is in the audit log.
 func TestOwnerChangesCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/reports_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "reports_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -156,6 +156,28 @@ class TestGremlinsEnv:
         assert env["GOFLAGS"] == f"-mod=mod {gate.GO_TEST_FLAGS}"
         assert env["PATH"] == "/bin"
 
+    def test_baseline_and_mutants_use_same_fixtures(
+        self, gate: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        source = tmp_path / "packages" / "go"
+        source.mkdir(parents=True)
+        (source / "go.mod").touch()
+        corpus = tmp_path / "packages" / "provide-uterm-ts" / "testdata"
+        corpus.mkdir(parents=True)
+        monkeypatch.setattr(gate, "MODULE_ROOT", source)
+        monkeypatch.setenv("UTERM_TEST_REPO_ROOT", "stale")
+
+        def capture(*_args: object, **kwargs: Any) -> None:
+            baseline = Path(kwargs["cwd"])
+            assert (baseline / "go.mod").is_file()
+            assert not (baseline.parent / "provide-uterm-ts").exists()
+            assert Path(kwargs["env"]["UTERM_TEST_REPO_ROOT"]) == tmp_path
+            raise subprocess.TimeoutExpired(cmd="gremlins", timeout=1.0)
+
+        monkeypatch.setattr(gate.subprocess, "run", capture)
+        with pytest.raises(gate.GateTimeoutError):
+            gate.run_gremlins("frames", coefficient=100, timeout_s=1.0)
+
     def test_gremlins_is_run_with_it(self, gate: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         seen: dict[str, Any] = {}
 

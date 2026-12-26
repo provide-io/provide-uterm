@@ -13,13 +13,14 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 // identityCorpus is a section of security_identity_golden.json, recorded from the
 // reference by packages/provide-uterm-ts/testdata/gen_security_identity_golden.py.
 func identityCorpus(t *testing.T, section string, into any) {
 	t.Helper()
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_identity_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "security_identity_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

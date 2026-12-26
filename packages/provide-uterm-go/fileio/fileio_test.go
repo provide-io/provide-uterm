@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ansi"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 func TestSecureOpenAppendCreatesOwnerOnly(t *testing.T) {
@@ -336,7 +337,7 @@ func TestLoadPaletteIntegerLiterals(t *testing.T) {
 // by packages/provide-uterm-ts/testdata/gen_fileio_golden.py. Each palette is
 // also used, because a value can load and still print wrongly.
 func TestLoadPaletteCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/fileio_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "fileio_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

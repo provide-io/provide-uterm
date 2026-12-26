@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 func TestDefaultServerConfig(t *testing.T) {
@@ -190,7 +192,7 @@ func TestServerBindDerivesURL(t *testing.T) {
 // TestAddressesCorpus replays configloader_golden.json § addresses: where a server says it
 // is, and whether somebody wrote that out.
 func TestAddressesCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/configloader_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "configloader_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,22 +249,7 @@ func TestCleanPath(t *testing.T) {
 // recorded mount-path normalisation, so a new vector added to
 // gen_serverconfig_golden.py is enforced here without a hand-copied case.
 func TestCleanPathMatchesReferenceCorpus(t *testing.T) {
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var blob []byte
-	for {
-		blob, err = os.ReadFile(filepath.Join(dir, "packages", "provide-uterm-ts", "testdata", "serverconfig_golden.json"))
-		if err == nil {
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("serverconfig_golden.json not found above cwd")
-		}
-		dir = parent
-	}
+	blob := sharedCorpus(t, "serverconfig_golden.json")
 	var golden struct {
 		Paths []struct {
 			Name, Value, Fallback, Cleaned string
@@ -282,7 +269,7 @@ func TestCleanPathMatchesReferenceCorpus(t *testing.T) {
 }
 
 func TestRealTOMLFilesLoad(t *testing.T) {
-	repoRoot := filepath.Join("..", "..", "..")
+	repoRoot := sharedcorpus.RepoRoot(t)
 
 	docker, err := LoadServerConfig(filepath.Join(repoRoot, "docker", "server.toml"))
 	if err != nil {

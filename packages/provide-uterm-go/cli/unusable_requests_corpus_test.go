@@ -16,6 +16,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 type doRequest func(method, target, body string) *httptest.ResponseRecorder
@@ -66,7 +68,7 @@ store_type = "null"
 // whole server holding one stopped session, s1: a request no handler can use is
 // a 422 that says why, and it changes nothing.
 func TestUnusableRequestsCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_requests_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "security_requests_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

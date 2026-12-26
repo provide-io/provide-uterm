@@ -22,6 +22,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
@@ -29,7 +30,7 @@ import (
 // packages/provide-uterm-ts/testdata/gen_security_inspect_golden.py.
 func inspectCorpus(t *testing.T, section string, into any) {
 	t.Helper()
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_inspect_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "security_inspect_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

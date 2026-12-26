@@ -13,10 +13,11 @@ import (
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
 func TestSSHKeysCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/sshkeys_golden.json")
+	raw, err := os.ReadFile(sharedcorpus.Path(t, "sshkeys_golden.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -95,22 +95,7 @@ func TestTheStateDirectoryIsRequiredAndAbsolute(t *testing.T) {
 // (gen_serverconfig_golden.py) are accepted or refused, with the reference's
 // text, as Python does.
 func TestSessionPersistenceMatchesReferenceCorpus(t *testing.T) {
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var blob []byte
-	for {
-		blob, err = os.ReadFile(filepath.Join(dir, "packages", "provide-uterm-ts", "testdata", "serverconfig_golden.json"))
-		if err == nil {
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("serverconfig_golden.json not found above cwd")
-		}
-		dir = parent
-	}
+	blob := sharedCorpus(t, "serverconfig_golden.json")
 	var golden struct {
 		Models []struct {
 			Name   string         `json:"name"`
