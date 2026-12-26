@@ -6,9 +6,10 @@
 
 What they came with is not sent again: it is looked up what became of it. A link
 is good as long as the session has the token it was made of, and an API key as
-long as it was not revoked; both until they expire. Whoever is left is asked the
-same as at the door. The end of a sign-in ends whatever it opened, for there may
-be a new one, and only whoever comes back can say so.
+long as it was not revoked; both until they expire. The token of a tunnel's agent
+lets nobody in once it has expired, and whoever is in stays until it is taken back.
+Whoever is left is asked the same as at the door. The end of a sign-in ends whatever
+it opened, for there may be a new one, and only whoever comes back can say so.
 """
 
 from __future__ import annotations
@@ -112,7 +113,8 @@ class SessionJudge:
 
     def lost(self, visit: Visit) -> bool:
         if visit.door == AGENT:
-            return self._agent_expiry(visit) <= self._clock()
+            token = self._tunnel_tokens.get(visit.session_id, {}).get("worker_token_hash", "")
+            return not verify_token(str(visit.state[AGENT_TOKEN]), str(token))
         left = self._left(visit)
         return left.link_gone or left.key_gone or self._sign_in_expiry(visit) <= self._clock()
 
@@ -122,19 +124,15 @@ class SessionJudge:
 
     def good_for_s(self, visit: Visit) -> float:
         """What has expired already is not counted: it was judged by."""
-        now = self._clock()
         if visit.door == AGENT:
-            ends = [self._agent_expiry(visit)]
-        else:
-            ends = [self._link_expiry(visit), self._key_expiry(visit), self._sign_in_expiry(visit)]
+            return math.inf
+        now = self._clock()
+        ends = [self._link_expiry(visit), self._key_expiry(visit), self._sign_in_expiry(visit)]
         return min((end - now for end in ends if end > now), default=math.inf)
 
     @staticmethod
     def _principal(visit: Visit) -> Principal | None:
         return cast("Principal | None", visit.state.get("uterm_principal"))
-
-    def _agent_expiry(self, visit: Visit) -> float:
-        return good_until(str(visit.state[AGENT_TOKEN]), "worker", self._tunnel_tokens.get(visit.session_id, {}))
 
     def _sign_in_expiry(self, visit: Visit) -> float:
         principal = self._principal(visit)
