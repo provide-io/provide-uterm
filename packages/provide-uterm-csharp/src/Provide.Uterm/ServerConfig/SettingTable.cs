@@ -34,7 +34,6 @@ internal static class SettingTable
     private const string NoRegistry = "it announces itself to no registry";
     private const string NoAudit = "it audits nobody's behavior";
     private const string NoTelemetry = "it sends no telemetry to a webhook";
-    private const string NoPam = "this PAM option is not implemented";
     private const string NoWebhookStore = "it does not serve recording.store_type='webhook'";
     private const string WrittenAtOnce = "it writes every event at once";
 
@@ -173,8 +172,8 @@ internal static class SettingTable
         {
             ["notify_socket"] = Applied(Text),
             ["mode"] = Applied(Choice("notify", "capture")),
-            ["auto_session"] = Refused(Flag, "it cannot start a shell as a PAM login", false),
-            ["auto_session_command"] = Warned(Text, NoPam, "/bin/bash"),
+            ["auto_session"] = Applied(Flag),
+            ["auto_session_command"] = Applied(Text),
             ["relay_url"] = Applied(Text),
             ["relay_token"] = Applied(Text),
             ["capture_socket_dir"] = Applied(Text),

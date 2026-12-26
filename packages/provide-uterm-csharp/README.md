@@ -34,8 +34,15 @@ connection without a close frame.
 
 On Linux and macOS, a server administrator can host a `pty` session with an
 absolute `command`, a list of `args`, and optional `env`, `cols`, and `rows`.
-Programs run under the server account with a restricted environment. C#
-refuses account switching, PAM credentials, and capture library injection.
+Programs use the server account with a restricted environment by default.
+On Linux, a server already running as root can select a non-root account
+by `username`, `run_as` (name, UID, or UID:GID) or `run_as_uid` and optional
+`run_as_gid`. This requires libc spawn actions for changing directory and
+closing inherited descriptors, and a root-owned `/usr/bin/setpriv`.
+The helper starts in `/`, sets the new groups, and prevents further privilege
+gain. Only `TERM`, `LANG`, `TZ` and `COLORTERM` overrides are accepted when
+switching accounts. PAM password sign-in and capture library injection are
+refused.
 
 ## Package map (mirrors Go)
 
@@ -126,7 +133,10 @@ The server accepts inbound relay events on `POST /api/pam-events`.
 Set both `pam.relay_url` and `pam.relay_token` to forward notifications
 and create a terminal tunnel for each new session. Captures are read-only
 over the tunnel. Use HTTPS for the relay and WSS for the tunnel endpoint.
-Account switching remains unimplemented.
+With `pam.auto_session` enabled, a notification without a captured terminal
+can start `pam.auto_session_command` (default `/bin/bash`) as the login user
+under the Linux restrictions above. Keep the notification socket private
+and restrict `require_peer_uids` to trusted PAM senders.
 
 ### LiteVirt consoles
 
@@ -154,7 +164,7 @@ says of each setting in it what this server does:
   `auth.delegate_roles` off,
   the recording store `webhook`,
   `recording.screen_interval_s`,
-  `pam.auto_session`, the registry, behavioral audit and telemetry webhooks and
+  the registry, behavioral audit and telemetry webhooks and
   `external_connectors` of `governance`,
   and `session_idle_timeout_s`;
 - **warned**: ignoring it is harmless, and the server logs `setting_without_effect`

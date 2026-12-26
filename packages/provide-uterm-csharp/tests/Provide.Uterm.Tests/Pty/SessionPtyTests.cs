@@ -116,9 +116,7 @@ public sealed class SessionPtyTests
     }
 
     [Theory]
-    [InlineData("run_as")]
-    [InlineData("run_as_uid")]
-    [InlineData("username")]
+    [InlineData("password")]
     [InlineData("inject")]
     public void A_request_that_cannot_be_honoured_never_starts_the_program(string setting)
     {

@@ -64,18 +64,50 @@ public sealed partial class UtermServer
         await RelayAsync(login).ConfigureAwait(false);
     }
 
+    internal static SessionDefinition NotifyDefinition(PamEvent login, PamConfig pam)
+    {
+        ProgramConfig.ValidateUsername(login.Username);
+        var command = string.IsNullOrEmpty(pam.AutoSessionCommand) ? "/bin/bash" : pam.AutoSessionCommand;
+        ProgramConfig.ValidateCommand(command);
+        var slug = System.Text.RegularExpressions.Regex.Replace(login.Tty[(login.Tty.LastIndexOf('/') + 1)..],
+            "[^a-zA-Z0-9]+", "-").Trim('-');
+        var id = $"pam-{login.Username}-{(slug.Length == 0 ? "tty" : slug)}";
+        if (login.Mode == "capture" || login.CaptureSocket is not null) id = $"pam-{login.Username}-capture-{login.Pid}-{Tag(login)}";
+        else if (login.Tty.Length == 0) id += $"-{login.Pid}-{Tag(login)}";
+        if (SessionIdError(id) is { } invalid) throw new ArgumentException(invalid);
+        return new SessionDefinition
+        {
+            SessionId = id,
+            DisplayName = $"{login.Username} ({(login.Tty.Length == 0 ? "pam" : login.Tty)})",
+            TenantId = pam.TenantId, Tags = ["pam", "notify", login.Username],
+            InputMode = "hijack", Visibility = "operator", AutoStart = true, Ephemeral = false,
+            ConnectorType = "pty",
+            ConnectorConfig = new() { ["command"] = command, ["username"] = login.Username, ["inject"] = false },
+        };
+    }
+
+    private static string Tag(PamEvent login) => login.StartTicks?.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        ?? "r" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
+
     private async Task<bool> OpenPamAsync(PamEvent login, (string User, int Pid) key)
     {
-
-        if (_deps.Config.Pam.Mode != "capture" || login.Pid <= 0 || login.CaptureSocket is not { } path
-            || CaptureDirectory is not { } dir || !Path.IsPathFullyQualified(path) || path.Contains('\0')
-            || Path.GetDirectoryName(path) != Path.TrimEndingDirectorySeparator(dir)
-            || !CaptureAdopt.TrustedDirectory(UnixFiles.Look(dir).Found, UnixFiles.User)
-            || _logins.ContainsKey(key) || _logins.Count >= 8192) return false;
-
+        if (_logins.ContainsKey(key) || _logins.Count >= 8192) return false;
         // Trust the kernel's process identity, never ticks supplied by a notifying peer.
-        var ticks = CaptureAdopt.StartTicks(login.Pid);
-        if (await OpenCaptureAsync(login with { StartTicks = ticks }).ConfigureAwait(false)) return true;
+        login = login with { StartTicks = CaptureAdopt.StartTicks(login.Pid) };
+        var pam = _deps.Config.Pam;
+        if (pam.Mode != "capture" || login.CaptureSocket is not { } path)
+        {
+            if (!pam.AutoSession) return false;
+            SessionDefinition def;
+            try { def = NotifyDefinition(login, pam); }
+            catch (ArgumentException) { _deps.Hub.Log("warning", "pam_login_refused"); return false; }
+            return await StartLoginAsync(login, def, false, null).ConfigureAwait(false);
+        }
+
+        if (login.Pid <= 0 || CaptureDirectory is not { } dir || !Path.IsPathFullyQualified(path) || path.Contains('\0')
+            || Path.GetDirectoryName(path) != Path.TrimEndingDirectorySeparator(dir)
+            || !CaptureAdopt.TrustedDirectory(UnixFiles.Look(dir).Found, UnixFiles.User)) return false;
+        if (await OpenCaptureAsync(login).ConfigureAwait(false)) return true;
         _deps.Hub.Log("warning", "pam_capture_open_failed");
         return false;
     }
@@ -115,9 +147,7 @@ public sealed partial class UtermServer
     private async Task<bool> OpenCaptureAsync(PamEvent login, bool adopted = false)
     {
         var pam = _deps.Config.Pam;
-        var tag = login.StartTicks?.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            ?? "r" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
-        var id = $"pam-{login.Username}-capture-{login.Pid}-{tag}";
+        var id = $"pam-{login.Username}-capture-{login.Pid}-{Tag(login)}";
         if (pam.CaptureOwner is not ("pam_user" or "none" or "hook") || SessionIdError(id) is not null) return false;
         var def = new SessionDefinition
         {
@@ -131,7 +161,7 @@ public sealed partial class UtermServer
             ConnectorType = "pty_capture",
             ConnectorConfig = new() { ["socket_path"] = login.CaptureSocket, ["socket_mode"] = pam.CaptureSocketMode },
         };
-        return await StartCaptureAsync(login, def, adopted, null).ConfigureAwait(false);
+        return await StartLoginAsync(login, def, adopted, null).ConfigureAwait(false);
     }
 
     internal async Task RestoreCapturesAsync(Func<int, long?> ticks)
@@ -153,11 +183,11 @@ public sealed partial class UtermServer
             }
 
             var login = new PamEvent("open", CaptureRecord.PamUser(id)!, "", (int)process.Pid, "capture", path, process.StartTicks);
-            await StartCaptureAsync(login, record.Definition, true, record).ConfigureAwait(false);
+            await StartLoginAsync(login, record.Definition, true, record).ConfigureAwait(false);
         }
     }
 
-    private async Task<bool> StartCaptureAsync(PamEvent login, SessionDefinition def, bool adopted, CaptureRecord? restored)
+    private async Task<bool> StartLoginAsync(PamEvent login, SessionDefinition def, bool adopted, CaptureRecord? restored)
     {
         var id = def.SessionId;
         if (await ReserveForCreateAsync(id).ConfigureAwait(false) is not null) return false;
@@ -178,7 +208,7 @@ public sealed partial class UtermServer
         if (status?.Connected == true && _logins.TryAdd((login.Username, login.Pid), def))
         {
             if (_captureState is not null) await _captureState.SaveAsync(id).ConfigureAwait(false);
-            if (restored is null && _deps.Config.Pam.CaptureOwner == "hook") _ = ResolveOwnerAsync(def, login, adopted);
+            if (def.ConnectorType == "pty_capture" && restored is null && _deps.Config.Pam.CaptureOwner == "hook") _ = ResolveOwnerAsync(def, login, adopted);
             if (restored is null) await RelayAsync(login, def).ConfigureAwait(false);
             return true;
         }

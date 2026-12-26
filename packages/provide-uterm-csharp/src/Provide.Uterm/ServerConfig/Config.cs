@@ -536,6 +536,8 @@ public sealed class UtermServerConfig
 public sealed class PamConfig
 {
     public string Mode { get; set; } = "notify";
+    public bool AutoSession { get; set; }
+    public string AutoSessionCommand { get; set; } = "/bin/bash";
     public string? NotifySocket { get; set; }
     public List<long>? RequirePeerUids { get; set; }
     public string? CaptureSocketDir { get; set; }
