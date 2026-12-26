@@ -52,11 +52,14 @@ const listSessions: GlobalHandler = async ({ env, principal }) => {
 const makeSession: GlobalHandler = async () =>
   jsonResponse({ error: "session_create_unsupported", supported: false }, 501);
 
+/** The states that sessions can be chosen by. */
+const STATES = ["error", "running", "starting", "stopped"];
+
 /**
- * The state that the sessions are in which are to go, or nothing for all of them.
+ * The state that the sessions are in which are to go, or an empty one for all of them.
  *
- * A body that cannot be read is no order to delete everything, and nor is one
- * with a filter that would be passed over.
+ * Only an empty filter means all: a body that cannot be read, or that says more
+ * than is known here, is no order to delete everything.
  */
 async function chosenState(request: Request): Promise<string | Response> {
   const refuse = (error: string, status = 422) => jsonResponse({ error }, status);
@@ -74,19 +77,22 @@ async function chosenState(request: Request): Promise<string | Response> {
   if (problem !== undefined) {
     return refuse(problem);
   }
-  const { filter = {} } = body as { filter?: unknown };
+  const { filter, ...beside } = body as { filter?: unknown };
   if (bodyProblem(filter, {}) !== undefined) {
     return refuse("filter must be an object");
   }
-  const { state = "", ...others } = filter as { state?: unknown };
+  if (Object.keys(beside).length > 0) {
+    return refuse("nothing but filter may be given");
+  }
+  const { state, ...others } = filter as { state?: unknown };
   if (Object.keys(others).length > 0) {
     // The edge does not know since when a session has been stopped.
     return refuse("sessions can only be filtered by state");
   }
-  if (typeof state !== "string") {
-    return refuse("state must be a string");
+  if (state === undefined) {
+    return "";
   }
-  return state.trim();
+  return STATES.includes(state as string) ? (state as string) : refuse(`state must be one of ${STATES.join(", ")}`);
 }
 
 /** Whether a session's entry says that it is in a state. */
