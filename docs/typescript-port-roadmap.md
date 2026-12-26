@@ -45,7 +45,7 @@ Not served, whether or not a library for it is listed below:
 - PAM logins and their capture;
 - the SQLite control plane, session persistence and previous sessions: state
   other than the recordings, the audit log and the profiles is in memory;
-- recordings delivered to a webhook, their retention, and idle timeouts;
+- recordings delivered to a webhook;
 - litevirt consoles;
 - the External Management Tier (`uterm-manager`);
 - the SSH listener of `listen`, whose login

@@ -142,7 +142,7 @@ describe("a setting that must not be ignored", () => {
     const warn = vi.fn<Logger["warn"]>();
     const document = {
       server: { title: "x" },
-      recording: { retention_s: 60 },
+      recording: { screen_interval_s: 60 },
       control_plane: { backend: "sqlite", database_url: "sqlite:///x" },
     };
     let message = "";
@@ -153,7 +153,7 @@ describe("a setting that must not be ignored", () => {
     }
     expect(message.split("\n").map((line) => line.split(":")[0])).toEqual([
       "control_plane.backend",
-      "recording.retention_s",
+      "recording.screen_interval_s",
     ]);
     expect(warn).not.toHaveBeenCalled();
   });

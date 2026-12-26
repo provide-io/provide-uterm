@@ -161,11 +161,9 @@ refused:
 | `auth.require_upstream_proxy_secret` | checks no upstream proxy's signature, and neither does another server |
 | `control_plane.backend` | keeps its state in memory only |
 | `recording.store_type` other than `local`, `memory` and `null` | delivers no recording to a webhook |
-| `recording.retention_s` | deletes no old recording |
 | `recording.screen_interval_s` | samples no screens between those a session sends |
 | `session_persistence.persist_capture`, `session_persistence.previous_keep_days` | keeps no captured sessions |
 | `pam.notify_socket` | listens for no logins |
-| `session_idle_timeout_s` | disconnects no idle session |
 
 It starts only with the `[auth]` settings the reference starts with, and says why
 in the same words: a shared secret, for instance, may not be blank or a public

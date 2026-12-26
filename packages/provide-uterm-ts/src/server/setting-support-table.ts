@@ -121,7 +121,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "recording.enabled_by_default": applied("whether a session that does not say records"),
   "recording.directory": applied("where the local store writes"),
   "recording.max_bytes": applied("where a recording stops"),
-  "recording.retention_s": refused("it deletes no old recording"),
+  "recording.retention_s": applied("how old a recording gets"),
   "recording.control_channel_mode": applied("whether raw frames are recorded"),
   "recording.redact_sensitive": applied("whether credentials are taken out of a recording"),
   "recording.store_type": applied("where recordings go", ["local", "memory", "null"]),
@@ -220,8 +220,8 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
 
   graphical_targets: applied("the consoles that are there from the start"),
 
-  session_idle_timeout_s: refused("it disconnects no idle session"),
-  session_retention_s: warned("it removes a stopped session only when it is asked to"),
+  session_idle_timeout_s: applied("how long a session nobody watches may be silent"),
+  session_retention_s: applied("how long a stopped session is kept"),
   browser_rate_limit_per_sec: applied("how much one browser may type"),
   rest_acquire_rate_limit_per_sec: applied("how many leases one address may ask for"),
   rest_send_rate_limit_per_sec: applied("how much one address may type"),
