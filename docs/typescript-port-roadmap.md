@@ -43,8 +43,7 @@ the package README lists the refused ones.
 Not served, whether or not a library for it is listed below:
 
 - PAM logins and their capture;
-- the SQLite control plane, session persistence and previous sessions: state
-  other than the recordings, the audit log and the profiles is in memory;
+- session persistence and previous sessions;
 - recordings delivered to a webhook;
 - litevirt consoles;
 - the External Management Tier (`uterm-manager`);
@@ -166,7 +165,7 @@ module; the Go column names the sibling package for cross-checking.
 | `auth` | `auth` | `auth` | **done** — OpenSSH fingerprints |
 | `serverauth` | server `auth*`, `webhook*`, `api_keys`, `dev_idp` | `serverauth` | **partial** — webhook signing, the RBAC allow-list, the API-key store, the tunnel token hash, and now the whole `jwt`-mode identity path: the HS256 verifier written out rather than taken from a library (because the *refusals* are the contract — expired, signed by somebody else, minted for another audience, carrying an algorithm the deployment did not allow, and each of the ways a segment can be malformed, in the order PyJWT reaches them), the bearer-header grammar, roles and scopes read off a claim set through the allow-list, and the `dev_token` stub IdP — which mints an HS256 secret and a real JWT and then rewrites the config to `jwt`, so a port cannot pass the live matrix by recognising its own token instead of verifying it. The other modes and their key sets are in `src/server` |
 | `serverconfig` | server `config*`, `profiles` | `serverconfig` | **partial** — the outbound-URL guard, mount-path normalisation, every cross-field validator, TOML loading with its structural pass and relative-path resolution, the whole default configuration, the security-posture report, the security response headers, the saved connection profiles with their mutable-field allow-list, every field's own type, choice set and refusal of names nobody defined, and the session definitions with their identifier pattern, connector-type registry and connector-config fold — **complete** apart from date-time parsing (see the divergences below) |
-| `controlplane` | `control/plane` (+ memory/sqlite/bootstrap) | `controlplane` | **partial** — the record types, the in-memory backend with its optimistic concurrency, the reaper, the audit head and the bootstrap; the SQLite backend outstanding |
+| `controlplane` | `control/plane` (+ memory/sqlite/bootstrap) | `controlplane` | **done** — the record types, the in-memory backend with its optimistic concurrency, the SQLite backend with the tables of the reference, the reaper, the audit head and the bootstrap |
 | `hub` | server `bridge/hub` (nine services) | `hub` | **done** — all nine services, plus the state model, frame encoders and builders, float coercion, prompt guards and the regex-safety validator |
 | `bridge` | `bridge` worker side | `bridge` | **done** — authorization matrix, hijack coordinator, protocol contract, hijackable primitives, the worker link and the hello protocol-range reader |
 | `fanout` | server `bridge/fanout` | `fanout` | **done** — divergence detection, group records, the in-memory store, the output collector, the controller and the REST routes |

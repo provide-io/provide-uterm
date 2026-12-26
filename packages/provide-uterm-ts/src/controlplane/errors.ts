@@ -17,10 +17,13 @@ export class ControlPlaneError extends Error {
   }
 }
 
-// The reference also defines a configuration error and a capability error.
-// Both are raised by the SQLite backend and the capability checks, neither of
-// which is ported yet; defining them here with nothing to produce them would
-// be a surface this port cannot honour.
+/** The database cannot be opened, or its schema cannot be brought up to date. */
+export class ControlPlaneConnectionError extends ControlPlaneError {
+  constructor(message: string) {
+    super(message);
+    this.name = "ControlPlaneConnectionError";
+  }
+}
 
 /**
  * A commit lost a race with a concurrently committed transaction.
