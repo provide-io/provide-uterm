@@ -29,7 +29,7 @@ interface Asked {
 interface Row {
   first: Kind;
   taken: "rest" | "browser";
-  how: "still there" | "expired" | "gone";
+  how: "still there" | "expired" | "gone" | "in between";
   then: Kind | null;
   says: string | null;
   first_got: Item[];
@@ -103,11 +103,24 @@ describe("a lease and the connections that come and go under it", () => {
     await settled();
     got(first);
     let hijackId = "";
+    let goOn = () => {};
     if (row.taken === "rest") {
       const answer = await ask(server, "POST", "/worker/s1/hijack/acquire", { owner: "me", lease_s: 60 }, ROOT);
       expect(answer.status).toBe(200);
       hijackId = answer.body.hijack_id;
     } else {
+      if (row.how === "in between") {
+        // The first has been told, and the lease is not the browser's yet.
+        const cameIn = new Promise<void>((resolve) => {
+          goOn = resolve;
+        });
+        const send = hub.sendWorker.bind(hub);
+        vi.spyOn(hub, "sendWorker").mockImplementationOnce(async (...told) => {
+          const sent = await send(...told);
+          await cameIn;
+          return sent;
+        });
+      }
       await browser.say({ type: "hijack_request" });
     }
     expect(got(first)).toEqual(row.first_got);
@@ -126,6 +139,9 @@ describe("a lease and the connections that come and go under it", () => {
     }
     if (row.then !== null) {
       stands = await join(row.then);
+      expect(hub.store.isHijacked(state)).toBe(row.how === "still there");
+      goOn();
+      await settled();
       const [pause] = stands.of("control");
       if (row.pause !== undefined) {
         const { ts, hijack_id = "", ...rest } = must(pause, "a pause");

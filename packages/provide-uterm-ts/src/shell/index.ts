@@ -17,6 +17,7 @@ export * from "./dispatcher.ts";
 export * from "./fetch.ts";
 export * from "./flags.ts";
 export * from "./help.ts";
+export * from "./kept-screen.ts";
 export * from "./line-buffer.ts";
 export * from "./output.ts";
 export * from "./render.ts";

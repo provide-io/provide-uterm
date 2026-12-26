@@ -13,6 +13,7 @@ Covers the CF-runtime-specific branches that require mocking:
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 import sys
 from types import SimpleNamespace
@@ -308,6 +309,7 @@ async def test_broadcast_to_browsers_send_failure_removes_socket() -> None:
     rt.send_ws = AsyncMock(side_effect=RuntimeError("send failed"))
 
     await rt.broadcast_to_browsers({"type": "test_event"})
+    await asyncio.gather(*rt._leaving)
 
     assert ws_id not in rt.browser_sockets
 

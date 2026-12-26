@@ -19,7 +19,7 @@ from cf_fencing_helpers import (
     _runtime,
 )
 from provide.uterm.cloudflare.contracts import frame_json
-from provide.uterm.cloudflare.do.ushell import _recording_available
+from provide.uterm.cloudflare.do.ushell import SessionShell
 
 from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
 
@@ -160,11 +160,6 @@ def test_new_persistence_reads_fail_closed() -> None:
     assert runtime.store.load_tunnel_invite_state("broken") is None
 
 
-def test_recording_availability_fails_closed_on_store_error() -> None:
-    store = SimpleNamespace(current_event_seq=lambda _worker_id: (_ for _ in ()).throw(RuntimeError("boom")))
-    assert _recording_available(SimpleNamespace(store=store, worker_id="worker")) is False
-
-
 def test_attachment_that_is_no_mapping_says_nothing() -> None:
     assert _runtime()._attachment_data(_AttachmentWs('uterm-v2:["not", "a", "mapping"]')) == {}
 
@@ -226,7 +221,7 @@ async def test_ushell_control_and_input_fail_closed() -> None:
         async def handle_input(self, _data: str) -> list[dict[str, object]]:
             raise RuntimeError("input failed")
 
-    runtime._ushell = FailingUshell()
+    runtime._ushell = SessionShell(runtime, FailingUshell())
     assert not await runtime.push_worker_control("pause", owner="owner", lease_s=1)
     assert not await runtime.push_worker_input("data")
 

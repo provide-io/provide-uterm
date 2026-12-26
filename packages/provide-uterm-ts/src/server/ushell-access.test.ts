@@ -84,7 +84,10 @@ describe("a session of the server's own shell", () => {
   it("is refused before a body of it is looked at", async () => {
     const { server } = await shared();
     const asked = { session_id: "s 3", connector_type: " ushell " };
-    expect((await ask(server, "POST", "/api/sessions", asked, as("bob", "operator"))).status).toBe(403);
+    expect(await ask(server, "POST", "/api/sessions", asked, as("bob", "operator"))).toEqual({
+      status: 403,
+      body: { detail: "insufficient privileges" },
+    });
     expect((await ask(server, "POST", "/api/sessions", asked, CAROL)).status).toBe(422);
   });
 });

@@ -11,9 +11,8 @@
 export * from "./capture.ts";
 export * from "./connector.ts";
 export * from "./environment.ts";
-export { keepLastOutput } from "./last-output.ts";
 export * from "./node-backend.ts";
 export * from "./pam-events.ts";
-export { nodePty } from "./spawn-helper.ts";
+export { spawnInTerminal } from "./spawn.ts";
 export * from "./uid-map.ts";
 export * from "./validate.ts";

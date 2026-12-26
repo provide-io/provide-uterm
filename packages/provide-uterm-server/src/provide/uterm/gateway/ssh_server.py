@@ -20,7 +20,7 @@ import asyncssh
 from provide.telemetry import get_logger
 from provide.uterm.gateway._iac_negotiate import derive_colormode
 from provide.uterm.gateway.server_client import NoAnswerError, Visitor
-from provide.uterm.gateway.ssh_visit import CANNOT_ASK, visit
+from provide.uterm.gateway.ssh_visit import visit, why_unanswered
 from provide.uterm.server.audit import legible_fingerprints
 from provide.uterm.server.ssh_key_text import SshKeyTextError, parse_public_key
 
@@ -192,8 +192,8 @@ class GatewayConnection(asyncssh.SSHServer):
             return False
         try:
             known = await self._server.is_known(Visitor(fingerprint, self._address))
-        except NoAnswerError:
-            self._conn.send_auth_banner(f"{CANNOT_ASK}\r\n")
+        except NoAnswerError as exc:
+            self._conn.send_auth_banner(f"{why_unanswered(exc)}\r\n")
             return False
         if not known:
             self._conn.send_auth_banner(
