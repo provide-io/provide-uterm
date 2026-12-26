@@ -90,6 +90,8 @@ const SCHEME = new RegExp(`(?:^|,)[ \\t]*${PASS_SCHEME}(?:[ \\t,]|$)`, "i");
 const CREDENTIALS = new RegExp(`^(?i:${PASS_SCHEME}) (([\\w-]+)\\.([\\w-]+))\\.([\\w-]+)$`);
 const PASS_ID = /^[0-9a-f]{32}$/;
 // 32 bytes in base64 without padding: the last character carries four bits.
+const WRITTEN_FINGERPRINT =
+  /(SHA256(?::|%3a)(?:[A-Z0-9+/]|%2[bf]){32})(?:[A-Z0-9+/]|%2[bf]){11}(?![A-Z0-9+/]|%2[bf])/gi;
 const FINGERPRINT = /^SHA256:[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]$/;
 const DOORS: readonly unknown[] = ["key", "sessions", "open"];
 
@@ -105,6 +107,15 @@ export function carriesPass(authorization: readonly string[]): boolean {
 /** Whether `text` is the SHA-256 fingerprint of a key, as OpenSSH writes it. */
 export function isFingerprint(text: string): boolean {
   return FINGERPRINT.test(text);
+}
+
+/**
+ * `text` as a log takes it: the first 32 of the 43 characters of each key's fingerprint.
+ *
+ * All of one looks like a secret there. It may be percent-encoded, as in a path.
+ */
+export function legibleFingerprints(text: string): string {
+  return text.replace(WRITTEN_FINGERPRINT, "$1...");
 }
 
 /** What base64url `text` spells, if it is the one way to spell it. */

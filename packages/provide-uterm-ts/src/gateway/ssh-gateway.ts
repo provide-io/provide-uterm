@@ -18,7 +18,7 @@ import { type AddressInfo, createServer, type Socket } from "node:net";
 import type { AuthContext, Connection, PublicKeyAuthContext, ServerChannel, Session } from "ssh2";
 import ssh2 from "ssh2";
 import type { ColorMode } from "../colors/index.ts";
-import { parsePublicKey, type SshKeyTextError } from "../sshlogin/index.ts";
+import { legibleFingerprints, parsePublicKey, type SshKeyTextError } from "../sshlogin/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { deriveColormode } from "./iac.ts";
 import type { GatewayKeys } from "./key-files.ts";
@@ -92,9 +92,6 @@ const logger = () => getLogger("provide.uterm.gateway");
 const fingerprintOf = (key: Uint8Array) =>
   `SHA256:${createHash("sha256").update(key).digest("base64").replace(/=+$/, "")}`;
 
-/** `fingerprint` as a log takes it: all of one looks like a secret there. */
-const shortened = (fingerprint: string) => `${fingerprint.slice(0, "SHA256:".length + 32)}...`;
-
 /** What one connection has in common with the others. */
 interface Surroundings {
   server: AskedServer;
@@ -132,7 +129,7 @@ class GatewayConnection {
     client.on("ready", () => {
       room.loggedIn();
       const { fingerprint } = this.#login as { fingerprint: string };
-      logger().info({ fingerprint: shortened(fingerprint), address }, "gateway_logged_in");
+      logger().info({ fingerprint: legibleFingerprints(fingerprint), address }, "gateway_logged_in");
     });
     client.on("session", (accept, reject) => {
       if (this.#shells >= around.limits.shells) {

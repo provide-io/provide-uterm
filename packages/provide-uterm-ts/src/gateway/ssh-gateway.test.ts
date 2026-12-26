@@ -14,11 +14,15 @@ import ssh2 from "ssh2";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import type { BrowserPeer } from "../server/ws/browser-peer.ts";
+import { getLogger } from "../telemetry/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { ALICE, call, type Key, live, newKey, ROOT, Shell, scratch } from "../testing/live-gateway.ts";
+import { recording } from "../testing/recording-logger.ts";
 import { ask } from "../testing/served.ts";
 import { NoAnswerError, type SocketEnd, type TerminalSocket, type Visitor } from "./server-client.ts";
 import { CANNOT_ASK, LOST, NOT_LET_IN, VISIT_TIMES } from "./ssh-visit.ts";
+
+vi.mock("../telemetry/index.ts", { spy: true });
 
 const GREETING = "Signed in as alice (operator)\r\n";
 const PROMPT = "user> ";
@@ -52,6 +56,16 @@ async function readAll(port: number): Promise<string> {
 }
 
 describe("a known key", () => {
+  it("is a part of its fingerprint in the log", async () => {
+    const log = recording();
+    vi.mocked(getLogger).mockReturnValue(log.logger);
+    onTestFinished(() => void vi.mocked(getLogger).mockRestore());
+    const { gateway, key, fingerprint } = await withAlice();
+    await call(gateway.port, with_(key));
+    const shown = `${fingerprint.slice(0, "SHA256:".length + 32)}...`;
+    expect(log.events("gateway_logged_in")).toEqual([{ fingerprint: shown, address: "127.0.0.1" }]);
+  });
+
   it("opens the session that the user name says", async () => {
     const { gateway, key } = await withAlice();
     const { client, banners } = await call(gateway.port, with_(key));
