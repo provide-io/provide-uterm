@@ -18,7 +18,7 @@ import {
   encodeFrame,
   FLAG_EOF,
 } from "../tunnel/protocol.ts";
-import { frameForTunnel, isTunnel, TUNNEL_SCREEN_CHARS, UNFINISHED_CHANNELS } from "./index.ts";
+import { frameForTunnel, isTunnel, KV_REFRESH_S, Session, TUNNEL_SCREEN_CHARS, UNFINISHED_CHANNELS } from "./index.ts";
 
 /** What the reference passes on of what an agent says about requests, and shows of what its terminal does. */
 const {
@@ -95,11 +95,16 @@ describe("the agent of a tunnel", () => {
     await app.hangUp(agent);
     expect((await app.browser()).takeTypes()).not.toContain("snapshot");
     app.evict();
+    const updates = vi.spyOn(Session.prototype, "updateRegistry");
     vi.advanceTimersByTime(9000);
     await app.ring();
+    expect(app.ctx.alarmAt).toBe((START + 10) * 1000);
+    expect(updates).toHaveBeenCalledWith(false);
     expect(app.kv.entries.has("session:s1")).toBe(true);
+    updates.mockClear();
     vi.advanceTimersByTime(1000);
     await app.ring();
+    expect(updates).not.toHaveBeenCalled();
     expect(app.kv.entries.has("session:s1")).toBe(false);
     expect(app.ctx.rows("session_events")).toBe(0);
   });
@@ -112,6 +117,36 @@ describe("the agent of a tunnel", () => {
     expect(app.kv.session("s1")).toMatchObject({ connected: true });
   });
 
+  it("rechecks a deadline replaced while the alarm waits for the session", async () => {
+    const { app, agent } = await running();
+    await app.hangUp(agent);
+    app.store.saveTunnelInviteState("s1", { _tunnel_due: START });
+    const alarm = app.ring();
+    app.store.saveTunnelInviteState("s1", { _tunnel_due: START + 60 });
+    await alarm;
+    expect(app.kv.entries.has("session:s1")).toBe(true);
+    expect(app.store.loadSession("s1")?.deleted_at).toBeNull();
+  });
+
+  it("waits for a closing agent's generation to be retired", async () => {
+    const { app, agent } = await running();
+    app.store.saveTunnelInviteState("s1", { _tunnel_due: START });
+    agent.readyState = 2;
+    app.evict();
+    await app.ring();
+    expect(app.kv.entries.has("session:s1")).toBe(true);
+    expect(app.store.loadSession("s1")?.deleted_at).toBeNull();
+  });
+
+  it("still clears the local session when the registry is not bound", async () => {
+    const { app, agent } = await running();
+    await app.hangUp(agent);
+    Object.assign(app.env, { SESSION_REGISTRY: undefined });
+    vi.advanceTimersByTime(86400000);
+    await app.ring();
+    expect(app.store.loadSession("s1")?.deleted_at).toBe(START + 86400);
+  });
+
   it("retries when the registry was unavailable at expiry", async () => {
     const { app, agent } = await running();
     await app.hangUp(agent);
@@ -119,6 +154,9 @@ describe("the agent of a tunnel", () => {
     app.kv.broken = true;
     await app.ring();
     expect(app.kv.entries.has("session:s1")).toBe(true);
+    // A browser may need an earlier wakeup, but the retry must be in the future.
+    expect(app.ctx.alarmAt).toBeGreaterThan(Date.now());
+    expect(app.ctx.alarmAt).toBeLessThanOrEqual(Date.now() + KV_REFRESH_S * 1000);
     app.kv.broken = false;
     vi.advanceTimersByTime(60000);
     await app.ring();
