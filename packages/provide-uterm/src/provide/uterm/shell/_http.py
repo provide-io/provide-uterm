@@ -4,8 +4,9 @@
 #
 """What the shell's commands ask of the web. Every request of `fetch`, `render` and `cast` is made here.
 
-:func:`_allowed` sees every address before it is asked, that of a redirect too:
-the one place for a rule on where the shell may go.
+:func:`_allowed` sees every address before it is asked, that of a redirect too.
+Where the shell may go beyond that is for whoever runs it: a :data:`Send` of his
+own makes each of the requests, and refuses the one that may not be made.
 
 The whole of a request has one time limit, however slowly the answer comes, and
 nobody else waits for it: outside a Worker it runs on a thread of its own, and
@@ -23,8 +24,15 @@ import threading
 from contextlib import suppress
 from dataclasses import dataclass
 from http import HTTPStatus
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urljoin, urlsplit
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    #: Makes one request: its method, URL and body, the most of an answer's body
+    #: to read, and the seconds it may take. A redirect is an answer.
+    Send = Callable[[str, str, str | None, int, float], Awaitable["Answer"]]
 
 USER_AGENT = "provide-uterm/1.0"
 #: The longest that `fetch` may take, redirects and all.
@@ -72,14 +80,22 @@ def _allowed(url: str) -> str:
     return url
 
 
-async def request(method: str, url: str, *, body: str | None = None, max_bytes: int, timeout_s: float) -> Answer:
-    """Ask *url*, and whatever it redirects to, for at most *max_bytes*."""
+async def request(
+    method: str,
+    url: str,
+    *,
+    body: str | None = None,
+    max_bytes: int,
+    timeout_s: float,
+    send: Send | None = None,
+) -> Answer:
+    """Ask *url*, and whatever it redirects to, for at most *max_bytes*, each time by *send*."""
     if not _METHOD.fullmatch(method):
         raise RequestError(f"invalid method: {method}")
     try:
         async with asyncio.timeout(timeout_s):
             for _ in range(MAX_REDIRECTS + 1):
-                answer = await _send(method, _allowed(url), body, max_bytes, timeout_s)
+                answer = await (send or _send)(method, _allowed(url), body, max_bytes, timeout_s)
                 if answer.status not in _REDIRECTS or not answer.location:
                     return answer
                 url = urljoin(url, answer.location)
@@ -90,9 +106,9 @@ async def request(method: str, url: str, *, body: str | None = None, max_bytes: 
     raise RequestError("too many redirects")
 
 
-async def download(url: str) -> bytes:
+async def download(url: str, *, send: Send | None = None) -> bytes:
     """The whole of a picture or a recording."""
-    answer = await request("GET", url, max_bytes=MAX_DOWNLOAD_BYTES, timeout_s=MEDIA_TIMEOUT_S)
+    answer = await request("GET", url, max_bytes=MAX_DOWNLOAD_BYTES, timeout_s=MEDIA_TIMEOUT_S, send=send)
     if not 200 <= answer.status < 300:
         phrase = f": {HTTPStatus(answer.status).phrase}" if answer.status in set(HTTPStatus) else ""
         raise RequestError(f"HTTP Error {answer.status}{phrase}")

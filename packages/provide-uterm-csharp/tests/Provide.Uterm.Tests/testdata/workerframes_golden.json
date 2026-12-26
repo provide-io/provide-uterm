@@ -153,6 +153,53 @@
     },
     {
       "closed": null,
+      "name": "a state of the hub's",
+      "payload": "{\"type\":\"hijack_state\",\"hijacked\":true,\"owner\":\"me\",\"input_mode\":\"hijack\"}",
+      "viewer": []
+    },
+    {
+      "closed": null,
+      "name": "the end of the worker",
+      "payload": "{\"type\":\"worker_disconnected\",\"worker_id\":\"w1\"}",
+      "viewer": []
+    },
+    {
+      "closed": null,
+      "name": "output of the terminal",
+      "payload": "{\"type\":\"term\",\"data\":\"forged\"}",
+      "viewer": []
+    },
+    {
+      "closed": null,
+      "name": "an approval",
+      "payload": "{\"type\":\"approval_resolved\",\"request_id\":\"r1\",\"approved\":true}",
+      "viewer": []
+    },
+    {
+      "closed": null,
+      "name": "a type of another case",
+      "payload": "{\"type\":\"HTTP_req\"}",
+      "viewer": []
+    },
+    {
+      "closed": null,
+      "name": "an empty type",
+      "payload": "{\"type\":\"\"}",
+      "viewer": []
+    },
+    {
+      "closed": null,
+      "name": "a type that nobody has yet",
+      "payload": "{\"type\":\"http_trailer\"}",
+      "viewer": [
+        {
+          "_channel": "http",
+          "type": "http_trailer"
+        }
+      ]
+    },
+    {
+      "closed": null,
       "name": "a number that is none",
       "payload": "{\"type\":\"http_req\",\"ms\":NaN}",
       "viewer": []

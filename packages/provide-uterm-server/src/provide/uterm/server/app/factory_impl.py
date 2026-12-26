@@ -76,6 +76,7 @@ from provide.uterm.server.pam_integration import OpenLogins, capture_socket_allo
 from provide.uterm.server.policy import SessionPolicyResolver
 from provide.uterm.server.profiles import FileProfileStore
 from provide.uterm.server.registry import SessionRegistry
+from provide.uterm.server.ushell_web import ushell_send
 from provide.uterm.server.vnc_upstream import attach_vnc_upstream_factory
 from provide.uterm.server.webhooks import WebhookManager
 
@@ -488,6 +489,7 @@ def create_server_app(
         detector=detector,
         tunnel_tokens=tunnel_tokens,
         block_private_connector_targets=config.security.block_private_connector_targets,
+        ushell_send=ushell_send(config.security),
         default_visibility=config.security.default_session_visibility,
         capture_state=capture_state,
         capture_socket_mode=config.pam.capture_socket_mode,

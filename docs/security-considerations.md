@@ -69,6 +69,7 @@ The columns map to:
 | Webhook-IdP response-signature verification | ✅ | `WebhookIdentityProvider` verifies the IdP response HMAC by default (`auth.webhook_idp_require_signed_response=true`); fails closed at config-load without a secret. |
 | Webhook-IdP response replay protection | ✅ | Always-on bounded per-instance replay cache, plus optional per-request nonce binding (`auth.webhook_idp_require_response_nonce`, default off). |
 | Admin-only connector | ✅ | Whatever `ushell` fetches, it fetches with the server's own reach. Only an admin makes, sees, watches or drives such a session, whoever owns it and whatever its visibility; a tunnel link never opens one (`AuthorizationService.can_use_connector`). |
+| `ushell` egress / SSRF filtering | Optional | `security.ushell_block_private_addresses` (default off: an admin reaches whatever the server does) keeps `fetch`, `render` and `cast` to the internet: loopback, private, link-local and metadata addresses are refused, for every address a name resolves to and for each redirect, and the requests leave through `security.egress_proxy_url` if it is set. In a cloud the metadata address (`169.254.169.254`) hands out the credentials of the machine to whoever asks from it, so switch the setting on there. See `conformance/EGRESS_GUARD.md` §8. |
 
 ## 4. Transport security
 
