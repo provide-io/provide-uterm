@@ -170,7 +170,7 @@ class TestCreateTunnel:
         mock_resp.__enter__ = MagicMock(return_value=mock_resp)
         mock_resp.__exit__ = MagicMock(return_value=False)
 
-        with patch("provide.uterm.cli.share.open_named", return_value=mock_resp) as mock_open:
+        with patch("provide.uterm.cli._opener.open_named", return_value=mock_resp) as mock_open:
             result = _create_tunnel("https://warp.example.com", "me@box", "tok-123")
 
         assert result == _TUNNEL_RESPONSE
@@ -186,7 +186,7 @@ class TestCreateTunnel:
         mock_resp.__enter__ = MagicMock(return_value=mock_resp)
         mock_resp.__exit__ = MagicMock(return_value=False)
 
-        with patch("provide.uterm.cli.share.open_named", return_value=mock_resp) as mock_open:
+        with patch("provide.uterm.cli._opener.open_named", return_value=mock_resp) as mock_open:
             _create_tunnel("https://warp.example.com/", "me@box", None)
 
         call_req = mock_open.call_args[0][0]
@@ -202,7 +202,7 @@ class TestCreateTunnel:
             BytesIO(b"bad token"),
         )
         with (
-            patch("provide.uterm.cli.share.open_named", side_effect=exc),
+            patch("provide.uterm.cli._opener.open_named", side_effect=exc),
             pytest.raises(SystemExit),
         ):
             _create_tunnel("https://x.com", "me@box", "bad")
@@ -210,7 +210,7 @@ class TestCreateTunnel:
     def test_url_error(self) -> None:
         exc = urllib.error.URLError("Connection refused")
         with (
-            patch("provide.uterm.cli.share.open_named", side_effect=exc),
+            patch("provide.uterm.cli._opener.open_named", side_effect=exc),
             pytest.raises(SystemExit),
         ):
             _create_tunnel("https://x.com", "me@box", None)
@@ -222,7 +222,7 @@ class TestCreateTunnel:
         mock_resp.__enter__ = MagicMock(return_value=mock_resp)
         mock_resp.__exit__ = MagicMock(return_value=False)
 
-        with patch("provide.uterm.cli.share.open_named", return_value=mock_resp) as mock_open:
+        with patch("provide.uterm.cli._opener.open_named", return_value=mock_resp) as mock_open:
             _create_tunnel("https://warp.example.com///", "me@box", None)
 
         call_req = mock_open.call_args[0][0]

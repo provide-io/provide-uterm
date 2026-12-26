@@ -1,0 +1,47 @@
+[
+  {
+    "body": "{\"ws_endpoint\":\"/ws\",\"display_name\":\"é\",\"share_url\":null}",
+    "padding": 65478,
+    "accept": true
+  },
+  {
+    "body": "{\"ws_endpoint\":\"/ws\",\"display_name\":\"é\",\"share_url\":null}",
+    "padding": 65479,
+    "accept": false
+  },
+  {
+    "body": "[]",
+    "padding": 0,
+    "accept": false
+  },
+  {
+    "body": "null",
+    "padding": 0,
+    "accept": false
+  },
+  {
+    "body": "{\"ws_endpoint\":42}",
+    "padding": 0,
+    "accept": false
+  },
+  {
+    "body": "{\"worker_token\":false}",
+    "padding": 0,
+    "accept": false
+  },
+  {
+    "body": "{\"ws_endpoint\":\"/ws\",\"pad\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+    "padding": 0,
+    "accept": true
+  },
+  {
+    "body": "{\"ws_endpoint\":\"/ws\",\"pad\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+    "padding": 0,
+    "accept": false
+  },
+  {
+    "body": "{\"ws_endpoint\":\"/ws\",\"display_name\":\"é\",\"share_url\":null}",
+    "padding": 0,
+    "accept": true
+  }
+]

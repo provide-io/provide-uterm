@@ -321,6 +321,24 @@ async fn create_tunnel_posts_and_parses() {
 }
 
 #[tokio::test]
+async fn registration_answers_have_byte_depth_and_type_limits() {
+    let data = std::fs::read_to_string("../../spec/tunnel_registration.json").expect("corpus");
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&data).expect("rows");
+    assert_eq!(rows.len(), 9);
+    for row in rows {
+        let count = usize::try_from(row["padding"].as_u64().expect("padding")).expect("size");
+        let body = format!(
+            "{}{}",
+            row["body"].as_str().expect("body"),
+            " ".repeat(count)
+        );
+        let (server, _seen) = api("200 OK", &body).await;
+        let response = within(create_tunnel(&server, &Map::new(), "", "ua")).await;
+        assert_eq!(response.is_ok(), row["accept"], "{row}");
+    }
+}
+
+#[tokio::test]
 async fn create_tunnel_failures() {
     let body = Map::new();
     let (server, _seen) = api("403 Forbidden", "no\u{1b}[2J way").await;
