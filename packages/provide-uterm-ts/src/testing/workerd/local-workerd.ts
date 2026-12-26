@@ -12,7 +12,7 @@
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -29,12 +29,12 @@ const PACKAGE_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const START_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 10_000;
 const FRAME_TIMEOUT_MS = 10_000;
-/** workerd ends the connection behind a socket that an object closed when the object falls asleep, after 10 s. */
-const GONE_TIMEOUT_MS = 20_000;
+/** An object falls asleep when it has done nothing for 10 s, which is after the last frame that anybody saw of it. */
+const ASLEEP_TIMEOUT_MS = 30_000;
+/** workerd ends the connection behind a socket that an object closed when the object falls asleep. */
+const GONE_TIMEOUT_MS = 30_000;
 const POLL_MS = 25;
 
-/** How long workerd keeps an object in memory that nobody has asked for anything, and some more. */
-export const ASLEEP_AFTER_MS = 14_000;
 /** Where workerd keeps what an object stores, named for the object's id. */
 const OBJECT_DATABASE = /(^|\/)do\/.*\/[0-9a-f]{64}\.sqlite$/;
 
@@ -58,10 +58,14 @@ async function writeFrontend(folder: string): Promise<string> {
 export type Frame = Record<string, unknown>;
 
 /** Wait for something, but not for ever. */
-async function until<T>(what: string, timeoutMs: number, look: () => T | undefined): Promise<T> {
+async function until<T>(
+  what: string,
+  timeoutMs: number,
+  look: () => T | undefined | Promise<T | undefined>,
+): Promise<T> {
   const deadline = performance.now() + timeoutMs;
   for (;;) {
-    const found = look();
+    const found = await look();
     if (found !== undefined) {
       return found;
     }
@@ -98,15 +102,22 @@ export class Peer {
     });
   }
 
-  /** The next frame of a type. The ones before it are passed over. */
-  async next(type: string): Promise<Frame> {
-    return (await this.upTo(type)).at(-1) as Frame;
+  /**
+   * The next frame of a type. The ones before it are passed over.
+   *
+   * @param notBeforeMs - How long nobody will send it, if that is known.
+   */
+  async next(type: string, notBeforeMs = 0): Promise<Frame> {
+    return (await this.upTo(type, notBeforeMs)).at(-1) as Frame;
   }
 
   /** The next frame of a type, after the ones before it. */
-  async upTo(type: string): Promise<Frame[]> {
-    return await until(`a frame of type ${type}`, FRAME_TIMEOUT_MS, () => {
+  async upTo(type: string, notBeforeMs = 0): Promise<Frame[]> {
+    return await until(`a frame of type ${type}`, notBeforeMs + FRAME_TIMEOUT_MS, () => {
       const at = this.#frames.findIndex((frame) => frame.type === type);
+      if (at < 0 && this.closed !== undefined) {
+        throw new Error(`the socket was closed with ${this.closed.code} before a frame of type ${type}`);
+      }
       return at < 0 ? undefined : this.#frames.splice(0, at + 1);
     });
   }
@@ -251,10 +262,32 @@ export class LocalWorkerd {
     });
   }
 
-  /** How many objects have been started, each of which has a database. */
-  async objects(): Promise<number> {
+  /** The databases of the objects that have been started. */
+  async #databases(): Promise<string[]> {
     const files = await readdir(this.#state, { recursive: true });
-    return files.filter((name) => OBJECT_DATABASE.test(name)).length;
+    return files.filter((name) => OBJECT_DATABASE.test(name)).map((name) => join(this.#state, name));
+  }
+
+  /** How many objects have been started. */
+  async objects(): Promise<number> {
+    return (await this.#databases()).length;
+  }
+
+  /**
+   * Wait until the object that was started last has fallen asleep.
+   *
+   * That is seen, and not reckoned: workerd counts from the last thing that the
+   * object did, a write to the registry among them, and closes its database when
+   * it puts the object away. sqlite then takes away the file for its readers.
+   */
+  async asleep(): Promise<void> {
+    const started = await Promise.all(
+      (await this.#databases()).map(async (path) => ({ path, at: (await stat(path)).birthtimeMs })),
+    );
+    const last = started.reduce((one, other) => (other.at > one.at ? other : one));
+    await until("an object to fall asleep", ASLEEP_TIMEOUT_MS, async () =>
+      (await stat(`${last.path}-shm`).catch(() => undefined)) === undefined ? true : undefined,
+    );
   }
 
   /** What wrangler and the Worker have written. */

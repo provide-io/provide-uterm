@@ -15,7 +15,7 @@ import { pyTruthy } from "../connectors/index.ts";
 import { pyStr } from "../pycompat/index.ts";
 import { type AppServices, type RouteCall, refusal, type ServerFeature, sharedRoute } from "./feature.ts";
 import { ttySlug } from "./pam/logins.ts";
-import { readableJson } from "./request-body.ts";
+import { jsonObject } from "./request-body.ts";
 import { answered, INSUFFICIENT_PRIVILEGES, tenantNamed } from "./session-access.ts";
 import { SessionConflictError } from "./session-lifecycle.ts";
 
@@ -31,14 +31,10 @@ async function ingest(app: AppServices, { principal, request }: RouteCall): Prom
   if (!(await authorization.canCreateSession(principal))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
-  const body = await readableJson(request);
-  if (body instanceof Response) {
-    return body;
+  const given = await jsonObject(request, () => wrong(400, "invalid_json"));
+  if (given instanceof Response) {
+    return given;
   }
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    return wrong(400, "invalid_json");
-  }
-  const given = body as Readonly<Record<string, unknown>>;
   const named = tenantNamed(given);
   if (named !== undefined) {
     return named;

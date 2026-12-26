@@ -55,6 +55,9 @@ KEYS_PAGE = "/app/ssh-keys"
 #: and what a gateway gives the passes it makes.
 MAX_PASS_LIFETIME_S = 60
 MAX_PASS_SKEW_S = 15
+#: The most a gateway's clock may be ahead. For as long after its start a server
+#: takes no pass, so this one is short.
+MAX_PASS_AHEAD_S = 3
 PASS_LIFETIME_S = 30
 #: Used passes that are remembered at once.
 MAX_USED_PASSES = 100_000
@@ -86,6 +89,9 @@ class PassRefusedError(Exception):
     ``refused`` is then what it says; before that nothing in it is evidence.
     """
 
+    #: What the request is answered with.
+    status = 401
+
     def __init__(self, reason: str, refused: GatewayPass | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
@@ -94,6 +100,14 @@ class PassRefusedError(Exception):
 
 class PassRateError(PassRefusedError):
     """A good pass from a gateway that has asked too often in this second."""
+
+    status = 429
+
+
+class PassEarlyError(PassRefusedError):
+    """A gateway's own pass that may have been used before the server started; the next one is good."""
+
+    status = 503
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,7 +259,10 @@ class PassVerifier:
         self._gateways = dict(gateways)
         self._audience = audience
         self._skew = min(max(clock_skew_s, 0), MAX_PASS_SKEW_S)
-        self._started_at = int(started_at)
+        self._ahead = min(self._skew, MAX_PASS_AHEAD_S)
+        # Any pass from before this may have been used already, by the clock that
+        # is furthest ahead, and the table of used ones begins empty.
+        self._first = started_at + self._ahead
         self._allow = allow
         self._used = UsedPasses() if used is None else used
 
@@ -289,13 +306,12 @@ class PassVerifier:
             reason = "audience"
         elif not 0 < said.expires_at - said.issued_at <= MAX_PASS_LIFETIME_S:
             reason = "lifetime"
-        elif said.issued_at > now + self._skew:
+        elif said.issued_at > now + self._ahead:
             reason = "not_yet"
         elif now >= until:
             reason = "expired"
-        elif said.issued_at < self._started_at:
-            # It may have been used already, and the table of used ones begins empty.
-            reason = "before_start"
+        elif said.issued_at < self._first:
+            raise PassEarlyError("before_start", said)
         elif said.act != act:
             reason = "door"
         elif said.session_id != session_id:

@@ -26,7 +26,7 @@ public sealed partial class UtermServer
 {
     private void MapTunnelRoutes(WebApplication app)
     {
-        app.Map("/tunnel/{workerId}", HandleTunnelWs).AllowAnonymous();
+        app.Map("/tunnel/{workerId}", HandleTunnelWs).AllowAnonymous().WithMetadata(new OpenDoor(Door.Agent));
         // Host lifecycle REST (create/list/rotate/revoke + share consumer).
         app.MapPost("/api/tunnels", (Delegate)HandleCreateTunnel);
         app.MapGet("/api/tunnels", (Delegate)HandleListTunnels);
@@ -180,6 +180,7 @@ public sealed partial class UtermServer
         {
             if (there && !ManagesSession(p, def)) return DetailError(403, "insufficient privileges");
             DropTunnelTokens(tunnelId);
+            _visits.SessionChanged(tunnelId);
             Audit(ctx, "tunnel.tokens.revoke", p, tunnelId, def?.TenantId);
         }
 
@@ -227,6 +228,7 @@ public sealed partial class UtermServer
         store.DiscardInvitesForSession(tunnelId);
         var (shareInvite, controlInvite) = store.IssueInvites(
             tunnelId, shareToken, controlToken, expiresAt, now, issuedIp);
+        _visits.SessionChanged(tunnelId);
         Audit(ctx, "tunnel.tokens.rotate", p, tunnelId, def.TenantId);
         var baseUrl = TunnelBaseUrl(ctx);
         return Results.Json(new
@@ -330,11 +332,6 @@ public sealed partial class UtermServer
         {
             _deps.Hub.Registry.Get(workerId)!.InputMode = tdef.InputMode;
         }
-        var st = _deps.Hub.Registry.Get(workerId);
-        if (st is not null)
-        {
-            st.IsTunnelWorker = true;
-        }
 
         if (_deps.Registry is InMemorySessionRegistry mem)
         {
@@ -405,9 +402,7 @@ public sealed partial class UtermServer
                     .ConfigureAwait(false);
             }
 
-            await WebSocketCloseHandler.CloseAndTerminateAsync(
-                    ws, WebSocketCloseStatus.NormalClosure, "bye")
-                .ConfigureAwait(false);
+            await CloseWorkerAsync(workerId, ws).ConfigureAwait(false);
         }
     }
 

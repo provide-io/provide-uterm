@@ -1351,7 +1351,7 @@
  "scenarios": [
   {
    "name": "one key, from its adding to its removal",
-   "started_at": 1800000000,
+   "started_at": 1799999940,
    "auth": {
     "gateways": [
      {
@@ -2000,7 +2000,7 @@
   },
   {
    "name": "every role through every gateway",
-   "started_at": 1800000000,
+   "started_at": 1799999940,
    "auth": {
     "gateways": [
      {
@@ -2984,7 +2984,7 @@
   },
   {
    "name": "a key reaches the sessions of its person's tenant",
-   "started_at": 1800000000,
+   "started_at": 1799999940,
    "auth": {
     "gateways": [
      {
@@ -4516,7 +4516,7 @@
   },
   {
    "name": "a person who stays away",
-   "started_at": 1800000000,
+   "started_at": 1799999940,
    "auth": {
     "gateways": [
      {
@@ -5093,7 +5093,7 @@
   },
   {
    "name": "a key that an admin gave a program",
-   "started_at": 1800000000,
+   "started_at": 1799999940,
    "auth": {
     "gateways": [
      {
@@ -5441,7 +5441,7 @@
   },
   {
    "name": "the role follows the person",
-   "started_at": 1800000000,
+   "started_at": 1799999940,
    "auth": {
     "gateways": [
      {
@@ -6236,7 +6236,7 @@
   },
   {
    "name": "passes that open nothing",
-   "started_at": 1800000000,
+   "started_at": 1799999940,
    "auth": {
     "gateways": [
      {
@@ -7106,8 +7106,564 @@
    ]
   },
   {
+   "name": "the first seconds",
+   "started_at": 1799999940,
+   "auth": {
+    "gateways": [
+     {
+      "id": "office",
+      "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+     },
+     {
+      "id": "branch",
+      "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZnNQy3y4+27RnPMZy8ScU3udV9Hf\njUoPvLiRd+OI2/g78LQtJ7ZH7SYM6cRjJv4/RoteN/trnkAqOslfYCeE8Q==\n-----END PUBLIC KEY-----\n",
+      "allow_admin": true
+     }
+    ],
+    "ssh_key_max_idle_days": 30
+   },
+   "sessions": [
+    {
+     "session_id": "public",
+     "display_name": "Public",
+     "visibility": "public",
+     "tenant_id": "acme"
+    },
+    {
+     "session_id": "operators",
+     "display_name": "Operators",
+     "visibility": "operator",
+     "tenant_id": "acme"
+    },
+    {
+     "session_id": "alices",
+     "display_name": "Alice's",
+     "visibility": "private",
+     "owner": "alice",
+     "tenant_id": "acme"
+    },
+    {
+     "session_id": "nobodys",
+     "display_name": "Nobody's",
+     "visibility": "private",
+     "tenant_id": "acme"
+    }
+   ],
+   "steps": [
+    {
+     "what": "alice adds the key laptop",
+     "at": 1799999940,
+     "person": {
+      "subject": "alice",
+      "role": "operator",
+      "tenant": "acme"
+     },
+     "method": "POST",
+     "path": "/api/ssh-keys",
+     "body": {
+      "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMnke961IKpTCtGxfEnn7mTKCwMF9g82XbWP7yh9EuzW laptop@example",
+      "name": "laptop"
+     },
+     "answer": {
+      "status": 200,
+      "body": {
+       "fingerprint": "SHA256:CTwNg0kkB1F8e27RCrIyGuo9IPI/Imqgm8TR//IbGCs",
+       "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMnke961IKpTCtGxfEnn7mTKCwMF9g82XbWP7yh9EuzW",
+       "key_type": "ssh-ed25519",
+       "name": "laptop",
+       "subject_id": "alice",
+       "tenant_id": "acme",
+       "role": "operator",
+       "created_at": 1799999940.0,
+       "created_by": "alice",
+       "last_seen_at": 1799999940.0,
+       "last_used_at": null,
+       "expires_at": null,
+       "refused": null
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "ssh_key.add",
+       "session_id": "",
+       "principal": "alice",
+       "tenant_id": "acme",
+       "detail": {
+        "fingerprint": "SHA256:CTwNg0kkB1F8e27RCrIyGuo9IPI/Imqgm8TR//IbGCs",
+        "subject": "alice",
+        "tenant_id": "acme",
+        "name": "laptop",
+        "role": "operator",
+        "expires_at": null
+       }
+      }
+     ]
+    },
+    {
+     "what": "is laptop known",
+     "at": 1799999940,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE3OTk5OTk5NzAsImp0aSI6IjllNDk2NzhkN2IzNjZkMWE0OGQ1ZWY3MjM3NmY3NWJjIiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6Q1R3Tmcwa2tCMUY4ZTI3UkNySXlHdW85SVBJL0ltcWdtOFRSLy9JYkdDcyIsImlwIjoiMTkyLjAuMi43In0.fr_nLirM-_JnFKZULdQPaKB5-Dz-q68EdUeHSr5DEyNVD8OGmBYp3hRIocFVVbA1hJu1vpHFb_TS34LMDnsNWg"
+     ],
+     "method": "POST",
+     "path": "/api/gateway/key",
+     "answer": {
+      "status": 503,
+      "body": {
+       "detail": "the server has just started: try again in a moment"
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.refused",
+       "session_id": "",
+       "principal": "",
+       "tenant_id": null,
+       "session_tenant_id": null,
+       "detail": {
+        "reason": "before_start",
+        "gateway": "office",
+        "fingerprint": "SHA256:CTwNg0kkB1F8e27RCrIyGuo9IPI/Imqgm8TR//IbGCs",
+        "address": "192.0.2.7",
+        "act": "key"
+       }
+      }
+     ]
+    },
+    {
+     "what": "the sessions for laptop through office",
+     "at": 1799999940,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE3OTk5OTk5NzAsImp0aSI6IjNmOTQwOGViN2IwY2FlNWIwMDBhOWQ0Y2JmYjZkMGEwIiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjpDVHdOZzBra0IxRjhlMjdSQ3JJeUd1bzlJUEkvSW1xZ204VFIvL0liR0NzIiwiaXAiOiIxOTIuMC4yLjcifQ.9VxR3OLVA5R_q5utOn-0o_sj_VqxFKEo425bhd529WI03-81jUK82ijOLw06lzJcKPzJO-vzp_dbg_sOFZwJjg"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 503,
+      "body": {
+       "detail": "the server has just started: try again in a moment"
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.refused",
+       "session_id": "",
+       "principal": "",
+       "tenant_id": null,
+       "session_tenant_id": null,
+       "detail": {
+        "reason": "before_start",
+        "gateway": "office",
+        "fingerprint": "SHA256:CTwNg0kkB1F8e27RCrIyGuo9IPI/Imqgm8TR//IbGCs",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "laptop opens public through office",
+     "at": 1799999940,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE3OTk5OTk5NzAsImp0aSI6ImYwNjgzNGExOTU0MDVlZmU2NGVkNjk1NGU5ZDAwMzRkIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkNUd05nMGtrQjFGOGUyN1JDckl5R3VvOUlQSS9JbXFnbThUUi8vSWJHQ3MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6InB1YmxpYyJ9.zGyo2BuMnkIxCNTOt6FOwxGayU1qv-NzgCDFnd4gkrya9jOf7d1QsmMi2WlK5zH6d-PjC04wiIHfVbLqPqKagg"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/public/term",
+     "answer": {
+      "refused": 503
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.refused",
+       "session_id": "public",
+       "principal": "",
+       "tenant_id": null,
+       "session_tenant_id": "acme",
+       "detail": {
+        "reason": "before_start",
+        "gateway": "office",
+        "fingerprint": "SHA256:CTwNg0kkB1F8e27RCrIyGuo9IPI/Imqgm8TR//IbGCs",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "the sessions for nobody through office",
+     "at": 1799999940,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE3OTk5OTk5NzAsImp0aSI6IjdlOTNmYjE4Nzg0YTA5MzZjMDFmNjNmMzhkNTNhMDY4IiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjpQTzFGVGpPY2kvV2Y0VS90eDVsY25OLzI1MkQ4Vk9WSHJEUkVEb2U5ZVVVIiwiaXAiOiIxOTIuMC4yLjcifQ.vhRioM8w2TnG1R4-ZDQz9twMY3fcKVWru8M_VOpe82T_vW_mr64PUEqYow_4uPGw5yiytwC7nKBhdyQyyu5qGQ"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 503,
+      "body": {
+       "detail": "the server has just started: try again in a moment"
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.refused",
+       "session_id": "",
+       "principal": "",
+       "tenant_id": null,
+       "session_tenant_id": null,
+       "detail": {
+        "reason": "before_start",
+        "gateway": "office",
+        "fingerprint": "SHA256:PO1FTjOci/Wf4U/tx5lcnN/252D8VOVHrDREDoe9eUU",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "forged",
+     "at": 1799999940,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQwLCJleHAiOjE3OTk5OTk5NzAsImp0aSI6IjMxNTVhOTM2ZDBmNDg0YTcxNWFkOTEwMGZmM2U2Y2FhIiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjpDVHdOZzBra0IxRjhlMjdSQ3JJeUd1bzlJUEkvSW1xZ204VFIvL0liR0NzIiwiaXAiOiIxOTIuMC4yLjcifQ.KFtjATK-NCqWX1ewwOheR24KWLyOG56MaCJQc56KJfxsUdLsWSLGAt8xVnmse9U4w0cVIC-0Gfwl2T8imHAAAA"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 401,
+      "body": {
+       "detail": "authentication required"
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.refused",
+       "session_id": "",
+       "principal": "",
+       "tenant_id": null,
+       "session_tenant_id": null,
+       "detail": {
+        "reason": "signature"
+       }
+      }
+     ]
+    },
+    {
+     "what": "is laptop known",
+     "at": 1799999942,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQyLCJleHAiOjE3OTk5OTk5NzIsImp0aSI6IjU2Y2M2ZmE0ODk2NDMxN2Y5ODYxMTlmNGNjOTVlYWI0IiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6Q1R3Tmcwa2tCMUY4ZTI3UkNySXlHdW85SVBJL0ltcWdtOFRSLy9JYkdDcyIsImlwIjoiMTkyLjAuMi43In0.fEHHs7FHZpLRyBNJEQStQ7yA5MO1cv07Tpd5ZLn1_VjI53-7AxwhbcKx945Te27CqydiKpZdO1bmSxBmhcGl2w"
+     ],
+     "method": "POST",
+     "path": "/api/gateway/key",
+     "answer": {
+      "status": 503,
+      "body": {
+       "detail": "the server has just started: try again in a moment"
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.refused",
+       "session_id": "",
+       "principal": "",
+       "tenant_id": null,
+       "session_tenant_id": null,
+       "detail": {
+        "reason": "before_start",
+        "gateway": "office",
+        "fingerprint": "SHA256:CTwNg0kkB1F8e27RCrIyGuo9IPI/Imqgm8TR//IbGCs",
+        "address": "192.0.2.7",
+        "act": "key"
+       }
+      }
+     ]
+    },
+    {
+     "what": "the sessions for laptop through office",
+     "at": 1799999942,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQyLCJleHAiOjE3OTk5OTk5NzIsImp0aSI6IjJmNWMxMWM3MzVlMjRhNzNlNmM4MWYwNjVjZjU0N2Q4IiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjpDVHdOZzBra0IxRjhlMjdSQ3JJeUd1bzlJUEkvSW1xZ204VFIvL0liR0NzIiwiaXAiOiIxOTIuMC4yLjcifQ.43yIWCvZ7G4HVZOksao9Prkg2suyFwMu8JbflThwB0-VuZVR9nvlCrvqTQMengxBkJtYVCXbip4wYFV4wKGueQ"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 503,
+      "body": {
+       "detail": "the server has just started: try again in a moment"
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.refused",
+       "session_id": "",
+       "principal": "",
+       "tenant_id": null,
+       "session_tenant_id": null,
+       "detail": {
+        "reason": "before_start",
+        "gateway": "office",
+        "fingerprint": "SHA256:CTwNg0kkB1F8e27RCrIyGuo9IPI/Imqgm8TR//IbGCs",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "laptop opens public through office",
+     "at": 1799999942,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQyLCJleHAiOjE3OTk5OTk5NzIsImp0aSI6IjAzZjZkMjEyYmY3NTIyZGZlNThiNDk5YzI1ODlkYzM0IiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkNUd05nMGtrQjFGOGUyN1JDckl5R3VvOUlQSS9JbXFnbThUUi8vSWJHQ3MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6InB1YmxpYyJ9.udaK3DZLsmFgPQeKws4qFxhuUPYfLwOyVunppQSC8kI0aPZLFVm5GAKl-zd2IgjG-EBEEZdAC-Mxn1MYV03f4Q"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/public/term",
+     "answer": {
+      "refused": 503
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.refused",
+       "session_id": "public",
+       "principal": "",
+       "tenant_id": null,
+       "session_tenant_id": "acme",
+       "detail": {
+        "reason": "before_start",
+        "gateway": "office",
+        "fingerprint": "SHA256:CTwNg0kkB1F8e27RCrIyGuo9IPI/Imqgm8TR//IbGCs",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "the sessions for nobody through office",
+     "at": 1799999942,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQyLCJleHAiOjE3OTk5OTk5NzIsImp0aSI6ImE5NDA1NmQ4OWExNzM3NzVlZDA1MTQxZjgyYTU5YWRkIiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjpQTzFGVGpPY2kvV2Y0VS90eDVsY25OLzI1MkQ4Vk9WSHJEUkVEb2U5ZVVVIiwiaXAiOiIxOTIuMC4yLjcifQ.Bq2l2e9tQlWIlU_tTfL2lpu1Hr8Mf22V19SoczgGxR9nMxKh-UEFlsFX1Vsz69Elz6LQzEPFfKMoC1fjwZ1ZGQ"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 503,
+      "body": {
+       "detail": "the server has just started: try again in a moment"
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.refused",
+       "session_id": "",
+       "principal": "",
+       "tenant_id": null,
+       "session_tenant_id": null,
+       "detail": {
+        "reason": "before_start",
+        "gateway": "office",
+        "fingerprint": "SHA256:PO1FTjOci/Wf4U/tx5lcnN/252D8VOVHrDREDoe9eUU",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "forged",
+     "at": 1799999942,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQyLCJleHAiOjE3OTk5OTk5NzIsImp0aSI6IjU2MzU4ZmJmZDMxMmNkZTAyY2Y2MWIyYWE5ZmQ2ODBhIiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjpDVHdOZzBra0IxRjhlMjdSQ3JJeUd1bzlJUEkvSW1xZ204VFIvL0liR0NzIiwiaXAiOiIxOTIuMC4yLjcifQ.11jpyXCiLmLu3Nzzr_Tu0z_lkokJAleCNN5iQmXpbRPla8yFIOofcBmJi_7TGweJQuq5V3_pFKcQrVGKM2AAAA"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 401,
+      "body": {
+       "detail": "authentication required"
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.refused",
+       "session_id": "",
+       "principal": "",
+       "tenant_id": null,
+       "session_tenant_id": null,
+       "detail": {
+        "reason": "signature"
+       }
+      }
+     ]
+    },
+    {
+     "what": "is laptop known",
+     "at": 1799999943,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQzLCJleHAiOjE3OTk5OTk5NzMsImp0aSI6IjI4ZThlYWY4ZGJlZmQxNWM0Y2RlODVmNjQxYjNlZGM0IiwiYWN0Ijoia2V5IiwiZnAiOiJTSEEyNTY6Q1R3Tmcwa2tCMUY4ZTI3UkNySXlHdW85SVBJL0ltcWdtOFRSLy9JYkdDcyIsImlwIjoiMTkyLjAuMi43In0.FKOxhubiIfv61tb08ato4eGWdtD-Pab4RWp5g6WCW01I_-pFZHnjgz9gdATEZwwWP807bQZMxNlBXW7t2punWw"
+     ],
+     "method": "POST",
+     "path": "/api/gateway/key",
+     "answer": {
+      "status": 200,
+      "body": {
+       "known": true
+      }
+     },
+     "closed": [],
+     "audit": []
+    },
+    {
+     "what": "the sessions for laptop through office",
+     "at": 1799999943,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQzLCJleHAiOjE3OTk5OTk5NzMsImp0aSI6ImYxZThjYTNlNDJmOWM5ZjNhNzdiM2U1ODE4NzgzZGEwIiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjpDVHdOZzBra0IxRjhlMjdSQ3JJeUd1bzlJUEkvSW1xZ204VFIvL0liR0NzIiwiaXAiOiIxOTIuMC4yLjcifQ.JDtSGYRCOU8jUROkTnFQGqz6_pOACCmGISUwt-8nS9LrgVrSdwmqPqVQwbfCDsuKug6fiRCpHfjrTf-3usPT-g"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 200,
+      "body": {
+       "subject": "alice",
+       "role": "operator",
+       "sessions": [
+        {
+         "session_id": "alices",
+         "display_name": "Alice's"
+        },
+        {
+         "session_id": "operators",
+         "display_name": "Operators"
+        },
+        {
+         "session_id": "public",
+         "display_name": "Public"
+        }
+       ]
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "",
+       "principal": "alice",
+       "tenant_id": "acme",
+       "session_tenant_id": null,
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:CTwNg0kkB1F8e27RCrIyGuo9IPI/Imqgm8TR//IbGCs",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "laptop opens public through office",
+     "at": 1799999943,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQzLCJleHAiOjE3OTk5OTk5NzMsImp0aSI6Ijc0ZGUzMDEzOGIwNDIxZWE2YTk5ZjY5YWI1ZWRkZTFmIiwiYWN0Ijoib3BlbiIsImZwIjoiU0hBMjU2OkNUd05nMGtrQjFGOGUyN1JDckl5R3VvOUlQSS9JbXFnbThUUi8vSWJHQ3MiLCJpcCI6IjE5Mi4wLjIuNyIsInNpZCI6InB1YmxpYyJ9.-PP_locuomLc9x82bbWzVzciIdbpHT8Vjo8dtQ_FrPqMZpZEMv_9tOD-nIjSidW_gvTp06KBoGFRmAPiheM7Yw"
+     ],
+     "method": "WS",
+     "path": "/ws/browser/public/term",
+     "answer": {
+      "role": "operator"
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.login",
+       "session_id": "public",
+       "principal": "alice",
+       "tenant_id": "acme",
+       "session_tenant_id": "acme",
+       "detail": {
+        "role": "operator",
+        "gateway": "office",
+        "fingerprint": "SHA256:CTwNg0kkB1F8e27RCrIyGuo9IPI/Imqgm8TR//IbGCs",
+        "address": "192.0.2.7",
+        "act": "open"
+       }
+      }
+     ]
+    },
+    {
+     "what": "the sessions for nobody through office",
+     "at": 1799999943,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQzLCJleHAiOjE3OTk5OTk5NzMsImp0aSI6ImQ1NDZiMjc0NDFjM2I5NTVkODc4MDE3NDI0MzAyNmU4IiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjpQTzFGVGpPY2kvV2Y0VS90eDVsY25OLzI1MkQ4Vk9WSHJEUkVEb2U5ZVVVIiwiaXAiOiIxOTIuMC4yLjcifQ.Xl77SU5OPxPq-DsqsUDl-TGgc6XDYJff_WQmemZ52yEoZB9lACBTQLSLC-ZnpTXj-0HC93k8T7c8jcJjP1ExZA"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 401,
+      "body": {
+       "detail": "authentication required"
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.refused",
+       "session_id": "",
+       "principal": "",
+       "tenant_id": null,
+       "session_tenant_id": null,
+       "detail": {
+        "reason": "unknown_key",
+        "gateway": "office",
+        "fingerprint": "SHA256:PO1FTjOci/Wf4U/tx5lcnN/252D8VOVHrDREDoe9eUU",
+        "address": "192.0.2.7",
+        "act": "sessions"
+       }
+      }
+     ]
+    },
+    {
+     "what": "forged",
+     "at": 1799999943,
+     "authorization": [
+      "UtermGateway eyJhbGciOiJFUzI1NiIsInR5cCI6InV0ZXJtLWdhdGV3YXkrand0In0.eyJpc3MiOiJvZmZpY2UiLCJhdWQiOiJodHRwczovL3V0ZXJtLmV4YW1wbGUuY29tIiwiaWF0IjoxNzk5OTk5OTQzLCJleHAiOjE3OTk5OTk5NzMsImp0aSI6IjM1OGVhYWEwNWZmYTZhNjM0Y2RiZTU2N2Q3NjMzMGIyIiwiYWN0Ijoic2Vzc2lvbnMiLCJmcCI6IlNIQTI1NjpDVHdOZzBra0IxRjhlMjdSQ3JJeUd1bzlJUEkvSW1xZ204VFIvL0liR0NzIiwiaXAiOiIxOTIuMC4yLjcifQ.5Lk3Sj0W0JVZ5TWDEQLTp9jl35CJVb23T-zmwemDoXAiwgX30ppqJHKiIn3qtKnHn-a4VUZpVaF8knzb8HAAAA"
+     ],
+     "method": "GET",
+     "path": "/api/gateway/sessions",
+     "answer": {
+      "status": 401,
+      "body": {
+       "detail": "authentication required"
+      }
+     },
+     "closed": [],
+     "audit": [
+      {
+       "action": "gateway.refused",
+       "session_id": "",
+       "principal": "",
+       "tenant_id": null,
+       "session_tenant_id": null,
+       "detail": {
+        "reason": "signature"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
    "name": "who may register what",
-   "started_at": 1800000000,
+   "started_at": 1799999940,
    "auth": {
     "gateways": [
      {
@@ -9371,7 +9927,7 @@
   },
   {
    "name": "who sees and removes which keys",
-   "started_at": 1800000000,
+   "started_at": 1799999940,
    "auth": {
     "gateways": [
      {
@@ -10181,7 +10737,7 @@
   },
   {
    "name": "connections end with what let them in",
-   "started_at": 1800000000,
+   "started_at": 1799999940,
    "auth": {
     "gateways": [
      {
@@ -10856,7 +11412,7 @@
   },
   {
    "name": "a server without gateways",
-   "started_at": 1800000000,
+   "started_at": 1799999940,
    "auth": {
     "gateways": [],
     "ssh_key_max_idle_days": 30

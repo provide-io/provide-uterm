@@ -8,13 +8,12 @@
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { setTimeout as sleep } from "node:timers/promises";
 import { crc32, deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CLEAR_SCREEN, PROMPT } from "../../shell/output.ts";
 import { tokenFor, WORKER_TOKEN } from "../cf-callers.ts";
 import { loadGolden, must } from "../golden.ts";
-import { ASLEEP_AFTER_MS, LocalWorkerd, type Peer } from "./local-workerd.ts";
+import { LocalWorkerd, type Peer } from "./local-workerd.ts";
 
 const LOOPBACK = "127.0.0.1";
 const RECORDING = '{"version": 2, "width": 4, "height": 1}\n[0.0, "o", "a"]\n[0.1, "o", "b"]\n';
@@ -171,7 +170,7 @@ describe("a shell in the object", () => {
     const { id, browser } = await shell();
     browser.say({ type: "input", data: "sessions kill " });
     expect(await browser.next("term")).toMatchObject({ data: "sessions kill " });
-    await sleep(ASLEEP_AFTER_MS);
+    await app.asleep();
     expect(await run(browser, "clear")).toBe(`\r\n${PROMPT}`);
     expect(await said(browser, PROMPT)).toContain(CLEAR_SCREEN);
     browser.say({ type: "ping" });

@@ -33,6 +33,7 @@ from provide.uterm.server.bridge.fanout._models import FanOutGroup, FanOutResult
 from provide.uterm.server.bridge.hub.ext import without_secrets
 from provide.uterm.server.bridge.rest_helpers import PromptRegexError
 from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES, is_session_id_text
+from provide.uterm.server.json_bodies import json_object
 from provide.uterm.server.routes._helpers import finite_number, whole_number
 
 if TYPE_CHECKING:
@@ -64,23 +65,26 @@ async def _require_global_admin(request: Request) -> Any:
     return principal
 
 
-async def _json_object(request: Request) -> dict[str, Any]:
-    """The request body, which must be a JSON object; anything else is a 422."""
-    try:
-        body = await request.json()
-    except ValueError:
-        body = None
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=422, detail="request body must be a JSON object")
-    return body
+def _missing(key: str) -> HTTPException:
+    return HTTPException(status_code=422, detail=f"{key} is required")
 
 
-def _text(body: dict[str, Any], key: str, longest: int | None = None) -> str:
-    """The text field *key*, empty when absent; anything else in it, or too much, is a 422."""
-    value = body.get(key, "")
+def _text(body: dict[str, Any], key: str) -> str:
+    """The text field *key*; without one, or with anything else in it, it is a 422."""
+    if key not in body:
+        raise _missing(key)
+    value = body[key]
     if not isinstance(value, str):
         raise HTTPException(status_code=422, detail=f"{key} must be a string")
-    if longest is not None and len(value) > longest:
+    return value
+
+
+def _name(body: dict[str, Any], key: str, longest: int) -> str:
+    """The text field *key*, which names somebody or something: neither empty nor too long."""
+    value = _text(body, key)
+    if not value:
+        raise _missing(key)
+    if len(value) > longest:
         raise HTTPException(status_code=422, detail=f"{key} must be a string of at most {longest} characters")
     return value
 
@@ -140,13 +144,16 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
     async def create_group(request: Request) -> Any:
         principal = await _require_global_admin(request)
         ctrl = _get_controller(hub)
-        body = await _json_object(request)
+        body = await json_object(request)
         worker_ids = body.get("worker_ids", [])
         if not isinstance(worker_ids, list) or not all(isinstance(worker_id, str) for worker_id in worker_ids):
             raise HTTPException(status_code=422, detail="worker_ids must be a list of strings")
         if not all(map(_is_session_id, worker_ids)):
             raise HTTPException(status_code=422, detail="worker_ids must be a list of session ids")
-        name = _text(body, "name", _LONGEST_NAME)
+        # No route adds one later.
+        if not worker_ids:
+            raise _missing("worker_ids")
+        name = _name(body, "name", _LONGEST_NAME)
         mode = body.get("mode", "parallel")
         if mode not in ("parallel", "sequential"):
             raise HTTPException(status_code=422, detail="mode must be parallel or sequential")
@@ -252,7 +259,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
         existing = await ctrl.get_group(group_id, principal=_identity(principal))
         if existing is None:
             return JSONResponse({"error": "group not found"}, status_code=404)
-        body = await _json_object(request)
+        body = await json_object(request)
         data = _text(body, "data")
         quiesce_ms = _milliseconds(body, "quiesce_ms")
         max_response_ms = _milliseconds(body, "max_response_ms")
@@ -286,8 +293,8 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             return JSONResponse({"error": "group not found"}, status_code=404)
         if existing.created_by != _identity(principal):
             return JSONResponse({"error": "only the group creator can grant access"}, status_code=403)
-        body = await _json_object(request)
-        grantee = _text(body, "grantee", _LONGEST_GRANTEE)
+        body = await json_object(request)
+        grantee = _name(body, "grantee", _LONGEST_GRANTEE)
         # Somebody of the creator's own tenant: a name says nothing about another's.
         member = identity_in(principal.tenant_id, grantee)
         await ctrl.grant_access(group_id, member, principal=_identity(principal))

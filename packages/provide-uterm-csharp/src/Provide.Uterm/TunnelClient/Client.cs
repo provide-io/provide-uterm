@@ -6,6 +6,7 @@
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Provide.Uterm.TunnelClient;
 
@@ -19,6 +20,9 @@ public sealed class Client : IAsyncDisposable
     private readonly object _gate = new();
     private ClientWebSocket? _conn;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
+
+    /// <summary>The controls, the breaks of lines and paragraphs, and the marks of direction.</summary>
+    private const string UnseenPattern = @"[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]";
 
     public Client(string wsUrl, string token = "")
     {
@@ -128,6 +132,21 @@ public sealed class Client : IAsyncDisposable
 
         return ms.ToArray();
     }
+
+    /// <summary>
+    /// What the server said when it ended the tunnel; often nothing at all. It is shown in a
+    /// terminal, so without what one would act on or what would hide the text beside it.
+    /// </summary>
+    internal string WhyEnded
+    {
+        get
+        {
+            lock (_gate) return Regex.Replace(_conn?.CloseStatusDescription ?? "", UnseenPattern, "").Trim();
+        }
+    }
+
+    /// <summary>Read what comes, for nobody, until the tunnel has ended.</summary>
+    internal Task EndedAsync() => PtyShareSession.TypeAsync(() => RecvMessageAsync(), static _ => Task.CompletedTask);
 
     private ClientWebSocket Current()
     {
@@ -328,6 +347,9 @@ public sealed class PtyShareSession : IAsyncDisposable
     /// <summary>Done once the program that was started has ended.</summary>
     internal Task Ended => _proc!.WaitForExitAsync();
 
+    /// <summary>Done once the tunnel has ended, for which there has to be one.</summary>
+    internal Task TunnelEnded { get; private set; } = new TaskCompletionSource().Task;
+
     public PtyShareSession(string command = "/bin/sh")
     {
         Command = command;
@@ -340,17 +362,24 @@ public sealed class PtyShareSession : IAsyncDisposable
             .ConfigureAwait(false);
         if (tunnel is null) return;
         var keyboard = _proc!.StandardInput.BaseStream;
-        _ = TypeAsync(
+        TunnelEnded = TypeAsync(
             () => tunnel.RecvMessageAsync(ct),
             async typed =>
             {
-                await keyboard.WriteAsync(typed, ct).ConfigureAwait(false);
-                await keyboard.FlushAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    await keyboard.WriteAsync(typed, ct).ConfigureAwait(false);
+                    await keyboard.FlushAsync(ct).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is IOException or ObjectDisposedException)
+                {
+                    // The program reads no more. That is no end of the tunnel.
+                }
             });
     }
 
     /// <summary>
-    /// Type what comes on the terminal's own channel, until the tunnel or the program ends.
+    /// Type what comes on the terminal's own channel, until the tunnel ends.
     /// Every message is a frame: its header is not for the program, nor is another channel.
     /// </summary>
     internal static async Task TypeAsync(Func<Task<byte[]>> receive, Func<ReadOnlyMemory<byte>, Task> type)
@@ -364,7 +393,7 @@ public sealed class PtyShareSession : IAsyncDisposable
         }
         catch (Exception error) when (error is WebSocketException or IOException or InvalidOperationException or OperationCanceledException)
         {
-            // Nobody types any more, or nobody reads it.
+            // Nobody types any more.
         }
     }
 

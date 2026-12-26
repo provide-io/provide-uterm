@@ -343,6 +343,9 @@ public sealed partial class HijackLeaseManager
         return (result.Ok, result.Reason);
     }
 
+    /// <summary>A step is for the agent of a worker, and a tunnel has none.</summary>
+    internal const string TunnelNotStepped = "a tunnel cannot be stepped";
+
     /// <summary>Atomically authorize and deliver a control frame for the exact REST lease.</summary>
     public Task<(bool Ok, string Reason, double? LeaseExpiresAt)> SendRestControlAsync(
         string workerId,
@@ -353,13 +356,15 @@ public sealed partial class HijackLeaseManager
             workerId,
             hijackId,
             ControlChannelCodec.EncodeControlFrame(message),
-            ct);
+            ct,
+            isForAgent: true);
 
     private async Task<(bool Ok, string Reason, double? LeaseExpiresAt)> SendRestPayloadAsync(
         string workerId,
         string hijackId,
         string payload,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool isForAgent = false)
     {
         PendingInputSend? pending = null;
         while (true)
@@ -384,6 +389,10 @@ public sealed partial class HijackLeaseManager
                 else if (st.WorkerWs is null)
                 {
                     return (false, "no_worker", null);
+                }
+                else if (isForAgent && st.IsTunnelWorker)
+                {
+                    return (false, TunnelNotStepped, null);
                 }
                 else if (st.InputSendPending is not null)
                 {

@@ -384,7 +384,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
             raise HTTPException(status_code=403, detail="insufficient privileges")
         label = str(payload.get("label", "")).strip()
         if not label:
-            raise HTTPException(status_code=400, detail="label is required")
+            raise HTTPException(status_code=422, detail="label is required")
         severity = str(payload.get("severity", "info"))
         if severity not in ("info", "warning", "high", "critical"):
             raise HTTPException(status_code=400, detail=f"invalid severity: {severity}")

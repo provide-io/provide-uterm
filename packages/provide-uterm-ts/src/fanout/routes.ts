@@ -32,7 +32,8 @@ import {
   groupFields,
   LONGEST_GRANTEE,
   millisecondsField,
-  neededText,
+  nameField,
+  textField,
   UnusableBodyError,
 } from "./request-fields.ts";
 
@@ -149,14 +150,14 @@ function refusal(status: number, message: string): RouteResponse {
   return { status, body: { error: message } };
 }
 
-/** A handler whose caller is told, with a 422 in the shape of the reference's framework, what is wrong with a body. */
+/** A handler whose caller is told, in the shape of the reference's framework, what is wrong with a body. */
 function namingUnusable<Args extends unknown[]>(
   handler: (...args: Args) => Promise<RouteResponse>,
 ): (...args: Args) => Promise<RouteResponse> {
   return (...args) =>
     handler(...args).catch((error: unknown) => {
       if (error instanceof UnusableBodyError) {
-        return { status: 422, body: { detail: error.message } };
+        return { status: error.status, body: { detail: error.message } };
       }
       throw error;
     });
@@ -384,7 +385,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
         return refusal(404, "group not found");
       }
       const fields = fieldsOf(request.body);
-      const data = neededText(fields, "data");
+      const data = textField(fields, "data");
       // Left unset rather than defaulted: unset means "use the group's own",
       // which is not the same as zero.
       const result = await ctrl.send(groupId, data, authorized, {
@@ -416,7 +417,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (existing.createdBy !== person) {
         return refusal(403, "only the group creator can grant access");
       }
-      const grantee = neededText(fieldsOf(request.body), "grantee", LONGEST_GRANTEE);
+      const grantee = nameField(fieldsOf(request.body), "grantee", LONGEST_GRANTEE);
       // Somebody of the creator's own tenant: a name says nothing about another's.
       await ctrl.grantAccess(groupId, identityIn(authorized.tenant_id, grantee), person);
       record("fanout.grant_access", principal, { group_id: groupId, grantee });

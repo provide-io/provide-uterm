@@ -101,6 +101,7 @@ public sealed partial class UtermServer
             ["lease_s"] = leaseS,
         });
         await _deps.Hub.BroadcastHijackStateAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
+        await EndWithTheRightAsync(ctx, workerId, hijackId).ConfigureAwait(false);
 
         return Results.Json(new
         {
@@ -126,6 +127,7 @@ public sealed partial class UtermServer
         var leaseS = StateStore.ClampLease(Int(body, "lease_s", 90));
         var newExpires = _deps.Hub.ExtendHijackLease(workerId, hijackId, hs.Owner, leaseS, _clock.Monotonic());
         if (newExpires is null) return BridgeError(404, "Invalid or expired hijack session.");
+        CarryOver(ctx, workerId, hijackId);
 
         _deps.Hub.AppendEventData(workerId, "hijack_heartbeat", new Dictionary<string, object?>
         {
@@ -222,6 +224,7 @@ public sealed partial class UtermServer
                 : BridgeError(409, "No worker connected for this session.");
         }
 
+        CarryOver(ctx, workerId, hijackId);
         _deps.Hub.AppendEventData(workerId, "hijack_send", new Dictionary<string, object?>
         {
             ["hijack_id"] = hijackId,
@@ -264,18 +267,21 @@ public sealed partial class UtermServer
         {
             ["type"] = "control",
             ["action"] = "step",
-            ["hijack_id"] = hijackId,
+            ["owner"] = _deps.Hub.GetRestSession(workerId, hijackId)?.Owner,
+            ["lease_s"] = 0,
             ["ts"] = _clock.Wall(),
         }, ctx.RequestAborted).ConfigureAwait(false);
         if (!sent)
         {
-            if (reason == "invalid_hijack")
+            return reason switch
             {
-                return BridgeError(404, "Invalid or expired hijack session.");
-            }
-            return BridgeError(409, "No worker connected for this session.");
+                "invalid_hijack" => BridgeError(404, "Invalid or expired hijack session."),
+                HijackLeaseManager.TunnelNotStepped => BridgeError(409, reason),
+                _ => BridgeError(409, "No worker connected for this session."),
+            };
         }
 
+        CarryOver(ctx, workerId, hijackId);
         _deps.Hub.AppendEventData(workerId, "hijack_step", new Dictionary<string, object?>
         {
             ["hijack_id"] = hijackId,
@@ -306,20 +312,28 @@ public sealed partial class UtermServer
             return BridgeError(403, "Not the lease owner.");
         }
 
-        var (released, _) = await _deps.Hub.ReleaseRestHijackAsync(
-            workerId, hijackId, ctx.RequestAborted).ConfigureAwait(false);
-        if (!released)
-        {
-            return BridgeError(404, "Invalid or expired hijack session.");
-        }
+        return await EndLeaseAsync(workerId, hijackId, ctx.RequestAborted).ConfigureAwait(false)
+            ? Results.Json(new { ok = true, worker_id = workerId, hijack_id = hijackId }, JsonOpts)
+            : BridgeError(404, "Invalid or expired hijack session.");
+    }
 
+    /// <summary>
+    /// Take a lease back that was taken over HTTP, and let the worker go on unless somebody else
+    /// holds it: by whoever releases it, or with the right to it. False if it had ended.
+    /// </summary>
+    private async Task<bool> EndLeaseAsync(string workerId, string hijackId, CancellationToken cancellationToken)
+    {
+        var owner = _deps.Hub.GetRestSession(workerId, hijackId)?.Owner;
+        var (released, _) = await _deps.Hub.ReleaseRestHijackAsync(workerId, hijackId, cancellationToken).ConfigureAwait(false);
+        if (!released) return false;
         _deps.Hub.AppendEventData(workerId, "hijack_released", new Dictionary<string, object?>
         {
             ["hijack_id"] = hijackId,
+            ["owner"] = owner,
         });
         _deps.Hub.EmitTelemetry("hijack.released", workerId, metadata: new Dictionary<string, object?> { ["hijack_type"] = "rest" });
-        await _deps.Hub.BroadcastHijackStateAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(new { ok = true, worker_id = workerId, hijack_id = hijackId }, JsonOpts);
+        await _deps.Hub.BroadcastHijackStateAsync(workerId, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>

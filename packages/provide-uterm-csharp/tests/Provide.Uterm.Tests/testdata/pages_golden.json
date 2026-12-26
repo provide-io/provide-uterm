@@ -4,6 +4,7 @@
       "kind": "dashboard",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -24,6 +25,7 @@
       "kind": "dashboard",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -36,6 +38,7 @@
       "kind": "dashboard",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": null,
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
@@ -44,6 +47,7 @@
       "kind": "dashboard",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {},
       "vanilla": {},
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
@@ -52,6 +56,7 @@
       "kind": "dashboard",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": "text"
       },
@@ -64,6 +69,7 @@
       "kind": "dashboard",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": "text"
@@ -78,6 +84,7 @@
       "kind": "dashboard",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": ""
@@ -94,6 +101,7 @@
       "kind": "dashboard",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": [
@@ -108,6 +116,7 @@
       "kind": "dashboard",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "m'<&>\".js",
@@ -128,6 +137,7 @@
       "kind": "connect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -148,6 +158,7 @@
       "kind": "connect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -160,6 +171,7 @@
       "kind": "connect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": null,
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
@@ -168,6 +180,7 @@
       "kind": "connect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {},
       "vanilla": {},
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"connect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
@@ -176,6 +189,7 @@
       "kind": "connect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": "text"
       },
@@ -188,6 +202,7 @@
       "kind": "connect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": "text"
@@ -202,6 +217,7 @@
       "kind": "connect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": ""
@@ -218,6 +234,7 @@
       "kind": "connect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": [
@@ -232,6 +249,7 @@
       "kind": "connect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "m'<&>\".js",
@@ -252,6 +270,7 @@
       "kind": "session",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -272,6 +291,7 @@
       "kind": "session",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -284,6 +304,7 @@
       "kind": "session",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": null,
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/hijack.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
@@ -292,6 +313,7 @@
       "kind": "session",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {},
       "vanilla": {},
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/hijack.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"session\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"user\", \"share_role\": null}</script></body></html>"
@@ -300,6 +322,7 @@
       "kind": "session",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": "text"
       },
@@ -312,6 +335,7 @@
       "kind": "session",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": "text"
@@ -326,6 +350,7 @@
       "kind": "session",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": ""
@@ -342,6 +367,7 @@
       "kind": "session",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": [
@@ -356,6 +382,7 @@
       "kind": "session",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "m'<&>\".js",
@@ -376,6 +403,7 @@
       "kind": "operator",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -396,6 +424,7 @@
       "kind": "operator",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -408,6 +437,7 @@
       "kind": "operator",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": null,
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/hijack.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"operator\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
@@ -416,6 +446,7 @@
       "kind": "operator",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {},
       "vanilla": {},
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/_terminal/hijack.js'></script><body><uterm-session id='app-root'></uterm-session><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"operator\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
@@ -424,6 +455,7 @@
       "kind": "operator",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": "text"
       },
@@ -436,6 +468,7 @@
       "kind": "operator",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": "text"
@@ -450,6 +483,7 @@
       "kind": "operator",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": ""
@@ -466,6 +500,7 @@
       "kind": "operator",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": [
@@ -480,6 +515,7 @@
       "kind": "operator",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "m'<&>\".js",
@@ -500,6 +536,7 @@
       "kind": "replay",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -520,6 +557,7 @@
       "kind": "replay",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -532,6 +570,7 @@
       "kind": "replay",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": null,
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
@@ -540,6 +579,7 @@
       "kind": "replay",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {},
       "vanilla": {},
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
@@ -548,6 +588,7 @@
       "kind": "replay",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": "text"
       },
@@ -560,6 +601,7 @@
       "kind": "replay",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": "text"
@@ -574,6 +616,7 @@
       "kind": "replay",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": ""
@@ -590,6 +633,7 @@
       "kind": "replay",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": [
@@ -604,6 +648,7 @@
       "kind": "replay",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "m'<&>\".js",
@@ -624,6 +669,7 @@
       "kind": "inspect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -644,6 +690,7 @@
       "kind": "inspect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -656,6 +703,7 @@
       "kind": "inspect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": null,
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"inspect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
@@ -664,6 +712,7 @@
       "kind": "inspect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {},
       "vanilla": {},
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"inspect\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
@@ -672,6 +721,7 @@
       "kind": "inspect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": "text"
       },
@@ -684,6 +734,7 @@
       "kind": "inspect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": "text"
@@ -698,6 +749,7 @@
       "kind": "inspect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": ""
@@ -714,6 +766,7 @@
       "kind": "inspect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": [
@@ -728,6 +781,7 @@
       "kind": "inspect",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "m'<&>\".js",
@@ -748,6 +802,7 @@
       "kind": "ssh-keys",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -768,6 +823,7 @@
       "kind": "ssh-keys",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -780,6 +836,7 @@
       "kind": "ssh-keys",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": null,
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"ssh-keys\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
@@ -788,6 +845,7 @@
       "kind": "ssh-keys",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {},
       "vanilla": {},
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"ssh-keys\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\"}</script></body></html>"
@@ -796,6 +854,7 @@
       "kind": "ssh-keys",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": "text"
       },
@@ -808,6 +867,7 @@
       "kind": "ssh-keys",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": "text"
@@ -822,6 +882,7 @@
       "kind": "ssh-keys",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": ""
@@ -838,6 +899,7 @@
       "kind": "ssh-keys",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "css": [
@@ -852,6 +914,7 @@
       "kind": "ssh-keys",
       "title": "Lab",
       "ui": {},
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "m'<&>\".js",
@@ -875,6 +938,7 @@
         "app_path": "/",
         "assets_path": "/static"
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -897,6 +961,7 @@
       "ui": {
         "app_path": "/ui/"
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -920,6 +985,7 @@
         "xterm_cdn_integrity": "sha384-abc",
         "fitaddon_cdn_integrity": "sha384-d'ef"
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -944,6 +1010,7 @@
         "fitaddon_cdn": "",
         "fonts_cdn": ""
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -967,6 +1034,7 @@
         "xterm_cdn": "/v'endor",
         "fonts_cdn": "https://fonts.example/css?a=1&b=2"
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -990,6 +1058,7 @@
         "app_path": "/",
         "assets_path": "/static"
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -1012,6 +1081,7 @@
       "ui": {
         "app_path": "/ui/"
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -1035,6 +1105,7 @@
         "xterm_cdn_integrity": "sha384-abc",
         "fitaddon_cdn_integrity": "sha384-d'ef"
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -1059,6 +1130,7 @@
         "fitaddon_cdn": "",
         "fonts_cdn": ""
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -1082,6 +1154,7 @@
         "xterm_cdn": "/v'endor",
         "fonts_cdn": "https://fonts.example/css?a=1&b=2"
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -1105,6 +1178,7 @@
         "app_path": "/",
         "assets_path": "/static"
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -1127,6 +1201,7 @@
       "ui": {
         "app_path": "/ui/"
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -1150,6 +1225,7 @@
         "xterm_cdn_integrity": "sha384-abc",
         "fitaddon_cdn_integrity": "sha384-d'ef"
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -1174,6 +1250,7 @@
         "fitaddon_cdn": "",
         "fonts_cdn": ""
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -1197,6 +1274,7 @@
         "xterm_cdn": "/v'endor",
         "fonts_cdn": "https://fonts.example/css?a=1&b=2"
       },
+      "gateway": false,
       "vite": {
         "src/main.tsx": {
           "file": "assets/main-1.js",
@@ -1217,6 +1295,7 @@
       "kind": "connect",
       "title": "</script><!--<script>",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -1229,6 +1308,7 @@
       "kind": "connect",
       "title": "a & 'b' \"c\"",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -1241,6 +1321,7 @@
       "kind": "connect",
       "title": "h\u00e9llo \u2713 \ud83d\ude00",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -1253,6 +1334,7 @@
       "kind": "connect",
       "title": "",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -1265,6 +1347,7 @@
       "kind": "session",
       "title": "</script><!--<script>",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -1277,6 +1360,7 @@
       "kind": "session",
       "title": "a & 'b' \"c\"",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -1289,6 +1373,7 @@
       "kind": "session",
       "title": "h\u00e9llo \u2713 \ud83d\ude00",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -1301,6 +1386,7 @@
       "kind": "session",
       "title": "",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -1313,6 +1399,7 @@
       "kind": "replay",
       "title": "</script><!--<script>",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -1325,6 +1412,7 @@
       "kind": "replay",
       "title": "a & 'b' \"c\"",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -1337,6 +1425,7 @@
       "kind": "replay",
       "title": "h\u00e9llo \u2713 \ud83d\ude00",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -1349,6 +1438,7 @@
       "kind": "replay",
       "title": "",
       "ui": {},
+      "gateway": false,
       "vite": null,
       "vanilla": {
         "src/hijack.ts": {
@@ -1356,6 +1446,51 @@
         }
       },
       "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title> Replay</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"replay\", \"title\": \"\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"session_id\": \"s-1\", \"surface\": \"operator\", \"share_role\": null}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {},
+      "gateway": true,
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/_terminal/assets/a.css'><link rel='stylesheet' href='/_terminal/assets/b.css'><script type='module' src='/_terminal/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"/app\", \"assets_path\": \"/_terminal\", \"ssh_keys\": true}</script></body></html>"
+    },
+    {
+      "kind": "dashboard",
+      "title": "Lab",
+      "ui": {
+        "app_path": "/",
+        "assets_path": "/static"
+      },
+      "gateway": true,
+      "vite": {
+        "src/main.tsx": {
+          "file": "assets/main-1.js",
+          "css": [
+            "assets/a.css",
+            "assets/b.css"
+          ]
+        }
+      },
+      "vanilla": {
+        "src/hijack.ts": {
+          "file": "assets/hijack-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>Lab</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><link rel='stylesheet' href='/static/assets/a.css'><link rel='stylesheet' href='/static/assets/b.css'><script type='module' src='/static/assets/main-1.js'></script><body><div id='app-root'></div><noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript><script type='application/json' id='app-bootstrap'>{\"page_kind\": \"dashboard\", \"title\": \"Lab\", \"app_path\": \"\", \"assets_path\": \"/static\", \"ssh_keys\": true}</script></body></html>"
     }
   ],
   "cookies": [

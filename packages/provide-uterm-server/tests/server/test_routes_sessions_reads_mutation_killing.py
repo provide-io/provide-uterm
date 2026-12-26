@@ -126,18 +126,18 @@ async def _annotate(payload: dict[str, Any], *, registry: Any = None, hub: Any =
 
 class TestAnnotateValidation:
     @pytest.mark.parametrize("label", ["", "   "])
-    async def test_a_blank_label_is_a_400(self, label: str) -> None:
+    async def test_a_blank_label_is_a_422(self, label: str) -> None:
         with pytest.raises(HTTPException) as exc:
             await _annotate({"label": label})
 
-        assert exc.value.status_code == 400
+        assert exc.value.status_code == 422
         assert exc.value.detail == "label is required"
 
-    async def test_a_missing_label_is_a_400(self) -> None:
+    async def test_a_missing_label_is_a_422(self) -> None:
         with pytest.raises(HTTPException) as exc:
             await _annotate({})
 
-        assert exc.value.status_code == 400
+        assert exc.value.status_code == 422
         assert exc.value.detail == "label is required"
 
     @pytest.mark.parametrize("severity", ["info", "warning", "high", "critical"])

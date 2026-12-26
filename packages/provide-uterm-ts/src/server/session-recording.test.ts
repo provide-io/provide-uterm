@@ -27,6 +27,7 @@ import {
 } from "../recording/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { noopLogger } from "../telemetry/index.ts";
+import { expectLinear } from "../testing/cpu-time.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { WebhookRecordingStore } from "./recording-webhook.ts";
 import {
@@ -412,8 +413,18 @@ describe("recognising a password prompt", () => {
     ["Password:\n$ ", false],
     ["login:", false],
     ["", false],
+    ["Password:\n \n", true],
+    ["PASSPHRASE for: x:  ", true],
+    ["pa\u017fsword:", true],
+    ["password:\ufeff", false],
+    ["password", false],
+    ["password\nname:", false],
   ])("%j is a prompt: %s", (screen, expected) => {
     expect(atPasswordPrompt(screen)).toBe(expected);
+  });
+
+  it.each(["password ", " "])("takes time by the length of a screen of many %j, and no more", (again) => {
+    expectLinear((screen) => atPasswordPrompt(`${screen}!`), again);
   });
 });
 

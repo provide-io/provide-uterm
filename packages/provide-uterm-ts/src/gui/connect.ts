@@ -27,6 +27,8 @@ export interface ConnectOptions {
   connect?: ((address: string, port: number) => Promise<Duplex>) | undefined;
   /** Certificates to trust instead of the platform's. */
   ca?: string | undefined;
+  /** Aborted when it takes too long: no more is dialled then, and what is connected is closed. */
+  over?: AbortSignal | undefined;
 }
 
 /**
@@ -43,8 +45,18 @@ export async function connectConsole(
   to: ConsoleAddress,
   options: ConnectOptions,
 ): Promise<Duplex> {
-  const connect = options.connect ?? ((address, port) => dialTcp(address, port, to.connectTimeoutS));
-  const connection = await dialFirst(addresses, (address) => connect(address, to.port));
+  const { over } = options;
+  const connect = options.connect ?? ((address, port) => dialTcp(address, port, to.connectTimeoutS, over));
+  const connection = await dialFirst(addresses, async (address) => {
+    over?.throwIfAborted();
+    const connected = await connect(address, to.port);
+    if (over?.aborted) {
+      connected.destroy();
+    }
+    return connected;
+  });
+  over?.throwIfAborted();
+  over?.addEventListener("abort", () => connection.destroy(over.reason as Error), { once: true });
   if (!to.tls) {
     return connection;
   }

@@ -18,7 +18,15 @@ import { pyFloat, pyInt } from "../pycompat/index.ts";
 import { isSessionId } from "../serverconfig/index.ts";
 
 /** A request body that cannot be used. Its message is written for the caller. */
-export class UnusableBodyError extends Error {}
+export class UnusableBodyError extends Error {
+  /** What the caller is answered with. */
+  readonly status: number;
+
+  constructor(message: string, status = 422) {
+    super(message);
+    this.status = status;
+  }
+}
 
 /** The fields of a request body. */
 export type BodyFields = Readonly<Record<string, unknown>>;
@@ -44,31 +52,39 @@ const LONGEST_NAME = 200;
 /** The longest subject a group is shared with, in characters. */
 export const LONGEST_GRANTEE = 1024;
 
-/** The fields of `body`, which has to be a JSON object. */
+/** The fields of `body`, which has to be a JSON object, or is what is wrong with it. */
 export function fieldsOf(body: unknown): BodyFields {
+  if (body instanceof UnusableBodyError) {
+    throw body;
+  }
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new UnusableBodyError("request body must be a JSON object");
   }
   return body as BodyFields;
 }
 
-/** The text field `name`, empty when absent, and of at most `longest` characters. */
-export function textField(fields: BodyFields, name: string, longest = Number.POSITIVE_INFINITY): string {
-  const { [name]: value = "" } = fields;
+const missing = (name: string) => new UnusableBodyError(`${name} is required`);
+
+/** The text field `name`. */
+export function textField(fields: BodyFields, name: string): string {
+  const { [name]: value } = fields;
+  if (value === undefined) {
+    throw missing(name);
+  }
   if (typeof value !== "string") {
     throw new UnusableBodyError(`${name} must be a string`);
-  }
-  if ([...value].length > longest) {
-    throw new UnusableBodyError(`${name} must be a string of at most ${longest} characters`);
   }
   return value;
 }
 
-/** The text field `name`, which has to say something. */
-export function neededText(fields: BodyFields, name: string, longest?: number): string {
-  const value = textField(fields, name, longest);
+/** The text field `name`, which names somebody or something: neither empty nor of more than `longest` characters. */
+export function nameField(fields: BodyFields, name: string, longest: number): string {
+  const value = textField(fields, name);
   if (value === "") {
-    throw new UnusableBodyError(`${name} is required`);
+    throw missing(name);
+  }
+  if ([...value].length > longest) {
+    throw new UnusableBodyError(`${name} must be a string of at most ${longest} characters`);
   }
   return value;
 }
@@ -124,7 +140,11 @@ export function groupFields(fields: BodyFields): GroupFields {
   if (!workerIds.every(isSessionId)) {
     throw new UnusableBodyError("worker_ids must be a list of session ids");
   }
-  const name = textField(fields, "name", LONGEST_NAME);
+  // No route adds one later.
+  if (workerIds.length === 0) {
+    throw missing("worker_ids");
+  }
+  const name = nameField(fields, "name", LONGEST_NAME);
   const { mode = "parallel", stop_on_first_error: stopOnFirstError = false } = fields;
   if (mode !== "parallel" && mode !== "sequential") {
     throw new UnusableBodyError("mode must be parallel or sequential");

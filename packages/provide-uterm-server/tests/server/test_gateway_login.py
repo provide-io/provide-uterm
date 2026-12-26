@@ -32,6 +32,7 @@ from .gateway_helpers import (
     KEYS,
     NOW,
     PERSON_ADDRESS,
+    STARTED_AT,
     Server,
     fingerprint,
     person,
@@ -298,7 +299,6 @@ SPOILED: dict[str, tuple[str, Callable[[Server], Any]]] = {
         lambda server: {"authorization": "Bearer whatever, " + _with(server)["authorization"]},
     ),
     "expired": ("expired", lambda server: server.make_pass("sessions", now=NOW - 3600)),
-    "from the time before the start": ("before_start", lambda server: server.make_pass("sessions", now=NOW - 1)),
     "nothing": ("malformed", lambda _server: {"authorization": "UtermGateway"}),
 }
 
@@ -325,6 +325,18 @@ def test_a_pass_is_good_once(server: Server) -> None:
     answer = server.client.get("/api/gateway/sessions", headers=used)
     assert (answer.status_code, answer.json()) == REFUSED
     assert refusals(server) == ["used"]
+
+
+def test_a_server_that_has_just_started_asks_for_a_moment(server: Server) -> None:
+    server.add_key(ALICE)
+    early = (503, {"detail": "the server has just started: try again in a moment"})
+    # Not 401: a gateway would tell somebody whose session it wants to open again that they are not let in.
+    for method, act in (("GET", "sessions"), ("POST", "key")):
+        answer = server.client.request(method, f"/api/gateway/{act}", headers=server.make_pass(act, now=STARTED_AT + 2))
+        assert (answer.status_code, answer.json()) == early
+    headers = server.make_pass("open", session_id="public", now=STARTED_AT + 2)
+    assert socket_refusal(server, "/ws/browser/public/term", headers) == early
+    assert refusals(server) == ["before_start"] * 3
 
 
 def test_a_pass_opens_the_one_session_it_names(server: Server) -> None:
@@ -747,7 +759,7 @@ def test_a_person_who_is_gone_need_not_be_told(server: Server) -> None:
 
 
 async def test_an_identity_provider_is_never_shown_a_pass() -> None:
-    """Each keystroke is judged anew, but the person came with a pass, which is good once."""
+    """Each keystroke is judged anew, but a pass is good once."""
     from provide.uterm.server.bridge.hub.core import TermHub
 
     provider = mock.AsyncMock()
@@ -756,11 +768,6 @@ async def test_an_identity_provider_is_never_shown_a_pass() -> None:
     ws: Any = SimpleNamespace(state=SimpleNamespace(uterm_principal=through))
     assert (await hub.prepare_policy_context(ws, "public")).client_id == "alice"
     provider.resolve_principal.assert_not_called()
-
-    provider.resolve_principal.return_value = Principal(subject_id="alicia")
-    ws.state.uterm_principal = Principal(subject_id="alice", claims={"gateway": "office"})
-    assert (await hub.prepare_policy_context(ws, "public")).client_id == "alicia"
-    provider.resolve_principal.assert_awaited_once_with(ws)
 
 
 def test_the_page_of_sessions_is_in_the_order_of_their_ids() -> None:

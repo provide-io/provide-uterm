@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +21,10 @@ from provide.uterm.server.auth import Principal
 from provide.uterm.server.config import config_from_mapping, default_server_config, load_server_config
 from provide.uterm.server.models import AuthConfig, RecordingConfig, SessionDefinition, validation_error_message
 from provide.uterm.server.policy import SessionPolicyResolver
+
+ADDRESSES = json.loads(
+    (Path(__file__).parents[3] / "provide-uterm-ts/testdata/configloader_golden.json").read_text(encoding="utf-8")
+)["addresses"]
 
 
 def _load_config_schema_by_source_path() -> ModuleType:
@@ -43,6 +49,26 @@ def test_default_server_config_has_demo_session() -> None:
     assert len(config.sessions) == 1
     assert config.sessions[0].session_id == "provide-shell"
     assert config.sessions[0].connector_type == "shell"
+
+
+@pytest.mark.parametrize("row", ADDRESSES, ids=lambda row: row["name"])
+def test_the_address_follows_where_the_server_listens(row: dict[str, Any]) -> None:
+    server = config_from_mapping({"server": row["server"]}).server
+    assert (server.public_base_url, server.names_public_address) == (row["public_base_url"], row["written_out"])
+
+
+def test_the_rows_of_an_address_say_what_was_decided() -> None:
+    assert {row["name"]: row["public_base_url"] for row in ADDRESSES if not row["written_out"]} == {
+        "nothing said": "http://127.0.0.1:8780",
+        "a port": "http://127.0.0.1:9000",
+        "a port as text": "http://127.0.0.1:9000",
+        "a host": "http://uterm.internal:8780",
+        "every address": "http://0.0.0.0:9000",
+        "an IPv6 address": "http://[::1]:9000",
+        "every IPv6 address": "http://[::]:8780",
+        "written out as nothing": "http://uterm.internal:8780",
+    }
+    assert all(row["public_base_url"] == row["server"]["public_base_url"] for row in ADDRESSES if row["written_out"])
 
 
 def test_builtin_connector_type_validates_when_registry_is_partially_populated(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -326,7 +352,7 @@ def test_partial_server_override_preserves_sibling_defaults() -> None:
 
     assert config.server.port == 9999
     assert config.server.host == default_server_config().server.host
-    assert config.server.public_base_url == default_server_config().server.public_base_url
+    assert config.server.title == default_server_config().server.title
 
 
 def test_partial_ui_override_preserves_sibling_defaults() -> None:

@@ -133,6 +133,7 @@ public sealed partial class UtermServer
 
             DropTunnelTokens(def.SessionId);
             _deps.Registry.Upsert(def);
+            _visits.SessionCreated(def.SessionId);
             return null;
         }
     }
@@ -398,6 +399,7 @@ public sealed partial class UtermServer
             DropTunnelTokens(sessionId);
             (_deps.Webhooks ?? _lazyWebhooks)?.UnregisterSession(sessionId);
             _deps.Hub.Registry.EndSession(sessionId);
+            _visits.SessionChanged(sessionId);
             await StopLiveConnectorAsync(sessionId).ConfigureAwait(false);
             await RetireSessionRecordingAsync(sessionId).ConfigureAwait(false);
             return existed;
