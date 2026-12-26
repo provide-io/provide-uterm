@@ -4,7 +4,7 @@
 //
 
 import { describe, expect, it } from "vitest";
-import { MANAGER_CONFIG_DEFAULTS, MAX_AGENTS_LIMIT, type ManagerConfig, managerConfig } from "./config.ts";
+import { MANAGER_CONFIG_DEFAULTS, MAX_AGENTS_LIMIT, MAX_WAIT_S, type ManagerConfig, managerConfig } from "./config.ts";
 
 describe("the configuration of the manager", () => {
   it("is the defaults unless something else is given", () => {
@@ -19,6 +19,8 @@ describe("the configuration of the manager", () => {
   it("has a directory for each kind of file", () => {
     const { log_dir, timeseries_dir } = MANAGER_CONFIG_DEFAULTS;
     expect(managerConfig({ log_dir: "", timeseries_dir: "" })).toMatchObject({ log_dir, timeseries_dir });
+    expect(managerConfig({ save_interval_s: 0 }).save_interval_s).toBe(60);
+    expect(() => managerConfig({ save_interval_s: Number.NaN })).toThrow("save_interval_s");
     expect(managerConfig({ log_dir: "a", timeseries_dir: "b" })).toMatchObject({ log_dir: "a", timeseries_dir: "b" });
   });
 
@@ -53,14 +55,21 @@ describe("the configuration of the manager", () => {
     ["health_check_interval_s", -1],
     ["save_interval_s", Number.POSITIVE_INFINITY],
     ["worker_rlimit_as_mb", 0.5],
+    ["auto_shutdown_grace_s", MAX_WAIT_S + 1],
+    ["timeseries_interval_s", -1],
+    ["spawn_policy_webhook_timeout_s", -1],
+    ["worker_rlimit_nofile_soft", -1],
+    ["worker_rlimit_nofile_hard", -1],
+    ["worker_rlimit_cpu_s", -1],
     ["auth_token_env_var", "A B"],
+    ["auth_worker_token_env_var", ""],
     ["worker_env_prefix", ""],
   ])("refuses a %s of %j, and does not repeat it", (name, value) => {
     expect(() => managerConfig({ [name]: value })).toThrow(new RegExp(`^${name} must be [^"]*$`));
   });
 
   it("takes the largest there may be", () => {
-    const most = { port: 65_535, max_agents: MAX_AGENTS_LIMIT, auto_shutdown_grace_s: 365 * 86_400 };
+    const most = { port: 65_535, max_agents: MAX_AGENTS_LIMIT, auto_shutdown_grace_s: MAX_WAIT_S };
     expect(managerConfig(most)).toMatchObject(most);
   });
 

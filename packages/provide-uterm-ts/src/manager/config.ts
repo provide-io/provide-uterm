@@ -96,11 +96,11 @@ export const MANAGER_CONFIG_DEFAULTS: Readonly<ManagerConfig> = {
   auth_public_prefixes: ["/static/", "/hijack/assets/"],
 };
 
-/** What is somewhere even when it is said to be nowhere. */
-const DIRECTORIES: ReadonlySet<string> = new Set(["timeseries_dir", "log_dir"]);
+/** What is as usual when it is nothing. */
+const NEVER_NOTHING: ReadonlySet<string> = new Set(["timeseries_dir", "log_dir", "save_interval_s"]);
 
-/** The longest an interval or a wait may be, in seconds: a year. */
-const MAX_SECONDS = 365 * 86_400;
+/** The longest an interval or a wait may be, in seconds. A timer of Node's that is set for longer goes off at once. */
+export const MAX_WAIT_S = 24 * 86_400;
 
 /** Whether a number is a count of something. */
 function isCount(value: number): boolean {
@@ -109,7 +109,7 @@ function isCount(value: number): boolean {
 
 /** Whether a number is a time to wait. */
 function isDuration(value: number): boolean {
-  return value >= 0 && value <= MAX_SECONDS;
+  return value >= 0 && value <= MAX_WAIT_S;
 }
 
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -119,12 +119,12 @@ const RULES: Partial<{ [K in keyof ManagerConfig]: readonly [(value: ManagerConf
   host: [(host) => /^[^\s\p{Cc}]+$/u.test(host), "must be a host name or an address"],
   port: [(port) => isCount(port) && port <= 65_535, "must be a number from 0 to 65535"],
   max_agents: [(most) => isCount(most) && most <= MAX_AGENTS_LIMIT, `must be a number from 0 to ${MAX_AGENTS_LIMIT}`],
-  health_check_interval_s: [isDuration, "must be a number of seconds, at most a year"],
-  heartbeat_timeout_s: [isDuration, "must be a number of seconds, at most a year"],
-  save_interval_s: [isDuration, "must be a number of seconds, at most a year"],
-  timeseries_interval_s: [isDuration, "must be a number of seconds, at most a year"],
-  auto_shutdown_grace_s: [isDuration, "must be a number of seconds, at most a year"],
-  spawn_policy_webhook_timeout_s: [isDuration, "must be a number of seconds, at most a year"],
+  health_check_interval_s: [isDuration, "must be a number of seconds, at most 24 days"],
+  heartbeat_timeout_s: [isDuration, "must be a number of seconds, at most 24 days"],
+  save_interval_s: [isDuration, "must be a number of seconds, at most 24 days"],
+  timeseries_interval_s: [isDuration, "must be a number of seconds, at most 24 days"],
+  auto_shutdown_grace_s: [isDuration, "must be a number of seconds, at most 24 days"],
+  spawn_policy_webhook_timeout_s: [isDuration, "must be a number of seconds, at most 24 days"],
   worker_rlimit_nofile_soft: [isCount, "must be a whole number that is not negative"],
   worker_rlimit_nofile_hard: [isCount, "must be a whole number that is not negative"],
   worker_rlimit_as_mb: [isCount, "must be a whole number that is not negative"],
@@ -157,11 +157,14 @@ export function managerConfig(given: Partial<ManagerConfig> = {}): ManagerConfig
     if (!Object.hasOwn(MANAGER_CONFIG_DEFAULTS, name)) {
       throw new Error(`${name} is not a setting of the manager`);
     }
-    if (value === undefined || (value === "" && DIRECTORIES.has(name))) {
+    if (value === undefined) {
       continue;
     }
     if (!isTyped(name, value)) {
       throw new Error(`${name} is not of the type it has to be`);
+    }
+    if (NEVER_NOTHING.has(name) && (value === "" || value === 0)) {
+      continue;
     }
     const [holds, complaint] = RULES[name] ?? [];
     if (holds?.(value) === false) {
