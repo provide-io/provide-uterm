@@ -397,6 +397,21 @@ async fn response_headers_golden() {
     }
 }
 
+#[test]
+fn actions_have_the_same_shape_in_both_encodings() {
+    let raw = std::fs::read_to_string("../../spec/inspect_actions.json").expect("action corpus");
+    let rows: Vec<Value> = serde_json::from_str(&raw).expect("action rows");
+    assert_eq!(rows.len(), 15);
+    for row in rows {
+        let text = row["text"].as_str().expect("text").as_bytes();
+        let frame = encode_frame(CHANNEL_HTTP, text, FLAG_DATA);
+        for (is_text, data) in [(true, text), (false, frame.as_slice())] {
+            let accepted = decode_action_message(is_text, data).is_some();
+            assert_eq!(accepted, row["accept"], "text={is_text} {row}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn action_messages_and_parameters() {
     let frame = |channel, body: &[u8]| encode_frame(channel, body, FLAG_DATA);
@@ -409,6 +424,8 @@ async fn action_messages_and_parameters() {
     assert!(decode_action_message(true, action).is_some());
     assert!(decode_action_message(true, br#"{"type":"other"}"#).is_none());
     assert!(decode_action_message(true, b"\xff").is_none());
+    let invalid = b"{\"type\":\"http_action\",\"id\":\"\xff\"}";
+    assert!(decode_action_message(false, &frame(CHANNEL_HTTP, invalid)).is_none());
 
     let (client, _peer) = connected("").await;
     let gate = Arc::new(InterceptGate::new(1.0, "drop"));

@@ -47,26 +47,23 @@ fn object(text: &[u8]) -> Option<Map<String, Value>> {
     }
 }
 
-/// An inbound tunnel message as an action object: a binary HTTP-channel frame,
-/// or a text message of a known action type.
+/// A known action, sent as text or in a binary HTTP-channel frame.
 #[must_use]
 pub fn decode_action_message(is_text: bool, data: &[u8]) -> Option<Map<String, Value>> {
-    if is_text {
-        let msg = object(data)?;
-        return matches!(
-            msg.get("type").and_then(Value::as_str),
-            Some("http_action" | "http_intercept_toggle" | "http_inspect_toggle")
-        )
-        .then_some(msg);
-    }
-    if data.len() <= 2 {
-        return None;
-    }
-    let frame = decode_frame(data).ok()?;
-    if frame.channel != CHANNEL_HTTP {
-        return None;
-    }
-    object(&frame.payload)
+    let msg = if is_text {
+        object(data)?
+    } else {
+        let frame = decode_frame(data).ok()?;
+        if frame.channel != CHANNEL_HTTP {
+            return None;
+        }
+        object(&frame.payload)?
+    };
+    matches!(
+        msg.get("type").and_then(Value::as_str),
+        Some("http_action" | "http_intercept_toggle" | "http_inspect_toggle")
+    )
+    .then_some(msg)
 }
 
 pub(super) fn now() -> f64 {
