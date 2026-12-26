@@ -208,7 +208,7 @@ describe("a login on a host", () => {
   });
 
   it("is told to its object first, and is none if that cannot be", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const edge = new Edge();
     const body = { event: "open", username: "alice", tty: "pts/7" };
     const asked = await as("alice of globex", { method: "POST", body });
@@ -231,6 +231,9 @@ describe("a login on a host", () => {
       expect(await edge.told("/api/pam-events", asked)).toEqual([503, { error: "session_unreachable" }]);
       expect(edge.kv.entries.size).toBe(0);
     }
+    delete edge.env.SESSION_RUNTIME;
+    expect((await edge.ask("/api/pam-events", asked)).status).toBe(503);
+    expect(warn.mock.calls).toEqual([["session not told of its login session_id=pam-alice-7: gone"]]);
   });
 
   it("stays of its tenant when an admin of all reports it again", async () => {
