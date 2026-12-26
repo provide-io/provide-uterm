@@ -108,7 +108,19 @@ public sealed partial class UtermServer : IAsyncDisposable
         var configured = deps.Config.Sessions.Select(session => session.SessionId).ToHashSet(StringComparer.Ordinal);
         _configuredAt = deps.Registry.ListWithDefinitions().Select(item => item.Status!).Where(status => configured.Contains(status.SessionId))
             .ToDictionary(status => status.SessionId, status => status.CreatedAt, StringComparer.Ordinal);
-        _deckMux = new DeckMuxPresence(new HubDeckMuxBroadcaster(_deps.Hub));
+        _deckMux = new DeckMuxPresence(new HubDeckMuxBroadcaster(_deps.Hub))
+        {
+            Options = id =>
+            {
+                _deps.Registry.TryGetDefinition(id, out var session);
+                return new()
+                {
+                    ["auto_transfer_idle_s"] = session?.AutoTransferIdleS ?? 30,
+                    ["keystroke_queue"] = session?.KeystrokeQueue ?? "display",
+                    ["keystroke_replay_confirm"] = session?.KeystrokeReplayConfirm ?? true,
+                };
+            },
+        };
         _ushellWeb = UshellWebGuard.ClientFor(deps.Config.Security);
         _visits = WatchOver();
         if (deps.Config.Auth.Gateways.Count > 0)

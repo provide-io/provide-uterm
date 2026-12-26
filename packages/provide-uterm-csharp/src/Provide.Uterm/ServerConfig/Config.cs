@@ -339,6 +339,10 @@ public sealed class SessionDefinition
 
     /// <summary>Whether the session is discarded once nobody holds it.</summary>
     public bool Ephemeral { get; set; }
+    public bool Presence { get; set; }
+    public long AutoTransferIdleS { get; set; } = 30;
+    public string KeystrokeQueue { get; set; } = "display";
+    public bool KeystrokeReplayConfirm { get; set; } = true;
 }
 
 public sealed class GraphicalTargetDefinition

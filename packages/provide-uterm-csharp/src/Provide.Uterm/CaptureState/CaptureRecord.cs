@@ -33,10 +33,6 @@ internal sealed partial class CaptureRecord
     public required string RecordingInstance { get; init; }
 
     public string CreatedAt { get; init; } = Timestamps.NowIso();
-    public bool Presence { get; init; }
-    public long AutoTransferIdleS { get; init; } = 30;
-    public string KeystrokeQueue { get; init; } = "display";
-
     public string? Screen { get; set; }
     public long Cols { get; set; }
     public long Rows { get; set; }
@@ -116,9 +112,10 @@ internal sealed partial class CaptureRecord
                 ["tenant_id"] = Definition.TenantId,
                 ["visibility"] = Definition.Visibility,
                 ["ephemeral"] = Definition.Ephemeral,
-                ["presence"] = Presence,
-                ["auto_transfer_idle_s"] = AutoTransferIdleS,
-                ["keystroke_queue"] = KeystrokeQueue,
+                ["keystroke_replay_confirm"] = Definition.KeystrokeReplayConfirm,
+                ["presence"] = Definition.Presence,
+                ["auto_transfer_idle_s"] = Definition.AutoTransferIdleS,
+                ["keystroke_queue"] = Definition.KeystrokeQueue,
             },
             ["recording_instance"] = RecordingInstance,
             ["login"] = new Dictionary<string, object?> { ["pid"] = login.Pid, ["start_ticks"] = login.StartTicks },
@@ -171,9 +168,6 @@ internal sealed partial class CaptureRecord
             Definition = definition,
             RecordingInstance = instance,
             CreatedAt = Text(Of(session, "created_at")) ?? Timestamps.NowIso(),
-            Presence = Of(session, "presence").ValueKind == JsonValueKind.True,
-            AutoTransferIdleS = Whole(Of(session, "auto_transfer_idle_s")) ?? 30,
-            KeystrokeQueue = Text(Of(session, "keystroke_queue")) ?? "display",
             IgnoredKeys = ignored,
         };
         var screen = Of(file, "screen");
@@ -227,6 +221,10 @@ internal sealed partial class CaptureRecord
                 Owner = Text(Of(session, "owner")),
                 TenantId = Text(Of(session, "tenant_id")),
                 Visibility = Text(Of(session, "visibility"))!,
+                Presence = Of(session, "presence").ValueKind == JsonValueKind.True,
+                AutoTransferIdleS = Whole(Of(session, "auto_transfer_idle_s")) ?? 30,
+                KeystrokeQueue = Text(Of(session, "keystroke_queue")) ?? "display",
+                KeystrokeReplayConfirm = Flag(Of(session, "keystroke_replay_confirm")) ?? true,
                 Ephemeral = Flag(Of(session, "ephemeral")) ?? false,
             },
             [.. session.EnumerateObject().Select(one => one.Name).Where(name => Fields.All(field => field.Name != name)).Distinct().Order(StringComparer.Ordinal)]);
@@ -249,6 +247,7 @@ internal sealed partial class CaptureRecord
         ("tenant_id", value => IsNull(value) || (Text(value) is { } tenant && TenantIds.Canonical(tenant) == tenant)),
         ("visibility", value => Text(value) is { } visibility && SessionDefinition.Visibilities.Contains(visibility)),
         ("ephemeral", value => Flag(value) is not null),
+        ("keystroke_replay_confirm", value => Flag(value) is not null),
         ("presence", value => Flag(value) is not null),
         ("auto_transfer_idle_s", value => Whole(value) is not null),
         ("keystroke_queue", value => Text(value) is "display" or "replay"),

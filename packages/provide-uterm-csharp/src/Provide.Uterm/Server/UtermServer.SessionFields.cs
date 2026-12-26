@@ -74,6 +74,16 @@ public sealed partial class UtermServer
             return DetailError(422, $"visibility must be 'public', 'operator', or 'private', got: {PyText.PyRepr(visibility)}");
         }
 
+        foreach (var key in new[] { "presence", "keystroke_replay_confirm" })
+            if (body.TryGetValue(key, out var value) && value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                return DetailError(422, $"{key} must be a boolean");
+        var idle = 30L;
+        if (body.TryGetValue("auto_transfer_idle_s", out var seconds)
+            && (seconds.ValueKind != JsonValueKind.Number || !seconds.TryGetInt64(out idle) || idle < 0))
+            return DetailError(422, "auto_transfer_idle_s must be a non-negative integer");
+        var queue = PyStr(body, "keystroke_queue", "display");
+        if (queue is not ("display" or "replay")) return DetailError(422, "keystroke_queue must be 'display' or 'replay'");
+
         var def = new SessionDefinition
         {
             SessionId = id,
@@ -87,6 +97,10 @@ public sealed partial class UtermServer
             Owner = owner,
             TenantId = p.TenantId,
             Visibility = visibility,
+            Presence = Truthy(body, "presence") ?? false,
+            AutoTransferIdleS = idle,
+            KeystrokeQueue = queue,
+            KeystrokeReplayConfirm = Truthy(body, "keystroke_replay_confirm") ?? true,
             Ephemeral = Truthy(body, "ephemeral") ?? false,
         };
 
