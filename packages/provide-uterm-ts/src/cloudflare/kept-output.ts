@@ -24,6 +24,9 @@ const RULES = defaultRedactionRules();
  */
 const LOOKED_THROUGH = 2 * MAX_EVENT_DATA_CHARS;
 
+/** After what a new word or a new secret begins: a blank, what ends the value of a setting, or a secret taken out. */
+const END = /[ \n,;&]|REDACTED\]/g;
+
 /** The frame as an event holds it. */
 export function keptOf(frame: Record<string, unknown>): Record<string, unknown> {
   if (!carriesOutput(frame)) {
@@ -33,6 +36,15 @@ export function keptOf(frame: Record<string, unknown>): Record<string, unknown> 
 }
 
 const redacted = (data: string): string => String(redactFrameFields({ type: "term", data }, RULES).data);
+const cut = (text: string): string => Array.from(text).slice(0, MAX_EVENT_DATA_CHARS).join("");
+
+function upToLastEnd(text: string): string {
+  let end = 0;
+  for (const { 0: found, index } of text.matchAll(END)) {
+    end = index + found.length;
+  }
+  return text.slice(0, end);
+}
 
 /**
  * What an event holds of what was printed.
@@ -43,11 +55,10 @@ const redacted = (data: string): string => String(redactFrameFields({ type: "ter
 function printed(text: string): string {
   const characters = Array.from(text);
   if (characters.length <= LOOKED_THROUGH) {
-    return Array.from(redacted(text)).slice(0, MAX_EVENT_DATA_CHARS).join("");
+    return cut(redacted(text));
   }
-  // It may end within a secret, and all before that may become short. Most go to the end of their word.
-  const seen = characters.slice(0, LOOKED_THROUGH);
-  const word = Math.max(seen.lastIndexOf(" "), seen.lastIndexOf("\n")) + 1;
-  const whole = seen.slice(0, word > MAX_EVENT_DATA_CHARS ? word : LOOKED_THROUGH).join("");
-  return Array.from(redacted(whole)).slice(0, MAX_EVENT_DATA_CHARS).join("");
+  // This may end within a secret, of which no rule knows the half. That is far
+  // behind what is kept, unless what is before it became short.
+  const kept = redacted(characters.slice(0, LOOKED_THROUGH).join(""));
+  return cut(Array.from(kept).length < LOOKED_THROUGH ? upToLastEnd(kept) : kept);
 }
