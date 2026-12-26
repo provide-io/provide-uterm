@@ -537,7 +537,7 @@ public sealed partial class UtermServer
     }
 
     /// <summary>WebSocket adapter implementing <see cref="IWorkerWs"/>.</summary>
-    private class BrowserWsConn : IAbortableBrowserWs, IPolicySubject
+    internal class BrowserWsConn : IAbortableBrowserWs, IPolicySubject
     {
         private readonly WebSocket _ws;
         private readonly SemaphoreSlim _sendGate = new(1, 1);
