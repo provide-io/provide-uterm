@@ -41,11 +41,7 @@ const EDGE: [&str; 21] = [
 ];
 
 /// Of something that only the reference has, for now or for good.
-const REFERENCE: [(&str, &str); 4] = [
-    (
-        "joinedscreen",
-        "the server does not ask a worker for its present screen yet when somebody joins",
-    ),
+const REFERENCE: [(&str, &str); 3] = [
     (
         "routebinding",
         "how the reference binds a route to a handler of FastAPI; the routes themselves are \

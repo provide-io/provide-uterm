@@ -29,6 +29,14 @@ async fn a_browser_that_does_not_read_holds_up_nobody_else() {
     eventually("the snapshot", || !events(&server, "s").is_empty()).await;
     let (mut slow, _) = browser(&server, "s", &server.tokens.viewer).await;
     let (mut quick, _) = browser(&server, "s", &server.tokens.viewer).await;
+    let join = worker.until("snapshot_req").await;
+    worker
+        .send(json!({"type":"snapshot","screen":"the last screen","req_id":join["req_id"]}))
+        .await;
+    for peer in [&mut slow, &mut quick] {
+        peer.until("snapshot").await;
+        peer.until("snapshot").await;
+    }
     let hub = hub(&server);
     let began = Instant::now();
     let filler = ".".repeat(WIDTH);
@@ -63,7 +71,9 @@ async fn a_browser_that_does_not_read_holds_up_nobody_else() {
         }
     }
     assert!(lines < LINES, "nothing was dropped");
-    worker.until("snapshot_req").await;
+    let refresh = worker.until("snapshot_req").await;
+    assert_ne!(refresh["req_id"], join["req_id"]);
+    assert!(refresh["req_id"].as_str().unwrap().starts_with("join:"));
     // It is still there, and follows again.
     worker.send(json!({"type": "term", "data": "more"})).await;
     assert_eq!(slow.until("term").await["data"], "more");

@@ -44,8 +44,11 @@ async fn a_connection_carries_everything() {
     };
     assert_eq!(resume["token"], "seed-token");
 
-    peer.control(json!({"type": "snapshot_req"})).await;
-    assert_eq!(peer.next_control("snapshot").await["screen"], "HELLO");
+    peer.control(json!({"type": "snapshot_req", "req_id": "join:example"}))
+        .await;
+    let answer = peer.next_control("snapshot").await;
+    assert_eq!(answer["screen"], "HELLO");
+    assert_eq!(answer.get("req_id"), Some(&json!("join:example")));
     peer.data("ls\r").await;
     peer.socket
         .send(Message::binary(b"k\xe9".to_vec()))

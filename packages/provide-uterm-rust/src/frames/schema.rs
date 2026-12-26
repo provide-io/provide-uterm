@@ -262,6 +262,8 @@ frame! {
             screen: String = String::new(),
         }
         optional {
+            /// Request answered by this worker. Removed before browser delivery.
+            req_id: String,
             /// Cursor position, keyed `x` and `y`.
             cursor: BTreeMap<String, i64>,
             /// Screen width.

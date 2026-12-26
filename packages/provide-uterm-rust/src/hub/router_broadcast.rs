@@ -25,6 +25,9 @@ use crate::deckmux::{
 };
 use crate::frames::{make_hijack_state_frame, HijackStateFrame};
 
+const SCREEN_QUESTION_PREFIX: &str = "join:";
+const SCREEN_QUESTION_LOST_S: f64 = 5.0;
+
 /// Longest wait for one socket to take one frame.
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -112,6 +115,69 @@ impl TermHub {
     ) -> Result<(), HubError> {
         self.broadcast_while(worker_id, msg, is_of_the_people, |_| true)
             .await
+    }
+
+    /// Requests a fresh screen for a new or lagging browser. One answer
+    /// serves all browsers that joined while the question was in flight.
+    pub async fn request_screen_for(&self, worker_id: &str, browser: &BrowserConn) {
+        let target = self.with_worker(worker_id, |st, now| {
+            let worker = st.worker_ws.as_ref()?;
+            if st.is_tunnel_worker || !st.browsers.contains_key(browser) {
+                return None;
+            }
+            st.awaiting_screen.insert(browser.clone());
+            if st
+                .screen_asked_at
+                .is_some_and(|then| now - then < SCREEN_QUESTION_LOST_S)
+            {
+                return None;
+            }
+            st.screen_asked_at = Some(now);
+            Some(worker.clone())
+        });
+        if let Some(Some(worker)) = target {
+            let id = format!("{SCREEN_QUESTION_PREFIX}{}", self.new_id());
+            let msg = Event::from_iter([
+                ("type".to_owned(), "snapshot_req".into()),
+                ("req_id".to_owned(), id.into()),
+                ("ts".to_owned(), self.wall().into()),
+            ]);
+            self.deliver(worker_id, &worker, false, &msg).await;
+        }
+    }
+
+    /// Routes a worker's rebuilt screen. Only ordinary snapshots advance
+    /// the timeline or wake a lease holder waiting for a new screen.
+    ///
+    /// # Errors
+    /// As [`broadcast`](Self::broadcast).
+    pub async fn receive_snapshot(
+        &self,
+        worker_id: &str,
+        worker: &WorkerConn,
+        snapshot: &Event,
+        request: Option<&str>,
+    ) -> Result<(), HubError> {
+        if !request.is_some_and(|id| id.starts_with(SCREEN_QUESTION_PREFIX)) {
+            if let Some(committed) = self.commit_snapshot_event(worker_id, snapshot, worker) {
+                self.broadcast_snapshot(worker_id, &committed, worker)
+                    .await?;
+            }
+            return Ok(());
+        }
+        let current = |st: &WorkerTermState| st.worker_ws.as_ref() == Some(worker);
+        let waiting = self.with_worker(worker_id, |st, _| {
+            if !current(st) {
+                return None;
+            }
+            st.screen_asked_at = None;
+            Some(std::mem::take(&mut st.awaiting_screen))
+        });
+        if let Some(Some(viewers)) = waiting {
+            self.broadcast_while(worker_id, snapshot, |ws| viewers.contains(ws), current)
+                .await?;
+        }
+        Ok(())
     }
 
     /// Broadcasts a snapshot returned by

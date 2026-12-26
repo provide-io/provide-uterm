@@ -424,7 +424,7 @@ async fn push_snapshots(
     while changes.changed().await.is_ok() {
         tokio::time::sleep(bridge.snapshot_debounce).await;
         changes.mark_unchanged();
-        bridge.send_snapshot().await;
+        bridge.send_snapshot(None).await;
     }
     // Unreachable: `bridge` holds the sender.
     std::future::pending().await

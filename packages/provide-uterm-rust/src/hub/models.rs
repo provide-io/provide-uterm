@@ -3,7 +3,7 @@
 
 //! Per-worker state (Go `hub/models.go`).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -180,6 +180,9 @@ pub struct WorkerTermState {
     /// Whether the current socket's `worker_hello` was processed, so that
     /// `input_mode` is no longer just the default.
     pub hello_applied: bool,
+    /// Browsers waiting for the current worker's screen.
+    pub(super) awaiting_screen: HashSet<BrowserConn>,
+    pub(super) screen_asked_at: Option<f64>,
     /// The newest screen, unredacted.
     pub last_snapshot: Option<Arc<Event>>,
     /// Recent events, redacted, oldest first.
@@ -230,6 +233,8 @@ impl WorkerTermState {
             input_mode: InputMode::Hijack,
             input_mode_set_by_operator: false,
             hello_applied: false,
+            awaiting_screen: HashSet::new(),
+            screen_asked_at: None,
             last_snapshot: None,
             events: VecDeque::new(),
             event_seq: 0,
@@ -327,6 +332,8 @@ impl WorkerTermState {
         arrival: Arrival,
         is_tunnel: bool,
     ) -> Option<WorkerConn> {
+        self.awaiting_screen.clear();
+        self.screen_asked_at = None;
         let before = self.worker_ws.replace(ws.clone());
         if before.as_ref() != Some(ws) {
             self.bump_generation();

@@ -289,13 +289,10 @@ impl Browser {
         if let Some(roster) = self.join_presence() {
             self.send_message(&roster).await?;
         }
-        match registration.initial_snapshot {
-            // Already redacted for this browser.
-            Some(snapshot) => self.send_message(&snapshot).await?,
-            None => {
-                hub.request_snapshot(&self.worker_id).await;
-            }
+        if let Some(snapshot) = registration.initial_snapshot {
+            self.send_message(&snapshot).await?;
         }
+        hub.request_screen_for(&self.worker_id, self.conn()).await;
         hub.activate_browser_broadcasts(&self.worker_id, self.conn())
             .await;
         hub.show_pending_approvals(&self.worker_id, self.conn(), self.role)
