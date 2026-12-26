@@ -355,7 +355,7 @@ func TestRequiredZeroValuesSerialize(t *testing.T) {
 		frame Frame
 		want  string
 	}{
-		{HijackStateFrame{Type: TypeHijackState, Hijacked: false}, `{"hijacked":false,"type":"hijack_state"}`},
+		{HijackStateFrame{Type: TypeHijackState, Hijacked: false}, `{"hijacked":false,"lease_expires_at":null,"owner":null,"type":"hijack_state"}`},
 		{HeartbeatAckFrame{Type: TypeHeartbeatAck, LeaseExpiresAt: 0}, `{"lease_expires_at":0,"type":"heartbeat_ack"}`},
 		{TermFrame{Type: TypeTerm, Data: ""}, `{"data":"","type":"term"}`},
 	}

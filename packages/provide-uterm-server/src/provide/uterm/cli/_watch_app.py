@@ -18,9 +18,10 @@ from textual.coordinate import Coordinate
 from textual.markup import escape
 from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Header, Static
+from websockets.exceptions import InvalidStatus
 from websockets.sync.client import connect
 
-from provide.uterm.cli._tunnel_socket import why_ended
+from provide.uterm.cli._tunnel_socket import why_ended, why_refused
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, ControlFrameProtocolError
 from provide.uterm.transports.ws_dial import NoRedirectSyncConnection
 
@@ -220,6 +221,9 @@ class WatchApp(App[None]):
                 if isinstance(msg, str):
                     for frame in frames.read(msg):
                         self.call_from_thread(self._handle_frame, frame)
+        except InvalidStatus as exc:
+            self._ended_because = why_refused(exc)
+            self.call_from_thread(self._update_status)
         except Exception:
             self._connected = False
             self._ended_because = "" if ws is None else why_ended(ws)

@@ -327,7 +327,7 @@ export function assertIpAllowed(text: string, options: { blockPrivate: boolean }
  */
 export async function assertConnectorTargetAllowed(
   host: string,
-  options: { blockPrivate: boolean; resolve?: Resolver },
+  options: { blockPrivate: boolean; resolve?: Resolver | undefined },
 ): Promise<readonly string[]> {
   const clean = cleanEgressHost(host);
   const literal = ipAddress(clean);

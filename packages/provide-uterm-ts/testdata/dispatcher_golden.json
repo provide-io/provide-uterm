@@ -193,5 +193,247 @@
         "\u001b[1m\u001b[36mcontext\u001b[0m\r\n  \u001b[2mshown               \u001b[0m\r\n\u001b[32m❯\u001b[0m "
       ]
     }
+  ],
+  "registry": [
+    {
+      "stored": "{\"session_id\": \"s1\", \"display_name\": \"a name\", \"connected\": true, \"tags\": [\"b\", \"a\"]}",
+      "name": "a session, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\":\"s1\",\"display_name\":\"a name\",\"connected\":true,\"tags\":[\"b\",\"a\"]}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"display_name\": \"a name\", \"connected\": true, \"tags\": [\"b\", \"a\"]}",
+      "name": "a session, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\":\"s1\",\"display_name\":\"a name\",\"connected\":true,\"tags\":[\"b\",\"a\"]}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"display_name\": \"a name\", \"connected\": true, \"tags\": [\"b\", \"a\"]}",
+      "name": "a session, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"worker_token_hash\": \"d1\", \"share_token_hash\": \"d2\", \"control_token_hash\": \"d3\", \"share_invite_hash\": \"d4\", \"share_invite_token\": \"sealed 1\", \"share_invite_expires_at\": 1700000000.5, \"control_invite_hash\": \"d5\", \"control_invite_token\": \"sealed 2\", \"token_expires_at\": 1700003600.5}",
+      "name": "a tunnel, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\":\"s1\",\"share_invite_expires_at\":1700000000.5,\"token_expires_at\":1700003600.5}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"worker_token_hash\": \"d1\", \"share_token_hash\": \"d2\", \"control_token_hash\": \"d3\", \"share_invite_hash\": \"d4\", \"share_invite_token\": \"sealed 1\", \"share_invite_expires_at\": 1700000000.5, \"control_invite_hash\": \"d5\", \"control_invite_token\": \"sealed 2\", \"token_expires_at\": 1700003600.5}",
+      "name": "a tunnel, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\":\"s1\",\"share_invite_expires_at\":1700000000.5,\"token_expires_at\":1700003600.5}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"worker_token_hash\": \"d1\", \"share_token_hash\": \"d2\", \"control_token_hash\": \"d3\", \"share_invite_hash\": \"d4\", \"share_invite_token\": \"sealed 1\", \"share_invite_expires_at\": 1700000000.5, \"control_invite_hash\": \"d5\", \"control_invite_token\": \"sealed 2\", \"token_expires_at\": 1700003600.5}",
+      "name": "a tunnel, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"worker_token\": \"one\", \"share_token\": \"two\", \"control_token\": \"three\", \"connector_type\": \"tunnel\"}",
+      "name": "a tunnel with its tokens as they are, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"connector_type\":\"tunnel\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"worker_token\": \"one\", \"share_token\": \"two\", \"control_token\": \"three\", \"connector_type\": \"tunnel\"}",
+      "name": "a tunnel with its tokens as they are, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"connector_type\":\"tunnel\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"worker_token\": \"one\", \"share_token\": \"two\", \"control_token\": \"three\", \"connector_type\": \"tunnel\"}",
+      "name": "a tunnel with its tokens as they are, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"worker_token_hash\": null, \"share_token_hash\": null}",
+      "name": "a tunnel that was ended, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\":\"s1\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"worker_token_hash\": null, \"share_token_hash\": null}",
+      "name": "a tunnel that was ended, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\":\"s1\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\", \"worker_token_hash\": null, \"share_token_hash\": null}",
+      "name": "a tunnel that was ended, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"meta\": {\"share_token\": \"of something else\"}, \"Share_Token\": 1}",
+      "name": "a name like a secret's in another place, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"meta\":{\"share_token\":\"of something else\"},\"Share_Token\":1}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"meta\": {\"share_token\": \"of something else\"}, \"Share_Token\": 1}",
+      "name": "a name like a secret's in another place, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"meta\":{\"share_token\":\"of something else\"},\"Share_Token\":1}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"meta\": {\"share_token\": \"of something else\"}, \"Share_Token\": 1}",
+      "name": "a name like a secret's in another place, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"share_token\": \"two\"}",
+      "name": "nothing but secrets, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"share_token\": \"two\"}",
+      "name": "nothing but secrets, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"share_token\": \"two\"}",
+      "name": "nothing but secrets, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"display_name\": \"\\u00e9 <&> \\ud83d\\ude00 \\u001b[2J\"}",
+      "name": "text that is no ASCII, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"display_name\":\"é <&> 😀 \\u001b[2J\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"display_name\": \"\\u00e9 <&> \\ud83d\\ude00 \\u001b[2J\"}",
+      "name": "text that is no ASCII, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"display_name\":\"é <&> 😀 \\u001b[2J\"}\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"display_name\": \"\\u00e9 <&> \\ud83d\\ude00 \\u001b[2J\"}",
+      "name": "text that is no ASCII, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "two  words",
+      "name": "no entry but text, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\ntwo  words\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "two  words",
+      "name": "no entry but text, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\ntwo  words\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "two  words",
+      "name": "no entry but text, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "[\"share_token\", 1]",
+      "name": "no entry but a list, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n[\"share_token\", 1]\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "[\"share_token\", 1]",
+      "name": "no entry but a list, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n[\"share_token\", 1]\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "[\"share_token\", 1]",
+      "name": "no entry but a list, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\"",
+      "name": "half an entry, by kv get s1",
+      "line": "kv get s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\": \"s1\"\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\"",
+      "name": "half an entry, by KV Get session:s1",
+      "line": "KV Get session:s1",
+      "output": [
+        "\u001b[2msession:s1\u001b[0m\r\n{\"session_id\": \"s1\"\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "stored": "{\"session_id\": \"s1\"",
+      "name": "half an entry, by kv get s2",
+      "line": "kv get s2",
+      "output": [
+        "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    }
   ]
 }

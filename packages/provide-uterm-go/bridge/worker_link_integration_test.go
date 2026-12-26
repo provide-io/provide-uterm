@@ -413,6 +413,25 @@ func TestRunReconnects(t *testing.T) {
 	b.Stop()
 }
 
+// The wait that is asked for counts, and also after a connection that came about.
+func TestRunWaitsAsItIsTold(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, err := websocket.Accept(w, r, nil); err == nil {
+			_ = c.CloseNow()
+		}
+	}))
+	defer srv.Close()
+	asked := make(chan struct{}, 8)
+	b := New(Config{Worker: &mockWorker{}, WorkerID: "w", ManagerURL: srv.URL, NextWait: func() time.Duration {
+		asked <- struct{}{}
+		return time.Duration(len(asked)/3) * time.Hour
+	}})
+	b.reconnectBackoff = []time.Duration{time.Hour}
+	b.Start(context.Background())
+	waitFor(t, "three connections", func() bool { return len(asked) == 3 })
+	b.Stop()
+}
+
 func TestRunCancelDuringBackoff(t *testing.T) {
 	var conns int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

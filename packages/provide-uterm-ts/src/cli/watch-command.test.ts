@@ -119,14 +119,14 @@ describe("watching", () => {
   });
 
   it("says why it cannot see one, and never the token", async () => {
-    const http = createServer((_, response) => response.writeHead(403).end());
+    const http = createServer((_, response) => response.writeHead(403).end('{"detail": "insufficient privileges"}'));
     http.listen(0, "127.0.0.1");
     await once(http, "listening");
     onTestFinished(() => void http.close());
     const { terminal, input, now, drawn } = screen();
     const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     const { code } = startCommand(["watch", "t1", "-s", url, "--token", "secret"], {}, terminal);
-    await vi.waitFor(() => expect(now()).toContain("Disconnected (Unexpected server response: 403)"));
+    await vi.waitFor(() => expect(now()).toContain("Disconnected (insufficient privileges)"));
     expect(drawn()).not.toContain("secret");
     input.end();
     expect(await code).toBe(0);

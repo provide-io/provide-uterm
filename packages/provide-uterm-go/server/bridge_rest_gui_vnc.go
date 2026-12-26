@@ -43,7 +43,7 @@ const (
 
 // humanVncDial opens the console of a target for a person; swappable in tests.
 var humanVncDial = func(ctx context.Context, s *Server, target *graphical.Definition) (vnc.HumanConsole, *consoleRefusal) {
-	if protocolOf(target) == graphical.ProtocolRfb {
+	if target.Protocol == graphical.ProtocolRfb {
 		console, refused := s.dialRfbTarget(ctx, target)
 		if refused != nil {
 			return nil, refused
@@ -70,11 +70,6 @@ type litevirtScreen struct {
 
 func (l *litevirtScreen) Close() error {
 	return errors.Join(l.HumanConsole.Close(), l.conn.Close())
-}
-
-// protocolOf is the protocol of a target as it is compared.
-func protocolOf(target *graphical.Definition) string {
-	return strings.ToLower(strings.TrimSpace(target.Protocol))
 }
 
 // handleHumanVnc is the socket /worker/{worker_id}/hijack/{hijack_id}/gui/vnc, over
@@ -119,7 +114,9 @@ func (s *Server) handleHumanVnc(w http.ResponseWriter, r *http.Request) {
 		notReached()
 		return
 	}
+	late := time.AfterFunc(attachLimit, cancel) // the console is read under ctx afterwards, too
 	console, refused := humanVncDial(ctx, s, target)
+	late.Stop()
 	if refused != nil {
 		s.logger.Info("gui_vnc_upstream_unavailable", "worker_id", workerID, "target_id", targetID, "error", refused.detail)
 		notReached()
@@ -173,7 +170,7 @@ func (s *Server) humanVncTarget(p *serverauth.Principal, targetID string) (*grap
 		return nil, err
 	case target == nil:
 		return nil, errors.New("there is no such target")
-	case protocolOf(target) != graphical.ProtocolRfb && protocolOf(target) != graphical.ProtocolLitevirt:
+	case target.Protocol != graphical.ProtocolRfb && target.Protocol != graphical.ProtocolLitevirt:
 		return nil, errors.New("the target has no console for a person")
 	}
 	return target, nil
@@ -278,7 +275,8 @@ func (s *Server) dialLitevirtTarget(ctx context.Context, target *graphical.Defin
 	if insecureNoTLS, _ := target.Config["insecure_no_tls"].(bool); insecureNoTLS {
 		for _, address := range addresses {
 			if !egress.ParseIP(address).IsLoopback() {
-				return nil, "", &consoleRefusal{http.StatusForbidden, "insecure_no_tls only allowed for loopback endpoints"}
+				s.logger.Info("gui_attach_egress_blocked", "target", target.TargetID, "host", host, "reason", "insecure_no_tls is only for a host that is this machine")
+				return nil, "", &consoleRefusal{http.StatusForbidden, attachEgressRefused}
 			}
 		}
 		transport = insecure.NewCredentials()

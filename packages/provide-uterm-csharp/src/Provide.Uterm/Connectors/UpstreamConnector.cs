@@ -187,10 +187,12 @@ internal abstract class UpstreamConnector : IPolledConnector
             while (!sending.IsCompleted && IsConnected())
             {
                 await Task.WhenAny(sending, WaitForOutputAsync(ct)).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
                 said.AddRange(Poll());
             }
 
-            await sending.ConfigureAwait(false);
+            // The other side may have ended meanwhile, and what is sent to nobody may never end.
+            await sending.WaitAsync(LastOutput, ct).ConfigureAwait(false);
         }
         catch (Exception failed) when (!ct.IsCancellationRequested)
         {

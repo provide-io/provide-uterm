@@ -30,8 +30,7 @@ public sealed class Coverage100TransportsTests
         var tr = new TelnetTransport();
         await tr.ConnectAsync("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port);
         var peer = await accept;
-        // The connect-time offer: WILL NAWS, WILL TTYPE (6), NAWS (9), TTYPE IS <term> (6 + term).
-        var offer = new byte[6 + 9 + 6 + TransportDefaults.DefaultTerm.Length];
+        var offer = new byte[TelnetTransport.Offer.Length];
         await peer.GetStream().ReadExactlyAsync(offer).AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         return (tr, peer, listener);
     }
@@ -53,9 +52,10 @@ public sealed class Coverage100TransportsTests
             Assert.Equal("cd"u8.ToArray(), await PeerSendsAsync(tr, peer, (byte)'c', Iac, Will, 1, (byte)'d')); // option command
             Assert.Equal("ef"u8.ToArray(), await PeerSendsAsync(tr, peer, (byte)'e', Iac, Sb, 24, 1, Iac, Se, (byte)'f')); // subnegotiation
             Assert.Equal("gh"u8.ToArray(), await PeerSendsAsync(tr, peer, (byte)'g', Iac, Nop, (byte)'h')); // two-byte command
-            Assert.Equal("i"u8.ToArray(), await PeerSendsAsync(tr, peer, (byte)'i', Iac, Sb, 24, Iac)); // unterminated subnegotiation
-            Assert.Equal("j"u8.ToArray(), await PeerSendsAsync(tr, peer, (byte)'j', Iac, Do)); // truncated option command
-            Assert.Equal("k"u8.ToArray(), await PeerSendsAsync(tr, peer, (byte)'k', Iac)); // lone trailing IAC
+            Assert.Equal("i"u8.ToArray(), await PeerSendsAsync(tr, peer, (byte)'i', Iac, Sb, 24, Iac)); // the end of it comes next
+            Assert.Equal("j"u8.ToArray(), await PeerSendsAsync(tr, peer, Se, (byte)'j', Iac, Do)); // half an option command
+            Assert.Equal("k"u8.ToArray(), await PeerSendsAsync(tr, peer, 1, (byte)'k', Iac)); // half of a doubled one
+            Assert.Equal(new byte[] { Iac, (byte)'l' }, await PeerSendsAsync(tr, peer, Iac, (byte)'l'));
         }
 
         await tr.DisposeAsync();
@@ -207,32 +207,6 @@ public sealed class Coverage100TransportsTests
         Assert.Contains("exceeds max 12", send.Message, StringComparison.Ordinal);
         var recv = await Assert.ThrowsAsync<InvalidOperationException>(() => tr.ReceiveAsync(8, TimeSpan.FromSeconds(10)));
         Assert.Contains("reassembled message exceeds max 12", recv.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task WebSocket_send_after_an_abandoned_read_reports_the_close()
-    {
-        await using var server = await LoopbackWsServer.StartAsync((ws, _) => DrainAsync(ws));
-        await using var tr = new WebSocketTransport();
-        await tr.ConnectAsync("", 0, Ws(server.Url));
-        // A timed-out read reads as no data, and abandoning a pending receive
-        // aborts a ClientWebSocket, so the next send fails as a closed socket.
-        Assert.Empty(await tr.ReceiveAsync(16, TimeSpan.FromMilliseconds(20)));
-        var ex = await Assert.ThrowsAsync<TransportClosedException>(() => tr.SendAsync("x"u8.ToArray()));
-        Assert.StartsWith("connection closed", ex.Message, StringComparison.Ordinal);
-        Assert.False(tr.IsConnected());
-    }
-
-    [Fact]
-    public async Task WebSocket_read_after_an_abandoned_read_reports_a_receive_error()
-    {
-        await using var server = await LoopbackWsServer.StartAsync((ws, _) => DrainAsync(ws));
-        await using var tr = new WebSocketTransport();
-        await tr.ConnectAsync("", 0, Ws(server.Url));
-        Assert.Empty(await tr.ReceiveAsync(16, TimeSpan.FromMilliseconds(20)));
-        var ex = await Assert.ThrowsAsync<TransportClosedException>(() => tr.ReceiveAsync(16, TimeSpan.FromSeconds(10)));
-        Assert.StartsWith("WebSocket receive error", ex.Message, StringComparison.Ordinal);
-        Assert.False(tr.IsConnected());
     }
 
     [Fact]

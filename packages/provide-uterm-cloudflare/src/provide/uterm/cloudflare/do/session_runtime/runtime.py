@@ -63,6 +63,10 @@ _ENTRY_TTL_S = 60.0
 # moment ago comes back until it is let in.
 _ENTRY_RETRY_S = 5.0
 
+# How long a browser may read nothing of what it is sent, as long as an idle
+# connection to the hosted server lasts.
+_BROWSER_IDLE_S = 14_400.0
+
 
 class SessionRuntime(
     _SessionRuntimeIoMixin,
@@ -103,6 +107,8 @@ class SessionRuntime(
             high_water=self.config.limits.backpressure_high_water_bytes,
             low_water=self.config.limits.backpressure_low_water_bytes,
             ack_grace_s=self.config.limits.backpressure_ack_grace_s,
+            room=self.max_buffer_bytes,
+            idle_s=_BROWSER_IDLE_S,
         )
         # In-flight webhook-delivery tasks (delivery is offloaded off the broadcast
         # critical path; the set holds references so tasks aren't GC'd mid-flight).
@@ -129,6 +135,7 @@ class SessionRuntime(
         self._alarm_at: float | None = None
         # Which sockets the object ended itself, until it hears that they are closed.
         self._ended_sockets: set[str] = set()
+        self._hung_up: set[asyncio.Task[None]] = set()
         # BLAKE2b digests of the tunnel-issued bearer tokens. The plain
         # values exist only in the JSON response of the create/rotate API;
         # the DO never sees them in cleartext. See provide.uterm.tunnel.

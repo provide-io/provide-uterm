@@ -48,7 +48,7 @@ func TestFailedStartComesToRestStoppedWithTheReason(t *testing.T) {
 	if _, err := r.CreateSession(ctx, map[string]any{"session_id": "bad", "connector_type": "boom"}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	st, err := r.StartSession(ctx, "bad")
+	st, err := startSession(ctx, r, "bad")
 	if err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
@@ -94,7 +94,7 @@ func TestBootToleratesOneFailingSession(t *testing.T) {
 	ctx := context.Background()
 	r.StartAutoStartSessions(ctx)
 
-	brokenStatus, err := r.GetSession(ctx, "broken")
+	brokenStatus, err := attempted(ctx, r, "broken")
 	if err != nil {
 		t.Fatalf("GetSession broken: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestBootToleratesOneFailingSession(t *testing.T) {
 	if brokenStatus.LastError == nil {
 		t.Fatal("broken last_error is unset; it is the only thing that says this one failed")
 	}
-	laterStatus, err := r.GetSession(ctx, "later")
+	laterStatus, err := attempted(ctx, r, "later")
 	if err != nil {
 		t.Fatalf("GetSession later: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestStartReportsStartingWhileTheConnectorDials(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = r.StartSession(ctx, "provide-shell")
+		_, _ = startSession(ctx, r, "provide-shell")
 	}()
 
 	<-dialing

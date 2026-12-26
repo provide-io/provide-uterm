@@ -13,8 +13,10 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
-// idPattern is the `^[\w\-]+$` path-param constraint FastAPI applies to
-// session/worker/profile ids.
+// idRule is what the reference says that a session's, a worker's or a profile's id may be,
+// and idPattern the same with what a word is there.
+const idRule = `^[\w\-]+$`
+
 var idPattern = regexp.MustCompile(`^[` + screen.PydanticWord + `\-]+$`)
 
 // hijackIDPattern is the `^[0-9a-f\-]{1,64}$` constraint on hijack ids.
@@ -47,23 +49,9 @@ func (s *Server) shared(next http.HandlerFunc) http.HandlerFunc {
 // validID reports whether v satisfies the standard id path constraint.
 func validID(v string) bool { return idPattern.MatchString(v) }
 
-// write422PathParam writes the FastAPI list-shaped 422 for a path param that
-// violated its pattern constraint.
-func write422PathParam(w http.ResponseWriter, name string) {
-	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-		"detail": []map[string]any{{
-			"loc":  []string{"path", name},
-			"msg":  "String should match pattern '^[\\w\\-]+$'",
-			"type": "string_pattern_mismatch",
-		}},
-	})
-}
-
 // requireID validates a path id, writing a 422 and returning false on mismatch.
-func requireID(w http.ResponseWriter, name, value string) bool {
-	if !validID(value) {
-		write422PathParam(w, name)
-		return false
-	}
-	return true
+func requireID(w http.ResponseWriter, r *http.Request, name string) bool {
+	a := asked{r: r}
+	a.id(name)
+	return !a.refused(w)
 }

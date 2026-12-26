@@ -232,7 +232,7 @@ describe("what a webhook is sent", () => {
       { auth, server: { host, public_base_url: "https://uterm.example" } },
       { logger: log.logger },
     );
-    const worker = await joinWorker(server.hub, "s1", token);
+    const worker = await joinWorker(server.hub, "s1");
     sockets.push(worker);
     lookup = async () => "93.184.216.34";
     const target = url.replace("127.0.0.1", "hook.example");

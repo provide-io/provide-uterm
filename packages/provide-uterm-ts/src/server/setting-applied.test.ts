@@ -52,6 +52,8 @@ interface Probe {
   set: Document;
   ask: Question;
   answers: readonly [unknown, unknown];
+  /** What the refusal names, where one of them is not started, and that is not the setting. */
+  names?: string;
 }
 
 const BASE = "http://127.0.0.1:0";
@@ -297,16 +299,16 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     given: JWT,
     set: { auth: { allow_adhoc_browser_observers: true } },
     ask: async (server) => {
-      const { socket } = await connect(server, "browser", bearer(server, "vera", ["viewer"]));
-      return socket?.closed?.code;
+      return (await connect(server, "browser", bearer(server, "vera", ["viewer"]))).status;
     },
-    answers: [1008, undefined],
+    answers: [403, 101],
   }),
   "auth.require_jwt_in_production": () => ({
     given: over(JWT, { auth: { jwt_public_key_pem: "secret" } }),
     set: { auth: { require_jwt_in_production: true } },
     ask: started,
     answers: ["started", REFUSED],
+    names: "auth.jwt_public_key_pem uses a known placeholder",
   }),
 
   "audit.chain_enabled": () => ({
@@ -631,12 +633,13 @@ function standInForTelnet(): void {
   });
 }
 
-/** What a server started with `document` answers, or that none was. */
-async function answerOf(document: Document, ask: Question): Promise<unknown> {
+/** What a server started with `document` answers, or that none was for a reason that has `names` in it. */
+async function answerOf(names: string, document: Document, ask: Question): Promise<unknown> {
   let server: BootstrappedServer;
   try {
     server = bootstrapServer({ document, logger: noopLogger });
-  } catch {
+  } catch (error) {
+    expect((error as Error).message).toContain(names);
     return REFUSED;
   }
   standInForTelnet();
@@ -660,9 +663,9 @@ describe("a setting the table calls applied", () => {
   it.each(names)(
     "changes what a server does: %s",
     async (name) => {
-      const { given = {}, set, ask, answers } = must(PROBES[name], "a row")();
+      const { given = {}, set, ask, answers, names = name } = must(PROBES[name], "a row")();
       expect(answers[0]).not.toEqual(answers[1]);
-      expect([await answerOf(given, ask), await answerOf(over(given, set), ask)]).toEqual(answers);
+      expect([await answerOf(names, given, ask), await answerOf(names, over(given, set), ask)]).toEqual(answers);
       // Some wait for what does not come, and a busy machine is slow to say so.
     },
     30_000,

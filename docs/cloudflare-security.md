@@ -78,10 +78,13 @@ in their own token chooses to be an admin.
 ## An admin of one session only
 
 An issuer can confine the admin role of a token to one session with the claim
-`admin_session_scope`, as on the hosted server. Whoever holds such a token is an
+`admin_session_scope`, as on the hosted server, or with the one that
+`JWT_ADMIN_SESSION_SCOPE_CLAIM` names. That may be a path: with Cloudflare Access
+it is `custom.admin_session_scope`. Whoever holds such a token is an
 admin of that session and has no admin role anywhere else. A token whose claim is
-not a session id is refused with a 401, because it was meant to be confined. The
-claim is read at the top level of a token only, not below `custom`.
+not a session id is refused with a 401, because it was meant to be confined. A
+claim that stands anywhere else than where the setting says confines nobody, and
+neither does one that Access cut off: see the next section.
 
 ## Sessions belong to a tenant
 

@@ -27,6 +27,7 @@ public sealed class Coverage100McpTests
         {
             Configure = cfg =>
             {
+                cfg.Sessions[^1].InputMode = "hijack";
                 if (!publicBaseUrl)
                 {
                     cfg.Server.PublicBaseUrl = ""; // unset: the tools call back on 127.0.0.1:<port>

@@ -109,9 +109,8 @@ public sealed partial class UtermServer
     /// because the flag is still echoed on the wire, says <c>auto_start: true</c>
     /// while it does so.
     ///
-    /// One session that will not come up must not stop the rest, so a failure
-    /// is recorded on that session and the loop carries on — the same
-    /// tolerance Go's boot loop has.
+    /// One session that will not come up does not stop the rest: it says so itself, and is
+    /// tried again if that can help (<see cref="HostedSession"/>).
     /// </summary>
     private async Task StartAutoStartSessionsAsync(CancellationToken cancellationToken)
     {
@@ -119,40 +118,8 @@ public sealed partial class UtermServer
         {
             var def = item.Definition;
             if (def is null || !def.AutoStart) continue;
-            try
-            {
-                await ActivateSessionAsync(def.SessionId, def, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                RecordSessionStartFailure(def.SessionId, ex);
-            }
+            await ActivateSessionAsync(def.SessionId, def, cancellationToken).ConfigureAwait(false);
         }
-    }
-
-    /// <summary>
-    /// Mark a session that could not be brought up, where the reference's run
-    /// loop comes to rest: <c>stopped</c>, with the reason in
-    /// <c>last_error</c> and the instant in <c>stopped_at</c>.
-    ///
-    /// <c>server/runtime.py</c>'s <c>_run</c> (~425-482) does assign
-    /// <c>_state = "error"</c> on a failed run — but that is a state *between
-    /// retry attempts*. A permanent failure breaks out of the retry loop and the
-    /// line after it assigns <c>"stopped"</c> and <c>_stopped_at</c>; a transient
-    /// one sleeps a backoff and assigns <c>"starting"</c> again at the top of the
-    /// loop. Nothing ever rests at <c>error</c>.
-    ///
-    /// So "stopped because nobody asked" and "stopped because it failed" are told
-    /// apart by <c>last_error</c>, never by the state — which is why both it and
-    /// <c>stopped_at</c> are written here.
-    /// </summary>
-    private void RecordSessionStartFailure(string sessionId, Exception error)
-    {
-        if (!_deps.Registry.TryGetStatus(sessionId, out var status)) return;
-        status.LifecycleState = SessionLifecycleState.Stopped;
-        status.Connected = false;
-        status.LastError = error.Message;
-        status.StoppedAt = _clock.Wall();
     }
 
     public async Task StopAsync(CancellationToken cancellationToken = default)

@@ -17,6 +17,7 @@
  * the wire, what is refused, and what a screenshot returns are identical.
  */
 
+import { getLogger } from "../telemetry/index.ts";
 import { MAX_CUT_TEXT } from "../vnc/rfb-filter.ts";
 import { type GraphicalSession, MAX_DIMENSION, RgbaImage } from "./session.ts";
 
@@ -112,7 +113,7 @@ export async function negotiateVersion(reader: ByteReader, stream: RfbStream): P
     throw new Error(`not an RFB server: ${JSON.stringify(serverVersion)}`);
   }
   const clientVersion = serverVersion.includes("003.008") ? "RFB 003.008\n" : serverVersion;
-  stream.write(Buffer.from(clientVersion, "ascii"));
+  stream.write(Buffer.from(clientVersion));
   return clientVersion;
 }
 
@@ -158,36 +159,20 @@ export async function readServerInit(reader: ByteReader): Promise<[number, numbe
   if (nameLength > MAX_DESKTOP_NAME) {
     throw new Error("RFB desktop name too long");
   }
-  if (nameLength > 0) {
-    await reader.read(nameLength);
-  }
+  await reader.read(nameLength);
   return [width, height];
 }
 
 /** SetPixelFormat: 32bpp true colour, BGRA, which the blit assumes. */
 export function encodeSetPixelFormat(): Buffer {
-  const message = Buffer.alloc(20);
-  message.writeUInt8(0, 0);
-  message.writeUInt8(32, 4); // bits-per-pixel
-  message.writeUInt8(24, 5); // depth
-  message.writeUInt8(0, 6); // big-endian-flag
-  message.writeUInt8(1, 7); // true-colour-flag
-  message.writeUInt16BE(255, 8);
-  message.writeUInt16BE(255, 10);
-  message.writeUInt16BE(255, 12);
-  message.writeUInt8(16, 14); // red-shift
-  message.writeUInt8(8, 15); // green-shift
-  message.writeUInt8(0, 16); // blue-shift
-  return message;
+  // Bits per pixel, depth, big-endian or not, true colour or not; the greatest
+  // red, green and blue in two bytes each; and how far each is shifted.
+  return Buffer.from([0, 0, 0, 0, 32, 24, 0, 1, 0, 255, 0, 255, 0, 255, 16, 8, 0, 0, 0, 0]);
 }
 
 export function encodeSetEncodings(): Buffer {
-  const message = Buffer.alloc(12);
-  message.writeUInt8(2, 0);
-  message.writeUInt16BE(2, 2);
-  message.writeInt32BE(ENCODING_RAW, 4);
-  message.writeInt32BE(ENCODING_COPY_RECT, 8);
-  return message;
+  const encodings = [ENCODING_RAW, ENCODING_COPY_RECT];
+  return Buffer.from([2, 0, 0, encodings.length, ...encodings.flatMap((encoding) => [0, 0, 0, encoding])]);
 }
 
 export function encodeUpdateRequest(width: number, height: number, incremental: boolean): Buffer {
@@ -276,8 +261,11 @@ export class RfbGraphicalSession implements GraphicalSession {
           this.#stream.write(encodeUpdateRequest(this.width, this.height, true));
         }
       }
-    } catch {
-      // Teardown and peer loss look the same here; both end the loop.
+    } catch (error) {
+      if (!this.#closed) {
+        const { message } = error as Error;
+        getLogger("provide.uterm.server.gui").info({ error: message }, "rfb_read_loop_ended");
+      }
     } finally {
       this.#closed = true;
     }
@@ -345,11 +333,11 @@ export class RfbGraphicalSession implements GraphicalSession {
     }
     const target = this.#framebuffer.pixels;
     const stride = this.width * 4;
-    for (let index = 0; index < h; index += 1) {
-      // Downwards from the last row, so that none is overwritten before it is read.
-      const row = y > sourceY ? h - 1 - index : index;
-      const source = (sourceY + row) * stride + sourceX * 4;
-      target.copyWithin((y + row) * stride + x * 4, source, source + w * 4);
+    // As it was, for the first rows drawn may be the next ones read.
+    const before = target.slice(sourceY * stride, (sourceY + h) * stride);
+    for (let row = 0; row < h; row += 1) {
+      const source = row * stride + sourceX * 4;
+      target.set(before.subarray(source, source + w * 4), (y + row) * stride + x * 4);
     }
   }
 

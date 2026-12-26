@@ -14,6 +14,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bodylimit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
 )
 
 // Server wires an AgentManager to an http.ServeMux, mirroring the FastAPI app
@@ -101,7 +102,7 @@ func CreateManagerApp(cfg ManagerConfig, opts AppOptions) (*Server, http.Handler
 }
 
 // Routes registers every manager REST route on a fresh mux and returns it
-// wrapped in routeFallback, so an unrouted path or a wrong method answers with
+// wrapped in [webserver.Routes], so an unrouted path or a wrong method answers with
 // the reference's JSON envelope rather than net/http's plain text. It returns
 // an http.Handler, not the *ServeMux, precisely so that wrapper cannot be
 // dropped by a caller that mounts the routes itself.
@@ -143,7 +144,7 @@ func (s *Server) Routes() http.Handler {
 	// The sockets (app.py): the fleet for dashboards, and who wants the manager.
 	mux.HandleFunc("/ws/swarm", s.handleSwarmSocket)
 	mux.HandleFunc("/ws/mcp-client", s.handleMCPClientSocket)
-	return routeFallback(mux.ServeMux)
+	return webserver.Routes(mux.ServeMux)
 }
 
 // corsMiddleware applies a credentialed CORS policy for the given allowlist.

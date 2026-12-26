@@ -74,7 +74,7 @@ public class LocalWorkerLinkCommandTests
         });
         connector.Start();
         var link = new LocalWorkerLink(hub, WorkerId, connector);
-        Assert.True(await link.AttachAsync(InputModes.Open));
+        Assert.True(await link.AttachAsync(InputModes.Hijack));
         var viewer = new Viewer();
         hub.Conn.RegisterBrowser(WorkerId, viewer, "viewer");
         return (hub, link, viewer);
@@ -140,7 +140,7 @@ public class LocalWorkerLinkCommandTests
         var connector = new UshellConnector(WorkerId, new UshellConnectorConfig { PollDelay = TimeSpan.FromMilliseconds(1) });
         connector.Start();
         var link = new LocalWorkerLink(hub, WorkerId, connector);
-        Assert.True(await link.AttachAsync(InputModes.Open));
+        Assert.True(await link.AttachAsync(InputModes.Hijack));
         var viewer = new SlowViewer("first_thing");
         hub.Conn.RegisterBrowser(WorkerId, viewer, "viewer");
 

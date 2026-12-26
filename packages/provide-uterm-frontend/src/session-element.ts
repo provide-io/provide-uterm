@@ -456,8 +456,8 @@ export class UtermSessionElement extends LitElement {
       handleMessage: (msg) => this._handleMessage(msg),
       onSocketOpen: () => this._events.opened(),
       onSocketReplaced: () => this._events.dropped(),
-      onSocketClose: (info) => this._events.closed(info),
-      signInEnded: () => this._events.signInEnded,
+      onSocketClose: (info, status) => this._events.closed(info, status),
+      refusal: () => this._events.refusal,
     };
   }
 

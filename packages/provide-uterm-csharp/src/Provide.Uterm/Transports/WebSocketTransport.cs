@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Net;
 using System.Net.WebSockets;
+using Provide.Uterm.Defaults;
 using Provide.Uterm.Server;
 
 namespace Provide.Uterm.Transports;
@@ -14,7 +16,17 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
     /// <summary>Hard cap on a single reassembled message (bytes).</summary>
     public const int DefaultMaxMessageBytes = 1 * 1024 * 1024;
 
+    /// <summary>How long the peer has to answer a goodbye.</summary>
+    internal static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(TerminalDefaults.WsCloseTimeout);
+
+    /// <summary>What comes at once, at most.</summary>
+    private const int MostAtOnce = 16 * 1024;
+
     private ClientWebSocket? _ws;
+
+    // The one read there is. A wait for it may be given up and the read may not: to cancel
+    // the read of a ClientWebSocket ends the connection.
+    private Task<Message>? _reading;
     private readonly object _lock = new();
     private ConnectOptions _options = new();
     private int _maxMessageBytes = DefaultMaxMessageBytes;
@@ -28,6 +40,16 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
 
     /// <summary>Status and reason <see cref="DisconnectAsync"/> sends in its close frame.</summary>
     public static readonly CloseFrame DisconnectFrame = new((int)WebSocketCloseStatus.NormalClosure, "bye");
+
+    /// <summary>What came: bytes, or text when the peer said so; or the peer's goodbye, with nothing in it.</summary>
+    internal sealed record Message(byte[] Data, bool IsText, CloseFrame? Close = null)
+    {
+        /// <summary>It was longer than may be, and is not here.</summary>
+        internal bool IsTooLong { get; init; }
+    }
+
+    /// <summary>The address that was reached, of a connection to judged addresses.</summary>
+    internal IPAddress? Peer { get; private set; }
 
     public int MaxMessageBytes
     {
@@ -65,11 +87,32 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
             ws.Options.SetRequestHeader(k, v);
         }
 
+        ws.Options.CollectHttpResponseDetails = true;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(options.Timeout);
         try
         {
-            await WebSocketDial.ConnectAsync(ws, new Uri(url), cts.Token);
+            var (place, authorization) = WebSocketDial.PlaceOf(url);
+            if (authorization is not null && !options.Ws.Headers.Keys.Contains("Authorization", StringComparer.OrdinalIgnoreCase))
+            {
+                ws.Options.SetRequestHeader("Authorization", authorization);
+            }
+
+            if (options.Addresses is { } judged)
+            {
+                Peer = await WebSocketDial.ConnectAsync(ws, place, judged, cts.Token);
+            }
+            else
+            {
+                await WebSocketDial.ConnectAsync(ws, place, cts.Token);
+            }
+        }
+        catch (Exception refused) when (!cancellationToken.IsCancellationRequested && ws.HttpStatusCode is not (0 or HttpStatusCode.SwitchingProtocols))
+        {
+            var status = ws.HttpStatusCode;
+            ws.Dispose();
+            var why = new UpgradeRefusedException(status, refused);
+            throw new WebSocketException($"Failed to connect to {shown}: {why.Message}", why);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -82,18 +125,23 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
         lock (_lock)
         {
             _ws = ws;
+            _reading = null;
             _sentClose = null;
             _isLost = false;
         }
     }
 
-    public async Task DisconnectAsync(CancellationToken cancellationToken = default)
+    public Task DisconnectAsync(CancellationToken cancellationToken = default) => EndAsync(DisconnectFrame, isAnswered: true, cancellationToken);
+
+    /// <summary>End it, and say why. Whether the peer's answer is waited for is up to the caller.</summary>
+    private async Task EndAsync(CloseFrame why, bool isAnswered, CancellationToken cancellationToken)
     {
         ClientWebSocket? ws;
         lock (_lock)
         {
             ws = _ws;
             _ws = null;
+            _reading = null;
             _isLost = false;
         }
 
@@ -102,19 +150,20 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
             return;
         }
 
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        patience.CancelAfter(CloseTimeout);
         try
         {
-            if (ws.State == WebSocketState.Open)
+            var isOpen = ws.State == WebSocketState.Open;
+            if (isOpen) Volatile.Write(ref _sentClose, why);
+            if (isOpen && isAnswered)
             {
-                Volatile.Write(ref _sentClose, DisconnectFrame);
-                await ws.CloseAsync(
-                    (WebSocketCloseStatus)DisconnectFrame.Code, DisconnectFrame.Reason, cancellationToken);
+                await ws.CloseAsync((WebSocketCloseStatus)why.Code, why.Reason, patience.Token).ConfigureAwait(false);
             }
-            else if (ws.State == WebSocketState.CloseReceived)
+            else if (isOpen || ws.State == WebSocketState.CloseReceived)
             {
-                // Answer the peer's close frame; the close is still theirs.
-                await ws.CloseOutputAsync(
-                    (WebSocketCloseStatus)DisconnectFrame.Code, DisconnectFrame.Reason, cancellationToken);
+                // To the peer's own close frame this is the answer; the close is still theirs.
+                await ws.CloseOutputAsync((WebSocketCloseStatus)why.Code, why.Reason, patience.Token).ConfigureAwait(false);
             }
         }
         catch
@@ -152,61 +201,77 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
         }
     }
 
-    public async Task<byte[]> ReceiveAsync(int maxBytes, TimeSpan timeout, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// The next message, whole and however long <paramref name="maxBytes"/> says, or nothing if
+    /// none came in time. The connection stays, and the message is for whoever asks next.
+    /// </summary>
+    public async Task<byte[]> ReceiveAsync(int maxBytes, TimeSpan timeout, CancellationToken cancellationToken = default) =>
+        (await ReceiveMessageAsync(timeout, cancellationToken).ConfigureAwait(false))?.Data ?? [];
+
+    /// <summary>The next message, or null if none came in time.</summary>
+    internal async Task<Message?> ReceiveMessageAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         ClientWebSocket ws;
+        Task<Message> reading;
         lock (_lock)
         {
             ws = _ws ?? throw TransportErrors.NotConnected;
+            reading = _reading ??= ReadAsync(ws, _maxMessageBytes);
         }
 
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(timeout);
-        var chunk = new byte[Math.Max(1, Math.Min(maxBytes, 64 * 1024))];
-        using var ms = new MemoryStream();
         try
         {
-            while (true)
+            // How it went is asked below.
+            await Task.WhenAny(reading).WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+
+        lock (_lock)
+        {
+            if (_reading == reading) _reading = null;
+        }
+
+        try
+        {
+            var message = await reading.ConfigureAwait(false);
+            if (message.IsTooLong)
             {
-                var result = await ws.ReceiveAsync(chunk, cts.Token);
-                if (result.MessageType == WebSocketMessageType.Close)
-                {
-                    var received = new CloseFrame(
-                        (int)(result.CloseStatus ?? WebSocketCloseStatus.Empty), result.CloseStatusDescription ?? "");
-                    var close = TransportClose.FromWebSocketFrames(
-                        received, Volatile.Read(ref _sentClose), receivedThenSent: false);
-                    await DisconnectAsync(CancellationToken.None);
-                    throw new TransportClosedException("connection closed", close);
-                }
-
-                if (result.Count > 0)
-                {
-                    if (ms.Length + result.Count > _maxMessageBytes)
-                    {
-                        throw new InvalidOperationException(
-                            $"WebSocket reassembled message exceeds max {_maxMessageBytes}");
-                    }
-
-                    ms.Write(chunk, 0, result.Count);
-                }
-
-                if (result.EndOfMessage)
-                {
-                    break;
-                }
+                // The rest of it would be read as another one.
+                await EndAsync(new((int)WebSocketCloseStatus.MessageTooBig, ""), isAnswered: false, CancellationToken.None).ConfigureAwait(false);
+                throw new InvalidOperationException($"WebSocket reassembled message exceeds max {_maxMessageBytes}");
             }
 
-            return ms.ToArray();
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return Array.Empty<byte>();
+            if (message.Close is not { } received) return message;
+            var close = TransportClose.FromWebSocketFrames(received, Volatile.Read(ref _sentClose), receivedThenSent: false);
+            await DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
+            throw new TransportClosedException("connection closed", close);
         }
         catch (Exception ex) when (IsSocketFailure(ex))
         {
             var close = CloseFromSocket(ws, ex);
-            await DisconnectAsync(CancellationToken.None);
+            await DisconnectAsync(CancellationToken.None).ConfigureAwait(false);
             throw new TransportClosedException(ReceiveFailurePrefix(ex, close), close, ex);
+        }
+    }
+
+    private static async Task<Message> ReadAsync(ClientWebSocket ws, int most)
+    {
+        var chunk = new byte[MostAtOnce];
+        using var whole = new MemoryStream();
+        while (true)
+        {
+            var result = await ws.ReceiveAsync(chunk, CancellationToken.None).ConfigureAwait(false);
+            if (result.MessageType == WebSocketMessageType.Close)
+            {
+                return new([], false, new CloseFrame((int)(result.CloseStatus ?? WebSocketCloseStatus.Empty), result.CloseStatusDescription ?? ""));
+            }
+
+            if (whole.Length + result.Count > most) return new([], false) { IsTooLong = true };
+            whole.Write(chunk, 0, result.Count);
+            if (result.EndOfMessage) return new(whole.ToArray(), result.MessageType == WebSocketMessageType.Text);
         }
     }
 
@@ -251,4 +316,16 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
     }
 
     public async ValueTask DisposeAsync() => await DisconnectAsync();
+}
+
+/// <summary>The other server answered, and not with a WebSocket.</summary>
+internal sealed class UpgradeRefusedException(HttpStatusCode status, Exception inner) : Exception(Why(status), inner)
+{
+    /// <summary>Whether it will say the same again: whoever asks is not let in, or there is nothing there.</summary>
+    internal bool IsFinal { get; } = status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound;
+
+    // Where a redirect leads is not said: that is the other side's to choose.
+    private static string Why(HttpStatusCode status) => (int)status is >= 300 and < 400
+        ? $"WebSocket upgrade redirect refused: HTTP {(int)status}"
+        : $"server rejected WebSocket connection: HTTP {(int)status}";
 }

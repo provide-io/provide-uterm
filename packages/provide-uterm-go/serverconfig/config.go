@@ -52,6 +52,10 @@ var HostConnectorTypes = map[string]struct{}{"pty": {}, "pty_capture": {}}
 // AuthConfig ports config_schema.AuthConfig. Pointer string fields model the
 // Python “str | None“ (a nil pointer is Python None; TOML absence keeps nil).
 type AuthConfig struct {
+	// DeclaredMode is the mode that was configured where the server has made another of
+	// it, as it makes jwt of dev_token. It is no setting.
+	DeclaredMode string `json:"-" toml:"-"`
+
 	Mode             string   `json:"mode" toml:"mode"`
 	PrincipalHeader  string   `json:"principal_header" toml:"principal_header"`
 	RoleHeader       string   `json:"role_header" toml:"role_header"`

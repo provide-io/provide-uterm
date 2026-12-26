@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -54,6 +56,19 @@ def test_sqlite_durability_advertises_only_the_wired_resume_token_store() -> Non
     assert "approvals" in caps.process_local_state
     assert "leases" in caps.process_local_state
     assert "session_registry_runtime_state" in caps.process_local_state
+
+
+_CORPUS = Path(__file__).parents[3] / "provide-uterm-ts/testdata/durability_golden.json"
+
+
+@pytest.mark.parametrize("server", json.loads(_CORPUS.read_text("utf-8"))["servers"])
+def test_every_port_says_the_same(server: dict[str, object]) -> None:
+    gateways = ["office"] if server["gateway"] else []
+    cfg = SimpleNamespace(
+        control_plane=SimpleNamespace(backend=server["backend"]), auth=SimpleNamespace(gateways=gateways)
+    )
+    said = _build_durability_capabilities(cfg).as_dict()
+    assert list(said.items()) == list(server["said"].items())
 
 
 @pytest.mark.parametrize("backend", ["sqlite", "memory"])
