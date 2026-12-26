@@ -17,6 +17,7 @@ Two implementations are provided:
 
 from __future__ import annotations
 
+import json
 import secrets
 import time
 from contextlib import suppress
@@ -25,6 +26,8 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from provide.uterm.control.plane.errors import ControlPlaneConflictError
 from provide.uterm.control.plane.token.types import ResumeTokenRecord
+from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.tunnel.token_hash import hash_token
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -41,14 +44,29 @@ class ResumeSession:
     expires_at: float  # time.monotonic()
     was_hijack_owner: bool = False
     wall_created_at: float = 0.0  # time.time() at token creation, for session identity checks
+    holder: str | None = None  # who it was given to: see holder_of
+
+
+def holder_of(ws: Any) -> str | None:
+    """Who a token is given to, or shown by, over *ws*: the person, or the link that somebody has who did not sign in.
+
+    ``None`` where the server knows nobody by name.
+    """
+    state = getattr(ws, "state", None)
+    principal = getattr(state, "uterm_principal", None)
+    if not isinstance(principal, Principal):
+        return None
+    if principal.is_only_a_link:
+        return json.dumps(["link", hash_token(str(getattr(state, "uterm_share_token", "")))])
+    return json.dumps(principal.person)
 
 
 @runtime_checkable
 class ResumeTokenStore(Protocol):
     """Abstract interface for async resume token persistence."""
 
-    async def create(self, worker_id: str, role: str, ttl_s: float) -> str:
-        """Create a new resume token and return it."""
+    async def create(self, worker_id: str, role: str, ttl_s: float, *, holder: str | None = None) -> str:
+        """Create a new resume token for *holder* (:func:`holder_of`) and return it."""
 
     async def get(self, token: str) -> ResumeSession | None:
         """Look up a token, returning ``None`` if expired or not found."""
@@ -76,7 +94,7 @@ class InMemoryResumeStore:
         # without scanning all tokens. Managed externally by TermHub via
         # _ws_to_resume_token.
 
-    async def create(self, worker_id: str, role: str, ttl_s: float) -> str:
+    async def create(self, worker_id: str, role: str, ttl_s: float, *, holder: str | None = None) -> str:
         # Opportunistically prune on create so expired entries cannot grow
         # without bound in long-lived processes with repeated browser churn.
         self.cleanup_expired()
@@ -89,6 +107,7 @@ class InMemoryResumeStore:
             created_at=now,
             expires_at=now + ttl_s,
             wall_created_at=time.time(),
+            holder=holder,
         )
         return token
 
@@ -171,7 +190,7 @@ class ControlPlaneResumeStore:
         await tx.commit()
         return result
 
-    async def create(self, worker_id: str, role: str, ttl_s: float) -> str:
+    async def create(self, worker_id: str, role: str, ttl_s: float, *, holder: str | None = None) -> str:
         token = secrets.token_urlsafe(32)
         created_at_mono = time.monotonic()
         created_at_wall = time.time()
@@ -183,6 +202,7 @@ class ControlPlaneResumeStore:
             expires_at=created_at_wall + ttl_s,
             was_hijack_owner=False,
             revoked_at=None,
+            holder=holder,
         )
 
         async def _op(store: _ControlPlaneResumeTokenStore) -> None:
@@ -215,6 +235,7 @@ class ControlPlaneResumeStore:
                 expires_at=expires_at,
                 was_hijack_owner=bool(record.was_hijack_owner),
                 wall_created_at=float(record.created_at),
+                holder=record.holder,
             )
 
         result: ResumeSession | None = await self._run_tx(_op)
@@ -243,6 +264,7 @@ class ControlPlaneResumeStore:
                 expires_at=expires_at,
                 was_hijack_owner=bool(record.was_hijack_owner),
                 wall_created_at=float(record.created_at),
+                holder=record.holder,
             )
 
         try:
@@ -281,6 +303,7 @@ def _make_resume_record(
     expires_at: float,
     was_hijack_owner: bool,
     revoked_at: float | None,
+    holder: str | None,
 ) -> ResumeTokenRecord:
     return ResumeTokenRecord(
         token_value=token_value,
@@ -290,4 +313,5 @@ def _make_resume_record(
         expires_at=expires_at,
         was_hijack_owner=was_hijack_owner,
         revoked_at=revoked_at,
+        holder=holder,
     )

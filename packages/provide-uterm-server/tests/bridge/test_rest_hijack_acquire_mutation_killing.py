@@ -449,6 +449,20 @@ async def test_successful_acquire_returns_the_exact_body_and_side_effects() -> N
     assert hub.release_calls == []
 
 
+async def test_the_lease_that_was_taken_ends_with_the_right_to_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What that does is checked in tests/server/test_withdrawn_leases.py."""
+    asked: list[tuple[Any, ...]] = []
+
+    async def end_with_the_right(*args: Any) -> None:
+        asked.append(args)
+
+    monkeypatch.setattr(rest, "end_with_the_right", end_with_the_right)
+    hub = _Hub(acquire_result=(True, None))
+    http_request = _FakeRequest(client_host=CLIENT_HOST)
+    await _call(hub, http_request, WID, REQUEST)
+    assert asked == [(hub, http_request, WID, FIXED_HIJACK_ID)]
+
+
 async def test_successful_acquire_logs_the_exact_info_line(logger_recorder: _LoggerRecorder) -> None:
     """Isolates the ``rest_acquire_ok`` log line (its own test so the success
     body-and-side-effects assertions above stay readable): kills

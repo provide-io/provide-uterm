@@ -5,12 +5,14 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from provide.uterm.control.plane.session import SessionRecord
 
 if TYPE_CHECKING:
     import aiosqlite
+
+    from provide.uterm.control.plane.sqlite.transaction import SqliteTransaction
 
 
 def _row_data(row: Any) -> dict[str, Any]:
@@ -18,17 +20,12 @@ def _row_data(row: Any) -> dict[str, Any]:
 
 
 class SqliteSessionStore:
-    def __init__(self, tx: Any) -> None:
+    def __init__(self, tx: SqliteTransaction) -> None:
         self._tx = tx
 
     @property
     def _conn(self) -> aiosqlite.Connection:
-        conn = getattr(self._tx, "conn", None)
-        if conn is None:
-            conn = getattr(self._tx, "_conn", None)
-        if conn is None:  # pragma: no cover - defensive guard for bad adapters
-            raise AttributeError("transaction has no sqlite connection")
-        return cast("aiosqlite.Connection", conn)
+        return self._tx.conn
 
     async def upsert_session(self, record: SessionRecord) -> None:
         data = asdict(record)

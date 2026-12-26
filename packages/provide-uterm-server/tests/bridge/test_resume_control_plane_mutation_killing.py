@@ -127,6 +127,7 @@ def _record(**overrides: Any) -> Any:
         "created_at": 0.0,
         "expires_at": 0.0,
         "was_hijack_owner": False,
+        "holder": "ann",
     }
     fields.update(overrides)
     return SimpleNamespace(**fields)
@@ -200,7 +201,7 @@ async def test_create_builds_the_exact_resume_token_record(monkeypatch: pytest.M
     token_store = _TokenStore()
     store = ControlPlaneResumeStore(_Backend(token_store))
 
-    token = await store.create("worker-9", "operator", 45.0)
+    token = await store.create("worker-9", "operator", 45.0, holder="ann")
 
     assert token == "tok-xyz"
     assert len(token_store.create_calls) == 1
@@ -212,6 +213,7 @@ async def test_create_builds_the_exact_resume_token_record(monkeypatch: pytest.M
     assert record.expires_at == 1_045.0
     assert record.was_hijack_owner is False
     assert record.revoked_at is None
+    assert record.holder == "ann"
     assert store._created_at_mono[token] == 5_000.0
 
 
@@ -450,6 +452,7 @@ def test_make_resume_record_passes_through_every_field_exactly() -> None:
         expires_at=20.0,
         was_hijack_owner=True,
         revoked_at=42.0,
+        holder="ann",
     )
 
     assert record.token_value == "tok"
@@ -459,3 +462,4 @@ def test_make_resume_record_passes_through_every_field_exactly() -> None:
     assert record.expires_at == 20.0
     assert record.was_hijack_owner is True
     assert record.revoked_at == 42.0
+    assert record.holder == "ann"

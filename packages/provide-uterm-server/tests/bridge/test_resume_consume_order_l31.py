@@ -319,7 +319,7 @@ async def test_create_exception_preserves_old_token() -> None:
     ws = _make_ws()
     await _register(hub, "w1", ws, "admin")
 
-    async def _explode_create(_worker_id: str, _role: str, _ttl_s: float) -> str:
+    async def _explode_create(_worker_id: str, _role: str, _ttl_s: float, **_holder: Any) -> str:
         raise RuntimeError("create unavailable")
 
     store.create = _explode_create  # type: ignore[method-assign]
