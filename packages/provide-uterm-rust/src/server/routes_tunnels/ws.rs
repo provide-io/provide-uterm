@@ -12,7 +12,7 @@ use axum::response::Response;
 use tokio::time::{interval_at, Instant, MissedTickBehavior};
 
 use super::frame::TunnelMessage;
-use super::share::{serves_tunnel, Credentials};
+use super::share::{agent_of, Credentials};
 use crate::bridge::{InputMode, WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON};
 use crate::frames::{
     make_term_frame, make_worker_connected_frame, make_worker_disconnected_frame, Frame,
@@ -70,7 +70,7 @@ pub(super) async fn connect(
     caller: Credentials,
     upgrade: WsUpgrade,
 ) -> Response {
-    let allowed = serves_tunnel(&state, &id, &caller.0);
+    let allowed = agent_of(&state, &id, &caller.0).is_some();
     let arrival = Arrival::now();
     upgrade.accept(move |sender, reader| async move {
         if allowed {

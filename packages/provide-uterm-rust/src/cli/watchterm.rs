@@ -19,6 +19,7 @@ use super::watchview::render;
 use super::CliError;
 use crate::client::wsconn::{connect, parse_ws_url, WsConnectError};
 use crate::defaults::WS_OPEN_TIMEOUT;
+use crate::serverauth::ssh_key_text::without_controls;
 use crate::tunnelclient::{PtyError, PtySource as _, TtyProxy};
 
 /// Largest message read from the server.
@@ -37,12 +38,13 @@ enum Event {
     Disconnected(String),
 }
 
-/// Reads the tunnel's frames until the connection ends or nobody listens.
+/// Reads the tunnel's frames until the connection ends or nobody listens. What
+/// the server said when it closed is told; often that is nothing at all.
 async fn read_frames(
     url: &str,
     token: &str,
     events: mpsc::Sender<Event>,
-) -> Result<(), WsConnectError> {
+) -> Result<String, WsConnectError> {
     let uri = parse_ws_url(url)?;
     let mut headers = HeaderMap::new();
     if !token.is_empty() {
@@ -54,7 +56,7 @@ async fn read_frames(
     let timeout = Duration::from_secs_f64(WS_OPEN_TIMEOUT);
     let mut socket = connect(&uri, &headers, timeout, MAX_MESSAGE_BYTES).await?;
     if events.send(Event::Connected).await.is_err() {
-        return Ok(());
+        return Ok(String::new());
     }
     while let Some(message) = socket.next().await {
         match message {
@@ -63,7 +65,7 @@ async fn read_frames(
                     if events.send(Event::Frame(frame)).await.is_err() {
                         // The view is gone; the server is told, if it listens.
                         let _ = socket.close(None).await;
-                        return Ok(());
+                        return Ok(String::new());
                     }
                 }
             }
@@ -73,12 +75,15 @@ async fn read_frames(
                     break;
                 }
             }
-            Ok(Message::Close(_)) => break,
+            Ok(Message::Close(close)) => {
+                let why = close.map(|close| without_controls(&close.reason));
+                return Ok(why.unwrap_or_default().trim().to_owned());
+            }
             Ok(_) => {}
             Err(error) => return Err(WsConnectError::Failed(error.to_string())),
         }
     }
-    Ok(())
+    Ok(String::new())
 }
 
 /// The keys in what a terminal sent at once.
@@ -243,7 +248,7 @@ async fn watch_on(
     let (sender, events) = mpsc::channel(QUEUE);
     let connection = async {
         let ended = read_frames(url, token, sender.clone()).await;
-        let why = ended.err().map_or_else(String::new, |e| e.to_string());
+        let why = ended.unwrap_or_else(|error| error.to_string());
         // The view may be gone.
         let _ = sender.send(Event::Disconnected(why)).await;
         std::future::pending::<()>().await;

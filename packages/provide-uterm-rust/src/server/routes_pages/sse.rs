@@ -4,7 +4,6 @@
 //! A session's events as Server-Sent Events.
 
 use std::convert::Infallible;
-use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
@@ -18,12 +17,12 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 use tokio::time::{timeout, Instant};
 
-use super::streams::{admit, Slot, Watched};
+use super::streams::{admit, Slot};
 use crate::hub::{Event, EventBusError, EventReader, Until, WatchError};
 use crate::pycompat::{dumps_map_bounded, DumpsLimits, DumpsOptions};
 use crate::server::routes_sessions::watch_filter;
+use crate::server::visits::Visiting;
 use crate::server::{ApiError, AppState, AuthPrincipal, PathId, QueryParams};
-use crate::serverauth::Principal;
 
 /// How long a stream is silent before it says that it is still there.
 pub(super) const HEARTBEAT: Duration = Duration::from_secs(15);
@@ -38,8 +37,6 @@ const MAX_EVENT_DEPTH: usize = 64;
 
 const HEARTBEAT_ITEM: &str = "data: {\"type\":\"heartbeat\"}\n\n";
 const DISCONNECTED_ITEM: &str = "data: {\"type\":\"worker_disconnected\"}\n\n";
-const REVOKED_ITEM: &str =
-    "data: {\"type\": \"viewer_access_revoked\", \"reason\": \"viewer access revoked\"}\n\n";
 
 /// An event as the stream carries it. JSON escapes line breaks, so it is
 /// always one line.
@@ -61,10 +58,7 @@ fn item(event: &Event) -> String {
 /// An open stream, from the subscription to the response's body.
 struct Relay {
     state: AppState,
-    principal: Arc<Principal>,
-    session_id: String,
     events: EventReader,
-    watched: Option<Watched>,
     out: mpsc::Sender<Bytes>,
     _slot: Slot,
 }
@@ -76,27 +70,12 @@ impl Relay {
         matches!(sent, Ok(Ok(())))
     }
 
-    fn revoked(&self) -> bool {
-        let authz = &self.state.authz;
-        authz.share_viewer_revoked(&self.principal, &self.session_id)
-    }
-
-    async fn run(mut self) {
+    async fn run(self) {
         let mut last_event = Instant::now();
         loop {
-            let revoked = async {
-                match &mut self.watched {
-                    Some(watched) => watched.revoked().await,
-                    None => std::future::pending().await,
-                }
-            };
             let delivery = tokio::select! {
                 biased;
                 () = self.state.stopping() => return,
-                () = revoked => {
-                    self.send(REVOKED_ITEM).await;
-                    return;
-                }
                 () = self.out.closed() => return,
                 delivery = timeout(HEARTBEAT, self.events.recv()) => delivery,
             };
@@ -108,11 +87,6 @@ impl Relay {
                     return;
                 }
                 Ok(Some(event)) => {
-                    // Whoever revoked it may not have ended the stream yet.
-                    if self.revoked() {
-                        self.send(REVOKED_ITEM).await;
-                        return;
-                    }
                     match self.events.show(event).await {
                         Ok(Some(event)) => {
                             last_event = Instant::now();
@@ -160,23 +134,19 @@ fn not_watched(error: &WatchError) -> ApiError {
 
 pub(super) async fn stream(
     State(state): State<AppState>,
-    AuthPrincipal(principal): AuthPrincipal,
+    principal: AuthPrincipal,
+    visiting: Visiting,
     PathId(id): PathId,
     mut query: QueryParams,
 ) -> Result<Response, ApiError> {
     let (types, pattern) = watch_filter(&mut query)?;
-    let session = state.readable_session(&principal, &id).await?;
+    let reader = state.followed_session(&principal, &visiting, &id).await?;
     let slot = admit(&state, &principal)?;
-    let watched = Watched::register(&state, &principal, &id);
-    if state.authz.share_viewer_revoked(&principal, &id) {
-        return Ok(respond(Body::from(REVOKED_ITEM)));
-    }
     let Some(bus) = state.hub.event_bus() else {
         return Ok(respond(Body::empty()));
     };
     let types: Vec<&str> = types.iter().map(String::as_str).collect();
     let types = (!types.is_empty()).then_some(types.as_slice());
-    let reader = state.reader(&principal, &session).await;
     let events = state.hub.read_events(
         bus,
         &id,
@@ -188,10 +158,7 @@ pub(super) async fn stream(
     let events = events.await.map_err(|error| not_watched(&error))?;
     let (out, items) = mpsc::channel(1);
     let relay = Relay {
-        principal,
-        session_id: id,
         events,
-        watched,
         out,
         _slot: slot,
         state,

@@ -32,7 +32,11 @@ logger = get_logger(__name__)
 # Where the login of a request is kept. It is there, and None, at the door
 # ``key`` for a key that opens nothing.
 _LOGIN = "uterm_gateway_login"
-_REFUSALS = {401: "authentication required", 429: "too many requests"}
+_REFUSALS = {
+    401: "authentication required",
+    429: "too many requests",
+    503: "the server has just started: try again in a moment",
+}
 
 
 def _validate_gateways(config: ServerConfig) -> None:

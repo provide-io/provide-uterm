@@ -27,7 +27,7 @@ fn refusal(kind: &str, value: &Value) -> String {
 fn every_type_is_built_by_name() {
     let mut want = vec!["shell", "ssh", "telnet", "websocket"];
     if cfg!(unix) {
-        want.push("pty_capture");
+        want.extend(["pty", "pty_capture"]);
     }
     let types = registered_types();
     assert!(types.is_sorted());
@@ -39,6 +39,7 @@ fn every_type_is_built_by_name() {
         ("websocket", json!({"url": "ws://127.0.0.1:8/x"})),
     ];
     if cfg!(unix) {
+        configs.push(("pty", json!({"command": "/bin/sh"})));
         configs.push(("pty_capture", json!({"socket_path": "/tmp/x.sock"})));
     }
     for (kind, value) in configs {
@@ -235,10 +236,10 @@ proptest! {
     /// neither says the password.
     #[test]
     fn any_configuration_is_survived(
-        kind in 0_usize..5,
+        kind in 0_usize..6,
         entries in proptest::collection::vec((0..KEYS.len(), anything()), 0..5),
     ) {
-        let kind = ["telnet", "ssh", "websocket", "shell", "pty_capture"][kind];
+        let kind = ["telnet", "ssh", "websocket", "shell", "pty", "pty_capture"][kind];
         let mut config: Map<String, Value> = entries
             .into_iter()
             .map(|(key, value)| (KEYS[key].to_owned(), value))

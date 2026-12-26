@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 
 use super::apikeys::ApiKeyStore;
 use super::jwks::JwksClient;
-use super::jwt::{JwtError, JwtOptions, JwtVerifier, UnverifiedToken};
+use super::jwt::{whole, JwtError, JwtOptions, JwtVerifier, UnverifiedToken};
 use super::principal::{
     anonymous, AuditEvent, AuditHook, AuthError, IdentityProvider, Principal, ANONYMOUS,
 };
@@ -37,6 +37,9 @@ const CF_ACCESS_COOKIE: &str = "CF_Authorization";
 
 /// The claim that confines an `admin` role to one session.
 const ADMIN_SESSION_SCOPE_CLAIM: &str = "admin_session_scope";
+
+/// 2^53, in Unix seconds: a token may name an end that is never reached.
+const NO_END_IN_SIGHT: f64 = 9_007_199_254_740_992.0;
 
 /// The longest session id that claim can hold.
 const MAX_SESSION_SCOPE_BYTES: usize = 128;
@@ -150,7 +153,7 @@ impl LocalIdentityProvider {
     }
 
     fn principal_from_claims(&self, claims: Map<String, Value>) -> Result<Principal, JwtError> {
-        let text = |name: &str| match claims.get(name) {
+        let text = |name: &str| match claim(&claims, name) {
             None | Some(Value::Null) => String::new(),
             Some(value) => strip(&str_value(value)).to_owned(),
         };
@@ -164,6 +167,9 @@ impl LocalIdentityProvider {
             return Err(JwtError::Claim("invalid tenant_id claim"));
         }
         let admin_session_scope = admin_session_scope(claims.get(ADMIN_SESSION_SCOPE_CLAIM))?;
+        let expires_at = claims.get("exp").and_then(whole);
+        // To the second when the token is taken no more.
+        let signed_in_until = expires_at.map(|at| (at + self.options.leeway).min(NO_END_IN_SIGHT));
         Ok(Principal {
             subject_id,
             tenant_id,
@@ -175,13 +181,14 @@ impl LocalIdentityProvider {
             tunnel_share: false,
             link: None,
             gateway: None,
+            signed_in_until,
         })
     }
 
     /// The known roles in the roles claim, else the configured default role,
     /// else `viewer`.
     pub(super) fn roles_from_claims(&self, claims: &Map<String, Value>) -> BTreeSet<Role> {
-        let known: BTreeSet<Role> = match claims.get(&self.auth.jwt_roles_claim) {
+        let known: BTreeSet<Role> = match claim(claims, &self.auth.jwt_roles_claim) {
             Some(Value::String(names)) => names
                 .split(',')
                 .flat_map(words)
@@ -202,7 +209,7 @@ impl LocalIdentityProvider {
 
     /// The scopes claim: words of a string, or items of a list.
     pub(super) fn scopes_from_claims(&self, claims: &Map<String, Value>) -> BTreeSet<String> {
-        match claims.get(&self.auth.jwt_scopes_claim) {
+        match claim(claims, &self.auth.jwt_scopes_claim) {
             Some(Value::String(names)) => words(names).map(str::to_owned).collect(),
             Some(Value::Array(items)) => items
                 .iter()
@@ -378,6 +385,24 @@ impl LocalIdentityProvider {
                 anonymous()
             }
         }
+    }
+}
+
+/// The claim of that `name`, which may be the path to one below others, as
+/// `custom.roles`.
+///
+/// Cloudflare Access puts what an identity provider says below `custom`. A name
+/// may have dots of its own, as that of `https://example.com/roles`: a claim
+/// whose name is all that is left of the path comes first.
+fn claim<'a>(claims: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
+    let (mut claims, mut name) = (claims, name);
+    loop {
+        if let Some(claim) = claims.get(name) {
+            return Some(claim);
+        }
+        let (first, below) = name.split_once('.')?;
+        claims = claims.get(first)?.as_object()?;
+        name = below;
     }
 }
 

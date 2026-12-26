@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 
 use super::blocking;
 use super::crud::not_created;
-use super::refuse_tenant;
+use super::{refuse_tenant, require_set_up};
 use crate::pycompat::{str_value, strip, truthy};
 use crate::server::audit::{Audit, SourceIp};
 use crate::server::body::whole_number;
@@ -191,6 +191,9 @@ pub(super) async fn create(
     {
         return Err(ApiError::insufficient());
     }
+    // None is of a kind that this refuses, so that whoever changes or opens one
+    // need not be asked.
+    require_set_up(&state, &principal, &kind).await?;
     refuse_tenant(&body)?;
     let profile = described(&body, &principal, state.clock.wall())?;
     let created = stored(&state, move |store| store.create_profile(profile)).await?;

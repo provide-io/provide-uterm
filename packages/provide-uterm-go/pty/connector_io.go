@@ -150,7 +150,7 @@ func (c *PTYConnector) snapshotLocked() Frame {
 		"screen_hash":        md5Hex(screen),
 		"cursor_at_end":      true,
 		"has_trailing_space": false,
-		"prompt_detected":    false,
+		"prompt_detected":    nil,
 		"ts":                 nowTS(),
 	}
 }

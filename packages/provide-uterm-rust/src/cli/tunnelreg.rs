@@ -6,6 +6,8 @@
 use std::future::Future;
 
 use clap::Args;
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -113,6 +115,15 @@ pub(super) async fn connect(server: &str, info: &TunnelInfo) -> Result<Client, C
     Ok(client)
 }
 
+/// Says the first word through the tunnel, `frame`.
+pub(super) async fn open(client: &Client, frame: Vec<u8>) -> Result<(), CliError> {
+    match client.send_raw(frame).await {
+        Ok(()) => Ok(()),
+        // It ends like any other, only sooner.
+        Err(_) => Err(client.ended().await.into()),
+    }
+}
+
 /// `work`, or `None` once `shutdown` is cancelled. For what comes before there
 /// is a tunnel: one that is up is taken down in order, not dropped.
 pub(super) async fn unless_stopped<T>(
@@ -137,6 +148,53 @@ pub(super) fn share_line(info: &TunnelInfo) -> String {
     if info.share_url.is_empty() {
         String::new()
     } else {
-        format!("  Share: {}\n", printable(&info.share_url))
+        let link = printable(&info.share_url);
+        format!("  Share: {link}\n{}", how_long(info))
+    }
+}
+
+/// The line that says until when the links of a tunnel let somebody in, if the
+/// server has said it.
+pub(super) fn how_long(info: &TunnelInfo) -> String {
+    let ends = info
+        .expires_at
+        .map(|ends| ends_line(ends, TimeZone::system()));
+    ends.unwrap_or_default()
+}
+
+/// Nothing for what is no time on this machine: that is not worth failing over.
+fn ends_line(seconds: f64, zone: TimeZone) -> String {
+    let since = SignedDuration::try_from_secs_f64(seconds);
+    let Ok(until) = since.and_then(Timestamp::from_duration) else {
+        return String::new();
+    };
+    let until = until.to_zoned(zone);
+    let until = until.strftime("%Y-%m-%d %H:%M %Z");
+    format!("  Whoever opens a link may stay until {until}.\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use jiff::tz::TimeZone;
+
+    use super::{ends_line, how_long, share_line};
+    use crate::tunnelclient::TunnelInfo;
+
+    #[test]
+    fn it_is_told_until_when_the_links_are_good() {
+        let zone = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").expect("a zone");
+        assert_eq!(
+            ends_line(1_800_000_000.5, zone.clone()),
+            "  Whoever opens a link may stay until 2027-01-15 03:00 EST.\n"
+        );
+        for none in [f64::NAN, f64::INFINITY, 1e300, -1e300] {
+            assert_eq!(ends_line(none, zone.clone()), "");
+        }
+        for silent in ["null", "\"soon\"", "true", "1e300"] {
+            let info = format!("{{\"share_url\": \"u\", \"expires_at\": {silent}}}");
+            let info = TunnelInfo::parse(info.as_bytes()).expect("info");
+            assert_eq!(how_long(&info), "", "{silent}");
+            assert_eq!(share_line(&info), "  Share: u\n");
+        }
     }
 }

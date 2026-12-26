@@ -33,6 +33,8 @@ use super::routes::{BackgroundLoop, RouteGroup};
 use super::state::AppState;
 
 pub use frame::TunnelMessage;
+#[cfg(test)]
+pub(super) use share::{agent_of, Agent};
 pub(super) use share::{resolve_share_principal, resolve_tunnel_worker, ShareLink};
 
 /// How often expired tokens and invites are dropped.
@@ -70,13 +72,16 @@ fn sweep() -> BackgroundLoop {
 }
 
 /// Forgets what has expired. Expired tokens are refused with or without this.
-fn sweep_once(state: &AppState) {
+/// Those of a tunnel whose agent is there stay: it is what the agent came with,
+/// and lets no other one in.
+pub(super) fn sweep_once(state: &AppState) {
     let now = state.clock.wall();
     state.tunnels.sweep_expired(now);
     for id in state.tunnels.list_tokens().into_keys() {
         // Read again: the tokens may have been rotated meanwhile.
         let current = state.tunnels.get_token(&id);
-        if current.is_some_and(|record| now > record.expires_at) {
+        let is_over = current.is_some_and(|record| now > record.expires_at);
+        if is_over && !state.visits.has_agent(&id) {
             state.tunnels.delete_token(&id);
             state.tunnels.discard_invites_for_session(&id);
         }

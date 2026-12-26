@@ -89,6 +89,9 @@ class PassRefusedError(Exception):
     ``refused`` is then what it says; before that nothing in it is evidence.
     """
 
+    #: What the request is answered with.
+    status = 401
+
     def __init__(self, reason: str, refused: GatewayPass | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
@@ -97,6 +100,14 @@ class PassRefusedError(Exception):
 
 class PassRateError(PassRefusedError):
     """A good pass from a gateway that has asked too often in this second."""
+
+    status = 429
+
+
+class PassEarlyError(PassRefusedError):
+    """A gateway's own pass that may have been used before the server started; the next one is good."""
+
+    status = 503
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,7 +311,7 @@ class PassVerifier:
         elif now >= until:
             reason = "expired"
         elif said.issued_at < self._first:
-            reason = "before_start"
+            raise PassEarlyError("before_start", said)
         elif said.act != act:
             reason = "door"
         elif said.session_id != session_id:

@@ -45,8 +45,8 @@ use crate::connectors::{self, Connector, ConnectorError};
 use crate::hub::{SharedClock, TermHub, WorkerEmptyFn};
 use crate::recording::{self, Store};
 use crate::server::{
-    RegistryError, RegistryResult, SessionAnnotation, SessionListItem, SessionRegistry,
-    SessionStatus, WatchParams, WebhookManager,
+    RegistryError, RegistryResult, SessionAnnotation, SessionListItem, SessionListener,
+    SessionRegistry, SessionStatus, WatchParams, WebhookManager,
 };
 use crate::serverauth::{assert_session_egress_allowed, CachingResolver, Resolver, SystemResolver};
 use crate::serverconfig::{
@@ -131,6 +131,7 @@ struct Inner {
     resolver: Arc<dyn Resolver>,
     build: BuildFn,
     link: OnceLock<HubLink>,
+    listener: OnceLock<Arc<dyn SessionListener>>,
     closed: AtomicBool,
     sessions: Mutex<Sessions>,
 }
@@ -218,6 +219,7 @@ impl HostedSessions {
             resolver,
             build,
             link: OnceLock::new(),
+            listener: OnceLock::new(),
             closed: AtomicBool::new(false),
             sessions: Mutex::default(),
         };
@@ -520,6 +522,9 @@ impl Inner {
             sessions.entries.insert(id, Arc::clone(&entry));
             entry
         };
+        if let Some(listener) = self.listener.get() {
+            listener.created(&entry.id);
+        }
         drop(reservation);
         self.write_definition(&entry).await;
         if auto_start {
@@ -581,11 +586,18 @@ impl Inner {
                 state.config_pending_restart = owed;
             }
         });
+        self.tell_changed(&entry.id);
         if let Some(recorder) = &entry.recorder {
             recorder.set_enabled(recorded.unwrap_or(self.recording.enabled_by_default));
         }
         self.write_definition(entry).await;
         Ok(self.status(entry))
+    }
+
+    fn tell_changed(&self, session_id: &str) {
+        if let Some(listener) = self.listener.get() {
+            listener.changed(session_id);
+        }
     }
 
     /// Tells the connector and the hub who may type. The hub holds a copy of
@@ -647,6 +659,10 @@ impl SessionRegistry for HostedSessions {
             definition: entry.definition(),
         };
         entries.iter().map(item).collect()
+    }
+
+    fn listen(&self, listener: Arc<dyn SessionListener>) {
+        let _ = self.inner.listener.set(listener);
     }
 
     async fn count(&self) -> usize {
