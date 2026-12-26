@@ -213,8 +213,8 @@ def create_server_app(
         AuthorizationProvider,
         AuthorizationService,
         LocalAuthorizationProvider,
-        WebhookAuthorizationProvider,
     )
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 
     authz_provider: AuthorizationProvider = LocalAuthorizationProvider()
     if config.governance.authz_webhook_url:

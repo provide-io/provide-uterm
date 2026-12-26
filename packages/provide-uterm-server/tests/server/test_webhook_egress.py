@@ -332,7 +332,7 @@ async def test_webhook_authz_check_metadata_url_returns_false() -> None:
     """WebhookAuthorizationProvider._check with metadata-IP URL must return False."""
     from unittest.mock import MagicMock
 
-    from provide.uterm.server.authorization import WebhookAuthorizationProvider
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 
     provider = WebhookAuthorizationProvider(url="https://169.254.169.254/authz")
     principal = MagicMock(tenant_id=None)
@@ -350,7 +350,7 @@ async def test_webhook_authz_capabilities_metadata_url_returns_empty() -> None:
     """WebhookAuthorizationProvider.capabilities_for with metadata-IP URL must return frozenset()."""
     from unittest.mock import MagicMock
 
-    from provide.uterm.server.authorization import WebhookAuthorizationProvider
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 
     provider = WebhookAuthorizationProvider(url="https://169.254.169.254/authz")
     principal = MagicMock(tenant_id=None)
@@ -365,7 +365,7 @@ async def test_webhook_authz_resolve_browser_role_metadata_url_returns_viewer() 
     """WebhookAuthorizationProvider.resolve_browser_role with metadata-IP URL must return 'viewer'."""
     from unittest.mock import MagicMock
 
-    from provide.uterm.server.authorization import WebhookAuthorizationProvider
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 
     provider = WebhookAuthorizationProvider(url="https://169.254.169.254/authz")
     principal = MagicMock(tenant_id=None)
@@ -432,7 +432,7 @@ async def test_webhook_authz_benign_host_posts(monkeypatch: pytest.MonkeyPatch) 
     from unittest.mock import MagicMock
 
     from provide.uterm.server import egress as egress_mod
-    from provide.uterm.server.authorization import WebhookAuthorizationProvider
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 
     url = "https://authz.example.com/check"
     monkeypatch.setattr(egress_mod, "_resolve_cached", AsyncMock(return_value=("93.184.216.34",)))
@@ -458,7 +458,7 @@ async def test_webhook_authz_rejects_unsigned_when_secret_set(monkeypatch: pytes
     from unittest.mock import MagicMock
 
     from provide.uterm.server import egress as egress_mod
-    from provide.uterm.server.authorization import WebhookAuthorizationProvider
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 
     url = "https://authz.example.com/check"
     monkeypatch.setattr(egress_mod, "_resolve_cached", AsyncMock(return_value=("93.184.216.34",)))

@@ -12,7 +12,8 @@ import pytest
 from httpx2 import Response
 from starlette.testclient import TestClient
 
-from provide.uterm.server.authorization import AuthorizationService, WebhookAuthorizationProvider
+from provide.uterm.server.authorization import AuthorizationService
+from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.hub.ext import (
     PolicyContext,
     WebhookBehavioralAuditGate,

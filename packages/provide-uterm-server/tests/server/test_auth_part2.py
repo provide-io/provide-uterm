@@ -145,10 +145,8 @@ class TestWebhookAuthzIsAdmin:
     async def test_is_admin_consults_webhook(self) -> None:
         from unittest.mock import AsyncMock, patch
 
-        from provide.uterm.server.authorization import (
-            AuthorizationService,
-            WebhookAuthorizationProvider,
-        )
+        from provide.uterm.server.authorization import AuthorizationService
+        from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
         from provide.uterm.server.bridge.identity import Principal
 
         # A principal whose JWT role says ``admin`` — local fallback would
@@ -181,7 +179,7 @@ class TestWebhookAuthzResolveBrowserRoleFiltered:
     async def _resolve_with_role(returned_role) -> str:
         from unittest.mock import AsyncMock, patch
 
-        from provide.uterm.server.authorization import WebhookAuthorizationProvider
+        from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
         from provide.uterm.server.bridge.identity import Principal
         from provide.uterm.server.models import SessionDefinition
 

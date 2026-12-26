@@ -54,7 +54,7 @@ from websockets.uri import parse_uri
 
 from provide.uterm.server import _http, egress
 from provide.uterm.server.auth_webhook import WebhookIdentityProvider
-from provide.uterm.server.authorization import WebhookAuthorizationProvider
+from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.hub import ext
 from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
 from provide.uterm.server.bridge.identity import Principal
