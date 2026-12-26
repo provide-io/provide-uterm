@@ -405,8 +405,7 @@ async def _broadcast_to_current_browsers(
     async def _send(ws: WebSocket, role: str) -> None:
         payload = payload_by_role[role] if gate_active else encoded_default
         # Not ``wait_for``: on Python 3.11 that drops a cancellation landing as the
-        # send completes. ``gather`` then raises a CancelledError of its own, and
-        # who cancelled the broadcast does not know it for theirs.
+        # send completes.
         async with asyncio.timeout(timeout_s):
             await ws.send_text(payload)
 
@@ -425,9 +424,16 @@ async def _broadcast_to_current_browsers(
                 # Mirror gather(return_exceptions=True): capture, don't raise.
                 results.append(exc)
     else:
-        results = list(
-            await asyncio.gather(*(_send(ws, role) for ws, role in browsers_with_roles), return_exceptions=True)
-        )
+        sends = [asyncio.create_task(_send(ws, role)) for ws, role in browsers_with_roles]
+        try:
+            # Not ``gather``: cancelled, that raises a CancelledError of its own if
+            # the last of them is done, and who cancelled the broadcast does not
+            # know it for theirs.
+            await asyncio.wait(sends)
+        finally:
+            for send in sends:
+                send.cancel()
+            results = await asyncio.gather(*sends, return_exceptions=True)
 
     dead: set[WebSocket] = set()
     for (ws, _role), result in zip(browsers_with_roles, results, strict=True):

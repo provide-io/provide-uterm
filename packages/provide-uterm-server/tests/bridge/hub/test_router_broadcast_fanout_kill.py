@@ -253,3 +253,22 @@ async def test_every_fanned_out_browser_is_sent_its_own_roles_payload() -> None:
     assert set(state.browsers) == {first, second}, "a live viewer was dropped as dead"
     first.send_text.assert_awaited_once()
     second.send_text.assert_awaited_once()
+
+
+async def test_a_cancelled_broadcast_says_whose_cancellation_it_was() -> None:
+    """A cancel scope takes only its own for the end of it, and tells them by their message."""
+    hub, (waiting, _done) = await _hub(browsers=2)
+    started = asyncio.Event()
+
+    async def _never_completes(_payload: str) -> None:
+        started.set()
+        await asyncio.Event().wait()
+
+    waiting.send_text.side_effect = _never_completes
+    broadcast = asyncio.create_task(hub.broadcast(_WORKER, dict(_TERM)))
+    await started.wait()
+    await asyncio.sleep(0)
+    broadcast.cancel("whose it is")
+    with pytest.raises(asyncio.CancelledError) as cancelled:
+        await broadcast
+    assert cancelled.value.args == ("whose it is",)
