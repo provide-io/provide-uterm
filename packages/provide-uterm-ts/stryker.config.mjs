@@ -72,6 +72,7 @@ export default {
     "src/cloudflare/session-routes.ts",
     "src/cloudflare/session-runtime.ts",
     "src/cloudflare/session-shell.ts",
+    "src/cloudflare/session-state.ts",
     "src/cloudflare/session-stub.ts",
     "src/cloudflare/shell-commands.ts",
     "src/cloudflare/tunnel-routes.ts",
