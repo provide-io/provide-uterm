@@ -263,29 +263,52 @@ func TestUnreadableBodyCreatesNothing(t *testing.T) {
 	}
 }
 
-// A bulk delete never reaches further than its filter says.
+// A bulk delete never reaches further than its filter says, and only a filter that is
+// there and empty means every session.
 func TestBulkDeleteFilterIsNotWidened(t *testing.T) {
+	refused := http.StatusUnprocessableEntity
 	for _, tc := range []struct {
-		filter  string
+		body    string
 		status  int
 		deleted []string
 	}{
-		{`{"state": null}`, http.StatusOK, nil},
-		{`{"state": ["stopped"]}`, http.StatusOK, nil},
-		{`{"older_than_s": "soon"}`, http.StatusUnprocessableEntity, nil},
-		{`{"older_than_s": "nan"}`, http.StatusUnprocessableEntity, nil},
-		{`{"older_than_s": [1]}`, http.StatusUnprocessableEntity, nil},
-		{`{"older_than_s": " 1e12 "}`, http.StatusOK, nil},
-		{`{"older_than_s": "60"}`, http.StatusOK, []string{"s1"}},
-		{`{"state": " stopped ", "older_than_s": null}`, http.StatusOK, []string{"s1"}},
+		{`{"filter": {}}`, http.StatusOK, []string{"s1", "s2"}},
+		{`{"filter": {"state": "stopped"}}`, http.StatusOK, []string{"s1"}},
+		{`{"filter": {"state": " stopped "}}`, http.StatusOK, []string{"s1"}},
+		{`{"filter": {"state": "error"}}`, http.StatusOK, nil},
+		{`{"filter": {"older_than_s": "60"}}`, http.StatusOK, []string{"s1"}},
+		{`{"filter": {"older_than_s": " 1e12 "}}`, http.StatusOK, nil},
+		{`{"filter": {"state": "running", "older_than_s": 60}}`, http.StatusOK, nil},
+		{``, refused, nil},
+		{`{}`, refused, nil},
+		{`{"filter": null}`, refused, nil},
+		{`{"filter": []}`, refused, nil},
+		{`{"filter": "stopped"}`, refused, nil},
+		{`{"state": "stopped"}`, refused, nil},
+		{`{"Filter": {"state": "stopped"}}`, refused, nil},
+		{`{"filter": {}, "state": "stopped"}`, refused, nil},
+		{`{"filter": {"status": "stopped"}}`, refused, nil},
+		{`{"filter": {"State": "stopped"}}`, refused, nil},
+		{`{"filter": {"state": "stopped", "older_than": 60}}`, refused, nil},
+		{`{"filter": {"state": "stopping"}}`, refused, nil},
+		{`{"filter": {"state": ""}}`, refused, nil},
+		{`{"filter": {"state": null}}`, refused, nil},
+		{`{"filter": {"state": ["stopped"]}}`, refused, nil},
+		{`{"filter": {"older_than_s": null}}`, refused, nil},
+		{`{"filter": {"older_than_s": "soon"}}`, refused, nil},
+		{`{"filter": {"older_than_s": "nan"}}`, refused, nil},
+		{`{"filter": {"older_than_s": [1]}}`, refused, nil},
 	} {
 		ts := newTestServer(t, nil)
 		ts.reg.add("s1", "admin1", "public")
+		ts.reg.add("s2", "admin1", "public")
 		stoppedAt := ts.srv.clock.Wall() - 3600
 		ts.reg.statuses["s1"].LifecycleState, ts.reg.statuses["s1"].StoppedAt = LifecycleStopped, &stoppedAt
-		rec := ts.do("DELETE", "/api/sessions", `{"filter": `+tc.filter+`}`, adminHeaders())
-		if rec.Code != tc.status || !reflect.DeepEqual(ts.reg.deleted, tc.deleted) {
-			t.Errorf("%s: %d %s, deleted %v", tc.filter, rec.Code, rec.Body.String(), ts.reg.deleted)
+		ts.reg.statuses["s2"].LifecycleState = LifecycleRunning
+		rec := ts.do("DELETE", "/api/sessions", tc.body, adminHeaders())
+		slices.Sort(ts.reg.deleted)
+		if rec.Code != tc.status || !slices.Equal(ts.reg.deleted, tc.deleted) {
+			t.Errorf("%s: %d %s, deleted %v", tc.body, rec.Code, rec.Body.String(), ts.reg.deleted)
 		}
 	}
 }
