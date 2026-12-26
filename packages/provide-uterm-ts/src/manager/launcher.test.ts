@@ -363,6 +363,18 @@ describe("starting an agent again", () => {
     expect(fleet.processes.size).toBe(_ === "forgotten" ? 1 : 0);
   });
 
+  it("does not happen when the whole fleet is ended just after its process has", async () => {
+    const { fleet, launcher, config } = setUp({}, {}, { restartPollMs: 20 });
+    fleet.agents.set("a", newAgent("a", { state: "running", config }));
+    const agent = fleet.agents.get("a") as ReturnType<typeof newAgent>;
+    launcher.restart(agent);
+    agent.state = "completed";
+    expect(await launcher.killAll()).toEqual({ killed: [], count: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(states(fleet)).toEqual({ a: "completed" });
+    expect(launcher.isComing("a")).toBe(false);
+  });
+
   it("does not happen to one that is killed while its last process ends", async () => {
     const { directory, fleet, launcher, config } = setUp({
       spawnCommand: shell('trap "sleep 0.2; exit 0" TERM; echo ready; while :; do sleep 0.02; done'),

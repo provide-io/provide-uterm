@@ -399,6 +399,7 @@ export class Launcher {
    */
   async killAll(): Promise<{ killed: string[]; count: number }> {
     this.fleet.desiredAgents = 0;
+    this.#restarting.clear();
     return this.#endAll();
   }
 
