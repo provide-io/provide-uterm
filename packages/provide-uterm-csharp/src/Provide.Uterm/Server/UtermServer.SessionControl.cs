@@ -130,7 +130,7 @@ public sealed partial class UtermServer
         if (err is not null) return err;
         var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
         if (unreadable is not null) return unreadable;
-        var mode = Str(body, "input_mode").Trim();
+        var mode = Str(body, "input_mode");
         if (mode is not ("open" or "hijack"))
         {
             return DetailError(422, "input_mode must be 'open' or 'hijack'");
@@ -237,13 +237,10 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleSessionEvents(HttpContext ctx, string sessionId)
     {
+        var (limit, badLimit) = QueryWithin(ctx, "limit", 100, 1, 500);
+        if (badLimit is not null) return badLimit;
         var (p, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
         if (err is not null) return err;
-        var limit = 100;
-        if (int.TryParse(ctx.Request.Query["limit"], out var lim))
-        {
-            limit = Math.Clamp(lim, 1, 500);
-        }
 
         var events = await _deps.Hub.GetRecentEventsForAsync(
             ReadsOutput(sessionId, p!), limit, onlyWatches: OnlyWatches(sessionId, p!), cancellationToken: ctx.RequestAborted).ConfigureAwait(false);

@@ -19,23 +19,10 @@ public sealed partial class UtermServer
             return accessError!;
         }
 
-        var limit = 100;
-        var offset = 0;
-        if (ctx.Request.Query.TryGetValue("limit", out var limitRaw) && !string.IsNullOrWhiteSpace(limitRaw.ToString()))
-        {
-            if (!int.TryParse(limitRaw.ToString(), out limit) || limit < 1 || limit > MaxGraphicalTargetPage)
-            {
-                return DetailError(422, "limit must be between 1 and 200");
-            }
-        }
-
-        if (ctx.Request.Query.TryGetValue("offset", out var offsetRaw) && !string.IsNullOrWhiteSpace(offsetRaw.ToString()))
-        {
-            if (!int.TryParse(offsetRaw.ToString(), out offset) || offset < 0)
-            {
-                return DetailError(422, "offset must be non-negative");
-            }
-        }
+        var (limit, badLimit) = PageArgument(ctx, "limit", 100, 1, MaxGraphicalTargetPage, "limit must be between 1 and 200");
+        if (badLimit is not null) return badLimit;
+        var (offset, badOffset) = PageArgument(ctx, "offset", 0, 0, int.MaxValue, "offset must be non-negative");
+        if (badOffset is not null) return badOffset;
 
         IReadOnlyList<GraphicalTargetDefinition> rows;
         try
@@ -86,11 +73,8 @@ public sealed partial class UtermServer
             return accessError!;
         }
 
-        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body
-            || !body.Keys.All(GraphicalTargetModels.GraphicalTargetPayloadKeys.Contains))
-        {
-            return GraphicalError(422, GraphicalTargetConstants.ErrorInvalidPayload, "invalid request body");
-        }
+        var (body, unreadable) = await ReadTargetBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
 
         if (!TryParseGraphicalTargetBody(body, out var payload, out var hasTargetId, out var hasTenant, out var parseError))
         {
@@ -135,11 +119,8 @@ public sealed partial class UtermServer
             return accessError!;
         }
 
-        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body
-            || !body.Keys.All(GraphicalTargetModels.GraphicalTargetPayloadKeys.Contains))
-        {
-            return GraphicalError(422, GraphicalTargetConstants.ErrorInvalidPayload, "invalid request body");
-        }
+        var (body, unreadable) = await ReadTargetBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
 
         if (!TryParseGraphicalTargetBody(body, out var payload, out var hasTargetId, out var hasTenant, out var parseError))
         {
@@ -217,6 +198,26 @@ public sealed partial class UtermServer
 
         _ = p;
         return Results.NoContent();
+    }
+
+    /// <summary>What a target may be made or changed with, or the refusal of anything else.</summary>
+    private static async Task<(Dictionary<string, JsonElement> Body, IResult? Refusal)> ReadTargetBody(HttpContext ctx)
+    {
+        var (body, refusal) = await ReadBody(ctx, otherwise: () => GraphicalError(422, GraphicalTargetConstants.ErrorInvalidPayload, "invalid request body"))
+            .ConfigureAwait(false);
+        return refusal is null && !body.Keys.All(GraphicalTargetModels.GraphicalTargetPayloadKeys.Contains)
+            ? ([], GraphicalError(422, GraphicalTargetConstants.ErrorInvalidPayload, "invalid request body"))
+            : (body, refusal);
+    }
+
+    /// <summary>Which page of the targets is asked for; a blank one is none.</summary>
+    private static (int Value, IResult? Refusal) PageArgument(HttpContext ctx, string key, int dflt, int min, int max, string otherwise)
+    {
+        var (written, _) = QueryText(ctx, key);
+        if (string.IsNullOrWhiteSpace(written)) return (dflt, null);
+        return WholeNumberText(written) is { } n && n >= min && n <= max
+            ? ((int)n, null)
+            : (0, GraphicalError(422, GraphicalTargetConstants.ErrorInvalidPayload, otherwise));
     }
 
     private static string GenerateGraphicalTargetId()

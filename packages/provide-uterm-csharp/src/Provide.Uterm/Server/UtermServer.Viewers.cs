@@ -34,8 +34,7 @@ public sealed partial class UtermServer
     /// Anything else must be exactly <c>{"subject": "&lt;string&gt;"}</c>: an
     /// unknown key (a misspelt <c>subject</c>) or a null subject is refused rather
     /// than read as "every viewer", which would close sockets the caller meant to
-    /// leave open. Invalid UTF-8 and a byte-order mark are refused, as in the
-    /// other ports.
+    /// leave open. A byte-order mark is refused, as in the other ports.
     /// </summary>
     private static async Task<(string? Subject, IResult? Error)> RequestedSubject(HttpContext ctx, string sessionId)
     {
@@ -54,7 +53,9 @@ public sealed partial class UtermServer
         // JSON's own whitespace only (RFC 8259), as every port trims.
         var raw = buffer.AsSpan(0, size).Trim(" \t\r\n"u8);
         if (raw.IsEmpty) return (null, null);
-        if (!Utf8.IsValid(raw) || raw.StartsWith(Encoding.UTF8.Preamble)) return invalid;
+        if (!IsSentAsJson(ctx)) return invalid;
+        if (!Utf8.IsValid(raw)) return (null, NoText());
+        if (raw.StartsWith(Encoding.UTF8.Preamble)) return invalid;
         JsonElement? named = null;
         try
         {

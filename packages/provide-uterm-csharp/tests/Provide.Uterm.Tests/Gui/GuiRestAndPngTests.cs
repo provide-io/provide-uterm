@@ -313,7 +313,7 @@ public class GuiRestAndPngTests
 
             Assert.Equal(502, status);
             Assert.Equal(
-                "{\"detail\":\"rfb connect failed: the console did not accept a session\"}", body);
+                "{\"error\":\"rfb connect failed: the console did not accept a session\"}", body);
             Assert.DoesNotContain("127.0.0.1", body);
             Assert.DoesNotContain(closed.ToString(System.Globalization.CultureInfo.InvariantCulture), body);
         }
@@ -335,7 +335,7 @@ public class GuiRestAndPngTests
 
             Assert.Equal(403, status);
             Assert.Equal(
-                "{\"detail\":\"invalid endpoint: the target's host is not an allowed destination\"}", body);
+                "{\"error\":\"invalid endpoint: the target's host is not an allowed destination\"}", body);
             Assert.DoesNotContain(leaked, body);
             Assert.DoesNotContain("resolve", body);
         }
@@ -354,7 +354,7 @@ public class GuiRestAndPngTests
         {
             var (status, body) = await RawAttachAsync(baseUrl, token, "gt-any");
             Assert.Equal(500, status);
-            Assert.Equal("{\"detail\":\"attach failed: internal error\"}", body);
+            Assert.Equal("{\"error\":\"attach failed: internal error\"}", body);
             Assert.DoesNotContain("10.9.8.7", body);
         }
     }

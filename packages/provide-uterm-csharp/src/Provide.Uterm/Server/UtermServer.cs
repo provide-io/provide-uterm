@@ -217,15 +217,7 @@ public sealed partial class UtermServer : IAsyncDisposable
             return Results.Text(body, "text/plain; version=0.0.4; charset=utf-8");
         });
 
-        app.MapGet("/api/sessions", async (HttpContext ctx) =>
-        {
-            var p = await Authenticate(ctx).ConfigureAwait(false);
-            var items = _deps.Registry.ListWithDefinitions()
-                .Where(it => it.Definition is not null && it.Status is not null && _deps.Authz.CanReadSession(p, it.Definition!))
-                .Select(it => RecordFor(p, it.Definition!, it.Status!))
-                .ToList();
-            return Results.Json(items, JsonOpts);
-        });
+        app.MapGet("/api/sessions", (Delegate)HandleListSessions);
 
         app.MapGet("/api/sessions/{sessionId}", async (HttpContext ctx, string sessionId) =>
         {

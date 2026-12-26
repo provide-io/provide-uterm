@@ -90,7 +90,7 @@ public sealed partial class TermHub
         {
             InputLines.Remove(ws, out var before);
             command = before + data;
-            if (command.Length > MaxBufferChars)
+            if (CodePoints.Count(command) > MaxBufferChars)
             {
                 return default;
             }
