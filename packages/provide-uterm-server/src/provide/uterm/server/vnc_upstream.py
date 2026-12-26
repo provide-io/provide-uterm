@@ -23,12 +23,16 @@ closes with 1013 ``upstream unavailable``.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import socket
 import ssl
+import threading
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 from provide.telemetry import get_logger
+from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.egress import EgressBlockedError, assert_connector_target_allowed
 from provide.uterm.server.graphical_targets import (
     PROTOCOL_RFB,
@@ -37,17 +41,21 @@ from provide.uterm.server.graphical_targets import (
     parse_rfb_endpoint,
     scope_for_tenant,
 )
+from provide.uterm.vnc import shut_down
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
 
     from provide.uterm.server.bridge.routes.ws_gui_vnc import UpstreamDuplexFactory
+    from provide.uterm.vnc.human_relay import SupportsFileno
 
 logger = get_logger(__name__)
 
 # Default TCP connect timeout (seconds). Lab and production RFB peers should
 # answer quickly; keep this short so a dead target fails closed promptly.
 DEFAULT_CONNECT_TIMEOUT_S = 5.0
+
+NOT_IN_TIME = "the console was not ready in time"
 
 _TRUE_STRINGS = frozenset({"1", "true", "yes", "on"})
 _FALSE_STRINGS = frozenset({"0", "false", "no", "off"})
@@ -144,12 +152,35 @@ def _ssl_context(*, tls_insecure: bool) -> ssl.SSLContext:
     return ctx
 
 
+@contextlib.contextmanager
+def hung_up_at(connection: SupportsFileno, deadline: float) -> Generator[None, None, None]:
+    """End *connection* when the block is not through by *deadline*, on the monotonic clock.
+
+    What reads from it then finds the end of it. A time limit of the socket's own
+    would be one for each read, and a console that sends a byte now and then would
+    never reach it.
+    """
+    timer = threading.Timer(deadline - time.monotonic(), shut_down, (connection, socket.SHUT_RD, socket.SHUT_WR))
+    timer.daemon = True
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
+    # Read after the timer is cancelled: if it is not too late now, it never fired.
+    if time.monotonic() >= deadline:
+        raise TimeoutError(NOT_IN_TIME)
+
+
 def open_rfb_upstream(
     dial: RfbDialConfig,
+    deadline: float,
     *,
     create_connection: Callable[..., socket.socket] | None = None,
 ) -> tuple[BinaryIO, BinaryIO]:
     """TCP(+TLS) dial *dial* and return ``(makefile_rb, makefile_wb)``.
+
+    A TLS handshake is given up at *deadline*, on the monotonic clock.
 
     *create_connection* is injectable for unit tests (signature of
     :func:`socket.create_connection`). The returned streams share the same
@@ -166,8 +197,10 @@ def open_rfb_upstream(
             ctx = _ssl_context(tls_insecure=dial.tls_insecure)
             # server_hostname required for SNI / verify when hostname is a name;
             # for IP + insecure lab mode, pass host anyway (check_hostname off).
-            sock = ctx.wrap_socket(raw, server_hostname=dial.host)
+            sock = ctx.wrap_socket(raw, server_hostname=dial.host, do_handshake_on_connect=False)
             owned = None  # ownership transferred to sock
+            with hung_up_at(sock, deadline):
+                sock.do_handshake()
         sock.settimeout(None)
         # Unbuffered binary makefiles: RFB peers send ProtocolVersion then wait
         # (no EOF). Default buffered makefile("rb") can block a large read until
@@ -208,20 +241,24 @@ def resolve_rfb_target(
 def dial_checked(
     dial: RfbDialConfig,
     addresses: tuple[str, ...],
+    deadline: float,
     create_connection: Callable[..., socket.socket] | None = None,
 ) -> tuple[BinaryIO, BinaryIO]:
-    """Dial *dial*, connecting only to the already-checked *addresses*."""
+    """Dial *dial*, connecting only to the already-checked *addresses*, until *deadline*."""
 
     def connect(target: tuple[str, int], timeout: float) -> socket.socket:
         refused: OSError = OSError("no address to dial")
         for address in addresses:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise TimeoutError(NOT_IN_TIME)
             try:
-                return (create_connection or socket.create_connection)((address, target[1]), timeout)
+                return (create_connection or socket.create_connection)((address, target[1]), min(timeout, left))
             except OSError as exc:
                 refused = exc
         raise refused
 
-    return open_rfb_upstream(dial, create_connection=connect)
+    return open_rfb_upstream(dial, deadline, create_connection=connect)
 
 
 def make_vnc_upstream_factory(
@@ -251,6 +288,7 @@ def make_vnc_upstream_factory(
                 target.protocol,
             )
             return None
+        deadline = time.monotonic() + TerminalDefaults.CONSOLE_HANDSHAKE_S
         try:
             addresses = await assert_connector_target_allowed(dial.host, block_private=block_private)
         except EgressBlockedError as exc:
@@ -258,7 +296,7 @@ def make_vnc_upstream_factory(
             return None
         try:
             # The dial blocks for up to connect_timeout_s per address.
-            streams = await asyncio.to_thread(dial_checked, dial, addresses, create_connection)
+            streams = await asyncio.to_thread(dial_checked, dial, addresses, deadline, create_connection)
         except ssl.SSLError as exc:
             # ssl.SSLError subclasses OSError, so this must precede the OSError
             # handler or TLS failures would be misreported as generic dial errors.

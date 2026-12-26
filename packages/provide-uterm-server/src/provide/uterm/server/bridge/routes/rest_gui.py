@@ -43,6 +43,7 @@ except ImportError as _e:  # pragma: no cover
     raise ImportError("fastapi is required for hijack routes: pip install 'provide-uterm[websocket]'") from _e
 
 from provide.telemetry import get_logger
+from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub.registry import close_console
 from provide.uterm.server.bridge.models import WorkerTermState
@@ -74,6 +75,7 @@ CAP_DRIVE = "session.control.hijack"
 # request. Both are logged server-side with the target id instead.
 ATTACH_EGRESS_REFUSED = "invalid endpoint: the target's host is not an allowed destination"
 ATTACH_RFB_FAILED = "rfb connect failed: the console did not accept a session"
+ATTACH_HANDSHAKE_FAILED = "gui handshake failed: the console did not complete the handshake"
 
 # key_name → X11 keysym (matches the C#/Go canonical switch).
 _KEY_SYMS: dict[str, int] = {
@@ -179,6 +181,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
             from provide.uterm.server.egress import assert_connector_target_allowed
             from provide.uterm.server.rfb_session import RfbGraphicalSession
 
+            deadline = time.monotonic() + TerminalDefaults.CONSOLE_HANDSHAKE_S
             try:
                 # Connector-grade egress, matching the C# canonical
                 # (UtermServer.Gui.cs): cloud-metadata is always blocked, and
@@ -193,10 +196,13 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
             ended = asyncio.Event()
             try:
                 # To the addresses just checked, and off the loop: the console
-                # decides how long the handshake takes.
+                # decides how long the handshake takes, up to the deadline.
                 with hub.registry.until_session_ends(worker_id, ended.set):
-                    console = await asyncio.to_thread(RfbGraphicalSession.connect, target, addresses)
+                    console = await asyncio.to_thread(RfbGraphicalSession.connect, target, addresses, deadline)
             except (ConnectionError, OSError) as exc:
+                if time.monotonic() >= deadline:
+                    logger.info("gui_attach_timed_out target=%s", target.target_id)
+                    return JSONResponse({"error": ATTACH_HANDSHAKE_FAILED}, status_code=502)
                 # The registry entry is valid and the console is unreachable, so
                 # this is a bad gateway rather than a bad request.
                 logger.info("gui_attach_rfb_failed target=%s error=%s", target.target_id, exc)

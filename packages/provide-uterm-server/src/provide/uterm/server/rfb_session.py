@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, BinaryIO
 
 from provide.telemetry import get_logger
 from provide.uterm.server.gui_session import MAX_DIMENSION, RgbaImage
-from provide.uterm.server.vnc_upstream import dial_checked, dial_config_from_target
+from provide.uterm.server.vnc_upstream import dial_checked, dial_config_from_target, hung_up_at
 from provide.uterm.vnc import MAX_CUT_TEXT, hang_up
 
 if TYPE_CHECKING:
@@ -192,25 +192,28 @@ class RfbGraphicalSession:
         self._thread.start()
 
     @classmethod
-    def connect(cls, target: GraphicalTargetDefinition, addresses: tuple[str, ...]) -> RfbGraphicalSession:
-        """Dial *target* and complete the handshake, or raise.
+    def connect(
+        cls, target: GraphicalTargetDefinition, addresses: tuple[str, ...], deadline: float
+    ) -> RfbGraphicalSession:
+        """Dial *target* and complete the handshake by *deadline*, on the monotonic clock, or raise.
 
         Only *addresses* are dialled, the ones the egress guard checked for the
-        target's host: the name is not resolved again. Blocks for as long as the
-        console takes to answer.
+        target's host: the name is not resolved again. Blocks until the console has
+        answered or the time is up.
         """
         dial = dial_config_from_target(target)
         if dial is None:
             raise ConnectionError(f"target {target.target_id!r} is not a dialable rfb target")
-        reader, writer = dial_checked(dial, addresses)
+        reader, writer = dial_checked(dial, addresses, deadline)
         try:
-            client_version = _negotiate_version(reader, writer)
-            _negotiate_security(reader, writer, client_version)
-            writer.write(bytes([1]))  # ClientInit, shared = 1
-            width, height = _read_server_init(reader)
-            _send_set_pixel_format(writer)
-            _send_set_encodings(writer)
-            _send_update_request(writer, width, height, incremental=False)
+            with hung_up_at(reader, deadline):
+                client_version = _negotiate_version(reader, writer)
+                _negotiate_security(reader, writer, client_version)
+                writer.write(bytes([1]))  # ClientInit, shared = 1
+                width, height = _read_server_init(reader)
+                _send_set_pixel_format(writer)
+                _send_set_encodings(writer)
+                _send_update_request(writer, width, height, incremental=False)
         except Exception:
             reader.close()
             writer.close()
