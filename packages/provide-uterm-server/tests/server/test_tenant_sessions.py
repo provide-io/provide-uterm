@@ -248,6 +248,24 @@ def test_a_tunnel_is_revoked_by_its_own_tenant(client: TestClient) -> None:
     assert not client.app.state.uterm_tunnel_invites
 
 
+@pytest.mark.parametrize(("gone", "tenant"), [(False, "acme"), (True, None)])
+def test_the_record_of_a_revocation_names_the_tenant_of_the_session(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, gone: bool, tenant: str | None
+) -> None:
+    """Of a session that has ended nobody knows any more whose it was."""
+    tunnel_id = client.post("/api/tunnels", json={}, headers=ALICE).json()["tunnel_id"]
+    if gone:
+        assert client.delete(f"/api/sessions/{tunnel_id}", headers=BOSS).status_code == 200
+    written: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        "provide.uterm.server.routes.tunnels.audit_event", lambda action, **said: written.append((action, said))
+    )
+    assert client.delete(f"/api/tunnels/{tunnel_id}/tokens", headers=ALICE).status_code == 200
+    [(action, said)] = written
+    assert (action, said["session_id"], said["tenant_id"]) == ("tunnel.tokens.revoke", tunnel_id, "acme")
+    assert said["session_tenant_id"] == tenant
+
+
 # -- profiles ----------------------------------------------------------------
 
 _PROFILE = {"name": "p", "connector_type": "ssh", "host": "192.0.2.1"}

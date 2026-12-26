@@ -2,9 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Mutation-enforced at killed==100 ([tool.mutmut]), minus 20 documented-equivalent
-# mutants in mutation_equivalents.toml (17 typing.cast type-arg mutations, which are
-# runtime no-ops, plus 3 unreachable defaults). Bound suites:
+# Mutation-enforced at killed==100 ([tool.mutmut]). Bound suites:
 #   tests/server/test_routes_mutation_killing.py               decorated-era surface
 #   tests/server/test_routes_tunnels_connect_mutation_killing.py  quick_connect
 #   tests/server/test_routes_tunnels_create_mutation_killing.py   create_tunnel
@@ -29,7 +27,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from typing import TYPE_CHECKING, Annotated, Any, cast
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
@@ -81,7 +79,7 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         await refuse_programs(request, connector_type)
         refuse_tenant(payload)
         display_name = str(payload.get("display_name") or connector_type).strip() or connector_type
-        tags_raw = payload.get("tags", [])
+        tags_raw = payload.get("tags")
         tags = [str(t).strip() for t in tags_raw if str(t).strip()] if isinstance(tags_raw, list) else []
         session_id = f"connect-{uuid.uuid4().hex[:12]}"
         # Exclude session-level fields so they are not passed into connector_config,
@@ -192,8 +190,8 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         reg = registry(request)
         base = cfg.server.public_base_url or str(request.base_url).rstrip("/")
         ws_base = base.replace("http://", "ws://").replace("https://", "wss://")
-        tunnel_tokens = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_tokens)
-        tunnel_invites = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_invites)
+        tunnel_tokens: dict[str, dict[str, object]] = request.app.state.uterm_tunnel_tokens
+        tunnel_invites: dict[str, dict[str, object]] = request.app.state.uterm_tunnel_invites
 
         with get_tracer(__name__).start_as_current_span("uterm.tunnel.create") as span:
             set_span_attrs(
@@ -300,10 +298,10 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
             return {"ok": True, "session_id": tunnel_id}
         if session is not None and not await _manages(az, p, session):
             raise HTTPException(status_code=403, detail="insufficient privileges")
-        tunnel_tokens = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_tokens)
+        tunnel_tokens: dict[str, dict[str, object]] = request.app.state.uterm_tunnel_tokens
         removed = tunnel_tokens.pop(tunnel_id, None)
         request.app.state.uterm_visits.session_changed(tunnel_id)
-        tunnel_invites = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_invites)
+        tunnel_invites: dict[str, dict[str, object]] = request.app.state.uterm_tunnel_invites
         discard_tunnel_invites_for_session(tunnel_invites, tunnel_id)
         from provide.telemetry import get_logger
 
@@ -328,8 +326,8 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         if not await _manages(az, p, session):
             raise HTTPException(status_code=403, detail="insufficient privileges")
 
-        tunnel_tokens = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_tokens)
-        tunnel_invites = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_invites)
+        tunnel_tokens: dict[str, dict[str, object]] = request.app.state.uterm_tunnel_tokens
+        tunnel_invites: dict[str, dict[str, object]] = request.app.state.uterm_tunnel_invites
         old = tunnel_tokens.get(tunnel_id)
         if old is None:
             raise HTTPException(status_code=404, detail=f"no tunnel tokens for {tunnel_id}")
