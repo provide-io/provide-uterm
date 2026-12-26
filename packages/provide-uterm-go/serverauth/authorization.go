@@ -234,15 +234,24 @@ func (s *AuthorizationService) HasCapability(p *Principal, capability string) bo
 // IsAdmin delegates.
 func (s *AuthorizationService) IsAdmin(p *Principal) bool { return s.judgeOf(p).IsAdmin(p) }
 
+// CanUseConnector reports whether p may have to do with sessions of this kind at
+// all. Some are for admins alone, whoever owns such a session and whatever its
+// visibility, and no link opens one. It is asked ahead of the provider, like a
+// revoked viewer's cutoff, so that none can let anybody else in.
+func (s *AuthorizationService) CanUseConnector(p *Principal, connectorType string) bool {
+	_, adminsOnly := serverconfig.AdminOnlyConnectorTypes[strings.TrimSpace(connectorType)]
+	return !adminsOnly || !p.IsOnlyALink() && s.IsAdmin(p)
+}
+
 // IsOwner delegates.
 func (s *AuthorizationService) IsOwner(p *Principal, session *serverconfig.SessionDefinition) bool {
-	return s.judgeOf(p).IsOwner(p, session)
+	return s.CanUseConnector(p, session.ConnectorType) && s.judgeOf(p).IsOwner(p, session)
 }
 
 // CanReadSession reports whether p may see the session, by who they are or by a
 // tunnel link; never a revoked share viewer.
 func (s *AuthorizationService) CanReadSession(p *Principal, session *serverconfig.SessionDefinition) bool {
-	return slices.ContainsFunc(identities(p), func(one *Principal) bool {
+	return s.CanUseConnector(p, session.ConnectorType) && slices.ContainsFunc(identities(p), func(one *Principal) bool {
 		return !s.ShareViewerRevoked(one, session.SessionID) && s.provider.CanReadSession(one, session)
 	})
 }
@@ -255,7 +264,7 @@ func (s *AuthorizationService) CanReadSessionWithoutLink(p *Principal, session *
 
 // CanReadRecording is CanReadSession for what the session's recording holds.
 func (s *AuthorizationService) CanReadRecording(p *Principal, session *serverconfig.SessionDefinition) bool {
-	return slices.ContainsFunc(identities(p), func(one *Principal) bool {
+	return s.CanUseConnector(p, session.ConnectorType) && slices.ContainsFunc(identities(p), func(one *Principal) bool {
 		return !s.ShareViewerRevoked(one, session.SessionID) && s.provider.CanReadRecording(one, session)
 	})
 }
@@ -268,7 +277,7 @@ func (s *AuthorizationService) CanCreateSession(p *Principal) bool {
 // CanMutateSession reports whether p may do action to the session, by who they
 // are. A tunnel link counts for nothing here; see CanDriveSession.
 func (s *AuthorizationService) CanMutateSession(p *Principal, session *serverconfig.SessionDefinition, action string) bool {
-	return s.judgeOf(p).CanMutateSession(p, session, action)
+	return s.CanUseConnector(p, session.ConnectorType) && s.judgeOf(p).CanMutateSession(p, session, action)
 }
 
 // CanDriveSession reports whether p may do action at the session's terminal, by
@@ -276,19 +285,19 @@ func (s *AuthorizationService) CanMutateSession(p *Principal, session *servercon
 // Whatever outlives the link or is about the session itself is for
 // CanMutateSession.
 func (s *AuthorizationService) CanDriveSession(p *Principal, session *serverconfig.SessionDefinition, action string) bool {
-	return slices.ContainsFunc(identities(p), func(one *Principal) bool {
+	return s.CanUseConnector(p, session.ConnectorType) && slices.ContainsFunc(identities(p), func(one *Principal) bool {
 		return s.provider.CanMutateSession(one, session, action)
 	})
 }
 
 // CanReadProfile delegates.
 func (s *AuthorizationService) CanReadProfile(p *Principal, profile *serverconfig.ConnectionProfile) bool {
-	return s.judgeOf(p).CanReadProfile(p, profile)
+	return s.CanUseConnector(p, profile.ConnectorType) && s.judgeOf(p).CanReadProfile(p, profile)
 }
 
 // CanMutateProfile delegates.
 func (s *AuthorizationService) CanMutateProfile(p *Principal, profile *serverconfig.ConnectionProfile) bool {
-	return s.judgeOf(p).CanMutateProfile(p, profile)
+	return s.CanUseConnector(p, profile.ConnectorType) && s.judgeOf(p).CanMutateProfile(p, profile)
 }
 
 // browserRoles are the roles of a browser, the least privileged first.
@@ -299,6 +308,9 @@ var browserRoles = []string{"viewer", "operator", "admin"}
 // exactly this call).
 func (s *AuthorizationService) ResolveBrowserRole(p *Principal, session *serverconfig.SessionDefinition) string {
 	highest := 0
+	if !s.CanUseConnector(p, session.ConnectorType) {
+		return browserRoles[highest]
+	}
 	for _, one := range identities(p) {
 		highest = max(highest, slices.Index(browserRoles, s.provider.ResolveBrowserRole(one, session)))
 	}

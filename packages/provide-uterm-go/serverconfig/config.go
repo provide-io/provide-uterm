@@ -37,6 +37,11 @@ var ServerBuiltinConnectorTypes = map[string]struct{}{
 	"shell": {}, "ssh": {}, "telnet": {}, "websocket": {}, "ushell": {},
 }
 
+// AdminOnlyConnectorTypes are the kinds of session whose commands work with the
+// server's own rights: ushell fetches whatever address it is told. Mirrors
+// ADMIN_ONLY_CONNECTOR_TYPES.
+var AdminOnlyConnectorTypes = map[string]struct{}{"ushell": {}}
+
 // AuthConfig ports config_schema.AuthConfig. Pointer string fields model the
 // Python “str | None“ (a nil pointer is Python None; TOML absence keeps nil).
 type AuthConfig struct {

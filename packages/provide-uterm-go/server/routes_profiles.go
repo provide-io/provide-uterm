@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
@@ -78,6 +79,9 @@ func (s *Server) handleListProfiles(w http.ResponseWriter, r *http.Request) {
 	} else {
 		owner := p.SubjectID
 		profiles, err = s.deps.Profiles.ListProfiles(&owner)
+		profiles = slices.DeleteFunc(profiles, func(one serverconfig.ConnectionProfile) bool {
+			return !s.deps.Authz.CanUseConnector(p, one.ConnectorType)
+		})
 	}
 	if err != nil {
 		s.profileError(w, err)
@@ -109,6 +113,10 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	body, ok := requiredJSONBody(w, r)
 	if !ok {
+		return
+	}
+	if !s.deps.Authz.CanUseConnector(p, stringField(body, "connector_type")) {
+		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
 	// Zero, blank and false all mean no port was given, as in the reference.

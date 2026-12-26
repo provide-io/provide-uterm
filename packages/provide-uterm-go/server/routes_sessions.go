@@ -195,6 +195,10 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
+	if !s.deps.Authz.CanUseConnector(p, stringField(body, "connector_type")) {
+		detailError(w, http.StatusForbidden, "insufficient privileges")
+		return
+	}
 	if !s.deps.Authz.IsAdmin(p) {
 		owner, hasOwner := body["owner"]
 		if hasOwner && owner != nil && owner != p.SubjectID {
