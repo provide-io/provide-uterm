@@ -7,6 +7,7 @@ and the _handle_ws_control_frame redirect branch."""
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock
 
 from provide.uterm.gateway._gateway import (
@@ -248,6 +249,24 @@ class TestRunGatewaySession:
         )
 
         assert len(calls) == 3  # initial + 2 reconnects
+
+    async def test_client_leaving_during_backoff_is_not_reconnected(self) -> None:
+        gone = asyncio.Event()
+        pump = AsyncMock(return_value=None)
+
+        async def show_reconnecting() -> None:
+            asyncio.get_running_loop().call_soon(gone.set)
+
+        await _run_gateway_session(
+            ws_url="unused",
+            redirect_holder=[None],
+            pump=pump,
+            client_connected=lambda: not gone.is_set(),
+            show_reconnecting=show_reconnecting,
+            reconnect_delay=0,
+        )
+        assert gone.is_set()
+        pump.assert_awaited_once_with("unused")
 
     async def test_client_disconnect_stops_loop(self) -> None:
         """client_connected() returns False → stop immediately."""
