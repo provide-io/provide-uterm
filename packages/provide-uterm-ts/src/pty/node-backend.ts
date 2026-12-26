@@ -166,10 +166,35 @@ export async function spawnNodePty(options: SpawnOptions): Promise<PtyBackend & 
     queue = appendCapped(queue, Buffer.from(text, "utf8"));
   });
 
-  child.onExit(() => {
-    alive = false;
-    input.close();
+  const exited = new Promise<void>((resolve) => {
+    child.onExit(() => {
+      alive = false;
+      input.close();
+      resolve();
+    });
   });
+  let closing: Promise<void> | undefined;
+  function waitForExit(): Promise<void> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, 500);
+      void exited.then(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+  async function stop(): Promise<void> {
+    if (!alive) return;
+    input.close();
+    // On Unix kill() sends SIGHUP. Leave the master open and onData draining
+    // while a handler saves its state. Closing the master could hang it up again.
+    child.kill();
+    await waitForExit();
+    if (alive && (child as Descriptor).fd !== undefined) {
+      child.kill("SIGKILL");
+      await waitForExit();
+    }
+  }
 
   return {
     pid: child.pid,
@@ -185,7 +210,7 @@ export async function spawnNodePty(options: SpawnOptions): Promise<PtyBackend & 
       return alive ? undefined : new Uint8Array();
     },
     write(data: Uint8Array): void {
-      if (!alive) {
+      if (!alive || closing !== undefined) {
         // Matching a real terminal, which fails once the child is gone: the
         // connector treats that as the session ending.
         throw Object.assign(new Error("the child has exited"), { code: "EIO" });
@@ -195,12 +220,9 @@ export async function spawnNodePty(options: SpawnOptions): Promise<PtyBackend & 
     isAlive(): boolean {
       return alive;
     },
-    async close(): Promise<void> {
-      if (alive) {
-        child.kill();
-        alive = false;
-        input.close();
-      }
+    close(): Promise<void> {
+      closing ??= stop();
+      return closing;
     },
   };
 }

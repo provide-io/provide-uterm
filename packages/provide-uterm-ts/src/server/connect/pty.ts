@@ -7,7 +7,6 @@
 
 import { access, constants, stat } from "node:fs/promises";
 import { constants as osConstants, userInfo } from "node:os";
-import { setTimeout as delay } from "node:timers/promises";
 import { getSystemErrorMessage } from "node:util";
 import { ConnectorRefusedError, type SessionConnector } from "../../connectors/index.ts";
 import {
@@ -18,10 +17,6 @@ import {
   spawnNodePty,
   UidMap,
 } from "../../pty/index.ts";
-
-/** How often, and how many times, a program that was told to stop is looked for. */
-const STOP_POLL_MS = 10;
-const STOP_POLLS = 50;
 
 const OTHER_ACCOUNT = "this server runs a session as its own account and no other";
 
@@ -62,19 +57,9 @@ async function assertRunnable(command: string): Promise<void> {
   throw new ConnectorRefusedError(`cannot run ${command}: ${getSystemErrorMessage(why)}`);
 }
 
-/** Whether a process is there. */
-function runs(pid: number): boolean {
-  try {
-    return process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-}
-
 /** The program a session runs, started and stopped here. */
 export class HostedPty extends PtyConnector implements SessionConnector {
   readonly #config: Readonly<Record<string, unknown>>;
-  #pid: number | undefined;
 
   constructor(sessionId: string, displayName: string, config: Record<string, unknown>) {
     super(sessionId, displayName, config);
@@ -107,7 +92,6 @@ export class HostedPty extends PtyConnector implements SessionConnector {
       rows: this.rows,
       env: childEnvironment(process.env, { user, configured: this.#config.env as Record<string, string> | undefined }),
     });
-    this.#pid = backend.pid;
     this.attach(backend);
   }
 
@@ -117,21 +101,5 @@ export class HostedPty extends PtyConnector implements SessionConnector {
    */
   protected override snapshot(): ConnectorMessage {
     return { ...super.snapshot(), cursor: { x: 0, y: 0 } };
-  }
-
-  /** End the program: asked first, and then not asked. */
-  override async stop(): Promise<void> {
-    await super.stop();
-    const pid = this.#pid;
-    this.#pid = undefined;
-    if (pid === undefined) {
-      return;
-    }
-    for (let looked = 0; looked < STOP_POLLS && runs(pid); looked++) {
-      await delay(STOP_POLL_MS);
-    }
-    if (runs(pid)) {
-      process.kill(pid, "SIGKILL");
-    }
   }
 }
