@@ -68,8 +68,7 @@ export function endOf(
     return CHANGED;
   }
   const caller = rightsOf(visitor, context, now);
-  const isKnown = caller.guest || visitor.principal !== undefined;
-  if (!isKnown || !caller.there || !mayRead(caller, context)) {
+  if (!caller.there || !mayRead(caller, context)) {
     return visitor.link === undefined || isLinkGood(visitor.link, context, now) ? CHANGED : LINK_ENDED;
   }
   const less = ROLES.indexOf(caller.role) < ROLES.indexOf(was.role) || (caller.outsider && !was.outsider);
@@ -97,18 +96,15 @@ export function requireStill(session: Session, caller: Caller): void {
   }
 }
 
-/** Write down who took a lease, if they had a link: nothing else that a lease is taken by is withdrawn. */
+/** Write down who took a lease. */
 export function rememberHolder(session: Session, hijackId: string, { visitor }: Caller): void {
-  if (visitor.link === undefined) {
-    return;
-  }
   const { store, workerId } = session.state;
   const holder: Holder = { hijack_id: hijackId, visitor };
   store.saveTunnelInviteState(workerId, { ...store.loadTunnelInviteState(workerId), [LEASE_VISITOR]: holder });
   wakeForLink(session, visitor);
 }
 
-/** Who has the lease, if they took it with a link. */
+/** Who has the lease, if they took it over HTTP. */
 function holderOf({ state }: Session): Holder | undefined {
   const holder = state.store.loadTunnelInviteState(state.workerId)?.[LEASE_VISITOR] as Holder | undefined;
   return holder?.hijack_id === state.hijack.session?.hijackId ? holder : undefined;
@@ -129,7 +125,7 @@ export async function endWithoutRight(session: Session): Promise<void> {
   });
   // Nobody who goes is told of the others.
   for (const socket of ended) {
-    await session.leave(socket, "close");
+    await session.leave(socket);
   }
   const isLeaseEnded = await session.exclusive(async () => {
     const holder = holderOf(session);
@@ -148,7 +144,8 @@ export async function endWithoutRight(session: Session): Promise<void> {
 /** With the alarm: ask the registry what became of the links, if anybody is there with one, and act on it. */
 export async function lookAfterLinks(session: Session): Promise<void> {
   const { state, entry } = session;
-  if (session.browsers.some((socket) => visitorOn(socket)?.link !== undefined) || holderOf(session) !== undefined) {
+  const visitors = [holderOf(session)?.visitor, ...session.browsers.map(visitorOn)];
+  if (visitors.some((visitor) => visitor?.link !== undefined)) {
     await entry.refresh(state.workerId, state.credentialsAt);
     await endWithoutRight(session);
   }

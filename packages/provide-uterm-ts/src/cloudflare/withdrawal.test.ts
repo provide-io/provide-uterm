@@ -281,6 +281,37 @@ describe("a terminal", () => {
     expect([first.sent, second.sent]).toEqual([[], []]);
   });
 
+  it("gives back the hijack that it had", async () => {
+    const app = deployment();
+    const worker = await app.worker();
+    const [guest, alice] = [await come(app, "nobody", "drive"), await come(app, "alice")];
+    await app.say(guest, { type: "hijack_request" });
+    worker.take();
+    alice.take();
+    await changeLinks(app);
+    expect(worker.take()).toMatchObject([{ type: "control", action: "resume" }]);
+    expect(alice.takeTypes()).toContain("hijack_state");
+  });
+
+  it("whose link nobody has is not looked after", async () => {
+    const app = deployment({ expires_at: undefined });
+    const worker = await app.worker();
+    const [first, alice] = [await come(app, "alice"), await come(app, "alice")];
+    // This one is from before it was written down who opened it.
+    first.serializeAttachment("browser:operator:s1");
+    const get = vi.spyOn(app.kv, "get");
+    const ringLater = async (): Promise<number> => {
+      vi.advanceTimersByTime(KV_REFRESH_S * 1000);
+      get.mockClear();
+      await app.ring();
+      return get.mock.calls.length;
+    };
+    const without = await ringLater();
+    expect([fateOf(first), fateOf(alice), fateOf(worker)]).toEqual(["stays", "stays", "stays"]);
+    await come(app, "nobody", "watch");
+    expect(await ringLater()).toBe(without + 1);
+  });
+
   it("does nothing more once it is closed", async () => {
     const app = deployment();
     const worker = await app.worker();
@@ -335,7 +366,7 @@ describe("a lease", () => {
       watcher.take();
       await changeLinks(app);
       expect(await isHeld(app)).toBe(stays);
-      expect(worker.take()).toMatchObject(stays ? [] : [{ type: "control", action: "resume" }]);
+      expect(worker.take()).toMatchObject(stays ? [] : [{ action: "resume", owner: "access_withdrawn" }]);
       if (!sleeps) {
         expect(watcher.take()).toMatchObject(stays ? [] : [{ type: "hijack_state", hijacked: false }]);
       }
@@ -379,7 +410,8 @@ describe("a lease", () => {
     await new Promise((resolve) => setImmediate(resolve));
     await changeLinks(app);
     sent();
-    expect((await answer).status).toBe(403);
+    const refusal = await answer;
+    expect([refusal.status, await refusal.json()]).toEqual([403, { error: "forbidden" }]);
     expect(worker.take()).toEqual([]);
   });
 });

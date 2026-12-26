@@ -71,7 +71,7 @@ export const isAdminOf = (principal: Principal, thing: OfATenant): boolean =>
 
 /** Whether a session or a profile is somebody's own. */
 export const isOwnerOf = (principal: Principal, thing: OfATenant & { owner?: unknown }): boolean =>
-  isOwnerIn(memberOf(principal), { ...thing, owner: typeof thing.owner === "string" ? thing.owner : null });
+  isOwnerIn(memberOf(principal), { ...thing, owner: thing.owner as string | null });
 
 /** Who somebody is among the people of every tenant. */
 export const nameOf = (principal: Principal): string => identityOf(memberOf(principal));

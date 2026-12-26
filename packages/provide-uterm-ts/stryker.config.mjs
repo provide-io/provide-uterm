@@ -85,6 +85,7 @@ export default {
     "src/cloudflare/webhook-routes.ts",
     "src/cloudflare/wire.ts",
     "src/cloudflare/worker.ts",
+    "src/cloudflare/withdrawal.ts",
     "src/control-channel/nesting.ts",
     "src/deckmux/service.ts",
     "src/egress/egress.ts",

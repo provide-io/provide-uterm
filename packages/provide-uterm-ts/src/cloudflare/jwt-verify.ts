@@ -336,8 +336,7 @@ export async function decodeJwt(token: string, config: JwtConfig, deps: DecodeJw
     isServiceToken && config.jwt_service_token_admin
       ? ["admin"]
       : [...extractRoles(claims, config), ...(isAdminByAddress(claims, config) ? ["admin"] : [])];
-  const tenantId = tenantOf(claims, config);
-  const who = { subjectId: subject, ...(tenantId !== undefined && { tenantId }) };
+  const who = { subjectId: subject, tenantId: tenantOf(claims, config) };
   const scope = adminSessionScope(claims);
   if (scope === undefined || !roles.includes("admin")) {
     return { ...who, roles };

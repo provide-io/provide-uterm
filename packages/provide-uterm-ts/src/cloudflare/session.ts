@@ -308,7 +308,7 @@ export class Session {
   }
 
   /** Let a socket go, and everything that was its own. */
-  async leave(socket: RuntimeSocket, event: "close" | "error"): Promise<void> {
+  async leave(socket: RuntimeSocket, event: "close" | "error" = "close"): Promise<void> {
     if (this.#gone.has(socket)) {
       return;
     }
