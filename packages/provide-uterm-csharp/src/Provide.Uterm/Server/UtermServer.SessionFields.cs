@@ -159,7 +159,7 @@ public sealed partial class UtermServer
         var capture = body.ContainsKey("connector_config") && _hosted.TryGetValue(sessionId, out var hosted) ? hosted.Capture : null;
         if (capture is not null)
         {
-            try { capture.ValidateChange(ConfigOf(body["connector_config"])); }
+            try { capture.ValidateChange(CaptureSettings(ConfigOf(body["connector_config"]))); }
             catch (ArgumentException invalid) { return DetailError(422, invalid.Message); }
         }
 
@@ -182,7 +182,7 @@ public sealed partial class UtermServer
             {
                 changed = _deps.Registry.Report(sessionId, status =>
                 {
-                    if (status.Connected && capture.Reconfigure(session!.ConnectorConfig)) status.ConfigPendingRestart = false;
+                    if (status.Connected && capture.Reconfigure(CaptureSettings(session!.ConnectorConfig))) status.ConfigPendingRestart = false;
                 });
             }
 

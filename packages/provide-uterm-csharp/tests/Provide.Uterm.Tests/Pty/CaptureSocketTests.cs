@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using Provide.Uterm.Pty;
 using Provide.Uterm.Server;
+using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Tests.Coverage100;
 using static Provide.Uterm.Tests.SecurityCorpus;
 
@@ -142,6 +143,61 @@ public sealed class CaptureSocketTests
             {
                 if (connector.IsConnected()) await connector.EndAsync();
             }
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    [Theory]
+    [InlineData("pam_user")]
+    [InlineData("hook")]
+    [InlineData("none")]
+    public void Capture_features_follow_the_server_configuration(string owner)
+    {
+        var config = new UtermServerConfig();
+        config.Pam.Mode = "capture";
+        config.Pam.CaptureOwner = owner;
+        config.Pam.CaptureSocketMode = 432;
+        config.SessionPersistence.PersistCapture = true;
+        config.SessionPersistence.PreviousKeepDays = 1;
+        var expected = new List<string> { "viewers.revoke.subject", "sessions.capture.persist",
+            "sessions.previous", "sessions.previous.owner", "capture.socket_mode" };
+        if (owner != "none") expected.Add($"sessions.capture.owner.{owner}");
+        expected.AddRange(["capture.input", "sessions.capture.adopt"]);
+        Assert.Equal(expected, UtermServer.ServerFeatures(config));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task The_host_applies_the_server_socket_mode_even_on_reconfiguration(int index)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var modes = Golden(Corpus, "socket_modes");
+        var mode = modes[index].GetInt32();
+        var requested = modes[1 - index].GetInt32();
+        var folder = Directory.CreateTempSubdirectory("mode-");
+        try
+        {
+            var path = Path.Combine(folder.FullName, "c.sock");
+            await using var server = await C100Server.StartAsync(new()
+            {
+                Configure = cfg =>
+                {
+                    cfg.Pam.CaptureSocketMode = mode;
+                    var session = cfg.Sessions[^1];
+                    session.AutoStart = true;
+                    session.ConnectorType = "pty_capture";
+                    session.ConnectorConfig = new() { ["socket_path"] = path, ["socket_mode"] = requested };
+                },
+            });
+            Assert.Equal((UnixFileMode)mode, File.GetUnixFileMode(path));
+            using var admin = server.Http(server.AdminToken);
+            var patch = new { connector_config = new { socket_path = path, socket_mode = requested, stdin_socket_path = path + ".keys" } };
+            var (status, _) = await SendAsync(admin, "PATCH", $"/api/sessions/{C100Server.Session}", JsonSerializer.Serialize(patch));
+            Assert.Equal(200, status);
+            Assert.True(server.Deps.Registry.TryGetStatus(C100Server.Session, out var updated));
+            Assert.False(updated.ConfigPendingRestart);
+            Assert.Equal((UnixFileMode)mode, File.GetUnixFileMode(path));
         }
         finally { folder.Delete(recursive: true); }
     }
