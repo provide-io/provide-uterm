@@ -45,8 +45,9 @@ use crate::hub::{
 };
 use crate::serverauth::gateway_pass::KEY_ENDED_CLOSE_CODE;
 use crate::serverauth::Principal;
+use crate::wsalive::Alive;
 
-type Socket = WebSocketStream<TokioIo<Upgraded>>;
+type Socket = Alive<WebSocketStream<TokioIo<Upgraded>>>;
 
 /// How long [`WsSender::close`] waits for the peer to answer.
 pub const CLOSE_GRACE: Duration = Duration::from_secs(2);
@@ -191,7 +192,8 @@ impl WsUpgrade {
                 return;
             };
             let io = TokioIo::new(upgraded);
-            let socket = Socket::from_raw_socket(io, Role::Server, Some(config)).await;
+            let socket = WebSocketStream::from_raw_socket(io, Role::Server, Some(config)).await;
+            let socket = Alive::new(socket);
             let login = key.as_ref().map(|key| Arc::clone(&key.login));
             let visitor = open.as_deref().map(|open| Visitor::clone(open));
             if let Some(visitor) = &visitor {

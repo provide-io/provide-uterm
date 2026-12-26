@@ -26,6 +26,7 @@ use super::token_file::TokenFile;
 use super::{GatewayLimits, UpstreamOptions, LOGGER};
 use crate::colors::{apply_color_mode_bytes, ColorMode};
 use crate::controlchannel::{encode_terminal_data, ws_bytes_to_channel_str};
+use crate::wsalive::Alive;
 
 /// Read size for a client's input.
 pub(super) const READ_BYTES: usize = 4096;
@@ -305,7 +306,7 @@ impl<R: ClientReader, W: ClientWriter> SessionIo for Session<R, W> {
         if !self.early.is_empty() {
             opening.push(terminal_frame(&std::mem::take(&mut self.early)));
         }
-        let (mut sink, mut stream) = ws.split();
+        let (mut sink, mut stream) = Alive::new(ws).split();
         let write_timeout = self.limits.write_timeout;
         let end = tokio::select! {
             end = async {

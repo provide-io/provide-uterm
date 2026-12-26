@@ -105,6 +105,15 @@ async fn pair(
     )
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_server_that_does_not_answer_is_gone() {
+    let (client, _server) = pair(WsRole::Browser).await;
+    let begun = tokio::time::Instant::now();
+    let error = client.recv_frame().await.unwrap_err();
+    assert_eq!(error.to_string(), "IO error: keepalive ping timeout");
+    assert_eq!(begun.elapsed().as_secs(), 40);
+}
+
 #[tokio::test]
 async fn sending_matches_the_reference() {
     for case in golden("sent", 9) {

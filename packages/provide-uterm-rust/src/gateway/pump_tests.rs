@@ -225,6 +225,29 @@ fn session(
     (typed, sink, session)
 }
 
+/// A server that went without a word is dialled again.
+#[tokio::test]
+async fn a_server_that_does_not_answer_is_gone() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/t", listener.local_addr().unwrap());
+    let (_typed, _, mut session) = session(1);
+    let silent = async {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+        // What the gateway says first.
+        assert!(socket.next().await.unwrap().unwrap().is_text());
+        tokio::time::pause();
+        tokio::time::sleep(Duration::from_secs(41)).await;
+        tokio::time::resume();
+        std::future::pending::<()>().await;
+    };
+    let end = tokio::select! {
+        end = session.pump(&url) => end,
+        () = silent => unreachable!(),
+    };
+    assert_eq!(end, End::Closed(None));
+}
+
 /// Input typed while nothing is connected waits; leaving is noticed.
 #[tokio::test(start_paused = true)]
 async fn waiting_to_reconnect() {

@@ -283,6 +283,27 @@ async fn a_message_over_the_limit_ends_the_connection() {
     server.stop().await;
 }
 
+/// A computer that sleeps says no goodbye.
+#[tokio::test]
+async fn whoever_does_not_answer_is_let_go() {
+    let server = start(config()).await;
+    let mut socket = server
+        .websocket("/t/echo", &server.tokens.admin)
+        .await
+        .unwrap();
+    text(&mut socket).await;
+    tokio::time::pause();
+    let begun = tokio::time::Instant::now();
+    tokio::time::sleep(Duration::from_secs(41)).await;
+    tokio::time::resume();
+    let ping = socket.next().await.unwrap().unwrap();
+    assert!(ping.is_ping(), "{ping:?}");
+    let why = (1011, "keepalive ping timeout".to_owned());
+    assert_eq!(closed(&mut socket).await, Some(why));
+    assert!(begun.elapsed().as_secs() < 45);
+    server.stop().await;
+}
+
 #[tokio::test]
 async fn a_handler_that_panics_drops_its_connection() {
     let server = start(config()).await;

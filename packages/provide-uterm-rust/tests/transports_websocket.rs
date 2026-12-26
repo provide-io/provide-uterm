@@ -241,6 +241,24 @@ async fn the_servers_close_is_reported() {
     }
 }
 
+/// A server that went without a word is noticed after forty seconds.
+#[tokio::test]
+async fn a_server_that_does_not_answer_is_gone() {
+    let (transport, mut peer) = connected(|_| {}).await;
+    tokio::time::pause();
+    let received = transport.receive(1, Duration::from_secs(45)).await;
+    let error = closed(received.unwrap_err());
+    assert_eq!(
+        error.close.summary(),
+        "local close 1011 keepalive ping timeout (keepalive ping timeout)"
+    );
+    assert!(peer.next().await.unwrap().unwrap().is_ping());
+    let Message::Close(Some(close)) = peer.next().await.unwrap().unwrap() else {
+        panic!("not closed");
+    };
+    assert_eq!(u16::from(close.code), 1011);
+}
+
 #[tokio::test]
 async fn a_send_after_the_servers_close_reports_it() {
     let (transport, mut peer) = connected(|_| {}).await;

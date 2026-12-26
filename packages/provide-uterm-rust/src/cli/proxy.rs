@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::Router;
-use bytes::Bytes;
 use clap::{Args, ValueEnum};
 use futures_util::future::{ready, Either};
 use futures_util::{SinkExt as _, StreamExt as _};
@@ -29,7 +28,7 @@ use hyper_util::service::TowerToHyperService;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
-use tokio::time::{interval_at, timeout, Instant};
+use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role, WebSocketConfig};
@@ -39,13 +38,12 @@ use tokio_util::sync::CancellationToken;
 
 use super::console::printable;
 use super::{CliError, Console};
-use crate::defaults::{
-    BIND_ALL, PROXY_POLL_MS, PROXY_PORT, PROXY_WS_PATH, WS_PING_INTERVAL, WS_PING_TIMEOUT,
-};
+use crate::defaults::{BIND_ALL, PROXY_POLL_MS, PROXY_PORT, PROXY_WS_PATH};
 use crate::server::terminal_page;
 use crate::transports::{
     listen, ConnectOptions, ConnectionTransport, TelnetTransport, Utf8Decoder,
 };
+use crate::wsalive::Alive;
 
 /// Most browsers served at once.
 const MAX_CONNECTIONS: usize = 1024;
@@ -161,7 +159,7 @@ fn accept(request: &Request<Incoming>, path: &str) -> Result<Reply, Reply> {
     Ok(reply)
 }
 
-type Socket = WebSocketStream<TokioIo<Upgraded>>;
+type Socket = Alive<WebSocketStream<TokioIo<Upgraded>>>;
 
 /// Ends the socket with `code`, waiting a little for the browser.
 async fn close(mut socket: Socket, code: CloseCode, reason: &'static str) {
@@ -170,17 +168,14 @@ async fn close(mut socket: Socket, code: CloseCode, reason: &'static str) {
         reason: reason.into(),
     };
     // It may be gone already, which is as well.
-    let _ = timeout(SHUTDOWN_GRACE, socket.close(Some(frame))).await;
+    let _ = timeout(SHUTDOWN_GRACE, socket.send(Message::Close(Some(frame)))).await;
 }
 
 /// Copies both ways until either side ends or `stop`.
 async fn pump(socket: &mut Socket, remote: &dyn ConnectionTransport, stop: &CancellationToken) {
     let (mut to_browser, mut from_browser) = socket.split();
-    let (pings, mut pinged) = tokio::sync::mpsc::channel::<()>(1);
     let to_remote = async {
-        let quiet = Duration::from_secs(WS_PING_INTERVAL + WS_PING_TIMEOUT);
-        // Pongs are messages too: a browser that is there is never quiet.
-        while let Ok(Some(Ok(message))) = timeout(quiet, from_browser.next()).await {
+        while let Some(Ok(message)) = from_browser.next().await {
             let data = match &message {
                 Message::Text(text) => text.as_bytes(),
                 Message::Binary(data) => data.as_ref(),
@@ -196,19 +191,13 @@ async fn pump(socket: &mut Socket, remote: &dyn ConnectionTransport, stop: &Canc
         let mut decoder = Utf8Decoder::default();
         let poll = Duration::from_millis(PROXY_POLL_MS);
         loop {
-            let received = tokio::select! {
-                Some(()) = pinged.recv() => Ok(None),
-                received = remote.receive(READ_BYTES, poll) => received.map(Some),
+            // The page renders text only, as the reference sends.
+            let (text, last) = match remote.receive(READ_BYTES, poll).await {
+                Ok(data) => (decoder.decode(&data), false),
+                Err(_) => (decoder.finish(), true),
             };
-            let (message, last) = match received {
-                Ok(None) => (Message::Ping(Bytes::new()), false),
-                // The page renders text only, as the reference sends.
-                Ok(Some(data)) => (Message::text(decoder.decode(&data)), false),
-                Err(_) => (Message::text(decoder.finish()), true),
-            };
-            let nothing = matches!(&message, Message::Text(text) if text.is_empty());
-            if !nothing {
-                let sent = timeout(WRITE_TIMEOUT, to_browser.send(message)).await;
+            if !text.is_empty() {
+                let sent = timeout(WRITE_TIMEOUT, to_browser.send(Message::text(text))).await;
                 if !matches!(sent, Ok(Ok(()))) {
                     return;
                 }
@@ -218,19 +207,9 @@ async fn pump(socket: &mut Socket, remote: &dyn ConnectionTransport, stop: &Canc
             }
         }
     };
-    let keep_alive = async {
-        let every = Duration::from_secs(WS_PING_INTERVAL);
-        let mut ticks = interval_at(Instant::now() + every, every);
-        loop {
-            ticks.tick().await;
-            // One still queued is as good.
-            let _ = pings.try_send(());
-        }
-    };
     tokio::select! {
         () = to_remote => {}
         () = to_socket => {}
-        () = keep_alive => {}
         () = stop.cancelled() => {}
     }
 }
@@ -244,7 +223,8 @@ async fn session(
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE_BYTES))
         .max_frame_size(Some(MAX_MESSAGE_BYTES));
-    let mut socket = WebSocketStream::from_raw_socket(socket, Role::Server, Some(config)).await;
+    let socket = WebSocketStream::from_raw_socket(socket, Role::Server, Some(config)).await;
+    let mut socket = Alive::new(socket);
     let options = ConnectOptions::default();
     let connected = tokio::select! {
         connected = remote.connect(&target.host, target.port, &options) => connected,
