@@ -462,6 +462,7 @@ describe("a session that is asked for", () => {
     [{ connector_type: 1 }, "connector_type must be a string"],
     [{ display_name: {} }, "display_name must be a string"],
     [{ input_mode: true }, "input_mode must be a string"],
+    [{ input_mode: "arbitrary" }, "input_mode must be 'hijack' or 'open'"],
     [{ tags: "a" }, "tags must be a list of strings"],
     [{ tags: ["a", 1] }, "tags must be a list of strings"],
   ])("is refused for %j", async (body, message) => {

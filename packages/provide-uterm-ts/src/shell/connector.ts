@@ -32,6 +32,8 @@ export const MAX_PENDING = 256;
 
 /** What the shell works with. */
 export interface UshellOptions {
+  /** The session mode announced when the shell starts. */
+  inputMode?: string;
   /** What makes the requests of `fetch`, `render` and `cast`. The platform's `fetch` unless one is given. */
   send?: Send | undefined;
   /** Gives the decoders of JPEG and WebP to `render`, which reads none of them without it. */
@@ -57,6 +59,7 @@ export class UshellConnector implements SessionConnector {
   readonly #buffer = new LineBuffer();
   /** Ends what runs when the session does. */
   readonly #over = new AbortController();
+  #inputMode: string;
   #connected = false;
   #flowPaused = false;
   #pending: WorkerMessage[] = [];
@@ -75,6 +78,7 @@ export class UshellConnector implements SessionConnector {
 
   constructor(sessionId: string, options: UshellOptions = {}) {
     this.#sessionId = sessionId;
+    this.#inputMode = options.inputMode ?? "open";
     this.#now = options.now ?? (() => Date.now() / 1000);
     this.#ready = options.ready ?? (() => undefined);
     const make = options.send ?? sendByFetch;
@@ -92,7 +96,7 @@ export class UshellConnector implements SessionConnector {
 
   async start(): Promise<void> {
     this.#connected = true;
-    this.#push(this.#hello("open"));
+    this.#push(this.#hello());
     this.#push(this.#term(BANNER + PROMPT));
   }
 
@@ -260,19 +264,23 @@ export class UshellConnector implements SessionConnector {
     return this.#handOut([this.#term(CLEAR_SCREEN + PROMPT)]);
   }
 
-  /** It is open whatever it is told, and says the mode it is told. */
+  /** A welcome still waiting for the first poll must not undo this change. */
   async setMode(mode: string): Promise<WorkerMessage[]> {
-    return [this.#hello(mode)];
+    this.#inputMode = mode;
+    for (const message of this.#pending) {
+      if (message.type === "worker_hello") message.input_mode = mode;
+    }
+    return [this.#hello()];
   }
 
   #term(data: string): WorkerMessage {
     return { type: "term", data, ts: this.#now() };
   }
 
-  #hello(mode: string): WorkerMessage {
+  #hello(): WorkerMessage {
     return {
       type: "worker_hello",
-      input_mode: mode,
+      input_mode: this.#inputMode,
       ts: this.#now(),
       protocol: { min: MIN_PROTOCOL_VERSION, max: MAX_PROTOCOL_VERSION, preferred: PREFERRED_PROTOCOL_VERSION },
     };

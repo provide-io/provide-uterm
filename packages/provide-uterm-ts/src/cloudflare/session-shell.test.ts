@@ -148,6 +148,30 @@ describe("a session that is a shell", () => {
     expect(app.ctx.alarmAt).toBeGreaterThan(Date.now());
   });
 
+  const { modes } = loadGolden<{ modes: { configured: string; set_before: string | null; welcome: string }[] }>(
+    "ushellscreen_golden.json",
+  );
+  it.each(modes)(
+    "keeps $configured with $set_before set before joining",
+    async ({ configured, set_before, welcome }) => {
+      const app = new ShellDeployment();
+      const entry = { visibility: "private", connector_type: "ushell", input_mode: configured };
+      app.register(entry, SHELL);
+      if (set_before !== null) {
+        expect(await app.told("POST", `${PATH}/mode`, { input_mode: set_before })).toMatchObject({ status: 200 });
+      }
+      for (let i = 0; i < 2; i++) {
+        const browser = await app.admin();
+        await app.quiet();
+        expect(browser.take()[0]).toMatchObject({ type: "hello", input_mode: welcome });
+        expect(app.kv.session(SHELL)).toMatchObject({ input_mode: welcome });
+        await app.hangUp(browser);
+        app.evict();
+        app.register(entry, SHELL);
+      }
+    },
+  );
+
   it("can be held and has nothing to step, which harms nobody", async () => {
     const { app } = await shell();
     await app.told("POST", `${PATH}/mode`, { input_mode: "hijack" });

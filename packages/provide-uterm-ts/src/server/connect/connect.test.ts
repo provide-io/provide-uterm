@@ -675,3 +675,18 @@ describe("a program of this machine's", () => {
     expect([...CONNECTORS.keys()].sort()).toEqual(["pty", "pty_capture", "ssh", "telnet", "ushell", "websocket"]);
   });
 });
+
+const { modes } = loadGolden<{ modes: { configured: string; set_before: string | null; welcome: string }[] }>(
+  "ushellscreen_golden.json",
+);
+it.each(modes)(
+  "ushell starts in $configured with $set_before set before polling",
+  async ({ configured, set_before, welcome }) => {
+    const shell = made("ushell", { input_mode: configured });
+    await shell.start();
+    if (set_before !== null) {
+      expect(await shell.setMode(set_before)).toMatchObject([{ type: "worker_hello", input_mode: set_before }]);
+    }
+    expect(await shell.pollMessages()).toMatchObject([{ type: "worker_hello", input_mode: welcome }, { type: "term" }]);
+  },
+);

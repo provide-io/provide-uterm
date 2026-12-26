@@ -12,5 +12,6 @@ export * from "./authorization.ts";
 export * from "./guards.ts";
 export * from "./hijack-tools.ts";
 export * from "./policy.ts";
+export * from "./server.ts";
 export * from "./session-tools.ts";
 export * from "./tools.ts";

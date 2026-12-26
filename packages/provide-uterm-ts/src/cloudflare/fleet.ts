@@ -152,6 +152,10 @@ const connect: GlobalHandler = async ({ request, env, principal }) => {
   if (kv === undefined) {
     return noRegistry();
   }
+  const inputMode = fields.input_mode || "open";
+  if (inputMode !== "open" && inputMode !== "hijack") {
+    return jsonResponse({ error: "input_mode must be 'hijack' or 'open'" }, 422);
+  }
   const connectorType = fields.connector_type || "shell";
   if (!mayMake(principal) || !mayConnectBy(connectorType, principal)) {
     return jsonResponse({ error: "forbidden" }, 403);
@@ -159,7 +163,7 @@ const connect: GlobalHandler = async ({ request, env, principal }) => {
   return await createSession(kv, principal, {
     ...(fields.display_name ? { display_name: fields.display_name } : {}),
     connector_type: connectorType,
-    input_mode: fields.input_mode || "open",
+    input_mode: inputMode,
     tags: fields.tags ?? [],
     recording_enabled: true,
   });

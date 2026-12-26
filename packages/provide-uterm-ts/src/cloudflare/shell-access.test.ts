@@ -129,3 +129,19 @@ describe("a session that is a shell in the object", () => {
     expect(listed.map(({ session_id }) => session_id).sort()).toEqual(sessions);
   });
 });
+
+it.each(["open", "hijack"])("waits for a generated shell's %s registry mode across eviction", async (input_mode) => {
+  const id = "ushell-123456abcdef";
+  const app = new Deployment(id);
+  const path = `/ws/browser/${id}/term`;
+  const token = await tokenFor("admin-1", ["admin"]);
+  const first = await app.connect(path, { token });
+  expect(first.take()[0]).toMatchObject({ type: "hello", input_mode: "hijack" });
+  await app.hangUp(first);
+  expect(app.kv.session(id)).toBeUndefined();
+  app.evict();
+  app.register({ visibility: "private", connector_type: "ushell", input_mode }, id);
+  const next = await app.connect(path, { token });
+  expect(next.take()[0]).toMatchObject({ type: "hello", input_mode });
+  await app.hangUp(next);
+});
