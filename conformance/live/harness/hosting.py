@@ -49,7 +49,7 @@ BROWSER: Final = "browser"
 SERVER_TIMEOUT_S: Final = 60.0
 #: How long a browser waits for what it ought to be shown.
 PATIENCE_S: Final = 10.0
-#: How long a session that goes on without its other side is watched for that.
+#: How long a session whose other side has gone is watched for what it does by itself.
 GOES_ON_S: Final = 1.0
 #: How long the other side says nothing: ten times what a connector waits for one read.
 QUIET_S: Final = 1.0
@@ -111,6 +111,9 @@ class Hosting:
                 ("ended", "lifecycle_state", self.ends, "a session is over with its other side, unless it waits anew"),
                 ("ended", "connected", self.ends == "running", "as its state says"),
                 ("ended", "last_error", _ENDED if self.ends == "stopped" else None, "why the session is over"),
+                ("again", "started", 200, "a session whose other side had gone can be started again"),
+                ("again", "greeted", True, "the browser that stayed sees the other side come back"),
+                ("again", "answered", True, "and types to it as before"),
             ]
         steps += [
             ("deleted", "status", 200, "a session can be deleted, whatever became of it"),
@@ -238,6 +241,11 @@ class _Browser:
     async def is_told(self, kind: str) -> bool:
         return await _soon(lambda: kind in self.kinds)
 
+    def forget(self) -> None:
+        """Have only what is shown from now on count."""
+        self.output = ""
+        self.screens.clear()
+
     @property
     def last_seen(self) -> str:
         lines = _plain(self.output or (self.screens[-1] if self.screens else "")).split("\n")
@@ -314,7 +322,9 @@ class _Session:
         if self._hosting.ends is not None:
             await browser.socket.send(f"{GOODBYE}\r")
             if await self._shows("ended", browser, re.escape(LAST_WORDS)):
+                browser.forget()
                 self.steps["ended"] |= await self._after_the_end(self._hosting.ends)
+                self.steps["again"] = await self._comes_back(browser)
 
     async def _shows(self, step: str, browser: _Browser, wanted: str) -> bool:
         seen = await browser.sees(wanted)
@@ -322,16 +332,24 @@ class _Session:
         return seen
 
     async def _after_the_end(self, state: str) -> dict[str, Any]:
-        """How the session stands once it has had the time to come to *state*."""
+        """How the session stands once it came to *state*, and had the time to leave it."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + PATIENCE_S
-        if state == "running":
-            await asyncio.sleep(GOES_ON_S)
-        while (standing := _standing(await self._http.get(self._path)))["lifecycle_state"] != state:
-            if loop.time() > deadline:
-                break
+        while _standing(await self._http.get(self._path))["lifecycle_state"] != state and loop.time() < deadline:
             await asyncio.sleep(_LOOKS_AGAIN_S)
-        return standing
+        await asyncio.sleep(GOES_ON_S)
+        return _standing(await self._http.get(self._path))
+
+    async def _comes_back(self, browser: _Browser) -> dict[str, Any]:
+        """What becomes of the session when its other side is there again."""
+        if self._hosting.ends == "stopped":
+            # Nobody begins it anew by himself: a program would run a second time.
+            started = await self._http.post(f"{self._path}/connect")
+            if started.status_code != 200:
+                return {"started": started.status_code}
+        greeted = await browser.sees(self._hosting.greets_with)
+        await browser.socket.send(f"{QUESTION}\r")
+        return {"started": 200, "greeted": greeted, "answered": await browser.sees(self._hosting.answers_with)}
 
     async def is_refused(self, why: str, folder: Path) -> None:
         """How the session stands once its other side turned out not to be trusted."""
