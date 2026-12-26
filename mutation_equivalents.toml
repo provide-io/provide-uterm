@@ -1894,3 +1894,7 @@ reason = "`notify_hijack_changed(worker_id, enabled=False, owner=None)` without 
 [[equivalent]]
 mutant = "provide.uterm.server.bridge.routes.lease_end.x_end_with_the_right__mutmut_41"
 reason = "`ending.add(task)` -> `ending.add(None)`: the set only keeps a second reference to a task that the event loop and whatever the task waits for refer to as well; nothing reads it, and `discard` does not mind a task that is not in it."
+
+[[equivalent]]
+mutant = "provide.uterm.server.auth.x__claim__mutmut_8"
+reason = "`if dot` -> `if dot or True`: a name without a dot is the whole of `first`, which is not in `claims` (the line above returned it otherwise), so the call is `_claim(None, '')` and that is None too."

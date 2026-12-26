@@ -144,7 +144,7 @@ def test_whoever_shows_a_good_key_is_its_principal() -> None:
 
 
 def test_everything_the_config_says_of_a_token_is_checked(monkeypatch: pytest.MonkeyPatch) -> None:
-    auth = _jwt_auth(jwt_issuer="iss", jwt_audience="aud", clock_skew_seconds=0, jwt_tenant_claim="org")
+    auth = _jwt_auth(jwt_issuer="iss", jwt_audience="aud", clock_skew_seconds=5, jwt_tenant_claim="org")
     provider = LocalIdentityProvider(auth)
     asked: list[Any] = []
 
@@ -159,7 +159,8 @@ def test_everything_the_config_says_of_a_token_is_checked(monkeypatch: pytest.Mo
     monkeypatch.setattr(provider, "_resolve_jwt_key", _key)
     monkeypatch.setattr(jwt, "decode", _decode)
     principal = provider._principal_from_jwt_token("tok")
-    assert (principal.tenant_id, principal.signed_in_until) == ("acme", 1_700_000_000.0)
+    assert (principal.tenant_id, principal.signed_in_until) == ("acme", 1_700_000_005.0)
+    assert principal.claims == {"sub": "ann", "org": " acme ", "exp": 1_700_000_000}
     assert asked == [
         "tok",
         call(
@@ -168,7 +169,7 @@ def test_everything_the_config_says_of_a_token_is_checked(monkeypatch: pytest.Mo
             algorithms=["HS256"],
             issuer="iss",
             audience="aud",
-            leeway=0,
+            leeway=5,
             options={"require": ["sub", "exp"]},
         ),
     ]
