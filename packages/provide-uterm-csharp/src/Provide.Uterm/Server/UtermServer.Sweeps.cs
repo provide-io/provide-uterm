@@ -26,6 +26,7 @@ public sealed partial class UtermServer
     {
         // Pending requests past their deadline become a timeout, and long-settled ones are pruned.
         Sweep(_deps.ApprovalSweepInterval ?? DefaultApprovalSweepInterval, _deps.Hub.Approvals.CleanupExpired);
+        Sweep(TimeSpan.FromSeconds(1), CheckDeckAsync);
         Sweep(TunnelTokenSweepInterval, ForgetEndedTunnelTokens);
         Sweep(TimeSpan.FromSeconds(_deps.Config.ControlPlane.ReapIntervalS), SweepControlPlaneAsync);
         if (_gateways is { } logins) _sweeps.Add(KeepLookingAsync(logins, _sweeping.Token));

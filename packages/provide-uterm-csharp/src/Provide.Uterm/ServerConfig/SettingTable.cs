@@ -230,9 +230,10 @@ internal static class SettingTable
             ["tenant_id"] = Applied(Text),
             ["visibility"] = Applied(Choice("public", "operator", "private")),
             ["ephemeral"] = Applied(Flag),
-            ["presence"] = Warned(Flag, "presence is shown on every session", false),
-            ["auto_transfer_idle_s"] = Warned(Whole, "nobody idle is taken control from", 30L),
-            ["keystroke_queue"] = Warned(Choice("display", "replay"), "what is typed without control is always shown and never replayed", "display"),
+            ["presence"] = Applied(Flag),
+            ["auto_transfer_idle_s"] = Applied(Whole),
+            ["keystroke_queue"] = Applied(Choice("display", "replay")),
+            ["keystroke_replay_confirm"] = Applied(Flag),
         }, Many: true),
         ["graphical_targets"] = new("GraphicalTargetConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
