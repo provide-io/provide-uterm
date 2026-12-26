@@ -64,7 +64,7 @@ public sealed partial class UtermServer
         if (!_deps.Authz.CanReadSession(p, def)) return DetailError(403, "insufficient privileges");
         var surface = kind == "session" ? "user" : "operator";
         SetPageCookies(ctx, p, surface);
-        return Html(_pages.Page(_deps.Config.Ui, kind, def.DisplayName, new PageSession(sessionId, surface, p.TunnelShareRole)));
+        return Html(_pages.Page(_deps.Config.Ui, kind, def.DisplayName, new PageSession(sessionId, surface, p.Link?.TunnelShareRole)));
     }
 
     private static IResult Html(string page) => Results.Content(page, "text/html; charset=utf-8");

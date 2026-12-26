@@ -81,9 +81,6 @@ public sealed class CommandDispatcher
             case "clear":
                 return ShellResult.OfText(ShellOutput.ClearScreen + ShellOutput.Prompt);
 
-            case "py":
-                return Commands.CmdPy(arg);
-
             case "sessions":
                 if (arg.StartsWith("kill ", StringComparison.Ordinal) || arg == "kill")
                 {

@@ -104,7 +104,11 @@ public sealed class Client : IAsyncDisposable
     public Task SendControlAsync(IReadOnlyDictionary<string, object?> msg, CancellationToken cancellationToken = default) =>
         SendFrameAsync(TunnelCodec.EncodeControl(msg), cancellationToken);
 
-    public async Task<TunnelFrame> RecvAsync(CancellationToken cancellationToken = default)
+    public async Task<TunnelFrame> RecvAsync(CancellationToken cancellationToken = default) =>
+        TunnelCodec.DecodeFrame(await RecvMessageAsync(cancellationToken).ConfigureAwait(false));
+
+    /// <summary>The next message as it came, which need not be a frame.</summary>
+    internal async Task<byte[]> RecvMessageAsync(CancellationToken cancellationToken = default)
     {
         var conn = Current();
         var buffer = new ArraySegment<byte>(new byte[64 * 1024]);
@@ -122,7 +126,7 @@ public sealed class Client : IAsyncDisposable
         }
         while (!result.EndOfMessage);
 
-        return TunnelCodec.DecodeFrame(ms.ToArray());
+        return ms.ToArray();
     }
 
     private ClientWebSocket Current()
@@ -326,8 +330,40 @@ public sealed class PtyShareSession : IAsyncDisposable
         Command = command;
     }
 
-    public Task StartAsync(Client? tunnel = null, CancellationToken ct = default) =>
-        StartAsync(data => tunnel is { Connected: true } ? tunnel.SendDataAsync(data, ct) : Task.CompletedTask, ct);
+    /// <summary>Start the program: what it writes goes to <paramref name="tunnel"/>, and what is typed there to it.</summary>
+    public async Task StartAsync(Client? tunnel = null, CancellationToken ct = default)
+    {
+        await StartAsync(data => tunnel is { Connected: true } ? tunnel.SendDataAsync(data, ct) : Task.CompletedTask, ct)
+            .ConfigureAwait(false);
+        if (tunnel is null) return;
+        var keyboard = _proc!.StandardInput.BaseStream;
+        _ = TypeAsync(
+            () => tunnel.RecvMessageAsync(ct),
+            async typed =>
+            {
+                await keyboard.WriteAsync(typed, ct).ConfigureAwait(false);
+                await keyboard.FlushAsync(ct).ConfigureAwait(false);
+            });
+    }
+
+    /// <summary>
+    /// Type what comes on the terminal's own channel, until the tunnel or the program ends.
+    /// Every message is a frame: its header is not for the program, nor is another channel.
+    /// </summary>
+    internal static async Task TypeAsync(Func<Task<byte[]>> receive, Func<ReadOnlyMemory<byte>, Task> type)
+    {
+        try
+        {
+            while (await receive().ConfigureAwait(false) is { Length: > 0 } message)
+            {
+                if (message is [TunnelProtocol.ChannelData, _, _, ..]) await type(message.AsMemory(2)).ConfigureAwait(false);
+            }
+        }
+        catch (Exception error) when (error is WebSocketException or IOException or InvalidOperationException or OperationCanceledException)
+        {
+            // Nobody types any more, or nobody reads it.
+        }
+    }
 
     /// <summary>Start the program; <paramref name="say"/> gets all it writes, one piece at a time.</summary>
     internal Task StartAsync(Func<ReadOnlyMemory<byte>, Task> say, CancellationToken ct = default)

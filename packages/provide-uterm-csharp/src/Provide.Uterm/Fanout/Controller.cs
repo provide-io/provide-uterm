@@ -4,8 +4,8 @@
 //
 
 using System.Security.Cryptography;
-using System.Text.RegularExpressions;
 using Provide.Uterm.Hub;
+using Provide.Uterm.Patterns;
 using Provide.Uterm.ServerAuth;
 
 namespace Provide.Uterm.Fanout;
@@ -153,7 +153,6 @@ public sealed class ControllerConfig
 /// </summary>
 public sealed partial class Controller
 {
-    private const int MaxErrorPatternLen = 200;
     private readonly IFanoutHub? _hub;
     private readonly IGroupStore _store;
     private readonly IFanoutAuthorizer? _authorizer;
@@ -199,7 +198,15 @@ public sealed partial class Controller
             throw new FanoutGroupRejectedException($"Group size {group.WorkerIds.Count} exceeds max {_maxGroupSize}");
         }
 
-        ValidateErrorPattern(group.ErrorPattern);
+        try
+        {
+            BoundedPattern.CompileExpected(group.ErrorPattern);
+        }
+        catch (ArgumentException error)
+        {
+            throw new FanoutGroupRejectedException(error.Message, error);
+        }
+
         if (string.IsNullOrEmpty(group.GroupId))
         {
             group.GroupId = _newId();
@@ -394,9 +401,7 @@ public sealed partial class Controller
     private async Task SendSequentialAsync(
         Group group, Result result, string data, Principal principal, int quiesceMs, int maxResponseMs, CancellationToken ct)
     {
-        Regex? errorPattern = string.IsNullOrEmpty(group.ErrorPattern)
-            ? null
-            : new Regex(group.ErrorPattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        var errorPattern = group.StopOnFirstError ? BoundedPattern.CompileExpected(group.ErrorPattern) : null;
         for (var index = 0; index < group.WorkerIds.Count; index++)
         {
             var wid = group.WorkerIds[index];
@@ -416,7 +421,8 @@ public sealed partial class Controller
                 var row = await AnswerAsync(
                     wid, DispatchAsync(group, result, wid, data, principal.SubjectId, ct), subscription, principal, quiesceMs, maxResponseMs, ct)
                     .ConfigureAwait(false);
-                var failed = group.StopOnFirstError && errorPattern is not null && errorPattern.IsMatch(row.OutputDelta ?? "");
+                var failed = errorPattern is not null
+                    && await BoundedPattern.IsInOutputAsync(errorPattern, row.OutputDelta ?? "").ConfigureAwait(false);
                 result.Results.Add(row);
                 if (!row.Ok) result.FailedSessions.Add(wid);
                 if (failed)
@@ -424,10 +430,6 @@ public sealed partial class Controller
                     AddFailures(result, group.WorkerIds.Skip(index + 1));
                     return;
                 }
-            }
-            catch (RegexMatchTimeoutException)
-            {
-                AddFailures(result, [wid]);
             }
             finally
             {
@@ -616,29 +618,5 @@ public sealed partial class Controller
         }
 
         return null;
-    }
-
-    private static void ValidateErrorPattern(string pattern)
-    {
-        if (string.IsNullOrEmpty(pattern))
-        {
-            return;
-        }
-
-        if (pattern.Length > MaxErrorPatternLen)
-        {
-            throw new FanoutGroupRejectedException($"error_pattern exceeds max length {MaxErrorPatternLen}");
-        }
-
-        try
-        {
-            _ = new Regex(pattern, RegexOptions.Compiled, TimeSpan.FromSeconds(1));
-        }
-        catch (RegexParseException ex)
-        {
-            // The parser's own message, as before: it describes the caller's
-            // pattern, which is what the reference's PromptRegexError echoes too.
-            throw new FanoutGroupRejectedException(ex.Message, ex);
-        }
     }
 }

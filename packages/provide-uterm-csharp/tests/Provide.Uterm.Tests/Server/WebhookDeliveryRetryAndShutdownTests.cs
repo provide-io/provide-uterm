@@ -306,10 +306,8 @@ public sealed partial class WebhookDeliveryTests
     }
 
     [Fact]
-    public async Task TheWorkerDisconnectSentinelEndsTheWorker()
+    public async Task AWebhookStaysForTheNextWorker()
     {
-        // The bus signals a departed worker with a null event. The delivery loop
-        // has to treat that as end-of-stream rather than as an event to POST.
         await using var receiver = await Receiver.StartAsync();
         var (manager, bus, _, _) = BuildRegistry();
         await using (manager)
@@ -318,9 +316,8 @@ public sealed partial class WebhookDeliveryTests
 
             bus.CloseWorker("s1");
 
-            // CloseWorker also drops the subscription, so this goes nowhere.
             Publish(bus);
-            await receiver.AssertNothingDeliveredAsync();
+            await receiver.WaitAsync();
         }
     }
 

@@ -97,7 +97,7 @@ public sealed class ServerFanoutTests
 
         (status, body) = await PostCreateAsync(http, "{\"worker_ids\":[\"w1\"],\"error_pattern\":\"(unterminated\"}");
         Assert.Equal(400, status);
-        Assert.StartsWith("{\"error\":\"Invalid pattern", body);
+        Assert.Equal("{\"error\":\"invalid expect_regex: missing ), unterminated subpattern at position 0\"}", body);
     }
 
     [Fact]
