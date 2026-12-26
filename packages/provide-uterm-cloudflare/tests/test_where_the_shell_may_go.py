@@ -86,7 +86,8 @@ async def test_a_refusal_ends_nothing(asked: list[str]) -> None:
 
 
 @pytest.mark.parametrize("value", ["", " ", "maybe", "yess", "2", "enabled"])
-def test_a_word_that_is_neither_yes_nor_no_stops_the_worker(value: str) -> None:
-    """Whoever wrote it meant to say something, and off would be the open reading of it."""
-    with pytest.raises(ValueError, match=f"^{SETTING} must be true or false$"):
-        Edge("ushell-1", **{SETTING: value})
+@pytest.mark.parametrize("setting", [SETTING, "JWT_SERVICE_TOKEN_ADMIN", "TUNNEL_IP_BINDING", "RESUME_ENABLED"])
+def test_a_word_that_is_neither_yes_nor_no_stops_the_worker(setting: str, value: str) -> None:
+    """Whoever wrote it meant to say something, and off would leave a guard off without a word."""
+    with pytest.raises(ValueError, match=f"^{setting} must be true or false$"):
+        Edge("ushell-1", **{setting: value})
