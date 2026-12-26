@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import base64
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -26,6 +28,20 @@ class TestWatchArgParsing:
         args = parser.parse_args(["watch", "tunnel-abc123", "-s", "https://example.com"])
         assert args.tunnel == "tunnel-abc123"
         assert args.server == "https://example.com"
+
+    def test_message_limits(self) -> None:
+        parser = _build_parser()
+        assert parser.parse_args(["watch", "t"]).max_message_bytes == 1 << 20
+        path = Path(__file__).parents[3] / "provide-uterm-ts/testdata/tunnelclient_golden.json"
+        rows = json.loads(path.read_text(encoding="utf-8"))["message_limits"]
+        assert len(rows) == 5
+        for row in rows:
+            command = ["watch", "t", "--max-message-bytes", str(row["bytes"])]
+            if row["valid"]:
+                assert parser.parse_args(command).max_message_bytes == row["bytes"]
+            else:
+                with pytest.raises(SystemExit):
+                    parser.parse_args(command)
 
     def test_watch_requires_tunnel(self) -> None:
         parser = _build_parser()
@@ -249,11 +265,13 @@ class TestCmdWatch:
                 tunnel_id: str,
                 initial_layout: str,
                 headers: dict[str, str] | None,
+                max_message_bytes: int,
             ) -> None:
                 captured["ws_url"] = ws_url
                 captured["tunnel_id"] = tunnel_id
                 captured["initial_layout"] = initial_layout
                 captured["headers"] = headers
+                assert max_message_bytes == 4096
 
             def run(self) -> None:
                 captured["ran"] = True
@@ -264,6 +282,7 @@ class TestCmdWatch:
             server="https://example.test",
             layout="horizontal",
             token="secret-token",
+            max_message_bytes=4096,
             token_file=None,
         )
 

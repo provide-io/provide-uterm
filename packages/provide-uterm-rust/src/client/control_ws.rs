@@ -30,9 +30,9 @@ use crate::wsalive::Alive;
 const LOGGER: &str = "uterm.client.control_ws";
 
 /// Largest inbound message accepted when none is configured.
-pub const DEFAULT_WS_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
-/// Largest configurable inbound message: what the frame decoder buffers.
-const MAX_WS_MESSAGE_BYTES: usize = 10 * 1024 * 1024;
+pub const DEFAULT_WS_MESSAGE_BYTES: usize = 1 << 20;
+/// Maximum size of a WebSocket message before decoding logical frames.
+pub const MAX_WS_MESSAGE_BYTES: usize = 1 << 24;
 /// Bound on writing one message, so a peer that stops reading is an error.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(20);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(defaults::WS_CLOSE_TIMEOUT);

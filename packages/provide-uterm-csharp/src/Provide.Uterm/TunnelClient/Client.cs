@@ -8,6 +8,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using Provide.Uterm.Defaults;
+using Provide.Uterm.Transports;
 
 namespace Provide.Uterm.TunnelClient;
 
@@ -25,8 +26,12 @@ public sealed class Client : IAsyncDisposable
     /// <summary>The controls, the breaks of lines and paragraphs, and the marks of direction.</summary>
     private const string UnseenPattern = @"[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]";
 
-    public Client(string wsUrl, string token = "")
+    /// <summary>Maximum size of one inbound message across all fragments, including the tunnel header.</summary>
+    public int MaxMessageBytes { get; }
+
+    public Client(string wsUrl, string token = "", int maxMessageBytes = WebSocketTransport.DefaultMaxMessageBytes)
     {
+        MaxMessageBytes = WebSocketTransport.MessageLimit(maxMessageBytes);
         _wsUrl = wsUrl;
         _token = token;
     }
@@ -156,6 +161,12 @@ public sealed class Client : IAsyncDisposable
             if (result.MessageType == WebSocketMessageType.Close)
             {
                 throw new InvalidOperationException("tunnelclient: connection closed");
+            }
+
+            if (ms.Length + result.Count > MaxMessageBytes)
+            {
+                conn.Abort();
+                throw new IOException("tunnelclient: message exceeds receive limit");
             }
 
             ms.Write(buffer.Array!, buffer.Offset, result.Count);

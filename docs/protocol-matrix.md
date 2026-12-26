@@ -246,6 +246,18 @@ Binary multiplexed WebSocket framing for terminal sharing, TCP forwarding, and H
 
 `[1 byte channel][1 byte flags][N bytes payload]` per binary WebSocket message.
 
+Tunnel clients accept up to 1 MiB (1,048,576 bytes) per message by default.
+The two header bytes count toward this limit. Fragmenting a message does
+not reset the count. An oversized message ends the connection.
+
+The watch viewer and control clients also default to 1 MiB. Set
+`uterm watch --max-message-bytes N` to accept a different maximum.
+The allowed range is 1 through 16,777,216 bytes, inclusive. For control
+connections, Python and Rust use `max_message_bytes`, TypeScript uses
+`maxMessageBytes`, Go uses `MaxMessageBytes` and C# uses the
+`maxMessageBytes` constructor argument on `TermBridge`. These options
+apply to WebSocket messages. Logical frames have separate size checks.
+
 | Channel | Name | Payload | CLI command |
 |---------|------|---------|-------------|
 | `0x00` | Control | JSON: `open`, `resize`, `close`, `error` | all |

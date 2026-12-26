@@ -23,7 +23,7 @@ from websockets.sync.client import connect
 
 from provide.uterm.cli._tunnel_socket import why_ended, why_refused
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, ControlFrameProtocolError
-from provide.uterm.transports.ws_dial import NoRedirectSyncConnection
+from provide.uterm.transports.ws_dial import DEFAULT_WS_MESSAGE_BYTES, NoRedirectSyncConnection, message_limit
 
 
 @dataclass
@@ -176,8 +176,10 @@ class WatchApp(App[None]):
         tunnel_id: str,
         initial_layout: str = "horizontal",
         headers: dict[str, str] | None = None,
+        max_message_bytes: int = DEFAULT_WS_MESSAGE_BYTES,
     ) -> None:
         super().__init__()
+        self._max_message_bytes = message_limit(max_message_bytes)
         self._ws_url = ws_url
         self._tunnel_id = tunnel_id
         self._layout_mode = initial_layout
@@ -208,7 +210,11 @@ class WatchApp(App[None]):
         ws = None
         try:
             ws = connect(
-                self._ws_url, additional_headers=self._headers or None, create_connection=NoRedirectSyncConnection
+                self._ws_url,
+                max_size=self._max_message_bytes,
+                compression=None,
+                additional_headers=self._headers or None,
+                create_connection=NoRedirectSyncConnection,
             )
             self._connected = True
             self.call_from_thread(self._update_status)

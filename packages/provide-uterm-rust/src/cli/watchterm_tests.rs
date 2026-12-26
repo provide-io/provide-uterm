@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use super::{parse_keys, read_frames, watch, watch_on, Event, WsConnectError};
 use crate::cli::watchmodel::{Key, Layout};
 use crate::cli::CliError;
+use crate::client::DEFAULT_WS_MESSAGE_BYTES;
 use crate::controlchannel::encode_control_frame;
 use crate::tunnelclient::TtyProxy;
 
@@ -84,12 +85,24 @@ async fn nobody_is_followed_elsewhere() {
         answered.expect("answered");
     });
     let (sender, _events) = mpsc::channel(1);
-    let read = tokio::time::timeout(WAIT, read_frames(&url, "secret", sender)).await;
+    let read = tokio::time::timeout(
+        WAIT,
+        read_frames(&url, "secret", DEFAULT_WS_MESSAGE_BYTES, sender),
+    )
+    .await;
     let refused = read.expect("in time").expect_err("no socket");
     let why = "HTTP 302".to_owned();
     assert_eq!(refused, WsConnectError::Refused { status: 302, why });
     let nobody = tokio::time::timeout(Duration::from_millis(100), elsewhere.accept()).await;
     assert!(nobody.is_err(), "somebody came");
+}
+
+#[tokio::test]
+async fn watch_applies_the_requested_message_limit() {
+    let (url, _authorization) = server(vec![Message::Text("hello".into())], true).await;
+    let (sender, _events) = mpsc::channel(8);
+    let result = tokio::time::timeout(WAIT, read_frames(&url, "", 4, sender)).await;
+    assert!(matches!(result, Ok(Err(WsConnectError::Failed(_)))));
 }
 
 #[tokio::test]
@@ -101,7 +114,11 @@ async fn frames_are_delivered_until_the_server_leaves() {
     ];
     let (url, mut authorization) = server(messages, false).await;
     let (sender, mut events) = mpsc::channel(8);
-    let read = tokio::time::timeout(WAIT, read_frames(&url, "secret", sender)).await;
+    let read = tokio::time::timeout(
+        WAIT,
+        read_frames(&url, "secret", DEFAULT_WS_MESSAGE_BYTES, sender),
+    )
+    .await;
     assert_eq!(read.expect("in time"), Ok(String::new()));
     let bearer = authorization.recv().await.flatten();
     assert_eq!(bearer.as_deref(), Some("Bearer secret"));
@@ -131,7 +148,7 @@ async fn a_server_that_does_not_answer_is_gone() {
         std::future::pending::<()>().await;
     };
     let read = tokio::select! {
-        read = read_frames(&url, "", sender) => read,
+        read = read_frames(&url, "", DEFAULT_WS_MESSAGE_BYTES, sender) => read,
         () = silent => unreachable!(),
     };
     let why = WsConnectError::Failed("IO error: keepalive ping timeout".to_owned());
@@ -146,7 +163,11 @@ async fn it_is_told_why_the_server_closed() {
     };
     let (url, _authorization) = server(vec![Message::Close(Some(close))], true).await;
     let (sender, _events) = mpsc::channel(8);
-    let read = tokio::time::timeout(WAIT, read_frames(&url, "secret", sender)).await;
+    let read = tokio::time::timeout(
+        WAIT,
+        read_frames(&url, "secret", DEFAULT_WS_MESSAGE_BYTES, sender),
+    )
+    .await;
     let why = read.expect("in time").expect("a reason");
     assert_eq!(why, "your sign-in[2J has ended");
 }
@@ -158,9 +179,9 @@ async fn a_server_that_is_not_there_is_an_error_without_the_token() {
     drop(listener);
     let (sender, _events) = mpsc::channel(8);
     let url = format!("ws://{address}/");
-    let error = read_frames(&url, "secret", sender.clone()).await;
+    let error = read_frames(&url, "secret", DEFAULT_WS_MESSAGE_BYTES, sender.clone()).await;
     assert!(!error.expect_err("refused").to_string().contains("secret"));
-    let error = read_frames(&url, "sec\nret", sender).await;
+    let error = read_frames(&url, "sec\nret", DEFAULT_WS_MESSAGE_BYTES, sender).await;
     let error = error.expect_err("not a header").to_string();
     assert!(!error.contains("ret"), "{error}");
 }
@@ -168,7 +189,15 @@ async fn a_server_that_is_not_there_is_an_error_without_the_token() {
 #[tokio::test]
 async fn an_unusable_url_and_an_unusable_terminal_are_refused_first() {
     let shutdown = CancellationToken::new();
-    let watched = watch("t".to_owned(), "ftp://x/", Layout::Modal, "", &shutdown).await;
+    let watched = watch(
+        "t".to_owned(),
+        "ftp://x/",
+        Layout::Modal,
+        "",
+        DEFAULT_WS_MESSAGE_BYTES,
+        &shutdown,
+    )
+    .await;
     assert!(matches!(watched, Err(CliError::Failed(_))), "{watched:?}");
 }
 
@@ -245,6 +274,7 @@ async fn a_tunnel_is_watched_on_a_terminal_that_is_put_back_after() {
         &url,
         Layout::Horizontal,
         "",
+        DEFAULT_WS_MESSAGE_BYTES,
         &shutdown,
     );
     let watched = tokio::time::timeout(WAIT, watched).await.expect("in time");
@@ -284,7 +314,15 @@ async fn it_shows_why_the_server_does_not_open_it() {
         stop.cancel();
         read_until(&mut master, &mut seen, "\u{1b}[?1049l");
     });
-    let watched = watch_on(&tty, "t".to_owned(), &url, Layout::Modal, "", &shutdown);
+    let watched = watch_on(
+        &tty,
+        "t".to_owned(),
+        &url,
+        Layout::Modal,
+        "",
+        DEFAULT_WS_MESSAGE_BYTES,
+        &shutdown,
+    );
     let watched = tokio::time::timeout(WAIT, watched).await.expect("in time");
     assert!(watched.is_ok(), "{watched:?}");
     user.await.expect("user");
@@ -303,7 +341,15 @@ async fn being_told_to_stop_puts_the_terminal_back_too() {
         stop.cancel();
         read_until(&mut master, &mut seen, "\u{1b}[?1049l");
     });
-    let watched = watch_on(&tty, "t".to_owned(), &url, Layout::Modal, "", &shutdown);
+    let watched = watch_on(
+        &tty,
+        "t".to_owned(),
+        &url,
+        Layout::Modal,
+        "",
+        DEFAULT_WS_MESSAGE_BYTES,
+        &shutdown,
+    );
     let watched = tokio::time::timeout(WAIT, watched).await.expect("in time");
     assert!(watched.is_ok(), "{watched:?}");
     user.await.expect("user");
@@ -321,6 +367,7 @@ async fn a_file_is_not_a_terminal() {
         "ws://x/",
         Layout::Modal,
         "",
+        DEFAULT_WS_MESSAGE_BYTES,
         &shutdown,
     )
     .await;

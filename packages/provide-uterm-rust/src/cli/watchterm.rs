@@ -23,8 +23,6 @@ use crate::serverauth::ssh_key_text::without_controls;
 use crate::tunnelclient::{PtyError, PtySource as _, TtyProxy};
 use crate::wsalive::Alive;
 
-/// Largest message read from the server.
-const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 /// Events read ahead of the view.
 const QUEUE: usize = 256;
 /// The alternate screen, no cursor, no wrapping.
@@ -44,6 +42,7 @@ enum Event {
 async fn read_frames(
     url: &str,
     token: &str,
+    max_message_bytes: usize,
     events: mpsc::Sender<Event>,
 ) -> Result<String, WsConnectError> {
     let uri = parse_ws_url(url)?;
@@ -55,7 +54,7 @@ async fn read_frames(
         headers.insert(AUTHORIZATION, bearer);
     }
     let timeout = Duration::from_secs_f64(WS_OPEN_TIMEOUT);
-    let socket = connect(&uri, &headers, timeout, MAX_MESSAGE_BYTES).await?;
+    let socket = connect(&uri, &headers, timeout, max_message_bytes).await?;
     let mut socket = Alive::new(socket);
     if events.send(Event::Connected).await.is_err() {
         return Ok(String::new());
@@ -225,13 +224,23 @@ pub(super) async fn watch(
     url: &str,
     layout: Layout,
     token: &str,
+    max_message_bytes: usize,
     shutdown: &CancellationToken,
 ) -> Result<(), CliError> {
     parse_ws_url(url).map_err(|e| CliError::Failed(e.to_string()))?;
     if !(io::stdin().is_terminal() && io::stdout().is_terminal()) {
         return Err(PtyError::NotATty.into());
     }
-    watch_on(&TtyProxy::new()?, id, url, layout, token, shutdown).await
+    watch_on(
+        &TtyProxy::new()?,
+        id,
+        url,
+        layout,
+        token,
+        max_message_bytes,
+        shutdown,
+    )
+    .await
 }
 
 async fn watch_on(
@@ -240,6 +249,7 @@ async fn watch_on(
     url: &str,
     layout: Layout,
     token: &str,
+    max_message_bytes: usize,
     shutdown: &CancellationToken,
 ) -> Result<(), CliError> {
     let (cols, rows) = tty.start()?;
@@ -249,7 +259,7 @@ async fn watch_on(
     screen.write(ENTER)?;
     let (sender, events) = mpsc::channel(QUEUE);
     let connection = async {
-        let ended = read_frames(url, token, sender.clone()).await;
+        let ended = read_frames(url, token, max_message_bytes, sender.clone()).await;
         let why = ended.unwrap_or_else(|error| match error {
             WsConnectError::Refused { why, .. } => why,
             error => error.to_string(),

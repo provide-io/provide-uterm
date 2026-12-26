@@ -37,7 +37,7 @@ use serde_json::Value;
 
 pub use control_ws::{
     encode_logical_frame, ControlWsClient, ControlWsError, DialOptions, LogicalFrameDecoder,
-    WsRole, DEFAULT_WS_MESSAGE_BYTES,
+    WsRole, DEFAULT_WS_MESSAGE_BYTES, MAX_WS_MESSAGE_BYTES,
 };
 pub use endpoints::{
     AcquireOptions, EventsOptions, PreviousSessionUpdate, QuickConnectOptions, SendOptions,
