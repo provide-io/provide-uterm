@@ -220,6 +220,12 @@
    "message": "the public key holds control characters"
   },
   {
+   "name": "a page break at the end",
+   "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7\f",
+   "refused": "characters",
+   "message": "the public key holds control characters"
+  },
+  {
    "name": "DEL",
    "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7 \u007f",
    "refused": "characters",
@@ -282,6 +288,12 @@
   {
    "name": "a type nobody has",
    "line": "ssh-ed448 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
+   "refused": "type",
+   "message": "this is no public key of a type that is taken: ssh-ed25519, ecdsa-sha2-nistp256/384/521, their sk- forms, and ssh-rsa from 3072 bits"
+  },
+  {
+   "name": "a letter before the type",
+   "line": "Xssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7",
    "refused": "type",
    "message": "this is no public key of a type that is taken: ssh-ed25519, ecdsa-sha2-nistp256/384/521, their sk- forms, and ssh-rsa from 3072 bits"
   },
@@ -414,6 +426,12 @@
   {
    "name": "Ed25519 with 31 bytes",
    "line": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAH2cEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA38=",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
+   "name": "hardware with half a length for its application",
+   "line": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7AA==",
    "refused": "damaged",
    "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
   },

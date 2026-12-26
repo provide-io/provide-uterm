@@ -94,9 +94,12 @@ def parse_public_key(line: str) -> PublicKey:
         raise SshKeyTextError("empty")
     if fields[0] not in KEY_TYPES:
         raise SshKeyTextError(_why_not(fields))
-    blob = _blob(fields[1] if len(fields) > 1 else "")
+    if len(fields) == 1:
+        raise SshKeyTextError("damaged")
+    blob = _blob(fields[1])
     _check(fields[0], blob)
-    digest = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+    # 32 bytes end in one "=", which ssh-keygen leaves out.
+    digest = base64.b64encode(hashlib.sha256(blob).digest()).decode()[:-1]
     return PublicKey(key_type=fields[0], text=f"{fields[0]} {fields[1]}", fingerprint=f"SHA256:{digest}")
 
 
@@ -136,10 +139,11 @@ def _why_not(fields: list[str]) -> str:
 
 def _blob(text: str) -> bytes:
     try:
-        blob = base64.b64decode(text, validate=True)
+        blob = base64.b64decode(text)
     except (binascii.Error, ValueError):
         raise SshKeyTextError("damaged") from None
     # Another spelling of the same bytes would be the same key under another text.
+    # This also refuses the signs that are no base64, which b64decode passes over.
     if base64.b64encode(blob).decode() != text:
         raise SshKeyTextError("damaged")
     return blob
@@ -167,11 +171,12 @@ def _strings(blob: bytes) -> list[bytes]:
     """The strings that *blob* is made of; each has its length before it."""
     parts = []
     while blob:
-        end = 4 + int.from_bytes(blob[:4])
-        if len(blob) < end:
+        length = int.from_bytes(blob[:4])
+        if len(blob) < 4 + length:
             raise SshKeyTextError("damaged")
-        parts.append(blob[4:end])
-        blob = blob[end:]
+        rest = blob[4:]
+        parts.append(rest[:length])
+        blob = rest[length:]
     return parts
 
 

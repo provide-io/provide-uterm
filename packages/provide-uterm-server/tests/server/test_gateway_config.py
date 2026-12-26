@@ -12,6 +12,7 @@ from typing import Any
 from unittest import mock
 
 import pytest
+from pydantic import ValidationError
 
 from provide.uterm.server.app import create_server_app
 from provide.uterm.server.app.gateways import _validate_gateways
@@ -66,6 +67,14 @@ def test_a_gateway_that_is_no_use_is_an_error(changes: dict[str, Any], message: 
         config_from_mapping({"auth": {"gateways": [_office(**changes)]}})
 
 
+def test_a_name_is_quoted_up_to_a_length() -> None:
+    with pytest.raises(ValidationError) as refused:
+        GatewayConfig(**_office(id="A" * 100))
+    assert [error["msg"] for error in refused.value.errors()] == [
+        f"Value error, auth.gateways: an id is 1 to 63 of a-z, 0-9 and -, and does not begin with -; got: '{'A' * 80}'"
+    ]
+
+
 def test_a_private_key_in_the_wrong_place_is_not_quoted() -> None:
     pem = KEYS["office"]["private_pem"]
     with pytest.raises(ValueError, match="is not a public key") as refused:
@@ -73,10 +82,28 @@ def test_a_private_key_in_the_wrong_place_is_not_quoted() -> None:
     assert pem.splitlines()[1][:20] not in str(refused.value)
 
 
-@pytest.mark.parametrize("other", [_office(id="branch"), _office(public_key=KEYS["branch"]["public_pem"])])
-def test_a_pass_must_say_which_gateway_made_it(other: dict[str, Any]) -> None:
-    with pytest.raises(ValueError, match="have the same public_key|is there twice"):
-        config_from_mapping({"auth": {"gateways": [_office(), other]}})
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"id": "branch"}, "'office' and 'branch' have the same public_key"),
+        ({"public_key": KEYS["branch"]["public_pem"]}, "the id 'office' is there twice"),
+    ],
+)
+def test_a_pass_must_say_which_gateway_made_it(changes: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        config_from_mapping({"auth": {"gateways": [_office(), _office(**changes)]}})
+
+
+def test_there_may_be_more_than_one_gateway() -> None:
+    branch = {"id": "branch", "public_key": KEYS["branch"]["public_pem"]}
+    config = config_from_mapping({"auth": {"gateways": [_office(), branch]}})
+    assert [gateway.id for gateway in config.auth.gateways] == ["office", "branch"]
+
+
+@pytest.mark.parametrize("days", [1, 365])
+def test_the_idle_limit_may_be_at_its_limits(days: int) -> None:
+    config = config_from_mapping({"auth": {"ssh_key_max_idle_days": days}})
+    assert config.auth.ssh_key_max_idle_days == days
 
 
 @pytest.mark.parametrize("days", [0, -1, 366])
