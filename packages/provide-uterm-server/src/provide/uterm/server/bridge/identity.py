@@ -54,6 +54,11 @@ class Principal:
         return self.display_name or self.subject_id
 
     @property
+    def person(self) -> tuple[str | None, str | None, str]:
+        """Who this is, whichever sign-in they came with: who vouches for the name, the tenant and the name."""
+        return self.claims.get("iss"), self.tenant_id, self.subject_id
+
+    @property
     def is_only_a_link(self) -> bool:
         """Whether the caller holds a tunnel link and did not sign in."""
         return self.link is not None and self.link.subject_id == self.subject_id

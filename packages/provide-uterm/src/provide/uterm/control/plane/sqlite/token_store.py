@@ -65,16 +65,17 @@ class SqliteTokenStore:
         await self._conn.execute(
             """
             INSERT INTO cp_resume_tokens(
-                token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at
+                token_value, session_id, role, created_at, expires_at, was_hijack_owner, revoked_at, holder
             )
-            VALUES(?, ?, ?, ?, ?, ?, ?)
+            VALUES(?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(token_value) DO UPDATE SET
                 session_id = excluded.session_id,
                 role = excluded.role,
                 created_at = excluded.created_at,
                 expires_at = excluded.expires_at,
                 was_hijack_owner = excluded.was_hijack_owner,
-                revoked_at = excluded.revoked_at
+                revoked_at = excluded.revoked_at,
+                holder = excluded.holder
             """,
             (
                 data["token_value"],
@@ -84,6 +85,7 @@ class SqliteTokenStore:
                 data["expires_at"],
                 1 if data["was_hijack_owner"] else 0,
                 data["revoked_at"],
+                data["holder"],
             ),
         )
 
@@ -104,6 +106,7 @@ class SqliteTokenStore:
             expires_at=float(data["expires_at"]),
             was_hijack_owner=bool(data["was_hijack_owner"]),
             revoked_at=data["revoked_at"],
+            holder=data["holder"],
         )
 
     async def revoke_resume_token(self, token_value: str, revoked_at: float) -> None:
@@ -137,4 +140,5 @@ class SqliteTokenStore:
             expires_at=float(data["expires_at"]),
             was_hijack_owner=bool(data["was_hijack_owner"]),
             revoked_at=None,
+            holder=data["holder"],
         )

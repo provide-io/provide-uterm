@@ -1,4 +1,171 @@
 {
+  "holders": [
+    {
+      "had": {
+        "issuer": "https://a.example",
+        "subject": "ann",
+        "tenant": "acme"
+      },
+      "same": true,
+      "shows": {
+        "issuer": "https://a.example",
+        "subject": "ann",
+        "tenant": "acme"
+      }
+    },
+    {
+      "had": {
+        "issuer": "https://a.example",
+        "subject": "ann",
+        "tenant": "acme"
+      },
+      "same": false,
+      "shows": {
+        "issuer": "https://b.example",
+        "subject": "ann",
+        "tenant": "acme"
+      }
+    },
+    {
+      "had": {
+        "issuer": "https://a.example",
+        "subject": "ann",
+        "tenant": "acme"
+      },
+      "same": false,
+      "shows": {
+        "issuer": "https://a.example",
+        "subject": "ann",
+        "tenant": "globex"
+      }
+    },
+    {
+      "had": {
+        "issuer": "https://a.example",
+        "subject": "ann",
+        "tenant": "acme"
+      },
+      "same": false,
+      "shows": {
+        "issuer": "https://a.example",
+        "subject": "bob",
+        "tenant": "acme"
+      }
+    },
+    {
+      "had": {
+        "issuer": "https://a.example",
+        "subject": "ann",
+        "tenant": "acme"
+      },
+      "same": false,
+      "shows": {
+        "subject": "ann",
+        "tenant": "acme"
+      }
+    },
+    {
+      "had": {
+        "issuer": "https://a.example",
+        "subject": "ann",
+        "tenant": "acme"
+      },
+      "same": false,
+      "shows": {
+        "issuer": "https://a.example",
+        "subject": "ann"
+      }
+    },
+    {
+      "had": {
+        "subject": "c",
+        "tenant": "a/b"
+      },
+      "same": false,
+      "shows": {
+        "subject": "b/c",
+        "tenant": "a"
+      }
+    },
+    {
+      "had": {
+        "subject": "acme/ann"
+      },
+      "same": false,
+      "shows": {
+        "subject": "ann",
+        "tenant": "acme"
+      }
+    },
+    {
+      "had": {
+        "issuer": "https://a.example",
+        "subject": "ann",
+        "tenant": "acme"
+      },
+      "same": true,
+      "shows": {
+        "issuer": "https://a.example",
+        "link": "one",
+        "subject": "ann",
+        "tenant": "acme"
+      }
+    },
+    {
+      "had": {
+        "issuer": "https://a.example",
+        "link": "one",
+        "subject": "ann",
+        "tenant": "acme"
+      },
+      "same": true,
+      "shows": {
+        "issuer": "https://a.example",
+        "link": "another",
+        "subject": "ann",
+        "tenant": "acme"
+      }
+    },
+    {
+      "had": {
+        "link": "one"
+      },
+      "same": true,
+      "shows": {
+        "link": "one"
+      }
+    },
+    {
+      "had": {
+        "link": "one"
+      },
+      "same": false,
+      "shows": {
+        "link": "another"
+      }
+    },
+    {
+      "had": {
+        "link": "one"
+      },
+      "same": false,
+      "shows": {
+        "issuer": "https://a.example",
+        "link": "one",
+        "subject": "ann",
+        "tenant": "acme"
+      }
+    },
+    {
+      "had": {
+        "link": "one"
+      },
+      "same": false,
+      "shows": {
+        "subject": "one"
+      }
+    }
+  ],
   "restarts": [
     {
       "input_mode": "open",
@@ -7,6 +174,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "operator",
           "worker": []
         },
@@ -21,6 +189,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -47,6 +216,7 @@
         {
           "browser": "c",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -78,6 +248,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -101,6 +272,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -127,6 +299,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -145,12 +318,71 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
         {
           "answer": null,
           "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "the token of ann, shown by bob after a restart",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "do": "restart"
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "person": "bob",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "c",
           "do": "resume",
           "token_of": "a",
           "worker": []
@@ -166,6 +398,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "viewer",
           "worker": []
         },
@@ -177,6 +410,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "viewer",
           "worker": []
         },
@@ -201,6 +435,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "viewer",
           "worker": []
         },
@@ -212,6 +447,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "operator",
           "worker": []
         },
@@ -236,6 +472,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "viewer",
           "worker": []
         },
@@ -247,6 +484,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -271,6 +509,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "operator",
           "worker": []
         },
@@ -282,6 +521,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "viewer",
           "worker": []
         },
@@ -306,6 +546,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "operator",
           "worker": []
         },
@@ -317,6 +558,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "operator",
           "worker": []
         },
@@ -341,6 +583,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "operator",
           "worker": []
         },
@@ -352,6 +595,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -376,6 +620,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -387,6 +632,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "viewer",
           "worker": []
         },
@@ -411,6 +657,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -422,6 +669,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "operator",
           "worker": []
         },
@@ -446,6 +694,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -457,6 +706,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -481,6 +731,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -492,6 +743,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -510,6 +762,7 @@
         {
           "browser": "c",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -546,6 +799,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -566,6 +820,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -599,6 +854,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -615,6 +871,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -644,6 +901,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -664,6 +922,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "operator",
           "worker": []
         },
@@ -688,6 +947,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -713,6 +973,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -737,6 +998,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -757,6 +1019,7 @@
         {
           "browser": "rival",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -770,6 +1033,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -810,6 +1074,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -825,6 +1090,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -844,6 +1110,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -868,6 +1135,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -887,6 +1155,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "session": "s2",
           "worker": []
@@ -899,6 +1168,7 @@
         {
           "browser": "b",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -912,6 +1182,7 @@
         {
           "browser": "c",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "session": "s2",
           "worker": []
@@ -931,12 +1202,670 @@
       ]
     },
     {
+      "input_mode": "hijack",
+      "name": "the token of ann, shown by bob",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "person": "bob",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "c",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "the token of ann of a tenant, shown by ann of another",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "tenant": "acme",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "tenant": "globex",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "tenant": "acme",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "c",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "the token of ann of a tenant, shown by ann of none",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "tenant": "acme",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "tenant": "acme",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "c",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "the token of ann with a link, shown by ann without it",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "link": "control",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": true,
+            "hijacked": true,
+            "hijacked_by_me": true,
+            "role": "admin"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "link": "control",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "c",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "the token of ann with a link, shown by bob with the same",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "link": "control",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "link": "control",
+          "person": "bob",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "link": "control",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "c",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "the token of ann, shown by whoever has a link",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "link": "control",
+          "person": null,
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "c",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "the token of whoever has a link, shown by ann with the same",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "link": "control",
+          "person": null,
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "link": "control",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "link": "control",
+          "person": null,
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "c",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "the token of whoever has a link, shown by whoever has another",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "link": "control",
+          "person": null,
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "link": "share",
+          "person": null,
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "link": "control",
+          "person": null,
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "c",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "whoever has the link takes the hijack back",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "link": "control",
+          "person": null,
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "link": "control",
+          "person": null,
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": true,
+            "hijacked": true,
+            "hijacked_by_me": true,
+            "role": "admin"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": [
+            "pause"
+          ]
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "the link was replaced meanwhile",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "link": "control",
+          "person": null,
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "do": "rotate",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "link": "control",
+          "person": null,
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "a token of another session, shown by another person, is good there no more",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "session": "s2",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "person": "bob",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "session": "s2",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "c",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "the token of a resume is good for the same person alone",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "person": "ann",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": true,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "admin"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "person": "bob",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "c",
+          "do": "resume",
+          "token_of": "b",
+          "worker": []
+        }
+      ]
+    },
+    {
       "input_mode": "open",
       "name": "what is no token: ''",
       "steps": [
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -956,6 +1885,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -975,6 +1905,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -994,6 +1925,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -1013,6 +1945,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },
@@ -1034,6 +1967,7 @@
         {
           "browser": "a",
           "do": "connect",
+          "person": "ann",
           "role": "admin",
           "worker": []
         },

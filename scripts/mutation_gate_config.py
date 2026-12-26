@@ -222,6 +222,7 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/bridge/test_resume.py",
     "packages/provide-uterm-server/tests/bridge/test_resume_consume_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_resume_control_plane_mutation_killing.py",
+    "packages/provide-uterm-server/tests/bridge/hub/test_resume_holder.py",
     "packages/provide-uterm-server/tests/bridge/test_dispatch_browser_event_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_resume_worker_on_disconnect_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_build_worker_frame_mutation_killing.py",

@@ -66,6 +66,7 @@ from provide.uterm.server.bridge.hub.ext import (
     EVENT_SESSION_REGISTERED,
 )
 from provide.uterm.server.bridge.hub.lease import tell_to_pause
+from provide.uterm.server.bridge.hub.resume import holder_of
 from provide.uterm.server.bridge.models import WorkerTermState
 
 if TYPE_CHECKING:
@@ -464,7 +465,9 @@ class ConnectionManager:
                 try:
                     # Mint the resume token only once the quota gate has passed.
                     if hub._resume_store is not None:
-                        resume_token = await hub._resume_store.create(worker_id, role, hub._resume_ttl_s)
+                        resume_token = await hub._resume_store.create(
+                            worker_id, role, hub._resume_ttl_s, holder=holder_of(ws)
+                        )
                         # Binding arms the token's detach latch so a browser that
                         # reconnects with it can order itself behind THIS socket's
                         # disconnect bookkeeping (see wait_resume_token_ready).

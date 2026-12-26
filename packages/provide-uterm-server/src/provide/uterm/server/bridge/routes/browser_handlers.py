@@ -29,6 +29,7 @@ from provide.uterm.server.bridge.hub.approval_announcements import announce_hold
 from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus
 from provide.uterm.server.bridge.hub.ext import EVENT_RESUME_FAILED, NoOpPolicyGate, without_secrets
 from provide.uterm.server.bridge.hub.refusals import TUNNEL_NOT_STEPPED
+from provide.uterm.server.bridge.hub.resume import holder_of
 from provide.uterm.server.bridge.hub.semantics import CommandSplitter
 from provide.uterm.server.bridge.models import VALID_ROLES
 
@@ -476,11 +477,17 @@ async def _handle_resume(
     if not await hub.wait_resume_token_ready(old_token, ws):
         logger.warning("ws_browser_resume_detach_wait_timeout worker_id=%s", worker_id)
 
-    # Non-destructive lookup for the validation gates: a wrong-worker or
-    # callback-rejected resume must NOT burn the single-use token, otherwise
-    # the legitimate browser could no longer resume. The token is consumed
-    # only on the success path, just before the new token is issued.
     session = await store.get(old_token)
+    # Whoever else shows it has seen it: from then on it is good for nobody.
+    if session is not None and session.holder != holder_of(ws):
+        await store.revoke(old_token)
+        logger.warning(EVENT_RESUME_FAILED, worker_id=worker_id, reason="another_holder")
+        return owned_hijack
+
+    # Whoever it was given to keeps it when a gate below turns them away: a
+    # wrong-worker or callback-rejected resume must NOT burn the single-use
+    # token, otherwise the legitimate browser could no longer resume. It is
+    # consumed only on the success path, just before the new token is issued.
     if session is None or session.worker_id != worker_id:
         logger.warning(EVENT_RESUME_FAILED, worker_id=worker_id, reason="token_invalid")
         return owned_hijack
@@ -509,7 +516,7 @@ async def _handle_resume(
         # Pre-create replacement authority so create failure cannot burn the old
         # token. Concurrent attempts may each prepare one, but only the consume
         # winner keeps its replacement; losers revoke theirs below.
-        new_token = await store.create(worker_id, new_role, hub._resume_ttl_s)
+        new_token = await store.create(worker_id, new_role, hub._resume_ttl_s, holder=session.holder)
         consumed = await store.consume(old_token)
     except BaseException:
         if new_token is not None:
