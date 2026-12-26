@@ -104,12 +104,7 @@ func tellPam(t *testing.T, socket string, event map[string]any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The socket's file is there a moment before somebody listens on it.
-	var conn net.Conn
-	waitFor(t, "a listener on "+socket, func() bool {
-		conn, err = net.Dial("unix", socket)
-		return err == nil
-	})
+	conn := dialSocket(t, socket)
 	defer func() { _ = conn.Close() }()
 	if _, err := conn.Write(append(line, '\n')); err != nil {
 		t.Fatal(err)
