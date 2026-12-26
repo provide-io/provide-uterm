@@ -34,24 +34,22 @@ export const INSPECT_USAGE = [
   "    [--intercept-timeout-action forward|drop]",
 ].join("\n");
 
+const TEXT = { type: "string" } as const;
+const OPTIONS = {
+  ...TUNNEL_OPTIONS,
+  "listen-port": { ...TEXT, default: "0" },
+  intercept: { type: "boolean", default: false },
+  "intercept-timeout": { ...TEXT, default: String(DEFAULT_INTERCEPT_TIMEOUT_S) },
+  "intercept-timeout-action": { ...TEXT, default: DEFAULT_INTERCEPT_TIMEOUT_ACTION },
+} as const;
+
 /** The longest a request can be held, in seconds. */
 const MAX_INTERCEPT_TIMEOUT_S = 86_400;
 
 /** What `argv` asks for. */
 function optionsOf(argv: readonly string[]) {
-  const text = { type: "string" } as const;
   const { values, positionals } = parsed(() =>
-    parseArgs({
-      args: [...argv],
-      allowPositionals: true,
-      options: {
-        ...TUNNEL_OPTIONS,
-        "listen-port": { ...text, default: "0" },
-        intercept: { type: "boolean", default: false },
-        "intercept-timeout": { ...text, default: String(DEFAULT_INTERCEPT_TIMEOUT_S) },
-        "intercept-timeout-action": { ...text, default: DEFAULT_INTERCEPT_TIMEOUT_ACTION },
-      },
-    }),
+    parseArgs({ args: [...argv], allowPositionals: true, options: OPTIONS }),
   );
   const [port, ...more] = positionals;
   if (port === undefined || more.length > 0) {
@@ -127,4 +125,4 @@ async function runInspect(argv: readonly string[], { env, print, say, until }: S
   return 0;
 }
 
-export const INSPECT: Command = { usage: INSPECT_USAGE, run: runInspect };
+export const INSPECT: Command = { usage: INSPECT_USAGE, options: OPTIONS, run: runInspect };

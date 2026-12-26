@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AuditChain } from "../audit/index.ts";
 import { noTerminal } from "../testing/command.ts";
-import { AUDIT_USAGE } from "./audit.ts";
+import { VERIFY_USAGE } from "./audit.ts";
 import { runUterm } from "./main.ts";
 
 let directory: string;
@@ -87,6 +87,6 @@ describe("uterm-ts audit verify", () => {
     ],
     [["verify", "a", "--loud"], "Unknown option '--loud'"],
   ])("makes nothing of %j", async (argv, reason) => {
-    expect(await run(...argv)).toEqual({ code: 2, said: [expect.stringContaining(reason), AUDIT_USAGE], printed: [] });
+    expect(await run(...argv)).toEqual({ code: 2, said: [expect.stringContaining(reason), VERIFY_USAGE], printed: [] });
   });
 });

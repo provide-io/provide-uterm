@@ -24,16 +24,9 @@ import {
   passAudience,
   withoutControls,
 } from "../sshlogin/index.ts";
-import { type Command, parsed, type Surroundings, UsageError } from "./command.ts";
+import { type Command, type Group, parsed, type Surroundings, UsageError } from "./command.ts";
 import { resolveToken } from "./share.ts";
 import { shareEnvironment } from "./tunnel-common.ts";
-
-export const SSH_KEY_USAGE = [
-  "usage: uterm-ts ssh-key add FILE [--name NAME] [--subject SUBJECT --role viewer|operator|admin --days DAYS]",
-  "       uterm-ts ssh-key list [--all]",
-  "       uterm-ts ssh-key remove KEY",
-  "    each with [--server URL] [--ca FILE] [--token TOKEN] [--token-file FILE]",
-].join("\n");
 
 const DEFAULT_SERVER = `http://${SERVER_HOST}:${SERVER_PORT}`;
 const ROLES: readonly string[] = ["viewer", "operator", "admin"];
@@ -41,12 +34,15 @@ const DAY_S = 86_400;
 
 const TEXT = { type: "string" } as const;
 /** What each action takes. */
-const OPTIONS = {
+const ACCOUNT = {
   server: { ...TEXT, short: "s", default: DEFAULT_SERVER },
   ca: TEXT,
   token: TEXT,
   "token-file": TEXT,
 } as const;
+const ACCOUNT_USAGE = "    [--server URL] [--ca FILE] [--token TOKEN] [--token-file FILE]";
+const ADD_OPTIONS = { ...ACCOUNT, name: TEXT, subject: TEXT, role: TEXT, days: TEXT } as const;
+const LIST_OPTIONS = { ...ACCOUNT, all: { type: "boolean", default: false } } as const;
 
 interface ServerOptions {
   server: string;
@@ -152,13 +148,9 @@ function theOnly(name: string, positionals: readonly string[]): string {
   return first;
 }
 
-async function add(argv: readonly string[], surroundings: Surroundings): Promise<void> {
+async function add(argv: readonly string[], surroundings: Surroundings): Promise<number> {
   const { values, positionals } = parsed(() =>
-    parseArgs({
-      args: [...argv],
-      options: { ...OPTIONS, name: TEXT, subject: TEXT, role: TEXT, days: TEXT },
-      allowPositionals: true,
-    }),
+    parseArgs({ args: [...argv], options: ADD_OPTIONS, allowPositionals: true }),
   );
   const file = theOnly("FILE", positionals);
   const { name, subject, role, days } = values;
@@ -181,37 +173,49 @@ async function add(argv: readonly string[], surroundings: Surroundings): Promise
     ...(isForSomebody && { subject, role, expires_in_s: Number(days) * DAY_S }),
   });
   show([added as ShownKey], surroundings);
+  return 0;
 }
 
-async function list(argv: readonly string[], surroundings: Surroundings): Promise<void> {
-  const options = { ...OPTIONS, all: { type: "boolean", default: false } } as const;
-  const { values } = parsed(() => parseArgs({ args: [...argv], options }));
+async function list(argv: readonly string[], surroundings: Surroundings): Promise<number> {
+  const { values } = parsed(() => parseArgs({ args: [...argv], options: LIST_OPTIONS }));
   show((await askServer(values, surroundings, "GET", values.all ? "?all=true" : "")) as ShownKey[], surroundings);
+  return 0;
 }
 
-async function remove(argv: readonly string[], surroundings: Surroundings): Promise<void> {
+async function remove(argv: readonly string[], surroundings: Surroundings): Promise<number> {
   const { values, positionals } = parsed(() =>
-    parseArgs({ args: [...argv], options: OPTIONS, allowPositionals: true }),
+    parseArgs({ args: [...argv], options: ACCOUNT, allowPositionals: true }),
   );
   const named = theOnly("KEY", positionals);
   const fingerprint = named.startsWith("SHA256:") ? named : readKey(named).key.fingerprint;
   await askServer(values, surroundings, "DELETE", `/${encodeURIComponent(fingerprint)}`);
   surroundings.print(withoutControls(`removed ${fingerprint}`));
-}
-
-const ACTIONS = new Map([
-  ["add", add],
-  ["list", list],
-  ["remove", remove],
-]);
-
-async function runSshKey([action, ...rest]: readonly string[], surroundings: Surroundings): Promise<number> {
-  const act = ACTIONS.get(String(action));
-  if (act === undefined) {
-    throw new UsageError("an action is needed: add, list or remove");
-  }
-  await act(rest, surroundings);
   return 0;
 }
 
-export const SSH_KEY: Command = { usage: SSH_KEY_USAGE, run: runSshKey };
+const ADD: Command = {
+  usage: [
+    "usage: uterm-ts ssh-key add FILE [--name NAME] [--subject SUBJECT --role viewer|operator|admin --days DAYS]",
+    ACCOUNT_USAGE,
+  ].join("\n"),
+  options: ADD_OPTIONS,
+  run: add,
+};
+const LIST: Command = {
+  usage: `usage: uterm-ts ssh-key list [--all]\n${ACCOUNT_USAGE}`,
+  options: LIST_OPTIONS,
+  run: list,
+};
+const REMOVE: Command = {
+  usage: `usage: uterm-ts ssh-key remove KEY\n${ACCOUNT_USAGE}`,
+  options: ACCOUNT,
+  run: remove,
+};
+
+export const SSH_KEY: Group = {
+  actions: new Map([
+    ["add", ADD],
+    ["list", LIST],
+    ["remove", REMOVE],
+  ]),
+};

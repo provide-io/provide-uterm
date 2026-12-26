@@ -6,7 +6,7 @@
 /** Which command of `uterm-ts` was asked for. One line for each. */
 
 import { AUDIT } from "./audit.ts";
-import { type Command, type Surroundings, UsageError } from "./command.ts";
+import { type Command, type Group, type Surroundings, UsageError, usageOf } from "./command.ts";
 import { GATEWAY } from "./gateway.ts";
 import { INSPECT } from "./inspect-command.ts";
 import { LISTEN } from "./listen.ts";
@@ -18,18 +18,19 @@ import { SSH_KEY } from "./ssh-key.ts";
 import { TUNNEL } from "./tunnel-command.ts";
 import { WATCH } from "./watch-command.ts";
 
-const COMMANDS: ReadonlyMap<string | undefined, Command> = new Map([
-  ["server", SERVER],
-  ["manager", MANAGER],
-  ["audit", AUDIT],
+/** In the order of the reference. */
+export const COMMANDS: ReadonlyMap<string | undefined, Command | Group> = new Map<string, Command | Group>([
   ["proxy", PROXY],
   ["listen", LISTEN],
-  ["gateway", GATEWAY],
-  ["ssh-key", SSH_KEY],
   ["share", SHARE],
   ["tunnel", TUNNEL],
   ["inspect", INSPECT],
   ["watch", WATCH],
+  ["audit", AUDIT],
+  ["gateway", GATEWAY],
+  ["ssh-key", SSH_KEY],
+  ["server", SERVER],
+  ["manager", MANAGER],
 ]);
 
 /** Whether `argv` asks how to call something, before the command of somebody else begins in it. */
@@ -38,22 +39,34 @@ function asksForHelp(argv: readonly string[]): boolean {
   return own.includes("--help") || own.includes("-h");
 }
 
+/** The names of the actions, for whoever has to choose one. */
+function choiceOf(names: readonly string[]): string {
+  return names.join(", ").replace(/, ([^,]*)$/, " or $1");
+}
+
 /** Run one, and return the exit code: two for one there is not, or that was not called as it can be. */
-export async function runUterm([name, ...rest]: readonly string[], surroundings: Surroundings): Promise<number> {
-  const command = COMMANDS.get(name);
-  if (command === undefined) {
+export async function runUterm(argv: readonly string[], surroundings: Surroundings): Promise<number> {
+  const [name, ...rest] = argv;
+  const found = COMMANDS.get(name);
+  if (found === undefined) {
     const asked = asksForHelp([String(name)]);
-    for (const { usage } of COMMANDS.values()) {
-      surroundings[asked ? "print" : "say"](usage);
+    for (const one of COMMANDS.values()) {
+      surroundings[asked ? "print" : "say"](usageOf(one));
     }
     return asked ? 0 : 2;
   }
+  const command = "actions" in found ? found.actions.get(String(rest[0])) : found;
   if (asksForHelp(rest)) {
-    surroundings.print(command.usage);
+    surroundings.print(usageOf(command ?? found));
     return 0;
   }
+  if (command === undefined) {
+    surroundings.say(`an action is needed: ${choiceOf([...(found as Group).actions.keys()])}`);
+    surroundings.say(usageOf(found));
+    return 2;
+  }
   try {
-    return await command.run(rest, surroundings);
+    return await command.run(command === found ? rest : rest.slice(1), surroundings);
   } catch (error) {
     if (error instanceof UsageError) {
       surroundings.say(error.message);
