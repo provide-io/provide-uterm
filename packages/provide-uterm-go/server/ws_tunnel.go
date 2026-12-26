@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/coder/websocket"
 
@@ -150,15 +151,16 @@ func (s *Server) tunnelRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 // httpMessage is the message of an HTTP frame, as it goes to the viewers. One that
 // they could not read is an error, for it would end their connections: one that is
 // no object, holds a number that is not finite or half of a character, nests too
-// deep or is too long. Port of _http_message.
+// deep or is too long. So is one of a type that is not HTTP's: the viewers would
+// take it for the server's own word. Port of _http_message.
 func httpMessage(payload []byte) (map[string]any, error) {
 	message, err := tunnelclient.DecodeControl(payload)
 	if err != nil {
 		return nil, err
 	}
 	if kind, typed := message["type"]; typed {
-		if _, isText := kind.(string); !isText {
-			return nil, errors.New("type: not a text")
+		if text, _ := kind.(string); !strings.HasPrefix(text, "http") {
+			return nil, errors.New("type: not one of HTTP's")
 		}
 	}
 	if controlchannel.HasLoneSurrogate(string(payload)) {
