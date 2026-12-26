@@ -10,7 +10,7 @@
 //! Serialisation follows `model_dump(exclude_none=True)`: required fields
 //! always appear, `None` optionals never do. Unknown fields follow each
 //! model's policy: rejected by most, dropped by [`HelloFrame`], and kept in
-//! `extra` by [`IdentityFrame`], [`StatusFrame`], [`PresenceUpdateFrame`] and
+//! `extra` by [`StatusFrame`], [`PresenceUpdateFrame`] and
 //! [`PresenceSyncFrame`].
 //!
 //! `Debug` output redacts session tokens and signatures.

@@ -266,6 +266,7 @@ fn notify_session(pam: &PamConfig, event: &PamEvent, id: &str, name: &str) -> Va
         // It ends with the login, not when its last viewer leaves.
         "ephemeral": false,
         "tags": ["pam", "notify", event.username],
+        "tenant_id": pam.tenant_id,
         "visibility": "operator",
     })
 }
@@ -293,6 +294,7 @@ fn capture_session(
         "auto_start": true,
         "ephemeral": false,
         "tags": ["pam", "capture", event.username],
+        "tenant_id": pam.tenant_id,
         "visibility": "operator",
     });
     if pam.capture_owner == CaptureOwner::PamUser {

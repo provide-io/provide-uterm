@@ -49,8 +49,6 @@ pub const TYPE_PONG: &str = "pong";
 pub const TYPE_HELLO: &str = "hello";
 /// Wire `type` of [`ResumeFrame`].
 pub const TYPE_RESUME: &str = "resume";
-/// Wire `type` of [`IdentityFrame`].
-pub const TYPE_IDENTITY: &str = "identity";
 /// Wire `type` of [`SessionTokenFrame`].
 pub const TYPE_SESSION_TOKEN: &str = "session_token";
 /// Wire `type` of [`ResumeOkFrame`].
@@ -79,13 +77,6 @@ pub const TYPE_PRESENCE_SYNC: &str = "presence_sync";
 pub const TYPE_PRESENCE_LEAVE: &str = "presence_leave";
 /// Wire `type` of [`ControlTransferFrame`].
 pub const TYPE_CONTROL_TRANSFER: &str = "control_transfer";
-
-/// Default [`IdentityFrame::version`].
-pub const IDENTITY_DEFAULT_VERSION: i64 = 1;
-/// Default [`IdentityFrame::fingerprint`].
-pub const IDENTITY_DEFAULT_FINGERPRINT: &str = "";
-/// Default [`IdentityFrame::transport`].
-pub const IDENTITY_DEFAULT_TRANSPORT: &str = "ssh";
 
 /// Declares a frame struct with its `Default`, `Debug`, [`Frame`] and serde
 /// impls.
@@ -517,29 +508,6 @@ frame! {
             /// Player identifier.
             player_id: i64,
         }
-    }
-}
-
-frame! {
-    /// Inline control-channel identity. Unknown fields are kept in `extra`.
-    IdentityFrame = TYPE_IDENTITY, Allow {
-        required {
-            /// Identity protocol version.
-            version: i64 = IDENTITY_DEFAULT_VERSION,
-            /// Identity subject, e.g. `user:alice`.
-            subject: String = String::new(),
-            /// SSH key fingerprint.
-            fingerprint: String = IDENTITY_DEFAULT_FINGERPRINT.to_owned(),
-            /// Transport name.
-            transport: String = IDENTITY_DEFAULT_TRANSPORT.to_owned(),
-        }
-        optional {
-            /// Additional claims.
-            claims: Payload,
-            /// Hex HMAC-SHA256 over the canonical identity.
-            signature: String,
-        }
-        extra
     }
 }
 

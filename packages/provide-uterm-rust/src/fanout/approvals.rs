@@ -4,7 +4,7 @@
 //! Commands that need a second person's approval.
 
 use async_trait::async_trait;
-use serde_json::json;
+use serde_json::{json, Map};
 use uuid::Uuid;
 
 use super::controller::FanOutController;
@@ -148,17 +148,19 @@ impl FanOutController {
         principal: &Principal,
         timings: (Option<i64>, Option<i64>),
     ) -> Option<FanOutResult> {
-        let decision = self.judge(&group.group_id, command, principal).await?;
+        let decision = self.judge(group, command, principal).await?;
         if decision.action == PolicyAction::Hold {
             return Some(self.hold(group, command, principal, timings).await);
         }
         self.refusal(&group.group_id, command, decision)
     }
 
-    /// What the gate says; `None` without one. A gate that fails says no.
+    /// What the gate says; `None` without one. A gate that fails says no. A
+    /// group is of its maker, and what it types in is of the tenant of each
+    /// member.
     async fn judge(
         &self,
-        group_id: &str,
+        group: &FanOutGroup,
         command: &str,
         principal: &Principal,
     ) -> Option<PolicyDecision> {
@@ -168,14 +170,23 @@ impl FanOutController {
             Some(Role::Operator) => HubRole::Operator,
             Some(Role::Viewer) | None => HubRole::Viewer,
         };
+        let group_id = group.group_id.as_str();
+        let mut tenants = Map::new();
+        for worker_id in &group.worker_ids {
+            let tenant = self.hub.session_tenant(worker_id).await;
+            tenants.insert(worker_id.clone(), json!(tenant));
+        }
         let context = PolicyContext {
             worker_id: format!("group:{group_id}"),
             client_id: principal.subject_id.clone(),
+            tenant_id: principal.tenant_id.clone(),
+            session_tenant_id: None,
             role: Some(role),
             action: Some("fanout_send".to_owned()),
             metadata: [
                 ("is_fanout".to_owned(), json!(true)),
                 ("group_id".to_owned(), json!(group_id)),
+                ("session_tenant_ids".to_owned(), tenants.into()),
             ]
             .into_iter()
             .collect(),
@@ -220,6 +231,7 @@ impl FanOutController {
             id: id.clone(),
             worker_id: format!("group:{group_id}"),
             submitter_id: principal.subject_id.clone(),
+            submitter_tenant_id: principal.tenant_id.clone(),
             command: command.to_owned(),
             status: ApprovalStatus::Pending,
             created_at: now,
@@ -361,7 +373,7 @@ impl FanOutController {
         let (group_id, command) = (held.group_id.as_str(), held.command.as_str());
         match self.authorize(group_id, &held.principal).await {
             Ok(snapshot) => {
-                let decision = self.judge(group_id, command, &held.principal).await;
+                let decision = self.judge(&snapshot.group, command, &held.principal).await;
                 let refused = decision.and_then(|said| self.refusal(group_id, command, said));
                 if let Some(refused) = refused {
                     return refused;

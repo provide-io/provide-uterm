@@ -14,8 +14,6 @@ use crate::defaults::WS_OPEN_TIMEOUT;
 use crate::transports::{DEFAULT_MAX_MESSAGE_BYTES, MAX_MESSAGE_BYTES_LIMIT};
 
 const MAX_CONNECTIONS_LIMIT: usize = 65_536;
-const MAX_CHANNELS_LIMIT: usize = 256;
-const MAX_AUTH_ATTEMPTS_LIMIT: usize = 100;
 const MAX_SHORT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const MAX_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
@@ -32,20 +30,13 @@ pub fn is_loopback_bind_host(host: &str) -> bool {
     }
 }
 
-/// Bounds on what clients may use.
+/// Bounds on what telnet clients may use.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatewayLimits {
     /// Connections at once.
     pub max_connections: usize,
     /// Connections at once from one address.
     pub max_connections_per_ip: usize,
-    /// Sessions at once on one SSH connection.
-    pub max_channels_per_connection: usize,
-    /// Failed or probed credentials before an SSH client is dropped.
-    pub max_auth_attempts: usize,
-    /// How long an SSH connection may go without a running session: the
-    /// handshake, authentication and the wait for a shell.
-    pub handshake_timeout: Duration,
     /// How long a session may go without a byte in either direction.
     pub idle_timeout: Duration,
     /// How long one write may take, to the client as to the upstream.
@@ -61,9 +52,6 @@ impl Default for GatewayLimits {
         Self {
             max_connections: 256,
             max_connections_per_ip: 32,
-            max_channels_per_connection: 8,
-            max_auth_attempts: 6,
-            handshake_timeout: Duration::from_secs(30),
             idle_timeout: Duration::from_secs(60 * 60),
             write_timeout: Duration::from_secs(30),
             connect_timeout: Duration::from_secs_f64(WS_OPEN_TIMEOUT),
@@ -86,16 +74,6 @@ impl GatewayLimits {
                 MAX_CONNECTIONS_LIMIT,
             ),
             (
-                "max_channels_per_connection",
-                self.max_channels_per_connection,
-                MAX_CHANNELS_LIMIT,
-            ),
-            (
-                "max_auth_attempts",
-                self.max_auth_attempts,
-                MAX_AUTH_ATTEMPTS_LIMIT,
-            ),
-            (
                 "max_message_bytes",
                 self.max_message_bytes,
                 MAX_MESSAGE_BYTES_LIMIT,
@@ -107,11 +85,6 @@ impl GatewayLimits {
             }
         }
         for (name, value, max) in [
-            (
-                "handshake_timeout",
-                self.handshake_timeout,
-                MAX_SHORT_TIMEOUT,
-            ),
             ("idle_timeout", self.idle_timeout, MAX_IDLE_TIMEOUT),
             ("write_timeout", self.write_timeout, MAX_SHORT_TIMEOUT),
             ("connect_timeout", self.connect_timeout, MAX_SHORT_TIMEOUT),
@@ -145,6 +118,10 @@ impl ConnectionLimiter {
             max_per_ip,
             active: Arc::default(),
         }
+    }
+
+    pub(super) fn of(limits: &GatewayLimits) -> Self {
+        Self::new(limits.max_connections, limits.max_connections_per_ip)
     }
 
     /// Takes a slot for a connection from `ip`, or `None` when it is over a

@@ -208,11 +208,10 @@ async fn the_agent_unframes_every_message_as_the_reference_does() {
             written: Arc::default(),
         };
         let written = Arc::clone(&terminal.written);
-        let sharing = tokio::spawn(async move {
-            bridge_share(&agent, &terminal, std::future::pending())
-                .await
-                .unwrap();
-        });
+        let sharing =
+            tokio::spawn(
+                async move { bridge_share(&agent, &terminal, std::future::pending()).await },
+            );
         // What the terminal shows goes out before anything comes in.
         let sent = logged(row, &["send"]);
         let mut heard = String::new();
@@ -228,8 +227,6 @@ async fn the_agent_unframes_every_message_as_the_reference_does() {
             let message = hex::decode(message).unwrap();
             server.send(Message::Binary(message.into())).await.unwrap();
         }
-        drop(server);
-        within(sharing).await.unwrap();
         let want = logged(row, &["write", "write_local"]);
         within(async {
             while written.lock().unwrap().len() < want.len() {
@@ -239,6 +236,17 @@ async fn the_agent_unframes_every_message_as_the_reference_does() {
         .await;
         let got = written.lock().unwrap().clone();
         assert_eq!(String::from_utf8(got).unwrap(), want, "{}", row["name"]);
-        drop(end);
+        // One of the two ends, and which it was is told apart.
+        let is_lost = row["lost"].as_bool().unwrap();
+        let (mut end, mut server) = (Some(end), Some(server));
+        if is_lost {
+            server = None;
+        } else {
+            end = None;
+        }
+        let ended = within(sharing).await.unwrap();
+        assert_eq!(matches!(ended, Err(ShareError::Lost)), is_lost);
+        assert_eq!(ended.is_ok(), !is_lost, "{ended:?}");
+        drop((end, server));
     }
 }

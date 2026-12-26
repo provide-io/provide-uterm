@@ -81,7 +81,7 @@ def _anon_user_id(ws: Any) -> str:
 
 def _user_id(ws: Any, principal: Any) -> str:
     """Who the browser is: a name means somebody within a tenant, so the tenant is part of it."""
-    return (identity_of(principal) if principal else None) or _anon_user_id(ws)
+    return identity_of(principal) or _anon_user_id(ws)
 
 
 class DeckMuxPresence:

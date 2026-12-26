@@ -77,6 +77,8 @@ pub struct SessionStatus {
     pub recording_available: bool,
     /// Whose it is.
     pub owner: Option<String>,
+    /// The tenant it is of.
+    pub tenant_id: Option<String>,
     /// Who may see it.
     pub visibility: String,
     /// When it stopped, in Unix seconds.
@@ -85,6 +87,13 @@ pub struct SessionStatus {
     pub last_error: Option<String>,
     /// Whether a stored setting waits for a restart.
     pub config_pending_restart: bool,
+}
+
+impl SessionStatus {
+    /// Takes out whose it is, which is for the people of its tenant.
+    pub(super) fn hide_owner(&mut self) {
+        self.owner = None;
+    }
 }
 
 /// A session's status beside the definition that decides who may see it.

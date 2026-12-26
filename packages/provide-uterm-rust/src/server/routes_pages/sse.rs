@@ -19,7 +19,7 @@ use tokio::sync::mpsc;
 use tokio::time::{timeout, Instant};
 
 use super::streams::{admit, Slot, Watched};
-use crate::hub::{BrowserConn, Event, EventBusError, EventReader, Until, WatchError};
+use crate::hub::{Event, EventBusError, EventReader, Until, WatchError};
 use crate::pycompat::{dumps_map_bounded, DumpsLimits, DumpsOptions};
 use crate::server::routes_sessions::watch_filter;
 use crate::server::{ApiError, AppState, AuthPrincipal, PathId, QueryParams};
@@ -165,7 +165,7 @@ pub(super) async fn stream(
     mut query: QueryParams,
 ) -> Result<Response, ApiError> {
     let (types, pattern) = watch_filter(&mut query)?;
-    state.readable_session(&principal, &id).await?;
+    let session = state.readable_session(&principal, &id).await?;
     let slot = admit(&state, &principal)?;
     let watched = Watched::register(&state, &principal, &id);
     if state.authz.share_viewer_revoked(&principal, &id) {
@@ -176,7 +176,7 @@ pub(super) async fn stream(
     };
     let types: Vec<&str> = types.iter().map(String::as_str).collect();
     let types = (!types.is_empty()).then_some(types.as_slice());
-    let reader = BrowserConn::recipient(Some(state.hub_principal(&principal)));
+    let reader = state.reader(&principal, &session).await;
     let events = state.hub.read_events(
         bus,
         &id,

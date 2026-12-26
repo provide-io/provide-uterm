@@ -154,6 +154,7 @@ mod connection;
 mod core;
 mod cors;
 mod error;
+mod gateways;
 mod metrics;
 mod middleware;
 mod models;
@@ -187,6 +188,7 @@ pub use error::{
     json_of, json_response, ApiError, Invalid, GUI_FAILED, HUB_FAILED, SERVER_FAILED,
     SESSION_FAILED,
 };
+pub use gateways::{validate_gateways, GatewaySettingsError};
 pub use metrics::{Metrics, INITIAL_METRICS};
 pub use middleware::RequestId;
 pub use models::{

@@ -116,7 +116,7 @@ fn settle_address(config: &mut UtermServerConfig, options: &HostedOptions, port:
     if moved {
         let secure = bind.public_base_url.starts_with("https://");
         let scheme = if secure { "https" } else { "http" };
-        bind.public_base_url = format!("{scheme}://{}:{port}", bracketed(&bind.host));
+        bind.assume_public_base_url(format!("{scheme}://{}:{port}", bracketed(&bind.host)));
     }
 }
 

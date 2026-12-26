@@ -301,7 +301,14 @@ async fn a_new_owner_is_audited_as_in_the_reference() {
         let reply = reply.await;
         assert_eq!(reply.status, row["status"], "{row}: {}", reply.body);
         let records = audited.records().split_off(before).into_iter();
-        let names = ["action", "detail", "principal", "session_id"];
+        let names = [
+            "action",
+            "detail",
+            "principal",
+            "tenant_id",
+            "session_id",
+            "session_tenant_id",
+        ];
         let records = records.map(|record| {
             let fields = names.map(|name| (name.to_owned(), record[name].clone()));
             Value::Object(fields.into_iter().collect())

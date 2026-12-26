@@ -486,6 +486,16 @@ impl SshKeyStore for SqliteTransaction {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    fn list_every_ssh_key(&self) -> Result<Vec<SshKeyRecord>> {
+        let mut statement = self.connection()?.prepare_cached(
+            "SELECT fingerprint, public_key, key_type, name, subject_id, tenant_id, role,
+                created_at, created_by, last_seen_at, last_used_at, expires_at
+            FROM cp_ssh_keys ORDER BY created_at, fingerprint",
+        )?;
+        let rows = statement.query_map([], decode::ssh_key)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     fn count_ssh_keys(&self) -> Result<u64> {
         let sql = "SELECT COUNT(*) FROM cp_ssh_keys";
         let count: Option<i64> = self.fetch(sql, [], |row| row.get(0))?;

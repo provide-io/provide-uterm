@@ -51,10 +51,6 @@ fn samples() -> Vec<Value> {
             "protocol": {"selected": 2, "server_min": 1, "server_max": 2}, "ts": 14.5,
         }),
         json!({"type": "resume", "token": "tok", "player_id": 2}),
-        json!({
-            "type": "identity", "version": 2, "subject": "user:alice", "fingerprint": "SHA256:fp",
-            "transport": "ws", "claims": {"role": "admin"}, "signature": "sig", "custom": "x",
-        }),
         json!({"type": "session_token", "token": "tok", "player_id": 3}),
         json!({"type": "resume_ok"}),
         json!({"type": "resume_failed", "reason": "expired"}),
@@ -110,7 +106,7 @@ fn every_frame_type_round_trips() {
         seen.insert(frame.as_frame().frame_type());
     }
     assert_eq!(seen, ALL_TYPES.iter().copied().collect());
-    assert_eq!(ALL_TYPES.len(), 33);
+    assert_eq!(ALL_TYPES.len(), 32);
 }
 
 #[test]
@@ -120,7 +116,7 @@ fn unknown_field_policy() {
         mutated["bogus__"] = json!(1.25);
         let kind = sample["type"].as_str().unwrap();
         match kind {
-            "identity" | "status" | "presence_update" | "presence_sync" => {
+            "status" | "presence_update" | "presence_sync" => {
                 assert_eq!(encode_again(&decode(&mutated).unwrap()), mutated);
             }
             "hello" => assert_eq!(encode_again(&decode(&mutated).unwrap()), sample),
@@ -147,7 +143,6 @@ fn decode_errors() {
         r#"{"type":"term","data":null}"#,
         r#"{"type":"snapshot","screen":"","cols":80.5}"#,
         r#"{"type":"hello","ts":"x"}"#,
-        r#"{"type":"identity","version":"x"}"#,
         r#"{"type":"status","ts":"x"}"#,
         r#"{"type":"presence_update","user_id":5}"#,
         r#"{"type":"presence_sync","users":5}"#,
@@ -224,7 +219,6 @@ fn debug_redacts_secrets() {
         json!({"type": "resume", "token": "hunter2"}),
         json!({"type": "hijack_request", "token": "hunter2"}),
         json!({"type": "hello", "resume_token": "hunter2"}),
-        json!({"type": "identity", "subject": "u", "signature": "hunter2"}),
     ] {
         let shown = format!("{:?}", decode(&sample).unwrap());
         assert!(
@@ -232,16 +226,6 @@ fn debug_redacts_secrets() {
             "{shown}"
         );
     }
-}
-
-#[test]
-fn identity_defaults() {
-    let decoded = decode(&json!({"type": "identity", "subject": "user:bob"})).unwrap();
-    assert_eq!(decoded, new_identity_frame("user:bob").into());
-    assert_eq!(
-        encode_again(&decoded),
-        json!({"type": "identity", "version": 1, "subject": "user:bob", "fingerprint": "", "transport": "ssh"})
-    );
 }
 
 #[test]

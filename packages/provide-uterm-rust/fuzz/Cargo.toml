@@ -67,13 +67,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "auth_authorized_keys"
-path = "fuzz_targets/auth_authorized_keys.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "auth_key_blob"
 path = "fuzz_targets/auth_key_blob.rs"
 test = false
@@ -174,13 +167,6 @@ bench = false
 [[bin]]
 name = "ctrlmsg_builders"
 path = "fuzz_targets/ctrlmsg_builders.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "deckmux_identity"
-path = "fuzz_targets/deckmux_identity.rs"
 test = false
 doc = false
 bench = false

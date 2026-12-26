@@ -147,6 +147,56 @@ async def _with_dropped_output(connection: _Connection) -> WebSocket:
     return browser
 
 
+async def test_output_that_is_dropped_while_a_send_is_waited_for_is_made_up_for() -> None:
+    connection = _Connection()
+    browser = await connection.accepted()
+    first = asyncio.create_task(browser.send_text("first"))
+    await asyncio.sleep(0)
+    more = [asyncio.create_task(browser.send_text("x" * (MAX_WAITING_CHARS // 2))) for _ in range(3)]
+    await asyncio.sleep(0)
+    assert not first.done()
+    connection.open.set()
+    await asyncio.gather(first, *more)
+    await connection.writer_done()
+    assert connection.texts == ["first", "a screen"]
+    assert connection.asked == 1
+    assert connection.outbox.reading
+    await browser.send_text("later")
+    assert connection.texts[2:] == ["later"]
+
+
+@pytest.mark.parametrize("steps", [None, 0, 1])
+async def test_too_much_while_a_send_is_waited_for_ends_the_connection(
+    steps: int | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The browser takes the first frame after that, or as many steps of the loop before it."""
+    logger = MagicMock()
+    monkeypatch.setattr(browser_outbox, "logger", logger)
+    connection = _Connection()
+    browser = await connection.accepted()
+    frame = encode_control_frame({"type": "other", "data": "x" * (MAX_WAITING_CHARS // 2)})
+    sends = [asyncio.create_task(browser.send_text("first"))]
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    if steps is not None:
+        connection.open.set()
+        for _ in range(steps):
+            await asyncio.sleep(0)
+    sends += [asyncio.create_task(browser.send_text(frame)) for _ in range(2)]
+    await asyncio.sleep(0)
+    assert connection.outbox._ended
+    assert not sends[0].done()
+    connection.open.set()
+    await asyncio.gather(*sends)
+    await connection.writer_done()
+    assert connection.sent == [
+        {"type": "websocket.send", "text": "first"},
+        {"type": "websocket.close", "code": 1013, "reason": "reading too slowly"},
+    ]
+    logger.warning.assert_not_called()
+    assert asyncio.all_tasks() == {asyncio.current_task()}
+
+
 async def test_a_session_without_a_screen_is_asked_for_one() -> None:
     connection = _Connection()
     connection.screen = None

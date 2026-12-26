@@ -161,7 +161,9 @@ async fn create(
     Audit {
         action: "api_key.create",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: "",
+        session_tenant_id: None,
         source: &source,
         detail: json!({"key_id": key.key_id, "name": key.name, "tenant_id": key.tenant_id}),
     }
@@ -224,9 +226,11 @@ async fn revoke(
     Audit {
         action: "api_key.revoke",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: "",
+        session_tenant_id: None,
         source: &source,
-        detail: json!({"key_id": key_id}),
+        detail: json!({"key_id": key_id, "tenant_id": keys.tenant_of(&key_id)}),
     }
     .record(&state)
     .await;

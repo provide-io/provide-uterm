@@ -32,6 +32,9 @@ pub const PASS_SCHEME: &str = "UtermGateway";
 /// Where a person registers a key. A gateway names it to whoever it refuses,
 /// and it does not know where the server has its other pages.
 pub const KEYS_PAGE: &str = "/app/ssh-keys";
+/// An application close code: the key that opened this socket opens it no more.
+/// 4403 echoes HTTP 403, and tells a gateway not to connect again.
+pub const KEY_ENDED_CLOSE_CODE: u16 = 4403;
 /// What a gateway gives the passes it makes.
 pub const PASS_LIFETIME_S: u64 = 30;
 /// The longest time a pass may be good for.

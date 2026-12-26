@@ -9,6 +9,7 @@
 
 mod hub_kit;
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -36,20 +37,44 @@ impl RoleResolver for Callers {
         Ok(None)
     }
 
-    async fn can_decide(&self, ws: &BrowserConn) -> bool {
+    async fn can_decide(&self, ws: &BrowserConn, held: &ApprovalRequest) -> bool {
         let known = self.0.lock().unwrap().clone();
-        match known.iter().find(|(conn, _)| conn == ws) {
-            Some((_, caller)) => LocalAuthorizationProvider.is_admin(caller).await,
-            None => false,
-        }
+        let Some((_, caller)) = known.iter().find(|(conn, _)| conn == ws) else {
+            return false;
+        };
+        let mut sessions = held.worker_ids.iter().chain([&held.worker_id]);
+        let is_theirs = caller.tenant_id.is_none()
+            || sessions.all(|id| id.starts_with("group:") || tenant(id) == caller.tenant_id);
+        is_theirs && LocalAuthorizationProvider.is_admin(caller).await
     }
 }
 
-const WHO: [&str; 4] = ["admin", "session_admin", "operator", "viewer"];
+/// The tenant of a session, as the corpus has them.
+fn tenant(session_id: &str) -> Option<String> {
+    let golden = golden("security_identity");
+    let tenant = &golden["approvals_shown"]["tenants"][session_id];
+    tenant.as_str().map(str::to_owned)
+}
+
+const WHO: [&str; 6] = [
+    "admin",
+    "tenant_admin",
+    "outsider",
+    "session_admin",
+    "operator",
+    "viewer",
+];
 
 fn caller(who: &str) -> (Role, Caller) {
     match who {
         "admin" => (Role::Admin, Caller::new("alice", [CallerRole::Admin])),
+        "tenant_admin" | "outsider" => {
+            let is_ours = who == "tenant_admin";
+            let role = if is_ours { Role::Admin } else { Role::Viewer };
+            let mut admin = Caller::new("root", [CallerRole::Admin]);
+            admin.tenant_id = Some(if is_ours { "acme" } else { "globex" }.to_owned());
+            (role, admin)
+        }
         "session_admin" => {
             let mut guest = Caller::new("guest", [CallerRole::Admin]);
             guest.admin_session_scope = Some("w1".to_owned());
@@ -79,6 +104,7 @@ fn hall(configure: impl FnOnce(&mut TermHubConfig)) -> Hall {
 impl Hall {
     async fn enter(&self, worker_id: &str, who: &str) -> (BrowserConn, Arc<Wire>) {
         let (ws, wire) = browser();
+        wire.only_watches.store(who == "outsider", Ordering::SeqCst);
         let (role, caller) = caller(who);
         self.callers.0.lock().unwrap().push((ws.clone(), caller));
         let hub = &self.kit.hub;
@@ -128,6 +154,7 @@ fn held(row: &Value) -> ApprovalRequest {
         command: format!("echo {id}\n"),
         id,
         submitter_id: "bob".to_owned(),
+        submitter_tenant_id: None,
         status: status(&row["status"]),
         created_at: WALL,
         expires_at: WALL + 60.0,
@@ -146,7 +173,7 @@ async fn who_connects_later_is_shown_what_it_may_decide() {
     let golden = golden("security_identity");
     let golden = &golden["approvals_shown"];
     let rows = cases(golden, "later");
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 6);
     for row in rows {
         let hall = hall(|_| {});
         let hub = &hall.kit.hub;
@@ -200,7 +227,7 @@ async fn a_held_command_is_shown_whole_only_to_who_may_decide() {
     let golden = &golden["approvals_shown"]["typed"];
     let command = golden["command"].as_str().unwrap();
     let rows = cases(golden, "cases");
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 6);
     let gate = WordGate::new(&[("login", PolicyAction::Hold)]);
     let hall = hall(|config| config.policy_gate = Some(gate));
     let hub = &hall.kit.hub;
@@ -221,7 +248,8 @@ async fn a_held_command_is_shown_whole_only_to_who_may_decide() {
         let shown: Vec<_> = shown.iter().map(|frame| &frame["command"]).collect();
         assert_eq!(json!(shown), row["shown"], "{who}");
         assert_eq!(wire.data(), row["terminal"], "{who}");
-        assert_eq!(wire.of_type("approval_resolved").len(), 1, "{who}");
+        let told = usize::from(who != "outsider");
+        assert_eq!(wire.of_type("approval_resolved").len(), told, "{who}");
     }
 }
 
@@ -233,7 +261,7 @@ impl FanOutAuthorizer for Rules {
         true
     }
 
-    async fn can_read_member(&self, _: &Caller, worker_id: &str) -> bool {
+    async fn can_type_in(&self, _: &Caller, worker_id: &str) -> bool {
         !self.0.iter().any(|id| id == worker_id)
     }
 }
@@ -273,7 +301,7 @@ async fn fleet(row: &Value) -> (Hall, FanOutController, Arc<Verdict>) {
     };
     let controller = FanOutController::new(Arc::new(hub.clone()), config);
     let group = FanOutGroup::new("g1", "fleet", members, WALL);
-    controller.create_group(group, "alice").unwrap();
+    controller.create_group(group, "/alice").unwrap();
     (hall, controller, verdict)
 }
 

@@ -26,6 +26,7 @@ pub(super) fn all(state: &AppState) -> RouteGroup {
         .merge(super::routes_pages::routes(state)) // UI pages, SSE, fan-out
         .merge(super::ws_browser::routes(state)) // browser WebSocket
         .merge(super::ws_worker::routes(state)) // worker WebSocket, bridge REST, sweeps
+        .merge(super::gateways::routes(state)) // SSH gateways, registered SSH keys
         .merge(super::routes_tunnels::routes(state)) // tunnels and their shares
         .merge(super::routes_platform::routes(state)) // graphical targets, PAM, discovery
         .merge(super::audit::routes(state)) // remembering the audit chain's head

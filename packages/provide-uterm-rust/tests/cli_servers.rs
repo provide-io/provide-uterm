@@ -66,54 +66,15 @@ async fn a_telnet_client_is_a_session_on_the_server() {
 }
 
 #[tokio::test]
-async fn both_listeners_are_announced_with_how_keys_are_used() {
-    let dir = tempfile::tempdir().expect("directory");
-    let keys = dir.path().join("keys");
-    std::fs::write(&keys, "").expect("keys");
-    let keys = keys.to_str().expect("UTF-8");
-    let (telnet, ssh) = (free_port().await, free_port().await);
-    let args = [
-        "listen",
-        "ws://h/",
-        "--port",
-        &telnet,
-        "--ssh-port",
-        &ssh,
-        "--bind",
-        "127.0.0.1",
-        "--authorized-keys",
-        keys,
-        "--require-authorized-keys",
-    ];
-    let running = start(&args);
-    let shown = running.shows(&running.out, "ssh://").await;
-    let want = format!("ssh://127.0.0.1:{ssh}     ->  ws://h/   [pubkey: {keys} (required)]\n");
-    assert!(shown.contains(&want), "{shown}");
-    assert_eq!(running.stop().await.0, 0);
-}
-
-#[tokio::test]
 async fn a_listener_that_makes_no_sense_or_is_open_to_all_is_refused() {
     let port = free_port().await;
     let (_taken, taken) = listener().await;
     let taken = taken.to_string();
     let local = ["--bind", "127.0.0.1"];
     for (args, want) in [
-        (
-            vec!["--port", "0"],
-            "at least one of --port or --ssh-port must be non-zero",
-        ),
-        (
-            vec!["--require-authorized-keys"],
-            "--require-authorized-keys requires --authorized-keys to be set",
-        ),
+        (vec!["--port", "0"], "--port must be non-zero"),
         (vec!["--port", &port], "telnet"),
-        (vec!["--port", "0", "--ssh-port", &port], "SSH"),
         ([&["--port", &taken], &local[..]].concat(), ""),
-        (
-            [&["--port", "0", "--ssh-port", &taken], &local[..]].concat(),
-            "",
-        ),
     ] {
         let (code, out, err) = uterm(&[&["listen", "ws://h/"], &args[..]].concat()).await;
         assert_eq!((code, out.as_str()), (1, ""), "{args:?}");
