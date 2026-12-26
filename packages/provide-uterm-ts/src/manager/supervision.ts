@@ -50,6 +50,14 @@ export const DEFAULT_OPERATOR_TOKEN_VAR = "UTERM_MANAGER_API_TOKEN";
 export const DEFAULT_WORKER_TOKEN_VAR = "UTERM_MANAGER_WORKER_TOKEN";
 
 /**
+ * The highest number that counts as one.
+ *
+ * A worker names itself. One that called itself by the highest number there is
+ * would leave no name for any agent after it.
+ */
+const MAX_AGENT_INDEX = 1e12;
+
+/**
  * The number in an agent id, or nothing when it is not one.
  *
  * Trimmed first, as the reference does, so an id that arrived with whitespace
@@ -61,7 +69,8 @@ export function parseAgentIndex(agentId: string): number | undefined {
     return undefined;
   }
   // Leading zeros and all: `agent_0001` is the same agent as `agent_001`.
-  return Number.parseInt(match[1] as string, 10);
+  const index = Number.parseInt(match[1] as string, 10);
+  return index <= MAX_AGENT_INDEX ? index : undefined;
 }
 
 /** Where the manager keeps track of what it has named. */
@@ -70,6 +79,11 @@ export interface AgentRegistry {
   agents: Iterable<string>;
   /** Processes it is running. */
   processes: Iterable<string>;
+}
+
+/** The name of the agent with number `index`. */
+export function agentIdAt(index: number): string {
+  return `agent_${String(index).padStart(3, "0")}`;
 }
 
 /** Hands out agent names nobody else holds. */
@@ -113,9 +127,14 @@ export class AgentNamer {
    * candidate is free by construction.
    */
   allocate(registry: AgentRegistry): string {
-    const index = this.syncNextIndex(registry);
-    this.#nextIndex = index + 1;
-    return `agent_${String(index).padStart(3, "0")}`;
+    return agentIdAt(this.reserve(registry, 1));
+  }
+
+  /** Take the next `count` numbers, and give the first of them. */
+  reserve(registry: AgentRegistry, count: number): number {
+    const first = this.syncNextIndex(registry);
+    this.#nextIndex = first + count;
+    return first;
   }
 }
 
