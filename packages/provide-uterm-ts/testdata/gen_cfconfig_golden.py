@@ -103,6 +103,7 @@ VALID: list[tuple[str, dict[str, str]]] = [
             "SECURITY_PERMISSIONS_POLICY": "camera=()",
             "DECKMUX_AUTO_TRANSFER_IDLE_S": "45",
             "DECKMUX_KEYSTROKE_QUEUE": "replay",
+            "DECKMUX_KEYSTROKE_REPLAY_CONFIRM": "false",
             "RESUME_TTL_S": "600",
             "RESUME_ENABLED": "0",
         },
@@ -181,6 +182,8 @@ INVALID: list[tuple[str, dict[str, str]]] = [
         (f"invalid session retention {v!r}", {**BASE_ENV, "SESSION_RETENTION_S": v})
         for v in ("", "-1", "0", "1.1", "oops", "2147483648")
     ],
+    ("bad replay confirmation", {**BASE_ENV, "DECKMUX_KEYSTROKE_REPLAY_CONFIRM": "unknown"}),
+    ("bad keystroke queue", {**BASE_ENV, "DECKMUX_KEYSTROKE_QUEUE": "unknown"}),
     ("no bearer token", {}),
     ("an empty bearer token", {"WORKER_BEARER_TOKEN": ""}),
     ("a placeholder bearer token", {"WORKER_BEARER_TOKEN": "change-me"}),

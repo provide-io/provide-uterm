@@ -15,7 +15,7 @@ const START = 1_800_000_000;
 beforeEach(async () => {
   await stubWorkerd();
   // Not `setImmediate`, for waiting until a signature has been checked.
-  vi.useFakeTimers({ now: START * 1000, toFake: ["Date", "performance", "setTimeout"] });
+  vi.useFakeTimers({ now: START * 1000, toFake: ["Date", "performance", "setTimeout", "clearTimeout"] });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -286,6 +286,80 @@ describe("who else is there", () => {
     expect(second.take()).toEqual([{ type: "presence_leave", user_id: id, ts: START }]);
   });
 
+  it("keeps presence off for invalid registry settings", async () => {
+    const app = new Deployment();
+    app.register({ visibility: "public", presence: true, keystroke_queue: "bogus" });
+    expect((await app.browser()).takeTypes()).not.toContain("presence_sync");
+  });
+
+  it("uses private queue settings from the session and forgets on eviction", async () => {
+    const app = new Deployment();
+    const config = { auto_transfer_idle_s: 13, keystroke_queue: "replay", keystroke_replay_confirm: false };
+    app.register({ visibility: "public", presence: true, ...config });
+    const first = await app.browser();
+    const second = await app.browser("admin", "other");
+    expect(second.take()[1]).toMatchObject({ config, your_id: expect.any(String) });
+    first.take();
+    await app.say(first, { type: "control_request" });
+    await app.say(second, { type: "queued_input", keys: "ls\r" });
+    expect(second.take().at(-1)).toMatchObject({ type: "presence_update", queued_keys: "ls↵" });
+    later(3);
+    expect(first.take().at(-1)).toMatchObject({ type: "auto_transfer_warning", seconds_remaining: 10 });
+    later(10);
+    expect(first.take().at(-1)).toMatchObject({ type: "control_transfer", queued_keys: "" });
+    expect(second.take().at(-1)).toMatchObject({ type: "control_transfer", queued_keys: "ls\r" });
+    const [stale] = app.evict() as [FakeSocket, FakeSocket];
+    await app.say(stale, { type: "queued_input", keys: "discard" });
+    expect(stale.take().at(-1)).toMatchObject({ type: "presence_sync" });
+    expect((await app.browser()).take()[1]?.owner_id).toBeUndefined();
+  });
+
+  it("honors a disabled timeout and keeps the preview private until a manual turn", async () => {
+    const app = new Deployment("s1", { DECKMUX_AUTO_TRANSFER_IDLE_S: "0" });
+    app.register({ visibility: "public", presence: true });
+    const first = await app.browser();
+    await app.say(first, { type: "control_request" });
+    const next = await app.browser("admin", "next");
+    expect(next.take()[1]?.owner_id).toBeTruthy();
+    first.take();
+    await app.say(next, { type: "control_request" });
+    await app.say(next, { type: "queued_input", keys: "x\r" });
+    await app.say(first, { type: "presence_update", typing: false, keys: "bad", queued_keys: "bad" });
+    expect(next.take().at(-1)).not.toHaveProperty("keys");
+    later(60);
+    expect(first.take()).toEqual([]);
+    await app.say(first, { type: "control_request" });
+    await app.say(next, { type: "control_request" });
+    expect(next.take().at(-1)?.queued_keys).toBe("x↵");
+    expect(first.take().at(-1)?.queued_keys).toBe("");
+    await app.hangUp(next);
+  });
+
+  it.each(["gone", "ownerGone", "lostRole", "long"])(
+    "checks the current participants again at idle: %s",
+    async (why) => {
+      const app = new Deployment();
+      app.register({ visibility: "public", presence: true, auto_transfer_idle_s: why === "long" ? 200000 : 30 });
+      const worker = await app.worker();
+      await app.say(worker, { type: "worker_hello", input_mode: "open" });
+      const first = await app.browser();
+      const next = await app.browser("operator", "other");
+      await app.say(first, { type: "control_request" });
+      await app.say(first, { type: "queued_input", keys: "no" });
+      await app.say(next, { type: "queued_input", keys: "" });
+      await app.say(next, { type: "control_request" });
+      later(2);
+      await app.say(first, { type: "presence_update", typing: true });
+      if (why === "gone") next.readyState = 2;
+      if (why === "ownerGone") first.readyState = 2;
+      if (why === "lostRole") await app.say(worker, { type: "worker_hello", input_mode: "hijack" });
+      first.take();
+      later(why === "long" ? 86400 : 35);
+      expect(first.takeTypes()).not.toContain("auto_transfer_warning");
+      await app.hangUp(worker);
+    },
+  );
+
   it("is passed among the browsers", async () => {
     const { app, worker, first, second } = await together();
     first.take();
@@ -293,7 +367,7 @@ describe("who else is there", () => {
     await app.say(first, { type: "presence_update", typing: true });
     expect(second.take()).toMatchObject([{ type: "presence_update", typing: true }]);
     await app.say(second, { type: "queued_input", keys: "ls" });
-    expect(first.take()).toMatchObject([{ type: "queued_input", keys: "ls" }]);
+    expect(first.take()).toEqual([]);
     expect(second.take()).toEqual([]);
 
     await app.say(second, { type: "control_request" });

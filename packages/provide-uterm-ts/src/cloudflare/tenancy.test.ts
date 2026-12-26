@@ -446,6 +446,12 @@ describe("what happens in a session for everybody", () => {
     const join = async (person: string) =>
       await app.connect(`/ws/browser/${ID}/term`, { token: await tokenOf(person) });
     const outsider = await join("alice of globex");
+    const admin = await join("root");
+    admin.take();
+    await app.say(admin, { type: "control_request" });
+    expect(admin.takeTypes()).toContain("control_transfer");
+    expect(outsider.takeTypes()).not.toContain("control_transfer");
+    await app.hangUp(admin);
     const insider = await join("bob of acme");
     const isPresence = ({ type }: Record<string, unknown>) => String(type).startsWith("presence");
     expect(insider.take().filter(isPresence)).toMatchObject([{ type: "presence_sync", users: [] }]);

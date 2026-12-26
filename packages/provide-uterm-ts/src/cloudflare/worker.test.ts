@@ -415,6 +415,19 @@ describe("a session that is asked for", () => {
   const connect = async (edge: Edge, body: unknown, role = "operator") =>
     await edge.told("/api/connect", { method: "POST", body, ...(await as(role)) });
 
+  it("keeps a session's own turn settings", async () => {
+    const edge = new Edge();
+    const options = {
+      presence: true,
+      auto_transfer_idle_s: 0,
+      keystroke_queue: "replay",
+      keystroke_replay_confirm: false,
+    };
+    expect(await connect(edge, options)).toMatchObject([200, options]);
+    for (const key of Object.keys(options))
+      expect(await connect(edge, { [key]: null })).toMatchObject([422, expect.anything()]);
+  });
+
   it("is its caller's, and private", async () => {
     const edge = new Edge();
     const [status, made] = (await connect(edge, {})) as [number, Record<string, unknown>];

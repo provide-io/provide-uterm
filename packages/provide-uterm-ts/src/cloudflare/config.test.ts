@@ -202,7 +202,7 @@ describe("clamping what it was given", () => {
     expect(clamped.upstream.max_backoff_s).toBe(1);
     expect(clamped.tunnel_token_ttl_s).toBe(60);
     expect(clamped.resume_ttl_s).toBe(30);
-    expect(clamped.deckmux_auto_transfer_idle_s).toBe(1);
+    expect(clamped.deckmux_auto_transfer_idle_s).toBe(0);
   });
 
   it("lets the ones with a zero floor reach zero", () => {

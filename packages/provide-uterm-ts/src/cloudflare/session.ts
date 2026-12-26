@@ -47,7 +47,6 @@ import {
   onSocketClose,
   onSocketError,
   onSocketOpen,
-  presenceSync,
 } from "./session-lifecycle.ts";
 import { SessionQuestions } from "./session-questions.ts";
 import { SessionShell, SHELL_GENERATION } from "./session-shell.ts";
@@ -55,6 +54,7 @@ import { randomId, SessionState } from "./session-state.ts";
 import { SocketRegistry, wsKey } from "./socket-registry.ts";
 import type { SessionEvent } from "./store-records.ts";
 import { finishTunnel } from "./tunnel-socket.ts";
+import { WorkerTurns } from "./turns.ts";
 import { WebhookDeliveries } from "./webhook-delivery.ts";
 import { BROWSER_OWNER, controlFrame, isOpen, plainText, tellWorker, tryClose, trySend } from "./wire.ts";
 import {
@@ -94,6 +94,7 @@ export class Session {
   readonly flow: FlowController;
   readonly #ctx: DurableObjectContext;
   readonly env: WorkerEnv;
+  readonly turns = new WorkerTurns(this);
   readonly #webhooks: WebhookDeliveries;
   /** Sockets that left, which the runtime may go on listing. */
   readonly #gone = new WeakSet<RuntimeSocket>();
@@ -319,6 +320,7 @@ export class Session {
     this.#gone.add(socket);
     const role = socketKind(socket);
     if (role === "browser" && !this.state.deleted) {
+      this.turns.leave(socket);
       await this.learnEntry();
     }
     const departure = {
@@ -333,6 +335,7 @@ export class Session {
       now: wallNow(),
     };
     if (departure.workerCurrent) {
+      this.turns.reset();
       finishTunnel(this, socket);
       if (isTunnel(socket)) {
         this.state.showing(undefined);
@@ -371,6 +374,7 @@ export class Session {
 
   /** Hang up on everybody, whose session is no more. */
   sendAway(): void {
+    this.turns.reset();
     this.shell?.stop();
     this.shell = undefined;
     for (const socket of this.#ctx.getWebSockets()) {
@@ -404,7 +408,7 @@ export class Session {
           this.#sendRaw(socket, action.text);
           break;
         case "presence_sync":
-          this.#sendPresence(socket);
+          this.turns.sync(socket);
           break;
         case "send_hijack_state":
           this.send(socket, { ...this.hijackState(socket) });
@@ -481,6 +485,7 @@ export class Session {
     }
     const before = this.worker;
     if (before && isTunnel(before)) this.state.showing(undefined);
+    this.turns.reset();
     this.state.tunnelDue = undefined;
     this.registry.register(socket, "worker");
     this.state.workerGeneration = generation;
@@ -718,16 +723,6 @@ export class Session {
     await broadcastHijackState(targets, this.#hijackNow(), async (wsId, frame) => {
       this.send(byId.get(wsId) as RuntimeSocket, { ...frame });
     });
-  }
-
-  /** Tell an arriving browser who else is there. */
-  #sendPresence(socket: RuntimeSocket): void {
-    if (!this.meets(socket)) {
-      return;
-    }
-    const people = this.browsers.filter((other) => !isOutsider(other));
-    const ids = this.registry.presenceIds({ exclude: socket, liveSockets: () => people });
-    this.send(socket, presenceSync(ids, this.config, wallNow()));
   }
 
   /**

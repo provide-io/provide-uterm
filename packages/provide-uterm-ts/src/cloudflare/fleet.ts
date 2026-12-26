@@ -22,6 +22,7 @@ import { listKeys, listKvSessions, readIfEntry, SESSION_KEY_PREFIX, type Session
 import { isAShell } from "./session-id.ts";
 import { deleteSession } from "./session-stub.ts";
 import { TUNNEL_CAPABILITIES } from "./tunnel-routes.ts";
+import { turnSettings } from "./turns.ts";
 
 /** Whether somebody may see that a session is there. */
 function maySee(session: Record<string, unknown> & { session_id: string }, principal: Principal): boolean {
@@ -152,6 +153,8 @@ const connect: GlobalHandler = async ({ request, env, principal }) => {
   if (kv === undefined) {
     return noRegistry();
   }
+  const settings = turnSettings(fields);
+  if (typeof settings === "string") return jsonResponse({ error: settings }, 422);
   const inputMode = fields.input_mode || "open";
   if (inputMode !== "open" && inputMode !== "hijack") {
     return jsonResponse({ error: "input_mode must be 'hijack' or 'open'" }, 422);
@@ -161,6 +164,7 @@ const connect: GlobalHandler = async ({ request, env, principal }) => {
     return jsonResponse({ error: "forbidden" }, 403);
   }
   return await createSession(kv, principal, {
+    ...settings,
     ...(fields.display_name ? { display_name: fields.display_name } : {}),
     connector_type: connectorType,
     input_mode: inputMode,

@@ -133,6 +133,7 @@ async function handleBrowserFrame(session: Session, socket: RuntimeSocket, frame
   }
   switch (frame.type) {
     case "input":
+      session.turns.activity(socket);
       await type(session, socket, String(frame.data));
       break;
     case "resume":
@@ -159,11 +160,16 @@ async function handleBrowserFrame(session: Session, socket: RuntimeSocket, frame
       }
       break;
     case "presence_update":
-    case "queued_input":
       await session.learnEntry();
       if (session.meets(socket)) {
-        session.broadcast(frame, (other) => other !== socket);
+        if (frame.typing === true) session.turns.activity(socket);
+        const { keys, queued_keys, is_owner, ...shown } = frame;
+        session.broadcast({ ...shown, user_id: wsKey(socket) }, (other) => other !== socket && session.meets(other));
       }
+      break;
+    case "queued_input":
+      await session.learnEntry();
+      session.turns.handle(socket, frame);
       break;
     case "control_request":
       await askDriver(session, socket, frame);
@@ -328,9 +334,13 @@ async function askDriver(session: Session, socket: RuntimeSocket, frame: Session
   if (!session.meets(socket)) {
     return;
   }
+  if (session.state.hijack.session === undefined) {
+    session.turns.handle(socket, frame);
+    return;
+  }
   const driver = session.browsers.find((other) => session.holdsHijack(other));
   if (driver !== undefined && driver !== socket) {
-    session.send(driver, frame);
+    session.send(driver, { type: "control_request" });
   }
 }
 

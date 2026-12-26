@@ -2,6 +2,7 @@
   "defaults": {
     "deckmux_auto_transfer_idle_s": 30,
     "deckmux_keystroke_queue": "display",
+    "deckmux_keystroke_replay_confirm": true,
     "durable_object_class": "SessionRuntime",
     "environment": "development",
     "hijack_lease_s": 60,
@@ -59,6 +60,7 @@
   "from_vars_attribute": {
     "deckmux_auto_transfer_idle_s": 30,
     "deckmux_keystroke_queue": "display",
+    "deckmux_keystroke_replay_confirm": true,
     "durable_object_class": "SessionRuntime",
     "environment": "development",
     "hijack_lease_s": 60,
@@ -167,6 +169,24 @@
       },
       "message": "SESSION_RETENTION_S must be a whole number between 1 and 2147483647",
       "name": "invalid session retention '2147483648'",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "DECKMUX_KEYSTROKE_REPLAY_CONFIRM": "unknown",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "DECKMUX_KEYSTROKE_REPLAY_CONFIRM must be true or false",
+      "name": "bad replay confirmation",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "DECKMUX_KEYSTROKE_QUEUE": "unknown",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "DECKMUX_KEYSTROKE_QUEUE must be 'display' or 'replay'",
+      "name": "bad keystroke queue",
       "type": "ValueError"
     },
     {
@@ -642,6 +662,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -706,6 +727,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -770,6 +792,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -834,6 +857,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -898,6 +922,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -964,6 +989,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1027,6 +1053,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1090,6 +1117,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 45,
         "deckmux_keystroke_queue": "replay",
+        "deckmux_keystroke_replay_confirm": false,
         "durable_object_class": "OtherRuntime",
         "environment": "production",
         "hijack_lease_s": 60,
@@ -1154,6 +1182,7 @@
         "BACKPRESSURE_LOW_WATER_BYTES": "2097152",
         "DECKMUX_AUTO_TRANSFER_IDLE_S": "45",
         "DECKMUX_KEYSTROKE_QUEUE": "replay",
+        "DECKMUX_KEYSTROKE_REPLAY_CONFIRM": "false",
         "DO_CLASS_NAME": "OtherRuntime",
         "ENVIRONMENT": "production",
         "JWT_ALGORITHMS": "RS256",
@@ -1194,8 +1223,9 @@
     },
     {
       "config": {
-        "deckmux_auto_transfer_idle_s": 1,
+        "deckmux_auto_transfer_idle_s": 0,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1273,6 +1303,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1337,6 +1368,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1401,6 +1433,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1465,6 +1498,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1529,6 +1563,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1593,6 +1628,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1657,6 +1693,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1721,6 +1758,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1785,6 +1823,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1850,6 +1889,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1916,6 +1956,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -1980,6 +2021,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2044,6 +2086,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2108,6 +2151,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2172,6 +2216,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2239,6 +2284,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2303,6 +2349,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2367,6 +2414,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2431,6 +2479,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2495,6 +2544,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2559,6 +2609,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2625,6 +2676,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2689,6 +2741,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2753,6 +2806,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2817,6 +2871,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2881,6 +2936,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -2945,6 +3001,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -3009,6 +3066,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -3073,6 +3131,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -3137,6 +3196,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -3201,6 +3261,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -3265,6 +3326,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -3329,6 +3391,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -3395,6 +3458,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -3462,6 +3526,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
@@ -3526,6 +3591,7 @@
       "config": {
         "deckmux_auto_transfer_idle_s": 30,
         "deckmux_keystroke_queue": "display",
+        "deckmux_keystroke_replay_confirm": true,
         "durable_object_class": "SessionRuntime",
         "environment": "development",
         "hijack_lease_s": 60,
