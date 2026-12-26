@@ -627,30 +627,6 @@ func TestAuditAllBrowsersPropagatesGateFailure(t *testing.T) {
 	}
 }
 
-func TestStartupBufferCoalescesSnapshotsKeepingOtherFrames(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	registerWorkerState(h, "w", &fakeWorkerWS{})
-	b := newBrowserWS("b")
-	if _, err := h.RegisterBrowser(bg(), "w", b, "viewer", true); err != nil {
-		t.Fatal(err)
-	}
-	for _, msg := range []map[string]any{
-		{"type": "snapshot", "screen": "one"},
-		{"type": "presence_sync", "n": 1.0},
-		{"type": "snapshot", "screen": "two"},
-	} {
-		if err := h.Router.Broadcast(bg(), "w", msg); err != nil {
-			t.Fatal(err)
-		}
-	}
-	h.lock.Lock()
-	queued := h.startupPendingFrames[b]
-	h.lock.Unlock()
-	if len(queued) != 2 || queued[0]["type"] != "presence_sync" || queued[1]["screen"] != "two" {
-		t.Fatalf("queued = %v, want the presence frame then only the newest snapshot", queued)
-	}
-}
-
 type rulesGate struct{ rules []RedactionRule }
 
 func (g rulesGate) GetRedactionRules(context.Context, PolicyContext) ([]RedactionRule, error) {

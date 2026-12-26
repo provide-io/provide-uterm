@@ -17,9 +17,9 @@ func TestWhatBelongsToSomebody(t *testing.T) {
 	authz := NewAuthorizationService()
 	acme, globex, here, elsewhere := "acme", "globex", "s1", "s2"
 	for _, row := range []struct {
-		name            string
-		who             *Principal
-		session         *string
+		name             string
+		who              *Principal
+		session          *string
 		belongs, profile bool
 	}{
 		{"their tenant", &Principal{SubjectID: "eve", TenantID: &acme}, &acme, true, true},

@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/frames"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -209,7 +211,9 @@ func (s *Server) browserHandshake(ctx context.Context, workerID string, bc *brow
 	if err := s.deps.Hub.ActivateBrowserBroadcasts(ctx, workerID, bc); err != nil {
 		s.logger.Warn("browser_activation_failed", "worker_id", workerID, "error", err)
 		s.deckOnDisconnect(workerID, bc)
-		_ = bc.Close(ctx, int(websocket.StatusInternalError), "output policy unavailable")
+		if !errors.Is(err, hub.ErrTooSlow) { // which has closed it
+			_ = bc.Close(ctx, int(websocket.StatusInternalError), "output policy unavailable")
+		}
 		return false
 	}
 	s.deps.Hub.ShowPendingApprovals(ctx, workerID, bc, role)

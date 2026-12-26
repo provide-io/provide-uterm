@@ -49,102 +49,6 @@ func sendToBrowser(ctx context.Context, ws BrowserConn, payload string) error {
 	return sender.SendText(sctx, payload)
 }
 
-// A browser inside its startup window is not yet in the broadcast set, so
-// whatever is broadcast meanwhile would be lost. That is deliberate for most
-// frames and wrong for some, and the difference is whether the startup
-// sequence already carries the same information.
-//
-// A term chunk is covered by the initial_snapshot the hello hands over, so
-// replaying it would print the screen twice. It is correctly dropped.
-//
-// hijack_state is sent to the browser directly during startup too, and so are the
-// worker's presence and the input mode, in the hello. But each says how things were
-// when it was sent: a hijack that began between that and the activation was unknown
-// to the browser until the next change. What is held for a hijack_state is only that
-// there is one, because its owner is "me" for one browser and "other" for the rest;
-// it is made when it is delivered.
-//
-// snapshot was dropped on the reasoning that "a newer one supersedes it" —
-// which assumes there IS a newer one. A terminal that emits one burst and then
-// goes idle produces exactly one snapshot, and if it lands inside the window
-// the browser keeps the pre-burst screen its hello handed over, forever.
-// Snapshots are held, but COALESCED: absolute screen state, so only the newest
-// is worth keeping and a busy terminal cannot fill the cap with them.
-//
-// Presence was on that list and should not have been. The startup sequence
-// does send the browser a presence_sync directly — but it is computed at that
-// browser's OWN join, so it cannot carry a user who arrives while the browser
-// is still starting up. Whoever joins inside that window is missing from the
-// roster until some later presence event happens to correct it, which is what
-// TestDeckPresenceBroadcastSecondBrowser caught. presence_leave is the same
-// story in reverse, and worse for being a delta — a dropped leave keeps a
-// ghost user in the list with nothing to reconcile it.
-//
-// control_transfer fails the same test. The startup presence_sync stamps
-// is_owner per user, so it carries who is driving AS OF that browser's join; a
-// transfer during the window is a delta with nothing to restate it, and the
-// next one only arrives when someone next takes or drops control. hijack_state
-// does not cover it — that is the lease over the terminal, not DeckMux's
-// collaborative control.
-//
-// presence_update is deliberately NOT held: it carries transient per-user
-// state (cursor, activity) that the next one supersedes, and it is frequent
-// enough to crowd out the buffer's cap.
-//
-// The inspect channel has no such replay. Its frames are append-only entries
-// in a list the browser builds from nothing, and the store appends without
-// dedupe, so one dropped http_req is a row missing for the life of the
-// session with nothing to reconcile it against.
-func survivesStartupWindow(msg map[string]any) bool {
-	if str(msg["_channel"]) == "http" {
-		return true
-	}
-	switch str(msg["type"]) {
-	case deckmux.MsgPresenceSync, deckmux.MsgPresenceLeave, deckmux.MsgControlTransfer, snapshotFrameType,
-		"worker_connected", "worker_disconnected", "input_mode_changed":
-		return true
-	default:
-		return false
-	}
-}
-
-// startupBufferMaxFrames bounds what a browser that never finishes its startup
-// sequence can accumulate. At the cap the queue refuses rather than evicting
-// its oldest: dropping the newest loses the tail of a session, dropping the
-// oldest loses its beginning AND renumbers everything the user already saw.
-const startupBufferMaxFrames = 256
-
-// snapshotFrameType is held and coalesced rather than dropped — see above.
-const snapshotFrameType = "snapshot"
-
-// hijackStateFrameType says, like a snapshot, all there is to say, so only the newest
-// is worth keeping.
-const hijackStateFrameType = "hijack_state"
-
-// bufferStartupFrame holds msg for a browser still inside its startup window.
-// Caller holds hub.lock.
-func (h *TermHub) bufferStartupFrame(ws BrowserConn, msg map[string]any, workerID string) {
-	queued := h.startupPendingFrames[ws]
-	if kind := str(msg["type"]); kind == snapshotFrameType || kind == hijackStateFrameType {
-		// Absolute state: keep the newest and drop the one it replaces,
-		// so a terminal busy through the whole window cannot spend the cap on
-		// screens nobody will ever see.
-		kept := queued[:0]
-		for _, frame := range queued {
-			if str(frame["type"]) != kind {
-				kept = append(kept, frame)
-			}
-		}
-		h.startupPendingFrames[ws] = append(kept, msg)
-		return
-	}
-	if len(queued) >= startupBufferMaxFrames {
-		h.logger.Warn("startup_frame_buffer_full", "worker_id", workerID, "cap", startupBufferMaxFrames)
-		return
-	}
-	h.startupPendingFrames[ws] = append(queued, msg)
-}
-
 // Broadcast sends msg to all browsers registered for workerID. Port of
 // router_broadcast.broadcast. Sends fan out concurrently for 2+ browsers so one
 // slow viewer only consumes its own deadline; dead sockets are pruned and, if
@@ -167,32 +71,25 @@ func (r *MessageRouter) broadcastToThePeople(ctx context.Context, workerID strin
 
 func (r *MessageRouter) broadcast(ctx context.Context, workerID string, msg map[string]any, toThePeople bool) error {
 	hub := r.hub
+	encodedDefault, err := encodeBrowserFrame(msg)
 	hub.lock.Lock()
 	st := hub.registry.Get(workerID)
 	if st == nil {
 		hub.lock.Unlock()
 		return nil
 	}
-	var browsers []browserRole
-	buffer := survivesStartupWindow(msg)
-	for ws, role := range st.Browsers {
-		if toThePeople && OnlyWatches(ws) {
-			continue
-		}
-		if !hub.startupPendingBrowsers[ws] {
-			browsers = append(browsers, browserRole{ws, role})
-			continue
-		}
-		if buffer {
-			hub.bufferStartupFrame(ws, msg, workerID)
-		}
-	}
-	hub.lock.Unlock()
-
-	encodedDefault, err := encodeBrowserFrame(msg)
 	if err != nil {
+		hub.lock.Unlock()
 		return err
 	}
+	var browsers []browserRole
+	for ws, role := range st.Browsers {
+		if toThePeople && OnlyWatches(ws) || hub.holdForStarting(ws, msg, encodedDefault) {
+			continue
+		}
+		browsers = append(browsers, browserRole{ws, role})
+	}
+	hub.lock.Unlock()
 
 	gateActive := hub.outputPolicyGate != nil && contentEventTypes[str(msg["type"])]
 	var payloadByRole map[string]string
@@ -350,15 +247,15 @@ func (r *MessageRouter) viewFor(st *WorkerTermState) hijackStateView {
 // whoHearsOfAHijack returns the browsers of st to tell now; those still in their
 // startup window are told when it ends. The caller holds the lock. Port of
 // _who_hears_of_a_hijack.
-func (r *MessageRouter) whoHearsOfAHijack(st *WorkerTermState, workerID string) []BrowserConn {
-	hub := r.hub
+func (r *MessageRouter) whoHearsOfAHijack(st *WorkerTermState) []BrowserConn {
+	// What is held is only that there is one.
+	held := map[string]any{"type": hijackStateFrameType}
+	text, _ := encodeBrowserFrame(held)
 	var out []BrowserConn
 	for ws := range st.Browsers {
-		if hub.startupPendingBrowsers[ws] {
-			hub.bufferStartupFrame(ws, map[string]any{"type": hijackStateFrameType}, workerID)
-			continue
+		if !r.hub.holdForStarting(ws, held, text) {
+			out = append(out, ws)
 		}
-		out = append(out, ws)
 	}
 	return out
 }
@@ -374,7 +271,7 @@ func (r *MessageRouter) BroadcastHijackState(ctx context.Context, workerID strin
 		hub.lock.Unlock()
 		return nil
 	}
-	browsers := r.whoHearsOfAHijack(st, workerID)
+	browsers := r.whoHearsOfAHijack(st)
 	v := r.viewFor(st)
 	hub.lock.Unlock()
 
@@ -394,7 +291,7 @@ func (r *MessageRouter) BroadcastHijackState(ctx context.Context, workerID strin
 		hub.lock.Unlock()
 		return nil
 	}
-	survivors := r.whoHearsOfAHijack(st2, workerID)
+	survivors := r.whoHearsOfAHijack(st2)
 	v2 := r.viewFor(st2)
 	hub.lock.Unlock()
 	_, err = r.sendHijackStateTo(ctx, workerID, survivors, v2, true)
