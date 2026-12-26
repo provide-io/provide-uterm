@@ -1,4 +1,67 @@
 {
+  "activity": [
+    {
+      "counts": true,
+      "door": "worker",
+      "name": "it connects",
+      "sent": null
+    },
+    {
+      "counts": true,
+      "door": "worker",
+      "name": "output",
+      "sent": "a"
+    },
+    {
+      "counts": false,
+      "door": "worker",
+      "name": "a screen",
+      "sent": "\u0010\u000200000020:{\"type\":\"snapshot\",\"screen\":\"a\"}"
+    },
+    {
+      "counts": true,
+      "door": "tunnel",
+      "name": "it connects",
+      "sent": null
+    },
+    {
+      "counts": true,
+      "door": "tunnel",
+      "name": "output",
+      "sent": "010061"
+    },
+    {
+      "counts": true,
+      "door": "tunnel",
+      "name": "output of another channel",
+      "sent": "020061"
+    },
+    {
+      "counts": true,
+      "door": "tunnel",
+      "name": "a request",
+      "sent": "03007b2274797065223a22687474705f726571222c226964223a227231227d"
+    },
+    {
+      "counts": false,
+      "door": "tunnel",
+      "name": "a request that nobody can be sent",
+      "sent": "03005b5d"
+    },
+    {
+      "counts": false,
+      "door": "tunnel",
+      "name": "a screen",
+      "sent": "00007b2274797065223a22736e617073686f74222c2273637265656e223a2261227d"
+    },
+    {
+      "counts": false,
+      "door": "tunnel",
+      "name": "the size of the terminal",
+      "sent": "00007b2274797065223a22726573697a65222c22636f6c73223a38302c22726f7773223a32357d"
+    }
+  ],
+  "event_chars": 256,
   "now": 1000.0,
   "still_here": "still here",
   "tunnel_control": [
@@ -149,6 +212,7 @@
           "hex": "61c3a9e282acf09f9880"
         }
       ],
+      "kept": "aé€😀",
       "name": "whole characters",
       "shown": "aé€😀"
     },
@@ -166,6 +230,7 @@
           "hex": "a962"
         }
       ],
+      "kept": "aéb",
       "name": "a character of two bytes, split after 1",
       "shown": "aéb"
     },
@@ -183,6 +248,7 @@
           "hex": "82ac62"
         }
       ],
+      "kept": "a€b",
       "name": "a character of three bytes, split after 1",
       "shown": "a€b"
     },
@@ -200,6 +266,7 @@
           "hex": "ac62"
         }
       ],
+      "kept": "a€b",
       "name": "a character of three bytes, split after 2",
       "shown": "a€b"
     },
@@ -217,6 +284,7 @@
           "hex": "9f988062"
         }
       ],
+      "kept": "a😀b",
       "name": "a character of four bytes, split after 1",
       "shown": "a😀b"
     },
@@ -234,6 +302,7 @@
           "hex": "988062"
         }
       ],
+      "kept": "a😀b",
       "name": "a character of four bytes, split after 2",
       "shown": "a😀b"
     },
@@ -251,6 +320,7 @@
           "hex": "8062"
         }
       ],
+      "kept": "a😀b",
       "name": "a character of four bytes, split after 3",
       "shown": "a😀b"
     },
@@ -293,6 +363,7 @@
           "hex": "80"
         }
       ],
+      "kept": "€😀",
       "name": "one byte a frame",
       "shown": "€😀"
     },
@@ -310,6 +381,7 @@
           "hex": "80"
         }
       ],
+      "kept": "a�b�",
       "name": "a byte that begins nothing",
       "shown": "a�b�"
     },
@@ -327,6 +399,7 @@
           "hex": "62"
         }
       ],
+      "kept": "a�b",
       "name": "a character that goes on with another letter",
       "shown": "a�b"
     },
@@ -344,6 +417,7 @@
           "hex": "e282ac"
         }
       ],
+      "kept": "�€",
       "name": "a character that begins anew",
       "shown": "�€"
     },
@@ -361,6 +435,7 @@
           "hex": "80"
         }
       ],
+      "kept": "���",
       "name": "half a surrogate pair",
       "shown": "���"
     },
@@ -378,6 +453,7 @@
           "hex": "af"
         }
       ],
+      "kept": "��",
       "name": "an overlong form",
       "shown": "��"
     },
@@ -395,6 +471,7 @@
           "hex": "8080"
         }
       ],
+      "kept": "����",
       "name": "beyond the last character",
       "shown": "����"
     },
@@ -417,6 +494,7 @@
           "hex": "82ac"
         }
       ],
+      "kept": "€",
       "name": "an empty frame in between",
       "shown": "€"
     },
@@ -444,6 +522,7 @@
           "hex": "a9"
         }
       ],
+      "kept": "€é",
       "name": "each channel for itself",
       "shown": "€é"
     },
@@ -461,6 +540,7 @@
           "hex": ""
         }
       ],
+      "kept": "a�",
       "name": "the channel ends in a character",
       "shown": "a�"
     },
@@ -478,6 +558,7 @@
           "hex": ""
         }
       ],
+      "kept": "a",
       "name": "the channel ends between two",
       "shown": "a"
     },
@@ -500,6 +581,7 @@
           "hex": "ac"
         }
       ],
+      "kept": "��",
       "name": "nothing is left of it when the channel goes on",
       "shown": "��"
     },
@@ -522,6 +604,7 @@
           "hex": "ac"
         }
       ],
+      "kept": "€",
       "name": "another channel ends",
       "shown": "€"
     },
@@ -534,6 +617,7 @@
           "hex": "61f09f98"
         }
       ],
+      "kept": "a�",
       "name": "the connection ends in a character",
       "shown": "a�"
     },
@@ -546,8 +630,66 @@
           "hex": "61"
         }
       ],
+      "kept": "a",
       "name": "the connection ends between two",
       "shown": "a"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "696420414b49414142434445464748414243444546474821"
+        }
+      ],
+      "kept": "id [AWS_ACCESS_KEY_REDACTED]!",
+      "name": "a key",
+      "shown": "id AKIAABCDEFGHABCDEFGH!"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880f09f9880"
+        }
+      ],
+      "kept": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+      "name": "as much as an event keeps",
+      "shown": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a962"
+        },
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "63"
+        }
+      ],
+      "kept": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééc",
+      "name": "more than an event keeps",
+      "shown": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééébc"
+    },
+    {
+      "ends": false,
+      "frames": [
+        {
+          "channel": 1,
+          "flags": 0,
+          "hex": "2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d414b494141424344454647484142434445464748"
+        }
+      ],
+      "kept": "------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------[AWS_ACCES",
+      "name": "a key where an event is cut off",
+      "shown": "------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------AKIAABCDEFGHABCDEFGH"
     },
     {
       "ends": true,
@@ -563,6 +705,7 @@
           "hex": "c3"
         }
       ],
+      "kept": "��",
       "name": "the connection ends in one of each channel",
       "shown": "��"
     }

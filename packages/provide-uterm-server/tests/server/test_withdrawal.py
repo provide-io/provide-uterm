@@ -202,6 +202,23 @@ async def test_what_expires_while_nobody_answers_is_judged_when_it_does(judge: J
         await _soon(lambda: len(judge.judged) >= 2)
 
 
+@pytest.mark.parametrize("what", ["expires", "clock"])
+async def test_what_waits_before_it_is_let_in_is_looked_at_in_time(judge: Judge, visits: Visits, what: str) -> None:
+    every_s = 0.01 if what == "clock" else 60.0
+    judge.good_for = 0.01 if what == "expires" else math.inf
+    with mock.patch.object(withdrawal, "RECHECK_EVERY_S", every_s):
+        waits, gone = visits.open("s1", "request", {}), visits.open("s1", "request", {})
+        visits.look_again_in_time(waits)
+        visits.look_again_in_time(gone)
+        assert not waits.changed.is_set()
+        # Nobody looks after one that is over.
+        visits.close(gone)
+        async with asyncio.timeout(5):
+            await waits.changed.wait()
+        await asyncio.sleep(0.02)
+    assert not gone.changed.is_set()
+
+
 async def test_silence_is_borne_and_a_no_after_it_ends_at_once(judge: Judge, visits: Visits) -> None:
     now = 0.0
     visits._clock = lambda: now

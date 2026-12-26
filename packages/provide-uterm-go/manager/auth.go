@@ -116,6 +116,11 @@ func isWebsocket(r *http.Request) bool {
 	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
 }
 
+// isHandshake reports whether r asks for a WebSocket and would get one.
+func isHandshake(r *http.Request) bool {
+	return isWebsocket(r) && r.Method == http.MethodGet && r.Header.Get("Sec-WebSocket-Key") != ""
+}
+
 // extractRequestToken pulls the bearer token from r. The bool return is
 // pass_through=true meaning the request should bypass auth (OPTIONS).
 func extractRequestToken(r *http.Request) (string, bool) {
@@ -146,6 +151,10 @@ func (m *AuthMiddleware) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		if !m.isAuthorized(provided, path, r.Method) {
+			if isHandshake(r) {
+				refuseSocket(w, r)
+				return
+			}
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
 			return
 		}

@@ -7,8 +7,9 @@ import (
 	"testing"
 
 	"github.com/coder/websocket"
-	pb "github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc/gen/litevirt/v1"
 	"google.golang.org/grpc"
+
+	pb "github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc/gen/litevirt/v1"
 )
 
 type mockStream struct {

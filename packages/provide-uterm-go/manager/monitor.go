@@ -8,8 +8,10 @@ package manager
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -23,108 +25,22 @@ func isRunningState(s string) bool {
 	return s == "running" || s == "recovering" || s == "blocked"
 }
 
-// CancelSpawn cancels any in-flight spawn goroutine, mirroring cancel_spawn.
-func (pm *AgentProcessManager) CancelSpawn() bool {
-	pm.mu.Lock()
-	cancel := pm.spawnCancel
-	pm.spawnCancel = nil
-	pm.mu.Unlock()
-	if cancel == nil {
+func isActiveState(s string) bool { return s == "queued" || isRunningState(s) }
+
+// isTerminalState reports whether an agent has finished, one way or the other.
+func isTerminalState(s string) bool {
+	return s == "stopped" || s == "error" || s == "completed"
+}
+
+// sleptFor sleeps for a number of seconds, and reports whether ctx has not ended first.
+func sleptFor(ctx context.Context, seconds float64) bool {
+	timer := time.NewTimer(time.Duration(seconds * float64(time.Second)))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
 		return false
-	}
-	cancel()
-	pm.spawnWG.Wait()
-	return true
-}
-
-// StartSpawnSwarm launches spawn_swarm in the background, mirroring
-// start_spawn_swarm.
-func (pm *AgentProcessManager) StartSpawnSwarm(configPaths []string, groupSize int, groupDelay float64, cancelExisting bool, nameStyle, nameBase string) {
-	if cancelExisting {
-		pm.CancelSpawn()
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	pm.mu.Lock()
-	pm.spawnCancel = cancel
-	pm.mu.Unlock()
-	pm.spawnWG.Add(1)
-	go func() {
-		defer pm.spawnWG.Done()
-		_, _ = pm.SpawnSwarm(ctx, configPaths, groupSize, groupDelay, nameStyle, nameBase)
-	}()
-}
-
-// SpawnSwarm pre-registers agents as queued then spawns them in staggered
-// groups, mirroring spawn_swarm.
-func (pm *AgentProcessManager) SpawnSwarm(ctx context.Context, configPaths []string, groupSize int, groupDelay float64, nameStyle, nameBase string) ([]string, error) {
-	if groupSize < 1 {
-		groupSize = 1
-	}
-	agentIDs := []string{}
-	total := len(configPaths)
-
-	pm.mu.Lock()
-	pm.spawnNameStyle = nameStyle
-	pm.spawnNameBase = nameBase
-	pm.mu.Unlock()
-
-	baseIndex := pm.SyncNextAgentIndex()
-	pm.mu.Lock()
-	pm.nextAgentIndex = baseIndex + total
-	pm.mu.Unlock()
-
-	pm.manager.mu.Lock()
-	for i, cfg := range configPaths {
-		agentID := fmt.Sprintf("agent_%03d", baseIndex+i)
-		if _, ok := pm.manager.Agents[agentID]; !ok {
-			a := newAgentStatus(agentID)
-			a.PID = intPtr(0)
-			a.Config = strPtr(cfg)
-			a.State = "queued"
-			pm.manager.Agents[agentID] = a
-		}
-	}
-	pm.manager.mu.Unlock()
-	pm.manager.BroadcastStatus()
-
-	for groupStart := 0; groupStart < total; groupStart += groupSize {
-		groupEnd := groupStart + groupSize
-		if groupEnd > total {
-			groupEnd = total
-		}
-		for i := groupStart; i < groupEnd; i++ {
-			bid := fmt.Sprintf("agent_%03d", baseIndex+i)
-			if _, err := pm.SpawnAgent(ctx, configPaths[i], bid); err != nil {
-				pm.logger.Error("agent_spawn_failed_in_group", "agent_id", bid, "config", configPaths[i], "error", err.Error())
-			} else {
-				agentIDs = append(agentIDs, bid)
-			}
-		}
-		if groupEnd < total {
-			select {
-			case <-ctx.Done():
-				return agentIDs, ctx.Err()
-			case <-time.After(time.Duration(groupDelay * float64(time.Second))):
-			}
-		}
-	}
-	pm.logger.Info("swarm_spawn_complete", "started", len(agentIDs), "total", total)
-	return agentIDs, nil
-}
-
-// launchQueuedAgent spawns a queued agent and records a launch failure,
-// mirroring _launch_queued_agent.
-func (pm *AgentProcessManager) launchQueuedAgent(agentID, config string) {
-	if _, err := pm.SpawnAgent(context.Background(), config, agentID); err != nil {
-		pm.logger.Error("stale_queued_agent_launch_failed", "agent_id", agentID, "error", err.Error())
-		pm.manager.mu.Lock()
-		if a, ok := pm.manager.Agents[agentID]; ok {
-			a.State = "error"
-			a.ErrorMessage = strPtr("Launch failed: " + err.Error())
-			a.ExitReason = strPtr("launch_failed")
-		}
-		pm.manager.mu.Unlock()
-		pm.manager.BroadcastStatus()
+	case <-timer.C:
+		return true
 	}
 }
 
@@ -161,30 +77,22 @@ func setAgentExitState(agent *AgentStatus, exitCode int) {
 // handleExitedProcesses updates state for any agent processes that have exited,
 // mirroring _handle_exited_processes.
 func (pm *AgentProcessManager) handleExitedProcesses() {
-	type exitedProc struct {
-		id   string
-		code int
-	}
-	var exited []exitedProc
 	pm.manager.mu.Lock()
-	for bid, p := range pm.manager.Processes {
-		if code, done := p.Poll(); done {
-			exited = append(exited, exitedProc{bid, code})
+	ended := 0
+	for id, process := range pm.manager.Processes {
+		code, done := process.Poll()
+		if !done {
+			continue
+		}
+		pm.logger.Warn(EventAgentExited, "agent_id", id, "exit_code", code)
+		delete(pm.manager.Processes, id)
+		if agent, ok := pm.manager.Agents[id]; ok {
+			setAgentExitState(agent, code)
+			ended++
 		}
 	}
 	pm.manager.mu.Unlock()
-	for _, e := range exited {
-		pm.logger.Warn(EventAgentExited, "agent_id", e.id, "exit_code", e.code)
-		pm.manager.mu.Lock()
-		agent, ok := pm.manager.Agents[e.id]
-		if !ok {
-			delete(pm.manager.Processes, e.id)
-			pm.manager.mu.Unlock()
-			continue
-		}
-		setAgentExitState(agent, e.code)
-		delete(pm.manager.Processes, e.id)
-		pm.manager.mu.Unlock()
+	if ended > 0 {
 		pm.manager.BroadcastStatus()
 	}
 }
@@ -230,56 +138,38 @@ func (pm *AgentProcessManager) handleHeartbeatTimeouts() {
 // _handle_stale_queued.
 func (pm *AgentProcessManager) handleStaleQueued() {
 	now := nowUnix()
+	launches := map[string]string{}
 	pm.manager.mu.Lock()
-	agents := make([]*AgentStatus, 0, len(pm.manager.Agents))
-	for _, a := range pm.manager.Agents {
-		agents = append(agents, a)
-	}
-	desired := pm.manager.DesiredAgents
-	pm.manager.mu.Unlock()
-
-	for _, agent := range agents {
-		pidZero := agent.PID != nil && *agent.PID == 0
-		if agent.State != "queued" || !pidZero || agent.StartedAt != nil {
-			pm.mu.Lock()
-			delete(pm.queuedSince, agent.AgentID)
-			pm.mu.Unlock()
+	pm.mu.Lock()
+	for id, agent := range pm.manager.Agents {
+		if !isQueued(agent) || agent.StartedAt != nil {
+			delete(pm.queuedSince, id)
 			continue
 		}
-		pm.mu.Lock()
-		queuedSince, seen := pm.queuedSince[agent.AgentID]
+		since, seen := pm.queuedSince[id]
 		if !seen {
-			pm.queuedSince[agent.AgentID] = now
-			pm.mu.Unlock()
+			pm.queuedSince[id] = now
 			continue
 		}
-		pm.mu.Unlock()
-		if now-queuedSince >= pm.queuedLaunchDelay {
-			if desired > 0 {
-				pm.mu.Lock()
-				delete(pm.queuedSince, agent.AgentID)
-				pm.mu.Unlock()
-				continue
-			}
-			pm.logger.Warn("stale_queued_agent_launching", "agent_id", agent.AgentID, "queued_s", int(now-queuedSince))
-			pm.mu.Lock()
-			delete(pm.queuedSince, agent.AgentID)
-			pm.mu.Unlock()
-			if agent.Config != nil && *agent.Config != "" {
-				cfg := *agent.Config
-				id := agent.AgentID
-				pm.spawnWG.Add(1)
-				go func() {
-					defer pm.spawnWG.Done()
-					pm.launchQueuedAgent(id, cfg)
-				}()
-			} else {
-				pm.manager.mu.Lock()
-				agent.State = "stopped"
-				agent.ExitReason = strPtr("no_config")
-				pm.manager.mu.Unlock()
-			}
+		if now-since < pm.queuedLaunchDelay {
+			continue
 		}
+		delete(pm.queuedSince, id)
+		if pm.manager.DesiredAgents > 0 {
+			continue
+		}
+		pm.logger.Warn("stale_queued_agent_launching", "agent_id", id, "queued_s", int(now-since))
+		if agent.Config == nil || *agent.Config == "" {
+			agent.State = "stopped"
+			agent.ExitReason = strPtr("no_config")
+			continue
+		}
+		launches[id] = *agent.Config
+	}
+	pm.mu.Unlock()
+	pm.manager.mu.Unlock()
+	for id, config := range launches {
+		pm.inBackground(func(ctx context.Context) { pm.launchQueuedAgent(ctx, id, config) })
 	}
 }
 
@@ -378,16 +268,23 @@ func (pm *AgentProcessManager) cleanupOldWorkerLogs() int {
 	return deleted
 }
 
+// lookAtAll looks at the whole fleet once.
+func (pm *AgentProcessManager) lookAtAll() {
+	pm.round.Lock()
+	defer pm.round.Unlock()
+	pm.handleExitedProcesses()
+	pm.handleHeartbeatTimeouts()
+	pm.handleStaleQueued()
+	pm.handleBustRespawn()
+	pm.handleDesiredState()
+}
+
 // MonitorProcesses runs the supervision loop until ctx is cancelled, mirroring
 // monitor_processes.
 func (pm *AgentProcessManager) MonitorProcesses(ctx context.Context) {
 	iter := 0
 	for {
-		pm.handleExitedProcesses()
-		pm.handleHeartbeatTimeouts()
-		pm.handleStaleQueued()
-		pm.handleBustRespawn()
-		pm.handleDesiredState()
+		pm.lookAtAll()
 		iter++
 		if iter%360 == 0 {
 			pm.cleanupOldWorkerLogs()
@@ -431,8 +328,6 @@ func (pm *AgentProcessManager) handleDesiredState() {
 	if desired <= 0 || paused {
 		return
 	}
-	activeStates := map[string]struct{}{"running": {}, "queued": {}, "recovering": {}, "blocked": {}}
-
 	// Prune terminal agents.
 	type stopReq struct {
 		id   string
@@ -440,10 +335,9 @@ func (pm *AgentProcessManager) handleDesiredState() {
 	}
 	var pruneStops []stopReq
 	var dead []*AgentStatus
-	terminal := map[string]struct{}{"error": {}, "stopped": {}, "completed": {}}
 	pm.manager.mu.Lock()
-	for _, a := range pm.manager.Agents {
-		if _, ok := terminal[a.State]; ok {
+	for _, id := range slices.Sorted(maps.Keys(pm.manager.Agents)) {
+		if a := pm.manager.Agents[id]; pm.hasFinished(a) {
 			dead = append(dead, a)
 		}
 	}
@@ -455,8 +349,8 @@ func (pm *AgentProcessManager) handleDesiredState() {
 		delete(pm.manager.Agents, d.AgentID)
 	}
 	var active []*AgentStatus
-	for _, a := range pm.manager.Agents {
-		if _, ok := activeStates[a.State]; ok {
+	for _, id := range slices.Sorted(maps.Keys(pm.manager.Agents)) {
+		if a := pm.manager.Agents[id]; isActiveState(a.State) || pm.isComing(id) {
 			active = append(active, a)
 		}
 	}
@@ -478,30 +372,29 @@ func (pm *AgentProcessManager) spawnToDesired(deficit int, active, dead []*Agent
 	pm.mu.Lock()
 	last := pm.lastSpawnConfig
 	pm.mu.Unlock()
+	pm.manager.mu.Lock()
+	desired := pm.manager.DesiredAgents
 	configs := collectSpawnConfigs(active, dead, last)
-	for i := 0; i < deficit; i++ {
-		if len(configs) == 0 {
-			break
-		}
-		config := configs[0]
-		newID := pm.AllocateAgentID()
+	pm.manager.mu.Unlock()
+	if len(configs) == 0 {
+		return
+	}
+	config := configs[0]
+	for range deficit {
 		pm.manager.mu.Lock()
-		if _, ok := pm.manager.Agents[newID]; !ok {
-			a := newAgentStatus(newID)
-			a.PID = intPtr(0)
-			a.Config = strPtr(config)
-			a.State = "queued"
-			pm.manager.Agents[newID] = a
+		room := pm.manager.freePlaces() > 0
+		var id string
+		if room {
+			id = indexedAgentID(pm.reserveIndexes(1))
+			pm.queueAgent(id, config)
 		}
-		desired := pm.manager.DesiredAgents
 		pm.manager.mu.Unlock()
-		pm.logger.Info("desired_state_spawning", "agent_id", newID, "deficit", deficit, "desired", desired)
-		id := newID
-		pm.spawnWG.Add(1)
-		go func() {
-			defer pm.spawnWG.Done()
-			pm.launchQueuedAgent(id, config)
-		}()
+		if !room {
+			pm.logger.Warn("desired_state_at_max_agents", "desired", desired, "max_agents", pm.manager.MaxAgents)
+			return
+		}
+		pm.logger.Info("desired_state_spawning", "agent_id", id, "deficit", deficit, "desired", desired)
+		pm.inBackground(func(ctx context.Context) { pm.launchQueuedAgent(ctx, id, config) })
 	}
 }
 

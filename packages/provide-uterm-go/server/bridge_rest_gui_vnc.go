@@ -250,7 +250,7 @@ func (s *Server) dialLitevirtTarget(ctx context.Context, target *graphical.Defin
 		grpc.WithTransportCredentials(transport),
 		grpc.WithNoProxy(),
 		grpc.WithContextDialer(func(ctx context.Context, address string) (net.Conn, error) {
-			return egress.DialFirst(ctx, dialConsole, "tcp", address, addresses, rfbDialTimeout)
+			return egress.DialFirst(ctx, dialConsole, "tcp", address, addresses, consoleDialTimeout)
 		}))
 	if err != nil {
 		s.logger.Info("gui_attach_litevirt_failed", "target", target.TargetID, "error", err.Error())
