@@ -6,14 +6,12 @@
 // Package connectors is the Go port of the provide-uterm server session
 // connector layer (packages/provide-uterm-server/.../connectors). It provides a
 // Connector interface mirroring the Python SessionConnector ABC (base.py) plus
-// the four built-in implementations — shell, ssh, telnet, websocket — each of
-// which drives a live termsession.TransportSession (and thus a session.Session)
-// over the matching transports.ConnectionTransport.
+// the built-in implementations. ssh, telnet, websocket and pty each drive a live
+// termsession.TransportSession (and thus a session.Session) over the matching
+// transports.ConnectionTransport, pty_capture shows the terminal of somebody who
+// logged in, and shell is a demonstration in memory. Only pty starts a program.
 //
-// Deviation from Python: the Python ShellSessionConnector is an in-memory
-// reference chat connector; the Go shell connector instead spawns a real local
-// shell in a PTY (creack/pty), because the Go port is used to actually host
-// terminals. The transport connectors also run a background reader goroutine
+// Deviation from Python: the transport connectors run a background reader goroutine
 // (inside TransportSession) rather than the Python poll_messages pull loop.
 package connectors
 
@@ -60,6 +58,20 @@ type Connector interface {
 	Snapshot() session.Snapshot
 	// Analysis returns a human-readable multi-line analysis string.
 	Analysis() string
-	// Session exposes the live TransportSession, or nil when not connected.
+	// Session exposes the live TransportSession, or nil when not connected, or when
+	// the connector has no such thing (see [Speaker]).
 	Session() *termsession.TransportSession
+}
+
+// Speaker is a connector without a terminal that something writes to: it says itself
+// what the hub is to be sent.
+type Speaker interface {
+	Connector
+	// Listen has say called with the frames that answer what was typed, or what a
+	// hijack or a new input mode did, in their order. say must not wait, nor call the
+	// connector.
+	Listen(say func(frames []map[string]any))
+	// Frame is the snapshot frame of the screen as it is. Clear says nothing, since who
+	// clears a session has it shown.
+	Frame() map[string]any
 }

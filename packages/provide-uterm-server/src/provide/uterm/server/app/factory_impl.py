@@ -596,7 +596,7 @@ def create_server_app(
             )
         )
         sweep_task = asyncio.create_task(
-            sweep_expired_tunnel_tokens(tunnel_tokens=tunnel_tokens, tunnel_invites=tunnel_invites)
+            sweep_expired_tunnel_tokens(tunnel_tokens=tunnel_tokens, tunnel_invites=tunnel_invites, visits=visits)
         )
         approval_sweep_task = asyncio.create_task(sweep_expired_approvals(hub=hub))
         idle_sweep_task = asyncio.create_task(sweep_idle_sessions(config=config, hub=hub))

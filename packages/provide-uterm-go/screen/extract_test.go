@@ -249,7 +249,7 @@ func backtrackMenuOptions(screen string) []MenuOption {
 					break
 				}
 				if lookahead(d) {
-					if desc := pyStrip(string(rs[start:d])); desc != "" {
+					if desc := PyStrip(string(rs[start:d])); desc != "" {
 						options = append(options, MenuOption{Key: string(rs[i+1]), Description: desc})
 					}
 					return d

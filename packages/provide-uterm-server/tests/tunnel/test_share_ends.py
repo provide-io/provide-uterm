@@ -22,6 +22,7 @@ from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import ServerConnection, serve
 
+from provide.uterm.cli._tunnel_socket import say_how_long
 from provide.uterm.cli.inspect import _cmd_inspect
 from provide.uterm.cli.share import _cmd_share, _run_share
 from provide.uterm.cli.tunnel import _cmd_tunnel
@@ -155,6 +156,40 @@ def test_a_tunnel_that_ends_before_the_first_word_is_told_like_any_other(
     assert isinstance(outcome, SystemExit), outcome
     assert outcome.code == 1
     assert capsys.readouterr().err == "error: the server has ended the tunnel: no longer valid\n"
+
+
+@pytest.fixture
+def in_new_york(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.mark.usefixtures("in_new_york")
+@pytest.mark.parametrize("command", ["share", "tunnel", "inspect"])
+def test_it_says_at_the_start_until_when_the_links_are_good(
+    command: str, free_port: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = {"share": _cmd_share, "tunnel": _cmd_tunnel, "inspect": _cmd_inspect}[command]
+    args = argparse.Namespace(
+        server="http://127.0.0.1", port=free_port, cmd=["true"], token="t", token_file=None, display_name="d"
+    )
+    with _server(lambda connection: connection.close()) as server:
+        made = {"ws_endpoint": server.url, "share_url": "http://there/s/t", "expires_at": 1_800_000_000.5}
+        with patch(f"provide.uterm.cli.{command}._create_tunnel", return_value=made):
+            _outcome_of(lambda: run(args))
+    lines = capsys.readouterr().out.splitlines()
+    said = lines.index("  Whoever opens a link may stay until 2027-01-15 03:00 EST.")
+    assert any("http://there/s/t" in line for line in lines[:said])
+
+
+@pytest.mark.parametrize("ends", [None, "soon", True, float("nan"), float("inf"), 1e300, -1e300])
+def test_a_time_that_is_none_is_not_told(ends: object, capsys: pytest.CaptureFixture[str]) -> None:
+    say_how_long({"expires_at": ends})
+    say_how_long({})
+    assert capsys.readouterr().out == ""
 
 
 def test_the_inspector_ends_with_its_tunnel_as_well(capsys: pytest.CaptureFixture[str]) -> None:

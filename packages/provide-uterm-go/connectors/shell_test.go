@@ -6,90 +6,170 @@
 package connectors
 
 import (
-	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"reflect"
 	"strings"
+	"syscall"
 	"testing"
-	"time"
 )
 
-// TestShellConnectorSpawnsAndEchoes drives a real local shell in a PTY: it sends
-// `echo <marker>` and asserts the marker appears on the emulated screen.
-func TestShellConnectorSpawnsAndEchoes(t *testing.T) {
-	c, err := newShell("shell-echo", "Echo Shell", map[string]any{"command": []string{"/bin/sh"}})
-	if err != nil {
-		t.Fatalf("newShell: %v", err)
+type shellCorpus struct {
+	SessionID   string `json:"session_id"`
+	DisplayName string `json:"display_name"`
+	Config      map[string]any
+	Registry    struct {
+		UnknownType string `json:"unknown_type"`
 	}
-	ctx := context.Background()
-	if err := c.Start(ctx); err != nil {
-		t.Fatalf("Start: %v", err)
+	Lifecycle struct {
+		InitialSnapshot map[string]any   `json:"initial_snapshot"`
+		InitialAnalysis string           `json:"initial_analysis"`
+		Cleared         []map[string]any `json:"cleared"`
+		Hijack          []map[string]any `json:"set_mode_hijack"`
+		InvalidMode     string           `json:"set_mode_invalid"`
 	}
-	defer func() { _ = c.Stop(ctx) }()
-
-	if !c.IsConnected() {
-		t.Fatal("shell connector should be connected after Start")
-	}
-
-	const marker = "uterm-echo-42"
-	if err := c.HandleInput(ctx, "echo "+marker+"\n"); err != nil {
-		t.Fatalf("HandleInput: %v", err)
-	}
-
-	deadline := time.Now().Add(5 * time.Second)
-	found := false
-	for time.Now().Before(deadline) {
-		if _, err := c.Session().WaitForScreenChange(ctx, 500*time.Millisecond, -1); err != nil {
-			t.Fatalf("WaitForScreenChange: %v", err)
-		}
-		if strings.Contains(c.Snapshot().Screen, marker) {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatalf("marker %q never appeared on screen:\n%s", marker, c.Snapshot().Screen)
+	Script []struct {
+		Name, Kind, Payload, Analysis string
+		Connected                     bool
+		Messages                      []map[string]any
 	}
 }
 
-// Whoever may type in the session can read the environment of its shell.
-func TestTheShellKnowsNoneOfTheServersSecrets(t *testing.T) {
-	t.Setenv("UTERM_WORKER_BEARER_TOKEN", "the-servers-own")
-	t.Setenv("HOME", "/the/servers/home")
-	c, err := newShell("s", "S", map[string]any{"command": []string{"/bin/sh", "-c", "env | grep -e ^UTERM -e ^HOME=; echo done; sleep 60"}})
+// timeless is frames as the corpus has them, which says no time.
+func timeless(t *testing.T, frames ...map[string]any) []map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(frames)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := t.Context()
-	if err := c.Start(ctx); err != nil {
+	var out []map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = c.Stop(context.Background()) }()
-	knows := ""
-	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(knows, "done") && time.Now().Before(deadline); {
-		_, _ = c.Session().WaitForScreenChange(ctx, 100*time.Millisecond, -1)
-		knows = c.Snapshot().Screen
+	for _, frame := range out {
+		if stamp, isNumber := frame["ts"].(float64); !isNumber || stamp <= 0 {
+			t.Errorf("no time: %v", frame)
+		}
+		frame["ts"] = "<ts>"
 	}
-	if strings.Contains(knows, "UTERM") || !strings.Contains(knows, "HOME=/the/servers/home") || !strings.Contains(knows, "done") {
-		t.Errorf("it knows\n%s", knows)
-	}
+	return out
 }
 
-// TestShellDefaultCommand covers the $SHELL / /bin/sh default argv path.
-func TestShellDefaultCommand(t *testing.T) {
-	c, err := newShell("shell-default", "Default Shell", nil)
+// TestShellCorpus replays connectors_golden: the demonstration, word for word.
+func TestShellCorpus(t *testing.T) {
+	var corpus shellCorpus
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/connectors_golden.json")
 	if err != nil {
-		t.Fatalf("newShell: %v", err)
+		t.Fatal(err)
 	}
-	ctx := context.Background()
-	if err := c.Start(ctx); err != nil {
-		t.Fatalf("Start: %v", err)
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
 	}
-	if err := c.Stop(ctx); err != nil {
-		t.Fatalf("Stop: %v", err)
+	if len(corpus.Script) < 22 {
+		t.Fatalf("%d steps", len(corpus.Script))
+	}
+	build := func() (Speaker, *[]map[string]any) {
+		c, err := Build(corpus.SessionID, corpus.DisplayName, "shell", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := &[]map[string]any{}
+		speaker := c.(Speaker)
+		speaker.Listen(func(frames []map[string]any) { *said = append(*said, frames...) })
+		return speaker, said
+	}
+	c, said := build()
+	if err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range corpus.Script {
+		*said = nil
+		var err error
+		if step.Kind == "input" {
+			err = c.HandleInput(t.Context(), step.Payload)
+		} else {
+			err = c.HandleControl(step.Payload)
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", step.Name, err)
+		}
+		if got := timeless(t, *said...); !reflect.DeepEqual(got, step.Messages) {
+			t.Errorf("%s\n got %v\nwant %v", step.Name, got, step.Messages)
+		}
+		if got := c.Analysis(); got != step.Analysis || c.IsConnected() != step.Connected {
+			t.Errorf("%s: %t\n got %s\nwant %s", step.Name, c.IsConnected(), got, step.Analysis)
+		}
+	}
+	if err := c.Stop(t.Context()); err != nil || c.IsConnected() {
+		t.Errorf("stopped: %v", err)
+	}
+
+	c, said = build()
+	if c.IsConnected() || c.Session() != nil {
+		t.Error("connected before it is started")
+	}
+	want := corpus.Lifecycle
+	if got := timeless(t, c.Frame())[0]; !reflect.DeepEqual(got, want.InitialSnapshot) || c.Analysis() != want.InitialAnalysis {
+		t.Errorf("to begin with: %v\n%s", got, c.Analysis())
+	}
+	if shown := c.Snapshot(); shown.Screen != want.InitialSnapshot["screen"] || shown.ScreenHash != want.InitialSnapshot["screen_hash"] {
+		t.Errorf("to begin with: %+v", shown)
+	}
+	if err := c.Clear(); err != nil || !reflect.DeepEqual(timeless(t, c.Frame()), want.Cleared) || len(*said) != 0 {
+		t.Errorf("cleared: %v, %v", c.Frame(), err)
+	}
+	if err := c.SetMode("hijack"); err != nil || !reflect.DeepEqual(timeless(t, *said...), want.Hijack) {
+		t.Errorf("hijack: %v, %v", *said, err)
+	}
+	if err := c.SetMode("sideways"); err == nil || err.Error() != want.InvalidMode {
+		t.Errorf("no such mode: %v", err)
+	}
+
+	for key, config := range map[string]map[string]any{
+		"unknown_key": {"host": "x"}, "several_unknown_keys": {"zeta": 1, "alpha": 2},
+	} {
+		if _, err := Build("w1", "s", "shell", config); err == nil || err.Error() != corpus.Config[key] {
+			t.Errorf("%s: %v", key, err)
+		}
+	}
+	for mode, config := range map[string]map[string]any{
+		"input_mode_default": {}, "input_mode_hijack": {"input_mode": "hijack"},
+	} {
+		c, err := Build("w1", "s", "shell", config)
+		if err != nil || !strings.Contains(c.Analysis(), "input_mode: "+corpus.Config[mode].(string)+"\n") {
+			t.Errorf("%s: %v", mode, err)
+		}
+	}
+	if _, err := Build("w1", "s", "carrier-pigeon", nil); err == nil || err.Error() != corpus.Registry.UnknownType {
+		t.Errorf("no such type: %v", err)
 	}
 }
 
-func TestShellRejectsUnknownConfig(t *testing.T) {
-	if _, err := newShell("s", "n", map[string]any{"host": "nope"}); err == nil {
-		t.Fatal("shell should reject unknown config key")
+// Only a pty session is a program's. Nothing that a shell session is given names one.
+func TestAShellSessionStartsNoProgram(t *testing.T) {
+	for _, key := range []string{"command", "args", "cwd", "env", "cols", "rows"} {
+		if _, err := Build("s1", "S", "shell", map[string]any{key: "/bin/sh"}); err == nil {
+			t.Errorf("%s is taken", key)
+		}
 	}
+	t.Setenv("SHELL", "/bin/sh")
+	c, err := Build("s1", "S", "shell", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.HandleInput(t.Context(), "echo $((6*7)) `id`\r"); err != nil {
+		t.Fatal(err)
+	}
+	// Who has no child at all is told so.
+	if _, err := syscall.Wait4(-1, nil, syscall.WNOHANG, nil); !errors.Is(err, syscall.ECHILD) {
+		t.Errorf("a program was started: %v", err)
+	}
+	if shown := c.Snapshot().Screen; !strings.Contains(shown, "session: session: received \"echo $((6*7)) `id`\"") || strings.Contains(shown, "42") {
+		t.Errorf("the answer:\n%s", shown)
+	}
+	_ = c.Stop(t.Context())
 }

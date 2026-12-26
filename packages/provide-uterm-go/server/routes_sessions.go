@@ -13,6 +13,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -198,6 +199,9 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
+	if !s.mayRunPrograms(w, p, stringField(body, "connector_type")) {
+		return
+	}
 	if !s.deps.Authz.IsAdmin(p) {
 		owner, hasOwner := body["owner"]
 		if hasOwner && owner != nil && owner != p.SubjectID {
@@ -213,6 +217,16 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, "session.create", st.SessionID, nil)
 	writeJSON(w, http.StatusOK, st)
+}
+
+// mayRunPrograms reports whether p may set up a session of this kind, and answers the
+// request when not. It is asked before anybody looks at what the session is to run.
+func (s *Server) mayRunPrograms(w http.ResponseWriter, p *serverauth.Principal, connectorType string) bool {
+	may := s.deps.Authz.CanSetUpConnector(p, connectorType)
+	if !may {
+		detailError(w, http.StatusForbidden, "only an admin of the server may run programs on it")
+	}
+	return may
 }
 
 // writeCreateError maps a create/connect registry error to its status code.
@@ -246,6 +260,9 @@ func (s *Server) handlePatchSession(w http.ResponseWriter, r *http.Request) {
 	body, ok := decodeJSONBody(r)
 	if !ok {
 		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
+		return
+	}
+	if _, given := body["connector_config"]; given && !s.mayRunPrograms(w, principalOf(r), def.ConnectorType) {
 		return
 	}
 	if _, given := body["owner"]; given && !s.deps.Authz.IsAdmin(principalOf(r)) {

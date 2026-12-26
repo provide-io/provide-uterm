@@ -97,7 +97,9 @@ def logger_recorder(monkeypatch: pytest.MonkeyPatch) -> _Logger:
 
 class _Req:
     """Minimal stand-in for FastAPI's ``Request``: ``_hijack_send`` reads
-    only ``http_request.client.host``."""
+    only ``http_request.client.host``, and ``carry_over`` the ``scope``: nobody signed in."""
+
+    scope: dict[str, Any] = {}
 
     def __init__(self, client_host: str | None) -> None:
         self.client = SimpleNamespace(host=client_host) if client_host is not None else None
@@ -436,7 +438,9 @@ async def test_send_failure_without_invalid_owner_returns_exact_409() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_success_pins_every_call_and_the_exact_response(logger_recorder: _Logger) -> None:
+async def test_success_pins_every_call_and_the_exact_response(
+    logger_recorder: _Logger, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The comprehensive happy-path test. Kills:
 
     - mutmut_80-84: every ``wait_for_guard`` keyword argument
@@ -475,8 +479,11 @@ async def test_success_pins_every_call_and_the_exact_response(logger_recorder: _
         keys=keys, expect_prompt_id="want-prompt", expect_regex="ab.*", timeout_ms=4000, poll_interval_ms=333
     )
 
-    result = await _run(hub, _Req(None), request)
+    asks, carried = _Req(None), []
+    monkeypatch.setattr(rest, "carry_over", lambda *args: carried.append(args))
+    result = await _run(hub, asks, request)
 
+    assert carried == [(asks, WID, HID)]
     assert hub.wait_for_guard_calls == [
         {
             "worker_id": WID,
