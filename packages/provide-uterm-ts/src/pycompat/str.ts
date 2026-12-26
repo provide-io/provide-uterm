@@ -75,6 +75,9 @@ export function pyIsDigit(text: string): boolean {
   return text !== "" && DIGIT.test(text);
 }
 
+/** What Python takes for not printable: control and format characters, separators but the space, and what is none. */
+const NOT_PRINTABLE = /[\p{C}\p{Z}]/u;
+
 /**
  * A string as Python's `repr()` writes it.
  *
@@ -101,12 +104,14 @@ export function pyRepr(text: string): string {
       if (character === "\t") {
         return "\\t";
       }
-      // Everything else below space, and the delete character. Printable
-      // non-ASCII is left alone, which is what Python 3 does.
-      if (code < 0x20 || code === 0x7f) {
-        return `\\x${code.toString(16).padStart(2, "0")}`;
+      if (character === " " || !NOT_PRINTABLE.test(character)) {
+        return character;
       }
-      return character;
+      const digits = code.toString(16);
+      if (code <= 0xff) {
+        return `\\x${digits.padStart(2, "0")}`;
+      }
+      return code <= 0xffff ? `\\u${digits.padStart(4, "0")}` : `\\U${digits.padStart(8, "0")}`;
     })
     .join("");
   if (escaped.includes("'") && !escaped.includes('"')) {
