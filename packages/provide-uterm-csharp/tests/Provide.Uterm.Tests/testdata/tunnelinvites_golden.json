@@ -760,6 +760,231 @@
       "unnamed"
     ]
   },
+  "doors": [
+    {
+      "name": "while the tunnel lives",
+      "stored": {
+        "expires_at": 1700000060.0,
+        "issued_ip": null
+      },
+      "ip_binding": false,
+      "address": "203.0.113.7",
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": true,
+        "share": true,
+        "control": true,
+        "global": true
+      }
+    },
+    {
+      "name": "at the instant it expires",
+      "stored": {
+        "expires_at": 1700000000.0,
+        "issued_ip": null
+      },
+      "ip_binding": false,
+      "address": "203.0.113.7",
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": true,
+        "share": true,
+        "control": true,
+        "global": true
+      }
+    },
+    {
+      "name": "a moment past expiry",
+      "stored": {
+        "expires_at": 1699999999.999,
+        "issued_ip": null
+      },
+      "ip_binding": false,
+      "address": "203.0.113.7",
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": false,
+        "share": false,
+        "control": false,
+        "global": true
+      }
+    },
+    {
+      "name": "long past an expiry that is an integer",
+      "stored": {
+        "expires_at": 1699996400,
+        "issued_ip": null
+      },
+      "ip_binding": false,
+      "address": "203.0.113.7",
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": false,
+        "share": false,
+        "control": false,
+        "global": true
+      }
+    },
+    {
+      "name": "with no expiry",
+      "stored": {
+        "issued_ip": null
+      },
+      "ip_binding": false,
+      "address": "203.0.113.7",
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": true,
+        "share": true,
+        "control": true,
+        "global": true
+      }
+    },
+    {
+      "name": "with an expiry of null",
+      "stored": {
+        "expires_at": null,
+        "issued_ip": null
+      },
+      "ip_binding": false,
+      "address": "203.0.113.7",
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": true,
+        "share": true,
+        "control": true,
+        "global": true
+      }
+    },
+    {
+      "name": "with an expiry that is not a number",
+      "stored": {
+        "expires_at": "soon",
+        "issued_ip": null
+      },
+      "ip_binding": false,
+      "address": "203.0.113.7",
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": true,
+        "share": true,
+        "control": true,
+        "global": true
+      }
+    },
+    {
+      "name": "from the address it was issued to",
+      "stored": {
+        "expires_at": 1700000060.0,
+        "issued_ip": "203.0.113.7"
+      },
+      "ip_binding": true,
+      "address": "203.0.113.7",
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": true,
+        "share": true,
+        "control": true,
+        "global": true
+      }
+    },
+    {
+      "name": "from another address",
+      "stored": {
+        "expires_at": 1700000060.0,
+        "issued_ip": "203.0.113.7"
+      },
+      "ip_binding": true,
+      "address": "198.51.100.9",
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": false,
+        "share": false,
+        "control": false,
+        "global": true
+      }
+    },
+    {
+      "name": "from another address, which does not matter",
+      "stored": {
+        "expires_at": 1700000060.0,
+        "issued_ip": "203.0.113.7"
+      },
+      "ip_binding": false,
+      "address": "198.51.100.9",
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": true,
+        "share": true,
+        "control": true,
+        "global": true
+      }
+    },
+    {
+      "name": "from an address that is not known",
+      "stored": {
+        "expires_at": 1700000060.0,
+        "issued_ip": "203.0.113.7"
+      },
+      "ip_binding": true,
+      "address": null,
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": false,
+        "share": false,
+        "control": false,
+        "global": true
+      }
+    },
+    {
+      "name": "issued to an address that was not known",
+      "stored": {
+        "expires_at": 1700000060.0,
+        "issued_ip": null
+      },
+      "ip_binding": true,
+      "address": "198.51.100.9",
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": true,
+        "share": true,
+        "control": true,
+        "global": true
+      }
+    },
+    {
+      "name": "issued to an address that is empty",
+      "stored": {
+        "expires_at": 1700000060.0,
+        "issued_ip": ""
+      },
+      "ip_binding": true,
+      "address": "198.51.100.9",
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": true,
+        "share": true,
+        "control": true,
+        "global": true
+      }
+    },
+    {
+      "name": "from the right address, too late",
+      "stored": {
+        "expires_at": 1699999999.0,
+        "issued_ip": "203.0.113.7"
+      },
+      "ip_binding": true,
+      "address": "203.0.113.7",
+      "now": 1700000000.0,
+      "let_in": {
+        "worker": false,
+        "share": false,
+        "control": false,
+        "global": true
+      }
+    }
+  ],
   "matches_token_hash": [
     {
       "name": "the tunnel's active token",

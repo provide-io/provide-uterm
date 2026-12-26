@@ -44,6 +44,9 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
+	if !s.mayRunPrograms(w, p, connectorType) {
+		return
+	}
 	displayName := strDefault(stringField(body, "display_name"), connectorType)
 	inputMode := strDefault(stringField(body, "input_mode"), "open")
 	connectorConfig := map[string]any{}

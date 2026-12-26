@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -224,6 +224,19 @@ class TestCmdTunnel:
             _cmd_tunnel(args)
         assert ended.value.code == 1
         assert capsys.readouterr().err == "error: the server has ended the tunnel\n"
+
+    def test_says_why_the_server_has_ended_it(self, capsys: pytest.CaptureFixture[str]) -> None:
+        args = MagicMock(
+            server="https://example.com", port=8080, display_name=None, token=None, token_file="/nonexistent"
+        )
+        with (
+            patch("provide.uterm.cli.tunnel._create_tunnel", return_value={"ws_endpoint": "ws://x/tunnel/t"}),
+            patch("provide.uterm.cli.tunnel._run_tunnel", AsyncMock(return_value="no longer valid")),
+            pytest.raises(SystemExit) as ended,
+        ):
+            _cmd_tunnel(args)
+        assert ended.value.code == 1
+        assert capsys.readouterr().err == "error: the server has ended the tunnel: no longer valid\n"
 
 
 class TestReadTokenEdge:

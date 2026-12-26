@@ -27,7 +27,7 @@ afterEach(() => {
 
 type Answer = [number, Record<string, unknown>];
 
-async function as(subject: string, method: string, path = "", body?: unknown, role = "viewer"): Promise<Answer> {
+async function as(subject: string, method: string, path = "", body?: unknown, role = "operator"): Promise<Answer> {
   const token = await tokenFor(subject, [role]);
   const response = await handleRequest(request(`/api/profiles${path}`, { method, token, body }), env);
   return [response.status, (await response.json()) as Record<string, unknown>];
@@ -40,6 +40,7 @@ function put(id: string, fields: Record<string, unknown>): void {
 
 const DEFAULTS = {
   owner: "ann",
+  tenant_id: null,
   name: "Unnamed",
   connector_type: "ssh",
   host: null,
@@ -80,13 +81,14 @@ describe("a new profile", () => {
     expect(profile).toEqual({ ...DEFAULTS, ...asked, profile_id: expect.stringMatching(/^profile-/) });
   });
 
-  it("is a plain one when what is sent is not JSON", async () => {
-    expect((await as("ann", "POST", "", "{"))[1]).toMatchObject(DEFAULTS);
+  it("is a plain one when nothing is sent", async () => {
+    expect((await as("ann", "POST", "", " "))[1]).toMatchObject(DEFAULTS);
   });
 
   it.each([
     [[], "request body must be a JSON object"],
     ['"text"', "request body must be a JSON object"],
+    ["{", "request body must be a JSON object"],
     [{ name: 1 }, "name must be a string"],
     [{ port: "22" }, "port must be a port number"],
     [{ port: -1 }, "port must be a port number"],
@@ -122,7 +124,7 @@ describe("a profile", () => {
     expect((listed as unknown as Array<{ name: string }>).map(({ name }) => name).sort()).toEqual(["mine", "ours"]);
     expect((await as("ann", "GET", "/shared"))[1]).toMatchObject({ name: "ours" });
     expect(await as("ann", "GET", "/private")).toEqual(refused);
-    expect(await as("root", "GET", "/private", undefined, "admin")).toEqual(refused);
+    expect((await as("root", "GET", "/private", undefined, "admin"))[0]).toBe(200);
     expect(await as("ann", "GET", "/none")).toEqual(unknown("none"));
   });
 
@@ -192,6 +194,7 @@ describe("a profile", () => {
       recording_enabled: true,
       recording_available: false,
       owner: "ann",
+      tenant_id: null,
       visibility: "private",
       last_error: null,
     };

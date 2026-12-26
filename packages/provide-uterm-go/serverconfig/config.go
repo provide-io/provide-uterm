@@ -42,6 +42,12 @@ var ServerBuiltinConnectorTypes = map[string]struct{}{
 // ADMIN_ONLY_CONNECTOR_TYPES.
 var AdminOnlyConnectorTypes = map[string]struct{}{"ushell": {}}
 
+// HostConnectorTypes are the kinds of session that reach the machine the server runs on:
+// they start a program there, or show the terminal of somebody who logged in. Only an
+// admin of the whole server may make one or say what it connects to. All else about them
+// is as for any session. Mirrors HOST_CONNECTOR_TYPES.
+var HostConnectorTypes = map[string]struct{}{"pty": {}, "pty_capture": {}}
+
 // AuthConfig ports config_schema.AuthConfig. Pointer string fields model the
 // Python “str | None“ (a nil pointer is Python None; TOML absence keeps nil).
 type AuthConfig struct {

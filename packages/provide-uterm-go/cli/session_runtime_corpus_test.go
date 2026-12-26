@@ -203,8 +203,8 @@ func TestTheLastWordsOfAProgramReachTheHub(t *testing.T) {
 	r := NewSessionRegistry(&serverconfig.UtermServerConfig{})
 	r.SetHubLink(t.Context(), hub.NewTermHub(hub.TermHubConfig{}), url, "")
 	r.seed(serverconfig.SessionDefinition{
-		SessionID: "s1", ConnectorType: "shell", InputMode: "open",
-		ConnectorConfig: map[string]any{"command": []any{"/bin/sh", "-c", "sleep 0.2; echo last words"}},
+		SessionID: "s1", ConnectorType: "pty", InputMode: "open",
+		ConnectorConfig: map[string]any{"command": "/bin/sh", "args": []any{"-c", "sleep 0.2; echo last words"}},
 	})
 	if _, err := r.StartSession(t.Context(), "s1"); err != nil {
 		t.Fatal(err)
@@ -219,6 +219,10 @@ func TestTheLastWordsOfAProgramReachTheHub(t *testing.T) {
 	for _, frame := range sink.ctrl {
 		if frame["type"] == "snapshot" {
 			last, _ = frame["screen"].(string)
+			// False, which is no prompt either, is refused by the hub.
+			if prompt, said := frame["prompt_detected"]; prompt != nil || !said {
+				t.Errorf("prompt_detected: %v", prompt)
+			}
 		}
 	}
 	if !strings.Contains(last, "last words") {

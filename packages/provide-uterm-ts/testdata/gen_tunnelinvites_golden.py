@@ -22,6 +22,15 @@ refuses matters:
 * **The session is named by the caller and checked against the invite**, so
   an invite for one session cannot be redeemed against another.
 
+``doors`` is what the tokens themselves are good for, once redeemed or given to
+the agent: until when, and from which address where ``ip_binding`` is on. ``stored``
+is what the server keeps beside the digests of the three tokens, ``address`` where
+the caller is, null if that is not known, and ``now`` when they come. The agent
+comes to ``/tunnel/{id}`` with ``worker``, as the bearer; a guest to
+``/ws/browser/{id}/term`` with ``share`` or ``control``, in the cookie. ``let_in`` is
+whether the token opens the door. The ``global`` one is every worker's and no
+tunnel's.
+
 The hashes are recorded for their exact bytes: the port uses BLAKE2b-256
 from a library rather than Node's `createHash`, which offers only
 BLAKE2b-512 — and truncating that would *not* give the same digest, since
@@ -39,9 +48,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 
 from provide.uterm.server import tunnel_invites as ti
+from provide.uterm.server.app import factory_tunnel_auth
+from provide.uterm.server.config import config_from_mapping
 from provide.uterm.tunnel import token_hash
 
 OUT = Path(__file__).resolve().parent / "tunnelinvites_golden.json"
@@ -234,6 +247,74 @@ def _discard_case() -> dict[str, Any]:
     return {"remaining_keys": sorted(store)}
 
 
+HERE, ELSEWHERE = "203.0.113.7", "198.51.100.9"
+TOKENS = {
+    "worker": "the-agents-token",
+    "share": "the-token-to-watch",
+    "control": "the-token-to-drive",
+}  # pragma: allowlist secret
+EVERY_WORKERS = "the-token-of-every-worker-there-is"  # pragma: allowlist secret
+
+DOORS: list[tuple[str, dict[str, Any], bool, str | None]] = [
+    ("while the tunnel lives", {"expires_at": NOW + 60.0, "issued_ip": None}, False, HERE),
+    ("at the instant it expires", {"expires_at": NOW, "issued_ip": None}, False, HERE),
+    ("a moment past expiry", {"expires_at": NOW - 0.001, "issued_ip": None}, False, HERE),
+    ("long past an expiry that is an integer", {"expires_at": int(NOW) - 3600, "issued_ip": None}, False, HERE),
+    ("with no expiry", {"issued_ip": None}, False, HERE),
+    ("with an expiry of null", {"expires_at": None, "issued_ip": None}, False, HERE),
+    ("with an expiry that is not a number", {"expires_at": "soon", "issued_ip": None}, False, HERE),
+    ("from the address it was issued to", {"expires_at": NOW + 60.0, "issued_ip": HERE}, True, HERE),
+    ("from another address", {"expires_at": NOW + 60.0, "issued_ip": HERE}, True, ELSEWHERE),
+    ("from another address, which does not matter", {"expires_at": NOW + 60.0, "issued_ip": HERE}, False, ELSEWHERE),
+    ("from an address that is not known", {"expires_at": NOW + 60.0, "issued_ip": HERE}, True, None),
+    ("issued to an address that was not known", {"expires_at": NOW + 60.0, "issued_ip": None}, True, ELSEWHERE),
+    ("issued to an address that is empty", {"expires_at": NOW + 60.0, "issued_ip": ""}, True, ELSEWHERE),
+    ("from the right address, too late", {"expires_at": NOW - 1.0, "issued_ip": HERE}, True, HERE),
+]
+
+
+def _is_let_in(kind: str, stored: dict[str, Any], *, ip_binding: bool, address: str | None) -> bool:
+    config = config_from_mapping(
+        {"auth": {"mode": "dev_token", "worker_bearer_token": EVERY_WORKERS}, "tunnel": {"ip_binding": ip_binding}}
+    )
+    digests = {f"{name}_token_hash": token_hash.hash_token(token) for name, token in TOKENS.items()}
+    token = TOKENS.get(kind, EVERY_WORKERS)
+    guest = kind in ("share", "control")
+    headers = {"cookie": f"uterm_tunnel_sess-1={token}"} if guest else {"authorization": f"Bearer {token}"}
+    connection: Any = SimpleNamespace(
+        scope={
+            "path": "/ws/browser/sess-1/term" if guest else "/tunnel/sess-1",
+            "client": None if address is None else (address, 50000),
+            "headers": [(name.encode(), value.encode()) for name, value in headers.items()],
+            "app": SimpleNamespace(state=SimpleNamespace(uterm_tunnel_tokens={"sess-1": digests | stored})),
+        },
+        headers=headers,
+        state=SimpleNamespace(),
+    )
+    with mock.patch.object(factory_tunnel_auth.time, "time", return_value=NOW):
+        if not guest:
+            return factory_tunnel_auth.resolve_tunnel_ws_worker_principal(connection, config=config) is not None
+        patterns = factory_tunnel_auth.share_session_patterns(config.ui)
+        found = factory_tunnel_auth.resolve_tunnel_share_principal(connection, config=config, patterns=patterns)
+        return found is not None
+
+
+def _door_cases() -> list[dict[str, Any]]:
+    return [
+        {
+            "name": name,
+            "stored": stored,
+            "ip_binding": ip_binding,
+            "address": address,
+            "now": NOW,
+            "let_in": {
+                kind: _is_let_in(kind, stored, ip_binding=ip_binding, address=address) for kind in (*TOKENS, "global")
+            },
+        }
+        for name, stored, ip_binding, address in DOORS
+    ]
+
+
 def main() -> None:
     corpus = {
         "invite_ttl_s": ti.INVITE_TTL_S,
@@ -247,6 +328,7 @@ def main() -> None:
         "consumed": [_consume_case(*case) for case in CONSUMED],
         "swept": _sweep_case(),
         "discarded": _discard_case(),
+        "doors": _door_cases(),
         "matches_token_hash": [
             {
                 "name": name,

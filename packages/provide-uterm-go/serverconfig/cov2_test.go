@@ -24,6 +24,12 @@ func TestValidatorHelpersDirect(t *testing.T) {
 	if _, err := validateVisibility("secret", ""); err == nil || !strings.Contains(err.Error(), "<unknown>") {
 		t.Errorf("visibility unknown label: %v", err)
 	}
+	// A terminal on the server's own machine is a kind that a configuration can name.
+	for _, kind := range []string{"pty", "pty_capture"} {
+		if ct, err := validateConnectorType(kind, "s1"); err != nil || ct != kind {
+			t.Fatalf("%s: %q, %v", kind, ct, err)
+		}
+	}
 	if _, err := validateConnectorType("bogus", ""); err == nil || !strings.Contains(err.Error(), "<unknown>") {
 		t.Errorf("connector_type unknown label: %v", err)
 	}

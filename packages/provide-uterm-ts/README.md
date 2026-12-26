@@ -105,7 +105,15 @@ connector, and reaches only the hosts the egress rules of `[security]` allow.
 `ushell` is for admins alone; its `render` reads PNG, APNG, GIF, JPEG, WebP, BMP and
 TIFF, but no CMYK, YCbCr or Lab colours, no JPEG inside a TIFF and no fax. The `pty`
 connector starts programs as the server's own user: another account, a PAM
-sign-in and the capture library are refused.
+sign-in and the capture library are refused. Only an admin of the whole server, who is
+of no tenant, says what a `pty` or `pty_capture` session runs; others may watch it,
+type into it and share it as they may any session.
+
+On macOS, `node-pty` starts every program through its `spawn-helper`, which npm
+unpacks without the permission to run it, and by default npm does not run the
+install script that gives it one. The first local terminal, of the `pty` connector or
+of `uterm-ts share`, does so if the file belongs to the account it runs as.
+Otherwise the terminal fails and names the `chmod` command that is needed.
 
 ### The manager
 
@@ -208,10 +216,23 @@ the tables of the Python one in `packages/provide-uterm-cloudflare`, so it can
 take over a deployment of that. What it deliberately does otherwise is in
 [`docs/cloudflare-divergence-matrix.md`](../../docs/cloudflare-divergence-matrix.md#the-typescript-worker).
 
+A session belongs to the tenant of whoever made it. The tenant is the claim of
+their token that `JWT_TENANT_CLAIM` names, `tenant_id` unless it is set. Others
+at most watch a session while it is public. An admin without a tenant administers
+the whole deployment. See
+[Sessions belong to a tenant](../../docs/cloudflare-security.md#sessions-belong-to-a-tenant).
+
+Who is an admin is in the role of their token, or in the secret `JWT_ADMIN_EMAILS`,
+which lists the addresses of admins. `JWT_TENANT_CLAIM`, `JWT_ROLES_CLAIM` and
+`JWT_SCOPES_CLAIM` may be the path to a claim below others, as `custom.roles`. See
+[Somebody has to be an admin](../../docs/cloudflare-security.md#operator-action--somebody-has-to-be-an-admin).
+
 A session with the `ushell` connector is a small command shell in its object,
-for admins alone: `sessions`, `kv`, `storage`, `env`, `fetch`, `render`, `cast`.
-It evaluates no code and shows no secret. It runs as long as somebody is
-connected, and what it shows is recorded like the output of a worker.
+for those admins alone: `sessions`, `kv`, `storage`, `env`, `fetch`, `render`,
+`cast`. It evaluates no code and shows no secret. As a Worker has 128 MB, a
+picture or a recording may be of 8 MiB, and a picture of 2,097,152 pixels a
+frame. It runs as long as somebody is connected, and what it shows is recorded
+like the output of a worker.
 
 To deploy it:
 

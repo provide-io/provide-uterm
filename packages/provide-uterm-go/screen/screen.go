@@ -213,7 +213,7 @@ func ExtractActionTags(text string, maxTags int) []string {
 	}
 	seen := make(map[string]struct{})
 	for _, m := range actionTagRE.FindAllStringSubmatch(text, -1) {
-		tag := pyStrip(m[1])
+		tag := PyStrip(m[1])
 		if tag == "" {
 			continue
 		}
@@ -238,7 +238,7 @@ func ExtractActionTags(text string, maxTags int) []string {
 func CleanScreenForDisplay(screen string, maxLines int) []string {
 	lines := []string{}
 	for _, line := range strings.Split(screen, "\n") {
-		if pyStrip(line) != "" || !strings.HasPrefix(line, screenPadding) {
+		if PyStrip(line) != "" || !strings.HasPrefix(line, screenPadding) {
 			lines = append(lines, line)
 			if len(lines) >= maxLines {
 				break

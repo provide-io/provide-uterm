@@ -7,7 +7,7 @@ import { LitElement, type PropertyValues, html } from "lit";
 import { property } from "lit/decorators.js";
 import { buildSettingsPanelHtml, DEFAULTS, loadSettings, saveSettings, type TerminalConfig, type TerminalSettings } from "./terminal-settings.js";
 import { applyColors, applyThemeClasses, asThemeName, THEME_DEFAULTS, type ThemeName } from "./terminal-themes.js";
-import { ConnectionEvents, closeInfo } from "./connection-events.js";
+import { ConnectionEvents, closeInfo, SIGN_IN_ENDED_TEXT } from "./connection-events.js";
 import { ControlChannelDecoder, encodeWsFrame, utf8ByteLength } from "./hijack-codec.js";
 import { SNAPSHOT_PREAMBLE, snapshotCursorRestore, snapshotRows } from "./snapshot-paint.js";
 import { safeLinkHandler } from "./terminal-links.js";
@@ -83,6 +83,8 @@ export class TerminalElement extends LitElement {
   private ws: WebSocket | null = null;
   /** Public `uterm:connection` / `uterm:close` events; see connection-events.ts. */
   private readonly events = new ConnectionEvents(this);
+  /** It stopped because the sign-in has ended. */
+  private signedOut = false;
   private reconnectEnabled = false;
   private reconnectTimer: number | null = null;
   private readonly wsDecoder = new ControlChannelDecoder();
@@ -390,7 +392,8 @@ export class TerminalElement extends LitElement {
   }
 
   public updateStatus(connected: boolean): void {
-    const statusText = connected ? "Connected" : "Disconnected";
+    const disconnected = this.signedOut ? SIGN_IN_ENDED_TEXT : "Disconnected";
+    const statusText = connected ? "Connected" : disconnected;
     this.querySelectorAll<HTMLElement>("[data-status-dot='1']").forEach((dot) => {
       dot.className = `status-dot${connected ? " connected" : ""}`;
       dot.setAttribute("aria-label", statusText);
@@ -475,6 +478,7 @@ export class TerminalElement extends LitElement {
     this.clearAckTimer();
     ws.onopen = () => {
       if (this.ws !== ws) return;
+      this.signedOut = false;
       this.connected = true;
       this.updateStatus(true);
       this.events.opened();
@@ -534,6 +538,10 @@ export class TerminalElement extends LitElement {
       this.updateStatus(false);
       // Before any reconnect is scheduled: a listener (or a final close code) may stop it.
       if (this.events.closed(closeInfo(event), this.reconnectEnabled)) this.scheduleReconnect();
+      else if (this.events.signInEnded) {
+        this.signedOut = true;
+        this.updateStatus(false);
+      }
     };
     ws.onerror = () => ws.close();
   }

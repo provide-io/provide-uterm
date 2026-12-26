@@ -19,7 +19,7 @@
 import { belongsTo, type OfATenant } from "../auth/tenancy.ts";
 import type { BrowserRole } from "../hub/index.ts";
 import { pyStrip } from "../pycompat/index.ts";
-import { ADMIN_ONLY_CONNECTOR_TYPES } from "../serverconfig/index.ts";
+import { ADMIN_ONLY_CONNECTOR_TYPES, HOST_CONNECTOR_TYPES } from "../serverconfig/index.ts";
 import type { AuthorizableSession, Capability } from "./authorization.ts";
 import {
   type AuthorizableProfile,
@@ -103,6 +103,23 @@ export class Authorization implements AuthorizationProvider {
   async canUseConnector(caller: Caller, connectorType: string): Promise<boolean> {
     return (
       !ADMIN_ONLY_CONNECTOR_TYPES.has(pyStrip(connectorType)) || (!isOnlyALink(caller) && (await this.isAdmin(caller)))
+    );
+  }
+
+  /**
+   * Whether a caller may say what a session of this kind runs.
+   *
+   * Some run programs on the server's own machine, where the files of every
+   * tenant are. So neither the admin of a tenant nor that of one session may, and
+   * no link; and whoever judges the rest can refuse it, but lets nobody else in.
+   */
+  async canRunPrograms(caller: Caller, connectorType: string): Promise<boolean> {
+    return (
+      !HOST_CONNECTOR_TYPES.has(pyStrip(connectorType)) ||
+      (!isOnlyALink(caller) &&
+        !caller.tenant_id &&
+        (await LOCAL_AUTHORIZATION.isAdmin(caller)) &&
+        (await this.isAdmin(caller)))
     );
   }
 

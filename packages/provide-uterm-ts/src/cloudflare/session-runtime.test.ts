@@ -217,11 +217,11 @@ describe("who is let in", () => {
     }
   });
 
-  it("is not a stranger while nobody can say whose session it is", async () => {
+  it("is an admin only while nobody can say whose session it is", async () => {
     const app = new Deployment();
     app.kv.broken = true;
     const path = "/ws/browser/s1/term";
-    expect((await app.upgrade(path, { token: await tokenFor("user-1", ["operator"]) })).status).toBe(403);
+    expect((await app.upgrade(path, { token: await tokenFor("user-1", ["operator"]) })).status).toBe(404);
     expect((await app.upgrade(path, { token: await tokenFor("root", ["admin"]) })).status).toBe(101);
   });
 

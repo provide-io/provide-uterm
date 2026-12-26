@@ -3,10 +3,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { SIGN_IN_ENDED_TEXT } from "provide-uterm-frontend/connection-events";
 import { useInspectStore } from "../../stores/inspectStore";
 import { StatusBadge } from "../common/StatusBadge";
 
 const METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"];
+
+const STATUS = {
+  connecting: { tone: "info", label: "Connecting…" },
+  connected: { tone: "ok", label: "Connected" },
+  disconnected: { tone: "error", label: "Disconnected" },
+  "signed out": { tone: "error", label: SIGN_IN_ENDED_TEXT },
+} as const;
 
 interface InspectToolbarProps {
   onToggleInspect: () => void;
@@ -18,8 +26,7 @@ export function InspectToolbar({ onToggleInspect, onToggleIntercept, filteredCou
   const { methodFilter, urlFilter, inspectEnabled, interceptEnabled, wsStatus, setMethodFilter, setUrlFilter } =
     useInspectStore();
 
-  const statusTone = wsStatus === "connected" ? "ok" : wsStatus === "disconnected" ? "error" : "info";
-  const statusLabel = wsStatus === "connected" ? "Connected" : wsStatus === "disconnected" ? "Disconnected" : "Connecting…";
+  const { tone: statusTone, label: statusLabel } = STATUS[wsStatus];
 
   return (
     <div style={{ display: "flex", gap: 8, alignItems: "center", padding: "8px 0", flexWrap: "wrap" }}>

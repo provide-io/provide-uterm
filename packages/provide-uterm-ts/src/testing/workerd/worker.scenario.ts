@@ -119,28 +119,74 @@ describe("a stranger", () => {
 describe("a session", () => {
   it("is an admin's only until somebody says what it is", async () => {
     const worker = await workerOf("w0");
-    expect(await app.upgrade("/ws/browser/w0/term", await viewer())).toBe(403);
+    expect(await app.upgrade("/ws/browser/w0/term", await viewer())).toBe(404);
     await browserOf("w0", await admin());
     await share("w0");
     await browserOf("w0", await viewer());
     expect(await worker.close()).toMatchObject({ code: 1000 });
   });
 
+  it("belongs to the tenant of its maker, and shows others no more than the screen", async () => {
+    const of = async (tenant: string, role = "admin") => ({
+      token: await tokenFor(`${role}-1`, [role], { tenant_id: tenant }),
+    });
+    const asked = { method: "POST", body: { connector_type: "shell" }, ...(await of("acme", "operator")) };
+    const { session_id: id, tenant_id } = (await (await app.ask("/api/connect", asked)).json()) as {
+      session_id: string;
+      tenant_id: string;
+    };
+    expect(tenant_id).toBe("acme");
+    const statuses = async (path: string) => [
+      (await app.ask(path, await of("acme"))).status,
+      (await app.ask(path, await of("globex"))).status,
+      (await app.ask(path, await admin())).status,
+    ];
+    expect(await statuses(`/api/sessions/${id}`)).toEqual([200, 404, 200]);
+    expect(await (await app.ask("/api/sessions", await of("globex"))).text()).not.toContain(id);
+
+    const shared = { method: "PATCH", body: { visibility: "public" }, ...(await of("acme")) };
+    expect((await app.ask(`/api/sessions/${id}`, shared)).status).toBe(200);
+    const worker = await workerOf(id);
+    const outsider = await browserOf(id, await of("globex"));
+    expect(await outsider.next("hello")).toMatchObject({ role: "viewer" });
+    worker.say({ type: "snapshot", screen: "seen" });
+    expect(await outsider.next("snapshot")).toMatchObject({ screen: "seen" });
+    expect(await (await app.ask(`/api/sessions/${id}`, await of("globex"))).json()).toMatchObject({
+      owner: null,
+      tenant_id: null,
+    });
+    expect(await statuses(`/api/sessions/${id}/recording`)).toEqual([200, 403, 200]);
+    await outsider.close();
+    await worker.close();
+  });
+
+  it("is made from 2 MiB at most", async () => {
+    const connect = async (size: number) =>
+      (await app.ask("/api/connect", { method: "POST", body: { display_name: "x".repeat(size) }, ...(await admin()) }))
+        .status;
+    expect(await connect(2_097_000)).toBe(200);
+    expect(await connect(2_097_152)).toBe(413);
+    // The proxy of `wrangler dev` finds its connection closed after a body that
+    // was not read to its end, and asks again for a GET only.
+    expect((await app.ask("/api/health")).status).toBe(200);
+  });
+
   it("is made, and is its maker's", async () => {
+    const ann = { token: await tokenFor("ann", ["operator"]) };
     const response = await app.ask("/api/connect", {
       method: "POST",
       body: { display_name: "mine" },
-      ...(await viewer()),
+      ...ann,
     });
     const made = (await response.json()) as { session_id: string };
-    expect(made).toMatchObject({ display_name: "mine", owner: "viewer-1", visibility: "private" });
+    expect(made).toMatchObject({ display_name: "mine", owner: "ann", visibility: "private" });
     const seenBy = async (who: { token: string }) =>
       ((await (await app.ask("/api/sessions", who)).json()) as Array<{ session_id: string }>).map((s) => s.session_id);
     const other = { token: await tokenFor("viewer-2", ["viewer"]) };
-    expect(await seenBy(await viewer())).toContain(made.session_id);
+    expect(await seenBy(ann)).toContain(made.session_id);
     expect(await seenBy(other)).not.toContain(made.session_id);
     expect(await app.upgrade(`/ws/browser/${made.session_id}/term`, other)).toBe(403);
-    const own = await browserOf(made.session_id, await viewer());
+    const own = await browserOf(made.session_id, ann);
     expect(await own.next("hello")).toMatchObject({ role: "operator", worker_online: false });
   });
 
