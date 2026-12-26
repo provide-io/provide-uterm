@@ -57,6 +57,7 @@ export default {
     "src/cloudflare/jwt-verify.ts",
     "src/cloudflare/numbers.ts",
     "src/cloudflare/outbound.ts",
+    "src/cloudflare/outsiders.ts",
     "src/cloudflare/pages.ts",
     "src/cloudflare/pam-events.ts",
     "src/cloudflare/principal.ts",

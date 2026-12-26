@@ -40,6 +40,7 @@ function put(id: string, fields: Record<string, unknown>): void {
 
 const DEFAULTS = {
   owner: "ann",
+  tenant_id: null,
   name: "Unnamed",
   connector_type: "ssh",
   host: null,
@@ -192,6 +193,7 @@ describe("a profile", () => {
       recording_enabled: true,
       recording_available: false,
       owner: "ann",
+      tenant_id: null,
       visibility: "private",
       last_error: null,
     };

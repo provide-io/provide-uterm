@@ -153,7 +153,7 @@ async function handleBrowserFrame(session: Session, socket: RuntimeSocket, frame
       break;
     case "presence_update":
     case "queued_input":
-      if (session.entry.presence) {
+      if (session.meets(socket)) {
         session.broadcast(frame, socket);
       }
       break;
@@ -313,7 +313,7 @@ async function keepHijack(session: Session, socket: RuntimeSocket): Promise<void
 
 /** Ask whoever drives to hand over. */
 function askDriver(session: Session, socket: RuntimeSocket, frame: SessionFrame): void {
-  if (!session.entry.presence) {
+  if (!session.meets(socket)) {
     return;
   }
   const driver = session.browsers.find((other) => session.holdsHijack(other));
@@ -372,7 +372,7 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
   if (resumed.driving) {
     await session.broadcastHijackState();
   }
-  session.send(socket, helloAgain(session, resumed.role, resumed.token));
+  session.send(socket, helloAgain(session, resumed.role, resumed.token, session.meets(socket)));
   session.send(socket, { ...session.hijackState(socket) });
   if (session.state.snapshot !== undefined) {
     session.send(socket, session.state.snapshot);
@@ -380,12 +380,17 @@ async function resume(session: Session, socket: RuntimeSocket, token: string): P
 }
 
 /** What a browser is told that came back. */
-function helloAgain(session: Session, role: BrowserRole, resumeToken: string): Record<string, unknown> {
+function helloAgain(
+  session: Session,
+  role: BrowserRole,
+  resumeToken: string,
+  presence: boolean,
+): Record<string, unknown> {
   const hello = buildHelloFrame({
     workerId: session.state.workerId,
     browserRole: role,
     inputMode: session.state.inputMode,
-    presence: session.entry.presence,
+    presence,
     workerOnline: session.online,
     resumeEnabled: true,
     resumeToken,

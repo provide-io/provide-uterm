@@ -14,7 +14,7 @@
  * deployment can go from one to the other with its sessions.
  */
 
-import { type BrowserRole, isTunnel, type SocketKind, socketKind } from "./attachment.ts";
+import { isTunnel, type SocketKind, socketKind } from "./attachment.ts";
 import { type CloudflareConfig, configFromEnv } from "./config.ts";
 import { isCrossSite, isStateChanging, isUpgrade, jsonResponse, notFound } from "./http.ts";
 import { isAdmin } from "./jwt.ts";
@@ -61,7 +61,14 @@ const SOCKET_PATHS: ReadonlyArray<readonly [string, SocketKind]> = [
 ];
 
 /** Whoever is at the other end of a worker's socket. */
-const AGENT: Caller = { role: "admin", subject: undefined, guest: false, admin: false };
+const AGENT: Caller = {
+  role: "admin",
+  name: undefined,
+  owner: false,
+  guest: false,
+  admin: false,
+  outsider: false,
+};
 
 const forbidden = (): Response => jsonResponse({ error: "forbidden" }, 403);
 
@@ -118,7 +125,7 @@ export class SessionRuntime {
       return forbidden();
     }
     state.activate();
-    return await this.#upgrade(kind, caller.role, path.startsWith(TUNNEL_PREFIX));
+    return await this.#upgrade(kind, caller, path.startsWith(TUNNEL_PREFIX));
   }
 
   /** Take a message off a socket. */
@@ -214,7 +221,7 @@ export class SessionRuntime {
   /** What a decision about a caller is made from. */
   #auth(): SessionAuthContext {
     const { state, entry } = this.#session;
-    return sessionAuthContext(state.workerId, this.#config, entry, state.meta.owner ?? undefined);
+    return sessionAuthContext(state.workerId, this.#config, entry, state.meta);
   }
 
   /** The answer for a caller who is not let in, or nothing. */
@@ -235,15 +242,15 @@ export class SessionRuntime {
     if (refusal !== undefined) {
       return refusal;
     }
-    // One reaches the whole deployment, so an admin of that session alone is not enough.
+    // One reaches the whole deployment, so an admin of a session or a tenant is not enough.
     return shell && !isAdmin(principal) ? forbidden() : undefined;
   }
 
   /** Answer with the other end of a socket that is taken in here. */
-  async #upgrade(kind: SocketKind, role: BrowserRole, tunnel: boolean): Promise<Response> {
+  async #upgrade(kind: SocketKind, { role, outsider }: Caller, tunnel: boolean): Promise<Response> {
     const { WebSocketPair } = globalThis as unknown as WorkerdGlobals;
     const { 0: client, 1: server } = new WebSocketPair();
-    if (!(await this.#session.join(server, kind, role, tunnel))) {
+    if (!(await this.#session.join(server, kind, role, { tunnel, outsider }))) {
       return jsonResponse({ error: "worker replacement rejected" }, 409);
     }
     if (kind === "worker") {

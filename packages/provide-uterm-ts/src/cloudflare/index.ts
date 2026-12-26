@@ -28,6 +28,7 @@ export * from "./invitations.ts";
 export * from "./jwt.ts";
 export * from "./jwt-verify.ts";
 export * from "./outbound.ts";
+export * from "./outsiders.ts";
 export * from "./pages.ts";
 export * from "./pam-events.ts";
 export * from "./principal.ts";

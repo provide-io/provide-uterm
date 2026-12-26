@@ -77,6 +77,7 @@ describe("a tunnel that is made", () => {
       recording_enabled: true,
       recording_available: false,
       owner: "viewer-1",
+      tenant_id: null,
       visibility: "private",
       last_error: null,
       hijacked: false,

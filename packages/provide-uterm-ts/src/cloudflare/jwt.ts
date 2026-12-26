@@ -17,9 +17,11 @@
  * allowed to say.
  */
 
+import { identityOf, isOfOneTenant, isOwnerIn, type OfATenant, type TenantMember } from "../auth/tenancy.ts";
 import { parseJson } from "../control-channel/index.ts";
 import { pyB64UrlDecode } from "../pycompat/base64.ts";
-import { pyStrip } from "../pycompat/str.ts";
+import { pyStr, pyStrip } from "../pycompat/str.ts";
+import { canonicalTenantId } from "../serverauth/api-keys.ts";
 import type { JwtConfig } from "./config.ts";
 import { readCookie } from "./http.ts";
 
@@ -33,14 +35,58 @@ export interface Principal {
   roles: readonly string[];
   /** The one session that they are an admin of, if their issuer confined them to it. */
   adminOf?: string | undefined;
+  /** The tenant that they are of, if any. */
+  tenantId?: string | undefined;
 }
 
-/** Whether somebody is an admin of the whole deployment. */
-export const isAdmin = ({ roles }: Principal): boolean => roles.includes("admin");
+/** Whether somebody is an admin of the whole deployment. One with a tenant is an admin of that. */
+export const isAdmin = ({ roles, tenantId }: Principal): boolean => tenantId === undefined && roles.includes("admin");
 
-/** Whether somebody is an admin of a session. */
-export const isAdminOf = (principal: Principal, sessionId: string): boolean =>
-  isAdmin(principal) || principal.adminOf === sessionId;
+/** Somebody, as the rule goes by them that every implementation has in common. */
+const memberOf = ({ subjectId, tenantId }: Principal): TenantMember => ({ subject_id: subjectId, tenant_id: tenantId });
+
+/** Whether somebody has the role of an admin, or has it for this session. */
+const hasAdminRole = ({ roles, adminOf }: Principal, { session_id }: OfATenant): boolean =>
+  roles.includes("admin") || (session_id !== undefined && adminOf === session_id);
+
+/**
+ * Whether a session or a profile is within reach of somebody, who reaches
+ * nothing of another tenant.
+ *
+ * Asked ahead of every other rule, so that none can let anybody else in. Unlike
+ * the servers the Worker takes nobody for a link's holder by their name.
+ */
+export const reaches = (principal: Principal, thing: OfATenant): boolean =>
+  isOfOneTenant(memberOf(principal), thing) || (principal.tenantId === undefined && hasAdminRole(principal, thing));
+
+/** Whether somebody is an admin of a session or a profile: of all there are, of its tenant, or of it alone. */
+export const isAdminOf = (principal: Principal, thing: OfATenant): boolean =>
+  reaches(principal, thing) && hasAdminRole(principal, thing);
+
+/** Whether a session or a profile is somebody's own. */
+export const isOwnerOf = (principal: Principal, thing: OfATenant & { owner?: unknown }): boolean =>
+  isOwnerIn(memberOf(principal), { ...thing, owner: typeof thing.owner === "string" ? thing.owner : null });
+
+/** Who somebody is among the people of every tenant. */
+export const nameOf = (principal: Principal): string => identityOf(memberOf(principal));
+
+/** The claim that says which tenant somebody is of, as the hosted server has it by default. */
+const TENANT_CLAIM = "tenant_id";
+
+/**
+ * The tenant that a token says somebody is of, or nothing if it is of none.
+ *
+ * @throws {JwtValidationError} For one that is said and is no tenant's name:
+ *   without it they would be somebody else.
+ */
+export function tenantOf(claims: unknown): string | undefined {
+  const said = pyStrip(pyStr(claim(claims, TENANT_CLAIM) ?? ""));
+  const tenant = canonicalTenantId(said);
+  if (said !== "" && tenant === undefined) {
+    throw new JwtValidationError(`invalid ${TENANT_CLAIM} claim`);
+  }
+  return tenant;
+}
 
 /** The claim by which an issuer confines an admin to one session. */
 const ADMIN_SESSION_SCOPE_CLAIM = "admin_session_scope";

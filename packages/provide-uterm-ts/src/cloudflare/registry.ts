@@ -46,6 +46,8 @@ export interface SessionMeta {
   connector_type?: string;
   tags?: string[];
   owner?: string | null;
+  /** The tenant that it is of. It and its owner are said by who makes it, and by nobody else. */
+  tenant_id?: string | null;
   visibility?: string;
   /** The page that guests of a tunnel are sent to. */
   share_page?: string;
@@ -137,6 +139,19 @@ export async function readKvSession(
     return undefined;
   }
   return parseEntry(raw);
+}
+
+/** The same for whoever may write over it. What is no entry is nobody's. @throws Whatever the store does. */
+export async function readIfEntry(
+  kv: SessionRegistryKV | undefined,
+  sessionId: string,
+): Promise<Record<string, unknown> | undefined> {
+  return await readKvSession(kv, sessionId).catch((error: unknown) => {
+    if (error instanceof SyntaxError) {
+      return undefined;
+    }
+    throw error;
+  });
 }
 
 /** @throws SyntaxError if it is no entry. */
@@ -246,7 +261,14 @@ export async function updateKvSession(
     tags: meta.tags ?? [],
   };
   const entry = isDescribed(meta)
-    ? { ...existing, ...status, ...description, owner: meta.owner ?? null, visibility: meta.visibility }
+    ? {
+        ...existing,
+        ...status,
+        ...description,
+        owner: meta.owner ?? null,
+        ...(meta.tenant_id && { tenant_id: meta.tenant_id }),
+        visibility: meta.visibility,
+      }
     : { ...existing, ...description, ...existing, ...status };
 
   const written = JSON.stringify(entry);

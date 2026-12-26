@@ -16,6 +16,8 @@ import { parseJson } from "../control-channel/index.ts";
 import { bodyProblem, readText } from "./body.ts";
 import type { GlobalHandler } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
+import { reaches } from "./jwt.ts";
+import { readIfEntry } from "./registry.ts";
 import { wallNow } from "./workerd.ts";
 
 const FIELDS = { event: "string", username: "string", tty: "string", mode: "string" } as const;
@@ -30,7 +32,7 @@ const refused = (status: number, error: string, more: Record<string, unknown> = 
   jsonResponse({ error, ...more }, status);
 
 /** Take note of a login, or of its end. */
-export const ingestPamEvent: GlobalHandler = async ({ request, env }) => {
+export const ingestPamEvent: GlobalHandler = async ({ request, env, principal }) => {
   const text = await readText(request);
   if (text === undefined) {
     return refused(413, "request body too large");
@@ -55,9 +57,17 @@ export const ingestPamEvent: GlobalHandler = async ({ request, env }) => {
 
   const sessionId = `pam-${username}-${ttySlug(tty ?? "")}`;
   const key = `session:${sessionId}`;
+  const there = await readIfEntry(env.SESSION_REGISTRY, sessionId);
+  const isTheirs = there === undefined || reaches(principal, { ...there, session_id: sessionId });
   if (event === "close") {
-    await env.SESSION_REGISTRY?.delete(key);
+    // The login of another tenant's host has not ended.
+    if (isTheirs) {
+      await env.SESSION_REGISTRY?.delete(key);
+    }
     return jsonResponse({ ok: true, session_id: sessionId, action: "deleted" });
+  }
+  if (!isTheirs) {
+    return refused(409, `session already exists: ${sessionId}`);
   }
   const entry = {
     session_id: sessionId,
@@ -72,6 +82,7 @@ export const ingestPamEvent: GlobalHandler = async ({ request, env }) => {
     recording_enabled: false,
     recording_available: false,
     owner: username,
+    tenant_id: principal.tenantId ?? null,
     visibility: "operator",
     last_error: null,
     hijacked: false,

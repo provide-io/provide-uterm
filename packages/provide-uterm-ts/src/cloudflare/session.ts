@@ -26,12 +26,14 @@ import {
   type BrowserRole,
   browserRole,
   encodeAttachment,
+  isOutsider,
   type SocketIdentity,
   type SocketKind,
   socketKind,
 } from "./attachment.ts";
 import type { CloudflareConfig } from "./config.ts";
 import { FlowController, type FlowDecision, PAUSE, RESUME } from "./flow-control.ts";
+import { seenFromOutside } from "./outsiders.ts";
 import { KV_REFRESH_S, updateKvSession } from "./registry.ts";
 import { SessionEntry } from "./session-entry.ts";
 import { isAShell } from "./session-id.ts";
@@ -77,6 +79,12 @@ const TAKEN_OVER = 4409;
 
 /** What is put away in the place of a worker's generation while a shell runs. No worker has it. */
 const SHELL_GENERATION = "ushell";
+
+/** A frame as an outsider is sent it, if it is for one. */
+function wireFromOutside(frame: Record<string, unknown>): string | undefined {
+  const seen = seenFromOutside(String(frame.type), frame);
+  return seen && frameForWire(seen);
+}
 
 /** What a browser is counted against. */
 interface BrowserLimits {
@@ -205,6 +213,11 @@ export class Session {
     return this.leaseOf(socket) !== undefined;
   }
 
+  /** Whether this browser and the others learn of each other. */
+  meets(socket: RuntimeSocket): boolean {
+    return this.entry.presence && !isOutsider(socket);
+  }
+
   /** Whether this is the worker that is listened to. */
   isCurrentWorker(socket: RuntimeSocket): boolean {
     const generation = attachmentFields(socket).worker_generation;
@@ -228,16 +241,21 @@ export class Session {
   /**
    * Accept a socket and tell it, and everybody else, what it is there for.
    *
-   * @param tunnel Whether this worker is the agent of a tunnel.
+   * @param as Whether this worker is the agent of a tunnel, or this browser there to watch only.
    * @returns Whether it was taken. A worker is not when the session is hijacked
    *   and it cannot be told so.
    */
-  async join(socket: RuntimeSocket, kind: SocketKind, role: BrowserRole, tunnel = false): Promise<boolean> {
+  async join(
+    socket: RuntimeSocket,
+    kind: SocketKind,
+    role: BrowserRole,
+    as: Pick<SocketIdentity, "tunnel" | "outsider"> = {},
+  ): Promise<boolean> {
     this.#ctx.acceptWebSocket(socket);
     const { resume_enabled: resumeEnabled, resume_ttl_s: resumeTtlS } = this.config;
     const resumeToken = kind === "browser" && resumeEnabled ? randomId(RESUME_TOKEN_BYTES) : undefined;
-    this.attach(socket, kind, role, randomId(), { resumeToken });
-    if (kind === "worker" && !this.#installWorker(socket, tunnel)) {
+    this.attach(socket, kind, role, randomId(), { resumeToken, ...as });
+    if (kind === "worker" && !this.#installWorker(socket, as)) {
       return false;
     }
     // Its shell starts once this browser was told of the session.
@@ -253,7 +271,7 @@ export class Session {
       browserRole: role,
       workerCurrent: true,
       inputMode: this.state.inputMode,
-      presence: this.entry.presence,
+      presence: this.meets(socket),
       workerOnline: this.online || starts,
       alreadyInitialized: false,
       resumeEnabled,
@@ -307,7 +325,7 @@ export class Session {
       deleted: this.state.deleted,
       workerId: this.state.workerId,
       wsId: wsKey(socket),
-      presence: this.entry.presence,
+      presence: this.meets(socket),
       heldHijack: this.holdsHijack(socket),
       resumeToken: this.registry.resumeTokens.get(wsKey(socket)),
       workerCurrent: role === "worker" && this.isCurrentWorker(socket),
@@ -430,9 +448,9 @@ export class Session {
   }
 
   /** Make this the worker that is listened to, in the place of any other. */
-  #installWorker(socket: RuntimeSocket, tunnel: boolean): boolean {
+  #installWorker(socket: RuntimeSocket, as: Pick<SocketIdentity, "tunnel">): boolean {
     const generation = randomId();
-    this.attach(socket, "worker", "admin", `worker-${generation}`, { workerGeneration: generation, tunnel });
+    this.attach(socket, "worker", "admin", `worker-${generation}`, { ...as, workerGeneration: generation });
     const active = this.state.hijack.session;
     if (active !== undefined) {
       const lease = Math.max(1, Math.trunc(active.leaseExpiresAt - monotonicNow()));
@@ -481,7 +499,11 @@ export class Session {
     } else {
       this.registry.hijackOwners.set(id, hijackId);
     }
-    this.attach(socket, "browser", role, id, { resumeToken: this.registry.resumeTokens.get(id), hijackId });
+    this.attach(socket, "browser", role, id, {
+      resumeToken: this.registry.resumeTokens.get(id),
+      hijackId,
+      outsider: isOutsider(socket),
+    });
   }
 
   /** End a hijack and let the worker go on. */
@@ -531,14 +553,16 @@ export class Session {
     // Who gets output again needs the screen first, to which this is added.
     this.applyFlow();
     const message = frameForWire(frame);
+    let fromOutside: string | undefined;
     const size = Buffer.byteLength(message);
     if (size > this.config.limits.max_buffer_bytes) {
       console.warn(`frame of ${size} bytes is over the buffer limit worker_id=${this.state.workerId}`);
       return;
     }
     for (const socket of this.browsers) {
-      if (socket !== except && this.#hasRoomFor(socket, frame.type)) {
-        this.#sendBrowser(socket, message);
+      const its = isOutsider(socket) ? (fromOutside ??= wireFromOutside(frame)) : message;
+      if (its !== undefined && socket !== except && this.#hasRoomFor(socket, frame.type)) {
+        this.#sendBrowser(socket, its);
       }
     }
     this.applyFlow();
@@ -691,10 +715,11 @@ export class Session {
 
   /** Tell an arriving browser who else is there. */
   #sendPresence(socket: RuntimeSocket): void {
-    if (!this.entry.presence) {
+    if (!this.meets(socket)) {
       return;
     }
-    const ids = this.registry.presenceIds({ exclude: socket, liveSockets: () => this.browsers });
+    const people = this.browsers.filter((other) => !isOutsider(other));
+    const ids = this.registry.presenceIds({ exclude: socket, liveSockets: () => people });
     this.send(socket, {
       type: "presence_sync",
       users: ids.map((id) => ({ user_id: id })),

@@ -21,7 +21,7 @@ import { hashToken } from "../tunnel/token-hash.ts";
 import { readBody } from "./body.ts";
 import { type GlobalHandler, type GlobalRequest, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
-import { isAdminOf } from "./jwt.ts";
+import { isAdminOf, isOwnerOf, reaches } from "./jwt.ts";
 import { readKvSession, type SessionRegistryKV, sessionKey } from "./registry.ts";
 import { isAShell } from "./session-id.ts";
 import { tellSession } from "./session-stub.ts";
@@ -133,6 +133,7 @@ const createTunnel: GlobalHandler = async (asked) => {
     recording_enabled: true,
     recording_available: false,
     owner: asked.principal.subjectId,
+    tenant_id: asked.principal.tenantId ?? null,
     visibility: "private",
     last_error: null,
     hijacked: false,
@@ -160,6 +161,8 @@ async function announce({ env, request }: GlobalRequest, entry: Record<string, u
   }
 }
 
+const notThere = (): Response => jsonResponse({ error: "not found" }, 404);
+
 /** Change a tunnel's entry, for its owner or an admin. */
 const changing =
   (change: (entry: Record<string, unknown>, asked: GlobalRequest) => Record<string, unknown>): GlobalHandler =>
@@ -178,12 +181,17 @@ const changing =
         ? jsonResponse({ error: "corrupt entry" }, 500)
         : jsonResponse({ error: "registry_unavailable" }, 503);
     }
-    if (entry !== undefined && entry.owner !== principal.subjectId && !isAdminOf(principal, id)) {
+    const session = { ...entry, session_id: id };
+    // Whoever is of another tenant learns of no more than what everybody may see.
+    if (entry === undefined || (!reaches(principal, session) && entry.visibility !== "public")) {
+      return notThere();
+    }
+    if (!isOwnerOf(principal, session) && !isAdminOf(principal, session)) {
       return jsonResponse({ error: "forbidden" }, 403);
     }
     // A session that is no tunnel has no tokens, and gets none here.
-    if (entry?.tunnel_type === undefined) {
-      return jsonResponse({ error: "not found" }, 404);
+    if (entry.tunnel_type === undefined) {
+      return notThere();
     }
     const answer = change(entry, asked);
     entry.credentials_at = wallNow();

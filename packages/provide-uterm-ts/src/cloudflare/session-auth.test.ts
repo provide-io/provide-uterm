@@ -8,7 +8,6 @@ import { loadGolden } from "../testing/golden.ts";
 import type { JwtConfig } from "./index.ts";
 import {
   browserRoleForRequest,
-  browserSubjectForRequest,
   defaultConfig,
   elevateOwner,
   JwtValidationError,
@@ -17,6 +16,7 @@ import {
   type SessionAuthContext,
   shareCookieName,
   shareRoleForRequest,
+  whoSignedIn,
 } from "./index.ts";
 
 interface AuthGolden {
@@ -242,7 +242,7 @@ describe("the role a caller acts with", () => {
   it("asks nobody about a token that is not there", async () => {
     const decode = vi.fn(refusing);
     expect(await browserRoleForRequest(request(), context(), decode, NOW)).toBe("viewer");
-    expect(await browserSubjectForRequest(request(), context(), decode)).toBeUndefined();
+    expect(await whoSignedIn(request(), context(), decode)).toBeUndefined();
     expect(decode).not.toHaveBeenCalled();
   });
 
@@ -272,23 +272,26 @@ describe("the role a caller acts with", () => {
   });
 });
 
-describe("the subject a caller is", () => {
+describe("whoever signed in", () => {
   it("is nobody in an open mode", async () => {
     // Inventing one would make every session look owned.
     const open = context({ jwt: { ...defaultConfig().jwt, mode: "none" } as JwtConfig });
     const bearer = request({ Authorization: "Bearer t" });
-    expect(await browserSubjectForRequest(bearer, open, decoder({ subjectId: "u1", roles: [] }))).toBeUndefined();
+    expect(await whoSignedIn(bearer, open, decoder({ subjectId: "u1", roles: [] }))).toBeUndefined();
   });
 
-  it("is the token's subject", async () => {
+  it("is whom the token names", async () => {
     const bearer = request({ Authorization: "Bearer t" });
-    expect(await browserSubjectForRequest(bearer, context(), decoder({ subjectId: "u1", roles: [] }))).toBe("u1");
+    expect(await whoSignedIn(bearer, context(), decoder({ subjectId: "u1", roles: [] }))).toEqual({
+      subjectId: "u1",
+      roles: [],
+    });
   });
 
   it("is nobody without a token, or with one that will not validate", async () => {
-    expect(await browserSubjectForRequest(request(), context(), refusing)).toBeUndefined();
+    expect(await whoSignedIn(request(), context(), refusing)).toBeUndefined();
     const bearer = request({ Authorization: "Bearer t" });
-    expect(await browserSubjectForRequest(bearer, context(), refusing)).toBeUndefined();
+    expect(await whoSignedIn(bearer, context(), refusing)).toBeUndefined();
   });
 
   it("lets a failure that is not a validation failure through", async () => {
@@ -296,7 +299,7 @@ describe("the subject a caller is", () => {
     const broken = async (): Promise<Principal> => {
       throw new Error("jwks unreachable");
     };
-    await expect(browserSubjectForRequest(bearer, context(), broken)).rejects.toThrow(/jwks unreachable/);
+    await expect(whoSignedIn(bearer, context(), broken)).rejects.toThrow(/jwks unreachable/);
   });
 
   it("does not consult a share cookie", async () => {
@@ -304,6 +307,6 @@ describe("the subject a caller is", () => {
     // name, and naming the session's owner would make a shared link look like
     // its owner.
     const shared = withCookie(golden.control_token);
-    expect(await browserSubjectForRequest(shared, context(), refusing)).toBeUndefined();
+    expect(await whoSignedIn(shared, context(), refusing)).toBeUndefined();
   });
 });

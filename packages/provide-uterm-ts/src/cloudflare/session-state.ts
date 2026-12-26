@@ -58,6 +58,7 @@ function defaultMeta(workerId: string): SessionMeta {
     created_at: 0,
     tags: [],
     owner: null,
+    tenant_id: null,
   };
 }
 
@@ -182,6 +183,7 @@ export class SessionState {
       tags: said.tags || [],
       visibility: said.visibility as string,
       owner: said.owner ?? null,
+      tenant_id: said.tenant_id ?? null,
     };
   }
 

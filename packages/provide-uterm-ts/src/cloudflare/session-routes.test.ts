@@ -23,6 +23,7 @@ afterEach(() => {
 const ENTRY = {
   display_name: "one",
   owner: "ann",
+  tenant_id: null,
   visibility: "private",
   tags: ["x"],
   created_at: 5,
@@ -42,6 +43,7 @@ const STATUS = {
   recording_enabled: true,
   recording_available: false,
   owner: "ann",
+  tenant_id: null,
   visibility: "private",
   last_error: null,
   hijacked: false,
@@ -224,6 +226,7 @@ describe("the status", () => {
         connector_type: "unknown",
         tags: [],
         owner: null,
+        tenant_id: null,
         visibility: "private",
         connected: true,
         lifecycle_state: "running",

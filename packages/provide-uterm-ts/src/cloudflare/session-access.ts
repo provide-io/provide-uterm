@@ -15,14 +15,16 @@ import { pyStr } from "../pycompat/index.ts";
 import type { BrowserRole } from "./attachment.ts";
 import { readText } from "./body.ts";
 import { jsonResponse } from "./http.ts";
+import { isOwnerOf, nameOf, reaches } from "./jwt.ts";
 import { decodeJwt } from "./jwt-verify.ts";
 import type { SessionMeta } from "./registry.ts";
 import type { Session } from "./session.ts";
 import {
   browserRoleForRequest,
-  browserSubjectForRequest,
   type SessionAuthContext,
+  sessionOf,
   shareRoleForRequest,
+  whoSignedIn,
 } from "./session-auth.ts";
 import { requestJson } from "./session-io.ts";
 import { wallNow } from "./workerd.ts";
@@ -30,12 +32,19 @@ import { wallNow } from "./workerd.ts";
 /** Somebody who was let in. */
 export interface Caller {
   role: BrowserRole;
-  /** Who it is, if they signed in. */
-  subject: string | undefined;
+  /** Who it is among the people of every tenant, if they signed in. */
+  name: string | undefined;
+  /** Whether the session is their own. */
+  owner: boolean;
   /** Whether the role is that of a link to this session, and not their own. */
   guest: boolean;
   /** Whether they signed in as an admin of the session, whatever link they hold. */
   admin: boolean;
+  /**
+   * Whether they are there to watch only: a session for everybody, of a tenant
+   * that is not theirs. They neither meet the people in it nor learn of them.
+   */
+  outsider: boolean;
 }
 
 /** What a session's routes have to go by. */
@@ -59,28 +68,22 @@ export async function callerOf(request: Request, context: SessionAuthContext): P
   const guest = shareRoleForRequest(request, context, now) !== undefined;
   const role = (await browserRoleForRequest(request, context, decodeJwt, now)) as BrowserRole;
   const withoutLinks = { ...context, controlTokenHash: undefined, shareTokenHash: undefined };
+  const principal = await whoSignedIn(request, context, decodeJwt);
+  const session = sessionOf(context);
   return {
     guest,
     role,
-    subject: await browserSubjectForRequest(request, context, decodeJwt),
+    name: principal && nameOf(principal),
+    owner: principal !== undefined && isOwnerOf(principal, session),
+    outsider: !(guest || (principal !== undefined && reaches(principal, session))),
     admin: (await browserRoleForRequest(request, withoutLinks, decodeJwt, now)) === "admin",
   };
 }
 
-/** Whether a session is somebody's own. */
-function owns({ subject }: Caller, { owner }: SessionMeta): boolean {
-  return subject !== undefined && subject === owner;
-}
-
-/** Whether somebody may see what is in a session, over a socket or by asking. */
-export function mayRead(caller: Caller, meta: SessionMeta): boolean {
-  const { visibility } = meta;
+/** Whether somebody may see what is in a session, over a socket or by asking. An outsider has no role in it. */
+export function mayRead({ guest, role, owner }: Caller, { visibility }: SessionMeta): boolean {
   return (
-    visibility === "public" ||
-    caller.guest ||
-    caller.role === "admin" ||
-    (visibility === "operator" && caller.role === "operator") ||
-    owns(caller, meta)
+    visibility === "public" || guest || role === "admin" || (visibility === "operator" && role === "operator") || owner
   );
 }
 
@@ -91,8 +94,8 @@ export function mayRead(caller: Caller, meta: SessionMeta): boolean {
  * for nothing here, neither for its holder nor against them: a control link is
  * for typing in the session, not for giving it away.
  */
-export function mayChange(caller: Caller, meta: SessionMeta): boolean {
-  return caller.admin || owns(caller, meta);
+export function mayChange({ admin, owner }: Caller): boolean {
+  return admin || owner;
 }
 
 /** That something is not done, as the caller is told. */
@@ -119,9 +122,16 @@ export function requireAdmin({ role }: Caller): void {
   }
 }
 
+/** Turn away whoever is there to watch only, and has no part in what was. */
+export function requirePart({ outsider }: Caller): void {
+  if (outsider) {
+    throw new Refusal(403, "forbidden");
+  }
+}
+
 /** Turn away whoever may only look on. */
-export function requireChange({ session, caller }: SessionRequest, error = "owner or admin role required"): void {
-  if (!mayChange(caller, session.state.meta)) {
+export function requireChange({ caller }: SessionRequest, error = "owner or admin role required"): void {
+  if (!mayChange(caller)) {
     throw new Refusal(403, error);
   }
 }

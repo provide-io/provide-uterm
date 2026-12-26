@@ -14,9 +14,11 @@ import { extractPromptId } from "../hub/rest-helpers.ts";
 import { pyStr } from "../pycompat/index.ts";
 import { defaultRedactionRules, redactStructure, StreamRedactor } from "../redaction/index.ts";
 import { dispatchApiRoute } from "./api-dispatch.ts";
+import { TENANT_GIVEN } from "./body.ts";
 import { downloadRecording, events, recording, recordingEntries, streamEvents, watchEvents } from "./event-routes.ts";
 import { handleHijackRequest, setInputMode } from "./hijack-routes.ts";
 import { jsonResponse, notFound } from "./http.ts";
+import { recordFromOutside } from "./outsiders.ts";
 import type { SessionMeta } from "./registry.ts";
 import type { Session } from "./session.ts";
 import {
@@ -56,13 +58,15 @@ function statusOf({ state, online }: Session): Record<string, unknown> {
     recording_enabled: true,
     recording_available: state.store.currentEventSeq(workerId) > 0,
     owner: meta.owner,
+    tenant_id: meta.tenant_id,
     visibility: meta.visibility ?? "private",
     last_error: null,
     hijacked: state.hijack.session !== undefined,
   };
 }
 
-const status: SessionHandler = async ({ session }) => jsonResponse(statusOf(session));
+const status: SessionHandler = async ({ session, caller }) =>
+  jsonResponse(caller.outsider ? recordFromOutside(statusOf(session)) : statusOf(session));
 
 /** The last screen. */
 const snapshot: SessionHandler = async ({ session: { state } }) =>
@@ -94,7 +98,11 @@ const update: SessionHandler = async (asked) => {
   requireChange(asked);
   const { session, request } = asked;
   const { state, entry } = session;
-  const fields = Object.entries(await readPayload(request));
+  const payload = await readPayload(request);
+  if (Object.hasOwn(payload, "tenant_id")) {
+    throw new Refusal(422, TENANT_GIVEN);
+  }
+  const fields = Object.entries(payload);
   const unsupported = fields.map(([name]) => name).filter((name) => !Object.hasOwn(EDITABLE, name));
   if (fields.length === 0 || unsupported.length > 0) {
     throw new Refusal(422, "unsupported session update fields", { fields: unsupported.sort() });

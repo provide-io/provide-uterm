@@ -76,9 +76,9 @@ function leaseSeconds(payload: Payload): number {
 }
 
 /** Turn away whoever is not the one that is known to have taken the hijack. */
-function requireOwn(session: Session, { subject }: Caller): void {
+function requireOwn(session: Session, { name }: Caller): void {
   const by = session.state.hijack.session?.acquiredBy ?? undefined;
-  if (by !== undefined && by !== subject) {
+  if (by !== undefined && by !== name) {
     throw new Refusal(409, "owner_mismatch");
   }
 }
@@ -91,7 +91,7 @@ function requireOwn(session: Session, { subject }: Caller): void {
  */
 function requireRelease(session: Session, caller: Caller): void {
   const by = session.state.hijack.session?.acquiredBy ?? undefined;
-  if (by !== undefined && by !== caller.subject && !mayChange(caller, session.state.meta)) {
+  if (by !== undefined && by !== caller.name && !mayChange(caller)) {
     throw new Refusal(403, "not_lease_owner");
   }
 }
@@ -140,12 +140,12 @@ const acquire: HijackHandler = async (asked) => {
     }
     const active = state.hijack.session;
     // Of the same name, but not known to be the same caller.
-    if (active?.owner === owner && (active.acquiredBy ?? undefined) !== caller.subject) {
+    if (active?.owner === owner && (active.acquiredBy ?? undefined) !== caller.name) {
       throw new Refusal(409, "owner_mismatch");
     }
     const result = state.hijack.acquire(owner, leaseS);
     const lease = granted(result);
-    lease.acquiredBy = caller.subject;
+    lease.acquiredBy = caller.name;
     state.persistLease(lease);
     // One that holds already is not told again.
     if (!result.isRenewal && !(await session.controlWorker("pause", owner, leaseS))) {
@@ -288,7 +288,7 @@ const snapshot: HijackHandler = async (asked) => {
 /** What happened since the caller last asked. */
 const events: HijackHandler = async (asked) => {
   const end = requireId(asked);
-  return { ...about(asked, asked.hijackId), ...eventPage(asked.session, asked.url.searchParams), ...end };
+  return { ...about(asked, asked.hijackId), ...eventPage(asked, asked.url.searchParams), ...end };
 };
 
 /** Say who may type: whoever holds the hijack, or everybody but a viewer. */

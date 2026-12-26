@@ -8,6 +8,9 @@ import { describe, expect, it } from "vitest";
 import { golden, NOW, rowCount, store, tables, withoutDeleted } from "../testing/cf-store-harness.ts";
 import { type SessionMetaRecord, type SqlExecutor, SqliteStateStore } from "./index.ts";
 
+/** The corpus is from before sessions had a tenant at the edge. */
+const OF_NO_TENANT = { tenant_id: null };
+
 describe("setting up the tables", () => {
   it("creates everything a session needs", () => {
     const { db } = store();
@@ -22,7 +25,8 @@ describe("setting up the tables", () => {
       const columns = (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(
         (row) => row.name,
       );
-      expect(columns).toStrictEqual(golden.columns[table]);
+      const more = table === "session_meta" ? Object.keys(OF_NO_TENANT) : [];
+      expect(columns).toStrictEqual([...(golden.columns[table] as string[]), ...more]);
     }
   });
 
@@ -45,14 +49,24 @@ describe("setting up the tables", () => {
        lease_expires_at REAL, last_snapshot_json TEXT, event_seq INTEGER NOT NULL DEFAULT 0,
        updated_at REAL NOT NULL)`,
     );
+    db.exec(
+      `CREATE TABLE session_meta (worker_id TEXT PRIMARY KEY, display_name TEXT NOT NULL DEFAULT '',
+       connector_type TEXT NOT NULL DEFAULT 'unknown', created_at REAL NOT NULL DEFAULT 0,
+       tags_json TEXT NOT NULL DEFAULT '[]', visibility TEXT NOT NULL DEFAULT 'public', owner TEXT)`,
+    );
     const exec: SqlExecutor = (sql, ...params) =>
       db.prepare(sql).all(...(params as never[])) as Array<Record<string, unknown>>;
-    new SqliteStateStore(exec).migrate();
+    const subject = new SqliteStateStore(exec);
+    subject.migrate();
     const columns = (db.prepare("PRAGMA table_info(session_state)").all() as Array<{ name: string }>).map(
       (row) => row.name,
     );
     expect(columns).toContain("input_mode");
     expect(columns).toContain("deleted_at");
+    for (const tenant_id of ["acme", "globex"]) {
+      subject.saveSessionMeta("w1", { tenant_id });
+      expect(subject.loadSessionMeta("w1")?.tenant_id).toBe(tenant_id);
+    }
   });
 });
 
@@ -73,7 +87,7 @@ describe("what a session says about itself", () => {
     subject.saveSessionMeta("w1", record.meta);
     const loaded = subject.loadSessionMeta("w1");
     const { created_at, ...rest } = loaded as SessionMetaRecord;
-    expect(rest).toStrictEqual(record.loaded);
+    expect(rest).toStrictEqual({ ...record.loaded, ...OF_NO_TENANT });
     if (record.created_at !== null) {
       expect(created_at).toBe(record.created_at);
     }
@@ -122,7 +136,7 @@ describe("what a session says about itself", () => {
     subject.saveSessionMeta("w1", { display_name: "first", created_at: 1.0 });
     subject.saveSessionMeta("w1", { display_name: "second", created_at: 2.0 });
     subject.saveSessionMeta("w2", { display_name: "other", created_at: 3.0 });
-    expect(subject.loadSessionMeta("w1")).toStrictEqual(golden.meta_upsert.loaded);
+    expect(subject.loadSessionMeta("w1")).toStrictEqual({ ...golden.meta_upsert.loaded, ...OF_NO_TENANT });
     expect(rowCount(db, "session_meta")).toBe(golden.meta_upsert.rows);
   });
 
@@ -157,6 +171,7 @@ describe("what a session says about itself", () => {
       tags: [],
       visibility: "private",
       owner: null,
+      tenant_id: null,
     });
   });
 });

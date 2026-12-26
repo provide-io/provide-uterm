@@ -26,6 +26,7 @@ import {
   JwtValidationError,
   type Principal,
   parseJwtParts,
+  tenantOf,
   validateClaims,
 } from "./jwt.ts";
 
@@ -331,9 +332,11 @@ export async function decodeJwt(token: string, config: JwtConfig, deps: DecodeJw
   // Admin only where the deployment opted in: a bare common name is too weak
   // a signal to grant it automatically.
   const roles = isServiceToken && config.jwt_service_token_admin ? ["admin"] : extractRoles(claims, config);
+  const tenantId = tenantOf(claims);
+  const who = { subjectId: subject, ...(tenantId !== undefined && { tenantId }) };
   const scope = adminSessionScope(claims);
   if (scope === undefined || !roles.includes("admin")) {
-    return { subjectId: subject, roles };
+    return { ...who, roles };
   }
-  return { subjectId: subject, roles: roles.filter((role) => role !== "admin"), adminOf: scope };
+  return { ...who, roles: roles.filter((role) => role !== "admin"), adminOf: scope };
 }

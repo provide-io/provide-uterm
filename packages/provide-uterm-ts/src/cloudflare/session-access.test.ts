@@ -6,30 +6,76 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ENV, request, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
 import { hashToken } from "../tunnel/index.ts";
-import { type Caller, callerOf, configFromEnv, mayChange, mayRead, type SessionMeta } from "./index.ts";
+import {
+  type Caller,
+  callerOf,
+  configFromEnv,
+  mayChange,
+  mayRead,
+  type SessionAuthContext,
+  SessionEntry,
+  sessionAuthContext,
+} from "./index.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-const viewer = (subject?: string): Caller => ({ role: "viewer", subject, guest: false, admin: false });
-const sessionOf = (owner: unknown): SessionMeta => ({ owner, visibility: "private" }) as SessionMeta;
+const NOBODY: Caller = {
+  role: "viewer",
+  name: undefined,
+  owner: false,
+  guest: false,
+  admin: false,
+  outsider: false,
+};
+
+const contextOf = (owner?: string, tenantId?: string): SessionAuthContext => ({
+  ...sessionAuthContext("s1", configFromEnv(ENV), new SessionEntry(undefined), { owner: owner ?? null }),
+  tenantId,
+});
+
+const callerWith = async (context: SessionAuthContext, ...who: Parameters<typeof tokenFor>): Promise<Caller> =>
+  await callerOf(request("/", { token: await tokenFor(...who) }), context);
 
 describe("a session's owner", () => {
-  it("is nobody else, and no guest of a session that has none", () => {
-    expect(mayRead(viewer("ann"), sessionOf("ann"))).toBe(true);
-    expect(mayChange(viewer("ann"), sessionOf("ann"))).toBe(true);
-    for (const [subject, owner] of [
-      ["bob", "ann"],
-      [undefined, "ann"],
-      [undefined, undefined],
-      [undefined, null],
+  it("is nobody else, and no guest of a session that has none", async () => {
+    await stubWorkerd();
+    const ann = await callerWith(contextOf("ann"), "ann", ["viewer"]);
+    expect(ann).toEqual({ ...NOBODY, role: "operator", name: "/ann", owner: true });
+    expect([mayRead(ann, { visibility: "private" }), mayChange(ann)]).toEqual([true, true]);
+    for (const caller of [
+      await callerWith(contextOf("ann"), "bob", ["viewer"]),
+      await callerWith(contextOf(), "ann", ["viewer"]),
+      await callerOf(request("/"), contextOf("ann")),
     ]) {
-      const caller = viewer(subject ?? undefined);
-      expect(mayRead(caller, sessionOf(owner))).toBe(false);
-      expect(mayChange(caller, sessionOf(owner))).toBe(false);
+      expect([mayRead(caller, { visibility: "private" }), mayChange(caller)]).toEqual([false, false]);
     }
+  });
+
+  it("is one of its tenant, whose namesakes are outsiders", async () => {
+    await stubWorkerd();
+    const context = contextOf("ann", "acme");
+    const own = { tenant_id: "acme" };
+    expect(await callerWith(context, "ann", ["viewer"], own)).toEqual({
+      ...NOBODY,
+      role: "operator",
+      name: "acme/ann",
+      owner: true,
+    });
+    expect(await callerWith(context, "ann", ["operator"])).toEqual({ ...NOBODY, name: "/ann", outsider: true });
+    expect(await callerWith(context, "ann", ["admin"], { tenant_id: "globex" })).toEqual({
+      ...NOBODY,
+      name: "globex/ann",
+      outsider: true,
+    });
+    expect(await callerWith(context, "root", ["admin"])).toEqual({
+      ...NOBODY,
+      role: "admin",
+      name: "/root",
+      admin: true,
+    });
   });
 });
 
@@ -42,6 +88,6 @@ describe("a guest who also signed in", () => {
       headers: { Cookie: "uterm_tunnel_s1=guest" },
     });
     const context = { workerId: "s1", jwt, shareTokenHash: hashToken("guest"), owner: "ann" };
-    expect(await callerOf(asked, context)).toEqual({ guest: true, role: "viewer", subject: undefined, admin: false });
+    expect(await callerOf(asked, context)).toEqual({ ...NOBODY, guest: true });
   });
 });

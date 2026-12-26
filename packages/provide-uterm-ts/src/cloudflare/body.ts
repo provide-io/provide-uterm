@@ -17,6 +17,9 @@ import { jsonResponse } from "./http.ts";
 /** The most of a body that is read, in bytes. */
 export const MAX_BODY_BYTES = 65_536;
 
+/** What whoever says of which tenant something is to be is told. That goes by who makes it. */
+export const TENANT_GIVEN = "tenant_id is server-assigned and cannot be supplied";
+
 const isString = (value: unknown): boolean => typeof value === "string";
 
 /** `true` is no port here, nor is one that is out of range. */
@@ -47,6 +50,9 @@ export type Body =
 export function bodyProblem(body: unknown, fields: BodyFields): string | undefined {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return "request body must be a JSON object";
+  }
+  if (Object.hasOwn(body, "tenant_id")) {
+    return TENANT_GIVEN;
   }
   for (const [name, kind] of Object.entries(fields)) {
     const value = (body as Record<string, unknown>)[name] ?? undefined;

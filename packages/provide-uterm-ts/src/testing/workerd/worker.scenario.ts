@@ -126,6 +126,40 @@ describe("a session", () => {
     expect(await worker.close()).toMatchObject({ code: 1000 });
   });
 
+  it("belongs to the tenant of its maker, and shows others no more than the screen", async () => {
+    const of = async (tenant: string, role = "admin") => ({
+      token: await tokenFor(`${role}-1`, [role], { tenant_id: tenant }),
+    });
+    const asked = { method: "POST", body: { connector_type: "shell" }, ...(await of("acme", "operator")) };
+    const { session_id: id, tenant_id } = (await (await app.ask("/api/connect", asked)).json()) as {
+      session_id: string;
+      tenant_id: string;
+    };
+    expect(tenant_id).toBe("acme");
+    const statuses = async (path: string) => [
+      (await app.ask(path, await of("acme"))).status,
+      (await app.ask(path, await of("globex"))).status,
+      (await app.ask(path, await admin())).status,
+    ];
+    expect(await statuses(`/api/sessions/${id}`)).toEqual([200, 403, 200]);
+    expect(await (await app.ask("/api/sessions", await of("globex"))).text()).not.toContain(id);
+
+    const shared = { method: "PATCH", body: { visibility: "public" }, ...(await of("acme")) };
+    expect((await app.ask(`/api/sessions/${id}`, shared)).status).toBe(200);
+    const worker = await workerOf(id);
+    const outsider = await browserOf(id, await of("globex"));
+    expect(await outsider.next("hello")).toMatchObject({ role: "viewer" });
+    worker.say({ type: "snapshot", screen: "seen" });
+    expect(await outsider.next("snapshot")).toMatchObject({ screen: "seen" });
+    expect(await (await app.ask(`/api/sessions/${id}`, await of("globex"))).json()).toMatchObject({
+      owner: null,
+      tenant_id: null,
+    });
+    expect(await statuses(`/api/sessions/${id}/recording`)).toEqual([200, 403, 200]);
+    await outsider.close();
+    await worker.close();
+  });
+
   it("is made, and is its maker's", async () => {
     const response = await app.ask("/api/connect", {
       method: "POST",

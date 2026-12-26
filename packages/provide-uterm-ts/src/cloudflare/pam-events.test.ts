@@ -48,6 +48,7 @@ describe("a login on another host", () => {
       recording_enabled: false,
       recording_available: false,
       owner: "alice",
+      tenant_id: null,
       visibility: "operator",
       last_error: null,
       hijacked: false,

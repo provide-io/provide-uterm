@@ -18,7 +18,8 @@ import { digestsMatch } from "../serverauth/digests.ts";
 import { verifyToken } from "../serverauth/index.ts";
 import type { CloudflareConfig, JwtConfig } from "./config.ts";
 import { readCookie } from "./http.ts";
-import { extractBearerOrCookie, isAdminOf, JwtValidationError, type Principal, resolveRole } from "./jwt.ts";
+import { extractBearerOrCookie, isAdminOf, JwtValidationError, type Principal, reaches, resolveRole } from "./jwt.ts";
+import type { SessionMeta } from "./registry.ts";
 import type { SessionEntry } from "./session-entry.ts";
 import { isAShell } from "./session-id.ts";
 
@@ -53,6 +54,8 @@ export interface SessionAuthContext {
   ipBinding?: boolean | undefined;
   /** The session's owner, if it has one. */
   owner?: string | undefined;
+  /** The tenant that the session is of, if any. */
+  tenantId?: string | undefined;
 }
 
 /** A request, as much of one as these decisions read. */
@@ -65,7 +68,7 @@ export function sessionAuthContext(
   workerId: string,
   { jwt, tunnel_ip_binding }: CloudflareConfig,
   { controlTokenHash, shareTokenHash, expiresAt, issuedIp }: SessionEntry,
-  owner?: string,
+  { owner, tenant_id }: Pick<SessionMeta, "owner" | "tenant_id"> = {},
 ): SessionAuthContext {
   return {
     workerId,
@@ -75,7 +78,8 @@ export function sessionAuthContext(
     expiresAt,
     issuedIp,
     ipBinding: tunnel_ip_binding,
-    owner,
+    owner: owner ?? undefined,
+    tenantId: tenant_id ?? undefined,
   };
 }
 
@@ -157,19 +161,27 @@ export function elevateOwner(jwtRole: string, owner: string | undefined, subject
   return owner !== "" && subject === owner ? "operator" : jwtRole;
 }
 
+/** The session that a decision is about, as whoever is of a tenant is judged by it. */
+export const sessionOf = ({ workerId, owner, tenantId }: SessionAuthContext) => ({
+  session_id: workerId,
+  tenant_id: tenantId,
+  owner,
+});
+
 /**
  * Whose token a request carries, if it is anybody's.
  *
- * Only a token that is not valid is nobody's. That the keys cannot be fetched,
+ * Nobody in an open mode: there is no subject to speak of, and inventing one
+ * would make every session look owned. Only a token that is not valid is nobody's. That the keys cannot be fetched,
  * say, propagates, so the caller answers 5xx rather than taking somebody for
  * one who did not sign in.
  */
-async function whoSignedIn(
+export async function whoSignedIn(
   request: AuthRequest,
   { jwt }: SessionAuthContext,
   decode: PrincipalDecoder,
 ): Promise<Principal | undefined> {
-  const token = extractBearerOrCookie(request);
+  const token = OPEN_MODES.has(jwt.mode) ? undefined : extractBearerOrCookie(request);
   if (token === undefined) {
     return undefined;
   }
@@ -187,7 +199,7 @@ async function whoSignedIn(
  * The role a caller acts with at the terminal.
  *
  * Who holds a link to the session besides signing in has the higher role of
- * the two. Everybody who gets here may look on at least, so this is role
+ * the two. Who is of another tenant at most looks on. Everybody who gets here may look on at least, so this is role
  * extraction rather than authentication.
  */
 export async function browserRoleForRequest(
@@ -205,10 +217,11 @@ export async function browserRoleForRequest(
   }
   try {
     const principal = await whoSignedIn(request, context, decode);
-    if (principal === undefined) {
+    const session = sessionOf(context);
+    if (principal === undefined || !reaches(principal, session)) {
       return FALLBACK_ROLE;
     }
-    return isAdminOf(principal, context.workerId)
+    return isAdminOf(principal, session)
       ? CONTROL_ROLE
       : elevateOwner(resolveRole(principal), context.owner, principal.subjectId);
   } catch (error) {
@@ -219,18 +232,4 @@ export async function browserRoleForRequest(
     console.warn(`sign-in beside a link not verified worker_id=${context.workerId}: ${(error as Error).message}`);
     return byLink;
   }
-}
-
-/**
- * The subject a caller is, for the per-session ownership checks.
- *
- * Nothing in an open mode: there is no subject to speak of, and inventing one
- * would make every session look owned.
- */
-export async function browserSubjectForRequest(
-  request: AuthRequest,
-  context: SessionAuthContext,
-  decode: PrincipalDecoder,
-): Promise<string | undefined> {
-  return OPEN_MODES.has(context.jwt.mode) ? undefined : (await whoSignedIn(request, context, decode))?.subjectId;
 }

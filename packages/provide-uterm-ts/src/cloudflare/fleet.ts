@@ -15,37 +15,37 @@ import { validateGlobalCapabilities } from "./api-dispatch.ts";
 import { bodyProblem, readBody, readText } from "./body.ts";
 import { createSession, type GlobalHandler, mayConnectBy, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
-import { isAdmin, isAdminOf, type Principal } from "./jwt.ts";
+import { isAdmin, isAdminOf, isOwnerOf, type Principal, reaches } from "./jwt.ts";
+import { recordFromOutside } from "./outsiders.ts";
 import { ingestPamEvent } from "./pam-events.ts";
 import { PROFILE_CAPABILITIES } from "./profiles.ts";
-import { listKeys, listKvSessions, readKvSession, SESSION_KEY_PREFIX, type SessionRegistryKV } from "./registry.ts";
+import { listKeys, listKvSessions, readIfEntry, SESSION_KEY_PREFIX, type SessionRegistryKV } from "./registry.ts";
 import { isAShell } from "./session-id.ts";
 import { deleteSession } from "./session-stub.ts";
 import { TUNNEL_CAPABILITIES } from "./tunnel-routes.ts";
 import type { WorkerEnv } from "./workerd.ts";
 
 /** Whether somebody may see that a session is there. */
-function maySee(session: Record<string, unknown>, principal: Principal): boolean {
-  const { visibility } = session;
-  const id = String(session.session_id);
+function maySee(session: Record<string, unknown> & { session_id: string }, principal: Principal): boolean {
+  const { visibility, session_id: id } = session;
+  if (isAShell(id)) {
+    return isAdmin(principal);
+  }
   return (
-    isAdmin(principal) ||
-    (!isAShell(id) &&
-      (isAdminOf(principal, id) ||
-        session.owner === principal.subjectId ||
-        visibility === "public" ||
-        (visibility === "operator" && principal.roles.includes("operator"))))
+    visibility === "public" ||
+    isAdminOf(principal, session) ||
+    isOwnerOf(principal, session) ||
+    (visibility === "operator" && principal.roles.includes("operator") && reaches(principal, session))
   );
 }
 
 /** The sessions that the caller may see. */
 const listSessions: GlobalHandler = async ({ env, principal }) => {
-  const sessions = await listKvSessions(env);
-  return jsonResponse(
-    sessions.filter((session) => maySee(session, principal)),
-    200,
-    { "X-Sessions-Scope": env.SESSION_REGISTRY === undefined ? "local" : "fleet" },
-  );
+  const sessions = (await listKvSessions(env))
+    .map((session) => ({ tenant_id: null, ...session, session_id: String(session.session_id) }))
+    .filter((session) => maySee(session, principal))
+    .map((session) => (reaches(principal, session) ? session : recordFromOutside(session)));
+  return jsonResponse(sessions, 200, { "X-Sessions-Scope": env.SESSION_REGISTRY === undefined ? "local" : "fleet" });
 };
 
 /** A Worker makes no sessions: it cannot start what they show. `/api/connect` describes one for a worker to come to. */
@@ -95,16 +95,10 @@ async function chosenState(request: Request): Promise<string | Response> {
   return STATES.includes(state as string) ? (state as string) : refuse(`state must be one of ${STATES.join(", ")}`);
 }
 
-/** Whether a session's entry says that it is in a state. */
-async function isIn(state: string, kv: SessionRegistryKV, id: string): Promise<boolean> {
-  try {
-    return (await readKvSession(kv, id))?.lifecycle_state === state;
-  } catch (error) {
-    if (error instanceof SyntaxError) {
-      return false;
-    }
-    throw error;
-  }
+/** Whether a session is one of those that somebody wants to be gone, and may. One that cannot be read is of no tenant. */
+async function isChosen(kv: SessionRegistryKV, id: string, state: string, principal: Principal): Promise<boolean> {
+  const entry = await readIfEntry(kv, id);
+  return reaches(principal, { ...entry, session_id: id }) && (state === "" || entry?.lifecycle_state === state);
 }
 
 /** Have a session's own object delete it. @returns Whether it is gone. */
@@ -123,8 +117,8 @@ async function removeSession(request: Request, env: WorkerEnv, id: string): Prom
   }
 }
 
-/** Delete every session there is, or those in one state, for which the route wants an admin. */
-const deleteSessions: GlobalHandler = async ({ request, env }) => {
+/** Delete every session within reach, or those in one state, for which the route wants an admin. */
+const deleteSessions: GlobalHandler = async ({ request, env, principal }) => {
   const kv = env.SESSION_REGISTRY;
   if (kv === undefined) {
     return noRegistry();
@@ -137,7 +131,7 @@ const deleteSessions: GlobalHandler = async ({ request, env }) => {
   const failed: string[] = [];
   for (const key of await listKeys(kv, SESSION_KEY_PREFIX)) {
     const id = key.slice(SESSION_KEY_PREFIX.length);
-    if (state !== "" && !(await isIn(state, kv, id))) {
+    if (!(await isChosen(kv, id, state, principal))) {
       continue;
     }
     if (await removeSession(request, env, id)) {
