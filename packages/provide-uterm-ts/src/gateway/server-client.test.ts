@@ -23,6 +23,7 @@ import {
   NoAnswerError,
   NoSshLoginError,
   NotLetInError,
+  NotOpenedError,
   ServerClient,
   type ServerClientOptions,
 } from "./server-client.ts";
@@ -223,6 +224,8 @@ describe("nobody is let in", () => {
     const { client } = await clientWith(answer(401, { detail: "authentication required" }));
     await expect(client.person(VISITOR)).rejects.toThrow(NotLetInError);
     await expect(client.terminal(VISITOR, "s")).rejects.toThrow(NotLetInError);
+    const { client: other } = await clientWith(answer(403, { detail: "insufficient privileges" }));
+    await expect(other.terminal(VISITOR, "s")).rejects.toThrow(NotOpenedError);
     // At this door it is the gateway that is not let in, which says nothing about the key.
     await expect(client.isKnown(VISITOR)).rejects.toThrow(NoAnswerError);
   });

@@ -44,7 +44,8 @@ def test_every_refused_pass_gets_the_same_answer_but_for_one_from_before_the_sta
         answer = step["answer"] if _passed(step) else {}
         status = answer.get("refused") or answer.get("status", 200)
         # Without a gateway nothing is a pass, and whoever brings one is nobody.
-        if status in (200, 404) or step in SCENARIOS["a server without gateways"]["steps"]:
+        # A session that is not for them is no fault of the pass.
+        if status in (200, 403, 404) or step in SCENARIOS["a server without gateways"]["steps"]:
             continue
         [event] = step["audit"]
         assert event["action"] == "gateway.refused", step["what"]

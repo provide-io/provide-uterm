@@ -43,14 +43,15 @@ except ImportError as _e:  # pragma: no cover
     raise ImportError("fastapi is required for hijack routes: pip install 'provide-uterm[websocket]'") from _e
 
 from provide.telemetry import get_logger
+from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub.registry import close_console
 from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.bridge.routes.lease_end import carry_over
-from provide.uterm.server.graphical_targets import PROTOCOL_MEMORY, scope_for_tenant
+from provide.uterm.server.graphical_targets import PROTOCOL_LITEVIRT, PROTOCOL_MEMORY, PROTOCOL_RFB, scope_for_tenant
 from provide.uterm.server.gui_session import GraphicalSession, MemoryGraphicalSession, encode_rgba_png
 from provide.uterm.server.json_bodies import json_object
-from provide.uterm.server.vnc_upstream import dial_config_from_target
+from provide.uterm.server.vnc_upstream import ConsoleUnsupportedError, checked_addresses, dial_config_from_target
 
 if TYPE_CHECKING:
     from starlette.requests import HTTPConnection
@@ -74,6 +75,13 @@ CAP_DRIVE = "session.control.hijack"
 # request. Both are logged server-side with the target id instead.
 ATTACH_EGRESS_REFUSED = "invalid endpoint: the target's host is not an allowed destination"
 ATTACH_RFB_FAILED = "rfb connect failed: the console did not accept a session"
+ATTACH_LITEVIRT_FAILED = "litevirt connect failed: the console did not accept a session"
+ATTACH_HANDSHAKE_FAILED = "gui handshake failed: the console did not complete the handshake"
+
+# The answer to a console that is not reached, and to one that does not go on. Go,
+# which litevirt is from, tells them apart; for rfb they are one.
+_UNREACHED = {PROTOCOL_RFB: (502, ATTACH_RFB_FAILED), PROTOCOL_LITEVIRT: (500, ATTACH_LITEVIRT_FAILED)}
+_NOT_READY = {PROTOCOL_RFB: (502, ATTACH_RFB_FAILED), PROTOCOL_LITEVIRT: (502, ATTACH_HANDSHAKE_FAILED)}
 
 # key_name → X11 keysym (matches the C#/Go canonical switch).
 _KEY_SYMS: dict[str, int] = {
@@ -170,22 +178,17 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         session: GraphicalSession
         if protocol == PROTOCOL_MEMORY:
             session = MemoryGraphicalSession(max(1, target.width), max(1, target.height))
-        # dial_config_from_target returns None for every non-rfb protocol, so the
-        # walrus is the rfb test — and it narrows ``dial`` for the ``.host`` read
-        # below. Asking ``protocol == PROTOCOL_RFB`` first and then re-checking
-        # ``dial is None`` asks the same question twice and leaves the second
-        # answer unreachable.
         elif (dial := dial_config_from_target(target)) is not None:
-            from provide.uterm.server.egress import assert_connector_target_allowed
-            from provide.uterm.server.rfb_session import RfbGraphicalSession
+            from provide.uterm.server.rfb_session import HandshakeError, RfbGraphicalSession
 
+            deadline = time.monotonic() + TerminalDefaults.CONSOLE_HANDSHAKE_S
             try:
                 # Connector-grade egress, matching the C# canonical
                 # (UtermServer.Gui.cs): cloud-metadata is always blocked, and
                 # private/loopback follows block_private_connector_targets so an
                 # internal console stays reachable when the flag is off. Without
                 # this a tenant who can name a target can name 169.254.169.254.
-                addresses = await assert_connector_target_allowed(dial.host, block_private=_block_private(request))
+                addresses = await checked_addresses(dial, block_private=_block_private(request))
             except Exception as exc:
                 logger.info("gui_attach_egress_blocked target=%s host=%s reason=%s", target.target_id, dial.host, exc)
                 return JSONResponse({"error": ATTACH_EGRESS_REFUSED}, status_code=403)
@@ -193,14 +196,21 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
             ended = asyncio.Event()
             try:
                 # To the addresses just checked, and off the loop: the console
-                # decides how long the handshake takes.
+                # decides how long the handshake takes, up to the deadline.
                 with hub.registry.until_session_ends(worker_id, ended.set):
-                    console = await asyncio.to_thread(RfbGraphicalSession.connect, target, addresses)
+                    console = await asyncio.to_thread(RfbGraphicalSession.connect, dial, addresses, deadline)
+            except ConsoleUnsupportedError as exc:
+                logger.warning("gui_attach_unsupported target=%s error=%s", target.target_id, exc)
+                return JSONResponse({"error": f"graphical protocol not supported: {exc}"}, status_code=501)
             except (ConnectionError, OSError) as exc:
+                if time.monotonic() >= deadline:
+                    logger.info("gui_attach_timed_out target=%s", target.target_id)
+                    return JSONResponse({"error": ATTACH_HANDSHAKE_FAILED}, status_code=502)
                 # The registry entry is valid and the console is unreachable, so
                 # this is a bad gateway rather than a bad request.
-                logger.info("gui_attach_rfb_failed target=%s error=%s", target.target_id, exc)
-                return JSONResponse({"error": ATTACH_RFB_FAILED}, status_code=502)
+                logger.info("gui_attach_%s_failed target=%s error=%s", protocol, target.target_id, exc)
+                status, said = (_NOT_READY if isinstance(exc, HandshakeError) else _UNREACHED)[protocol]
+                return JSONResponse({"error": said}, status_code=status)
             if ended.is_set():
                 console.close()
                 return JSONResponse({"error": "session not found"}, status_code=404)

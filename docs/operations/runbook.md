@@ -21,7 +21,7 @@ This runbook is for incident triage of the hosted terminal server.
    - `GET /api/health` (unauthenticated rich health probe: 503 until ready, then 200 with version/uptime/active_sessions/control_plane_backend/features)
 2. Confirm durability posture:
    - `GET /api/durability/capabilities` (authenticated)
-   - If `ha_safe` is `false`, verify the deployment has only one active FastAPI control-plane instance.
+   - If `ha_safe` is `false`, verify the deployment has only one active instance of the server.
    - In sqlite mode, treat `tunnel_tokens`, `webhook_registrations`, and `fanout_groups` in `process_local_state` as restart/failover-lost state.
 3. Pull request counters:
    - `GET /api/metrics` (authenticated)

@@ -21,9 +21,6 @@ import { SessionValidationError } from "./session-body.ts";
 import { SessionConflictError, UnknownSessionError } from "./session-lifecycle.ts";
 import type { SessionDefinition, SessionRuntimeStatus } from "./session-status.ts";
 
-/** What a caller is told whom nobody knows. */
-export const UNAUTHENTICATED = "authentication required";
-
 /** What a caller is told who may not. */
 export const INSUFFICIENT_PRIVILEGES = "insufficient privileges";
 

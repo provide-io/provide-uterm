@@ -143,6 +143,25 @@ TEXTS: list[tuple[str, dict[str, Any], str, int, int]] = [
 ]
 MODES = ["hijack", "open", "", "Open", "open\n", " open", "opened"]
 
+CONNECT, KEY_ROUTE, TARGETS = "/api/connect", "/api/keys", "/api/graphical-targets"
+TARGET: dict[str, Any] = {"display_name": "t", "endpoint": "192.0.2.1:5900"}
+
+
+def _near(word: str) -> list[str]:
+    """A word, and what is nearly it."""
+    return [word, f" {word}", f"{word}\n", word.upper(), ""]
+
+
+# (path, the other fields, field, values). A field that takes one of a few words takes the word itself.
+WORDS: list[tuple[str, dict[str, Any], str, list[Any]]] = [
+    ("/api/sessions/s1/mode", {}, "input_mode", MODES),
+    ("/worker/s1/input_mode", {}, "input_mode", MODES),
+    (CONNECT, {"connector_type": "shell"}, "input_mode", MODES),
+    (CONNECT, {}, "connector_type", _near("shell")),
+    (KEY_ROUTE, {"name": "k"}, "scopes", [[role] for role in _near("admin")]),
+    (TARGETS, TARGET, "protocol", _near("rfb")),
+]
+
 
 def _good(path: str) -> dict[str, Any]:
     return next(good for method, at, good in ROUTES if (method, at) == ("POST", path))
@@ -246,9 +265,9 @@ def _limits() -> list[dict[str, Any]]:
         for count in sorted({max(least - 1, 0), least, most - 1, most, most + 1}):
             for of in ("x", "\U0001f511") if count else ("x",):
                 row(path, others, field, of * count, {"of": of, "count": count})
-    for path in ("/api/sessions/s1/mode", "/worker/s1/input_mode"):
-        for mode in MODES:
-            row(path, {}, "input_mode", mode, {"value": mode})
+    for path, others, field, words in WORDS:
+        for word in words:
+            row(path, others, field, word, {"value": word})
     return rows
 
 
