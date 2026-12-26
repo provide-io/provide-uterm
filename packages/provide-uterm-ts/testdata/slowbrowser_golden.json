@@ -2808,6 +2808,109 @@
           "got": [
             0
           ]
+        }
+      },
+      "name": "too much that is kept within a moment",
+      "steps": [
+        {
+          "at_once": [
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ],
+            [
+              "other",
+              65536
+            ]
+          ],
+          "then_reads": "a"
+        },
+        {
+          "held_up": false,
+          "send": [
+            [
+              "term",
+              65536
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "browsers": {
+        "a": {
+          "asked": 0,
+          "closed": [
+            1013,
+            "reading too slowly"
+          ],
+          "got": [
+            0
+          ]
         },
         "b": {
           "asked": 0,

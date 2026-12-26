@@ -134,6 +134,7 @@ ROWS: list[tuple[str, list[str], list[dict[str, Any]]]] = [
     ("behind for a moment", ["a"], [at_once("a", LINE, LINE, OTHER), send(LINE)]),
     ("dropped output within a moment", ["a"], [at_once("a", *[LINE] * 18), send(LINE)]),
     ("dropped output within a moment, but for the rest", ["a"], [at_once("a", OTHER, OTHER, *[LINE] * 16), send(LINE)]),
+    ("too much that is kept within a moment", ["a"], [at_once("a", *[OTHER] * 18), send(LINE)]),
     ("too much that is kept", ["a", "b"], [reads("b"), send(*[OTHER] * 18), reads("a"), send(LINE)]),
     ("one that reads nothing", ["a"], [send(*[LINE] * 7), SILENT, send(*[LINE] * 20), reads("a"), send(LINE)]),
     ("reads nothing until it is idle", ["a", "b"], [reads("b"), send(LINE, LINE), IDLE, send(LINE)]),

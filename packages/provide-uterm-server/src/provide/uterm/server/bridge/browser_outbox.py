@@ -201,6 +201,8 @@ class BrowserOutbox:
             text = message["text"]
             if not self._waiting.keep(message, len(text), output=_is_output(text)):
                 self._end()
+                # It closes the connection; whoever waits for the first send leaves that to it.
+                self._writer = self._writer or asyncio.create_task(self._write())
             self._pace.look()
             await self._hold_up(self._sending)
             return
@@ -209,10 +211,11 @@ class BrowserOutbox:
         try:
             await asyncio.wait({sending}, timeout=_PATIENCE_S)
         finally:
-            if sending.done() and not self._waiting.left:
-                self._sending = None
-            else:
-                self._writer = asyncio.create_task(self._write())
+            if self._writer is None:
+                if sending.done() and not self._waiting.left:
+                    self._sending = None
+                else:
+                    self._writer = asyncio.create_task(self._write())
         if sending.cancelled():
             raise WebSocketDisconnect(CLOSE_TOO_SLOW, CLOSE_TOO_SLOW_REASON)
         if sending.done():
