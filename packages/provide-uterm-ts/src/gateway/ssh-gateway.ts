@@ -43,6 +43,8 @@ export interface GatewayLimits extends DoorwayLimits {
   loginTimeoutMs: number;
   /** Shells of one connection at once. */
   shells: number;
+  /** What one connection may say of its environment, for all its shells together. */
+  env: { readonly requests: number; readonly bytes: number };
   keepaliveMs: number;
 }
 
@@ -52,6 +54,7 @@ export const GATEWAY_LIMITS: Readonly<GatewayLimits> = {
   keysTried: 6,
   loginTimeoutMs: 30_000,
   shells: 10,
+  env: { requests: 32, bytes: 1024 },
   keepaliveMs: 30_000,
 };
 
@@ -117,6 +120,7 @@ class GatewayConnection {
    */
   #login: { fingerprint: string; username: string } | undefined;
   #shells = 0;
+  readonly #said = { requests: 0, bytes: 0 };
   readonly #ended = new AbortController();
 
   constructor(around: Surroundings, socket: Socket, client: Connection, address: string, room: Room) {
@@ -218,6 +222,10 @@ class GatewayConnection {
       accept?.();
     });
     session.on("env", (accept, reject, { key, val }) => {
+      if (this.#saysTooMuch(key, val)) {
+        this.#socket.end();
+        return;
+      }
       if (key !== "COLORTERM") {
         reject?.();
         return;
@@ -237,6 +245,14 @@ class GatewayConnection {
       );
       this.#around.visits.add(visited);
     });
+  }
+
+  /** Count one more variable, and say whether that is more than there may be. */
+  #saysTooMuch(key: string, value: string): boolean {
+    const { requests, bytes } = this.#around.limits.env;
+    this.#said.requests += 1;
+    this.#said.bytes += Buffer.byteLength(key) + Buffer.byteLength(value);
+    return this.#said.requests > requests || this.#said.bytes > bytes;
   }
 
   /** Show somebody around until they leave. Never rejects. */
@@ -318,6 +334,8 @@ export async function startSshGateway(options: SshGatewayOptions): Promise<Runni
     new ssh2.Server({
       hostKeys: [keys.hostKey],
       ident: SERVER_IDENT,
+      // A little that is sent could be a lot to unpack.
+      algorithms: { compress: ["none"] },
       keepaliveInterval: limits.keepaliveMs,
       keepaliveCountMax: KEEPALIVE_COUNT,
     });

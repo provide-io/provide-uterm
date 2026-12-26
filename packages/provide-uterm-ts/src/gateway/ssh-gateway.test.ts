@@ -55,6 +55,48 @@ async function readAll(port: number): Promise<string> {
   return read;
 }
 
+describe("a connection", () => {
+  it("is not compressed", async () => {
+    const { gateway, key } = await withAlice();
+    const packed = await call(gateway.port, { ...with_(key), algorithms: { compress: ["zlib", "zlib@openssh.com"] } });
+    expect(String(packed.refused)).toContain("no matching C->S compression");
+    const { refused } = await call(gateway.port, { ...with_(key), algorithms: { compress: ["zlib", "none"] } });
+    expect(refused).toBeUndefined();
+  });
+
+  /** So many variables with names of 4 bytes, and `extra` bytes more. */
+  const variables = (count: number, bytes: number) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, at) => [
+        `V${100 + at}`,
+        "x".repeat(Math.floor(bytes / count) - 4 + (at < bytes % count ? 1 : 0)),
+      ]),
+    );
+
+  it.each([
+    [32, 1024, true],
+    [33, 1000, false],
+    [32, 1025, false],
+    [1, 1025, false],
+  ])("may say %i things of its environment in %i bytes: %s", async (count, bytes, stays) => {
+    const { gateway, key } = await withAlice();
+    const { client } = await call(gateway.port, with_(key));
+    const isClosed = once(client, "close").then(() => "closed");
+    const shell = Shell.open(client, {}, variables(count, bytes)).then((one) => one.until(PROMPT));
+    expect(await Promise.race([shell.then(() => "open"), isClosed])).toBe(stays ? "open" : "closed");
+  });
+
+  it("may say no more in several shells than in one", async () => {
+    const { gateway, key } = await withAlice();
+    const { client } = await call(gateway.port, with_(key));
+    const isClosed = once(client, "close");
+    const shell = await Shell.open(client, {}, variables(20, 200));
+    await shell.until(PROMPT);
+    void Shell.open(client, {}, variables(13, 130)).catch(() => undefined);
+    await isClosed;
+  });
+});
+
 describe("a known key", () => {
   it("is a part of its fingerprint in the log", async () => {
     const log = recording();
