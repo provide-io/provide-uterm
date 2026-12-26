@@ -30,11 +30,18 @@ type console struct {
 	mu       sync.Mutex
 	got      []byte
 	closed   int // how much had come when the relay said that no more would
+
+	still  bool            // it shows nothing, and goes on when no more comes
+	ctx    context.Context //nolint:containedctx // what its connection lasts for
+	left   chan struct{}   // closed once nothing reads from it any more
+	leave  sync.Once
+	hungUp chan struct{} // closed with the connection to it
 }
 
 func (c *console) Invoke(context.Context, string, any, any, ...grpc.CallOption) error { return nil }
 
-func (c *console) NewStream(context.Context, *grpc.StreamDesc, string, ...grpc.CallOption) (grpc.ClientStream, error) {
+func (c *console) NewStream(ctx context.Context, _ *grpc.StreamDesc, _ string, _ ...grpc.CallOption) (grpc.ClientStream, error) {
+	c.ctx = ctx
 	return c, nil
 }
 
@@ -46,18 +53,23 @@ func (c *console) SendMsg(m any) error {
 }
 
 func (c *console) RecvMsg(m any) error {
-	picture, is := <-c.pictures
-	if !is {
-		return io.EOF
+	select {
+	case picture, is := <-c.pictures:
+		if !is {
+			return io.EOF
+		}
+		m.(*pb.VNCData).Data = picture
+		return nil
+	case <-c.ctx.Done():
+		c.leave.Do(func() { close(c.left) })
+		return c.ctx.Err()
 	}
-	m.(*pb.VNCData).Data = picture
-	return nil
 }
 
 func (c *console) CloseSend() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed == 0 {
+	if c.closed == 0 && !c.still {
 		c.closed = len(c.got)
 		close(c.pictures)
 	}
@@ -98,11 +110,11 @@ func relayed(t *testing.T) (*testServer, *hub.ManualClock, *console, string, *we
 	ts.hub = ts.srv.deps.Hub
 	ts.setupWorker(t, "w1")
 	lease := acquireLease(t, ts, "w1", tenantHeaders("admin", "acme"))
-	far := &console{pictures: make(chan []byte, 1)}
+	far := &console{pictures: make(chan []byte, 1), left: make(chan struct{}), hungUp: make(chan struct{})}
 	before := humanVncDial
 	t.Cleanup(func() { humanVncDial = before })
 	humanVncDial = func(*Server, http.ResponseWriter, *http.Request, *graphical.Definition) (grpc.ClientConnInterface, string, func() error, bool) {
-		return far, "vm1", nil, true
+		return far, "vm1", func() error { close(far.hungUp); return nil }, true
 	}
 	base, stop := wsServer(t, ts)
 	t.Cleanup(stop)
@@ -194,9 +206,43 @@ func TestAConsoleIsLeftWithNothingPressed(t *testing.T) {
 			if far.has(keyUp) || far.has(clickEnds) {
 				t.Fatal("let go too early")
 			}
+			ended := time.Now()
 			ends(ts, lease, viewer)
 			arrives(t, far, keyUp)
 			arrives(t, far, clickEnds)
+			// It is 0.1 s, and the rest is for a machine that is busy.
+			if took := time.Since(ended); took > time.Second {
+				t.Errorf("after %v", took)
+			}
+		})
+	}
+}
+
+// Closing the page of a console whose picture stands still leaves nothing behind: not
+// what reads from it, nor the connection to it.
+func TestAPageOfAStillConsoleIsClosed(t *testing.T) {
+	for name, close := range map[string]func(*websocket.Conn){
+		"politely": func(viewer *websocket.Conn) { _ = viewer.Close(websocket.StatusNormalClosure, "") },
+		"at once":  func(viewer *websocket.Conn) { _ = viewer.CloseNow() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, far, _, viewer := relayed(t)
+			far.mu.Lock()
+			far.still = true
+			far.mu.Unlock()
+			arrives(t, far, []byte("RFB 003.008\n\x01\x01"))
+			started := time.Now()
+			close(viewer)
+			for what, over := range map[string]chan struct{}{"the reader": far.left, "the connection": far.hungUp} {
+				select {
+				case <-over:
+				case <-time.After(5 * time.Second):
+					t.Fatalf("%s is left behind", what)
+				}
+			}
+			if took := time.Since(started); took > time.Second {
+				t.Errorf("it took %v", took)
+			}
 		})
 	}
 }

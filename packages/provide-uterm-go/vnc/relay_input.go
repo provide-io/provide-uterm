@@ -20,7 +20,7 @@ const (
 	maxCutText    = 1 << 20
 	// leaseWatch is how soon a console is left with nothing pressed once the lease
 	// has ended.
-	leaseWatch = 250 * time.Millisecond
+	leaseWatch = 100 * time.Millisecond
 )
 
 // relayInput passes what a viewer sends on to a console: keys, clicks and pastes only
