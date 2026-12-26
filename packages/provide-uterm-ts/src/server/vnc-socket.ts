@@ -13,7 +13,7 @@
  */
 
 import type { Duplex } from "node:stream";
-import { dialConsole } from "../gui/index.ts";
+import { CAP_GRAPHICAL_ATTACH, dialConsole } from "../gui/index.ts";
 import { canInject } from "../policy/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { type ByteSource, DEFAULT_UPDATE_DRIVE_INTERVAL_S, runHumanRelay } from "../vnc/index.ts";
@@ -35,6 +35,22 @@ export const CONSOLE_WRITE_TIMEOUT_MS = 10_000;
 /** A character that is no byte, which a text message may hold and RFB cannot. */
 const NO_BYTE = /[^\0-\xff]/;
 
+const INSUFFICIENT = "insufficient privileges";
+
+/**
+ * Whether `principal` may attach a console to the session: what `POST gui/attach`
+ * asks. The right to consoles is the caller's own; the terminal, which a console
+ * is part of, a control link drives too.
+ */
+async function mayAttach({ hub, registry }: AppServices, principal: ServerPrincipal, workerId: string) {
+  const session = registry.definition(workerId);
+  return (
+    session !== undefined &&
+    (await hub.authorization.hasCapability(principal, CAP_GRAPHICAL_ATTACH)) &&
+    (await hub.authorization.canDriveSession(principal, session, "session.control.hijack"))
+  );
+}
+
 /** Why `principal` may not have the console, or nothing. */
 async function refused(
   app: AppServices,
@@ -42,8 +58,8 @@ async function refused(
   workerId: string,
   hijackId: string,
 ): Promise<string | undefined> {
-  if (highestRole(principal) === "viewer") {
-    return "insufficient privileges";
+  if (!(await mayAttach(app, principal, workerId)) || highestRole(principal) === "viewer") {
+    return INSUFFICIENT;
   }
   const lease = app.hub.liveLease(workerId, hijackId);
   if (lease === undefined) {
@@ -52,11 +68,7 @@ async function refused(
   if (lease.acquiredBy !== undefined && lease.acquiredBy !== principal.subject_id) {
     return "hijack lease not owned by caller";
   }
-  const session = app.registry.definition(workerId);
-  return session !== undefined &&
-    (await app.hub.authorization.canMutateSession(principal, session, "graphical.session.attach"))
-    ? undefined
-    : "insufficient privileges";
+  return undefined;
 }
 
 /** What a browser sends, as the bytes they are and however it cut them up. */

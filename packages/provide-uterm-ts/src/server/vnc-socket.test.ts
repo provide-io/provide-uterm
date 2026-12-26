@@ -11,7 +11,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as gui from "../gui/index.ts";
 import { listeningConsole, takenOver } from "../testing/console.ts";
 import { must } from "../testing/golden.ts";
-import { bearer, converse, serve } from "../testing/served.ts";
+import { ask, bearer, converse, serve } from "../testing/served.ts";
+import { as, sharing } from "../testing/sharing.ts";
 import type { FakeSocket } from "../testing/socket-harness.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
 import { CONSOLE_WRITE_TIMEOUT_MS } from "./vnc-socket.ts";
@@ -131,6 +132,21 @@ describe("a console in a browser", () => {
     await socket.leave();
   });
 
+  it.each([
+    ["operator", undefined, 1],
+    ["viewer", { code: 1008, reason: "insufficient privileges" }, 0],
+  ])("is had with a control link by an %s only who may have consoles", async (role, closed, dialled) => {
+    const { endpoint, sockets } = await listeningConsole(Buffer.from(SCREEN));
+    const target = { target_id: "console", tenant_id: "acme", protocol: "rfb", target_address: endpoint };
+    const { server, links } = await sharing({ graphical_targets: [target] });
+    const dave = { ...as("dave", role), "x-uterm-tenant": "acme", ...links.control };
+    const { status, body } = await ask(server, "POST", "/worker/s1/hijack/acquire", {}, dave);
+    expect(status).toBe(200);
+    const socket = await open(server, `/worker/s1/hijack/${body.hijack_id}/gui/vnc?target_id=console`, dave);
+    await vi.waitFor(() => expect([socket.closed, sockets.length]).toEqual([closed, dialled]));
+    await socket.leave();
+  });
+
   it("leaves out a text message that is no bytes", async () => {
     const { endpoint, heard } = await listeningConsole(Buffer.from(SCREEN));
     const server = build(endpoint);
@@ -205,6 +221,29 @@ describe("a console that a browser does not get", () => {
     const server = build(endpoint);
     const socket = await open(server, `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`, who);
     await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1008, reason }));
+    expect(sockets).toHaveLength(0);
+  });
+
+  it.each([
+    ["graphical.session.attach", "session.control.hijack"],
+    ["session.control.hijack", "graphical.session.attach"],
+  ])("is refused to who has %s and not %s, before anything is dialled", async (has) => {
+    const { endpoint, sockets } = await listeningConsole();
+    const server = build(endpoint);
+    const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;
+    const socket = await open(server, path, bearer("root", ["admin"], "acme", has));
+    await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1008, reason: "insufficient privileges" }));
+    expect(sockets).toHaveLength(0);
+  });
+
+  it("is refused to its owner who is no admin, who may not take the session over either", async () => {
+    const { endpoint, sockets } = await listeningConsole();
+    const server = build(endpoint, { sessions: [{ session_id: "s1", owner: "olga", input_mode: "hijack" }] });
+    await takenOver(server, ROOT);
+    must(server.hub.registry.get("s1")?.hijackSession, "the lease").acquiredBy = "olga";
+    const lease = `/worker/s1/hijack/${server.hub.registry.get("s1")?.hijackSession?.hijackId}`;
+    const socket = await open(server, `${lease}/gui/vnc?target_id=console`, bearer("olga", ["operator"], "acme"));
+    await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1008, reason: "insufficient privileges" }));
     expect(sockets).toHaveLength(0);
   });
 
