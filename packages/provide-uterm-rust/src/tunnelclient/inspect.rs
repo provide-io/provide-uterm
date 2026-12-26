@@ -15,8 +15,7 @@ use super::client::{Client, TunnelEnded};
 use super::intercept::{parse_action_message, Action, InterceptGate};
 use super::protocol::{decode_frame, CHANNEL_DATA, CHANNEL_HTTP};
 use super::proxy_server::ProxyLimits;
-use super::pystr::{py_str, py_truthy};
-use crate::pycompat::{dumps_map, loads, DumpsOptions};
+use crate::pycompat::{dumps_map, loads, str_value, truthy, DumpsOptions};
 
 /// Where request and response log lines go besides the tunnel.
 pub type LogSink = Arc<dyn Fn(&str) + Send + Sync>;
@@ -159,7 +158,7 @@ impl InspectSession {
     pub async fn dispatch_action(&self, msg: &Map<String, Value>) {
         match msg.get("type").and_then(Value::as_str) {
             Some("http_action") => {
-                let rid = msg.get("id").map(py_str).unwrap_or_default();
+                let rid = msg.get("id").map(str_value).unwrap_or_default();
                 if !self.gate.resolve(&rid, parse_action_message(msg)) {
                     provide_telemetry::get_logger(Some("uterm.tunnelclient"))
                         .warn("intercept_unknown_id");
@@ -167,7 +166,7 @@ impl InspectSession {
             }
             Some("http_intercept_toggle") => {
                 self.gate
-                    .set_enabled(msg.get("enabled").is_some_and(py_truthy));
+                    .set_enabled(msg.get("enabled").is_some_and(truthy));
                 if !self.gate.enabled() {
                     self.gate.cancel_all(Action::Forward);
                 }
@@ -175,7 +174,7 @@ impl InspectSession {
             }
             Some("http_inspect_toggle") => {
                 self.gate
-                    .set_inspect_enabled(msg.get("enabled").is_none_or(py_truthy));
+                    .set_inspect_enabled(msg.get("enabled").is_none_or(truthy));
                 if !self.gate.inspect_enabled() {
                     self.gate.cancel_all(Action::Forward);
                     self.gate.set_enabled(false);

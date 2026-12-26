@@ -168,6 +168,9 @@ class RecordingRuntime:
     async def _leave(self, ws: Any, state: str) -> None:
         await lifecycle._LifecycleMixin._leave(self, ws, state)
 
+    async def _part_with(self, ws: Any, state: str) -> None:
+        await lifecycle._LifecycleMixin._part_with(self, ws, state)
+
     async def report_to_registry(self, *, connected: bool) -> None:
         await session_io.update_kv_session(
             self.env,

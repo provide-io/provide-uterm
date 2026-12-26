@@ -15,6 +15,7 @@ func TestIsInternalHostBlocked(t *testing.T) {
 		"198.51.100.7", "203.0.113.2", "240.0.0.1", "fc00::1", "fe80::1",
 		// non-canonical numeric IPv4 forms that resolvers accept.
 		"2130706433", "0x7f.1", "0177.0.0.1",
+		"192.0.0.8", "2002::", "3fff::", "::1%lo0", "fe80::1%en0",
 	}
 	for _, h := range internal {
 		if !isInternalHost(h) {
@@ -26,7 +27,7 @@ func TestIsInternalHostBlocked(t *testing.T) {
 func TestIsInternalHostPublic(t *testing.T) {
 	public := []string{
 		"example.com", "8.8.8.8", "1.1.1.1", "93.184.216.34",
-		"github.com", "2606:4700:4700::1111", "not-an-ip-or-metadata",
+		"github.com", "2606:4700:4700::1111", "::ffff:8.8.8.8", "192.0.0.9", "not-an-ip-or-metadata",
 	}
 	for _, h := range public {
 		if isInternalHost(h) {
@@ -80,7 +81,9 @@ func TestAllowPrivateHostsToggle(t *testing.T) {
 		t.Fatalf("RFC1918 host should be permitted when AllowPrivateHosts is set")
 	}
 	// Loopback/link-local remain blocked regardless of the toggle.
-	if !isInternalHost("127.0.0.1") {
-		t.Fatalf("loopback must stay blocked even with AllowPrivateHosts")
+	for _, host := range []string{"127.0.0.1", "169.254.169.254", "::1", "fe80::1"} {
+		if !isInternalHost(host) {
+			t.Errorf("%s must stay blocked even with AllowPrivateHosts", host)
+		}
 	}
 }

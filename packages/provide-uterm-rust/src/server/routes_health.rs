@@ -127,7 +127,7 @@ async fn durability(State(state): State<AppState>) -> Response {
     let kept = if has_keys {
         "SQLite mode persists only the resume-token store and the registered SSH keys."
     } else {
-        "SQLite mode persists only the resume-token store wired into the factory."
+        "SQLite mode persists only the resume-token store."
     };
     let body = json!({
         "control_plane_backend": backend.as_str(),
@@ -138,8 +138,7 @@ async fn durability(State(state): State<AppState>) -> Response {
             kept,
             "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
             "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
-            "Run one active FastAPI control-plane instance, or use the durable backend for HA \
-             deployments.",
+            "Run one active instance of this server.",
         ],
     });
     json_response(StatusCode::OK, &body)

@@ -19,6 +19,8 @@ mod pages;
 mod sse;
 pub(in crate::server) mod streams;
 mod terminal;
+#[cfg(test)]
+mod tests;
 mod ui;
 
 use std::sync::Arc;
@@ -41,7 +43,7 @@ fn literal(path: &str) -> String {
 
 /// This group's routes.
 pub(crate) fn routes(state: &AppState) -> RouteGroup {
-    let ui = Arc::new(Ui::load(&state.config, state.frontend_dir.as_deref()));
+    let ui = Arc::new(Ui::load(&state.config.ui, state.frontend_dir.as_deref()));
     let app = literal(mount_prefix(&state.config.ui.app_path));
     let show = |kind: Page| -> MethodRouter<AppState> {
         let ui = Arc::clone(&ui);

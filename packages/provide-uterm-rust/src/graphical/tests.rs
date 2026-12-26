@@ -71,20 +71,21 @@ fn ids(targets: &[Definition]) -> Vec<&str> {
 // Definitions.
 
 #[test]
-fn validating_normalizes_protocol_and_endpoint() {
+fn validating_normalizes_the_endpoint() {
     let mut target = rfb("gt-1");
-    target.protocol = " RFB ".to_owned();
     target.endpoint = Some("dns:///rfb://VM.local:5900/path".to_owned());
     target.validate().unwrap();
-    assert_eq!(target.protocol, "rfb");
     assert_eq!(target.endpoint.as_deref(), Some("vm.local:5900"));
 
-    target.protocol = "LITEVIRT".to_owned();
+    target.protocol = "litevirt".to_owned();
     target.endpoint = Some("dns:///vm.local:9000".to_owned());
     target.config = object(json!({"vm_name": "vm1"}));
     target.validate().unwrap();
-    assert_eq!(target.protocol, "litevirt");
     assert_eq!(target.endpoint.as_deref(), Some("vm.local:9000"));
+    for near in [" rfb", "rfb\n", "RFB", ""] {
+        target.protocol = near.to_owned();
+        assert!(target.validate().is_err(), "{near:?}");
+    }
 }
 
 #[test]

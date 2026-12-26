@@ -155,6 +155,31 @@ async fn events_are_signed_and_arrive_in_order() {
 }
 
 #[tokio::test]
+async fn an_event_has_64_kilobytes() {
+    let (url, sent) = service(200, "").await;
+    let sink = sink(&url, 10.0, loopback());
+    sink.emit(event("")).await.unwrap();
+    sink.drain().await;
+    let room = 64 * 1024 - sent.lock().unwrap()[0].0.len();
+    for more in [room, room + 1] {
+        sink.emit(event(&"x".repeat(more))).await.unwrap();
+    }
+    sink.drain().await;
+    let sizes: Vec<_> = sent.lock().unwrap().iter().map(|one| one.0.len()).collect();
+    assert_eq!(sizes[1..], [64 * 1024]);
+}
+
+#[tokio::test]
+async fn neither_shows_its_key() {
+    let sink = sink("http://fleet.example/", 2.0, loopback());
+    assert_eq!(format!("{sink:?}"), "WebhookTelemetrySink { .. }");
+    let (url, secret) = ("http://audit.example/", Some(Secret::from(KEY)));
+    let gate = WebhookBehavioralAuditGate::new(url, secret, true, loopback(), clock());
+    let shown = "WebhookBehavioralAuditGate { fail_open: true, .. }";
+    assert_eq!(format!("{gate:?}"), shown);
+}
+
+#[tokio::test]
 async fn a_service_that_never_answers_holds_nothing_up() {
     let silent = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await

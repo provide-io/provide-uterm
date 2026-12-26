@@ -248,7 +248,10 @@ async fn watch_on(
     let (sender, events) = mpsc::channel(QUEUE);
     let connection = async {
         let ended = read_frames(url, token, sender.clone()).await;
-        let why = ended.unwrap_or_else(|error| error.to_string());
+        let why = ended.unwrap_or_else(|error| match error {
+            WsConnectError::Refused { why, .. } => why,
+            error => error.to_string(),
+        });
         // The view may be gone.
         let _ = sender.send(Event::Disconnected(why)).await;
         std::future::pending::<()>().await;

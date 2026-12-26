@@ -20,6 +20,7 @@ mod error;
 mod extractor;
 mod flow;
 mod inputtype;
+mod lax;
 mod limits;
 mod loader;
 mod models;
@@ -60,6 +61,10 @@ pub use self::saver::{ScreenSaver, WriteFile};
 mod test_support;
 #[cfg(test)]
 mod tests_buffer_compat;
+#[cfg(test)]
+mod tests_corpora;
+#[cfg(test)]
+mod tests_corpora_prompts;
 #[cfg(test)]
 mod tests_detector;
 #[cfg(test)]

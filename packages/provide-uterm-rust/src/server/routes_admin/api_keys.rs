@@ -101,11 +101,7 @@ fn scopes(body: &Map<String, Value>) -> Result<BTreeSet<String>, ApiError> {
     let wanted = wanted
         .as_array()
         .ok_or_else(|| ApiError::unprocessable("scopes must be a list of role scopes"))?;
-    let scopes: BTreeSet<String> = wanted
-        .iter()
-        .map(|scope| strip(&str_value(scope)).to_owned())
-        .filter(|scope| !scope.is_empty())
-        .collect();
+    let scopes: BTreeSet<String> = wanted.iter().map(str_value).collect();
     if scopes.is_empty() {
         return Err(ApiError::unprocessable(
             "scopes must include at least one role scope",

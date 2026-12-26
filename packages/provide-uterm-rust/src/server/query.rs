@@ -8,6 +8,7 @@ use axum::http::request::Parts;
 use serde_json::{json, Value};
 
 use super::error::{ApiError, Invalid};
+use crate::pycompat::lax_int;
 
 /// Most query parameters read; the rest are ignored.
 const MAX_PARAMS: usize = 256;
@@ -56,7 +57,7 @@ impl QueryParams {
         let Some(raw) = self.raw(name).map(str::to_owned) else {
             return default;
         };
-        let fault = match parse_int(&raw) {
+        let fault = match lax_int(&raw) {
             None => (
                 "int_parsing",
                 "Input should be a valid integer, unable to parse string as an integer".to_owned(),
@@ -146,33 +147,4 @@ impl<S: Send + Sync> FromRequestParts<S> for QueryParams {
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
         Ok(Self::parse(parts.uri.query().unwrap_or_default()))
     }
-}
-
-/// An integer the way pydantic reads one from text: surrounding whitespace, a
-/// sign, single underscores between digits and a fraction of zeros are fine.
-fn parse_int(raw: &str) -> Option<i64> {
-    let text = raw.trim();
-    let (negative, text) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text.strip_prefix('+').unwrap_or(text)),
-    };
-    let whole = match text.split_once('.') {
-        Some((whole, zeros)) if !zeros.is_empty() && zeros.bytes().all(|b| b == b'0') => whole,
-        Some(_) => return None,
-        None => text,
-    };
-    let mut value: i64 = 0;
-    let mut after_digit = false;
-    for byte in whole.bytes() {
-        match byte {
-            b'0'..=b'9' => {
-                let digit = i64::from(byte - b'0');
-                value = value.saturating_mul(10).saturating_add(digit);
-                after_digit = true;
-            }
-            b'_' if after_digit => after_digit = false,
-            _ => return None,
-        }
-    }
-    after_digit.then_some(if negative { -value } else { value })
 }

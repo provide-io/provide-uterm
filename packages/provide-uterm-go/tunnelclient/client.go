@@ -20,6 +20,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sshkeytext"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // ErrNotConnected is returned by send/recv methods before Connect succeeds.
@@ -194,7 +195,7 @@ func (c *Client) RecvRaw(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, data, rerr := conn.Read(ctx)
+	_, data, rerr := wsalive.Read(ctx, conn)
 	return data, rerr
 }
 
@@ -207,7 +208,7 @@ func (c *Client) RecvMessage(ctx context.Context) (isText bool, data []byte, err
 	if cerr != nil {
 		return false, nil, cerr
 	}
-	typ, data, rerr := conn.Read(ctx)
+	typ, data, rerr := wsalive.Read(ctx, conn)
 	return typ == websocket.MessageText, data, rerr
 }
 
@@ -219,7 +220,7 @@ func (c *Client) Recv(ctx context.Context) (Frame, error) {
 	if err != nil {
 		return Frame{}, err
 	}
-	_, data, rerr := conn.Read(ctx)
+	_, data, rerr := wsalive.Read(ctx, conn)
 	if rerr != nil {
 		return Frame{}, rerr
 	}

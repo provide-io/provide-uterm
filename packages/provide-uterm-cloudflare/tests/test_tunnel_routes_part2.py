@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from cf_session_doubles import stream_of
 from provide.uterm.cloudflare.auth.jwt import Principal
 
 from provide.uterm.tunnel.token_hash import hash_token
@@ -45,7 +46,7 @@ class TestTunnelAuthz:
         request = MagicMock()
         request.method = "POST"
         request.url = "https://example.com/api/tunnels"
-        request.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal"}))
+        request.body = stream_of(json.dumps({"tunnel_type": "terminal"}))
 
         principal = Principal(subject_id="alice", roles=frozenset({"operator"}))
         resp = await handle_tunnels(request, env, principal)
@@ -66,7 +67,7 @@ class TestTunnelAuthz:
         request = MagicMock()
         request.method = "POST"
         request.url = "https://example.com/api/tunnels"
-        request.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal"}))
+        request.body = stream_of(json.dumps({"tunnel_type": "terminal"}))
 
         resp = await handle_tunnels(request, env, None)
         assert resp.status == 200
@@ -200,7 +201,7 @@ class TestTunnelSharePageKind:
         request = MagicMock()
         request.method = "POST"
         request.url = "https://example.com/api/tunnels"
-        request.text = AsyncMock(return_value=json.dumps({"tunnel_type": "http"}))
+        request.body = stream_of(json.dumps({"tunnel_type": "http"}))
 
         resp = await handle_tunnels(request, env)
         body = json.loads(resp.body)
@@ -220,7 +221,7 @@ class TestTunnelSharePageKind:
         request = MagicMock()
         request.method = "POST"
         request.url = "https://example.com/api/tunnels"
-        request.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal"}))
+        request.body = stream_of(json.dumps({"tunnel_type": "terminal"}))
 
         resp = await handle_tunnels(request, env)
         body = json.loads(resp.body)

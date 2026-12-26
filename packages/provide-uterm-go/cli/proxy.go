@@ -25,6 +25,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/webserver"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/wsalive"
 )
 
 // proxyOptions carries the resolved `uterm proxy` arguments.
@@ -156,7 +157,7 @@ func bridgeProxy(ctx context.Context, cancel context.CancelFunc, conn *websocket
 		defer wg.Done()
 		defer cancel()
 		for {
-			_, data, err := conn.Read(ctx)
+			_, data, err := wsalive.Read(ctx, conn)
 			if err != nil {
 				return
 			}

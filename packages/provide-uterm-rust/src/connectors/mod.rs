@@ -28,6 +28,7 @@
 mod base;
 mod config;
 pub mod peer;
+mod permanent;
 mod registry;
 mod remote;
 mod shell;

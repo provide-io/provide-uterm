@@ -5,7 +5,8 @@
 """Reading a request's JSON body, and what may stand in its fields.
 
 A body of the wrong type is the caller's mistake, so it is answered with a 4xx
-that says what is wrong with it, and nothing of it is stored.
+that says what is wrong with it, and nothing of it is stored. So is one that is
+too long, and it is not read to its end.
 """
 
 from __future__ import annotations
@@ -21,6 +22,15 @@ NOT_AN_OBJECT = "request body must be a JSON object"
 NAMES_A_TENANT = "tenant_id is server-assigned and cannot be supplied"
 
 
+#: The most of a body that is read, in bytes, whatever it says of its length. What every server has.
+MAX_BODY_BYTES = 2 * 1024 * 1024
+TOO_LONG = "request body too large"
+
+
+class BodyTooLongError(Exception):
+    """There is more of a body than is read. The answer is a 413."""
+
+
 def _is_no_json(constant: str) -> Any:
     raise ValueError(f"{constant} is no JSON")
 
@@ -30,19 +40,38 @@ def _parsed(text: str) -> Any:
     return loads(text, parse_constant=_is_no_json)
 
 
+async def read_text(request: Any) -> str:
+    """The body of *request*. Raises ``BodyTooLongError`` when there is more than ``MAX_BODY_BYTES``."""
+    stream = getattr(request, "body", None)
+    if stream is None:
+        # Of a request without one that is nothing.
+        return str(await request.text())
+    body = bytearray()
+    reader = stream.getReader()
+    while not (part := await reader.read()).done:
+        body += part.value.to_py()
+        if len(body) > MAX_BODY_BYTES:
+            await reader.cancel()
+            raise BodyTooLongError
+    return body.decode("utf-8", "replace")
+
+
 async def read_json(request: object) -> Any:
-    """The parsed body of *request*. Raises ``ValueError`` when it is not JSON."""
-    return _parsed(str(await request.text()))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    """The parsed body of *request*. Raises ``ValueError`` when it is not JSON, and ``BodyTooLongError``."""
+    return _parsed(await read_text(request))
 
 
 async def read_json_or_default(request: object) -> Any:
     """The parsed body of *request*, an empty object when there is none, and ``None`` when it is not JSON.
 
-    One that is broken was to say something, so it is not taken for none.
+    One that is broken was to say something, so it is not taken for none. Raises
+    ``BodyTooLongError``.
     """
     try:
-        text = str(await request.text())  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        text = await read_text(request)
         return _parsed(text) if text.strip() else {}
+    except BodyTooLongError:
+        raise
     except Exception:
         return None
 
