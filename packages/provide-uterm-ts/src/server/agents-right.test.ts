@@ -39,16 +39,20 @@ function sharing(isBound = false) {
   onTestFinished(() => visitsOf(app).closeAll());
   const tunnels = tunnelsOf(app);
   const open = (clientAddress = HERE) => tunnels.open("s1", { type: "terminal", ttlS: TTL_S, clientAddress });
-  /** An agent that comes with `token` from where they all do. */
-  async function agent(token: string): Promise<FakeSocket> {
+  /** What an agent gets that comes with `token` from where they all do. */
+  async function asks(token: string): Promise<Response | SocketHandler> {
     const headers = { authorization: `Bearer ${token}`, ...as("somebody", "admin") };
-    const opened = await server.app.upgrade(new Request("http://127.0.0.1/tunnel/s1", { headers }), HERE);
+    return server.app.upgrade(new Request("http://127.0.0.1/tunnel/s1", { headers }), HERE);
+  }
+  /** An agent that is let in with `token`. */
+  async function agent(token: string): Promise<FakeSocket> {
+    const opened = await asks(token);
     const socket = new FakeSocket().serve(opened as SocketHandler);
     onTestFinished(() => socket.leave());
     await settled();
     return socket;
   }
-  return { server, app, clock, log, tunnels, open, agent };
+  return { server, app, clock, log, tunnels, open, asks, agent };
 }
 
 /** What is done to the tunnel, by its name in the corpus. */
@@ -69,7 +73,7 @@ const HAPPENS: Record<string, (tunnels: Tunnels, clock: { now: number }, open: (
 
 describe("the agent of a tunnel", () => {
   it.each(agents.filter(({ change }) => HAPPENS[change]))("$came_with, $change", async (row) => {
-    const { clock, tunnels, open, agent } = sharing(row.tokens?.issued_to !== undefined);
+    const { clock, tunnels, open, asks, agent } = sharing(row.tokens?.issued_to !== undefined);
     const { workerToken } = open();
     const token = row.came_with === "tunnel" ? workerToken : WORKER_TOKEN;
     const socket = await agent(token);
@@ -77,8 +81,8 @@ describe("the agent of a tunnel", () => {
     must(HAPPENS[row.change], row.change)(tunnels, clock, open);
     await settled();
     expect(socket.closed).toEqual(row.as === null ? undefined : { code, reason });
-    const again = await agent(token);
-    expect(again.closed).toEqual(row.let_in ? undefined : { code: 1008, reason: "authentication required" });
+    const again = await asks(token);
+    expect(again instanceof Response ? again.status : 101).toBe(row.let_in ? 101 : 401);
   });
 
   it.each(
@@ -100,8 +104,8 @@ describe("the agent of a tunnel", () => {
   });
 
   it("is let in from the address alone that its token was given to", async () => {
-    const { open, agent } = sharing(true);
-    expect((await agent(open(ELSEWHERE).workerToken)).closed?.code).toBe(1008);
+    const { open, asks, agent } = sharing(true);
+    expect(await asks(open(ELSEWHERE).workerToken)).toMatchObject({ status: 401 });
     expect((await agent(WORKER_TOKEN)).closed).toBeUndefined();
   });
 

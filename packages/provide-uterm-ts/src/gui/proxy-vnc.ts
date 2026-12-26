@@ -12,13 +12,7 @@
  * with one field needs no gRPC library, only HTTP/2.
  */
 
-import {
-  type ClientHttp2Session,
-  type ClientHttp2Stream,
-  connect,
-  constants,
-  type IncomingHttpHeaders,
-} from "node:http2";
+import { type ClientHttp2Session, type ClientHttp2Stream, connect, type IncomingHttpHeaders } from "node:http2";
 import { Duplex } from "node:stream";
 
 /** The protocol a TLS connection has to agree on. */
@@ -88,7 +82,7 @@ class Fields {
     let value = 0;
     for (let shift = 0; shift < 70; shift += 7) {
       const byte = this.take(1)[0] as number;
-      value |= shift < 32 ? (byte & 0x7f) << shift : 0;
+      value |= shift < 35 ? (byte & 0x7f) << shift : 0;
       if (byte < 0x80) {
         return value >>> 0;
       }
@@ -209,7 +203,7 @@ class ProxyVnc extends Duplex {
       try {
         for (const message of messages.feed(chunk)) {
           const data = decodeVncData(message);
-          if (data.length > 0 && !this.push(data)) {
+          if (!this.push(data)) {
             stream.pause();
           }
         }
@@ -248,7 +242,6 @@ class ProxyVnc extends Duplex {
   }
 
   override _destroy(error: Error | null, done: (error: Error | null) => void): void {
-    this.#stream.close(constants.NGHTTP2_CANCEL);
     this.#session.destroy();
     done(error);
   }
@@ -284,35 +277,29 @@ export function proxyVnc(connection: Duplex, call: ConsoleCall): Promise<Duplex>
     const fail = (error: Error) => {
       clearTimeout(timer);
       session.destroy();
-      connection.destroy();
       reject(error);
     };
     const timer = setTimeout(() => fail(new Error("timed out asking litevirt for the console")), call.timeoutS * 1000);
     session.on("error", fail);
     session.once("connect", () => session.setLocalWindowSize(2 * WINDOW));
-    const stream = session.request(
-      {
-        ":method": "POST",
-        ":path": PROXY_VNC,
-        "content-type": "application/grpc",
-        te: "trailers",
-        [VM_NAME]: call.vmName,
-      },
-      { endStream: false },
-    );
-    const closed = () => fail(new Error("litevirt closed the connection"));
-    stream.on("error", fail).on("close", closed);
+    const stream = session.request({
+      ":authority": call.authority, // which Node would write without the brackets of an IPv6 address
+      ":method": "POST",
+      ":path": PROXY_VNC,
+      "content-type": "application/grpc",
+      te: "trailers",
+      [VM_NAME]: call.vmName,
+    });
+    stream.on("error", fail).on("close", () => fail(new Error("litevirt closed the connection")));
     stream.once("response", (headers) => {
-      const { ":status": status, "content-type": type = "" } = headers;
-      if (status !== 200 || !type.startsWith("application/grpc")) {
+      const { ":status": status, "content-type": type } = headers;
+      if (status !== 200 || !type?.startsWith("application/grpc")) {
         fail(new Error(`the host does not speak gRPC: it answered ${status}`));
       } else if (headers["grpc-status"] !== undefined) {
         // It has ended before it began.
         fail(failureIn(headers) ?? new Error("litevirt ended the call"));
       } else {
         clearTimeout(timer);
-        session.off("error", fail);
-        stream.off("error", fail).off("close", closed);
         resolve(new ProxyVnc(session, stream));
       }
     });

@@ -6,8 +6,10 @@
 /** The WebSocket of a tunnel: what is sent and read, and how it ends. */
 
 import { once } from "node:events";
-import type { Socket } from "node:net";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { createServer } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { WS_OPEN_TIMEOUT } from "../defaults/index.ts";
 import { tunnelServer } from "../testing/tunnel-server.ts";
 import { bytesOf, connectTunnelSocket, frameOf, PING_INTERVAL_MS, TunnelEnded } from "./node-socket.ts";
 
@@ -102,6 +104,38 @@ describe("the WebSocket of a tunnel", () => {
     const connecting = connectTunnelSocket("ws://127.0.0.1:1/", {}, stop.signal);
     stop.abort();
     await expect(connecting).rejects.toThrow("aborted");
+  });
+
+  it.each([
+    ["its reason", '{"detail": " insufficient\\u001b[2J privileges "}', "insufficient[2J privileges"],
+    ["none that is text", '{"detail": 5}', "Unexpected server response: 403"],
+    ["an empty one", '{"detail": ""}', "Unexpected server response: 403"],
+    ["a list", "[]", "Unexpected server response: 403"],
+    ["no JSON", "not for you", "Unexpected server response: 403"],
+    ["more than anybody should", `{"detail": "${"x".repeat(65_536)}"}`, "Unexpected server response: 403"],
+  ])("opens none that is refused, and gives what the server says: %s", async (_what, body, why) => {
+    const http = createServer((_, response) => response.writeHead(403).end(body));
+    http.listen(0, "127.0.0.1");
+    await once(http, "listening");
+    onTestFinished(() => void http.close());
+    const url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}/`;
+    await expect(connectTunnelSocket(url, {}, never)).rejects.toThrow(new Error(why));
+  });
+
+  it("waits no longer for a refusal to end than for an answer to begin", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const http = createServer((_, response) => void response.writeHead(403).write("{"));
+    http.listen(0, "127.0.0.1");
+    await once(http, "listening");
+    onTestFinished(() => void http.close());
+    const refused = connectTunnelSocket(`ws://127.0.0.1:${(http.address() as AddressInfo).port}/`, {}, never);
+    const said = expect(refused).rejects.toThrow("Unexpected server response: 403");
+    await once(http, "request");
+    for (let turn = 0; turn < 50; turn += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    await vi.advanceTimersByTimeAsync(WS_OPEN_TIMEOUT * 1000);
+    await said;
   });
 
   it("reads frames, of whichever kind", () => {

@@ -245,8 +245,7 @@ describe("an open terminal", () => {
     const server = serveGateways([office]);
     await ask(server, "POST", "/api/ssh-keys", KEY, ALICE);
     const pass = office.pass("open", { sessionId: "nosuch" });
-    const socket = (await converse(server, "/ws/browser/nosuch/term", pass)) as FakeSocket;
-    await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1008, reason: "insufficient privileges" }));
+    expect(await converse(server, "/ws/browser/nosuch/term", pass)).toBe(403);
   });
 });
 

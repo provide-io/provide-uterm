@@ -24,6 +24,9 @@ pty = ["provide-uterm>=0.5.6"]
 manager = [
     "provide-uterm-server>=0.5.6", "fastapi>=0.143.3", "uvicorn>=0.24", "pydantic>=2.0", "pyyaml>=6.0", "httpx2>=2.10",
 ]
+# gRPC, for the consoles of litevirt hosts. Not in ``all``, which the root project
+# depends on: whoever has no such host shall not carry it.
+litevirt = ["grpcio>=1.86.1"]
 all = [
     "provide-uterm>=0.5.6", "provide-uterm-server>=0.5.6",
     "fastapi>=0.143.3", "uvicorn>=0.24", "pydantic>=2.0", "pyyaml>=6.0", "httpx2>=2.10",
@@ -48,6 +51,9 @@ dev = [
     # register the tools onto. The production module only needs the structural
     # _ToolRegistrar protocol, so mcp is a test-only dependency.
     "mcp>=2.0.0",
+    "grpcio>=1.86.1",
+    # Certificates for the host that the litevirt tests play.
+    "cryptography>=44.0",
 ]
 
 [project.scripts]
@@ -62,6 +68,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 "provide.uterm" = ["py.typed"]
 "provide.uterm.pty" = ["py.typed", "_native/*"]
+"provide.uterm.litevirt" = ["py.typed"]
 
 [tool.pytest.ini_options]
 consider_namespace_packages = true
@@ -77,6 +84,7 @@ addopts = [
     "-ra",
     "--cov=provide.uterm.pty",
     "--cov=provide.uterm.manager",
+    "--cov=provide.uterm.litevirt",
     "--cov-branch",
     "--cov-report=term-missing",
     "--cov-fail-under=100",

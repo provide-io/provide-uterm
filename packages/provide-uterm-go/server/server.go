@@ -269,6 +269,10 @@ func New(deps Deps) (*Server, error) {
 		deps.GraphicalTargets = graphical.NewInMemoryRegistry()
 	}
 
+	posture := postureOf(deps.Config)
+	deps.Logger.Info("security_posture", "environment", posture.Environment, "bind", posture.BindHost,
+		"auth_mode", posture.AuthMode, "dev_opt_outs", posture.DevOptOuts, "secure", posture.Secure)
+
 	s := &Server{
 		deps:      deps,
 		cfg:       deps.Config,
@@ -347,7 +351,7 @@ func (s *Server) buildHandler() http.Handler {
 	s.registerWSRoutes(mux)
 	s.registerPageRoutes(mux)
 	s.registerGatewayRoutes(mux)
-	return s.requestLogging(s.securityHeaders(bodylimit.Wrap(s.corsAndOrigin(wholeFingerprints(routeFallback(mux.ServeMux))))))
+	return s.requestLogging(s.securityHeaders(bodylimit.Wrap(s.corsAndOrigin(wholeFingerprints(webserver.Routes(mux.ServeMux))))))
 }
 
 // Handler returns the fully-wrapped HTTP handler for in-process testing via

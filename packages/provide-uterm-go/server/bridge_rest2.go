@@ -255,8 +255,9 @@ func (s *Server) handleWorkerInputMode(w http.ResponseWriter, r *http.Request) {
 	}
 	mode := stringField(body, "input_mode")
 	if mode != "hijack" && mode != "open" {
-		// Matches the Pydantic regex-422 for an invalid input_mode value.
-		write422PathParam(w, "input_mode")
+		a := asked{r: r}
+		a.mismatch("body", "input_mode", mode, "^(hijack|open)$")
+		a.refused(w)
 		return
 	}
 	okSet, errKind, err := s.deps.Hub.SetInputMode(r.Context(), workerID, mode)

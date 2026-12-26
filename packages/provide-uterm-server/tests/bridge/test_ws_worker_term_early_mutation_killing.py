@@ -92,6 +92,7 @@ reports the *inner* (``frames``) clock. Killed below by
 from __future__ import annotations
 
 import asyncio
+import json
 from types import SimpleNamespace
 from typing import Any, Literal
 
@@ -179,12 +180,17 @@ class _WorkerWebSocket:
     ) -> None:
         self.headers: dict[str, str] = dict(headers or {})
         self.accepted = 0
+        self.scope = {"extensions": {"websocket.http.response": {}}}
+        self.denials: list[tuple[int, Any]] = []
         self.closes: list[tuple[int, str | None]] = []
         self._recv = list(recv or [])
         self._raise_on_close = raise_on_close
 
     async def accept(self) -> None:
         self.accepted += 1
+
+    async def send_denial_response(self, response: Any) -> None:
+        self.denials.append((response.status_code, json.loads(response.body)))
 
     async def close(self, code: int = 1000, reason: str | None = None) -> None:
         if self._raise_on_close is not None:
@@ -295,14 +301,14 @@ async def test_auth_required_but_missing_closes_with_policy_violation() -> None:
     absent -- makes ``auth_header`` ``None`` and crashes on
     ``.startswith()`` instead of closing cleanly) and of the refusal (every
     argument, including arity drops and literal-text mutations, of the
-    ``websocket.close(code=1008, reason=...)`` call)."""
+    ``refuse_handshake`` call)."""
     hub = _FakeHub(worker_token="secret-token")
     ws = _WorkerWebSocket(headers={}, recv=[])
 
     await _run(hub, ws)
 
-    assert ws.accepted == 1
-    assert ws.closes == [(1008, "authentication required")]
+    assert ws.accepted == 0
+    assert ws.denials == [(401, {"detail": "authentication required"})]
     assert hub.register_worker_calls == []
 
 
@@ -332,7 +338,7 @@ async def test_bearer_prefix_check_gates_the_removeprefix_branch() -> None:
 
     await _run(hub, ws)
 
-    assert ws.closes == [(1008, "authentication required")]
+    assert ws.denials == [(401, {"detail": "authentication required"})]
     assert hub.register_worker_calls == []
 
 
@@ -346,7 +352,7 @@ async def test_missing_header_else_branch_literal_is_the_empty_string() -> None:
 
     await _run(hub, ws)
 
-    assert ws.closes == [(1008, "authentication required")]
+    assert ws.denials == [(401, {"detail": "authentication required"})]
     assert hub.register_worker_calls == []
 
 

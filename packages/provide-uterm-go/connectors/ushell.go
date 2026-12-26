@@ -178,9 +178,19 @@ func (c *UshellConnector) SetMode(mode string) error {
 	return nil
 }
 
-// Clear implements [Connector]. Whoever asks for it has the screen shown.
+// Clear implements [Connector]. What was typed before it is answered before it, and what
+// was typed after it after it.
 func (c *UshellConnector) Clear() error {
-	c.shell.Clear()
+	c.saying.Lock()
+	defer c.saying.Unlock()
+	var before []shell.Frame
+	if c.linked {
+		before = c.shell.PollMessages()
+	}
+	cleared := c.shell.Clear()
+	if c.linked {
+		c.tell(append(before, cleared...))
+	}
 	return nil
 }
 

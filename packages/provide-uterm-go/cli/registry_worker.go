@@ -73,6 +73,9 @@ func (r *SessionRegistryImpl) newWorkerBridge(e *sessionEntry) *bridge.TermBridg
 	}
 	link := &hubLink{registry: r, entry: e}
 	cfg.GaveUp = link.gaveUp
+	if e.waits != nil {
+		cfg.NextWait = e.waits.next
+	}
 	watching, settles := r.observersFor(e)
 	cfg.Observer, cfg.RecordScreens = append(multiObserver{link}, watching...), settles
 	link.bridge = bridge.New(cfg)

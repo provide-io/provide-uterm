@@ -13,6 +13,7 @@ import {
   NoAnswerError,
   NoSshLoginError,
   NotLetInError,
+  NotOpenedError,
   type Person,
   type SocketEnd,
   type TerminalSocket,
@@ -404,9 +405,11 @@ describe("when a connection ends", () => {
     expect(text).toBe(`${GREETING}\r\nThe server has ended this connection: this SSH key was removed\r\n`);
   });
 
-  it("because the session is closed to them, it is over", async () => {
-    const socket = new Socket([], { code: 1008, reason: "insufficient privileges" });
-    const { status, text } = await visited(new Terminal(), serverWith([socket]));
+  it.each([
+    ["before it is open", new NotOpenedError()],
+    ["afterwards", new Socket([], { code: 1008, reason: "too many connections" })],
+  ])("because the session is closed to them, which is said %s, it is over", async (_when, closed) => {
+    const { status, text } = await visited(new Terminal(), serverWith([closed]));
     expect([status, text]).toEqual([1, `${GREETING}${NOT_OPENED}\r\n`]);
   });
 

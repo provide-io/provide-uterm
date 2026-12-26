@@ -23,18 +23,13 @@ export function presentedWorkerToken(authorization: string | null): string {
   return authorization?.startsWith("Bearer ") ? authorization.slice("Bearer ".length).trim() : "";
 }
 
-/** Attach a worker to the hub for as long as it stays connected. */
+/** Attach a worker that was let in to the hub for as long as it stays connected. */
 export async function serveWorker(
   hub: SessionHub,
   workerId: string,
   connection: SocketConnection,
-  authorization: string | null,
   arrival?: number,
 ): Promise<void> {
-  if (!hub.admitsWorker(presentedWorkerToken(authorization))) {
-    connection.close(1008, "authentication required");
-    return;
-  }
   await attachWorker(hub, workerId, connection, arrival, async () => {
     await hub.presence.requestSnapshot(workerId);
     await converse(hub, workerId, connection);

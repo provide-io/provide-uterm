@@ -10,7 +10,10 @@ import { workerArrival } from "../../hub/index.ts";
 import type { Logger } from "../../telemetry/index.ts";
 import { loadGolden, must } from "../../testing/golden.ts";
 import { FakeSocket, joinBrowser, joinWorker, settled, WORKER_TOKEN } from "../../testing/socket-harness.ts";
+import type { AppServices, RouteCall } from "../feature.ts";
 import { SessionHub, type SessionHubOptions } from "../session-hub.ts";
+import { TERMINAL_SOCKETS } from "../terminal-sockets.ts";
+import type { SocketHandler } from "./connection.ts";
 import { presentedWorkerToken, serveWorker } from "./worker-socket.ts";
 
 const { worker_admission: ADMISSION } = loadGolden<{
@@ -77,17 +80,17 @@ afterEach(() => {
 describe("letting a worker in", () => {
   it.each(ADMISSION)("$hub_token, presented $presented, without one $allow_workers_without_token", async (row) => {
     const { hub } = build({ workerToken: row.hub_token, allowWorkersWithoutToken: row.allow_workers_without_token });
-    const authorization = row.presented === null ? null : `Bearer ${row.presented}`;
-    const worker = new FakeSocket().serve((connection) => serveWorker(hub, "w1", connection, authorization));
+    const headers = row.presented === null ? {} : { authorization: `Bearer ${row.presented}` };
+    const call = { params: { worker_id: "w1" }, request: new Request("http://127.0.0.1/", { headers }) };
+    const opened = await TERMINAL_SOCKETS.sockets?.[0]?.open({ hub } as AppServices, call as unknown as RouteCall);
+    if (!row.worker) {
+      expect(opened).toMatchObject({ status: 401 });
+      return;
+    }
+    const worker = new FakeSocket().serve(opened as SocketHandler);
     await settled();
-    expect(hub.registry.get("w1")?.workerWs === worker).toBe(row.worker);
-    expect(worker.closed).toEqual(row.worker ? undefined : { code: 1008, reason: "authentication required" });
+    expect(hub.registry.get("w1")?.workerWs).toBe(worker);
     await worker.leave();
-  });
-
-  it("lets nobody in unless the hub was told to", async () => {
-    const worker = await joinWorker(build({ workerToken: undefined }).hub);
-    expect(worker.closed?.code).toBe(1008);
   });
 
   it.each([
@@ -104,9 +107,7 @@ describe("letting a worker in", () => {
     const { hub } = build({ logger: { info } as unknown as Logger });
     const older = workerArrival();
     const newer = await joinWorker(hub);
-    const late = new FakeSocket().serve((connection) =>
-      serveWorker(hub, "w1", connection, `Bearer ${WORKER_TOKEN}`, older),
-    );
+    const late = new FakeSocket().serve((connection) => serveWorker(hub, "w1", connection, older));
     await settled();
     expect(late.closed).toEqual({ code: 4409, reason: "another connection of this worker took over" });
     expect(info).toHaveBeenCalledWith({ worker_id: "w1" }, "worker_replaced_before_registration");

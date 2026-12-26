@@ -10,9 +10,11 @@ import time
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from provide.uterm.client import connect_test_ws
+from starlette.testclient import WebSocketDenialResponse
 
 from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.models import WorkerTermState
@@ -43,18 +45,14 @@ def _read_initial(browser: Any) -> tuple[dict, dict]:
 
 
 class TestWsWorkerAuthRejection:
-    def test_worker_auth_rejected_closes_with_1008(self) -> None:
-        """Lines 64-66: provided token != hub token → accept + close 1008."""
-        hub, app, client = _make_app(worker_token="correct-token")
+    def test_worker_auth_rejected_before_the_upgrade(self) -> None:
+        """provided token != hub token → 401 instead of the upgrade."""
+        _hub, _app, client = _make_app(worker_token="correct-token")
 
-        with connect_test_ws(client, "/ws/worker/w1/term", headers={"Authorization": "Bearer wrong-token"}) as ws:
-            # After auth rejection the server closes with 1008
-            # The TestClient raises on disconnect, so we just check it was accepted
-            # then closed (connection ends)
-            import contextlib
-
-            with contextlib.suppress(Exception):
-                ws.receive_json()  # Expected — connection closed by server
+        wrong = {"Authorization": "Bearer wrong-token"}
+        with pytest.raises(WebSocketDenialResponse) as refused:
+            connect_test_ws(client, "/ws/worker/w1/term", headers=wrong).__enter__()
+        assert refused.value.status_code == 401
 
 
 # ---------------------------------------------------------------------------

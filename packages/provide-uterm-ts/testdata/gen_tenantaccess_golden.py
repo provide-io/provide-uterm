@@ -21,7 +21,9 @@ there"`` says that the session, which had tokens, has them still.
 
 ``sockets`` are the terminal and the console of a session, with a worker
 connected: the ``role`` that somebody has there and whether the hello offers
-``presence``, or the code and reason that the socket is closed with.
+``presence``, or the code and reason that the socket is closed with, or the
+``status`` and ``body`` of the answer to a handshake that opens none. Last are the
+two of whoever runs a session, whom no name lets in: only the token does.
 
 The other parts:
 
@@ -75,7 +77,7 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 OUT = Path(__file__).with_name("tenantaccess_golden.json")
 WORKER_TOKEN = "w" * 40
@@ -299,7 +301,29 @@ def _worker(client: Any, session_id: str) -> Iterator[Any]:
         yield worker
 
 
+def _unopened(client: Any, path: str, name: str) -> dict[str, Any] | None:
+    """The answer to a handshake that opens no socket; none if it opens one."""
+    from starlette.testclient import WebSocketDenialResponse
+
+    try:
+        with client.websocket_connect(path, headers=_headers(name)):
+            return None
+    except WebSocketDenialResponse as refused:
+        return {"status": refused.status_code, "body": refused.text}
+
+
+def _runs(path: str) -> Callable[[Any, str, str], dict[str, Any]]:
+    def opened(client: Any, session_id: str, name: str) -> dict[str, Any]:
+        refused = _unopened(client, path.replace("{worker_id}", session_id), name)
+        if refused is None:
+            raise AssertionError(f"{name} runs {session_id}")
+        return refused
+
+    return opened
+
+
 def _hello(client: Any, session_id: str, name: str) -> dict[str, Any]:
+    from starlette.testclient import WebSocketDenialResponse
     from starlette.websockets import WebSocketDisconnect
 
     from provide.uterm.control_channel import ControlFrameDecoder
@@ -312,6 +336,8 @@ def _hello(client: Any, session_id: str, name: str) -> dict[str, Any]:
                     frame = getattr(event, "control", None) or {}
                     if frame.get("type") == "hello":
                         return {"role": frame["role"], "presence": bool(frame.get("presence_enabled"))}
+    except WebSocketDenialResponse as refused:
+        return {"status": refused.status_code, "body": refused.text}
     except WebSocketDisconnect as closed:
         return {"code": closed.code, "reason": closed.reason}
 
@@ -330,7 +356,9 @@ def _console(client: Any, session_id: str, name: str) -> dict[str, Any]:
 
 def _sockets() -> list[dict[str, Any]]:
     rows = []
-    for path, opened in (("/ws/browser/{worker_id}/term", _hello), (f"{_GUI}/vnc", _console)):
+    of_the_worker = ("/ws/worker/{worker_id}/term", "/tunnel/{worker_id}")
+    of_the_people = (("/ws/browser/{worker_id}/term", _hello), (f"{_GUI}/vnc", _console))
+    for path, opened in (*of_the_people, *((path, _runs(path)) for path in of_the_worker)):
         answers: dict[str, dict[str, Any]] = {}
         with _server() as client:
             for session_id in [*IDS, NOWHERE]:
@@ -664,7 +692,7 @@ def _connections() -> list[dict[str, Any]]:
             with client.websocket_connect(path, headers=_headers("alice of acme")) as first:
                 list(ControlFrameDecoder().feed(first.receive_text()))
                 rows.append(
-                    {"first": "alice of acme", "second": name, "refused": "code" in _hello(client, IDS[2], name)}
+                    {"first": "alice of acme", "second": name, "refused": "role" not in _hello(client, IDS[2], name)}
                 )
     return rows
 

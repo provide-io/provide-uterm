@@ -39,6 +39,7 @@ from provide.uterm.server.bridge.routes.departure import see_through
 from provide.uterm.server.bridge.routes.websockets_worker import _build_worker_frame
 from provide.uterm.server.withdrawal import VISIT
 from provide.uterm.server.withdrawal_judge import AGENT_TOKEN, good_until
+from provide.uterm.server.ws_denial import refuse_handshake
 from provide.uterm.tunnel.protocol import (
     CHANNEL_HTTP,
     decode_control,
@@ -88,8 +89,7 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
             if valid:
                 setattr(websocket.state, AGENT_TOKEN, provided)
         if not valid:
-            await websocket.accept()
-            await websocket.close(code=1008, reason="authentication required")
+            await refuse_handshake(websocket, 401, "authentication required")
             return
 
         arrival = next(worker_arrivals)

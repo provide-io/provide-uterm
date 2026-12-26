@@ -282,6 +282,7 @@ func (c *ShellConnector) Clear() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.clear()
+	c.show(false)
 	return nil
 }
 

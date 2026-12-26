@@ -181,6 +181,7 @@ func NewTermHub(cfg TermHubConfig) *TermHub {
 	lock := &sync.Mutex{}
 	registry := NewWorkerRegistry()
 	clock := orDefaultClock(cfg.Clock)
+	registry.Now = clock.Monotonic
 	logger := loggerOrDefault(cfg.Logger)
 
 	delegate := true

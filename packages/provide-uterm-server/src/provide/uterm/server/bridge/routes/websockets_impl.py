@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from provide.telemetry import get_logger, get_tracer
 
 try:
-    from fastapi import APIRouter, Path, WebSocket, WebSocketDisconnect, WebSocketException
+    from fastapi import APIRouter, Path, WebSocket, WebSocketDisconnect
 except ImportError as _e:  # pragma: no cover
     raise ImportError("fastapi is required for hijack routes: pip install 'provide-uterm[websocket]'") from _e
 
@@ -66,6 +66,7 @@ from provide.uterm.server.bridge.routes.websockets_worker import (
     _dispatch_worker_frame,
     _handle_worker_hello,
 )
+from provide.uterm.server.ws_denial import refuse_handshake
 
 if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub import BrowserRoleResolutionError, TermHub
@@ -98,11 +99,7 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
     auth_header = websocket.headers.get("authorization", "")
     provided = auth_header.removeprefix("Bearer ").strip() if auth_header.startswith("Bearer ") else ""
     if not hub.admits_worker(provided):
-        # Accept first so the close code is transmitted to the client.
-        # Calling close() before accept() silently drops the connection
-        # without sending the 1008 policy-violation code.
-        await websocket.accept()
-        await websocket.close(code=1008, reason="authentication required")
+        await refuse_handshake(websocket, 401, "authentication required")
         return
     arrival = next(worker_arrivals)
     await websocket.accept()
@@ -294,7 +291,6 @@ async def _worker_left(
 
 
 async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -> None:
-    await websocket.accept()
     # Multi-backend Playwright e2e: UTERM_TEST_MODE=1 forces admin (never default-on).
     import os as _os
 
@@ -304,12 +300,12 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
         try:
             role = await hub.resolve_role_for_browser(websocket, worker_id)
         except BrowserRoleResolutionError:
-            await websocket.close(code=1008, reason="browser role resolution failed")
+            # Nobody said that they may not, so it is no 403: they may ask again.
+            await refuse_handshake(websocket, 503, "browser role resolution failed")
             return
-        except WebSocketException:
-            raise  # re-raise so FastAPI closes the already-accepted socket with the exception's code
         if role not in VALID_ROLES:  # pragma: no cover
             role = "viewer"
+    await websocket.accept()
     can_hijack = role == "admin"
     # True once this browser has owned a dashboard hijack this session.
     # Retained even after the hijack is released so the finally block can

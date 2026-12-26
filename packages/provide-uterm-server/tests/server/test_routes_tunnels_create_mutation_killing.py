@@ -276,9 +276,9 @@ class TestCreateTunnelNaming:
         env = await _run_create({})
         assert env.result["tunnel_type"] == "terminal"
 
-    async def test_tunnel_type_is_taken_from_the_payload_and_stripped(self) -> None:
+    async def test_tunnel_type_is_taken_from_the_payload_as_it_is(self) -> None:
         env = await _run_create({"tunnel_type": "  http  "})
-        assert env.result["tunnel_type"] == "http"
+        assert env.result["tunnel_type"] == "  http  "
 
     async def test_display_name_defaults_to_tunnel(self) -> None:
         env = await _run_create({})

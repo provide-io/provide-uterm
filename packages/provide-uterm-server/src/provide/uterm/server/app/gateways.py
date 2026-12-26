@@ -15,8 +15,8 @@ from provide.telemetry import get_logger
 from provide.uterm.control.plane.sqlite.connection import resolve_database_path
 from provide.uterm.server.app.auth import _is_loopback_host
 from provide.uterm.server.app.open_doors import route_path
-from provide.uterm.server.app.ws_denial import WebSocketAuthDenied
 from provide.uterm.server.withdrawal import VISIT
+from provide.uterm.server.ws_denial import WebSocketAuthDenied
 
 if TYPE_CHECKING:
     from collections.abc import Callable

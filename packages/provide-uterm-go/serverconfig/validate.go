@@ -10,13 +10,13 @@ import (
 	"fmt"
 	"math"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 )
 
 // loopbackHosts mirrors _LOOPBACK_HOSTS in config_schema.py.
@@ -222,78 +222,11 @@ func validateRateLimit(field string, value float64) error {
 // the floor, and echoes the value that was written. A value that is not a
 // number at all (NaN, ±inf) is told so, as the reference's validator says it.
 func rateLimitError(field string, value float64) error {
-	floor := pyFloat(hub.MinRatePerSec)
+	floor := pynumber.Repr(hub.MinRatePerSec)
 	if math.IsInf(value, 0) || math.IsNaN(value) {
-		return fmt.Errorf("%s must be a finite number >= %s, got: %s", field, floor, pyFloat(value))
+		return fmt.Errorf("%s must be a finite number >= %s, got: %s", field, floor, pynumber.Repr(value))
 	}
-	return fmt.Errorf("%s must be >= %s, got: %s", field, floor, pyFloat(value))
-}
-
-// pyFloat renders a float the way Python's repr does, so a refusal reads
-// identically across the two ports: 0 → "0.0", NaN → "nan".
-func pyFloat(v float64) string {
-	// Deliberately an if-chain rather than a tagless `switch { case ...: }`: Go's
-	// coverage instrumentation attributes a case body's counter starting *after*
-	// the case guard, so the guard expression itself sits in a gap no block
-	// covers — go-gremlins then reports any mutable literal inside a guard (the
-	// -1 sign below) as permanently NOT_COVERED regardless of test quality. An
-	// if-condition does not have this gap (its guard is part of the preceding
-	// block, which runs on every call), so TestPyFloat's -Inf case actually
-	// mutation-tests the sign literal.
-	if math.IsNaN(v) {
-		return "nan"
-	}
-	if math.IsInf(v, 1) {
-		return "inf"
-	}
-	if math.IsInf(v, -1) {
-		return "-inf"
-	}
-	return pyFiniteRepr(v)
-}
-
-// pyFiniteRepr is CPython's float_repr for a finite v: the shortest digits
-// that round-trip (strconv's 'e' with precision -1 gives the same ones),
-// laid out the way repr lays them out. FormatFloat's own 'g' cannot be
-// used: it switches to exponent notation from 1e6 ("1e+06"), where repr
-// stays fixed ("1000000.0") until 1e16.
-//
-// The layout, for decimal exponent x (the digits read d.ddd × 10^x):
-//   - x < -4 or x >= 16: exponent notation, "1e-05", "1.5e+16", "-1e+20":
-//     the digits with a point after the first only when there are more, then
-//     a lower-case e, a sign and at least two exponent digits.
-//   - otherwise fixed notation, always with a point and at least one digit
-//     after it: "0.0001", "1234567.0", "1234567890123456.0", "-0.0".
-func pyFiniteRepr(v float64) string {
-	e := strconv.FormatFloat(v, 'e', -1, 64) // "-1.2345e+06"
-	sign := ""
-	if e[0] == '-' {
-		sign, e = "-", e[1:]
-	}
-	mant, expText, _ := strings.Cut(e, "e")
-	x, _ := strconv.Atoi(expText)
-	digits := strings.Replace(mant, ".", "", 1)
-	if x < -4 || x >= 16 {
-		out := digits[:1]
-		if len(digits) > 1 {
-			out += "." + digits[1:]
-		}
-		expSign := "+"
-		if x < 0 {
-			expSign, x = "-", -x
-		}
-		return fmt.Sprintf("%s%se%s%02d", sign, out, expSign, x)
-	}
-	point := x + 1 // digits before the decimal point
-	// An if-chain rather than a tagless switch, for the coverage reason
-	// pyFloat gives.
-	if point <= 0 {
-		return sign + "0." + strings.Repeat("0", -point) + digits
-	}
-	if point >= len(digits) {
-		return sign + digits + strings.Repeat("0", point-len(digits)) + ".0"
-	}
-	return sign + digits[:point] + "." + digits[point:]
+	return fmt.Errorf("%s must be >= %s, got: %s", field, floor, pynumber.Repr(value))
 }
 
 func validateAudit(a *AuditConfig) error {
@@ -375,7 +308,7 @@ func validateScreenInterval(v float64) error {
 func screenIntervalError(v float64) error {
 	return fmt.Errorf(
 		"recording.screen_interval_s must be 0 (only screens sent to a viewer) or a finite number of seconds >= %s, got: %s",
-		pyFloat(defaults.RecordedScreenSettleS), pyFloat(v))
+		pynumber.Repr(defaults.RecordedScreenSettleS), pynumber.Repr(v))
 }
 
 func validateRecording(r *RecordingConfig) error {
@@ -457,7 +390,7 @@ func validatePam(p *PamConfig) error {
 		return err
 	}
 	if s := p.CaptureOwnerHookTimeoutS; s < 0.1 || s > 5.0 {
-		return fmt.Errorf("pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: %s", pyFloat(s))
+		return fmt.Errorf("pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: %s", pynumber.Repr(s))
 	}
 	if p.CaptureOwner == "hook" {
 		if p.CaptureOwnerHookURL == nil || *p.CaptureOwnerHookURL == "" {

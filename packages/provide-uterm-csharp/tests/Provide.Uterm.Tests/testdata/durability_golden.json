@@ -1,0 +1,107 @@
+{
+  "path": "/api/durability/capabilities",
+  "servers": [
+    {
+      "backend": "memory",
+      "gateway": false,
+      "said": {
+        "control_plane_backend": "memory",
+        "durable_state": [],
+        "process_local_state": [
+          "tunnel_tokens",
+          "webhook_registrations",
+          "fanout_groups",
+          "approvals",
+          "leases",
+          "live_session_arbitration",
+          "session_registry_runtime_state"
+        ],
+        "ha_safe": false,
+        "notes": [
+          "SQLite mode persists only the resume-token store.",
+          "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
+          "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
+          "Run one active instance of this server."
+        ]
+      }
+    },
+    {
+      "backend": "memory",
+      "gateway": true,
+      "said": {
+        "control_plane_backend": "memory",
+        "durable_state": [],
+        "process_local_state": [
+          "tunnel_tokens",
+          "webhook_registrations",
+          "fanout_groups",
+          "approvals",
+          "leases",
+          "live_session_arbitration",
+          "session_registry_runtime_state",
+          "ssh_keys"
+        ],
+        "ha_safe": false,
+        "notes": [
+          "SQLite mode persists only the resume-token store and the registered SSH keys.",
+          "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
+          "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
+          "Run one active instance of this server."
+        ]
+      }
+    },
+    {
+      "backend": "sqlite",
+      "gateway": false,
+      "said": {
+        "control_plane_backend": "sqlite",
+        "durable_state": [
+          "resume_tokens"
+        ],
+        "process_local_state": [
+          "tunnel_tokens",
+          "webhook_registrations",
+          "fanout_groups",
+          "approvals",
+          "leases",
+          "live_session_arbitration",
+          "session_registry_runtime_state"
+        ],
+        "ha_safe": false,
+        "notes": [
+          "SQLite mode persists only the resume-token store.",
+          "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
+          "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
+          "Run one active instance of this server."
+        ]
+      }
+    },
+    {
+      "backend": "sqlite",
+      "gateway": true,
+      "said": {
+        "control_plane_backend": "sqlite",
+        "durable_state": [
+          "resume_tokens",
+          "ssh_keys"
+        ],
+        "process_local_state": [
+          "tunnel_tokens",
+          "webhook_registrations",
+          "fanout_groups",
+          "approvals",
+          "leases",
+          "live_session_arbitration",
+          "session_registry_runtime_state"
+        ],
+        "ha_safe": false,
+        "notes": [
+          "SQLite mode persists only the resume-token store and the registered SSH keys.",
+          "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
+          "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
+          "Run one active instance of this server."
+        ]
+      }
+    }
+  ]
+}

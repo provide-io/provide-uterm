@@ -297,10 +297,9 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     given: JWT,
     set: { auth: { allow_adhoc_browser_observers: true } },
     ask: async (server) => {
-      const { socket } = await connect(server, "browser", bearer(server, "vera", ["viewer"]));
-      return socket?.closed?.code;
+      return (await connect(server, "browser", bearer(server, "vera", ["viewer"]))).status;
     },
-    answers: [1008, undefined],
+    answers: [403, 101],
   }),
   "auth.require_jwt_in_production": () => ({
     given: over(JWT, { auth: { jwt_public_key_pem: "secret" } }),

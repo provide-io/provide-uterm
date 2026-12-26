@@ -6,10 +6,11 @@
 /** Which console is dialled for whom, and where. */
 
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { InMemoryGraphicalTargetRegistry, makeGraphicalTarget } from "../graphical/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { dialConsole } from "./index.ts";
+import { rfbDialOf } from "./rfb-dial.ts";
 
 const { vnc_upstream: CORPUS } = loadGolden<{
   vnc_upstream: {
@@ -41,6 +42,28 @@ describe("the console a browser is relayed to", () => {
     });
     await (row.dialled === null ? expect(connected).rejects.toThrow() : connected);
     expect(dialled).toBe(row.dialled);
+  });
+
+  it.each([
+    [null, "acme-public"],
+    ["acme", null],
+  ])("is none for tenant %s and target %s, and nobody is asked", async (tenant, target) => {
+    const registry = { get: vi.fn() };
+    const none = dialConsole(registry, tenant, target, { blockPrivate: false });
+    await expect(none).rejects.toThrow("the caller has no such target");
+    expect(registry.get).not.toHaveBeenCalled();
+  });
+
+  it("is dialled whichever way its protocol and its address are written", async () => {
+    const connect = vi.fn(async () => new PassThrough());
+    const target = makeGraphicalTarget({ protocol: " RFB ", endpoint: " RFB://127.0.0.1:5900 " });
+    await dialConsole({ get: () => target }, "acme", "t", { blockPrivate: false, connect });
+    expect(connect).toHaveBeenCalledExactlyOnceWith("127.0.0.1", 5900);
+    expect(rfbDialOf(makeGraphicalTarget({ endpoint: " RFBS://h:1 " }))).toMatchObject({
+      host: "h",
+      port: 1,
+      tls: true,
+    });
   });
 
   it.each([
