@@ -3,11 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 
-"""I/O, broadcast, and alarm mixin for SessionRuntime.
-
-Provides ``_SessionRuntimeIoMixin`` with request helpers, hijack state
-broadcast, worker I/O, and the alarm handler.
-"""
+"""SessionRuntime request handling, broadcasts, worker I/O and alarms."""
 
 from __future__ import annotations
 
