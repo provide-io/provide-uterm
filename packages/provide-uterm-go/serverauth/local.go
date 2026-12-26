@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -153,6 +154,17 @@ func ExtractBearerToken(req *Request) string {
 	return strings.TrimSpace(parts[1])
 }
 
+var percentPair = regexp.MustCompile("%[0-9A-Fa-f]{2}")
+
+// percentDecoded is text without its percent-encoding; a percent sign that begins none
+// stays. A page encodes the name that it leaves in the principal cookie.
+func percentDecoded(text string) string {
+	return strings.ToValidUTF8(percentPair.ReplaceAllStringFunc(text, func(pair string) string {
+		char, _ := strconv.ParseUint(pair[1:], 16, 8)
+		return string([]byte{byte(char)})
+	}), "\ufffd")
+}
+
 // PrincipalFromHeaderAuth ports _principal_from_header_auth.
 func (p *LocalIdentityProvider) PrincipalFromHeaderAuth(req *Request) *Principal {
 	if req.HasHeader(p.Auth.PrincipalHeader) || req.HasHeader(p.Auth.RoleHeader) || req.HasHeader(p.Auth.TenantHeader) {
@@ -160,7 +172,7 @@ func (p *LocalIdentityProvider) PrincipalFromHeaderAuth(req *Request) *Principal
 		// claim, so what the proxy left out stays absent.
 		req = &Request{Headers: req.Headers}
 	}
-	principal := firstNonEmpty(req.Header(p.Auth.PrincipalHeader), req.Cookie(p.Auth.PrincipalCookie), "anonymous")
+	principal := firstNonEmpty(req.Header(p.Auth.PrincipalHeader), percentDecoded(req.Cookie(p.Auth.PrincipalCookie)), "anonymous")
 	roleRaw := firstNonEmpty(req.Header(p.Auth.RoleHeader), req.Cookie(p.Auth.RoleCookie), "")
 	rawTenant := firstNonEmpty(req.Header(p.Auth.TenantHeader), req.Cookie(p.Auth.TenantCookie))
 	tenant := CanonicalTenantID(rawTenant)
