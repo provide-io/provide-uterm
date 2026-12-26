@@ -1453,7 +1453,8 @@
       "body": {
         "connector_type": "shell"
       },
-      "status": 200
+      "status": 403,
+      "error": "forbidden"
     },
     {
       "who": "a viewer",

@@ -33,8 +33,11 @@ def runs_the_deployment(principal: Principal) -> bool:
 
 
 def may_make_sessions(principal: Principal) -> bool:
-    """Whether somebody may make sessions, and what they are made from. A viewer watches."""
-    return resolve_role(principal) != "viewer"
+    """Whether somebody may make sessions, and what they are made from. A viewer only watches.
+
+    An admin of one session may, though ``roles`` does not say that they are one.
+    """
+    return resolve_role(principal) != "viewer" or principal.admin_session_scope is not None
 
 
 def is_admin_of(principal: Principal, session_id: str) -> bool:

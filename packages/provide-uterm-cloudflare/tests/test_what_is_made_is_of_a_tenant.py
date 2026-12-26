@@ -93,6 +93,14 @@ async def test_whoever_may_only_watch_makes_nothing(make: dict[str, Any]) -> Non
     assert (answer.status, fleet.registry.data) == (403, before)
 
 
+async def test_an_admin_of_one_session_may_make_others() -> None:
+    """The claim confines what they are an admin of, as on the hosted server, and not that they may work."""
+    claims = {"sub": "ann", "roles": ["admin"], "admin_session_scope": "s1", "exp": 4_102_444_800}
+    fleet = Fleet()
+    answer = await fleet.ask("/api/connect", bearer(signed(claims)), "POST", {})
+    assert (answer.status, _read(answer)["owner"]) == (200, "ann")
+
+
 async def test_only_an_admin_without_a_tenant_has_a_shell() -> None:
     """Its commands reach every session and the registry itself."""
     for person, status in (("root", 201), ("boss of acme", 403), ("alice of none", 403)):
