@@ -156,9 +156,7 @@ pub struct OutputEvent {
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub enum Notice<'a> {
-    /// Bytes off the wire, before the emulator has seen them.
-    Output(&'a [u8]),
-    /// Text put out by what has no emulator.
+    /// Text put out.
     Text(&'a str),
     /// The screen is another one, and no output says so.
     Repaint,
@@ -249,7 +247,7 @@ pub trait Connector: Send + Sync {
         if let Some(session) = self.session() {
             session.add_watch(Box::new(move |event| {
                 watch(match event {
-                    WatchEvent::Output(data) => Notice::Output(data),
+                    WatchEvent::Output { text, .. } => Notice::Text(text),
                     WatchEvent::Resized { .. } => Notice::Repaint,
                 });
             }));

@@ -7,8 +7,6 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::{lock, Shared};
-use crate::emulator::Encoding;
-use crate::screen::{decode_cp437, Utf8Decoder};
 
 /// The reference's default for [`capture_output`](super::TransportSession::capture_output).
 pub const DEFAULT_CAPTURE_CHARS: usize = 65_536;
@@ -53,7 +51,6 @@ impl Tail {
 
 struct Entry {
     id: u64,
-    utf8: Utf8Decoder,
     tail: Tail,
 }
 
@@ -65,13 +62,9 @@ pub(super) struct Captures {
 }
 
 impl Captures {
-    pub(super) fn append(&mut self, data: &[u8], encoding: Encoding) {
+    pub(super) fn append(&mut self, text: &str) {
         for entry in &mut self.entries {
-            let text = match encoding {
-                Encoding::Cp437 => decode_cp437(data),
-                Encoding::Utf8 => entry.utf8.decode(data),
-            };
-            entry.tail.append(&text);
+            entry.tail.append(text);
         }
     }
 
@@ -102,7 +95,6 @@ impl OutputCapture {
             captures.next_id = id.wrapping_add(1);
             captures.entries.push(Entry {
                 id,
-                utf8: Utf8Decoder::default(),
                 tail: Tail::new(max_chars),
             });
             id

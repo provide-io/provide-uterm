@@ -70,7 +70,7 @@ fn play(reads: Vec<Vec<u8>>, options: Options) -> Played {
         let frames = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&output);
         session.add_watch(Box::new(move |event| {
-            if let WatchEvent::Output(data) = event {
+            if let WatchEvent::Output { data, .. } = event {
                 sink.lock().unwrap().extend_from_slice(data);
             }
         }));

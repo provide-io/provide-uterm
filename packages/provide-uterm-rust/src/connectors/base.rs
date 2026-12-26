@@ -167,7 +167,7 @@ impl Connector for TransportConnector {
         let session = (self.build)()?;
         let output = Arc::clone(&self.output);
         session.add_watch(Box::new(move |event| {
-            if let WatchEvent::Output(data) = event {
+            if let WatchEvent::Output { data, .. } = event {
                 lock(&output).push(data);
             }
         }));

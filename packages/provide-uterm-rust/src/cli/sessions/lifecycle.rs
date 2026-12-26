@@ -11,7 +11,7 @@ use super::entry::{bridge_mode, presentable, Entry, HubAway, Link, Runtime};
 use super::starting::RETRY_DELAYS;
 use super::worker::{LinkChange, SessionObserver, SessionWorker};
 use super::{blocking, info, lock, warn, Inner, Reservation};
-use crate::bridge::{BridgeConfig, InputMode, LinkError, TermBridge, TermEncoding};
+use crate::bridge::{BridgeConfig, InputMode, LinkError, TermBridge};
 use crate::connectors::Connector;
 use crate::recording;
 use crate::server::{RegistryError, RegistryResult, SessionLifecycle, SessionStatus};
@@ -113,8 +113,6 @@ impl Inner {
             link.manager_url.as_str(),
         );
         config.input_mode = mode;
-        // Byte for byte: the emulator does the decoding.
-        config.encoding = TermEncoding::Latin1;
         config.bearer_token.clone_from(&link.worker_token);
         config.record_screens = observer.wants_screens();
         config.observer = Some(Arc::new(observer));
