@@ -40,6 +40,14 @@ def test_the_page_is_among_the_others() -> None:
     assert "<title>Lab</title>" in answer.text
 
 
+def test_the_dashboard_leads_to_the_page_if_there_is_a_gateway() -> None:
+    told = {"page_kind": "dashboard", "title": "provide-uterm-server", "app_path": "/app", "assets_path": "/_terminal"}
+    with Server() as server:
+        assert _bootstrap(server.client.get("/app/", headers=ALICE).text) == told | {"ssh_keys": True}
+    with Server(auth={"gateways": []}) as server:
+        assert _bootstrap(server.client.get("/app/", headers=ALICE).text) == told
+
+
 def test_the_page_loads_nothing_from_another_host() -> None:
     ui = {"xterm_cdn": "https://cdn.example/xterm", "fonts_cdn": "https://cdn.example/font.css"}
     with Server(ui=ui) as server:

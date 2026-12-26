@@ -248,15 +248,19 @@ def operator_dashboard_html(
     fitaddon_cdn: str = "",
     fonts_cdn: str = "",
     *,
+    ssh_keys: bool = False,
     xterm_cdn_integrity: str = "",
     fitaddon_cdn_integrity: str = "",
 ) -> str:
-    bootstrap = {
+    """Return the first page. With *ssh_keys* it leads to the page for them."""
+    bootstrap: dict[str, object] = {
         "page_kind": "dashboard",
         "title": title,
         "app_path": app_path,
         "assets_path": assets_path,
     }
+    if ssh_keys:
+        bootstrap["ssh_keys"] = True
     body = (
         "<body>"
         "<div id='app-root'></div>"

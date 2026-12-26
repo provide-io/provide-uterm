@@ -8,7 +8,8 @@
 * ``pages``: the whole ``html`` of the page ``kind`` for a server with the
   ``[ui]`` settings ``ui`` and the title ``title``. ``vite`` and ``vanilla`` are
   the two manifests of the frontend's build, null for one that is not there.
-  ``title`` is the session's name on the pages that show a session.
+  ``title`` is the session's name on the pages that show a session, and ``gateway``
+  whether the server has one to log in through with an SSH key.
 * ``cookies``: the ``Set-Cookie`` values of a page, in order. ``name`` is the
   principal's, ``headers`` the request's, and ``share`` the token of the share
   link the page was reached with, null without one.
@@ -70,14 +71,14 @@ SETTINGS: list[dict[str, str]] = [
 TITLES = ["</script><!--<script>", "a & 'b' \"c\"", "h\u00e9llo \u2713 \U0001f600", ""]
 
 
-def _page(kind: str, title: str, settings: UiConfig) -> str:
+def _page(kind: str, title: str, settings: UiConfig, gateway: bool) -> str:
     where = {"app_path": mount_prefix(settings.app_path)}
     loads = {
         name: getattr(settings, name)
         for name in ("xterm_cdn", "fitaddon_cdn", "fonts_cdn", "xterm_cdn_integrity", "fitaddon_cdn_integrity")
     }
     if kind == "dashboard":
-        return ui.operator_dashboard_html(title, where["app_path"], settings.assets_path, **loads)
+        return ui.operator_dashboard_html(title, where["app_path"], settings.assets_path, ssh_keys=gateway, **loads)
     if kind == "ssh-keys":
         return ui.ssh_keys_page_html(title, settings.assets_path, where["app_path"])
     if kind == "connect":
@@ -90,17 +91,23 @@ def _page(kind: str, title: str, settings: UiConfig) -> str:
 
 
 def _pages() -> list[dict[str, Any]]:
-    asked = [(kind, "Lab", build, {}) for kind in KINDS for build in BUILDS]
+    asked = [(kind, "Lab", build, {}, False) for kind in KINDS for build in BUILDS]
     asked += [
-        (kind, "Lab", BUILDS[0], settings) for kind in ("dashboard", "session", "ssh-keys") for settings in SETTINGS[1:]
+        (kind, "Lab", BUILDS[0], settings, False)
+        for kind in ("dashboard", "session", "ssh-keys")
+        for settings in SETTINGS[1:]
     ]
-    asked += [(kind, title, BUILDS[1], {}) for kind in ("connect", "session", "replay") for title in TITLES]
+    asked += [(kind, title, BUILDS[1], {}, False) for kind in ("connect", "session", "replay") for title in TITLES]
+    asked += [("dashboard", "Lab", BUILDS[0], settings, True) for settings in SETTINGS[:2]]
     rows = []
-    for kind, title, (vite, vanilla), settings in asked:
+    for kind, title, (vite, vanilla), settings, gateway in asked:
         ui._vite_manifest, ui._vite_manifest_loaded = vite, True
         ui._vanilla_manifest, ui._vanilla_manifest_loaded = vanilla, True
-        html = _page(kind, title, UiConfig(**settings))
-        rows.append({"kind": kind, "title": title, "ui": settings, "vite": vite, "vanilla": vanilla, "html": html})
+        html = _page(kind, title, UiConfig(**settings), gateway)
+        rows.append(
+            {"kind": kind, "title": title, "ui": settings, "gateway": gateway, "vite": vite, "vanilla": vanilla}
+            | {"html": html}
+        )
     return rows
 
 
