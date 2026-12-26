@@ -46,9 +46,7 @@ public static class Replay
             outBytes.AddRange(Convert.FromBase64String(b64));
         }
 
-        await File.WriteAllBytesAsync(outPath, outBytes.ToArray());
-        Provide.Uterm.FileIo.FileIo.TrySetUnixFileMode(
-            outPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        FileIo.FileIo.WritePrivate(outPath, outBytes.ToArray());
     }
 
     public sealed class ReplayOptions

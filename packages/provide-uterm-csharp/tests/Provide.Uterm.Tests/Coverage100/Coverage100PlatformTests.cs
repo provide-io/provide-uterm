@@ -64,15 +64,16 @@ public sealed class Coverage100PlatformTests
     }
 
     [Fact]
-    public void Dev_token_is_still_written_when_the_chmod_is_refused()
+    public void Dev_token_is_not_written_where_others_may_read_it()
     {
         var path = Path.Combine(Path.GetTempPath(), "devtok-" + Guid.NewGuid().ToString("N"));
         var savedApply = FileIoHelpers.ApplyUnixFileMode;
         FileIoHelpers.ApplyUnixFileMode = (_, _) => throw new UnauthorizedAccessException("EPERM");
         try
         {
-            var jwt = WithWindows(false, () => DevIdp.Setup(UtermServerConfig.Default().Auth, new DevIdp.Options { TokenPath = path }));
-            Assert.Equal(jwt, File.ReadAllText(path));
+            Assert.Throws<UnauthorizedAccessException>(() =>
+                WithWindows(false, () => DevIdp.Setup(UtermServerConfig.Default().Auth, new DevIdp.Options { TokenPath = path })));
+            Assert.Empty(File.ReadAllText(path));
         }
         finally
         {
