@@ -22,7 +22,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
 import { ControlFrameDecoder, encodeControlFrame } from "../../control-channel/index.ts";
-import { ENV, publicKeys } from "../cf-callers.ts";
+import { ENV, publicKeys, WORKER_TOKEN } from "../cf-callers.ts";
 
 const LOOPBACK = "127.0.0.1";
 const PACKAGE_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -299,6 +299,16 @@ export class LocalWorkerd {
     const peer = await this.upgrade(path, call);
     if (typeof peer === "number") {
       throw new Error(`${path} was refused with ${peer}:\n${this.#log}`);
+    }
+    return peer;
+  }
+
+  /** Connect a session's worker, which is told first that it need not wait. */
+  async worker(id: string): Promise<Peer> {
+    const peer = await this.connect(`/ws/worker/${id}/term`, { token: WORKER_TOKEN });
+    const { action } = await peer.next("control");
+    if (action !== "flow_resume") {
+      throw new Error(`a worker was told to ${action} first`);
     }
     return peer;
   }

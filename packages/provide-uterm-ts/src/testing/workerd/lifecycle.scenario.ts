@@ -79,8 +79,7 @@ async function browse(sessionId: string, subject: string): Promise<{ peer: Peer;
   return { peer, resumeToken: hello.resume_token };
 }
 
-const work = async (sessionId: string): Promise<Peer> =>
-  await app.connect(`/ws/worker/${sessionId}/term`, { token: WORKER_TOKEN });
+const work = async (sessionId: string): Promise<Peer> => await app.worker(sessionId);
 
 async function acquire(browser: Peer, worker: Peer): Promise<void> {
   browser.say({ type: "hijack_request" });

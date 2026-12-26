@@ -33,8 +33,7 @@ const share = async (id: string): Promise<void> => {
   const call = { method: "PATCH", body: { visibility: "public" }, ...(await admin()) };
   expect((await app.ask(`/api/sessions/${id}`, call)).status).toBe(200);
 };
-const workerOf = async (id: string): Promise<Peer> =>
-  await app.connect(`/ws/worker/${id}/term`, { token: WORKER_TOKEN });
+const workerOf = async (id: string): Promise<Peer> => await app.worker(id);
 const browserOf = async (id: string, who: { token: string }): Promise<Peer> =>
   await app.connect(`/ws/browser/${id}/term`, who);
 
@@ -239,7 +238,7 @@ describe("a lease that runs out", () => {
   afterAll(async () => await brief?.stop());
 
   it("is ended by the alarm, in a runtime that was started for it", async () => {
-    const worker = await brief.connect("/ws/worker/w5/term", { token: WORKER_TOKEN });
+    const worker = await brief.worker("w5");
     const browser = await brief.connect("/ws/browser/w5/term", await admin());
     await browser.next("hijack_state");
     browser.say({ type: "hijack_request" });

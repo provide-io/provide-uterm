@@ -38,8 +38,7 @@ async function as(who: string, method: string, path: string, body?: unknown): Pr
 }
 
 const ROOT = "root/admin";
-const workerOf = async (id: string): Promise<Peer> =>
-  await app.connect(`/ws/worker/${id}/term`, { token: WORKER_TOKEN });
+const workerOf = async (id: string): Promise<Peer> => await app.worker(id);
 /** Somebody who looks on at a session, which is for everybody from then on. */
 const watcherOf = async (id: string): Promise<Peer> => {
   expect((await as(ROOT, "PATCH", `/api/sessions/${id}`, { visibility: "public" }))[0]).toBe(200);
@@ -47,6 +46,37 @@ const watcherOf = async (id: string): Promise<Peer> => {
   await peer.next("hello");
   return peer;
 };
+
+describe("the sessions there are", () => {
+  it("have names in any script, and go when an admin says so", async () => {
+    const name = "端末-é";
+    const worker = await workerOf(encodeURIComponent(name));
+    const watching = await watcherOf(encodeURIComponent(name));
+    worker.say("hi");
+    expect(await watching.next("term")).toMatchObject({ data: "hi" });
+    const [, sessions] = (await as(ROOT, "GET", "/api/sessions")) as [number, unknown];
+    expect(sessions).toEqual([expect.objectContaining({ session_id: name, lifecycle_state: "running" })]);
+
+    const remove = async (who: string, state: string) =>
+      await as(who, "DELETE", "/api/sessions", { filter: { state } });
+    expect((await remove("eve/viewer", "running"))[0]).toBe(403);
+    expect(await remove(ROOT, "stopped")).toEqual([200, { ok: true, deleted: 0 }]);
+    expect(await remove(ROOT, "running")).toEqual([200, { ok: true, deleted: 1 }]);
+    expect((await watching.gone()).code).toBe(1001);
+    expect(await as(ROOT, "GET", "/api/sessions")).toEqual([200, []]);
+  });
+
+  it("have nothing for anybody but an admin when they are a shell", async () => {
+    const [status, { session_id: id }] = await as(ROOT, "POST", "/api/connect", { connector_type: "ushell" });
+    expect(status).toBe(200);
+    expect((await as("eve/operator", "POST", "/api/connect", { connector_type: "ushell" }))[0]).toBe(403);
+    expect((await as("eve/operator", "GET", `/api/sessions/${id}`))[0]).toBe(403);
+    expect((await as(ROOT, "GET", `/api/sessions/${id}`))[0]).toBe(200);
+    expect(await app.upgrade(`/ws/worker/${id}/term`, { token: WORKER_TOKEN })).toBe(403);
+    expect(await as("eve/operator", "GET", "/api/sessions")).toEqual([200, []]);
+    expect((await as(ROOT, "DELETE", `/api/sessions/${id}`))[0]).toBe(200);
+  });
+});
 
 describe("the hijack over HTTP", () => {
   it("is taken, used and given back", async () => {
