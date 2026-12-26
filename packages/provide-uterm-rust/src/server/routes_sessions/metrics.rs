@@ -11,8 +11,6 @@ use serde_json::json;
 
 use crate::server::{json_response, AppState};
 
-// `security.metrics_require_auth` changes nothing: like every `/api` route,
-// both have admitted authenticated callers only before it is looked at.
 pub(super) async fn json(State(state): State<AppState>) -> Response {
     let body = json!({"metrics": state.metrics.snapshot()});
     json_response(StatusCode::OK, &body)

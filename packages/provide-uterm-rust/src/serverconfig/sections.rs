@@ -252,8 +252,6 @@ model! {
         /// Refuse connector targets on private networks. Cloud metadata
         /// addresses are refused in any case.
         block_private_connector_targets: bool = false,
-        /// Require a login for the metrics.
-        metrics_require_auth: bool = false,
         /// The visibility of a session that names none.
         default_session_visibility: Visibility = Visibility::Public,
         /// The proxy every webhook request leaves through: `http://` or
