@@ -212,7 +212,9 @@ async fn handle(
                 } else {
                     InputMode::Open
                 };
-                hub.set_worker_hello(id, mode, None).await?;
+                if hub.set_worker_hello(id, mode, None).await? {
+                    hub.broadcast_hijack_state(id).await;
+                }
             }
         }
         TunnelMessage::Snapshot(snapshot) => {
