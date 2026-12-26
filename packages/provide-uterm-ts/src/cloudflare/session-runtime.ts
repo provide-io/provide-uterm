@@ -145,7 +145,7 @@ export class SessionRuntime {
         tryClose(socket, 1003, "binary expected");
         return;
       }
-      await handleTunnelMessage(this.#session, new Uint8Array(message));
+      await handleTunnelMessage(this.#session, socket, new Uint8Array(message));
       return;
     }
     if (typeof message !== "string") {

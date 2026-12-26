@@ -47,6 +47,7 @@ import { SessionShell } from "./session-shell.ts";
 import { randomId, SessionState } from "./session-state.ts";
 import { SocketRegistry, wsKey } from "./socket-registry.ts";
 import type { SessionEvent } from "./store-records.ts";
+import { finishTunnel } from "./tunnel-socket.ts";
 import { WebhookDeliveries } from "./webhook-delivery.ts";
 import { BROWSER_OWNER, controlFrame, isOpen, plainText, tellWorker, tryClose, trySend } from "./wire.ts";
 import {
@@ -312,6 +313,9 @@ export class Session {
       workerCurrent: role === "worker" && this.isCurrentWorker(socket),
       now: wallNow(),
     };
+    if (departure.workerCurrent) {
+      finishTunnel(this, socket);
+    }
     this.state.lifecycle = lifecycleStateAfter(event, departure) ?? this.state.lifecycle;
     await this.#carryOut(socket, event === "close" ? onSocketClose(departure) : onSocketError(departure));
     if (this.#shell !== undefined && this.browsers.length === 0) {
@@ -443,6 +447,7 @@ export class Session {
     this.registry.register(socket, "worker");
     this.state.workerGeneration = generation;
     if (before !== undefined) {
+      finishTunnel(this, before);
       this.refuseWorker(before);
     }
     return true;
