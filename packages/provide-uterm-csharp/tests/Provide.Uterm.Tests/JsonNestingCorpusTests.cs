@@ -28,7 +28,7 @@ public sealed class JsonNestingCorpusTests
     private const string Service = "http://192.0.2.1/ask";
 
     /// <summary>The doors of the reference that this port has none of: it has no PAM listener, no capture and no spawn policy.</summary>
-    private static readonly string[] NotHere = ["body_pam_event", "pam_notify_line", "owner_hook", "capture_record", "spawn_policy_webhook"];
+    private static readonly string[] NotHere = ["pam_notify_line", "owner_hook", "capture_record", "spawn_policy_webhook"];
 
     [Fact]
     public void Brackets_are_counted_in_the_text()
@@ -85,7 +85,7 @@ public sealed class JsonNestingCorpusTests
                 return await SubjectAsync(row, text, Text(row, "claims")!);
             case "token_claims":
                 return await SubjectAsync(row, Text(row, "header")!, text);
-            case "body_session" or "body_input_mode":
+            case "body_session" or "body_input_mode" or "body_pam_event":
                 using (var http = server.Http(server.AdminToken))
                 {
                     return (await SendAsync(http, Text(row, "method")!, Text(row, "path")!, text)).Status;

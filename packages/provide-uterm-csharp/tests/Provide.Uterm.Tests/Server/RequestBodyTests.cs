@@ -27,9 +27,9 @@ public sealed class RequestBodyTests
 {
     private const string Corpus = "requestbodies_golden.json";
 
-    /// <summary>What the server has no room for: no login through PAM, and on Windows none that has ended.</summary>
+    /// <summary>Previous sessions are unavailable on Windows.</summary>
     private static bool IsHere(string path) =>
-        path != "/api/pam-events" && !(OperatingSystem.IsWindows() && path.StartsWith("/api/previous-sessions", StringComparison.Ordinal));
+        !(OperatingSystem.IsWindows() && path.StartsWith("/api/previous-sessions", StringComparison.Ordinal));
 
     public static TheoryData<string, string> Routes()
     {
@@ -39,7 +39,7 @@ public sealed class RequestBodyTests
             routes.Add(Text(route, "method")!, Text(route, "path")!);
         }
 
-        Assert.Equal(OperatingSystem.IsWindows() ? 29 : 30, routes.Count);
+        Assert.Equal(OperatingSystem.IsWindows() ? 30 : 31, routes.Count);
         return routes;
     }
 
