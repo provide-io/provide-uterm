@@ -163,6 +163,7 @@ public sealed partial class ConnectionManager
                                 }
                             }
 
+                            if (st.IsTunnelWorker || ws.IsTunnel) st.LastSnapshot = null;
                             st.WorkerWs = ws;
                             ScreenForOne.ForgetWhoWaits(st); // It is asked for a screen for everybody.
                             st.WorkerArrival = arrived;
@@ -475,7 +476,8 @@ public sealed partial class ConnectionManager
         IWorkerWs worker,
         string eventType,
         Dictionary<string, object?> data,
-        bool isActivity = true)
+        bool isActivity = true,
+        bool shareScreen = false)
     {
         var prepared = _hub.Router.Prepare(eventType, data);
         lock (_hub.SharedLock)
@@ -483,6 +485,17 @@ public sealed partial class ConnectionManager
             var st = _hub.Registry.Get(workerId);
             if (st is null || !ReferenceEquals(st.WorkerWs, worker)) return false;
             _hub.Router.Append(workerId, prepared);
+            // A terminal tunnel answers no snapshot requests. Keep a bounded screen
+            // for late joiners without adding a second event to history.
+            if (shareScreen && st.IsTunnelWorker && eventType == "term" && data.GetValueOrDefault("data") is string output)
+            {
+                var before = st.LastSnapshot?.GetValueOrDefault("screen") as string;
+                st.LastSnapshot = new()
+                {
+                    ["type"] = "snapshot", ["screen"] = CodePoints.Last(before + output, 32768), ["ts"] = _hub.Clock.Wall(),
+                };
+            }
+
             if (isActivity) st.LastActivityAt = _hub.Clock.Monotonic();
             return true;
         }
@@ -562,6 +575,7 @@ public sealed partial class ConnectionManager
         }
 
         var wasHijacked = st.HijackSession is not null || st.HijackOwner is not null;
+        if (st.IsTunnelWorker) st.LastSnapshot = null;
         st.WorkerWs = null;
         st.HijackSession = null;
         st.HijackOwner = null;
@@ -614,6 +628,7 @@ public sealed partial class ConnectionManager
         {
             var st = _hub.Registry.Get(workerId);
             if (st?.WorkerWs is null) return false;
+            if (st.IsTunnelWorker) st.LastSnapshot = null;
             st.WorkerWs = null;
             EndStreams(workerId);
             return true;
