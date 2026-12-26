@@ -626,7 +626,7 @@ its own. The Worker names connections, not people.
 | Browser -> Server | `queued_input` | `keys` (buffered keystrokes from non-owner) |
 | Browser -> Server | `control_request` | `target` (user to request control from) |
 | Server -> Browser | `presence_update` | `user_id`, `name`, `color`, `role`, scroll/selection/pin state |
-| Server -> Browser | `presence_sync` | `users` (full state array), `config` |
+| Server -> Browser | `presence_sync` | `users` (full state array), `config`; `your_id` (which of them the browser is) in the one it gets as it connects |
 | Server -> Browser | `presence_leave` | `user_id` |
 | Server -> Browser | `control_transfer` | `from_user_id`, `to_user_id`, `reason`, `queued_keys` |
 | Server -> Browser | `auto_transfer_warning` | `seconds_remaining` |

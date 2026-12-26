@@ -170,7 +170,9 @@ class DeckMuxPresence:
         if store.count > 1:
             await self._hub.broadcast(worker_id, result)
 
-        return result
+        # Only this browser is told that it is this person. The list does not say
+        # so: whoever has another tab open already is not the last one of it.
+        return {**result, "your_id": user_id}
 
     async def on_browser_disconnect(self, worker_id: str, ws: Any) -> None:
         """Called when a browser disconnects. Broadcasts presence_leave with a user's last one."""

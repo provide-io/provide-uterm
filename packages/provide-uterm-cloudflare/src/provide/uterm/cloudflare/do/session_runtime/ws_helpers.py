@@ -310,6 +310,7 @@ class _WsHelperMixin:
             ws,
             {
                 "type": "presence_sync",
+                "your_id": self.ws_key(ws),
                 "users": [{"user_id": uid} for uid in connected_ids],
                 "config": {
                     "auto_transfer_idle_s": self.config.deckmux_auto_transfer_idle_s,  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]

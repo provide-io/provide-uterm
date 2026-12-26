@@ -305,6 +305,8 @@ async def test_presence_sync_includes_already_connected_peers() -> None:
     assert syncs, "ws_b did not receive presence_sync"
     users = syncs[0].get("users", [])
     assert len(users) == 1, f"expected 1 peer in sync, got {users}"
+    assert syncs[0]["your_id"] == rt.ws_key(ws_b)
+    assert users[0]["user_id"] == rt.ws_key(ws_a)
 
 
 async def test_presence_sync_config_fields() -> None:
