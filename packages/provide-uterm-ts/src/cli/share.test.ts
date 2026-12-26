@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
+import { CHANNEL_DATA, encodeFrame } from "../tunnel/index.ts";
 import {
   type BridgeSource,
   bridgeLoop,
@@ -239,6 +240,11 @@ describe("what sharing a session decides", () => {
 });
 
 describe("carrying bytes both ways", () => {
+  /** What the server sends for `text` typed by a viewer, or its end. */
+  function framed(text: string): Uint8Array {
+    return text === "" ? new Uint8Array() : encodeFrame(CHANNEL_DATA, Buffer.from(text));
+  }
+
   /** A terminal handing over a script of reads and recording what it is given. */
   function sourceFor(log: Array<Array<unknown>>, reads: Array<string | null>): BridgeSource {
     const pending = [...reads];
@@ -295,7 +301,7 @@ describe("carrying bytes both ways", () => {
         if (value === null) {
           throw Object.assign(new Error("the socket went away"), { code: "EPIPE" });
         }
-        return new TextEncoder().encode(value);
+        return Buffer.from(value, "hex");
       },
       { isAttach: record.is_attach },
     );
@@ -331,7 +337,7 @@ describe("carrying bytes both ways", () => {
       await bridgeLoop(
         sourceFor(log, [""]),
         async () => {},
-        async () => new TextEncoder().encode(pending.shift() ?? ""),
+        async () => framed(pending.shift() ?? ""),
         { isAttach },
       );
       expect(log.some(([kind]) => kind === (isAttach ? "write_local" : "write"))).toBe(true);
@@ -411,7 +417,7 @@ describe("carrying bytes both ways", () => {
     await bridgeLoop(
       sourceFor(log, outgoing),
       async () => {},
-      async () => new TextEncoder().encode(incoming.shift() ?? ""),
+      async () => framed(incoming.shift() ?? ""),
       {},
     );
     const lastRead = log.findLastIndex(([kind]) => kind === "read");
@@ -461,7 +467,7 @@ describe("carrying bytes both ways", () => {
     await bridgeLoop(
       sourceFor(log, [""]),
       async () => {},
-      async () => new TextEncoder().encode(pending.shift() ?? ""),
+      async () => framed(pending.shift() ?? ""),
     );
     expect(log.filter(([kind]) => kind === "write").map(([, value]) => value)).toEqual(["a", "b"]);
   });
