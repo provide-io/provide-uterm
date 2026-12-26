@@ -11,6 +11,7 @@
       "cf_access_team_domain": null,
       "clock_skew_seconds": 15,
       "delegate_roles": true,
+      "gateways": [],
       "header_mode_acknowledged": false,
       "identity_provider": "local",
       "jwt_algorithms": [
@@ -31,6 +32,7 @@
       "require_upstream_proxy_secret": false,
       "role_cookie": "uterm_role",
       "role_header": "x-uterm-role",
+      "ssh_key_max_idle_days": 30,
       "surface_cookie": "uterm_surface",
       "tenant_cookie": "uterm_tenant",
       "tenant_header": "x-uterm-tenant",

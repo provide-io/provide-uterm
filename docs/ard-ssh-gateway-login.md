@@ -61,7 +61,9 @@ ssh_key_max_idle_days = 30         # default; 1 to 365
   binds to loopback: registered keys must survive a restart. Otherwise it does
   not start, and the message names the setting.
 - An invalid or repeated `id` or key, or a key on another curve, is an error at
-  start.
+  start. Two PEM texts of one key are one key.
+- An address that `--host` or `--port` put together is not written out, whatever
+  the file says. An SQLite database in memory survives no restart either.
 
 Gateway, a command of its own, `uterm gateway`:
 

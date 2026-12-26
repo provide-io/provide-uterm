@@ -201,6 +201,37 @@
         "kind": "bool",
         "optional": false,
         "required": false
+      },
+      "gateways": {
+        "kind": "list",
+        "item": {
+          "kind": "model",
+          "name": "GatewayConfig"
+        },
+        "optional": false,
+        "required": false
+      },
+      "ssh_key_max_idle_days": {
+        "kind": "int",
+        "optional": false,
+        "required": false
+      }
+    },
+    "GatewayConfig": {
+      "id": {
+        "kind": "str",
+        "optional": false,
+        "required": true
+      },
+      "public_key": {
+        "kind": "str",
+        "optional": false,
+        "required": true
+      },
+      "allow_admin": {
+        "kind": "bool",
+        "optional": false,
+        "required": false
       }
     },
     "AuditConfig": {
@@ -1972,6 +2003,529 @@
     },
     {
       "model": "AuthConfig",
+      "name": "two gateways",
+      "kwargs": {
+        "gateways": [
+          {
+            "id": "office",
+            "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+          },
+          {
+            "id": "branch",
+            "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZnNQy3y4+27RnPMZy8ScU3udV9Hf\njUoPvLiRd+OI2/g78LQtJ7ZH7SYM6cRjJv4/RoteN/trnkAqOslfYCeE8Q==\n-----END PUBLIC KEY-----\n",
+            "allow_admin": true
+          }
+        ]
+      },
+      "accepted": {
+        "mode": "jwt",
+        "principal_header": "x-uterm-principal",
+        "role_header": "x-uterm-role",
+        "tenant_header": "x-uterm-tenant",
+        "principal_cookie": "uterm_principal",
+        "role_cookie": "uterm_role",
+        "tenant_cookie": "uterm_tenant",
+        "surface_cookie": "uterm_surface",
+        "token_cookie": "uterm_token",
+        "jwt_issuer": "provide-uterm",
+        "jwt_audience": "provide-uterm-server",
+        "jwt_jwks_url": null,
+        "jwt_public_key_pem": null,
+        "jwt_algorithms": [
+          "HS256"
+        ],
+        "clock_skew_seconds": 15,
+        "jwt_roles_claim": "roles",
+        "jwt_scopes_claim": "scope",
+        "jwt_tenant_claim": "tenant_id",
+        "worker_bearer_token": null,
+        "api_keys_enabled": false,
+        "header_mode_acknowledged": false,
+        "require_jwt_in_production": false,
+        "trusted_proxy_ips": [],
+        "upstream_proxy_secret": null,
+        "require_upstream_proxy_secret": false,
+        "jwt_default_role": null,
+        "cf_access_team_domain": null,
+        "identity_provider": "local",
+        "delegate_roles": true,
+        "webhook_idp_url": null,
+        "webhook_idp_secret": null,
+        "webhook_idp_timeout_s": 2.0,
+        "webhook_idp_require_signed_response": true,
+        "webhook_idp_require_response_nonce": false,
+        "webhook_idp_forward_headers": [],
+        "webhook_idp_forward_cookies": [],
+        "allow_adhoc_browser_observers": false,
+        "gateways": [
+          {
+            "id": "office",
+            "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n",
+            "allow_admin": false
+          },
+          {
+            "id": "branch",
+            "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZnNQy3y4+27RnPMZy8ScU3udV9Hf\njUoPvLiRd+OI2/g78LQtJ7ZH7SYM6cRjJv4/RoteN/trnkAqOslfYCeE8Q==\n-----END PUBLIC KEY-----\n",
+            "allow_admin": true
+          }
+        ],
+        "ssh_key_max_idle_days": 30
+      }
+    },
+    {
+      "model": "AuthConfig",
+      "name": "a gateway's id twice",
+      "kwargs": {
+        "gateways": [
+          {
+            "id": "office",
+            "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+          },
+          {
+            "id": "office",
+            "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZnNQy3y4+27RnPMZy8ScU3udV9Hf\njUoPvLiRd+OI2/g78LQtJ7ZH7SYM6cRjJv4/RoteN/trnkAqOslfYCeE8Q==\n-----END PUBLIC KEY-----\n"
+          }
+        ]
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, auth.gateways: the id 'office' is there twice"
+        }
+      ]
+    },
+    {
+      "model": "AuthConfig",
+      "name": "a gateway's key twice",
+      "kwargs": {
+        "gateways": [
+          {
+            "id": "office",
+            "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+          },
+          {
+            "id": "branch",
+            "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+          }
+        ]
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, auth.gateways: 'office' and 'branch' have the same public_key"
+        }
+      ]
+    },
+    {
+      "model": "AuthConfig",
+      "name": "a gateway's key twice, written differently",
+      "kwargs": {
+        "gateways": [
+          {
+            "id": "office",
+            "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+          },
+          {
+            "id": "branch",
+            "public_key": "\n-----BEGIN PUBLIC KEY-----\r\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\r\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\r\n-----END PUBLIC KEY-----\r\n"
+          }
+        ]
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, auth.gateways: 'office' and 'branch' have the same public_key"
+        }
+      ]
+    },
+    {
+      "model": "AuthConfig",
+      "name": "gateways given one gateway",
+      "kwargs": {
+        "gateways": {
+          "id": "office",
+          "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+        }
+      },
+      "errors": [
+        {
+          "type": "list_type",
+          "loc": [
+            "gateways"
+          ],
+          "msg": "Input should be a valid list"
+        }
+      ]
+    },
+    {
+      "model": "AuthConfig",
+      "name": "a gateway that is a name",
+      "kwargs": {
+        "gateways": [
+          "office"
+        ]
+      },
+      "errors": [
+        {
+          "type": "model_type",
+          "loc": [
+            "gateways",
+            0
+          ],
+          "msg": "Input should be a valid dictionary or instance of GatewayConfig"
+        }
+      ]
+    },
+    {
+      "model": "AuthConfig",
+      "name": "a gateway inside the section that is refused",
+      "kwargs": {
+        "gateways": [
+          {
+            "id": "office",
+            "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+          },
+          {
+            "id": "-x",
+            "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZnNQy3y4+27RnPMZy8ScU3udV9Hf\njUoPvLiRd+OI2/g78LQtJ7ZH7SYM6cRjJv4/RoteN/trnkAqOslfYCeE8Q==\n-----END PUBLIC KEY-----\n"
+          }
+        ]
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "gateways",
+            1
+          ],
+          "msg": "Value error, auth.gateways: an id is 1 to 63 of a-z, 0-9 and -, and does not begin with -; got: '-x'"
+        }
+      ]
+    },
+    {
+      "model": "AuthConfig",
+      "name": "keys idle for a day",
+      "kwargs": {
+        "ssh_key_max_idle_days": 1
+      },
+      "accepted": {
+        "mode": "jwt",
+        "principal_header": "x-uterm-principal",
+        "role_header": "x-uterm-role",
+        "tenant_header": "x-uterm-tenant",
+        "principal_cookie": "uterm_principal",
+        "role_cookie": "uterm_role",
+        "tenant_cookie": "uterm_tenant",
+        "surface_cookie": "uterm_surface",
+        "token_cookie": "uterm_token",
+        "jwt_issuer": "provide-uterm",
+        "jwt_audience": "provide-uterm-server",
+        "jwt_jwks_url": null,
+        "jwt_public_key_pem": null,
+        "jwt_algorithms": [
+          "HS256"
+        ],
+        "clock_skew_seconds": 15,
+        "jwt_roles_claim": "roles",
+        "jwt_scopes_claim": "scope",
+        "jwt_tenant_claim": "tenant_id",
+        "worker_bearer_token": null,
+        "api_keys_enabled": false,
+        "header_mode_acknowledged": false,
+        "require_jwt_in_production": false,
+        "trusted_proxy_ips": [],
+        "upstream_proxy_secret": null,
+        "require_upstream_proxy_secret": false,
+        "jwt_default_role": null,
+        "cf_access_team_domain": null,
+        "identity_provider": "local",
+        "delegate_roles": true,
+        "webhook_idp_url": null,
+        "webhook_idp_secret": null,
+        "webhook_idp_timeout_s": 2.0,
+        "webhook_idp_require_signed_response": true,
+        "webhook_idp_require_response_nonce": false,
+        "webhook_idp_forward_headers": [],
+        "webhook_idp_forward_cookies": [],
+        "allow_adhoc_browser_observers": false,
+        "gateways": [],
+        "ssh_key_max_idle_days": 1
+      }
+    },
+    {
+      "model": "AuthConfig",
+      "name": "keys idle for a year",
+      "kwargs": {
+        "ssh_key_max_idle_days": 365
+      },
+      "accepted": {
+        "mode": "jwt",
+        "principal_header": "x-uterm-principal",
+        "role_header": "x-uterm-role",
+        "tenant_header": "x-uterm-tenant",
+        "principal_cookie": "uterm_principal",
+        "role_cookie": "uterm_role",
+        "tenant_cookie": "uterm_tenant",
+        "surface_cookie": "uterm_surface",
+        "token_cookie": "uterm_token",
+        "jwt_issuer": "provide-uterm",
+        "jwt_audience": "provide-uterm-server",
+        "jwt_jwks_url": null,
+        "jwt_public_key_pem": null,
+        "jwt_algorithms": [
+          "HS256"
+        ],
+        "clock_skew_seconds": 15,
+        "jwt_roles_claim": "roles",
+        "jwt_scopes_claim": "scope",
+        "jwt_tenant_claim": "tenant_id",
+        "worker_bearer_token": null,
+        "api_keys_enabled": false,
+        "header_mode_acknowledged": false,
+        "require_jwt_in_production": false,
+        "trusted_proxy_ips": [],
+        "upstream_proxy_secret": null,
+        "require_upstream_proxy_secret": false,
+        "jwt_default_role": null,
+        "cf_access_team_domain": null,
+        "identity_provider": "local",
+        "delegate_roles": true,
+        "webhook_idp_url": null,
+        "webhook_idp_secret": null,
+        "webhook_idp_timeout_s": 2.0,
+        "webhook_idp_require_signed_response": true,
+        "webhook_idp_require_response_nonce": false,
+        "webhook_idp_forward_headers": [],
+        "webhook_idp_forward_cookies": [],
+        "allow_adhoc_browser_observers": false,
+        "gateways": [],
+        "ssh_key_max_idle_days": 365
+      }
+    },
+    {
+      "model": "AuthConfig",
+      "name": "keys idle for no day",
+      "kwargs": {
+        "ssh_key_max_idle_days": 0
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, auth.ssh_key_max_idle_days must be 1 to 365, got: 0"
+        }
+      ]
+    },
+    {
+      "model": "AuthConfig",
+      "name": "keys idle for more than a year",
+      "kwargs": {
+        "ssh_key_max_idle_days": 366
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, auth.ssh_key_max_idle_days must be 1 to 365, got: 366"
+        }
+      ]
+    },
+    {
+      "model": "AuthConfig",
+      "name": "keys idle for half a day",
+      "kwargs": {
+        "ssh_key_max_idle_days": 0.5
+      },
+      "errors": [
+        {
+          "type": "int_from_float",
+          "loc": [
+            "ssh_key_max_idle_days"
+          ],
+          "msg": "Input should be a valid integer, got a number with a fractional part"
+        }
+      ]
+    },
+    {
+      "model": "GatewayConfig",
+      "name": "a gateway",
+      "kwargs": {
+        "id": "office",
+        "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      },
+      "accepted": {
+        "id": "office",
+        "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n",
+        "allow_admin": false
+      }
+    },
+    {
+      "model": "GatewayConfig",
+      "name": "a gateway that may bring admins",
+      "kwargs": {
+        "id": "office",
+        "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n",
+        "allow_admin": true
+      },
+      "accepted": {
+        "id": "office",
+        "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n",
+        "allow_admin": true
+      }
+    },
+    {
+      "model": "GatewayConfig",
+      "name": "nothing",
+      "kwargs": {},
+      "errors": [
+        {
+          "type": "missing",
+          "loc": [
+            "id"
+          ],
+          "msg": "Field required"
+        },
+        {
+          "type": "missing",
+          "loc": [
+            "public_key"
+          ],
+          "msg": "Field required"
+        }
+      ]
+    },
+    {
+      "model": "GatewayConfig",
+      "name": "a gateway without a key",
+      "kwargs": {
+        "id": "office"
+      },
+      "errors": [
+        {
+          "type": "missing",
+          "loc": [
+            "public_key"
+          ],
+          "msg": "Field required"
+        }
+      ]
+    },
+    {
+      "model": "GatewayConfig",
+      "name": "a gateway with an empty key",
+      "kwargs": {
+        "id": "office",
+        "public_key": ""
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, auth.gateways: public_key of 'office' is not a public key in PEM"
+        }
+      ]
+    },
+    {
+      "model": "GatewayConfig",
+      "name": "a gateway with a private key",
+      "kwargs": {
+        "id": "office",
+        "public_key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg+8t0amcqplYTiH6H\nuZLsUjSQSerYzhmOuoSRfBPa9uKhRANCAARvW9zo9y/r+eOlhKunSk81+EpXRxCV\nBVaNZB8dxInAopppU8tshrHIKZ3uD5Y93FsXQg9UKRcoix2P2PcOgW7F\n-----END PRIVATE KEY-----\n"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, auth.gateways: public_key of 'office' is not a public key in PEM"
+        }
+      ]
+    },
+    {
+      "model": "GatewayConfig",
+      "name": "a gateway whose id is in capitals",
+      "kwargs": {
+        "id": "Office",
+        "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, auth.gateways: an id is 1 to 63 of a-z, 0-9 and -, and does not begin with -; got: 'Office'"
+        }
+      ]
+    },
+    {
+      "model": "GatewayConfig",
+      "name": "a gateway without an id",
+      "kwargs": {
+        "id": "",
+        "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, auth.gateways: an id is 1 to 63 of a-z, 0-9 and -, and does not begin with -; got: ''"
+        }
+      ]
+    },
+    {
+      "model": "GatewayConfig",
+      "name": "a gateway whose id is too long",
+      "kwargs": {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [],
+          "msg": "Value error, auth.gateways: an id is 1 to 63 of a-z, 0-9 and -, and does not begin with -; got: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'"
+        }
+      ]
+    },
+    {
+      "model": "GatewayConfig",
+      "name": "a gateway with a role",
+      "kwargs": {
+        "id": "office",
+        "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n",
+        "role": "admin"
+      },
+      "errors": [
+        {
+          "type": "extra_forbidden",
+          "loc": [
+            "role"
+          ],
+          "msg": "Extra inputs are not permitted"
+        }
+      ]
+    },
+    {
+      "model": "GatewayConfig",
+      "name": "allow_admin given null",
+      "kwargs": {
+        "id": "office",
+        "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n",
+        "allow_admin": null
+      },
+      "errors": [
+        {
+          "type": "bool_type",
+          "loc": [
+            "allow_admin"
+          ],
+          "msg": "Input should be a valid boolean"
+        }
+      ]
+    },
+    {
+      "model": "AuthConfig",
       "name": "a clock skew that is not a number",
       "kwargs": {
         "clock_skew_seconds": "fifteen"
@@ -2031,7 +2585,9 @@
         "webhook_idp_require_response_nonce": false,
         "webhook_idp_forward_headers": [],
         "webhook_idp_forward_cookies": [],
-        "allow_adhoc_browser_observers": false
+        "allow_adhoc_browser_observers": false,
+        "gateways": [],
+        "ssh_key_max_idle_days": 30
       }
     },
     {
@@ -2079,7 +2635,9 @@
         "webhook_idp_require_response_nonce": false,
         "webhook_idp_forward_headers": [],
         "webhook_idp_forward_cookies": [],
-        "allow_adhoc_browser_observers": false
+        "allow_adhoc_browser_observers": false,
+        "gateways": [],
+        "ssh_key_max_idle_days": 30
       }
     },
     {
@@ -2143,7 +2701,9 @@
         "webhook_idp_require_response_nonce": false,
         "webhook_idp_forward_headers": [],
         "webhook_idp_forward_cookies": [],
-        "allow_adhoc_browser_observers": false
+        "allow_adhoc_browser_observers": false,
+        "gateways": [],
+        "ssh_key_max_idle_days": 30
       }
     },
     {
@@ -2191,7 +2751,9 @@
         "webhook_idp_require_response_nonce": false,
         "webhook_idp_forward_headers": [],
         "webhook_idp_forward_cookies": [],
-        "allow_adhoc_browser_observers": false
+        "allow_adhoc_browser_observers": false,
+        "gateways": [],
+        "ssh_key_max_idle_days": 30
       }
     },
     {
@@ -2239,7 +2801,9 @@
         "webhook_idp_require_response_nonce": false,
         "webhook_idp_forward_headers": [],
         "webhook_idp_forward_cookies": [],
-        "allow_adhoc_browser_observers": false
+        "allow_adhoc_browser_observers": false,
+        "gateways": [],
+        "ssh_key_max_idle_days": 30
       }
     },
     {
@@ -2287,7 +2851,9 @@
         "webhook_idp_require_response_nonce": false,
         "webhook_idp_forward_headers": [],
         "webhook_idp_forward_cookies": [],
-        "allow_adhoc_browser_observers": false
+        "allow_adhoc_browser_observers": false,
+        "gateways": [],
+        "ssh_key_max_idle_days": 30
       }
     },
     {
@@ -2355,7 +2921,9 @@
         "webhook_idp_require_response_nonce": false,
         "webhook_idp_forward_headers": [],
         "webhook_idp_forward_cookies": [],
-        "allow_adhoc_browser_observers": false
+        "allow_adhoc_browser_observers": false,
+        "gateways": [],
+        "ssh_key_max_idle_days": 30
       }
     },
     {
@@ -2443,7 +3011,9 @@
         "webhook_idp_require_response_nonce": false,
         "webhook_idp_forward_headers": [],
         "webhook_idp_forward_cookies": [],
-        "allow_adhoc_browser_observers": false
+        "allow_adhoc_browser_observers": false,
+        "gateways": [],
+        "ssh_key_max_idle_days": 30
       }
     },
     {
@@ -2525,7 +3095,9 @@
         "webhook_idp_require_response_nonce": false,
         "webhook_idp_forward_headers": [],
         "webhook_idp_forward_cookies": [],
-        "allow_adhoc_browser_observers": false
+        "allow_adhoc_browser_observers": false,
+        "gateways": [],
+        "ssh_key_max_idle_days": 30
       }
     },
     {
@@ -2589,7 +3161,9 @@
         "webhook_idp_require_response_nonce": false,
         "webhook_idp_forward_headers": [],
         "webhook_idp_forward_cookies": [],
-        "allow_adhoc_browser_observers": false
+        "allow_adhoc_browser_observers": false,
+        "gateways": [],
+        "ssh_key_max_idle_days": 30
       }
     },
     {
@@ -2637,7 +3211,9 @@
         "webhook_idp_require_response_nonce": false,
         "webhook_idp_forward_headers": [],
         "webhook_idp_forward_cookies": [],
-        "allow_adhoc_browser_observers": false
+        "allow_adhoc_browser_observers": false,
+        "gateways": [],
+        "ssh_key_max_idle_days": 30
       }
     },
     {
@@ -4348,7 +4924,9 @@
           "webhook_idp_require_response_nonce": false,
           "webhook_idp_forward_headers": [],
           "webhook_idp_forward_cookies": [],
-          "allow_adhoc_browser_observers": false
+          "allow_adhoc_browser_observers": false,
+          "gateways": [],
+          "ssh_key_max_idle_days": 30
         },
         "control_plane": {
           "backend": "memory",
@@ -4558,7 +5136,9 @@
           "webhook_idp_require_response_nonce": false,
           "webhook_idp_forward_headers": [],
           "webhook_idp_forward_cookies": [],
-          "allow_adhoc_browser_observers": false
+          "allow_adhoc_browser_observers": false,
+          "gateways": [],
+          "ssh_key_max_idle_days": 30
         },
         "control_plane": {
           "backend": "memory",
@@ -4768,7 +5348,9 @@
           "webhook_idp_require_response_nonce": false,
           "webhook_idp_forward_headers": [],
           "webhook_idp_forward_cookies": [],
-          "allow_adhoc_browser_observers": false
+          "allow_adhoc_browser_observers": false,
+          "gateways": [],
+          "ssh_key_max_idle_days": 30
         },
         "control_plane": {
           "backend": "memory",
@@ -4963,7 +5545,9 @@
           "webhook_idp_require_response_nonce": false,
           "webhook_idp_forward_headers": [],
           "webhook_idp_forward_cookies": [],
-          "allow_adhoc_browser_observers": false
+          "allow_adhoc_browser_observers": false,
+          "gateways": [],
+          "ssh_key_max_idle_days": 30
         },
         "control_plane": {
           "backend": "memory",
@@ -5158,7 +5742,9 @@
           "webhook_idp_require_response_nonce": false,
           "webhook_idp_forward_headers": [],
           "webhook_idp_forward_cookies": [],
-          "allow_adhoc_browser_observers": false
+          "allow_adhoc_browser_observers": false,
+          "gateways": [],
+          "ssh_key_max_idle_days": 30
         },
         "control_plane": {
           "backend": "memory",
@@ -5353,7 +5939,9 @@
           "webhook_idp_require_response_nonce": false,
           "webhook_idp_forward_headers": [],
           "webhook_idp_forward_cookies": [],
-          "allow_adhoc_browser_observers": false
+          "allow_adhoc_browser_observers": false,
+          "gateways": [],
+          "ssh_key_max_idle_days": 30
         },
         "control_plane": {
           "backend": "memory",
@@ -5548,7 +6136,9 @@
           "webhook_idp_require_response_nonce": false,
           "webhook_idp_forward_headers": [],
           "webhook_idp_forward_cookies": [],
-          "allow_adhoc_browser_observers": false
+          "allow_adhoc_browser_observers": false,
+          "gateways": [],
+          "ssh_key_max_idle_days": 30
         },
         "control_plane": {
           "backend": "memory",
@@ -5743,7 +6333,9 @@
           "webhook_idp_require_response_nonce": false,
           "webhook_idp_forward_headers": [],
           "webhook_idp_forward_cookies": [],
-          "allow_adhoc_browser_observers": false
+          "allow_adhoc_browser_observers": false,
+          "gateways": [],
+          "ssh_key_max_idle_days": 30
         },
         "control_plane": {
           "backend": "memory",
@@ -6145,7 +6737,9 @@
           "webhook_idp_require_response_nonce": false,
           "webhook_idp_forward_headers": [],
           "webhook_idp_forward_cookies": [],
-          "allow_adhoc_browser_observers": false
+          "allow_adhoc_browser_observers": false,
+          "gateways": [],
+          "ssh_key_max_idle_days": 30
         },
         "control_plane": {
           "backend": "memory",
@@ -6382,7 +6976,9 @@
           "webhook_idp_require_response_nonce": false,
           "webhook_idp_forward_headers": [],
           "webhook_idp_forward_cookies": [],
-          "allow_adhoc_browser_observers": false
+          "allow_adhoc_browser_observers": false,
+          "gateways": [],
+          "ssh_key_max_idle_days": 30
         },
         "control_plane": {
           "backend": "memory",

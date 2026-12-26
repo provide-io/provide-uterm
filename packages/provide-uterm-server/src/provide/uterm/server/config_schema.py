@@ -18,9 +18,10 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import ConfigDict, Field, PrivateAttr, ValidationInfo, field_validator, model_validator
 
 from provide.uterm.defaults import TerminalDefaults
+from provide.uterm.server import config_schema_gateway as gateway_rules
 from provide.uterm.server.bridge.ratelimit import MIN_RATE_PER_SEC
 from provide.uterm.server.config_schema_base import SERVER_BUILTIN_CONNECTOR_TYPES as SERVER_BUILTIN_CONNECTOR_TYPES
 from provide.uterm.server.config_schema_base import ServerBaseModel as ServerBaseModel
@@ -151,6 +152,17 @@ class AuthConfig(ServerBaseModel):
     # this True to restore the legacy behavior of honoring the principal's role
     # claim for unregistered workers.
     allow_adhoc_browser_observers: bool = False
+
+    # The SSH gateways people may log in through, and how long a person may go
+    # without signing in before their SSH keys are refused.
+    gateways: list[gateway_rules.GatewayConfig] = Field(default_factory=list)
+    ssh_key_max_idle_days: int = gateway_rules.DEFAULT_KEY_MAX_IDLE_DAYS
+
+    @model_validator(mode="after")
+    def _validate_gateways(self) -> AuthConfig:
+        gateway_rules.check_key_max_idle_days(self.ssh_key_max_idle_days)
+        gateway_rules.check_gateways(self.gateways)
+        return self
 
     @model_validator(mode="after")
     def _validate_proxy_secret(self) -> AuthConfig:
@@ -430,12 +442,23 @@ class ServerBindConfig(ServerBaseModel):
     node_id: str = "default"
     allowed_origins: list[str] = Field(default_factory=list)
     max_sessions: int | None = None
+    # What public_base_url says when nobody wrote it out.
+    _assumed_base_url: str | None = PrivateAttr(default=None)
 
     @model_validator(mode="after")
     def _derive_public_base_url(self) -> ServerBindConfig:
         if not self.public_base_url:
-            self.public_base_url = f"http://{self.host}:{self.port}"
+            self.assume_public_base_url(f"http://{self.host}:{self.port}")
         return self
+
+    def assume_public_base_url(self, url: str) -> None:
+        """Take *url* for the server's address, though nobody has said that it is."""
+        self.public_base_url = self._assumed_base_url = url
+
+    @property
+    def names_public_address(self) -> bool:
+        """Whether ``public_base_url`` was written out."""
+        return self.public_base_url != self._assumed_base_url
 
 
 class PamConfig(ServerBaseModel):

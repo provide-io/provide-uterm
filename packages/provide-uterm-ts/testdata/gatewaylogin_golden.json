@@ -1,0 +1,432 @@
+{
+ "startup": [
+  {
+   "name": "on loopback, in memory",
+   "config": {
+    "server": {
+     "host": "127.0.0.1",
+     "public_base_url": "https://uterm.example.com"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": null
+  },
+  {
+   "name": "everywhere, on disk",
+   "config": {
+    "server": {
+     "host": "0.0.0.0",
+     "public_base_url": "https://uterm.example.com"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {
+     "backend": "sqlite",
+     "database_url": "sqlite:////var/lib/uterm/control.db"
+    }
+   },
+   "moved": false,
+   "error": null
+  },
+  {
+   "name": "everywhere, on disk by its path",
+   "config": {
+    "server": {
+     "host": "0.0.0.0",
+     "public_base_url": "https://uterm.example.com"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {
+     "backend": "sqlite",
+     "database_url": "/var/lib/uterm.db"
+    }
+   },
+   "moved": false,
+   "error": null
+  },
+  {
+   "name": "everywhere, in memory",
+   "config": {
+    "server": {
+     "host": "0.0.0.0",
+     "public_base_url": "https://uterm.example.com"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": "auth.gateways on a non-loopback bind needs control_plane.backend='sqlite' with a control_plane.database_url on disk: registered keys must survive a restart"
+  },
+  {
+   "name": "everywhere, in SQLite that is no file: :memory:",
+   "config": {
+    "server": {
+     "host": "0.0.0.0",
+     "public_base_url": "https://uterm.example.com"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {
+     "backend": "sqlite",
+     "database_url": ":memory:"
+    }
+   },
+   "moved": false,
+   "error": "auth.gateways on a non-loopback bind needs control_plane.backend='sqlite' with a control_plane.database_url on disk: registered keys must survive a restart"
+  },
+  {
+   "name": "everywhere, in SQLite that is no file: sqlite://",
+   "config": {
+    "server": {
+     "host": "0.0.0.0",
+     "public_base_url": "https://uterm.example.com"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {
+     "backend": "sqlite",
+     "database_url": "sqlite://"
+    }
+   },
+   "moved": false,
+   "error": "auth.gateways on a non-loopback bind needs control_plane.backend='sqlite' with a control_plane.database_url on disk: registered keys must survive a restart"
+  },
+  {
+   "name": "everywhere, in SQLite that is no file: sqlite:///:memory:",
+   "config": {
+    "server": {
+     "host": "0.0.0.0",
+     "public_base_url": "https://uterm.example.com"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {
+     "backend": "sqlite",
+     "database_url": "sqlite:///:memory:"
+    }
+   },
+   "moved": false,
+   "error": "auth.gateways on a non-loopback bind needs control_plane.backend='sqlite' with a control_plane.database_url on disk: registered keys must survive a restart"
+  },
+  {
+   "name": "on one address of its own, in memory",
+   "config": {
+    "server": {
+     "host": "192.0.2.1",
+     "public_base_url": "https://uterm.example.com"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": "auth.gateways on a non-loopback bind needs control_plane.backend='sqlite' with a control_plane.database_url on disk: registered keys must survive a restart"
+  },
+  {
+   "name": "on localhost, in memory",
+   "config": {
+    "server": {
+     "host": "LOCALHOST",
+     "public_base_url": "https://uterm.example.com"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": null
+  },
+  {
+   "name": "no address",
+   "config": {
+    "server": {
+     "host": "127.0.0.1"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": "auth.gateways needs server.public_base_url written out: a gateway's pass names the server it is for (--host and --port replace the address by one that is made up)"
+  },
+  {
+   "name": "an empty address",
+   "config": {
+    "server": {
+     "host": "127.0.0.1",
+     "public_base_url": ""
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": "auth.gateways needs server.public_base_url written out: a gateway's pass names the server it is for (--host and --port replace the address by one that is made up)"
+  },
+  {
+   "name": "the address it would have made up, written out",
+   "config": {
+    "server": {
+     "host": "127.0.0.1",
+     "public_base_url": "http://127.0.0.1:8780"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": null
+  },
+  {
+   "name": "an address the command line replaced",
+   "config": {
+    "server": {
+     "host": "127.0.0.1",
+     "public_base_url": "https://uterm.example.com"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": true,
+   "error": "auth.gateways needs server.public_base_url written out: a gateway's pass names the server it is for (--host and --port replace the address by one that is made up)"
+  },
+  {
+   "name": "http",
+   "config": {
+    "server": {
+     "host": "127.0.0.1",
+     "public_base_url": "http://uterm.example.com"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": "auth.gateways needs server.public_base_url to be https, unless its host is loopback"
+  },
+  {
+   "name": "http to localhost",
+   "config": {
+    "server": {
+     "host": "127.0.0.1",
+     "public_base_url": "http://localhost:8780"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": null
+  },
+  {
+   "name": "http to an IPv6 loopback",
+   "config": {
+    "server": {
+     "host": "127.0.0.1",
+     "public_base_url": "http://[::1]:8780/"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": null
+  },
+  {
+   "name": "http to another loopback address",
+   "config": {
+    "server": {
+     "host": "127.0.0.1",
+     "public_base_url": "http://127.0.0.2:8780"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": "auth.gateways needs server.public_base_url to be https, unless its host is loopback"
+  },
+  {
+   "name": "an address with a path",
+   "config": {
+    "server": {
+     "host": "127.0.0.1",
+     "public_base_url": "https://uterm.example.com/uterm/"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": null
+  },
+  {
+   "name": "an address with a user",
+   "config": {
+    "server": {
+     "host": "127.0.0.1",
+     "public_base_url": "https://user:secret@uterm.example.com"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": "auth.gateways: server.public_base_url must be an http(s) URL without a user, a query or a fragment"
+  },
+  {
+   "name": "an address that is none",
+   "config": {
+    "server": {
+     "host": "127.0.0.1",
+     "public_base_url": "uterm.example.com"
+    },
+    "auth": {
+     "gateways": [
+      {
+       "id": "office",
+       "public_key": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEb1vc6Pcv6/njpYSrp0pPNfhKV0cQ\nlQVWjWQfHcSJwKKaaVPLbIaxyCmd7g+WPdxbF0IPVCkXKIsdj9j3DoFuxQ==\n-----END PUBLIC KEY-----\n"
+      }
+     ]
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": "auth.gateways: server.public_base_url must be an http(s) URL without a user, a query or a fragment"
+  },
+  {
+   "name": "no gateway, nothing asked",
+   "config": {
+    "server": {
+     "host": "0.0.0.0"
+    },
+    "auth": {
+     "gateways": []
+    },
+    "control_plane": {}
+   },
+   "moved": false,
+   "error": null
+  }
+ ]
+}

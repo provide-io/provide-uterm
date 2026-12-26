@@ -53,6 +53,7 @@ from provide.uterm.server.app.factory_tunnel_auth import (
     share_session_patterns,
     with_link,
 )
+from provide.uterm.server.app.gateways import _validate_gateways
 from provide.uterm.server.app.hub_authz import build_require_hub_route_authz
 from provide.uterm.server.app.middleware import (
     install_cors_security_telemetry,
@@ -180,6 +181,7 @@ def create_server_app(
     _validate_auth_config(config)
     _validate_security_config(config)
     _validate_environment_profile(config)
+    _validate_gateways(config)
     _api_only_env = os.environ.get("UTERM_API_ONLY", "").strip().lower() in {"1", "true", "yes"}
     if not api_only and not _api_only_env:
         _app_pkg._validate_frontend_assets()
