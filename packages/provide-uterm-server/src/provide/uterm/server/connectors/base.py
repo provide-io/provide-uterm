@@ -6,8 +6,12 @@
 
 from __future__ import annotations
 
+import time
 from abc import ABC, abstractmethod
 from typing import Any
+
+#: How long a session whose write failed is still read for what the other end said last.
+LAST_OUTPUT_S = 2.0
 
 
 class SessionConnector(ABC):
@@ -28,6 +32,18 @@ class SessionConnector(ABC):
     @abstractmethod
     async def poll_messages(self) -> list[dict[str, Any]]:
         """Return any spontaneous worker-protocol messages to emit."""
+
+    async def last_output(self) -> list[dict[str, Any]]:
+        """What the other end had still said when a write found it gone.
+
+        Nobody polls a session that has ended, so this reads until the reading
+        ends too; one that stays silent without ending is given up.
+        """
+        said: list[dict[str, Any]] = []
+        give_up_at = time.monotonic() + LAST_OUTPUT_S
+        while self.is_connected() and time.monotonic() < give_up_at:
+            said += await self.poll_messages()
+        return said
 
     @abstractmethod
     async def handle_input(self, data: str) -> list[dict[str, Any]]:
