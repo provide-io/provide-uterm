@@ -66,9 +66,9 @@ describe("uterm-ts inspect", () => {
 
   it("ends when the tunnel does, and says so", async () => {
     const { command, far } = await inspecting();
-    far.ws.close();
+    far.ws.close(4410, "revoked");
     expect(await command.code).toBe(1);
-    expect(command.said.at(-1)).toBe("uterm-ts inspect: the server has ended the tunnel");
+    expect(command.said.at(-1)).toBe("uterm-ts inspect: the server has ended the tunnel: revoked");
   });
 
   it.each([

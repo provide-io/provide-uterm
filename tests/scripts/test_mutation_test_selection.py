@@ -58,7 +58,7 @@ def test_a_file_with_suites_of_its_own_is_judged_by_those() -> None:
     one, other = "src/provide/uterm/server/gateway_pass.py", "src/provide/uterm/server/ssh_key_text.py"
     assert mutation_gate_config.scoped_test_selection([one]) == suites[one]
     assert mutation_gate_config.scoped_test_selection([one, other, one]) == (*suites[one], *suites[other])
-    assert mutation_gate_config.scoped_test_selection([one, "src/provide/uterm/server/auth.py"]) is None
+    assert mutation_gate_config.scoped_test_selection([one, "src/provide/uterm/server/capture_state.py"]) is None
 
 
 def test_every_selected_suite_is_in_the_copy_that_mutmut_runs() -> None:

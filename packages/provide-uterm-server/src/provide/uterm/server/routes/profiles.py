@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
+from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from fastapi import APIRouter, Body, HTTPException, Path, Request
 from pydantic import ValidationError
@@ -32,7 +32,7 @@ from provide.uterm.server.profiles import ConnectionProfile
 from provide.uterm.server.registry import SessionValidationError
 from provide.uterm.server.routes._helpers import authz as _authz
 from provide.uterm.server.routes._helpers import principal as _principal
-from provide.uterm.server.routes._helpers import refuse_tenant, whole_number
+from provide.uterm.server.routes._helpers import refuse_programs, refuse_tenant, whole_number
 from provide.uterm.server.routes._helpers import registry as _registry
 from provide.uterm.server.routes.route_defs import bind_api_routes
 
@@ -69,7 +69,7 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
         store = _store(request)
         everybody = await authz.is_admin(principal)
         return [
-            one.model_dump(mode="python")
+            one.model_dump()
             for one in await store.list_profiles(owner=None if everybody else principal.subject_id)
             if await authz.can_use_connector(principal, one.connector_type) and await authz.belongs(principal, one)
         ]
@@ -80,7 +80,7 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
         profile = await _profile(request, profile_id)
         if not await authz.can_read_profile(principal, profile):
             raise HTTPException(status_code=403, detail="insufficient privileges")
-        return profile.model_dump(mode="python")
+        return profile.model_dump()
 
     async def create_profile(request: Request, payload: Annotated[dict[str, Any], Body(...)]) -> dict[str, Any]:
         principal = _principal(request)
@@ -88,38 +88,35 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
         kind = str(payload.get("connector_type"))
         if not await authz.can_create_session(principal) or not await authz.can_use_connector(principal, kind):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        await refuse_programs(request, kind)
         refuse_tenant(payload)
         store = _store(request)
         now = time.time()
-        tags_raw = payload.get("tags", [])
+        tags_raw = payload.get("tags")
         tags = [str(t).strip() for t in tags_raw if str(t).strip()] if isinstance(tags_raw, list) else []
-        connector_type = cast(
-            "Literal['ssh', 'telnet', 'websocket', 'ushell', 'shell']",
-            str(payload.get("connector_type", "ssh")),
-        )
-        input_mode = cast("Literal['open', 'hijack']", str(payload.get("input_mode", "open")))
-        visibility = cast("Literal['private', 'shared']", str(payload.get("visibility", "private")))
         try:
-            profile = ConnectionProfile(
-                profile_id=f"profile-{uuid.uuid4().hex[:12]}",
-                owner=principal.subject_id,
-                tenant_id=principal.tenant_id,
-                name=str(payload.get("name") or "Unnamed").strip(),
-                connector_type=connector_type,
-                host=str(payload["host"]).strip() or None if payload.get("host") else None,
-                port=whole_number(payload, "port") if payload.get("port") else None,
-                username=str(payload["username"]).strip() or None if payload.get("username") else None,
-                tags=tags,
-                input_mode=input_mode,
-                recording_enabled=bool(payload.get("recording_enabled", False)),
-                visibility=visibility,
-                created_at=now,
-                updated_at=now,
+            profile = ConnectionProfile.model_validate(
+                {
+                    "profile_id": f"profile-{uuid.uuid4().hex[:12]}",
+                    "owner": principal.subject_id,
+                    "tenant_id": principal.tenant_id,
+                    "name": str(payload.get("name") or "Unnamed").strip(),
+                    "connector_type": str(payload.get("connector_type", "ssh")),
+                    "host": str(payload["host"]).strip() or None if payload.get("host") else None,
+                    "port": whole_number(payload, "port") if payload.get("port") else None,
+                    "username": str(payload["username"]).strip() or None if payload.get("username") else None,
+                    "tags": tags,
+                    "input_mode": str(payload.get("input_mode", "open")),
+                    "recording_enabled": bool(payload.get("recording_enabled")),
+                    "visibility": str(payload.get("visibility", "private")),
+                    "created_at": now,
+                    "updated_at": now,
+                }
             )
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail=validation_error_message(exc)) from exc
         created = await store.create_profile(profile)
-        return created.model_dump(mode="python")
+        return created.model_dump()
 
     async def update_profile(
         request: Request,
@@ -132,6 +129,7 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
         profile = await _profile(request, profile_id)
         if not await authz.can_mutate_profile(principal, profile):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        await refuse_programs(request, profile.connector_type)
         refuse_tenant(payload)
         allowed = {"name", "host", "port", "username", "tags", "input_mode", "recording_enabled", "visibility"}
         updates = {k: v for k, v in payload.items() if k in allowed}
@@ -141,7 +139,7 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         if updated is None:
             raise _not_found(profile_id)
-        return updated.model_dump(mode="python")
+        return updated.model_dump()
 
     async def delete_profile(request: Request, profile_id: _ProfileId) -> dict[str, bool]:
         principal = _principal(request)
@@ -166,6 +164,7 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
             raise HTTPException(status_code=403, detail="insufficient privileges")
         if not await authz.can_create_session(principal):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        await refuse_programs(request, profile.connector_type)
         refuse_tenant(payload)
         connector_config: dict[str, Any] = {}
         if profile.host:

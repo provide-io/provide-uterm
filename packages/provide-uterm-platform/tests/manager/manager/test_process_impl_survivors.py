@@ -206,6 +206,7 @@ class _Group:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, *, ends_at: float = float("inf"), kills: int = 10**6) -> None:
         self.now, self.ends_at, self.kills = 100.0, 100.0 + ends_at, kills
+        self.asked = 0
         self.signals: list[tuple[float, int]] = []
         monkeypatch.setattr(process_impl_spawn, "_STRAGGLER_GRACE_S", 0.5)
         monkeypatch.setattr(process_impl_spawn, "_KILLED_GRACE_S", 1.0)
@@ -216,6 +217,8 @@ class _Group:
 
     def somebody_lives(self, leader: int) -> bool:
         assert leader == 7
+        self.asked += 1
+        assert self.asked < 100, "whoever waits for the group never stops"
         return self.now < self.ends_at and self.kills > 0
 
     async def sleep(self, delay: float) -> None:

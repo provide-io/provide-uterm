@@ -181,7 +181,7 @@ Pluggable connectors behind a unified session model:
 | `ssh` | Remote SSH (asyncssh) |
 | `websocket` | WebSocket upstream |
 | `ushell` | Built-in command shell (shell module in `provide-uterm`), for admins alone: nobody else sees or makes such a session, whoever owns it, and no link opens it |
-| `pty` | Local PTY with PAM auth and LD_PRELOAD capture; its program gets no secrets of the server's environment, only what the session's `env` names |
+| `pty` | Local PTY with PAM auth and LD_PRELOAD capture; its program gets no secrets of the server's environment, only what the session's `env` names; an admin of the server makes such a session |
 
 The **gateway** converts between protocols: browser WebSocket ↔ telnet/SSH backends with ANSI color mode negotiation.
 
@@ -318,13 +318,9 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 
 ## Deployment
 
-**Served server backends** — Python (FastAPI), Go, C#, Rust, and Cloudflare
-Workers/Durable Objects. The TypeScript package `provide-uterm-ts` is a
-**partial** backend: `uterm-ts server` serves what the reference serves, but not
-yet PAM logins and their capture, or any state but the recordings and connection
-profiles that outlives the process. Its manager is
-`uterm-ts manager`. `served`, `unserved`, `unsupported`, `partial`, and `N/A`
-mean one thing each across every parity table — see
+**Served server backends** — Python (FastAPI), Go, C#, Rust, TypeScript, and
+Cloudflare Workers/Durable Objects. `served`, `unserved`, `unsupported`,
+`partial`, and `N/A` mean one thing each across every parity table — see
 [Parity Labels](https://github.com/provide-io/provide-uterm/blob/main/docs/parity-labels.md).
 
 ```mermaid

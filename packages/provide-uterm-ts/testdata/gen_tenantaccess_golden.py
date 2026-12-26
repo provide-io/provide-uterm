@@ -26,8 +26,9 @@ connected: the ``role`` that somebody has there and whether the hello offers
 The other parts:
 
 - ``lists``: what ``GET /api/sessions`` and a bulk delete of everything reach,
-  and ``owners``, whose each session is said to be, there and for that one: null
-  for somebody who only watches it, as for a session that nobody owns.
+  and ``owners`` and ``tenants``, whose each session is said to be, there and for
+  that one: null for somebody who only watches it, as for a session that nobody
+  owns, or that is of no tenant.
 - ``events``: what is ``written`` about ``session_id``, by ``type`` and ``data``,
   and ``watching``, the data as those read it who are not of its tenant; null
   if they do not get that event. The ``insiders`` read it as it was written. It
@@ -348,14 +349,17 @@ def _lists() -> dict[str, dict[str, Any]]:
         with _server() as client:
             records = client.get("/api/sessions", headers=_headers(name)).json()
             owners = {str(one["session_id"]): one["owner"] for one in records}
+            tenants = {str(one["session_id"]): one["tenant_id"] for one in records}
             for one, owner in owners.items():
-                assert client.get(f"/api/sessions/{one}", headers=_headers(name)).json()["owner"] == owner
+                record = client.get(f"/api/sessions/{one}", headers=_headers(name)).json()
+                assert (record["owner"], record["tenant_id"]) == (owner, tenants[one])
             deleted = client.request("DELETE", "/api/sessions", json={"filter": {}}, headers=_headers(name))
             left = [one["session_id"] for one in client.get("/api/sessions", headers=_headers("root")).json()]
         gone = [session_id for session_id in IDS if session_id not in left]
         lists[name] = {
             "listed": sorted(owners),
             "owners": owners,
+            "tenants": tenants,
             "bulk_delete": deleted.status_code,
             "deleted": sorted(gone),
         }
@@ -372,6 +376,7 @@ WRITTEN: list[tuple[str, dict[str, Any]]] = [
     ("terminal.fanout.hold", {"group_id": "g", "command": "reboot", "request_id": "r1", "principal": "alice"}),
     ("approval_resolved", {"request_id": "r1", "outcome": "rejected", "detail": "not today"}),
     ("anything", {"owner": None, "principal": "alice", "nested": {"owner": "stays"}, "n": 1}),
+    ("anything", {"tenant_id": "acme", "nested": {"tenant_id": "stays"}}),
     ("anything", {}),
 ]
 

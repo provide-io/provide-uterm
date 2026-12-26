@@ -53,11 +53,13 @@ import time
 from typing import TYPE_CHECKING, Any, Protocol
 
 from provide.telemetry import get_logger, get_tracer
+from provide.uterm.control_channel import encode_control_frame
 from provide.uterm.server.bridge.hub.ext import (
     EVENT_HIJACK_ACQUIRED,
     EVENT_HIJACK_EXPIRED,
     EVENT_HIJACK_RELEASED,
 )
+from provide.uterm.server.bridge.hub.refusals import TUNNEL_NOT_STEPPED
 from provide.uterm.server.bridge.models import HijackSession
 
 if TYPE_CHECKING:
@@ -72,6 +74,12 @@ logger = get_logger(__name__)
 tracer = get_tracer(__name__)
 
 _OWNED_INPUT_SEND_TIMEOUT_S = 5.0
+
+
+async def tell_to_pause(ws: WebSocket, held_by: dict[str, Any]) -> None:
+    """Tell the worker at *ws* that the session is leased, and by whom; it may take no longer than input."""
+    frame = {"type": "control", "action": "pause", **held_by, "ts": time.time()}
+    await asyncio.wait_for(ws.send_text(encode_control_frame(frame)), timeout=_OWNED_INPUT_SEND_TIMEOUT_S)
 
 
 class _LeaseHubCallbacks(Protocol):
@@ -261,6 +269,8 @@ class HijackLeaseManager:
     ) -> tuple[bool, str | None]:
         """Reserve a REST hijack, pause the worker, then finalise the lease.
 
+        A tunnel has no agent that could pause: the lease only says who alone may type.
+
         The worker-pause ``send_text`` runs OUTSIDE the hub lock: holding the single
         global lock across the send would let one backpressured worker stall every other
         hub operation. The slot is reserved under the lock (``hijack_pending``) so
@@ -273,8 +283,6 @@ class HijackLeaseManager:
         with tracer.start_as_current_span(
             "uterm.hijack.acquire.rest", attributes={"worker_id": worker_id, "owner": owner}
         ):
-            from provide.uterm.server.bridge.hub.core import _encode_worker_frame
-
             # Capture stable state identity before waiting for its per-worker
             # ownership fence. The global lock is never held during worker I/O.
             async with self._lock:
@@ -300,26 +308,14 @@ class HijackLeaseManager:
                         or st.hijack_pending is not None
                     ):
                         return False, "already_hijacked"
-                    worker_ws = st.worker_ws
+                    worker_ws, is_tunnel = st.worker_ws, st.is_tunnel_worker
                     st.hijack_pending = hijack_id
 
                 try:
                     # Phase 2 — bounded worker I/O while the ownership fence is held.
                     try:
-                        await asyncio.wait_for(
-                            worker_ws.send_text(
-                                _encode_worker_frame(
-                                    {
-                                        "type": "control",
-                                        "action": "pause",
-                                        "owner": owner,
-                                        "hijack_id": hijack_id,
-                                        "ts": time.time(),
-                                    }
-                                )
-                            ),
-                            timeout=_OWNED_INPUT_SEND_TIMEOUT_S,
-                        )
+                        if not is_tunnel:
+                            await tell_to_pause(worker_ws, {"owner": owner, "hijack_id": hijack_id})
                     except Exception as exc:
                         logger.debug("pause_worker_failed worker_id=%s: %s", worker_id, exc)
                         async with self._lock:
@@ -625,6 +621,8 @@ class HijackLeaseManager:
                 worker_ws = st.worker_ws
                 if worker_ws is None:
                     return False, "no_worker"
+                if st.is_tunnel_worker and msg.get("type") == "control" and msg.get("action") == "step":
+                    return False, TUNNEL_NOT_STEPPED
             try:
                 ok = await asyncio.wait_for(
                     self._hub.send_worker(worker_id, msg, source=source, expected_worker=worker_ws),

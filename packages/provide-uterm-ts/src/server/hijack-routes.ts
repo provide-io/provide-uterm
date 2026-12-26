@@ -177,6 +177,8 @@ export interface HijackRouteOptions {
   clientAddress?: string | undefined;
   /** Told of a lease that the caller has just been given, before they are. */
   taken?: ((workerId: string, hijackId: string) => Promise<void>) | undefined;
+  /** Told that the caller does something with a lease that is there. */
+  used?: ((hijackId: string) => void) | undefined;
 }
 
 /** One refusal, in the shape the framework — and so the gate — emits. */
@@ -584,6 +586,9 @@ async function throughLease(
   const held = await hub.lease.getRestSession(workerId, hijackId);
   if (held === undefined) {
     return leaseError(404, INVALID_LEASE_ERROR);
+  }
+  if (verb !== "release") {
+    options.used?.(hijackId);
   }
   if (verb === "heartbeat") {
     return await heartbeat(request, workerId, hijackId, held.owner, hub);
