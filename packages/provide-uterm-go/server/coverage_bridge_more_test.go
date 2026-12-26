@@ -66,12 +66,16 @@ func TestHijackSendStepRateLimited(t *testing.T) {
 
 // TestHijackSendKeysTooLong covers the keys-length guard.
 func TestHijackSendKeysTooLong(t *testing.T) {
-	ts := newTestServer(t, nil)
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Hub = hub.NewTermHub(hub.TermHubConfig{AllowWorkersWithoutToken: true, MaxInputChars: 100})
+	})
+	ts.hub = ts.srv.deps.Hub
 	hid := acquireHijack(t, ts, "kl")
-	big := strings.Repeat("x", ts.hub.MaxInputChars()+1)
-	rec := ts.do("POST", "/worker/kl/hijack/"+hid+"/send", `{"keys":"`+big+`"}`, adminHeaders())
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("keys too long: %d %s", rec.Code, rec.Body.String())
+	for count, status := range map[int]int{100: http.StatusOK, 101: http.StatusBadRequest} {
+		rec := ts.do("POST", "/worker/kl/hijack/"+hid+"/send", `{"keys":"`+strings.Repeat("é", count)+`"}`, adminHeaders())
+		if rec.Code != status {
+			t.Fatalf("%d keys: %d %s", count, rec.Code, rec.Body.String())
+		}
 	}
 }
 

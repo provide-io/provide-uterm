@@ -8,7 +8,8 @@
 // lives here so it stays unit-testable.
 //
 // The subcommand surface mirrors the Python `uterm` CLI (provide.uterm.cli)
-// one-for-one: proxy, listen, share, tunnel, inspect, watch, audit, server.
+// one-for-one: proxy, listen, share, tunnel, inspect, watch, audit,
+// gateway, ssh-key, server.
 // All subcommands are wired for real; share/tunnel/inspect drive the ported
 // tunnelclient package (tunnel WS client, PTY capture, HTTP proxy + intercept).
 package cli
@@ -52,6 +53,8 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(newInspectCmd())
 	root.AddCommand(newWatchCmd())
 	root.AddCommand(newAuditCmd())
+	root.AddCommand(newGatewayCmd())
+	root.AddCommand(newSSHKeyCmd())
 	root.AddCommand(newServerCmd())
 	return root
 }

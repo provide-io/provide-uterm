@@ -148,20 +148,6 @@ func TestMakeHelloFrame(t *testing.T) {
 	}
 }
 
-func TestNewIdentityFrame(t *testing.T) {
-	got := NewIdentityFrame("user:bob")
-	want := IdentityFrame{
-		Type:        TypeIdentity,
-		Version:     1,
-		Subject:     "user:bob",
-		Fingerprint: "",
-		Transport:   "ssh",
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %#v", got)
-	}
-}
-
 func TestCoerceWorkerStatusFrame(t *testing.T) {
 	t.Run("float_ts_and_extras", func(t *testing.T) {
 		got := CoerceWorkerStatusFrame(map[string]any{"cpu": 12.5, "ts": 6.5})

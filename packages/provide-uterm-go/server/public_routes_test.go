@@ -94,9 +94,10 @@ func wronglyAnswered(t *testing.T, srv *Server, refused map[string]int, name str
 // reference does, and refuses them where the reference has no such route.
 func TestRouteAccessCorpus(t *testing.T) {
 	refused := refusals(t)
-	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+	ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, deps *Deps) {
 		deps.Hub = hub.NewTermHub(hub.TermHubConfig{Clock: deps.Clock, Logger: deps.Logger, OnMetric: deps.Metrics.Inc})
 		deps.FrontendDir = t.TempDir()
+		cfg.Auth.Gateways = []serverconfig.GatewayConfig{{ID: "office", PublicKey: officeKey(t).Public}}
 	})
 	const session = "s1"
 	ts.reg.add(session, "alice", "public") // there is one, so that no 404 stands in for a refusal

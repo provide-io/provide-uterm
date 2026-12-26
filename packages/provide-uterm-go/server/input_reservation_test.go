@@ -45,13 +45,6 @@ func (w *lifecycleRecordingWorker) snapshot() []string {
 	return append([]string(nil), w.payloads...)
 }
 
-type recordingTunnelWorker struct{ lifecycleRecordingWorker }
-
-func (*recordingTunnelWorker) SendInput(context.Context, string) error { return nil }
-func (*recordingTunnelWorker) SendHTTPControl(context.Context, map[string]any) error {
-	return nil
-}
-
 func (w *reservationWorker) SendText(ctx context.Context, payload string) error {
 	w.mu.Lock()
 	w.payloads = append(w.payloads, payload)
@@ -352,17 +345,17 @@ func TestWorkerReplacementWaitsForReservedInputDelivery(t *testing.T) {
 	}
 
 	result := assertTransitionWaits(t, func(ctx context.Context) any {
-		previousHijacked, err := ts.hub.RegisterWorker(ctx, "reserved-replacement", replacement)
+		leaseEnded, err := ts.hub.RegisterWorker(ctx, "reserved-replacement", replacement)
 		return struct {
-			previousHijacked bool
-			err              error
-		}{previousHijacked, err}
+			leaseEnded bool
+			err        error
+		}{leaseEnded, err}
 	}, releaseSend).(struct {
-		previousHijacked bool
-		err              error
+		leaseEnded bool
+		err        error
 	})
-	if result.err != nil || !result.previousHijacked {
-		t.Fatalf("worker replacement = previous_hijacked:%t err:%v", result.previousHijacked, result.err)
+	if result.err != nil || result.leaseEnded || !ts.hub.CheckStillHijacked("reserved-replacement") {
+		t.Fatalf("worker replacement = lease_ended:%t err:%v", result.leaseEnded, result.err)
 	}
 	if !ts.hub.IsActiveWorker(context.Background(), "reserved-replacement", replacement) {
 		t.Fatal("replacement worker was not installed")
@@ -687,31 +680,6 @@ func TestFailedRESTAcquireDoesNotResumeCompetingDashboardLease(t *testing.T) {
 		if strings.Contains(payload, `"action":"resume"`) {
 			t.Fatalf("failed acquire resumed competing lease: %q", payload)
 		}
-	}
-}
-
-func TestTunnelRESTAcquireRejectedWithoutSuccessEffects(t *testing.T) {
-	ts := newTestServer(t, nil)
-	ts.reg.add("tunnel-acquire", "admin1", "public")
-	worker := &recordingTunnelWorker{}
-	if _, err := ts.hub.RegisterWorkerWithTransport(context.Background(), "tunnel-acquire", worker, true, ts.hub.NextArrival()); err != nil {
-		t.Fatal(err)
-	}
-	state := ts.hub.Registry.Get("tunnel-acquire")
-	beforeMetric := ts.metrics.Snapshot()["hijack_acquires_total"]
-	beforeEvents := state.EventSeq
-	rec := ts.do("POST", "/worker/tunnel-acquire/hijack/acquire", `{"owner":"tester"}`, adminHeaders())
-	if rec.Code >= 200 && rec.Code < 300 {
-		t.Fatalf("tunnel acquire unexpectedly succeeded: %d %s", rec.Code, rec.Body.String())
-	}
-	if state.HijackSession != nil {
-		t.Fatalf("tunnel acquire published lease: %+v", state.HijackSession)
-	}
-	if got := ts.metrics.Snapshot()["hijack_acquires_total"]; got != beforeMetric {
-		t.Fatalf("acquire metric changed: %d -> %d", beforeMetric, got)
-	}
-	if state.EventSeq != beforeEvents {
-		t.Fatalf("acquire event changed: %d -> %d", beforeEvents, state.EventSeq)
 	}
 }
 

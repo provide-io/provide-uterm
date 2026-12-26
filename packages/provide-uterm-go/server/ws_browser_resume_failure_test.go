@@ -37,11 +37,11 @@ func (s *faultyResumeStore) Consume(ctx context.Context, token string) (*hub.Res
 	return s.InMemoryResumeStore.Consume(ctx, token)
 }
 
-func (s *faultyResumeStore) Create(ctx context.Context, workerID, role string, ttlS float64) (string, error) {
+func (s *faultyResumeStore) Create(ctx context.Context, workerID, role string, ttlS float64, holder string) (string, error) {
 	if s.failCreate {
 		return "", errResumeStoreDown
 	}
-	return s.InMemoryResumeStore.Create(ctx, workerID, role, ttlS)
+	return s.InMemoryResumeStore.Create(ctx, workerID, role, ttlS, holder)
 }
 
 func (s *faultyResumeStore) Revoke(ctx context.Context, token string) error {

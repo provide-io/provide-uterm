@@ -66,7 +66,6 @@ func TestValidateAuthBranches(t *testing.T) {
 		want string
 	}{
 		{func(a *AuthConfig) { a.IdentityProvider = "bogus" }, "identity_provider"},
-		{func(a *AuthConfig) { a.RequireUpstreamProxySecret = true }, "upstream_proxy_secret is required"}, // pragma: allowlist secret
 		{func(a *AuthConfig) { a.WebhookIDPURL = sp("http://evil.com/x") }, "must use https://"},
 		{func(a *AuthConfig) { a.JWTJWKSURL = sp("http://evil.com/x") }, "must use https://"},
 		{func(a *AuthConfig) {
@@ -90,13 +89,6 @@ func TestValidateAuthBranches(t *testing.T) {
 	a.WebhookIDPURL = sp("https://idp.example.com")
 	if err := validateAuth(&a); err != nil {
 		t.Errorf("valid webhook auth: %v", err)
-	}
-	// proxy secret provided ok.
-	a2 := defaultAuthConfig()
-	a2.RequireUpstreamProxySecret = true // pragma: allowlist secret
-	a2.UpstreamProxySecret = sp("secret")
-	if err := validateAuth(&a2); err != nil {
-		t.Errorf("proxy secret provided: %v", err)
 	}
 }
 

@@ -92,32 +92,13 @@ func normalizeCRLF(raw []byte) []byte {
 	return []byte(s)
 }
 
-// telnetWriteTransform applies the telnet-side output transforms: DEL→BS, CRLF
-// normalization, and the ANSI color downgrade.
+// telnetWriteTransform applies the telnet-side output transforms: CRLF
+// normalization and the ANSI color downgrade. A DEL is legal in the art of a server.
 func telnetWriteTransform(mode colors.ColorMode) func([]byte) []byte {
 	return func(raw []byte) []byte {
-		raw = replaceByte(raw, 0x7f, 0x08)
 		raw = normalizeCRLF(raw)
 		return colors.ApplyColorModeBytes(raw, mode)
 	}
-}
-
-// sshWriteTransform applies only the color downgrade (SSH keeps its own line
-// discipline; no CRLF/DEL rewriting — mirrors _ws_to_ssh).
-func sshWriteTransform(mode colors.ColorMode) func([]byte) []byte {
-	return func(raw []byte) []byte { return colors.ApplyColorModeBytes(raw, mode) }
-}
-
-func replaceByte(b []byte, from, to byte) []byte {
-	out := make([]byte, len(b))
-	for i, c := range b {
-		if c == from {
-			out[i] = to
-		} else {
-			out[i] = c
-		}
-	}
-	return out
 }
 
 // applyRedirect validates and applies a same-origin redirect path to
@@ -147,11 +128,11 @@ func applyRedirect(currentURL, path string) (string, bool) {
 type pumpConfig struct {
 	tlsConfig      *tls.Config
 	header         http.Header
-	identityFrame  map[string]any // sent first when non-nil (SSH identity)
 	clientRx       <-chan []byte
 	clientDone     <-chan struct{}
 	writeClient    func([]byte) error
 	readTransform  func([]byte) (up, reply []byte)
+	encode         func(string) []byte // what a text of the upstream is for the client
 	writeTransform func([]byte) []byte
 	st             *controlState
 }
@@ -172,11 +153,6 @@ func pumpOnce(ctx context.Context, wsURL string, cfg pumpConfig) (int, error) {
 	conn.SetReadLimit(-1)
 	defer conn.CloseNow() //nolint:errcheck // best-effort close on pump exit
 
-	if cfg.identityFrame != nil {
-		if err := sendPumpFrame(ctx, conn, cfg.identityFrame); err != nil {
-			return -1, err
-		}
-	}
 	if cfg.st.token != nil {
 		if err := sendPumpFrame(ctx, conn, resumeFrame(cfg.st.token)); err != nil {
 			return -1, err
@@ -262,8 +238,7 @@ func dispatchTextMessage(msg string, dec *controlchannel.Decoder, cfg pumpConfig
 				return true
 			}
 		case controlchannel.DataChunk:
-			raw := controlchannel.ChannelStrToBytes(e.Data)
-			_ = cfg.writeClient(cfg.writeTransform(raw))
+			_ = cfg.writeClient(cfg.writeTransform(cfg.encode(e.Data)))
 		}
 	}
 	return false
@@ -288,8 +263,8 @@ type driveParams struct {
 	header         http.Header
 	tlsConfig      *tls.Config
 	client         io.ReadWriter
-	identityFrame  map[string]any
 	readTransform  func([]byte) (up, reply []byte)
+	encode         func(string) []byte
 	writeTransform func([]byte) []byte
 	showReconnect  func()
 	maxReconnects  int
@@ -313,11 +288,11 @@ func drive(ctx context.Context, p driveParams) {
 	cfg := pumpConfig{
 		tlsConfig:      p.tlsConfig,
 		header:         p.header,
-		identityFrame:  p.identityFrame,
 		clientRx:       clientRx,
 		clientDone:     clientDone,
 		writeClient:    func(b []byte) error { _, err := p.client.Write(b); return err },
 		readTransform:  p.readTransform,
+		encode:         p.encode,
 		writeTransform: p.writeTransform,
 		st:             st,
 	}
@@ -376,8 +351,8 @@ type sessionParams struct {
 	maxRedirects    int
 }
 
-// runGatewaySession is the shared reconnect/redirect loop for the telnet and
-// SSH gateways. Mirrors _run_gateway_session.
+// runGatewaySession is the shared reconnect/redirect loop for the telnet
+// gateway. Mirrors _run_gateway_session.
 func runGatewaySession(ctx context.Context, p sessionParams) {
 	current := p.wsURL
 	attempt := 0

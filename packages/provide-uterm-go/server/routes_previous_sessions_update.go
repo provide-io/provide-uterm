@@ -9,12 +9,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
-	"unicode/utf8"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
@@ -35,25 +32,11 @@ type previousChanges struct {
 	owner, visibility *string
 }
 
-// decodePreviousBody reads the body as one JSON object, numbers kept as
-// written so a refusal can quote them. ok is false for anything else: no
-// body, malformed JSON, bytes that are not UTF-8 (the decoder would swap each
-// for U+FFFD and go on, where the reference refuses them), JSON that is not
-// an object, or anything after the object. net/http never hands a handler a
-// nil body.
-func decodePreviousBody(r *http.Request) (map[string]any, bool) {
-	data, err := io.ReadAll(r.Body)
-	if err != nil || !utf8.Valid(data) || !boundedjson.Within(data, boundedjson.MaxDepth) {
-		return nil, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var body map[string]any
-	if err := dec.Decode(&body); err != nil || body == nil {
-		return nil, false
-	}
-	_, err = dec.Token()
-	return body, errors.Is(err, io.EOF)
+// previousBody reads the JSON object of the request, its numbers kept as written so
+// that a refusal can quote them, or refuses the request.
+func previousBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	body, err := writtenObject(r)
+	return refuseNoObject(w, body, err, func() { detailError(w, http.StatusUnprocessableEntity, bodyInvalid) })
 }
 
 // previousChangesOf judges body for the session id, with the message of the
@@ -126,9 +109,8 @@ func (s *Server) handleUpdatePreviousSession(w http.ResponseWriter, r *http.Requ
 		detailError(w, http.StatusForbidden, updateAdminOnly)
 		return
 	}
-	body, ok := decodePreviousBody(r)
+	body, ok := previousBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
 	changes, refusal := previousChangesOf(id, body)

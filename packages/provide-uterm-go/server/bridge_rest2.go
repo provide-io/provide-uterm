@@ -6,7 +6,10 @@
 package server
 
 import (
+	"cmp"
+	"errors"
 	"net/http"
+	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
@@ -34,25 +37,25 @@ func (s *Server) handleHijackSend(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	keys, isText := body["keys"].(string)
-	if !isText {
-		detailError(w, http.StatusUnprocessableEntity, "keys must be a string")
+	keys, badKeys := boundedText(body, "keys", "", 0, longestKeys)
+	if body["keys"] == nil {
+		badKeys = errors.New("keys must be a string")
+	}
+	guard, badGuard := readGuard(body)
+	if !refuseField(w, cmp.Or(badKeys, badGuard)) {
 		return
 	}
 	if keys == "" {
 		bridgeError(w, http.StatusBadRequest, "keys must not be empty.")
 		return
 	}
-	if len(keys) > s.deps.Hub.MaxInputChars() {
+	if length := utf8.RuneCountInString(keys); length > s.deps.Hub.MaxInputChars() {
 		bridgeError(w, http.StatusBadRequest,
-			"keys too long: "+itoa(len(keys))+" > "+itoa(s.deps.Hub.MaxInputChars()))
+			"keys too long: "+itoa(length)+" > "+itoa(s.deps.Hub.MaxInputChars()))
 		return
 	}
-	expectPromptID := stringField(body, "expect_prompt_id")
-	expectRegex := stringField(body, "expect_regex")
-	timeoutMS := clampInt(intField(body, "timeout_ms", 2000), 100, 30000)
-	pollMS := clampInt(intField(body, "poll_interval_ms", 120), 50, 5000)
-	matched, snapshot, reason, gerr := s.deps.Hub.WaitForGuard(ctx, workerID, expectPromptID, expectRegex, timeoutMS, pollMS)
+	matched, snapshot, reason, gerr := s.deps.Hub.WaitForGuard(
+		ctx, workerID, guard.promptID, guard.regex, guard.timeoutMS, guard.pollMS)
 	if gerr != nil {
 		matched, reason = false, gerr.Error()
 	}
@@ -140,7 +143,14 @@ func writeOwnedInputRefusal(w http.ResponseWriter, result hub.OwnedInputResult) 
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	bridgeError(w, http.StatusConflict, "No worker connected for this session.")
+	bridgeError(w, http.StatusConflict, whyNotSent(result))
+}
+
+func whyNotSent(result hub.OwnedInputResult) string {
+	if result.Reason == hub.TunnelNotStepped {
+		return result.Reason
+	}
+	return "No worker connected for this session."
 }
 
 func (s *Server) handleHijackStep(w http.ResponseWriter, r *http.Request) {

@@ -7,7 +7,10 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +36,67 @@ func roleP(role *string) string {
 		return "<nil>"
 	}
 	return *role
+}
+
+// TestPolicyPrincipalsCorpus replays hub_store_golden.json § policy_principals: whom a
+// policy is told about, and when the identity provider is asked who it is.
+func TestPolicyPrincipalsCorpus(t *testing.T) {
+	type somebody struct {
+		SubjectID string  `json:"subject_id"`
+		TenantID  *string `json:"tenant_id"`
+		Roles     []string
+	}
+	var corpus struct {
+		Rows []struct {
+			Name                string
+			Principal, Provider json.RawMessage
+			Asked               bool
+			Context             json.RawMessage
+		} `json:"policy_principals"`
+	}
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/hub_store_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Rows) == 0 {
+		t.Fatalf("%d rows, %v", len(corpus.Rows), err)
+	}
+	principal := func(raw json.RawMessage) any {
+		var said *somebody
+		if err := json.Unmarshal(raw, &said); err != nil {
+			t.Fatal(err)
+		}
+		if said == nil {
+			return nil
+		}
+		return &Principal{SubjectID: said.SubjectID, TenantID: said.TenantID, Roles: set(said.Roles...)}
+	}
+	for _, row := range corpus.Rows {
+		provider, config := &fakeIdP{}, StateStoreConfig{DelegateRoles: true}
+		if row.Provider != nil {
+			provider.principal, config.IdentityProvider = principal(row.Provider), provider
+		}
+		f := makeStore(config)
+		f.store.TenantOf = func(string) *string { return strp("acme") }
+		ws := newBrowserWS("b")
+		ws.principal = principal(row.Principal)
+		st := NewWorkerTermState()
+		st.Browsers[ws] = "operator"
+		f.store.registry.Put("w1", st)
+		got, err := f.store.PreparePolicyContext(t.Context(), ws, "w1", strp("input"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		said, _ := json.Marshal(map[string]any{
+			"worker_id": got.WorkerID, "client_id": got.ClientID, "tenant_id": got.TenantID, "session_tenant_id": got.SessionTenantID,
+			"role": got.Role, "action": got.Action, "metadata": got.Metadata,
+		})
+		var is, want any
+		_, _ = json.Unmarshal(said, &is), json.Unmarshal(row.Context, &want)
+		if !reflect.DeepEqual(is, want) || (len(provider.captured) == 1) != row.Asked {
+			t.Errorf("%s: %s, asked %d times, want %s", row.Name, said, len(provider.captured), row.Context)
+		}
+	}
 }
 
 func TestResolveRoleNoResolver(t *testing.T) {
@@ -218,7 +282,7 @@ func TestPrepareContextStringPrincipal(t *testing.T) {
 func TestPrepareContextUsesIdentityProvider(t *testing.T) {
 	idp := &fakeIdP{principal: &Principal{SubjectID: "idp-user", Roles: set("admin")}}
 	f := makeStore(StateStoreConfig{DelegateRoles: true, IdentityProvider: idp})
-	ws := &wsWithPrincipal{principal: &Principal{SubjectID: "ignored", Roles: set("viewer")}}
+	ws := newBrowser("nobody known yet")
 	ctx, _ := f.store.PreparePolicyContext(context.Background(), ws, "w", nil)
 	mustEqual(t, len(idp.captured), 1, "idp consulted")
 	mustTrue(t, idp.captured[0] == ws, "idp got ws")

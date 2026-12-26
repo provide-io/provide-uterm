@@ -125,6 +125,19 @@ func resumeFrame(owner string, ts float64) map[string]any {
 	}
 }
 
+// dashboardPauseFrame tells a worker that a browser holds the session.
+func dashboardPauseFrame(ts float64) map[string]any {
+	return map[string]any{"type": "control", "action": "pause", "owner": "dashboard", "lease_s": 0, "ts": ts}
+}
+
+// pauseFrameFor tells a worker that the session is held by whoever has l.
+func pauseFrameFor(l HijackLease, ts float64) map[string]any {
+	if l.Session != nil {
+		return pauseFrame(l.Session.Owner, l.Session.HijackID, ts)
+	}
+	return dashboardPauseFrame(ts)
+}
+
 // pauseFrame builds the pause control frame sent to a worker on REST acquire.
 func pauseFrame(owner, hijackID string, ts float64) map[string]any {
 	return map[string]any{
