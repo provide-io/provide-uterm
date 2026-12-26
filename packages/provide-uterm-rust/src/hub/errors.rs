@@ -4,6 +4,7 @@
 //! Typed failures of the hub (Go `hub/errors.go` and the error types spread
 //! over its services).
 
+use crate::bridge::{WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON};
 use crate::pycompat::str_repr;
 
 /// A role name that is not viewer, operator or admin.
@@ -32,6 +33,15 @@ pub struct WebSocketRejection {
 }
 
 impl WebSocketRejection {
+    /// A later connection of the worker stands.
+    #[must_use]
+    pub fn replaced() -> Self {
+        Self {
+            code: WORKER_REPLACED_CLOSE_CODE,
+            reason: WORKER_REPLACED_REASON.to_owned(),
+        }
+    }
+
     /// A policy violation (1008).
     #[must_use]
     pub fn policy(reason: &str) -> Self {

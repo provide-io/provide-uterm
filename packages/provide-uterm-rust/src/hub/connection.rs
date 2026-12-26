@@ -12,11 +12,11 @@ use tokio::time::timeout;
 use super::encode::object;
 use super::errors::{HubError, WebSocketRejection};
 use super::eventbus::Event;
-use super::models::WorkerTermState;
+use super::models::{Arrival, WorkerTermState};
 use super::reservation::{Deadline, Step};
 use super::socket::WorkerConn;
 use super::termhub::TermHub;
-use crate::bridge::InputMode;
+use crate::bridge::{InputMode, WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON};
 use crate::frames::{make_worker_disconnected_frame, Frame as _};
 
 /// Longest wait for a socket to close.
@@ -43,22 +43,38 @@ impl TermHub {
         allowed
     }
 
-    /// Makes `ws` the connection of `worker_id`, replacing any other. A REST
-    /// lease survives a worker's reconnect; a dashboard lease or a lapsed one
-    /// does not. Returns whether a hijack ended that way, so the browsers need
-    /// telling.
+    /// [`TermHub::register_arrived`] for one that arrives now.
     ///
     /// # Errors
-    /// [`HubError::Rejected`] when the hub is full, [`HubError::Timeout`] when
-    /// another transition took too long. Close the connection then.
+    /// As there.
     pub async fn register_worker(
         &self,
         worker_id: &str,
         ws: &WorkerConn,
         is_tunnel: bool,
     ) -> Result<bool, HubError> {
+        self.register_arrived(worker_id, ws, is_tunnel, Arrival::now())
+            .await
+    }
+
+    /// Makes `ws` the connection of `worker_id`, replacing any that arrived
+    /// before it, which is told so and closed. A REST lease survives a
+    /// worker's reconnect; a dashboard lease or a lapsed one does not. Returns
+    /// whether a hijack ended that way, so the browsers need telling.
+    ///
+    /// # Errors
+    /// [`HubError::Rejected`] when the hub is full or a connection that arrived
+    /// later stands, [`HubError::Timeout`] when another transition took too
+    /// long. Close the connection then.
+    pub async fn register_arrived(
+        &self,
+        worker_id: &str,
+        ws: &WorkerConn,
+        is_tunnel: bool,
+        arrival: Arrival,
+    ) -> Result<bool, HubError> {
         let max_workers = self.config().max_workers;
-        let (was_hijacked, _) = self
+        let (registered, _) = self
             .transition(worker_id, Deadline::operation(), |state, now| {
                 let full = state.workers.len() >= max_workers;
                 if full && !state.workers.contains_key(worker_id) {
@@ -72,21 +88,33 @@ impl TermHub {
                 if let Some(slot) = &st.slot {
                     return Step::Wait(slot.latch.clone());
                 }
+                if st.worker_ws.is_some() && arrival < st.worker_arrival {
+                    return Step::Done(Err(WebSocketRejection::replaced()));
+                }
                 let was_hijacked = !st.has_valid_rest_lease(now) && !st.lease().is_idle();
                 if was_hijacked {
                     st.clear_leases();
                 }
-                if st.worker_ws.as_ref() != Some(ws) {
+                let before = st.worker_ws.replace(ws.clone());
+                if before.as_ref() != Some(ws) {
                     st.bump_generation();
                 }
-                st.worker_ws = Some(ws.clone());
+                let replaced = before.filter(|before| before != ws);
+                st.worker_arrival = arrival;
                 st.is_tunnel_worker = is_tunnel;
                 // Whatever the previous connection announced, this one has not.
                 st.hello_applied = false;
-                Step::Done(Ok(was_hijacked))
+                Step::Done(Ok((was_hijacked, replaced)))
             })
             .await?;
-        let was_hijacked = was_hijacked?;
+        let (was_hijacked, replaced) = registered?;
+        if let Some(replaced) = replaced {
+            // Not waited for: a peer that is gone answers no close.
+            self.spawn_background(async move {
+                let (code, reason) = (WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON);
+                let _ = timeout(CLOSE_TIMEOUT, replaced.socket().close(code, reason)).await;
+            });
+        }
         Self::log().info(&format!(
             "session.registered worker_id={worker_id} session_type=worker"
         ));
@@ -106,6 +134,15 @@ impl TermHub {
     pub fn is_active_worker(&self, worker_id: &str, ws: &WorkerConn) -> bool {
         self.with_worker(worker_id, |st, _| st.worker_ws.as_ref() == Some(ws))
             .unwrap_or(false)
+    }
+
+    /// Whether a later connection of `worker_id` took the place of `ws`.
+    #[must_use]
+    pub fn is_replaced(&self, worker_id: &str, ws: &WorkerConn) -> bool {
+        self.with_worker(worker_id, |st, _| {
+            st.worker_ws.as_ref().is_some_and(|current| current != ws)
+        })
+        .unwrap_or(false)
     }
 
     /// Whether a worker is connected as `worker_id`.
@@ -249,7 +286,7 @@ impl TermHub {
             return Ok(false);
         };
         if !matches!(
-            timeout(CLOSE_TIMEOUT, ws.socket().close()).await,
+            timeout(CLOSE_TIMEOUT, ws.socket().close(1000, "")).await,
             Ok(Ok(()))
         ) {
             Self::log().debug(&format!(

@@ -22,6 +22,12 @@ pub const PREFERRED_PROTOCOL_VERSION: i64 = 1;
 /// The version stamped on outbound frames.
 pub const CURRENT_PROTOCOL_VERSION: i64 = PREFERRED_PROTOCOL_VERSION;
 
+/// Close code for a connection of a worker that a later one replaced. It is not
+/// to come back: it would displace the other, and that one it, for ever.
+pub const WORKER_REPLACED_CLOSE_CODE: u16 = 4409;
+/// The reason that goes with it.
+pub const WORKER_REPLACED_REASON: &str = "another connection of this worker took over";
+
 /// The two sides have no protocol version in common.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 #[error(

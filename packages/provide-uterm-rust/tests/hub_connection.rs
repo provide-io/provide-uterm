@@ -8,7 +8,8 @@
 
 mod hub_kit;
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use hub_kit::*;
@@ -71,6 +72,61 @@ async fn register_worker_golden() {
             assert_eq!(st.hijack_owner.is_none(), case["owner_cleared"], "{name}");
         }
     }
+}
+
+/// The newest connection stands, whatever the order they are registered in,
+/// and each of the others is told so.
+#[tokio::test]
+async fn arrivals_golden() {
+    let rows = cases(&golden("hub_connection"), "arrivals").to_vec();
+    assert_eq!(rows.len(), 6);
+    for case in &rows {
+        let name = case["name"].as_str().unwrap();
+        let kit = kit();
+        let conns: BTreeMap<_, _> = ["a", "b", "c"].map(|id| (id, worker())).into();
+        let places: Vec<_> = (0..4).map(|_| Arrival::now()).collect();
+        let (mut refused, mut closed) = (Vec::new(), BTreeMap::new());
+        for step in case["steps"].as_array().unwrap() {
+            let id = step["connection"].as_str().unwrap();
+            let conn = &conns[id].0;
+            if step["action"] == "end" {
+                let ended = kit.hub.deregister_worker("w", conn).await.unwrap();
+                assert_eq!(ended, Some(false), "{name}");
+                continue;
+            }
+            let place = usize::try_from(step["arrival"].as_u64().unwrap()).unwrap();
+            let place = places[place];
+            match kit.hub.register_arrived("w", conn, false, place).await {
+                Ok(_) => {}
+                Err(HubError::Rejected(refusal)) => {
+                    refused.push(id);
+                    closed.insert(
+                        id,
+                        json!([{"code": refusal.code, "reason": refusal.reason}]),
+                    );
+                }
+                Err(error) => panic!("{name}: {error}"),
+            }
+        }
+        assert_eq!(json!(refused), case["refused"], "{name}");
+        let stands = &conns[case["stands"].as_str().unwrap()].0;
+        assert!(kit.hub.is_active_worker("w", stands), "{name}");
+        // Told in the background.
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        for (id, (conn, wire)) in &conns {
+            assert_eq!(
+                kit.hub.is_replaced("w", conn),
+                conn != stands,
+                "{name}: {id}"
+            );
+            for (code, reason) in wire.closes() {
+                let close = json!([{"code": code, "reason": reason}]);
+                assert!(closed.insert(id, close).is_none(), "{name}: {id}");
+            }
+        }
+        assert_eq!(json!(closed), case["closed"], "{name}");
+    }
+    assert!(!kit().hub.is_replaced("w", &worker().0), "by nobody");
 }
 
 #[tokio::test]
@@ -439,7 +495,7 @@ async fn disconnect_worker() {
     let (ws, seen) = kit.browser("w", Role::Admin).await;
     wire.die(); // its close fails as well
     assert!(kit.hub.disconnect_worker("w").await.unwrap());
-    assert_eq!(wire.closes().len(), 1);
+    assert_eq!(wire.closes(), [(1000, String::new())]);
     assert_eq!(seen.types(), ["worker_disconnected"]);
     assert!(!kit.hub.has_worker_socket("w") && kit.hub.registry().contains("w"));
     kit.worker("w").await;

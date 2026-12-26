@@ -450,8 +450,8 @@ impl WorkerSocket for WorkerConnection {
         self.0.send_text(payload).await
     }
 
-    async fn close(&self) -> Result<(), SocketError> {
-        self.0.close(1000, "").await
+    async fn close(&self, code: u16, reason: &str) -> Result<(), SocketError> {
+        self.0.close(code, reason).await
     }
 }
 

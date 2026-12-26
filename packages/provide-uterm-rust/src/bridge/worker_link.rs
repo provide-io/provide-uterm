@@ -13,11 +13,13 @@ use provide_telemetry::{get_logger, Logger};
 use reqwest::header::{HeaderMap, HeaderValue, AUTHORIZATION};
 use serde_json::{json, Map, Value};
 use tokio::sync::{mpsc, watch};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinError, JoinHandle};
+use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::http::Uri;
 
 use super::coerce::{safe_int, snapshot_frame};
 use super::config::invalid;
+use super::link::Stop;
 use super::observer::Unobserved;
 use super::{
     lock, BoxError, BridgeConfig, BridgeError, InputMode, MessageHandler, Observer, Session,
@@ -131,7 +133,7 @@ pub(super) struct Inner {
 
 struct Running {
     /// Set to stop; dropping it stops as well.
-    stop: watch::Sender<bool>,
+    stop: watch::Sender<Stop>,
     task: JoinHandle<()>,
 }
 
@@ -290,7 +292,7 @@ impl TermBridge {
         let runtime = tokio::runtime::Handle::try_current().map_err(|_| BridgeError::NoRuntime)?;
         let mut running = self.running.lock().await;
         if running.as_ref().is_none_or(|r| r.task.is_finished()) {
-            let (stop, stopping) = watch::channel(false);
+            let (stop, stopping) = watch::channel(Stop::No);
             *running = Some(Running {
                 stop,
                 task: runtime.spawn(super::link::run(self.inner.clone(), stopping)),
@@ -303,18 +305,43 @@ impl TermBridge {
     pub async fn stop(&self) {
         let running = self.running.lock().await.take();
         if let Some(Running { stop, task }) = running {
-            stop.send_replace(true);
-            if let Err(error) = task.await {
-                self.inner.warn(
-                    "term_bridge_task_failed",
-                    [("error", error.to_string().into())],
-                );
-            }
+            stop.send_replace(Stop::Now);
+            self.joined(task.await);
+        }
+    }
+
+    /// As [`TermBridge::stop`], but sends what is still queued and the screen
+    /// as it is first, for at most `within`.
+    pub async fn finish(&self, within: Duration) {
+        let running = self.running.lock().await.take();
+        if let Some(Running { stop, mut task }) = running {
+            let sent = async {
+                self.inner.send_snapshot().await;
+                stop.send_replace(Stop::Finish);
+                (&mut task).await
+            };
+            let ended = if let Ok(ended) = timeout(within, sent).await {
+                ended
+            } else {
+                stop.send_replace(Stop::Now);
+                task.await
+            };
+            self.joined(ended);
+        }
+    }
+
+    fn joined(&self, ended: Result<(), JoinError>) {
+        if let Err(error) = ended {
+            self.inner.warn(
+                "term_bridge_task_failed",
+                [("error", error.to_string().into())],
+            );
         }
     }
 
     /// Whether the background task runs. It ends by itself when the hub
-    /// refuses the worker for good (401, 403 or 404).
+    /// refuses the worker for good (401, 403 or 404), or says that a later
+    /// one took its place.
     pub async fn is_running(&self) -> bool {
         let running = self.running.lock().await;
         running.as_ref().is_some_and(|r| !r.task.is_finished())

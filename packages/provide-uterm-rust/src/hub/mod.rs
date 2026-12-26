@@ -98,7 +98,7 @@ pub use limiter::{
     RateError, RateLimiter, TokenBucket, MIN_RATE_PER_SEC, REST_CLIENT_CACHE_MAX,
     REST_CLIENT_EVICT_COUNT,
 };
-pub use models::{parse_input_mode, HijackLease, HijackSession, WorkerTermState};
+pub use models::{parse_input_mode, Arrival, HijackLease, HijackSession, WorkerTermState};
 pub use patternsafety::{
     validate_pattern_safety, validate_watch_pattern, PatternError, DEFAULT_MAX_MATCH_INPUT_CHARS,
     DEFAULT_MAX_PATTERN_LENGTH,
