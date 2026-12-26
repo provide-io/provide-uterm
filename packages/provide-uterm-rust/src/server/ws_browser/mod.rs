@@ -16,6 +16,7 @@
 
 mod dispatch;
 mod hijack;
+mod outbox;
 mod resume;
 mod shared;
 mod socket;
@@ -24,6 +25,8 @@ use axum::routing::get;
 
 use super::routes::RouteGroup;
 use super::state::AppState;
+
+pub(super) use outbox::{Attended, Outbox, Paces, Screens};
 
 /// This group's routes.
 pub(crate) fn routes(state: &AppState) -> RouteGroup {

@@ -11,6 +11,7 @@ use axum::extract::State;
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
+use super::outbox::{TOO_SLOW, TOO_SLOW_REASON};
 use crate::bridge::{
     CURRENT_PROTOCOL_VERSION, MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION,
     PREFERRED_PROTOCOL_VERSION,
@@ -57,7 +58,6 @@ pub(super) struct Browser {
     pub(super) principal: AuthPrincipal,
     pub(super) source: SourceIp,
     admitted: AdmittedBrowser,
-    sender: WsSender,
     pub(super) role: Role,
     /// Whether it has held the session since it last gave it back. Whether it
     /// does now, only the hub knows.
@@ -96,7 +96,7 @@ async fn serve(
     sender: WsSender,
     mut reader: WsReader,
 ) {
-    let admitted = state.admit_browser(sender.clone(), &principal);
+    let admitted = state.admit_browser(&worker_id, sender, &principal);
     let (role, registration) = match register(&state, &worker_id, admitted.conn()).await {
         Ok(registered) => registered,
         Err(error) => {
@@ -114,7 +114,6 @@ async fn serve(
         principal,
         source,
         admitted,
-        sender,
         role,
         owned: false,
         left: false,
@@ -132,7 +131,20 @@ async fn serve(
         ending = run => ending,
         () = housekeeping(&state, &worker_id, &peer) => Some(Ending::new(1000, "")),
     };
-    finish(reader, ending, browser.leave()).await;
+    let leave = browser.leave();
+    let outbox = browser.admitted.outbox();
+    let ending = if outbox.too_slow() {
+        Some(Ending::new(TOO_SLOW, TOO_SLOW_REASON))
+    } else {
+        ending
+    };
+    let close = async {
+        if ending.is_some() {
+            outbox.last_words().await;
+        }
+        finish(reader, ending, std::future::ready(())).await;
+    };
+    tokio::join!(leave, close);
 }
 
 impl Browser {
@@ -147,7 +159,8 @@ impl Browser {
 
     /// Sends encoded text.
     async fn send(&self, payload: &str) -> Result<(), Gone> {
-        let sent = tokio::time::timeout(SEND_TIMEOUT, self.sender.send_text(payload)).await;
+        let sent =
+            tokio::time::timeout(SEND_TIMEOUT, self.conn().socket().send_text(payload)).await;
         match sent {
             Ok(Ok(())) => Ok(()),
             _ => Err(Gone),

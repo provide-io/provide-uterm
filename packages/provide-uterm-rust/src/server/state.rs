@@ -20,6 +20,7 @@ use super::registry::{RegistryResult, SessionRegistry, WebhookManager};
 use super::routes::RouteGroup;
 use super::serve::Server;
 use super::testmode;
+use super::ws_browser::Paces;
 use crate::audit::AuditChain;
 use crate::capturestate::CaptureStateStore;
 use crate::controlplane::Engine;
@@ -113,6 +114,8 @@ pub struct ServerState {
     /// `UTERM_TEST_MODE=1`: WebSocket connections need no credentials. For tests only.
     pub test_mode: bool,
     pub(super) roles: Arc<BrowserRoles>,
+    /// How the browsers of each session follow it.
+    pub(super) paces: Arc<Paces>,
     pub(super) telemetry: Option<Arc<WebhookTelemetrySink>>,
     pub(super) on_started: Option<StartedHook>,
     ready: AtomicBool,
@@ -495,6 +498,7 @@ impl ServerBuilder {
             frontend_dir: self.frontend_dir,
             test_mode: self.test_mode.unwrap_or_else(testmode::enabled),
             roles,
+            paces: Arc::default(),
             telemetry,
             on_started: self.on_started,
             ready: AtomicBool::new(false),
