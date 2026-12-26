@@ -63,3 +63,13 @@ it("does not deliver to another connection opened during confirmation", () => {
   turn.receive(state, { type: "control_transfer", to_user_id: "me", queued_keys: "no" });
   expect(send).not.toHaveBeenCalled();
 });
+
+it("honors the current owner when joining an active Worker session", () => {
+  const { turn, send, state } = open();
+  turn.receive(state, { ...sync, users: [], owner_id: "owner" });
+  turn.send(state, "wait");
+  expect(send).toHaveBeenLastCalledWith(encodeWsFrame({ type: "queued_input", keys: "wait" }));
+  turn.receive(state, { ...sync, users: [] });
+  turn.send(state, "now");
+  expect(send).toHaveBeenLastCalledWith(encodeWsFrame({ type: "input", data: "now" }));
+});
