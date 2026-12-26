@@ -143,3 +143,14 @@ describe("somebody who signed in and holds a link", () => {
     expect(authorization.revocations.revoked(SHARE, "s1")).toBe(false);
   });
 });
+
+describe("a browser of the server's own shell", () => {
+  const ushell = { ...SESSION, connector_type: "ushell" };
+
+  it("is a viewer unless its caller is an admin, whatever else is said of them", async () => {
+    const { asked, authorization } = noting({ browserRole: async () => "admin" });
+    expect(await authorization.browserRole(signedIn("alice", "operator", CONTROL), ushell)).toBe("viewer");
+    expect(asked.map(([what]) => what)).not.toContain("browserRole");
+    expect(await authorization.browserRole(known("carol", ["admin"]), ushell)).toBe("admin");
+  });
+});
