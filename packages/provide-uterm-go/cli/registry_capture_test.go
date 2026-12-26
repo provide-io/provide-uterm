@@ -80,7 +80,7 @@ func TestPamCaptureSessionStartsThroughRegistry(t *testing.T) {
 	reg := NewSessionRegistry(serverconfig.DefaultServerConfig())
 	pi := server.NewPamIntegration(serverconfig.PamConfig{
 		NotifySocket: &notify, Mode: "capture",
-	}, reg, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}, reg, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

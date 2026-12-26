@@ -75,7 +75,7 @@ func TestAWebhookThatFailsIsLoggedWithoutItsCredentials(t *testing.T) {
 func TestARelayThatFailsIsLoggedWithoutItsCredentials(t *testing.T) {
 	for _, target := range append(credentialURLs, "http://user:hunter2@169.254.169.254") { // pragma: allowlist secret
 		logger, logs := bufferLogger()
-		pi := NewPamIntegration(serverconfig.PamConfig{RelayURL: &target, RelayToken: strptr("t")}, newFakeRegistry(), nil, logger)
+		pi := NewPamIntegration(serverconfig.PamConfig{RelayURL: &target, RelayToken: strptr("t")}, newFakeRegistry(), nil, nil, logger)
 		pi.forwardToRelay(context.Background(), map[string]any{"event": "open"})
 		pi.forwardToRelay(context.Background(), map[string]any{"event": make(chan int)})
 		assertNoCredentials(t, logs, "pam_relay_forward_")
