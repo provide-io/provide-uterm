@@ -349,7 +349,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         definition = await session_definition(request, session_id)
         if not await az.can_drive_session(p, definition, "session.control.mode"):
             raise HTTPException(status_code=403, detail="insufficient privileges")
-        mode = str(payload.get("input_mode", "")).strip()
+        mode = payload.get("input_mode")
         if mode not in {"open", "hijack"}:
             raise HTTPException(status_code=422, detail="input_mode must be 'open' or 'hijack'")
         try:
