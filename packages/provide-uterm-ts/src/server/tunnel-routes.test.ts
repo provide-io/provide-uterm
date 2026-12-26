@@ -343,7 +343,7 @@ describe("a connection in one request", () => {
       "POST",
       "/api/connect",
       {
-        connector_type: " shell ",
+        connector_type: "shell",
         display_name: " box ",
         input_mode: "hijack",
         tags: [" a ", "", 1],
