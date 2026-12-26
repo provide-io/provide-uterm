@@ -48,6 +48,7 @@ export * from "./session-shell.ts";
 export * from "./session-state.ts";
 export * from "./session-stub.ts";
 export * from "./shell-commands.ts";
+export * from "./shell-media.ts";
 export * from "./socket-registry.ts";
 export * from "./sse.ts";
 export * from "./store.ts";

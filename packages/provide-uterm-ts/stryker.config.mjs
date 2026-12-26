@@ -75,6 +75,7 @@ export default {
     "src/cloudflare/session-state.ts",
     "src/cloudflare/session-stub.ts",
     "src/cloudflare/shell-commands.ts",
+    "src/cloudflare/shell-media.ts",
     "src/cloudflare/tunnel-routes.ts",
     "src/cloudflare/tunnel-socket.ts",
     "src/cloudflare/webhook-delivery.ts",
