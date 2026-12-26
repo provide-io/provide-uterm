@@ -18,6 +18,8 @@ namespace Provide.Uterm.Server;
 
 public sealed partial class UtermServer
 {
+    internal static bool MayOpenMcp(ServerAuth.StringSet roles) => roles.Has("admin") || roles.Has("operator");
+
     private void MapMcpRoutes(WebApplication app)
     {
         // MCP over WebSocket — requires authenticated principal (Bearer header only;
@@ -42,9 +44,7 @@ public sealed partial class UtermServer
 
             var principal = await Authenticate(ctx).ConfigureAwait(false);
             // Operator+ required (viewer cannot drive MCP hijack tools).
-            var role = principal.Roles.Contains("admin") ? "admin"
-                : principal.Roles.Contains("operator") ? "operator" : "viewer";
-            if (role is "viewer")
+            if (!MayOpenMcp(principal.Roles))
             {
                 ctx.Response.StatusCode = 403;
                 await ctx.Response.WriteAsync("insufficient privileges").ConfigureAwait(false);

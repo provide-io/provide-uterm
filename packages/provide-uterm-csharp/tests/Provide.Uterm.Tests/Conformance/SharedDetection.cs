@@ -43,6 +43,7 @@ public sealed class SharedDetection
             {
                 Assert.Equal(expected.S("prompt_id"), actual?.PromptId);
                 Assert.Equal(expected.S("input_type"), actual?.InputType);
+                expected.Same("kv_data", actual!.KvData);
             }
         }
     }

@@ -118,6 +118,7 @@ public sealed class Detector
             {
                 PromptId = p.Id,
                 InputType = p.InputType,
+                KvData = PromptFields.Extract(screen, p.KvExtract) ?? [],
                 Match = new PromptMatch
                 {
                     PromptId = p.Id,
