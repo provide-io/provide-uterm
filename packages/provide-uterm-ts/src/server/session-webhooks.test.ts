@@ -13,6 +13,7 @@ import { clearEgressCache } from "../egress/index.ts";
 import { verifyWebhookSignature } from "../serverauth/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
+import { recording } from "../testing/recording-logger.ts";
 import { ADMIN, ask, bearer, NOW, OPERATOR, serve, VIEWER } from "../testing/served.ts";
 import { type FakeSocket, joinWorker, WORKER_TOKEN } from "../testing/socket-harness.ts";
 import type { BootstrapOptions, BootstrappedServer } from "./bootstrap.ts";
@@ -224,8 +225,15 @@ describe("what a webhook is sent", () => {
     ["127.0.0.1", 1],
     ["0.0.0.0", 0],
   ])("goes to this machine from a server on %s: %i", async (host, count) => {
-    const auth = { ...JWT_AUTH, worker_bearer_token: randomBytes(32).toString("hex") };
-    const { server, worker } = await build({ auth, server: { host, public_base_url: "https://uterm.example" } });
+    const token = randomBytes(32).toString("hex");
+    const auth = { ...JWT_AUTH, worker_bearer_token: token };
+    const log = recording();
+    const { server } = await build(
+      { auth, server: { host, public_base_url: "https://uterm.example" } },
+      { logger: log.logger },
+    );
+    const worker = await joinWorker(server.hub, "s1", token);
+    sockets.push(worker);
     lookup = async () => "93.184.216.34";
     const target = url.replace("127.0.0.1", "hook.example");
     expect((await ask(server, "POST", HOOKS, { url: target, event_types: ["snapshot"] })).status).toBe(200);
@@ -233,10 +241,9 @@ describe("what a webhook is sent", () => {
     lookup = async () => "127.0.0.1";
     clearEgressCache();
     await show(worker, "hello");
-    if (count === 0) {
-      await aWhile();
-    }
-    expect(await delivered(count)).toHaveLength(count);
+    const blocked = () => log.events("webhook_delivery_blocked").map(({ reason }) => reason);
+    await vi.waitFor(() => expect(arrived.length + blocked().length).toBe(1));
+    expect(blocked()).toEqual(count === 0 ? ["unsafe_destination"] : []);
   });
 
   it("is not signed without a secret", async () => {
