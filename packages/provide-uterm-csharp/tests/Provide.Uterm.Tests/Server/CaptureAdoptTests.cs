@@ -46,6 +46,35 @@ public sealed class CaptureAdoptTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_missing_directory_is_quiet_but_a_refused_scan_warns_and_leaves_the_server_running(bool refused)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        var dir = Directory.CreateTempSubdirectory("pam-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "login-records");
+            if (refused) await File.WriteAllTextAsync(path, "not a directory");
+            var messages = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            await using var world = await C100Server.StartAsync(new()
+            {
+                Configure = cfg =>
+                {
+                    cfg.Sessions.Clear();
+                    cfg.Pam.Mode = "capture";
+                    cfg.Pam.CaptureSocketDir = path;
+                },
+                Hub = hub => hub.OnLog = (level, message) => { if (level == "warning") messages.Enqueue(message); },
+            });
+            Assert.Equal(refused, messages.Contains("pam_capture_adopt_skipped reason=directory_unreadable"));
+            Assert.Empty(world.Deps.Registry.ListWithDefinitions());
+            if (refused) Assert.Equal("not a directory", await File.ReadAllTextAsync(path));
+        }
+        finally { dir.Delete(true); }
+    }
+
     [Fact]
     public async Task Linux_scans_a_pinned_directory_and_never_follows_login_links()
     {

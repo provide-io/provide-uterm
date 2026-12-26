@@ -71,8 +71,13 @@ internal static class CaptureAdopt
     internal static IEnumerable<(int, PamEvent?)> Records(string directory)
     {
         if (!OperatingSystem.IsLinux() || !Path.IsPathFullyQualified(directory)) yield break;
-        using var dir = UnixFiles.OpenToRead(directory).File;
-        if (dir.IsInvalid || !TrustedDirectory(UnixFiles.Look(dir).Found, UnixFiles.User)) yield break;
+        var opened = UnixFiles.OpenToRead(directory);
+        using var dir = opened.File;
+        // Before the first login the directory may not exist. Other failures
+        // must reach the startup warning rather than masquerade as an empty scan.
+        if (opened.Error == UnixFiles.NotFound) yield break;
+        if (dir.IsInvalid || !TrustedDirectory(UnixFiles.Look(dir).Found, UnixFiles.User))
+            throw new UnauthorizedAccessException("capture directory unavailable or untrusted");
         // Anchor every open to the directory checked above, even if its name changes.
         var pinned = $"/proc/self/fd/{dir.DangerousGetHandle()}";
         foreach (var record in LoginFiles(pinned)) yield return record;

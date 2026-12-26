@@ -223,11 +223,15 @@ public sealed class CaptureNotifyTests
                 Assert.Empty(world.Deps.Registry.ListWithDefinitions());
             }
 
-            // On macOS no account switch is available. A well-formed request must also
-            // fail closed, never executing the program as the server's user.
-            if (OperatingSystem.IsMacOS())
+            // macOS cannot switch users. The isolated Linux image has no account
+            // by this name. Neither may fall back to the server's own identity.
+            if (OperatingSystem.IsMacOS() || Environment.GetEnvironmentVariable("UTERM_ISOLATED_NSS") == "1")
             {
-                var line = JsonSerializer.Serialize(new { @event = "open", username = "synthetic", pid = 75 });
+                const string missing = "uterm_synthetic_no_account";
+                if (OperatingSystem.IsLinux())
+                    Assert.Throws<ArgumentException>(() => Provide.Uterm.Pty.PtyAccount.ForProgram(
+                        new Dictionary<string, object?> { ["username"] = missing }));
+                var line = JsonSerializer.Serialize(new { @event = "open", username = missing, pid = 75 });
                 await stream.WriteAsync(Encoding.UTF8.GetBytes(line + "\n"), ct);
                 Assert.StartsWith("POST /api/pam-events ", await relay.Requests.Reader.ReadAsync(ct), StringComparison.Ordinal);
                 Assert.Empty(world.Deps.Registry.ListWithDefinitions());
