@@ -14,7 +14,7 @@ use super::*;
 use crate::controlchannel::{encode_terminal_data, Chunk, Decoder};
 
 /// The hub's end of a worker's connection.
-struct Attached {
+pub(super) struct Attached {
     socket: WebSocketStream<TcpStream>,
     decoder: Decoder,
     pending: Vec<Chunk>,
@@ -22,7 +22,7 @@ struct Attached {
     authorization: String,
 }
 
-async fn attached(hub: &TcpListener) -> Attached {
+pub(super) async fn attached(hub: &TcpListener) -> Attached {
     let (socket, _) = within(hub.accept()).await.expect("a worker");
     let mut seen = (String::new(), String::new());
     #[allow(clippy::result_large_err)] // the callback's signature is tungstenite's.
@@ -70,7 +70,7 @@ impl Attached {
         .await
     }
 
-    async fn hello(&mut self) -> Map<String, Value> {
+    pub(super) async fn hello(&mut self) -> Map<String, Value> {
         self.next("worker_hello", |_| true).await
     }
 
@@ -87,7 +87,7 @@ impl Attached {
 }
 
 /// A hub to dial, and sessions that do.
-async fn linked(rig: &Rig) -> TcpListener {
+pub(super) async fn linked(rig: &Rig) -> TcpListener {
     let hub = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let address = hub.local_addr().expect("address");
     rig.sessions.attach_to(
@@ -255,7 +255,7 @@ async fn a_recorded_session_is_recorded_until_it_is_told_not_to() {
     assert!(text.contains("on the record"), "{text}");
 }
 
-fn reference(state: &str) -> Value {
+pub(super) fn reference(state: &str) -> Value {
     crate::cli::testing::golden("sessionruntime_golden.json")[state].take()
 }
 
@@ -307,7 +307,13 @@ async fn a_session_whose_hub_is_away_says_so_until_it_is_back() {
     let mut worker = attached(&hub).await;
     worker.hello().await;
     drop(worker);
+    let before = tokio::time::Instant::now();
+    // First it waits a little, and says so.
+    let waits = rig.settles("a", SessionLifecycle::Error).await;
+    assert!(waits.last_error.is_some() && !waits.connected);
+    assert!(waits.stopped_at.is_none());
     let away = rig.settles("a", SessionLifecycle::Starting).await;
+    assert!(before.elapsed() >= Duration::from_millis(200));
     let mut wanted = reference("reconnecting");
     assert!(away.last_error.is_some());
     // What the connection says of its end is no text of ours.
@@ -316,6 +322,33 @@ async fn a_session_whose_hub_is_away_says_so_until_it_is_back() {
     attached(&hub).await.hello().await;
     let back = rig.settles("a", SessionLifecycle::Running).await;
     assert_eq!(wire(&back), reference("recovered"));
+}
+
+/// Asking once more would get the same answer.
+#[tokio::test]
+async fn a_session_that_the_hub_refuses_is_stopped() {
+    for status in [401, 403, 404] {
+        let (rig, host) = (rig(), Host::new().await);
+        let hub = linked(&rig).await;
+        rig.create(Value::Object(host.session("a"))).await;
+        rig.sessions.start("a").await.expect("started");
+        let mut peer = host.accept().await;
+        let (mut worker, _) = within(hub.accept()).await.expect("a worker");
+        let _ = within(worker.read(&mut [0; 4096]))
+            .await
+            .expect("a request");
+        let answer = format!("HTTP/1.1 {status} No\r\ncontent-length: 0\r\n\r\n");
+        worker.write_all(answer.as_bytes()).await.expect("sent");
+        let ended = rig.settles("a", SessionLifecycle::Stopped).await;
+        assert!(!ended.connected && ended.stopped_at.is_some());
+        let error = ended.last_error.expect("a reason");
+        assert!(error.contains(&status.to_string()), "{error}");
+        // Its terminal went with it.
+        let closed = within(peer.read_to_end(&mut Vec::new())).await;
+        closed.expect("closed");
+        let again = tokio::time::timeout(Duration::from_millis(400), hub.accept()).await;
+        assert!(again.is_err(), "it asked again");
+    }
 }
 
 /// Two workers of one id would displace each other for ever.

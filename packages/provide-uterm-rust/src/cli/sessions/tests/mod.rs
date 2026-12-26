@@ -10,6 +10,7 @@ mod link;
 mod props;
 mod registry;
 mod removal;
+mod retry;
 
 use std::net::IpAddr;
 use std::sync::atomic::AtomicUsize;
@@ -25,6 +26,7 @@ use crate::recording::InMemoryStore;
 use crate::server::{ServerCore, SessionLifecycle, WebhookOptions, WebhookRegistry};
 use crate::session::Snapshot;
 use crate::termsession::TransportSession;
+use crate::transports::TransportError;
 
 /// Longest any one step of a test may take.
 const WAIT: Duration = Duration::from_secs(10);
@@ -42,6 +44,13 @@ async fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     };
     let waited = tokio::time::timeout(WAIT, waiting).await;
     assert!(waited.is_ok(), "never: {what}");
+}
+
+/// The same where time is paused, however long that takes.
+async fn eventually_paused(mut done: impl FnMut() -> bool) {
+    while !done() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
 }
 
 #[allow(clippy::needless_pass_by_value)] // reads better at every call.
@@ -102,10 +111,17 @@ struct Behaviour {
     dial: Option<Arc<tokio::sync::Semaphore>>,
     /// Stops never end.
     hang_stop: bool,
+    /// Starts fail for good, with this.
     fail: Mutex<Option<String>>,
+    /// Starts fail for want of the other side.
+    away: AtomicBool,
     built: AtomicUsize,
-    /// Fakes that were started and not yet stopped.
+    /// When each start began.
+    tries: Mutex<Vec<tokio::time::Instant>>,
+    /// Fakes that were started and not yet stopped, and the most there ever
+    /// were of them.
     live: AtomicUsize,
+    most: AtomicUsize,
     modes: Mutex<Vec<String>>,
 }
 
@@ -118,14 +134,23 @@ struct Fake {
 #[async_trait]
 impl Connector for Fake {
     async fn start(&self) -> Result<(), ConnectorError> {
+        lock(&self.behaviour.tries).push(tokio::time::Instant::now());
         if let Some(dial) = &self.behaviour.dial {
             dial.acquire().await.expect("open").forget();
+        }
+        if self.behaviour.away.load(Ordering::SeqCst) {
+            return Err(TransportError::ConnectTimeout {
+                target: "elsewhere:23".to_owned(),
+                timeout: Duration::ZERO,
+            }
+            .into());
         }
         if let Some(error) = lock(&self.behaviour.fail).clone() {
             return Err(ConnectorError::InvalidConfig(error));
         }
         if !self.connected.swap(true, Ordering::SeqCst) {
-            self.behaviour.live.fetch_add(1, Ordering::SeqCst);
+            let live = self.behaviour.live.fetch_add(1, Ordering::SeqCst);
+            self.behaviour.most.fetch_max(live + 1, Ordering::SeqCst);
         }
         Ok(())
     }

@@ -7,8 +7,10 @@
 //! Each session is a [`Connector`](crate::connectors::Connector) that is
 //! started on demand and attached to the hub through a
 //! [`TermBridge`](crate::bridge::TermBridge), which dials the server's own
-//! worker endpoint. A session that could not start rests at `stopped` with the
-//! reason in `last_error`; it is not retried until it is started again.
+//! worker endpoint. One whose other side is not there is at `error`, with the
+//! reason in `last_error`, and is tried again until it is stopped. One that can
+//! never be started as it is defined, and one whose other side went away, rest
+//! at `stopped` until somebody starts them.
 //!
 //! The futures of the registry may be dropped at any time, so whatever must
 //! not be left half done runs in a task of its own.
@@ -18,6 +20,7 @@ mod entry;
 mod keeper;
 mod lifecycle;
 mod observe;
+mod starting;
 #[cfg(test)]
 mod tests;
 mod worker;

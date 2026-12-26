@@ -523,13 +523,18 @@ async fn an_unverifiable_host_is_refused_before_dialing() {
     let missing = tempfile::tempdir().unwrap().path().join("missing");
     let mut no_auth = options();
     no_auth.ssh.password = None;
-    for options in [verifying(vec![]), verifying(vec![missing]), no_auth] {
+    for options in [verifying(vec![]), no_auth] {
         let error = try_connect(server.port, &options).await.err().unwrap();
         assert!(
             matches!(error, TransportError::InvalidParameter { .. }),
             "{error:?}"
         );
     }
+    // Which may be there the next time.
+    let gone = try_connect(server.port, &verifying(vec![missing])).await;
+    let error = gone.err().unwrap();
+    assert!(matches!(error, TransportError::Other(_)), "{error:?}");
+    assert!(error.to_string().contains("missing"), "{error}");
     server.events.try_recv().unwrap_err();
 }
 

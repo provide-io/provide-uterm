@@ -75,6 +75,19 @@ pub enum LinkError {
     Observer(BoxError),
 }
 
+impl LinkError {
+    /// Whether another attempt is pointless: the hub refuses the worker, or
+    /// coming back would displace another, and that this one, for ever.
+    #[must_use]
+    pub fn is_permanent(&self) -> bool {
+        match self {
+            Self::Connect(WsConnectError::Refused(status)) => PERMANENT_STATUSES.contains(status),
+            Self::Replaced => true,
+            _ => false,
+        }
+    }
+}
+
 impl From<WsError> for LinkError {
     fn from(error: WsError) -> Self {
         match error {
@@ -128,21 +141,16 @@ pub(super) async fn run(bridge: Arc<Inner>, mut stop: watch::Receiver<Stop>) {
         let Err(error) = outcome else {
             return;
         };
-        if matches!(error, LinkError::Replaced) {
-            // Coming back would displace the other, and that this one, for ever.
-            bridge.warn("term_bridge_replaced", []);
+        if error.is_permanent() {
+            if let LinkError::Connect(WsConnectError::Refused(status)) = &error {
+                let status = ("status", (*status).into());
+                bridge.error("term_bridge_permanent_error", [status]);
+            } else {
+                bridge.warn("term_bridge_replaced", []);
+            }
             return;
         }
         let text = Value::from(error.to_string());
-        if let LinkError::Connect(WsConnectError::Refused(status)) = &error {
-            if PERMANENT_STATUSES.contains(status) {
-                bridge.error(
-                    "term_bridge_permanent_error",
-                    [("status", (*status).into())],
-                );
-                return;
-            }
-        }
         bridge.warn(
             "term_bridge_disconnected",
             [("error", text), ("attempt", attempt.into())],

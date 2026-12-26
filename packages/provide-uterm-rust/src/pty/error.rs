@@ -41,6 +41,19 @@ pub enum PtyError {
     },
 }
 
+impl PtyError {
+    /// Whether what was asked for is wrong, and not what became of it.
+    pub(crate) fn is_misconfigured(&self) -> bool {
+        matches!(
+            self,
+            Self::Validation(_)
+                | Self::Config(_)
+                | Self::UidMap(_)
+                | Self::Pam(PamError::Validation(_))
+        )
+    }
+}
+
 #[cfg(unix)]
 impl PtyError {
     pub(super) fn io(context: &'static str) -> impl FnOnce(io::Error) -> Self {

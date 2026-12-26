@@ -8,6 +8,7 @@ mod base;
 mod config;
 mod egress;
 mod golden;
+mod permanent;
 mod shell;
 mod ushell;
 

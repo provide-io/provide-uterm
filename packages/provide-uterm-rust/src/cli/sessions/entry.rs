@@ -59,6 +59,15 @@ pub(super) struct Link {
     pub(super) mode: InputMode,
 }
 
+/// The connection to the hub that is not there.
+#[derive(Clone)]
+pub(super) struct HubAway {
+    /// Why it ended.
+    pub(super) error: String,
+    /// Another is being tried right now.
+    pub(super) tried: bool,
+}
+
 /// What changes about a session. Never locked across an await.
 pub(super) struct State {
     pub(super) definition: Arc<SessionDefinition>,
@@ -68,11 +77,13 @@ pub(super) struct State {
     pub(super) has_agent: bool,
     pub(super) stopped_at: Option<f64>,
     pub(super) last_error: Option<String>,
-    /// Why the session has no connection to the hub, while it makes another.
-    pub(super) hub_away: Option<String>,
+    /// The session has no connection to the hub, and makes another.
+    pub(super) hub_away: Option<HubAway>,
     pub(super) config_pending_restart: bool,
-    /// Ends the start in progress.
-    pub(super) dialing: Option<CancellationToken>,
+    /// Ends the start in progress, the waits between its tries included.
+    pub(super) starting: Option<CancellationToken>,
+    /// Counts how often it was to be stopped.
+    pub(super) stops: u64,
     /// The session was deleted: nothing may run for it any more.
     pub(super) removed: bool,
 }
@@ -113,7 +124,8 @@ impl Entry {
                 last_error: None,
                 hub_away: None,
                 config_pending_restart: false,
-                dialing: None,
+                starting: None,
+                stops: 0,
                 removed: false,
             }),
         }
@@ -150,21 +162,21 @@ impl Entry {
 
     /// The session as clients see it; it is recorded by default if `recorded`.
     pub(super) fn status(&self, recorded: bool) -> SessionStatus {
-        let mut away = false;
-        let mut status = self.with(|state| {
+        let (mut status, away) = self.with(|state| {
             let definition = &state.definition;
             let recorded = definition.recording_enabled.unwrap_or(recorded);
             let running = state.lifecycle == SessionLifecycle::Running;
-            away = running && !state.has_agent && state.hub_away.is_some();
-            SessionStatus {
+            let away = state.hub_away.as_ref();
+            let away = away.filter(|_| running && !state.has_agent);
+            let status = SessionStatus {
                 session_id: definition.session_id.clone(),
                 display_name: definition.display_name.clone(),
                 created_at: definition.created_at.to_string(),
                 connector_type: definition.connector_type.clone(),
-                lifecycle_state: if away {
-                    SessionLifecycle::Starting
-                } else {
-                    state.lifecycle
+                lifecycle_state: match away {
+                    Some(away) if away.tried => SessionLifecycle::Starting,
+                    Some(_) => SessionLifecycle::Error,
+                    None => state.lifecycle,
                 },
                 input_mode: definition.input_mode.as_str().to_owned(),
                 connected: state.has_agent,
@@ -176,13 +188,13 @@ impl Entry {
                 tenant_id: definition.tenant_id.clone(),
                 visibility: definition.visibility.as_str().to_owned(),
                 stopped_at: state.stopped_at,
-                last_error: if away {
-                    state.hub_away.clone()
-                } else {
-                    state.last_error.clone()
+                last_error: match away {
+                    Some(away) => Some(away.error.clone()),
+                    None => state.last_error.clone(),
                 },
                 config_pending_restart: state.config_pending_restart,
-            }
+            };
+            (status, away.is_some())
         });
         // Asked without the lock: a connector has locks of its own.
         status.connected |= !away && self.connector().is_some_and(|c| c.is_connected());
