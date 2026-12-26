@@ -51,6 +51,8 @@ ANSWER_TIMEOUT_S = 10.0
 MAX_ANSWER_BYTES = 4 * 1024 * 1024
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 
+_ENCODING = "Content-Encoding"
+
 
 class NoAnswerError(Exception):
     """The server could not be asked, or what it said is no answer."""
@@ -100,8 +102,8 @@ def tls_context(ca_file: Path | None) -> ssl.SSLContext:
 
 
 def http_client(tls: ssl.SSLContext) -> AsyncClient:
-    """Asks a server and nobody else: no proxy, no ``.netrc``, no redirect."""
-    return async_client(timeout=ANSWER_TIMEOUT_S, verify=tls, trust_env=False, follow_redirects=False)
+    """Asks a server and nobody else: no proxy, no ``.netrc``; and no redirect, which is the client's default."""
+    return async_client(timeout=ANSWER_TIMEOUT_S, verify=tls, trust_env=False)
 
 
 async def ask(http: AsyncClient, method: str, url: str, authorization: str, **body: Any) -> tuple[int, Any]:
@@ -114,12 +116,12 @@ async def ask(http: AsyncClient, method: str, url: str, authorization: str, **bo
             asyncio.timeout(ANSWER_TIMEOUT_S),
             http.stream(method, url, headers=headers, **body) as response,
         ):
-            if response.headers.get("Content-Encoding", "identity") != "identity":
-                raise ValueError("compressed")
+            if response.headers.get(_ENCODING, "identity") != "identity":
+                raise ValueError
             async for chunk in response.aiter_bytes():
                 content += chunk
                 if len(content) > MAX_ANSWER_BYTES:
-                    raise ValueError("too long")
+                    raise ValueError
         return response.status_code, json.loads(bytes(content))
     except (HTTPError, OSError, ValueError, RecursionError) as exc:
         logger.warning("gateway_no_answer error=%s", type(exc).__name__)
@@ -200,6 +202,13 @@ class ServerClient:
     @asynccontextmanager
     async def terminal(self, visitor: Visitor, session_id: str) -> AsyncGenerator[Any]:
         """The terminal socket of *session_id*, opened for the holder of the key."""
+        socket = await self._dial(visitor, session_id)
+        try:
+            yield socket
+        finally:
+            await socket.close()
+
+    async def _dial(self, visitor: Visitor, session_id: str) -> Any:
         url = f"ws{self._base.removeprefix('http')}/ws/browser/{session_id}/term"
         headers = {"Authorization": self._pass(ACT_OPEN, visitor, session_id)}
         dial = websockets.connect(
@@ -213,7 +222,7 @@ class ServerClient:
         )
         try:
             async with unquoted(url):
-                socket = await dial
+                return await dial
         except InvalidStatus as exc:
             if exc.response.status_code == 401:
                 raise NotLetInError from None
@@ -222,7 +231,3 @@ class ServerClient:
         except (OSError, WebSocketException, TimeoutError) as exc:
             logger.warning("gateway_no_terminal error=%s", type(exc).__name__)
             raise NoAnswerError from None
-        try:
-            yield socket
-        finally:
-            await socket.close()

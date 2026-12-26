@@ -14,17 +14,29 @@ import ssl
 import zlib
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import jwt
 import pytest
+import websockets
 from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 from cryptography.x509.oid import NameOID
+from httpx2 import Timeout
 
 from provide.uterm.gateway import server_client
-from provide.uterm.gateway.server_client import NoAnswerError, NotLetInError, Person, ServerClient, Session, Visitor
+from provide.uterm.gateway.server_client import (
+    NoAnswerError,
+    NotLetInError,
+    Person,
+    ServerClient,
+    Session,
+    Visitor,
+    http_client,
+    tls_context,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -42,13 +54,18 @@ def _answer(status: int = 200, body: Any = None, *headers: str) -> bytes:
 
 
 @asynccontextmanager
-async def _server(answer: bytes, *, tls: ssl.SSLContext | None = None) -> AsyncGenerator[tuple[str, list[str]]]:
-    """Answers every request with *answer*, and keeps what it was asked."""
+async def _server(
+    answer: bytes, *, tls: ssl.SSLContext | None = None, slowly: bytes = b""
+) -> AsyncGenerator[tuple[str, list[str]]]:
+    """Answers every request with *answer* and, a byte at a time, *slowly*; and keeps what it was asked."""
     asked: list[str] = []
 
     async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         asked.append((await reader.readuntil(b"\r\n\r\n")).decode())
         writer.write(answer)
+        for byte in slowly:
+            await asyncio.sleep(0.05)
+            writer.write(bytes([byte]))
         await writer.drain()
         if not answer.endswith(b"..."):
             writer.close()
@@ -61,8 +78,10 @@ async def _server(answer: bytes, *, tls: ssl.SSLContext | None = None) -> AsyncG
 
 
 @asynccontextmanager
-async def _client(answer: bytes, **settings: Any) -> AsyncGenerator[tuple[ServerClient, list[str]]]:
-    async with _server(answer) as (address, asked):
+async def _client(
+    answer: bytes, *, slowly: bytes = b"", **settings: Any
+) -> AsyncGenerator[tuple[ServerClient, list[str]]]:
+    async with _server(answer, slowly=slowly) as (address, asked):
         client = ServerClient(f"http://{address}", "office", KEY, **settings)
         try:
             yield client, asked
@@ -71,7 +90,7 @@ async def _client(answer: bytes, **settings: Any) -> AsyncGenerator[tuple[Server
 
 
 def _claims(request: str, audience: str) -> dict[str, Any]:
-    [header] = [line for line in request.split("\r\n") if line.lower().startswith("authorization:")]
+    [header] = [line for line in request.split("\r\n") if line.startswith("Authorization:")]
     scheme, token = header.split(": ", 1)[1].split(" ")
     assert scheme == "UtermGateway"
     claims: dict[str, Any] = jwt.decode(
@@ -88,23 +107,39 @@ def _claims(request: str, audience: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    "url", ["http://uterm.example.com", "ftp://127.0.0.1", "", "https://a@b.example", "https://h/?x"]
+    ("url", "said"),
+    [
+        ("http://uterm.example.com", "the server's address must be https, unless its host is loopback"),
+        ("ftp://127.0.0.1", "must be an http(s) URL without a user, a query or a fragment"),
+        ("", "must be an http(s) URL without a user, a query or a fragment"),
+        ("https://a@b.example", "must be an http(s) URL without a user, a query or a fragment"),
+        ("https://h/?x", "must be an http(s) URL without a user, a query or a fragment"),
+    ],
 )
-def test_a_pass_goes_to_no_unsafe_address(url: str) -> None:
-    with pytest.raises(ValueError, match=r"\S"):
+def test_a_pass_goes_to_no_unsafe_address(url: str, said: str) -> None:
+    with pytest.raises(ValueError, match=r"\S") as refused:
         ServerClient(url, "office", KEY)
+    assert str(refused.value) == said
+
+
+def test_a_server_is_asked_and_nobody_else() -> None:
+    client = http_client(tls_context(None))
+    assert client.timeout == Timeout(server_client.ANSWER_TIMEOUT_S)
+    assert (client.trust_env, client.follow_redirects) == (False, False)
 
 
 @pytest.mark.parametrize("gateway_id", ["", "Office", "-x", "a" * 64])
 def test_an_id_that_no_server_takes_is_refused(gateway_id: str) -> None:
-    with pytest.raises(ValueError, match="a gateway's id is"):
+    with pytest.raises(ValueError, match="a gateway's id is") as refused:
         ServerClient("https://uterm.example.com", gateway_id, KEY)
+    assert str(refused.value) == "a gateway's id is 1 to 63 of a-z, 0-9 and -, and does not begin with -"
 
 
 def test_the_page_for_keys_is_below_the_address_of_the_server() -> None:
     client = ServerClient("https://Uterm.example.com:443/base/", "office", KEY)
     assert client.url == "https://uterm.example.com/base"
     assert client.keys_page == "https://uterm.example.com/base/app/ssh-keys"
+    assert ServerClient("https://h.example/X", "office", KEY).url == "https://h.example/X"
 
 
 # --- the questions ---------------------------------------------------------------
@@ -137,6 +172,49 @@ async def test_who_somebody_is() -> None:
         assert await client.person(VISITOR) == Person("alice", "viewer", (Session("s", "S"),))
         assert _claims(asked[0], client.url)["act"] == "sessions"
     assert asked[0].startswith("GET /api/gateway/sessions HTTP/1.1\r\n")
+    assert "\r\nAccept-Encoding: identity\r\n" in asked[0]
+
+
+@pytest.mark.parametrize("too_much", [0, 1])
+async def test_an_answer_may_be_long_but_not_longer(too_much: int) -> None:
+    room = server_client.MAX_ANSWER_BYTES + too_much
+    async with _client(_answer(body=json.dumps({"known": True}).encode().rjust(room))) as (client, _asked):
+        if too_much:
+            with pytest.raises(NoAnswerError):
+                await client.is_known(VISITOR)
+        else:
+            assert await client.is_known(VISITOR)
+
+
+async def test_an_answer_that_never_stops_coming_is_not_waited_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server_client, "ANSWER_TIMEOUT_S", 0.3)
+    said = json.dumps({"known": True}).encode().rjust(40)
+    head = b"HTTP/1.1 200 OK\r\nContent-Length: 40\r\nConnection: close\r\n\r\n"
+    async with _client(head, slowly=said) as (client, _asked):
+        with pytest.raises(NoAnswerError):
+            await client.is_known(VISITOR)
+
+
+async def test_the_log_says_why_there_was_no_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    said = mock.Mock()
+    monkeypatch.setattr(server_client, "logger", said)
+    for status, body in ((418, {"known": True}), (418, b"no")):
+        async with _client(_answer(status, body)) as (client, _asked):
+            for question in (client.is_known(VISITOR), client.person(VISITOR), client._dial(VISITOR, "s")):
+                with pytest.raises(NoAnswerError):
+                    await question
+    async with _client(b"") as (client, _asked):
+        with pytest.raises(NoAnswerError):
+            await client._dial(VISITOR, "s")
+    assert said.warning.call_args_list == [
+        mock.call("gateway_key_not_checked status=%d", 418),
+        mock.call("gateway_sessions_not_told status=%d", 418),
+        mock.call("gateway_terminal_refused status=%d", 418),
+        mock.call("gateway_no_answer error=%s", "JSONDecodeError"),
+        mock.call("gateway_no_answer error=%s", "JSONDecodeError"),
+        mock.call("gateway_terminal_refused status=%d", 418),
+        mock.call("gateway_no_terminal error=%s", "InvalidMessage"),
+    ]
 
 
 async def test_the_key_is_not_known() -> None:
@@ -186,7 +264,7 @@ async def test_nobody_is_let_in_who_may_not() -> None:
 )
 async def test_what_is_no_answer_is_never_taken_for_a_yes(answer: bytes, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(server_client, "ANSWER_TIMEOUT_S", 0.5)
-    async with _client(answer) as (client, asked):
+    async with asyncio.timeout(8), _client(answer) as (client, asked):
         with pytest.raises(NoAnswerError):
             await client.is_known(VISITOR)
         with pytest.raises(NoAnswerError):
@@ -207,6 +285,22 @@ async def test_a_server_that_is_not_there_gives_no_answer() -> None:
     with pytest.raises(NoAnswerError):
         async with client.terminal(VISITOR, "s"):
             pass
+
+
+async def test_a_terminal_may_send_much_at_once_but_not_more(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server_client, "MAX_FRAME_BYTES", 2 * 1024 * 1024)
+
+    async def send(socket: websockets.ServerConnection) -> None:
+        for more in (0, 1):
+            await socket.send("x" * (server_client.MAX_FRAME_BYTES + more))
+        await socket.wait_closed()
+
+    async with websockets.serve(send, "127.0.0.1", 0) as server:
+        client = ServerClient(f"http://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}", "office", KEY)
+        async with client.terminal(VISITOR, "s") as terminal:
+            assert len(await terminal.recv()) == server_client.MAX_FRAME_BYTES
+            with pytest.raises(websockets.ConnectionClosed):
+                await terminal.recv()
 
 
 async def test_a_proxy_of_the_environment_gets_no_pass(monkeypatch: pytest.MonkeyPatch) -> None:
