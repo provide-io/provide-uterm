@@ -25,11 +25,11 @@ pub trait KvStore: Send + Sync {
     async fn delete(&self, key: &str) -> Result<(), BoxError>;
 }
 
-/// The Durable Object namespace sessions run in (`env.SESSION_RUNTIME`).
+/// Ends sessions for good, behind `sessions kill`.
 #[async_trait]
-pub trait DurableObjects: Send + Sync {
-    /// Tells a session's object to terminate.
-    async fn kill(&self, session_id: &str) -> Result<(), BoxError>;
+pub trait SessionEnder: Send + Sync {
+    /// Ends a session, and says whether there was one.
+    async fn end(&self, session_id: &str) -> Result<bool, BoxError>;
 }
 
 /// The Durable Object storage behind the `storage` command.
@@ -45,8 +45,6 @@ pub trait Storage: Send + Sync {
 pub trait Env: Send + Sync {
     /// The KV registry, if bound.
     fn registry(&self) -> Option<Arc<dyn KvStore>>;
-    /// The session runtime, if bound.
-    fn runtime(&self) -> Option<Arc<dyn DurableObjects>>;
     /// The names of the bindings, each with the name of its type.
     fn attrs(&self) -> BTreeMap<String, String>;
 }
@@ -70,6 +68,8 @@ pub struct ShellContext {
     pub storage: Option<Arc<dyn Storage>>,
     /// The session lister.
     pub list_kv_sessions: Option<Arc<dyn SessionLister>>,
+    /// What ends a session.
+    pub end_session: Option<Arc<dyn SessionEnder>>,
 }
 
 impl ShellContext {
@@ -79,6 +79,7 @@ impl ShellContext {
             ("env", self.env.is_some()),
             ("storage", self.storage.is_some()),
             ("list_kv_sessions", self.list_kv_sessions.is_some()),
+            ("end_session", self.end_session.is_some()),
         ];
         let bound = bindings.into_iter().filter(|(_, bound)| *bound);
         let values = self.values.keys().map(String::as_str);

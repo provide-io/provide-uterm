@@ -16,6 +16,7 @@ struct Fake {
     values: BTreeMap<String, String>,
     sessions: Vec<Map<String, Value>>,
     error: Option<&'static str>,
+    nobody: bool,
     calls: Calls,
 }
 
@@ -57,9 +58,9 @@ impl Storage for Fake {
 }
 
 #[async_trait]
-impl DurableObjects for Fake {
-    async fn kill(&self, session_id: &str) -> Result<(), BoxError> {
-        self.call(format!("kill {session_id}"), ())
+impl SessionEnder for Fake {
+    async fn end(&self, session_id: &str) -> Result<bool, BoxError> {
+        self.call(format!("end {session_id}"), !self.nobody)
     }
 }
 
@@ -70,15 +71,11 @@ impl SessionLister for Fake {
     }
 }
 
-/// An `env` with both bindings, or neither.
+/// An `env` with the registry, or without.
 struct FakeEnv(Option<Arc<Fake>>, &'static [(&'static str, &'static str)]);
 
 impl Env for FakeEnv {
     fn registry(&self) -> Option<Arc<dyn KvStore>> {
-        let fake = self.0.clone()?;
-        Some(fake)
-    }
-    fn runtime(&self) -> Option<Arc<dyn DurableObjects>> {
         let fake = self.0.clone()?;
         Some(fake)
     }
@@ -97,6 +94,7 @@ fn bound(fake: Fake) -> (CommandDispatcher, Arc<Fake>) {
         env: Some(Arc::new(FakeEnv(Some(Arc::clone(&fake)), &[]))),
         storage: Some(fake.clone()),
         list_kv_sessions: Some(fake.clone()),
+        end_session: Some(fake.clone()),
         ..ShellContext::default()
     };
     (CommandDispatcher::new(context), fake)
@@ -220,7 +218,7 @@ async fn nothing_to_list() {
 #[tokio::test]
 async fn sessions() {
     let entry = |value: Value| value.as_object().unwrap().clone();
-    let (d, fake) = bound(Fake {
+    let (d, _) = bound(Fake {
         sessions: vec![
             entry(json!({"session_id": "s1", "lifecycle_state": "running",
                          "connector_type": "shell", "connected": true})),
@@ -235,15 +233,41 @@ async fn sessions() {
         "  session_id  state    type   status\r\n  ----------  -------  -----  ------\r\n  \
          s1          running  shell  live  \r\n  7           None     ?      idle  \r\n"
     );
-    fake.calls.take();
+}
+
+#[tokio::test]
+async fn ending_a_session() {
+    let longest = "s".repeat(200);
+    for (nobody, want) in [
+        (false, success_msg(&format!("ended {longest}"))),
+        (true, error_msg(&format!("session not found: {longest}"))),
+    ] {
+        let (d, fake) = bound(Fake {
+            nobody,
+            ..Fake::default()
+        });
+        assert_eq!(run(&d, &format!("sessions kill {longest}")).await, want);
+        assert_eq!(fake.calls.take(), [format!("end {longest}")]);
+        for id in ["", "a/b", "a b", "a.b", &format!("{longest}s")] {
+            let said = run(&d, &format!("sessions kill {id}")).await;
+            assert_eq!(said, error_msg("usage: sessions kill <session_id>"), "{id}");
+        }
+        assert!(fake.calls.take().is_empty());
+    }
+}
+
+/// The corpus has no rows for the storage.
+#[tokio::test]
+async fn what_the_storage_holds_is_shown_without_what_a_terminal_would_obey() {
+    let (d, _) = bound(holding(&[("\x1b]0;k", "\u{9b}2J\u{e9}\x7f")]));
     assert_eq!(
-        run(&d, "sessions kill  sid1").await,
-        success_msg("kill signal sent to sid1")
+        run(&d, "storage list").await,
+        "  \x1b[36m\u{fffd}]0;k\x1b[0m\r\n"
     );
-    assert_eq!(fake.calls.take(), ["kill sid1"]);
-    assert_eq!(
-        run(&d, "sessions kill").await,
-        error_msg("usage: sessions kill <session_id>")
+    let shown = run(&d, "storage get \x1b]0;k").await;
+    assert!(
+        shown.ends_with("\r\n\u{fffd}2J\u{e9}\u{fffd}\r\n"),
+        "{shown:?}"
     );
 }
 

@@ -159,7 +159,7 @@ mod gateways;
 mod metrics;
 mod middleware;
 mod models;
-mod pathvalidate;
+pub(crate) mod pathvalidate;
 pub(crate) mod places;
 mod posture;
 mod presence;

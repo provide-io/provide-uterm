@@ -9,10 +9,11 @@ use std::borrow::Cow;
 use serde_json::{Map, Value};
 
 use super::context::{CommandOutput, ShellContext};
-use super::output::{error_msg, fmt_table, info_msg, success_msg, CYAN, DIM, RESET};
+use super::output::{error_msg, fmt_table, info_msg, plain, success_msg, CYAN, DIM, RESET};
 use crate::pycompat::{
     dumps_map, loads, spelled_out, split_word, str_value, strip, truthy, DumpsOptions,
 };
+use crate::server::pathvalidate::is_valid_route_id;
 use crate::session::BoxError;
 
 /// The prefix of the session entries in the KV registry.
@@ -50,7 +51,8 @@ fn finish(result: Result<String, BoxError>) -> CommandOutput {
 }
 
 fn field(session: &Map<String, Value>, key: &str) -> String {
-    session.get(key).map_or_else(|| "?".to_owned(), str_value)
+    let value = session.get(key);
+    value.map_or_else(|| "?".to_owned(), |value| plain(&str_value(value)))
 }
 
 /// `sessions`.
@@ -79,14 +81,20 @@ pub(super) async fn sessions(ctx: &ShellContext) -> CommandOutput {
 
 /// `sessions kill <session_id>`.
 pub(super) async fn sessions_kill(ctx: &ShellContext, session_id: &str) -> CommandOutput {
-    if session_id.is_empty() {
+    if !is_valid_route_id("session_id", session_id) {
         return CommandOutput::text(&error_msg("usage: sessions kill <session_id>"));
     }
-    let Some(runtime) = ctx.env.as_ref().and_then(|env| env.runtime()) else {
+    let Some(ender) = &ctx.end_session else {
         return CommandOutput::text(&error_msg("SESSION_RUNTIME DO binding not available"));
     };
-    let killed = runtime.kill(session_id).await;
-    finish(killed.map(|()| success_msg(&format!("kill signal sent to {session_id}"))))
+    let there_was_one = ender.end(session_id).await;
+    finish(there_was_one.map(|there_was_one| {
+        if there_was_one {
+            success_msg(&format!("ended {session_id}"))
+        } else {
+            error_msg(&format!("session not found: {session_id}"))
+        }
+    }))
 }
 
 /// A subcommand, in lower case, and its argument.
@@ -99,7 +107,15 @@ fn subcommand(arg: &str) -> (String, &str) {
 fn key_lines(names: &[String], empty: &str) -> String {
     let shown = names.iter().filter(|name| !name.is_empty());
     let lines: String = shown
-        .flat_map(|name| ["  ", CYAN, name, RESET, "\r\n"])
+        .flat_map(|name| {
+            [
+                "  ".to_owned(),
+                CYAN.into(),
+                plain(name),
+                RESET.into(),
+                "\r\n".into(),
+            ]
+        })
         .collect();
     if lines.is_empty() {
         return info_msg(empty);
@@ -109,7 +125,7 @@ fn key_lines(names: &[String], empty: &str) -> String {
 
 fn key_value(key: &str, value: Option<&str>) -> String {
     match value {
-        Some(value) => format!("{DIM}{key}{RESET}\r\n{value}\r\n"),
+        Some(value) => format!("{DIM}{key}{RESET}\r\n{}\r\n", plain(value)),
         None => info_msg(&format!("key not found: {key}")),
     }
 }
