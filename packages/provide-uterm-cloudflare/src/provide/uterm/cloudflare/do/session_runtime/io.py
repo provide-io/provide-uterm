@@ -157,6 +157,7 @@ class _SessionRuntimeIoMixin:
         def _socket_browser_role(self, ws: Any) -> str: ...
         def _socket_worker_generation(self, ws: Any) -> str | None: ...
         def _restore_browser_identity(self, ws: Any) -> None: ...
+        def _only_watches(self, ws: Any) -> bool: ...
         def _serialize_socket_attachment(self, ws: Any, **kwargs: Any) -> None: ...
         def _set_browser_ownership_attachment(
             self,
@@ -519,7 +520,7 @@ class _SessionRuntimeIoMixin:
         frame_type = str(payload.get("type") or "")
         failed: list[CFWebSocket] = []
         for ws in all_ws:
-            if self._socket_role(ws) != "browser":
+            if self._socket_role(ws) != "browser" or (frame_type == "presence_leave" and self._only_watches(ws)):
                 continue
             ws_id = self.ws_key(ws)
             # Tier B: drop high-volume term frames to a congested viewer so one slow

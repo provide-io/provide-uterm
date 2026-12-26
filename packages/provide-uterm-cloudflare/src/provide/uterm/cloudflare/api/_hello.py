@@ -21,10 +21,11 @@ if TYPE_CHECKING:
 
 
 def hello_frame(
-    runtime: RuntimeProtocol, browser_role: str, resume_token: str | None, *, resumed: bool = False
+    runtime: RuntimeProtocol, browser_role: str, resume_token: str | None, *, presence: bool, resumed: bool = False
 ) -> dict[str, Any]:
     """Say what the session is, and what a browser may do there.
 
+    *presence* is whether it is told of the other people there, and they of it.
     Without a *resume_token* there is nothing to come back with.
     """
     hello: dict[str, Any] = {
@@ -37,7 +38,7 @@ def hello_frame(
         "hijack_control": "ws",
         "hijack_step_supported": True,
         "resume_supported": resume_token is not None,
-        "presence_enabled": bool(runtime.meta.get("presence")),
+        "presence_enabled": presence,
         "protocol_version": CURRENT_PROTOCOL_VERSION,
         "protocol": {
             "selected": PREFERRED_PROTOCOL_VERSION,

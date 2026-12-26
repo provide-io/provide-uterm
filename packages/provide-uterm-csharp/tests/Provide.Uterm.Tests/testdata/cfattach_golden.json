@@ -525,7 +525,7 @@
         "socket_id": "s1"
       },
       "name": "a browser that may resume",
-      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"resume_token\":\"t1\",\"role\":\"browser\",\"socket_id\":\"s1\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"only_watches\":null,\"resume_token\":\"t1\",\"role\":\"browser\",\"socket_id\":\"s1\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
     },
     {
       "fields": {
@@ -536,7 +536,7 @@
         "socket_id": "s1"
       },
       "name": "a browser that holds the hijack",
-      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":\"h1\",\"resume_token\":\"t1\",\"role\":\"browser\",\"socket_id\":\"s1\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":\"h1\",\"only_watches\":null,\"resume_token\":\"t1\",\"role\":\"browser\",\"socket_id\":\"s1\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
     },
     {
       "fields": {
@@ -545,7 +545,7 @@
         "socket_id": "s2"
       },
       "name": "a browser with nothing to resume",
-      "result": "uterm-v2:{\"browser_role\":\"viewer\",\"hijack_id\":null,\"resume_token\":null,\"role\":\"browser\",\"socket_id\":\"s2\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
+      "result": "uterm-v2:{\"browser_role\":\"viewer\",\"hijack_id\":null,\"only_watches\":null,\"resume_token\":null,\"role\":\"browser\",\"socket_id\":\"s2\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
     },
     {
       "fields": {
@@ -555,7 +555,7 @@
         "worker_generation": "g1"
       },
       "name": "a worker",
-      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"resume_token\":null,\"role\":\"worker\",\"socket_id\":\"worker-g1\",\"transport\":null,\"worker_generation\":\"g1\",\"worker_id\":\"w-default\"}"
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"only_watches\":null,\"resume_token\":null,\"role\":\"worker\",\"socket_id\":\"worker-g1\",\"transport\":null,\"worker_generation\":\"g1\",\"worker_id\":\"w-default\"}"
     },
     {
       "fields": {
@@ -566,7 +566,7 @@
         "worker_generation": "g1"
       },
       "name": "the agent of a tunnel",
-      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"resume_token\":null,\"role\":\"worker\",\"socket_id\":\"worker-g1\",\"transport\":\"tunnel\",\"worker_generation\":\"g1\",\"worker_id\":\"w-default\"}"
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"only_watches\":null,\"resume_token\":null,\"role\":\"worker\",\"socket_id\":\"worker-g1\",\"transport\":\"tunnel\",\"worker_generation\":\"g1\",\"worker_id\":\"w-default\"}"
     },
     {
       "fields": {
@@ -575,7 +575,7 @@
         "socket_id": "s3"
       },
       "name": "a raw connection",
-      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"resume_token\":null,\"role\":\"raw\",\"socket_id\":\"s3\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
+      "result": "uterm-v2:{\"browser_role\":\"admin\",\"hijack_id\":null,\"only_watches\":null,\"resume_token\":null,\"role\":\"raw\",\"socket_id\":\"s3\",\"transport\":null,\"worker_generation\":null,\"worker_id\":\"w-default\"}"
     }
   ]
 }

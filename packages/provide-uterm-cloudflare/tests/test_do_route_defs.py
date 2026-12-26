@@ -61,7 +61,7 @@ class _Runtime(Reader):
     async def browser_role_for_request(self, _request: object) -> str:
         return "admin"
 
-    async def browser_subject_for_request(self, _request: object) -> str:
+    async def identity_for_request(self, _request: object) -> str:
         return "owner"
 
     async def push_worker_control(self, action: str, *, owner: str, lease_s: int) -> bool:
@@ -145,7 +145,7 @@ async def test_session_route_validation_and_event_filters() -> None:
 async def test_session_mutation_routes_reject_non_owner(suffix: str) -> None:
     runtime = _Runtime()
     runtime.browser_role_for_request = AsyncMock(return_value="viewer")
-    runtime.browser_subject_for_request = AsyncMock(return_value="different-owner")
+    runtime.identity_for_request = AsyncMock(return_value="different-owner")
 
     response = await route_http(runtime, _Request(f"/api/sessions/session-1/{suffix}", "POST"))
 
@@ -155,7 +155,7 @@ async def test_session_mutation_routes_reject_non_owner(suffix: str) -> None:
 async def test_session_update_rejects_non_owner() -> None:
     runtime = _Runtime()
     runtime.browser_role_for_request = AsyncMock(return_value="viewer")
-    runtime.browser_subject_for_request = AsyncMock(return_value="different-owner")
+    runtime.identity_for_request = AsyncMock(return_value="different-owner")
     response = await route_http(runtime, _Request("/api/sessions/session-1", "PATCH", {"tags": []}))
     assert response.status == 403
 

@@ -26,23 +26,26 @@ from provide.uterm.json_nesting import loads
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.api._cross_site import is_cross_site
     from provide.uterm.cloudflare.api.http_routes import route_http
-    from provide.uterm.cloudflare.api.http_routes._session import delete_session
+    from provide.uterm.cloudflare.api.http_routes._session import delete_session, make_room
     from provide.uterm.cloudflare.auth.jwt import extract_bearer_or_cookie
     from provide.uterm.cloudflare.cf_types import Response
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
+    from provide.uterm.cloudflare.state.registry import is_described, is_of_another
 else:
     try:
         from provide.uterm.cloudflare.api._cross_site import is_cross_site
         from provide.uterm.cloudflare.api.http_routes import route_http
-        from provide.uterm.cloudflare.api.http_routes._session import delete_session
+        from provide.uterm.cloudflare.api.http_routes._session import delete_session, make_room
         from provide.uterm.cloudflare.auth.jwt import extract_bearer_or_cookie
         from provide.uterm.cloudflare.cf_types import Response
+        from provide.uterm.cloudflare.state.registry import is_described, is_of_another
     except Exception:  # pragma: no cover
         from api._cross_site import is_cross_site  # type: ignore[import-not-found,no-redef]
         from api.http_routes import route_http  # type: ignore[import-not-found,no-redef]
-        from api.http_routes._session import delete_session  # type: ignore[import-not-found,no-redef]
+        from api.http_routes._session import delete_session, make_room  # type: ignore[import-not-found,no-redef]
         from auth.jwt import extract_bearer_or_cookie  # type: ignore[import-not-found,no-redef]
         from cf_types import Response  # type: ignore[import-not-found]
+        from state.registry import is_described, is_of_another  # type: ignore[import-not-found,no-redef]
 
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
@@ -50,7 +53,7 @@ tracer = get_tracer(__name__)
 _INVITE_REDEEM_PREFIX = "/_internal/tunnel-invite/"
 _INVITE_REDEEM_HEADER = "X-Provide-Uterm-Internal"
 _INVITE_REDEEM_PROVENANCE = "worker-invite-redemption-v1"
-_INTERNAL_REQUESTS = frozenset({"redeem", "credentials", "delete"})
+_INTERNAL_REQUESTS = frozenset({"redeem", "credentials", "delete", "login"})
 
 
 class _FetchMixin:
@@ -67,15 +70,22 @@ class _FetchMixin:
         _tunnel_invite_lock: Any
         _credentials_at: float
         _entry_due_at: float
+        _meta_stored: bool
+        _runtime_activation_recorded: bool
+        meta: dict[str, Any]
 
         # Methods from other mixins
         async def _ensure_entry(self) -> None: ...
         async def _read_entry(self) -> dict[str, Any] | None: ...
         def _learn_credentials(self, entry: dict[str, Any]) -> None: ...
+        def _learn_what_it_is(self, entry: dict[str, Any]) -> None: ...
+        def _store_what_it_is(self) -> None: ...
         def _admit(self) -> None: ...
-        async def join(self, ws: Any, role: str, browser_role: str, *, is_tunnel: bool = False) -> bool: ...
+        async def join(self, ws: Any, role: str, browser_role: str, **about: bool) -> bool: ...
         async def resolve_principal(self, request: Any) -> tuple[Any, Response | None]: ...
         async def browser_role_for_request(self, request: Any) -> str: ...
+        async def is_there_for(self, request: Any) -> bool: ...
+        async def is_of_the_tenant(self, request: Any) -> bool: ...
         async def may_use_a_shell(self, request: Any) -> bool: ...
         async def may_read_session(self, request: Any, role: str) -> bool: ...
         def _restore_state(self) -> None: ...
@@ -176,6 +186,23 @@ class _FetchMixin:
         self._entry_due_at = 0.0
         return Response.json({"ok": True})
 
+    async def _take_login(self, request: Any) -> Response:
+        """Learn from the Worker what the login is that is about to have this id.
+
+        The id says who logged in and where, so a login of another tenant may
+        have had it. That one ended, and nothing of it is left for the next. The
+        registry would tell of it too late: whoever still watches the old one
+        would see the new.
+        """
+        entry = loads(str(await request.text()))
+        if self._deleted_at is None and (is_of_another(entry, self.meta) or not is_described(self.meta)):
+            if is_described(self.meta):
+                await make_room(cast("RuntimeProtocol", self))
+            self._learn_what_it_is(entry)
+            self._meta_stored = self._runtime_activation_recorded = False
+            self._store_what_it_is()
+        return Response.json({"ok": True})
+
     def _lazy_init_worker_id(self, request: Any) -> None:
         """Update worker_id from the request URL when ctx.id.name() returned 'default'.
 
@@ -206,7 +233,7 @@ class _FetchMixin:
 
     @staticmethod
     def _gone(path: str) -> Response:
-        """The answer to whatever is asked of a session that was deleted."""
+        """The answer about a session that was deleted, or that is not there for the caller."""
         return Response.json({"error": "not_found", "path": path}, status=404)
 
     async def fetch(self, request: Any) -> Response:
@@ -224,7 +251,7 @@ class _FetchMixin:
             internal_provenance = None
         if path.startswith(_INVITE_REDEEM_PREFIX):
             # Only the Worker itself asks for these, when it proxies /s/{id},
-            # changes a tunnel's tokens or deletes many sessions. They are not in
+            # changes a tunnel's tokens, reports a login or deletes many sessions. They are not in
             # the public route table.
             parts = path.split("/")
             session_id = parts[3] if len(parts) == 5 and parts[4] in _INTERNAL_REQUESTS else ""
@@ -232,6 +259,8 @@ class _FetchMixin:
                 return Response.json({"error": "not_found"}, status=404)
             if parts[4] == "credentials":
                 return await self._take_other_credentials(request)
+            if parts[4] == "login":
+                return await self._take_login(request)
             if parts[4] == "delete":
                 await delete_session(cast("RuntimeProtocol", self))
                 return Response.json({"ok": True})
@@ -281,6 +310,8 @@ class _FetchMixin:
         # Whoever connects as a worker or types raw did not say who he is.
         if is_a_shell(self.worker_id) and (_is_worker_ws or not await self.may_use_a_shell(request)):
             return Response.json({"error": "forbidden"}, status=403)
+        if not _is_worker_ws and not await self.is_there_for(request):
+            return self._gone(path)
         if upgrade_header == "websocket":
             from js import WebSocketPair  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
 
@@ -294,7 +325,7 @@ class _FetchMixin:
             # Workers and raw sockets authenticate via bearer token, not JWT —
             # they are unconditionally admitted and assigned "admin" role.
             if socket_role in ("worker", "raw"):
-                browser_role = "admin"
+                browser_role, only_watches = "admin", False
             else:
                 # CSWSH defense-in-depth: the browser socket authenticates via the
                 # ambient CF_Authorization cookie, and a WS upgrade is a GET that
@@ -316,13 +347,21 @@ class _FetchMixin:
                         headers={"content-type": "application/json"},
                     )
 
+                only_watches = not await self.is_of_the_tenant(request)
+
             # Meanwhile the registry and the keys of the sign-in were asked.
             if self._deleted_at is not None:
                 return self._gone(path)
             self._admit()
             client, server = WebSocketPair.new().object_values()
             self.ctx.acceptWebSocket(server)
-            if not await self.join(server, socket_role, browser_role, is_tunnel=path.startswith("/tunnel/")):
+            if not await self.join(
+                server,
+                socket_role,
+                browser_role,
+                is_tunnel=path.startswith("/tunnel/"),
+                only_watches=only_watches,
+            ):
                 return Response(
                     json.dumps({"error": "worker replacement rejected"}),
                     status=409,
