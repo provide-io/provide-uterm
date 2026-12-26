@@ -53,7 +53,12 @@ from provide.uterm.server.app.factory_tunnel_auth import (
     share_session_patterns,
     with_link,
 )
-from provide.uterm.server.app.gateways import _validate_gateways
+from provide.uterm.server.app.gateways import (
+    _build_gateway_logins,
+    _validate_gateways,
+    admit_through_gateway,
+    follow_sign_in,
+)
 from provide.uterm.server.app.hub_authz import build_require_hub_route_authz
 from provide.uterm.server.app.middleware import (
     install_cors_security_telemetry,
@@ -235,6 +240,11 @@ def create_server_app(
 
     async def _require_authenticated(connection: HTTPConnection) -> None:
         async def _resolve_configured_principal(connection: HTTPConnection) -> Principal:
+            resolved = await _ask_identity_provider(connection)
+            await follow_sign_in(connection, resolved, gateway_logins)
+            return resolved
+
+        async def _ask_identity_provider(connection: HTTPConnection) -> Principal:
             # Keep the existing local-auth resolver path (including API-key
             # store lookups) and route webhook mode through the configured IDP.
             if isinstance(idp, LocalIdentityProvider):
@@ -246,6 +256,11 @@ def create_server_app(
             if resolved is None:
                 return Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())
             return resolved
+
+        # Before every other way in: whatever else a request with a pass brings
+        # counts for nothing.
+        if await admit_through_gateway(connection, gateway_logins, _inc_metric):
+            return
 
         # Multi-backend Playwright e2e (UTERM_TEST_MODE=1): mint admin principal
         # for WebSocket so browser pages need no JWT cookie — matches Go/C#
@@ -357,6 +372,7 @@ def create_server_app(
     telemetry_sink = _gates.telemetry_sink
 
     control_plane = _build_control_plane(config)
+    gateway_logins = _build_gateway_logins(config, control_plane)
     # The shared ``ControlPlane`` Protocol intentionally omits the resume-only
     # ``token_store`` method (kept out of the public Protocol so embedders can
     # ship plane backends without resume support).  Concrete plane engines we
@@ -574,6 +590,7 @@ def create_server_app(
         # leave expired rows in place), so both need the reaper to physically
         # prune past the retention cutoff. Schedule it unconditionally.
         reap_task = asyncio.create_task(sweep_control_plane_reap(config=config, control_plane=control_plane))
+        gateway_tasks = [] if gateway_logins is None else [asyncio.create_task(gateway_logins.keep_rechecking())]
         pam_task: asyncio.Task[None] | None = None
         with contextlib.suppress(ImportError):
             from provide.uterm.server.pam_integration import run_pam_integration
@@ -619,6 +636,7 @@ def create_server_app(
                 approval_sweep_task,
                 sweep_task,
                 boot_task,
+                *gateway_tasks,
             )
             # coverage.py on Python 3.11 mis-tracks this async-generator resume after
             # the awaited cancel_and_drain (covered on 3.12+; run by every app-shutdown test).
@@ -655,6 +673,7 @@ def create_server_app(
     app.state.uterm_api_key_store = api_key_store
     app.state.uterm_graphical_targets = graphical_targets
     app.state.uterm_idp = idp
+    app.state.uterm_gateway_logins = gateway_logins
     app.state.uterm_startup_time = time.time()
 
     @app.get("/api/durability/capabilities", dependencies=[Depends(_require_authenticated)])

@@ -101,6 +101,22 @@ infrastructure, capture lifecycle checks, store concurrency, or deadline
 control are defined by `spec/fanout_security_scenarios.json` and executed by
 `scripts/run_fanout_security_scenarios.py`.
 
+## Logging in through an SSH gateway
+
+The design, and what every port is held to, is in
+[`docs/ard-ssh-gateway-login.md`](./ard-ssh-gateway-login.md). A server without
+`[[auth.gateways]]` has none of these routes.
+
+| Route | Credential | Answer |
+|---|---|---|
+| `POST /api/gateway/key` | pass, `act` `key` | `{"known": bool}` |
+| `GET /api/gateway/sessions` | pass, `act` `sessions` | `subject`, `role`, `sessions` |
+| `WS /ws/browser/{id}/term` | pass, `act` `open`, `sid` | the terminal; closed with 4403 when the key ends |
+| `GET`, `POST /api/ssh-keys`, `DELETE /api/ssh-keys/{fingerprint}` | an ordinary login | the registered keys |
+
+A pass is `Authorization: UtermGateway TOKEN`; the corpora are `gatewaypass`,
+`sshkeys` and `gatewaylogin`.
+
 ## Hijack control
 
 This table recorded a Cloudflare divergence that had stopped being true: it

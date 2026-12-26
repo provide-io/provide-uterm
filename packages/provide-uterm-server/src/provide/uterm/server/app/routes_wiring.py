@@ -54,6 +54,15 @@ def install_routers(
     # through) because it reveals the effective security config.
     app.include_router(create_health_router(require_authenticated=require_authenticated))
     app.include_router(create_api_router(), dependencies=[Depends(require_authenticated)])
+    gateway_logins = getattr(app.state, "uterm_gateway_logins", None)
+    if gateway_logins is not None:
+        from provide.uterm.server.app.gateways import GatewaySocketGuard
+        from provide.uterm.server.routes.gateway import create_gateway_router
+        from provide.uterm.server.routes.ssh_keys import create_ssh_keys_router
+
+        app.include_router(create_gateway_router(), dependencies=[Depends(require_authenticated)])
+        app.include_router(create_ssh_keys_router(), dependencies=[Depends(require_authenticated)])
+        app.add_middleware(GatewaySocketGuard, logins=gateway_logins)
     app.include_router(create_approvals_router(), dependencies=[Depends(require_authenticated)])
     # Graphical-target CRUD is gated by capability + tenant scope inside each
     # handler; require_authenticated ensures a resolved principal is present.

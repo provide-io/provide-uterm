@@ -103,9 +103,12 @@ def parse_public_key(line: str) -> PublicKey:
 def clean_name(text: str) -> str | None:
     """*text* without the spaces around it, or None if it cannot name anything."""
     name = text.strip(" ")
-    if not name or len(name) > MAX_KEY_NAME_CHARS or without_controls(name) != name or not _is_text(name):
-        return None
-    return name
+    return name if is_plain_text(name, MAX_KEY_NAME_CHARS) else None
+
+
+def is_plain_text(text: str, max_chars: int) -> bool:
+    """Whether *text* can name something: not empty, not too long, no controls, no space around it."""
+    return 0 < len(text) <= max_chars and text == text.strip(" ") == without_controls(text) and _is_text(text)
 
 
 def without_controls(text: str) -> str:

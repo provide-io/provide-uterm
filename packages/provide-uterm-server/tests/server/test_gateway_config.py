@@ -20,9 +20,11 @@ from provide.uterm.server.config import config_from_mapping, default_server_conf
 from provide.uterm.server.config_schema import ServerBindConfig
 from provide.uterm.server.config_schema_gateway import GatewayConfig
 
-TESTDATA = Path(__file__).parents[3] / "provide-uterm-ts" / "testdata"
-KEYS = json.loads((TESTDATA / "gatewaypass_golden.json").read_text("utf-8"))["keys"]
-STARTUP = json.loads((TESTDATA / "gatewaylogin_golden.json").read_text("utf-8"))["startup"]
+PACKAGES = Path(__file__).parents[3]
+KEYS = json.loads((PACKAGES / "provide-uterm-ts" / "testdata" / "gatewaypass_golden.json").read_text("utf-8"))["keys"]
+STARTUP = json.loads((PACKAGES / "provide-uterm-ts" / "testdata" / "gatewaylogin_golden.json").read_text("utf-8"))[
+    "startup"
+]
 PUBLIC = "https://uterm.example.com"
 
 

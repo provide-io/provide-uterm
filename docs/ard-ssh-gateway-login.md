@@ -155,6 +155,20 @@ ordinary principal and every ordinary rule applies: visibility, tenant, roles,
 leases, policies, `ushell` for admins alone. `claims` carries `gateway` and
 `ssh_key` for audit and policy webhooks. A share link counts for nothing here.
 
+What the corpus `gatewaylogin` holds every port to, step by step:
+
+- The pass is judged before every other way to log in, the shortcut for browser
+  tests included, and never shown to an identity provider: not when the request
+  comes, nor later for what the person types.
+- The answer of `sessions` is `subject`, `role` (what is left of it at this
+  gateway) and `sessions`, each `session_id` and `display_name`, in the order of
+  the ids' code points. At the two other doors a key that opens nothing is a
+  refusal like any other. The doors do not open to an ordinary login: 401.
+- A session the person may not open and one that does not exist end the socket in
+  the same way, as they do for anybody who is signed in.
+- 429 has the body `{"detail":"too many requests"}`; on the socket it comes before
+  the upgrade, like 401.
+
 ## Who a key stands for
 
 A registered key holds: fingerprint, public key, type, a name, subject, tenant,
@@ -163,13 +177,22 @@ role, when it was added and by whom, when it was last used, an optional expiry.
 - **A person adds their own key** while signed in in the ordinary way. A share
   link, an API key, a role confined to one session and a gateway cannot. The key
   takes subject, tenant and role from that sign-in.
+  What makes a sign-in an ordinary one is the section `sign_ins` of the corpus: a
+  token narrowed to some scopes is none either. No tenant is a tenant of its own,
+  also for an admin.
 - **The role follows the person.** Each later ordinary sign-in of the same
-  subject and tenant updates role and `last_seen` of their keys. A key whose
+  subject and tenant, which is any request they make while signed in, updates role
+  and `last_seen` of their keys: a new role at once, `last_seen` once a minute at
+  most. Using the key does not count, nor does an API key. A key whose
   person has not signed in for `ssh_key_max_idle_days` is refused until they do,
   and the banner says so. Without this a key would outlive the account behind it.
 - **An admin adds a key for somebody else** or for a program, with subject and
   role, in the admin's own tenant, and with an expiry of at most 365 days in
-  place of the idle limit. The role is at most the admin's.
+  place of the idle limit. The role is at most the admin's. Such a key is only
+  ever lowered to the role its subject signs in with, never raised. All three of
+  `subject`, `role` and `expires_in_s` are given, or none; the last is a whole
+  number from 60. A subject is 1 to 256 characters under the rules of a name, and
+  never `anonymous`, a share link or an API key.
 - **Never more than operator** through a gateway, unless it has `allow_admin`.
 - A fingerprint is registered once per server: 409 for a second time, without
   saying whose it is. At most 20 keys per subject, 100,000 per server.
@@ -191,11 +214,19 @@ role, when it was added and by whom, when it was last used, an optional expiry.
 | `POST /api/ssh-keys` | signed in | `public_key`, `name`; an admin also `subject`, `role`, `expires_in_s` |
 | `DELETE /api/ssh-keys/{fingerprint}` | the person, an admin of the tenant | ends its connections; 404 for anybody else |
 
+A key is shown with everything it holds and with `refused`: null while it is good,
+else `idle_key` or `expired_key`. A field that is not in the table is an error, and
+so is a body that is not `application/json`, which a form on another page could send.
+
 ## Ending a connection
 
 The server keeps the key with each socket opened through a gateway. When the key
 is removed, expires, passes the idle limit, or its role changes, it closes the
-sockets within a second with code 4403, and any lease held through them ends. The
+sockets within a second with code 4403, and any lease held through them ends. A key
+that was removed and registered again is another key. From that moment nothing more
+is read from the socket or sent to it, whether or not the other end answers the
+close. The role that counts is the one left at this gateway: a rise that it caps
+anyway ends nothing. The reason is one of the four in the corpus. The
 gateway prints the reason and does not reconnect after 4403. After other closes
 it reconnects as before, with a new pass each time.
 
@@ -215,6 +246,10 @@ it reconnects as before, with a new pass each time.
 `ssh_key.add`, `ssh_key.remove`, `gateway.login`, `gateway.refused` and
 `gateway.closed`, each with gateway, fingerprint, address, and subject where one
 is known, and the reason for a refusal. A pass never appears in any log.
+`gateway.login` is written at the doors `sessions` and `open`, which `act` tells
+apart; `gateway.closed` only when the server ends a connection because of its key.
+A request with a pass away from the doors is `no_door`, and nothing it says is
+written down. The words for each reason are those of the corpora.
 
 ## What goes
 
