@@ -114,8 +114,10 @@ def _let_stand(st: WorkerTermState, ws: WebSocket, arrival: int, *, is_tunnel_wo
     st.worker_ws = ws
     st.worker_arrival = arrival
     st.is_tunnel_worker = is_tunnel_worker
+    if replaced is ws:
+        return None
     st.ownership_generation += 1
-    return None if replaced is ws else replaced
+    return replaced
 
 
 async def _tell_whose_it_is(worker_id: str, ws: WebSocket, lease: HijackLease) -> None:
@@ -248,8 +250,11 @@ class ConnectionManager:
                             raise WorkerReplacedError(worker_id)
                         st.events = deque(st.events, maxlen=hub._event_deque_maxlen)
                         lease = st.lease
-                        lease_ended = any(lease.expire(time.monotonic())) and lease.is_idle
-                        st.apply_lease(lease)
+                        expired = any(lease.expire(time.monotonic()))
+                        if expired:
+                            st.apply_lease(lease)
+                            st.ownership_generation += 1
+                        lease_ended = expired and lease.is_idle
                         to_pause = not lease.is_idle and not is_tunnel_worker
                         if not to_pause:
                             replaced = _let_stand(st, ws, arrival, is_tunnel_worker=is_tunnel_worker)

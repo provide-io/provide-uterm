@@ -374,6 +374,37 @@ class TestRegisterWorkerOwnershipFencing:
         async with hub._lock:
             assert hub.registry._workers["w-epoch"].ownership_generation == 6
 
+    async def test_reregister_same_ws_no_hijack_keeps_generation(self) -> None:
+        """Re-registering the CURRENT ws without any hijack does not bump the epoch."""
+        hub = TermHub()
+        ws = _ws()
+        st = WorkerTermState()
+        st.worker_ws = ws
+        st.ownership_generation = 5
+        await _put_state(hub, "w-idem", st)
+
+        result = await hub.connection_mgr.register_worker("w-idem", ws)
+
+        assert result is False
+        async with hub._lock:
+            assert hub.registry._workers["w-idem"].ownership_generation == 5
+
+    async def test_reregister_same_ws_after_expired_lease_bumps_generation(self) -> None:
+        """Same ws but an expired lease still changes the epoch."""
+        hub = TermHub()
+        ws = _ws()
+        st = WorkerTermState()
+        st.worker_ws = ws
+        st.hijack_session = _hijack(lease_expires_at=time.monotonic() - 1.0)
+        st.ownership_generation = 5
+        await _put_state(hub, "w-samews", st)
+
+        result = await hub.connection_mgr.register_worker("w-samews", ws)
+
+        assert result is True
+        async with hub._lock:
+            assert hub.registry._workers["w-samews"].ownership_generation == 6
+
     async def test_reregister_same_ws_does_not_close_it(self) -> None:
         """A connection that is registered twice replaces no other."""
         hub = TermHub()

@@ -81,7 +81,7 @@ async def test_a_worker_is_told_to_pause_before_it_stands(leases: dict[str, floa
     # Whoever may type is served by the worker that stands: this one was not yet.
     assert newcomer.stood_when_told == [False]
     assert state.worker_ws is newcomer
-    assert state.ownership_generation == generation + 1
+    assert state.ownership_generation > generation
     # The lease lives on, but for the part of it that has expired.
     assert (state.hijack_session is not None) == (leases.get("rest_s", -1) > 0)
     assert state.hijack_owner is (owner if leases.get("dashboard_s", -1) > 0 else None)
