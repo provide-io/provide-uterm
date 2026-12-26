@@ -290,7 +290,7 @@ describe("a session's life", () => {
     const answer = await ask(serve(), "POST", "/api/sessions", { session_id: "s2", connector_type: "teapot" });
     expect(answer.status).toBe(422);
     expect(answer.body.detail).toMatch(
-      /^connector_type must be one of \['.+', 'telnet', 'websocket'\], got: 'teapot'$/,
+      /^connector_type must be one of \['.+', 'telnet', 'ushell', 'websocket'\], got: 'teapot'$/,
     );
   });
 
