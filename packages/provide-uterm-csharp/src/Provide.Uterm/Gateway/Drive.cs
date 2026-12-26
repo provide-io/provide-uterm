@@ -124,6 +124,7 @@ public static class GatewayDrive
             if (++lost > options.MaxReconnects) return;
             await client.WriteAsync(Reconnecting, ct).ConfigureAwait(false);
             await Task.WhenAny(client.Gone, Task.Delay(options.ReconnectDelay, ct)).ConfigureAwait(false);
+            if (client.Gone.IsCompleted) return;
             ct.ThrowIfCancellationRequested();
         }
     }
