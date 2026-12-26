@@ -167,7 +167,7 @@ def _lease(client: TestClient, who: dict[str, str]) -> str:
     return str(taken.json()["hijack_id"])
 
 
-@pytest.mark.parametrize("how", ["heartbeat", "send"])
+@pytest.mark.parametrize("how", ["heartbeat", "send", "step"])
 def test_a_newer_sign_in_that_uses_a_lease_carries_it_over(client: TestClient, how: str) -> None:
     with worker_of(client, "s1", "hijack") as worker:
         began = time.monotonic()
@@ -191,9 +191,9 @@ def test_a_newer_sign_in_that_uses_a_lease_carries_it_over(client: TestClient, h
         ("send", {"name": "boss", "role": "admin"}),
         ("heartbeat", {"name": "root", "role": "admin", "tenant_id": "acme"}),
         ("heartbeat", {"name": "root", "role": "viewer"}),
-        ("step", {"name": "root", "role": "admin"}),
+        ("step", {"name": "boss", "role": "admin"}),
     ],
-    ids=["another person", "another person sends", "of another tenant", "who may no more", "a step"],
+    ids=["another person", "another person sends", "of another tenant", "who may no more", "another person steps"],
 )
 def test_nobody_else_carries_it_over(client: TestClient, how: str, newer: dict[str, Any]) -> None:
     with worker_of(client, "s1", "hijack") as worker:

@@ -141,11 +141,12 @@ describe("a lease", () => {
     status === 200 && step > 0 && ["another person", "somebody of the same name in another tenant"].includes(scenario)
       ? 409
       : status;
-  /** The rule is that a step is a use like the others, which the corpus does not say yet. */
-  const lastsHere = (how: string, endsInS: number | undefined, lastsS: number | null): number | null =>
-    how === "step" ? (endsInS as number) : lastsS;
+  /** What there is to do with a lease here: no session has a graphical console. */
+  const leases = golden.leases
+    .map(({ name, steps }) => ({ name, steps: steps.filter(({ how }) => !how.startsWith("gui/")) }))
+    .filter(({ steps }) => steps.length > 1);
 
-  it.each(golden.leases)("lasts as long as the newest sign-in of whoever took it: $name", async ({ name, steps }) => {
+  it.each(leases)("lasts as long as the newest sign-in of whoever took it: $name", async ({ name, steps }) => {
     const app = deployment({ expires_at: undefined });
     await app.worker();
     let hijackId = "";
@@ -154,16 +155,16 @@ describe("a lease", () => {
       if (by === null) {
         await changeLinks(app);
       } else {
+        const isRead = how.startsWith("snapshot") || how === "events";
         const response = await app.ask(`/worker/s1/hijack/${how === "acquire" ? how : `${hijackId}/${how}`}`, {
-          method: "POST",
+          ...(isRead ? {} : { method: "POST", body: how === "send" ? { keys: "x" } : { lease_s: 3600 } }),
           token: await signIn(by.subject, by.role, by.tenant, by.ends_in_s),
-          body: how === "send" ? { keys: "x" } : { lease_s: 3600 },
           headers: by.link === null ? {} : { Cookie: `uterm_tunnel_s1=${TOKENS[by.link]}` },
         });
         expect([how, response.status]).toEqual([how, statusHere(name, index, status)]);
         hijackId ||= ((await response.json()) as { hijack_id: string }).hijack_id;
       }
-      lasts = lastsHere(how, by?.ends_in_s, lastsS);
+      lasts = lastsS;
       expect(await isHeld(app)).toBe(lasts !== null);
     }
     if (lasts === null) {

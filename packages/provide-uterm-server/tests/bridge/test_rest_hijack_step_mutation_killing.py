@@ -322,6 +322,7 @@ async def test_send_failure_returns_exact_409_body(logger_recorder: _LoggerRecor
 
 async def test_success_sends_exact_frame_and_returns_exact_dict(
     logger_recorder: _LoggerRecorder,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The full success path, with a real (non-``"unknown"``) client host so
     a wrong ``_client_id`` computation is observable in the ``logger.info``
@@ -348,8 +349,11 @@ async def test_success_sends_exact_frame_and_returns_exact_dict(
     fresh_expiry = 777.0
     hub = _Hub(allowed=True, session=hs, send_result=(True, None), fresh_expiry=fresh_expiry)
 
+    carried: list[Any] = []
+    monkeypatch.setattr(rest, "carry_over", lambda *args: carried.append(args))
     result = await _hijack_step(hub, http_request, WORKER_ID, HIJACK_ID)
 
+    assert carried == [(http_request, WORKER_ID, HIJACK_ID)]
     assert result == {
         "ok": True,
         "worker_id": WORKER_ID,

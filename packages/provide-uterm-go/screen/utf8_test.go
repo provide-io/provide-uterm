@@ -145,3 +145,14 @@ func TestUTF8DecoderAnySplitDecodesAsTheWhole(t *testing.T) {
 		}
 	}
 }
+
+// What is still held at the end is one U+FFFD, and the decoder begins anew.
+func TestTheEndOfAnIncrementalDecoder(t *testing.T) {
+	d := &UTF8Decoder{}
+	if got := d.Decode([]byte("a\xe2\x82")) + d.End(); got != "a\ufffd" {
+		t.Errorf("got %q", got)
+	}
+	if got := d.Decode([]byte("\xac")) + d.End(); got != "\ufffd" {
+		t.Errorf("afterwards %q", got)
+	}
+}

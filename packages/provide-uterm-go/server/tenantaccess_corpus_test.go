@@ -182,6 +182,7 @@ func TestTenantListsCorpus(t *testing.T) {
 	var lists map[string]struct {
 		Listed     []string
 		Owners     map[string]*string
+		Tenants    map[string]*string
 		BulkDelete int `json:"bulk_delete"`
 		Deleted    []string
 	}
@@ -198,23 +199,22 @@ func TestTenantListsCorpus(t *testing.T) {
 			TenantID *string `json:"tenant_id"`
 		}
 		_ = json.Unmarshal(ts.do("GET", "/api/sessions", "", who).Body.Bytes(), &records)
-		listed, owners := []string{}, map[string]*string{}
+		listed, owners, tenants := []string{}, map[string]*string{}, map[string]*string{}
 		for _, one := range records {
 			listed = append(listed, one.ID)
-			owners[one.ID] = one.Owner
+			owners[one.ID], tenants[one.ID] = one.Owner, one.TenantID
 			single := decode(t, ts.do("GET", "/api/sessions/"+one.ID, "", who).Body.Bytes())
 			if owner, _ := single["owner"].(string); (one.Owner != nil) != (single["owner"] != nil) || one.Owner != nil && owner != *one.Owner {
 				t.Errorf("%s: %s is %v's in the list and %v's by itself", name, one.ID, one.Owner, single["owner"])
 			}
-			// Whoever only watches learns no more of whose it is.
-			if tenant := ts.reg.defs[one.ID].TenantID; tenant != nil && *tenant != who["X-Tenant"] && who["X-Subject"] != "root" &&
-				(one.TenantID != nil || single["tenant_id"] != nil) {
-				t.Errorf("%s is told of which tenant %s is", name, one.ID)
+			if tenant, _ := single["tenant_id"].(string); (one.TenantID != nil) != (single["tenant_id"] != nil) || one.TenantID != nil && tenant != *one.TenantID {
+				t.Errorf("%s: %s is of %v in the list and of %v by itself", name, one.ID, one.TenantID, single["tenant_id"])
 			}
 		}
 		slices.Sort(listed)
-		if !reflect.DeepEqual(listed, want.Listed) || !reflect.DeepEqual(owners, want.Owners) {
-			t.Errorf("%s: lists %v of %v, want %v of %v", name, listed, owners, want.Listed, want.Owners)
+		if !reflect.DeepEqual(listed, want.Listed) || !reflect.DeepEqual(owners, want.Owners) || !reflect.DeepEqual(tenants, want.Tenants) {
+			t.Errorf("%s: lists %v of %v in %v, want %v of %v in %v",
+				name, listed, owners, tenants, want.Listed, want.Owners, want.Tenants)
 		}
 		status := ts.do("DELETE", "/api/sessions", `{"filter":{}}`, who).Code
 		deleted := append([]string{}, ts.reg.deleted...)

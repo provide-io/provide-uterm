@@ -62,6 +62,7 @@ func withoutPeople(event map[string]any) map[string]any {
 	data = copyMap(data)
 	delete(data, "owner")
 	delete(data, "principal")
+	delete(data, "tenant_id")
 	out["data"] = data
 	return out
 }
