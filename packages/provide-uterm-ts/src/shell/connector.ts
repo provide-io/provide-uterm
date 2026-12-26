@@ -20,7 +20,7 @@ import { pyRepr } from "../pycompat/index.ts";
 import { shellCommands } from "./commands.ts";
 import { type AnimatedResult, CommandDispatcher, type ShellCommand } from "./dispatcher.ts";
 import { SHELL_COMMAND_HELP, SHELL_HELP } from "./help.ts";
-import { LineBuffer } from "./line-buffer.ts";
+import { CTRL_C, LineBuffer } from "./line-buffer.ts";
 import { BANNER, CLEAR_SCREEN, PROMPT } from "./output.ts";
 import { type Send, sendByFetch } from "./web.ts";
 
@@ -35,6 +35,8 @@ export interface UshellOptions {
   commands?: Readonly<Record<string, ShellCommand>> | undefined;
   /** What `env` lists. */
   context?: Readonly<Record<string, string>> | undefined;
+  /** Told that something waits to be polled, for a host that does not go on asking. */
+  ready?: (() => void) | undefined;
   /** Wall clock in seconds. */
   now?: (() => number) | undefined;
 }
@@ -43,6 +45,7 @@ export interface UshellOptions {
 export class UshellConnector implements SessionConnector {
   readonly #sessionId: string;
   readonly #now: () => number;
+  readonly #ready: () => void;
   readonly #dispatcher: CommandDispatcher;
   readonly #buffer = new LineBuffer();
   /** Ends what runs when the session does. */
@@ -53,12 +56,15 @@ export class UshellConnector implements SessionConnector {
   /** The lines typed so far, each run after the one before it. */
   #lines: Promise<void> = Promise.resolve();
   #animation: AbortController | undefined;
+  /** What an animation drew, which goes with it if nobody has seen it. */
+  readonly #drawn = new WeakSet<WorkerMessage>();
   /** The last output, which is what somebody who comes later sees. */
   #lastScreen = "";
 
   constructor(sessionId: string, options: UshellOptions = {}) {
     this.#sessionId = sessionId;
     this.#now = options.now ?? (() => Date.now() / 1000);
+    this.#ready = options.ready ?? (() => undefined);
     const make = options.send ?? sendByFetch;
     const send: Send = (request) => make({ ...request, signal: AbortSignal.any([request.signal, this.#over.signal]) });
     this.#dispatcher = new CommandDispatcher({
@@ -71,13 +77,14 @@ export class UshellConnector implements SessionConnector {
 
   async start(): Promise<void> {
     this.#connected = true;
-    this.#pending.push(this.#hello("open"), this.#term(BANNER + PROMPT));
+    this.#push(this.#hello("open"));
+    this.#push(this.#term(BANNER + PROMPT));
   }
 
   async stop(): Promise<void> {
     this.#connected = false;
     this.#over.abort(new Error("the session ended"));
-    this.#animation?.abort();
+    this.#stopAnimation();
   }
 
   isConnected(): boolean {
@@ -108,24 +115,39 @@ export class UshellConnector implements SessionConnector {
     if (!this.#connected) {
       return;
     }
+    if (line === CTRL_C) {
+      this.#stopAnimation();
+    }
     const result = await this.#dispatcher.dispatch(line);
     if (Array.isArray(result)) {
       for (const text of result) {
         this.#show(text);
       }
     } else {
-      this.#animation?.abort();
+      this.#stopAnimation();
       this.#animation = new AbortController();
       void this.#play(result, this.#animation.signal);
     }
   }
 
-  #show(text: string): void {
+  #show(text: string): WorkerMessage {
     this.#lastScreen = text;
-    this.#pending.push(this.#term(text));
+    return this.#push(this.#term(text));
   }
 
-  /** Play to the end, or until another animation takes its place. */
+  #push(message: WorkerMessage): WorkerMessage {
+    this.#pending.push(message);
+    this.#ready();
+    return message;
+  }
+
+  /** End the animation, if there is one. Whoever ends it has the prompt or the next frames to show. */
+  #stopAnimation(): void {
+    this.#animation?.abort();
+    this.#pending = this.#pending.filter((message) => !this.#drawn.has(message));
+  }
+
+  /** Play to the end, or until somebody ends it. */
   async #play({ frames, fps, loop }: AnimatedResult, stopped: AbortSignal): Promise<void> {
     const wait = () =>
       new Promise<void>((resolve) => {
@@ -143,12 +165,12 @@ export class UshellConnector implements SessionConnector {
           await wait();
         } while (this.#pending.length >= MAX_PENDING && !stopped.aborted);
         if (stopped.aborted) {
-          break;
+          return;
         }
-        this.#show(frame);
+        this.#drawn.add(this.#show(frame));
       }
-    } while (loop && !stopped.aborted);
-    this.#pending.push(this.#term(PROMPT));
+    } while (loop);
+    this.#push(this.#term(PROMPT));
   }
 
   /** The shell is always interactive: of a lease's actions it takes no note. */
