@@ -28,6 +28,7 @@ use server_support::{config, object, token, within, TestServer, WORKER_TOKEN};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
+use tokio::time::timeout;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
@@ -327,14 +328,29 @@ async fn a_console_is_relayed_both_ways() {
     assert_eq!(close_of(&mut socket).await, (1000, "eof".to_owned()));
 }
 
-#[tokio::test]
-async fn a_viewer_who_leaves_ends_the_connection() {
-    let (_server, socket, mut console) = watching().await;
-    drop(socket);
+/// A console whose picture stands still is dropped at once, not when it next has
+/// something to show.
+async fn dropped(console: &mut TcpStream) {
     let mut rest = Vec::new();
     // An end or a reset; not silence.
-    let _ = within(console.read_to_end(&mut rest)).await;
-    assert!(rest.is_empty());
+    let ended = timeout(Duration::from_secs(3), console.read_to_end(&mut rest)).await;
+    assert!(ended.is_ok(), "the connection is still there");
+    assert!(rest.is_empty(), "{rest:?}");
+}
+
+#[tokio::test]
+async fn a_viewer_who_leaves_ends_the_connection() {
+    for politely in [true, false] {
+        let (server, mut socket, mut console) = watching().await;
+        if politely {
+            assert!(socket.close(None).await.is_ok());
+        }
+        drop(socket);
+        dropped(&mut console).await;
+        // Nothing of it holds up the server either.
+        let stopped = timeout(Duration::from_secs(3), server.stop()).await;
+        assert!(stopped.is_ok(), "politely: {politely}");
+    }
 }
 
 #[tokio::test]
@@ -424,9 +440,7 @@ async fn what_was_pressed_is_let_go_of_when_the_viewer_leaves() {
         }
         drop(socket);
         assert_eq!(hear(&mut console, LET_GO.len()).await, LET_GO);
-        let mut rest = Vec::new();
-        let _ = within(console.read_to_end(&mut rest)).await;
-        assert!(rest.is_empty(), "{rest:?}");
+        dropped(&mut console).await;
     }
 }
 
