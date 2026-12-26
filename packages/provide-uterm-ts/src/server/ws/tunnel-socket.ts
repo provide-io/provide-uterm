@@ -65,23 +65,17 @@ class TunnelAgent implements WorkerSocket {
 /** Who is to serve which session. */
 export interface TunnelArrival {
   workerId: string;
-  /** Whether what it brought is good for this very session. */
-  admitted: boolean;
   arrival: number;
   /** Told when the program is there, and when none is any more. */
   onConnected: (connected: boolean) => void;
 }
 
-/** Attach the program that shares a session for as long as it stays connected. */
+/** Attach the program that shares a session, and was let in, for as long as it stays connected. */
 export async function serveTunnel(
   hub: SessionHub,
   connection: SocketConnection,
-  { workerId, admitted, arrival, onConnected }: TunnelArrival,
+  { workerId, arrival, onConnected }: TunnelArrival,
 ): Promise<void> {
-  if (!admitted) {
-    connection.close(1008, "authentication required");
-    return;
-  }
   const agent = new TunnelAgent(connection);
   let joined = false;
   try {

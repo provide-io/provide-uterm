@@ -36,7 +36,14 @@ import { coerceServerConfig, SERVER_CONFIG_DEFAULTS, type SecurityPosture } from
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { type AuditChainSettings, AuditLog } from "./audit-log.ts";
 import { EventStreams } from "./event-streams.ts";
-import { type AppServices, type FeatureRoute, refusal, type Stop } from "./feature.ts";
+import {
+  type AppServices,
+  type FeatureRoute,
+  refusal,
+  type Stop,
+  UNAUTHENTICATED,
+  unauthenticated,
+} from "./feature.ts";
 import { FEATURES } from "./features.ts";
 import type { GatewayLogins } from "./gateway-login.ts";
 import { gatewayLoginsOf } from "./gateways.ts";
@@ -48,7 +55,6 @@ import { identityProviderFor, type RequestAuthSettings, requestCaller, upgradeCa
 import { loggedRequest } from "./request-log.ts";
 import { matchesShape } from "./route-binding.ts";
 import { featureRoutes, isAt, pathParams, type ServerRoute, SOCKET_ROUTES } from "./server-routes.ts";
-import { UNAUTHENTICATED } from "./session-access.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionLifecycle } from "./session-lifecycle.ts";
 import type { SessionRegistry } from "./session-registry.ts";
@@ -292,7 +298,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     }
     if (known.principal.subject_id === ANONYMOUS_SUBJECT) {
       options.hub.store.metric("auth_failures_ws_total");
-      return refusal(401, UNAUTHENTICATED, { "WWW-Authenticate": "Bearer" });
+      return unauthenticated();
     }
     const socket = FEATURE_SOCKETS.find((one) => matchesShape(url.pathname, one.template));
     if (socket === undefined) {
@@ -304,7 +310,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       return socket.open(services, call);
     }
     const visit = visitAt(socket.door, call);
-    const opened = socket.open(services, { ...call, visit });
+    const opened = await socket.open(services, { ...call, visit });
     if (opened instanceof Response) {
       return opened;
     }

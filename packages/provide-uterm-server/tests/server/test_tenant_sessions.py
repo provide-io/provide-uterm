@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from starlette.routing import Mount
-from starlette.testclient import TestClient
+from starlette.testclient import TestClient, WebSocketDenialResponse
 from starlette.websockets import WebSocketDisconnect
 
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
@@ -248,6 +248,24 @@ def test_a_tunnel_is_revoked_by_its_own_tenant(client: TestClient) -> None:
     assert not client.app.state.uterm_tunnel_invites
 
 
+@pytest.mark.parametrize(("gone", "tenant"), [(False, "acme"), (True, None)])
+def test_the_record_of_a_revocation_names_the_tenant_of_the_session(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, gone: bool, tenant: str | None
+) -> None:
+    """Of a session that has ended nobody knows any more whose it was."""
+    tunnel_id = client.post("/api/tunnels", json={}, headers=ALICE).json()["tunnel_id"]
+    if gone:
+        assert client.delete(f"/api/sessions/{tunnel_id}", headers=BOSS).status_code == 200
+    written: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        "provide.uterm.server.routes.tunnels.audit_event", lambda action, **said: written.append((action, said))
+    )
+    assert client.delete(f"/api/tunnels/{tunnel_id}/tokens", headers=ALICE).status_code == 200
+    [(action, said)] = written
+    assert (action, said["session_id"], said["tenant_id"]) == ("tunnel.tokens.revoke", tunnel_id, "acme")
+    assert said["session_tenant_id"] == tenant
+
+
 # -- profiles ----------------------------------------------------------------
 
 _PROFILE = {"name": "p", "connector_type": "ssh", "host": "192.0.2.1"}
@@ -293,12 +311,9 @@ def test_nobody_says_whose_a_profile_is(client: TestClient) -> None:
 @pytest.mark.parametrize("session_id", ["acmes", "acmes-operators", NOWHERE])
 def test_no_socket_opens_to_another_tenant(client: TestClient, session_id: str, who: str) -> None:
     with worker_of(client, session_id):
-        with (
-            pytest.raises(WebSocketDisconnect) as closed,
-            client.websocket_connect(f"/ws/browser/{session_id}/term", headers=OUTSIDERS[who]) as browser,
-        ):
-            browser.receive_text()
-        assert (closed.value.code, closed.value.reason) == (1008, "insufficient privileges")
+        with pytest.raises(WebSocketDenialResponse) as refused:
+            client.websocket_connect(f"/ws/browser/{session_id}/term", headers=OUTSIDERS[who]).__enter__()
+        assert (refused.value.status_code, refused.value.json()) == (403, {"detail": "insufficient privileges"})
 
 
 @pytest.mark.parametrize("who", OUTSIDERS)

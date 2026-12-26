@@ -141,9 +141,9 @@ export function known(subject: string, roles: string[], scope?: string): ServerP
 /** What the workers' token is wherever the harness connects one. */
 export const WORKER_TOKEN = "worker-token"; // pragma: allowlist secret
 
-/** Connect a worker to `hub`, which was made with `token`. */
-export async function joinWorker(hub: SessionHub, workerId = "w1", token = WORKER_TOKEN): Promise<FakeSocket> {
-  const socket = new FakeSocket().serve((connection) => serveWorker(hub, workerId, connection, `Bearer ${token}`));
+/** Connect a worker to `hub`. */
+export async function joinWorker(hub: SessionHub, workerId = "w1"): Promise<FakeSocket> {
+  const socket = new FakeSocket().serve((connection) => serveWorker(hub, workerId, connection));
   await settled();
   return socket;
 }

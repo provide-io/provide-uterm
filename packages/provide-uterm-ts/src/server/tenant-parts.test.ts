@@ -22,6 +22,12 @@ function served(document: Record<string, unknown> = {}, sessions: readonly Recor
 
 type Served = ReturnType<typeof served>;
 
+/** What `who` is answered who asks for a socket at `path` and gets none. */
+async function unopened({ app }: Served, path: string, who: string) {
+  const answer = await app.upgrade(new Request(`http://127.0.0.1${path}`, { headers: asPerson(who) }));
+  return answer instanceof Response ? { status: answer.status, body: await answer.text() } : undefined;
+}
+
 /** A browser of `who` at a session. */
 async function browser(server: Served, sessionId: string, who: string): Promise<FakeSocket> {
   const socket = (await converse(server, `/ws/browser/${sessionId}/term`, asPerson(who))) as FakeSocket;
@@ -31,6 +37,10 @@ async function browser(server: Served, sessionId: string, who: string): Promise<
 
 /** What it was told first: who it is there, or why it is not. */
 async function greeted(server: Served, sessionId: string, who: string) {
+  const refused = await unopened(server, `/ws/browser/${sessionId}/term`, who);
+  if (refused !== undefined) {
+    return refused;
+  }
   const socket = await browser(server, sessionId, who);
   const [hello] = socket.of("hello");
   await socket.leave();
@@ -40,6 +50,17 @@ async function greeted(server: Served, sessionId: string, who: string) {
 describe("the sockets of a session", () => {
   const { sockets, adhoc, connections } = TENANTS;
   const [terminal, console] = [must(sockets[0], "the terminal"), must(sockets[1], "the console")];
+
+  it.each(sockets.slice(2))("$path: is for the program that runs the session", async ({ path, answers }) => {
+    const server = served();
+    for (const [sessionId, whose] of Object.entries(answers)) {
+      await joinWorker(server.hub, sessionId);
+      const door = path.replace("{worker_id}", sessionId);
+      for (const who of ASKING) {
+        expect([sessionId, who, await unopened(server, door, who)]).toEqual([sessionId, who, whose[who]]);
+      }
+    }
+  });
 
   it.each(Object.entries(terminal.answers))("%s: the terminal", async (sessionId, answers) => {
     const server = served();

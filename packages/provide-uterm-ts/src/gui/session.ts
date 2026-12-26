@@ -87,13 +87,10 @@ export class MemoryGraphicalSession implements GraphicalSession {
   }
 
   injectPointer(x: number, y: number, buttonMask: number): void {
-    const { width, height, pixels } = this.#framebuffer;
-    // Load-bearing in the reference rather than here: a negative index writes
-    // to the *end* of a Python bytearray and one past the end raises, where a
-    // typed array drops both silently. The guard is what makes the two agree,
-    // so it is carried over exactly — which is also why a couple of its
-    // spellings cannot be told apart from outside on this runtime.
-    if ((buttonMask & 1) === 0 || x < 0 || y < 0 || x >= width || y >= height) {
+    const { width, pixels } = this.#framebuffer;
+    // A point beside the screen would be one of another row. One above or below
+    // it is none at all: a typed array drops what is written outside of it.
+    if ((buttonMask & 1) === 0 || x < 0 || x >= width) {
       return;
     }
     const index = (y * width + x) * 4;
@@ -128,11 +125,10 @@ export function encodeRgbaPng(width: number, height: number, pixels: Uint8Array)
     throw new RangeError(`pixel buffer too short: need ${expected}, got ${pixels.length}`);
   }
 
-  // Filter type 0 (none) in front of every scanline, then the row itself.
+  // Filter type 0 (none), as it is all zeros, in front of every scanline.
   const rowLength = width * 4;
   const raw = new Uint8Array(height * (rowLength + 1));
   for (let y = 0; y < height; y += 1) {
-    raw[y * (rowLength + 1)] = 0;
     raw.set(pixels.subarray(y * rowLength, (y + 1) * rowLength), y * (rowLength + 1) + 1);
   }
 

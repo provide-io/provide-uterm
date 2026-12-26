@@ -15,8 +15,8 @@ policy to consult and the resolver fails closed: only a global admin may
 observe it. An operator explicitly opting in via
 ``auth.allow_adhoc_browser_observers`` widens that to operator/viewer. Each of
 those three outcomes is a different level of access to somebody's terminal, and
-the refusal is a ``WebSocketException`` with code 1008 -- the frontend routes on
-that code, so a changed code is a changed contract.
+the refusal is a ``WebSocketAuthDenied`` with status 403 -- whoever connects goes by
+that status, so a changed one is a changed contract.
 
 For a registered session the resolver defers twice, and both must happen: the
 authorization check gates access at all, and only then does the policy decide
@@ -31,13 +31,14 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import WebSocketException, status
+from fastapi import status
 
 from provide.uterm.server import authorization, create_server_app, default_server_config
 from provide.uterm.server.app import factory_impl
 from provide.uterm.server.auth import Principal
 from provide.uterm.server.models import AuthConfig
 from provide.uterm.server.policy import SessionPolicyResolver
+from provide.uterm.server.ws_denial import WebSocketAuthDenied
 
 _WORKER = "w1"
 
@@ -140,23 +141,23 @@ async def test_an_admin_of_one_session_is_no_admin_of_an_unregistered_worker(sco
     """The scope names a session, and an ad-hoc worker has none."""
     scoped = Principal(subject_id="guest", roles=frozenset({"admin"}), scopes=frozenset(), admin_session_scope=scope)
 
-    with pytest.raises(WebSocketException) as refusal:
+    with pytest.raises(WebSocketAuthDenied) as refusal:
         await _resolver(_app())(_ws(scoped), _WORKER)
 
-    assert refusal.value.code == status.WS_1008_POLICY_VIOLATION
+    assert refusal.value.status_code == status.HTTP_403_FORBIDDEN
     assert await _resolver(_app(allow_adhoc=True))(_ws(scoped), _WORKER) == "viewer"
 
 
 @pytest.mark.parametrize("role", ["operator", "viewer"])
 async def test_a_non_admin_is_refused_an_unregistered_worker_by_default(role: str) -> None:
-    """Failing closed is the default; the refusal code is what the frontend routes on."""
+    """Failing closed is the default; the refusal status is what the frontend routes on."""
     app = _app()
 
-    with pytest.raises(WebSocketException) as refusal:
+    with pytest.raises(WebSocketAuthDenied) as refusal:
         await _resolver(app)(_ws(_principal(role)), _WORKER)
 
-    assert refusal.value.code == status.WS_1008_POLICY_VIOLATION
-    assert refusal.value.reason == "insufficient privileges"
+    assert refusal.value.status_code == status.HTTP_403_FORBIDDEN
+    assert refusal.value.detail == "insufficient privileges"
 
 
 async def test_an_operator_opt_in_admits_an_operator_as_an_operator() -> None:
@@ -185,9 +186,9 @@ async def test_whoever_has_a_tenant_at_most_watches_an_unregistered_worker(role:
     """It is of no tenant, so it is of nobody who has one."""
     person = Principal(subject_id="someone", tenant_id="acme", roles=frozenset({role}))
 
-    with pytest.raises(WebSocketException) as refusal:
+    with pytest.raises(WebSocketAuthDenied) as refusal:
         await _resolver(_app())(_ws(person), _WORKER)
-    assert refusal.value.code == status.WS_1008_POLICY_VIOLATION
+    assert refusal.value.status_code == status.HTTP_403_FORBIDDEN
 
     ws = _ws(person)
     assert await _resolver(_app(allow_adhoc=True))(ws, _WORKER) == "viewer"
@@ -212,13 +213,13 @@ async def test_a_reader_who_is_refused_the_session_never_reaches_the_policy(
     """Two deferrals, in order. The policy must not be asked about a refused caller."""
     app, _authz, policy = _app_with(monkeypatch, can_read=False, session=MagicMock())
 
-    with pytest.raises(WebSocketException) as refusal:
+    with pytest.raises(WebSocketAuthDenied) as refusal:
         await _resolver(app)(_ws(_principal("viewer")), _WORKER)
 
     # Its own reason: this is a different refusal site from the ad-hoc guard,
     # and the frontend shows the text it is given.
-    assert refusal.value.code == status.WS_1008_POLICY_VIOLATION
-    assert refusal.value.reason == "insufficient privileges"
+    assert refusal.value.status_code == status.HTTP_403_FORBIDDEN
+    assert refusal.value.detail == "insufficient privileges"
     assert policy.asked == [], "a refused caller was still handed to the policy"
 
 
@@ -320,10 +321,10 @@ async def test_a_custom_provider_that_recognises_nobody_yields_an_anonymous_view
     monkeypatch.setattr(factory_impl, "build_identity_provider", lambda *a, **k: _RecognisesNobody())
     app = _app()
 
-    with pytest.raises(WebSocketException) as refusal:
+    with pytest.raises(WebSocketAuthDenied) as refusal:
         await _resolver(app)(_ws(None), _WORKER)
 
-    assert refusal.value.code == status.WS_1008_POLICY_VIOLATION
+    assert refusal.value.status_code == status.HTTP_403_FORBIDDEN
 
 
 async def test_a_custom_provider_principal_is_the_one_used(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -374,7 +375,7 @@ async def test_an_unrecognised_socket_falls_back_to_a_scopeless_anonymous_viewer
     monkeypatch.setattr(factory_impl, "Principal", _record)
     app = _app()
 
-    with pytest.raises(WebSocketException):
+    with pytest.raises(WebSocketAuthDenied):
         await _resolver(app)(_ws(None), _WORKER)
 
     assert {

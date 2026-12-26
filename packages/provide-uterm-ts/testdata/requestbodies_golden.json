@@ -830,6 +830,253 @@
       "path": "/worker/s1/input_mode",
       "status": 422,
       "value": "opened"
+    },
+    {
+      "detail": null,
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 200,
+      "value": "hijack"
+    },
+    {
+      "detail": null,
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 200,
+      "value": "open"
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack', got: ''",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 422,
+      "value": ""
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack', got: 'Open'",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 422,
+      "value": "Open"
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack', got: 'open\\n'",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 422,
+      "value": "open\n"
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack', got: ' open'",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 422,
+      "value": " open"
+    },
+    {
+      "detail": "input_mode must be 'open' or 'hijack', got: 'opened'",
+      "field": "input_mode",
+      "method": "POST",
+      "others": {
+        "connector_type": "shell"
+      },
+      "path": "/api/connect",
+      "status": 422,
+      "value": "opened"
+    },
+    {
+      "detail": null,
+      "field": "connector_type",
+      "method": "POST",
+      "others": {},
+      "path": "/api/connect",
+      "status": 200,
+      "value": "shell"
+    },
+    {
+      "detail": "connector_type must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket'], got: ' shell'",
+      "field": "connector_type",
+      "method": "POST",
+      "others": {},
+      "path": "/api/connect",
+      "status": 422,
+      "value": " shell"
+    },
+    {
+      "detail": "connector_type must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket'], got: 'shell\\n'",
+      "field": "connector_type",
+      "method": "POST",
+      "others": {},
+      "path": "/api/connect",
+      "status": 422,
+      "value": "shell\n"
+    },
+    {
+      "detail": "connector_type must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket'], got: 'SHELL'",
+      "field": "connector_type",
+      "method": "POST",
+      "others": {},
+      "path": "/api/connect",
+      "status": 422,
+      "value": "SHELL"
+    },
+    {
+      "detail": "connector_type must be one of ['pty', 'pty_capture', 'shell', 'ssh', 'telnet', 'ushell', 'websocket'], got: ''",
+      "field": "connector_type",
+      "method": "POST",
+      "others": {},
+      "path": "/api/connect",
+      "status": 422,
+      "value": ""
+    },
+    {
+      "detail": null,
+      "field": "scopes",
+      "method": "POST",
+      "others": {
+        "name": "k"
+      },
+      "path": "/api/keys",
+      "status": 200,
+      "value": [
+        "admin"
+      ]
+    },
+    {
+      "detail": "invalid role scopes:  admin (allowed: admin, operator, viewer)",
+      "field": "scopes",
+      "method": "POST",
+      "others": {
+        "name": "k"
+      },
+      "path": "/api/keys",
+      "status": 422,
+      "value": [
+        " admin"
+      ]
+    },
+    {
+      "detail": "invalid role scopes: admin\n (allowed: admin, operator, viewer)",
+      "field": "scopes",
+      "method": "POST",
+      "others": {
+        "name": "k"
+      },
+      "path": "/api/keys",
+      "status": 422,
+      "value": [
+        "admin\n"
+      ]
+    },
+    {
+      "detail": "invalid role scopes: ADMIN (allowed: admin, operator, viewer)",
+      "field": "scopes",
+      "method": "POST",
+      "others": {
+        "name": "k"
+      },
+      "path": "/api/keys",
+      "status": 422,
+      "value": [
+        "ADMIN"
+      ]
+    },
+    {
+      "detail": "invalid role scopes:  (allowed: admin, operator, viewer)",
+      "field": "scopes",
+      "method": "POST",
+      "others": {
+        "name": "k"
+      },
+      "path": "/api/keys",
+      "status": 422,
+      "value": [
+        ""
+      ]
+    },
+    {
+      "detail": null,
+      "field": "protocol",
+      "method": "POST",
+      "others": {
+        "display_name": "t",
+        "endpoint": "192.0.2.1:5900"
+      },
+      "path": "/api/graphical-targets",
+      "status": 201,
+      "value": "rfb"
+    },
+    {
+      "detail": null,
+      "field": "protocol",
+      "method": "POST",
+      "others": {
+        "display_name": "t",
+        "endpoint": "192.0.2.1:5900"
+      },
+      "path": "/api/graphical-targets",
+      "status": 422,
+      "value": " rfb"
+    },
+    {
+      "detail": null,
+      "field": "protocol",
+      "method": "POST",
+      "others": {
+        "display_name": "t",
+        "endpoint": "192.0.2.1:5900"
+      },
+      "path": "/api/graphical-targets",
+      "status": 422,
+      "value": "rfb\n"
+    },
+    {
+      "detail": null,
+      "field": "protocol",
+      "method": "POST",
+      "others": {
+        "display_name": "t",
+        "endpoint": "192.0.2.1:5900"
+      },
+      "path": "/api/graphical-targets",
+      "status": 422,
+      "value": "RFB"
+    },
+    {
+      "detail": null,
+      "field": "protocol",
+      "method": "POST",
+      "others": {
+        "display_name": "t",
+        "endpoint": "192.0.2.1:5900"
+      },
+      "path": "/api/graphical-targets",
+      "status": 201,
+      "value": ""
     }
   ],
   "needed": [

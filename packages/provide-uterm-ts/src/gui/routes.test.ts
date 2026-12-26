@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { InMemoryGraphicalTargetRegistry, makeGraphicalTarget } from "../graphical/index.ts";
-import type { Logger } from "../telemetry/index.ts";
+import { type Logger, setLogSink } from "../telemetry/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import {
   CAP_GRAPHICAL_ATTACH,
@@ -250,13 +250,8 @@ async function runCase(record: Case, deps: GuiDeps) {
   }
 }
 
-/** Python has no litevirt and refuses it. It is served here: `litevirt.test.ts`. */
-const CASES = golden.cases.filter(({ body }) => (body as { target_id?: unknown })?.target_id !== "gt-litevirt");
-
 describe("the gui routes", () => {
-  it("replays every row but that of litevirt", () => expect(CASES).toHaveLength(golden.cases.length - 1));
-
-  it.each(CASES)("$name", async (record) => {
+  it.each(golden.cases)("$name", async (record) => {
     const { deps, console } = depsFor(record as unknown as Case);
     const answer = await runCase(record as unknown as Case, deps);
 
@@ -448,13 +443,27 @@ describe("the gui routes", () => {
     // The injected one is for the corpus; a running server has only its own.
     const { deps } = depsFor({ attached: true } as Case);
     delete deps.clock;
-    const before = Date.now() / 1000;
+    const lease = { leaseExpiresAt: performance.now() / 1000 + 60, acquiredBy: null };
+    deps.hub = { getRestSession: async () => lease };
     const answer = await guiScreenshot(deps, { principal: null }, WORKER, HIJACK);
-    const expiry = (answer.body as Record<string, number>).lease_expires_at;
-    // The lease in this fixture ends 1000 seconds onto a forward-only clock
-    // that started long before now, so the instant is in the past.
-    expect(Number.isFinite(expiry)).toBe(true);
-    expect(expiry).toBeLessThanOrEqual(before + 1000);
+    const left = (answer.body as { lease_expires_at: number }).lease_expires_at - Date.now() / 1000;
+    expect(left).toBeGreaterThan(50);
+    expect(left).toBeLessThan(61);
+  });
+
+  it.each([null, [], "x", 3, undefined])("refuses a body that is no object: %j", async (body) => {
+    const { deps, console } = depsFor({ attached: true } as Case);
+    const request = { principal: { tenantId: "acme", subjectId: "u1" }, body };
+    for (const answer of [
+      await guiAttach(deps, request, WORKER),
+      await guiClick(deps, request, WORKER, HIJACK),
+      await guiType(deps, request, WORKER, HIJACK),
+      await guiKey(deps, request, WORKER, HIJACK),
+      await guiDrag(deps, request, WORKER, HIJACK),
+    ]) {
+      expect(answer).toEqual({ status: 422, body: { detail: "request body must be a JSON object" } });
+    }
+    expect(console?.calls).toEqual([]);
   });
 
   it("takes a caller with no principal as nobody, not as the owner", async () => {
@@ -468,6 +477,16 @@ describe("the gui routes", () => {
       const answer = await guiClick(deps, request, WORKER, HIJACK);
       expect(answer.status).toBe(403);
     }
+  });
+
+  it("tells nobody, and no tenant, from somebody of the name None", async () => {
+    const asked = async (owner: string, principal: GuiRequest["principal"]) => {
+      const { deps } = depsFor({ attached: true, acquired_by: owner } as Case);
+      return (await guiClick(deps, { principal, body: {} }, WORKER, HIJACK)).status;
+    };
+    expect(await asked("acme/None", { tenantId: "acme", subjectId: null })).toBe(403);
+    expect(await asked("None/ada", { tenantId: null, subjectId: "ada" })).toBe(403);
+    expect(await asked("/ada", { tenantId: null, subjectId: "ada" })).toBe(200);
   });
 
   it("takes a caller with no tenant as no scope at all", async () => {
@@ -648,6 +667,25 @@ describe("attaching an rfb console", () => {
     expect(await attach("another")).toBe(200);
     expect(await attach(WORKER)).toBe(200);
     expect(streams.map(({ destroyed }) => destroyed)).toEqual([true, true, false, false]);
+  });
+
+  it("has nothing to say about a worker without a console, nor about one that is not closed", async () => {
+    const { deps } = depsFor({} as Case);
+    const records: { fields: Record<string, unknown>; msg?: string }[] = [];
+    deps.logger = recordingLogger(records);
+    const request = { principal: { tenantId: "acme", subjectId: "u1" }, body: { target_id: "gt-mem" } };
+    expect((await guiAttach(deps, request, WORKER)).status).toBe(200);
+    deps.consoles.set(WORKER, new RecordingSession(2, 2));
+    expect((await guiAttach(deps, request, WORKER)).status).toBe(200);
+    expect(records).toEqual([]);
+  });
+
+  it("writes to the log of the server's consoles when it is given none", async () => {
+    const { deps, request } = rfbDeps("169.254.169.254:5900");
+    const names: string[] = [];
+    onTestFinished(setLogSink(({ name, msg }) => names.push(`${name} ${msg}`)));
+    expect((await guiAttach(deps, request, WORKER)).status).toBe(403);
+    expect(names).toEqual(["provide.uterm.server.gui gui_attach_egress_blocked"]);
   });
 
   it("attaches though the console it replaces cannot be closed", async () => {

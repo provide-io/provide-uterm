@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.testclient import WebSocketDenialResponse
 
 from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server.bridge.hub import TermHub
@@ -105,12 +106,9 @@ class TestTunnelConnect:
         app = FastAPI()
         app.include_router(hub.create_router(extra_route_registrars=[_tunnel_registrar]))
         tc = TestClient(app)
-        with tc.websocket_connect(
-            "/tunnel/test-auth",
-            headers={"Authorization": "Bearer wrong-token"},
-        ):
-            # Should receive close frame with 1008
-            pass  # connection closed by server
+        with pytest.raises(WebSocketDenialResponse) as refused:
+            tc.websocket_connect("/tunnel/test-auth", headers={"Authorization": "Bearer wrong-token"}).__enter__()
+        assert refused.value.status_code == 401
 
     def test_tunnel_accepts_global_worker_token(self) -> None:
         """Global worker_bearer_token accepted → line 70 covered."""

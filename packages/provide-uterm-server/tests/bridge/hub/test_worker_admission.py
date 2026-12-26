@@ -14,8 +14,7 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from starlette.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
+from starlette.testclient import TestClient, WebSocketDenialResponse
 
 from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.tunnel.fastapi_routes import register_tunnel_routes
@@ -62,11 +61,14 @@ def _connect(hub: TermHub, path: str, provided: str | None, tunnels: dict[str, A
     app.state.uterm_tunnel_tokens = tunnels or {}
     app.include_router(hub.create_router(extra_route_registrars=[register_tunnel_routes]))
     headers = {} if provided is None else {"Authorization": f"Bearer {provided}"}
-    with TestClient(app) as client, client.websocket_connect(path, headers=headers) as worker:
+    with TestClient(app) as client:
         if refused:
-            with pytest.raises(WebSocketDisconnect) as closed:
-                worker.receive_text()
-            assert (closed.value.code, closed.value.reason) == (1008, "authentication required")
+            with pytest.raises(WebSocketDenialResponse) as answer:
+                client.websocket_connect(path, headers=headers).__enter__()
+            assert (answer.value.status_code, answer.value.json()) == (401, {"detail": "authentication required"})
+        else:
+            with client.websocket_connect(path, headers=headers):
+                pass
     assert registered == ([] if refused else ["w1"])
 
 

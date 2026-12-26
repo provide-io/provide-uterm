@@ -22,7 +22,7 @@ Python (FastAPI), Go, C#, Rust, TypeScript, and Cloudflare.
 | **Authz decision webhook** (signed response when secret set) | Y | N/A (DO policy different) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`authorization-provider.ts`) | Wired via `governance.authz_webhook_url` |
 | IdP webhook + signed response | Y | N/A | Y | Y | Y | Y | Distinct from authz webhook |
 | SPA CDN xterm **SRI** | Y (UI config) | Y (Worker SPA shell) | Y (`UI.XtermCDNIntegrity`) | Y (`ui.xterm_cdn_integrity`) | Y (`ui.xterm_cdn_integrity`) | Y (`ui.xterm_cdn_integrity`) | Self-hosted `index.html` is same-origin; SRI applies to CDN tags only |
-| Human VNC relay (WS + RFB input filter) | **Y** (filter + WS route) | N | **Y** (`ServeHumanRelay` + mounted `/gui/vnc`) | **Y** (`HumanRelay` + `/gui/vnc`, RFB TCP) | **Y** (`/gui/vnc`, litevirt or RFB TCP) | **Y** (`/gui/vnc`, litevirt or RFB TCP) | Path: `WS /worker/{id}/hijack/{hid}/gui/vnc`; inject fail-closed |
+| Human VNC relay (WS + RFB input filter) | **Y** (filter + WS route, litevirt or RFB TCP) | N | **Y** (`ServeHumanRelay` + mounted `/gui/vnc`) | **Y** (`HumanRelay` + `/gui/vnc`, RFB TCP) | **Y** (`/gui/vnc`, litevirt or RFB TCP) | **Y** (`/gui/vnc`, litevirt or RFB TCP) | Path: `WS /worker/{id}/hijack/{hid}/gui/vnc`; inject fail-closed |
 | GUI inject principal-bound (`acquired_by`) | Y | N/A | Y | Y | Y | Y | Cross-language |
 | Hijack `pending` blocks WS acquire | Y | N/A (REST hijack) | Y | Y | Y | Y | Cross-language |
 
@@ -156,7 +156,7 @@ malformed JSON is at the same place. The corpus is `jsonnesting`.
 
 2. **Self-hosted SPA without CDN** — When the frontend is baked under `/assets` or `index.html`, Subresource Integrity for third-party CDNs is N/A. Configure CDN + integrity only when loading remote xterm.
 
-3. **Litevirt gRPC on Python/C#** — Go dials litevirt `ProxyVNC` for human relay; Rust and TypeScript relay both litevirt and RFB targets; C# dials RFB TCP targets; Python ships the stream relay + authz-gated WS route (backend dial may 501 for litevirt until a gRPC client is added).
+3. **Litevirt gRPC on C#** — Python, Rust and TypeScript relay and attach to both litevirt and RFB targets, Go relays litevirt and attaches to both; C# has RFB TCP targets only and answers 501 to an attach to a litevirt one. Python needs the extra `provide-uterm-platform[litevirt]` (gRPC) for it, and says so with a 501 when a server without it is asked. TLS is always verified; `insecure_no_tls` is only for a host that is the server's own machine.
 
 ## How to enable optional surfaces
 
@@ -207,7 +207,7 @@ Every page links these. The URLs are the defaults; the hashes have none, and wit
 WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc?target_id=<graphical_target>
 ```
 
-- **Python**: `filter_rfb_client_input` / `run_human_relay_streams`; FastAPI WS route (authz + lease ownership; optional `vnc_upstream_factory`)
+- **Python**: `filter_rfb_client_input` / `run_human_relay_streams`; FastAPI WS route (authz + lease ownership; litevirt `ProxyVNC` or RFB TCP dial)
 - **C#**: `RfbInputFilter` + `HumanRelay`; ASP.NET WS route (RFB TCP dial)
 - **Go**: `vnc.ServeHumanRelay` (litevirt ProxyVNC) mounted on the same path
 - **Rust**: `src/server/routes_platform/vnc.rs` on the same path (litevirt `ProxyVNC` or RFB TCP dial)

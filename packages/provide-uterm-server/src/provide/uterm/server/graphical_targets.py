@@ -177,18 +177,16 @@ class GraphicalTargetDefinition:
         return data
 
     def validate(self) -> None:
-        """Normalize protocol/endpoint in place; raise on any violation."""
+        """Normalize the endpoint in place; raise on any violation."""
         if not _NAME_PATTERN.fullmatch(self.target_id):
             raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "target_id must be a safe identifier")
 
-        protocol = self.protocol.strip().lower()
-        if protocol not in SUPPORTED_PROTOCOLS:
+        if self.protocol not in SUPPORTED_PROTOCOLS:
             raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "unsupported protocol")
-        self.protocol = protocol
 
-        if protocol == PROTOCOL_RFB:
+        if self.protocol == PROTOCOL_RFB:
             self.endpoint = _join_endpoint(*parse_rfb_endpoint(self.endpoint))
-        elif protocol == PROTOCOL_LITEVIRT:
+        elif self.protocol == PROTOCOL_LITEVIRT:
             self.endpoint = _join_endpoint(*parse_litevirt_endpoint(self.endpoint))
 
         if self.width < 1 or self.width > 8192:
