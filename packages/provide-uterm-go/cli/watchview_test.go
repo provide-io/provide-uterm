@@ -85,3 +85,39 @@ func TestTruncate(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// In the vertical layout the details are beside the requests, however wide the window is.
+func TestWatchViewBeside(t *testing.T) {
+	lipgloss.SetColorProfile(termenv.Ascii)
+	m := newWatchModel("t", "vertical")
+	m.endedBecause = "signed out"
+	m.handleFrame(map[string]any{"type": "http_req", "id": "1", "method": "GET", "url": "/" + strings.Repeat("long", 20)})
+	for _, width := range []int{120, 80, 20} {
+		m.width, m.height = width, 8
+		lines := strings.Split(m.View(), "\n")
+		if len(lines) > m.height {
+			t.Errorf("%d lines in a window of %d", len(lines), m.height)
+		}
+		if width == 20 {
+			continue
+		}
+		if !strings.Contains(lines[2], "> GET") || !strings.Contains(lines[1], "GET") ||
+			lipgloss.Width(lines[2]) > width || !strings.Contains(lines[len(lines)-1], "Disconnected: signed out") {
+			t.Errorf("%d wide:\n%s", width, strings.Join(lines, "\n"))
+		}
+	}
+}
+
+// In the modal layout the requests are alone until one is opened.
+func TestWatchViewModal(t *testing.T) {
+	lipgloss.SetColorProfile(termenv.Ascii)
+	m := newWatchModel("t", "modal")
+	m.handleFrame(map[string]any{"type": "http_req", "id": "1", "method": "GET", "url": "/x"})
+	if v := m.View(); !strings.Contains(v, "> GET     /x") || strings.Contains(v, "GET /x") {
+		t.Errorf("closed:\n%s", v)
+	}
+	m.showDetail = true
+	if v := m.View(); !strings.Contains(v, "GET /x") {
+		t.Errorf("open:\n%s", v)
+	}
+}

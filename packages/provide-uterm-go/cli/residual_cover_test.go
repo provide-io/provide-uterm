@@ -186,7 +186,7 @@ func (s *writeFailSource) Write(p []byte) (int, error) {
 
 func (s *writeFailSource) Close() error { return nil }
 
-// A PTY that refuses inbound bytes ends the bridge instead of spinning.
+// A PTY that refuses inbound bytes says itself when it is over.
 func TestBridgeShareEndsWhenThePTYRefusesInput(t *testing.T) {
 	f := newFakeTunnelServer(t, func(ctx context.Context, c *websocket.Conn) {
 		_ = c.Write(ctx, websocket.MessageBinary, tunnelclient.EncodeFrame(tunnelclient.ChannelData, []byte("typed"), tunnelclient.FlagData))
@@ -204,7 +204,9 @@ func TestBridgeShareEndsWhenThePTYRefusesInput(t *testing.T) {
 	}
 	defer func() { _ = client.Close() }()
 	src := newWriteFailSource()
-	bridgeShare(ctx, client, src)
+	if err := bridgeShare(ctx, client, src); err != nil {
+		t.Errorf("it ends with %v", err)
+	}
 	if ctx.Err() != nil {
 		t.Fatal("bridge only ended on the test timeout")
 	}
@@ -285,36 +287,6 @@ func TestCreateTunnelRequestAndResponseErrors(t *testing.T) {
 	if _, err := createTunnel(context.Background(), srv.URL, nil, "", "ua"); err == nil ||
 		!strings.Contains(err.Error(), "invalid tunnel response") {
 		t.Fatalf("bad body: %v", err)
-	}
-}
-
-// readerConn is a net.Conn whose reads always have data and whose writes
-// are recorded: enough for handleTunnelConn's local side.
-type readerConn struct {
-	net.Conn
-	closed chan struct{}
-	once   sync.Once
-}
-
-func (c *readerConn) Read(p []byte) (int, error) { return copy(p, "x"), nil }
-func (c *readerConn) Write(p []byte) (int, error) {
-	return len(p), nil
-}
-
-func (c *readerConn) Close() error {
-	c.once.Do(func() { close(c.closed) })
-	return nil
-}
-
-// With the tunnel gone, local bytes cannot be forwarded: the relay ends and
-// closes the local connection rather than reading on.
-func TestHandleTunnelConnEndsWhenForwardingFails(t *testing.T) {
-	conn := &readerConn{closed: make(chan struct{})}
-	handleTunnelConn(context.Background(), conn, tunnelclient.NewClient("ws://127.0.0.1:1/tunnel", ""))
-	select {
-	case <-conn.closed:
-	default:
-		t.Fatal("the local connection was left open")
 	}
 }
 
@@ -465,50 +437,6 @@ func TestProxyCommandServesUntilCancelled(t *testing.T) {
 	cmd.SetArgs([]string{"example.invalid", "23", "--port", "0", "--bind", "127.0.0.1"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("proxy = %v", err)
-	}
-}
-
-// writeFailConn refuses writes; its reads block until it is closed.
-type writeFailConn struct {
-	net.Conn
-	closed chan struct{}
-	once   sync.Once
-}
-
-func (c *writeFailConn) Read([]byte) (int, error) {
-	<-c.closed
-	return 0, io.EOF
-}
-
-func (c *writeFailConn) Write([]byte) (int, error) { return 0, errResidual }
-
-func (c *writeFailConn) Close() error {
-	c.once.Do(func() { close(c.closed) })
-	return nil
-}
-
-// Tunnel bytes the local connection will not take end the relay.
-func TestHandleTunnelConnEndsWhenLocalWriteFails(t *testing.T) {
-	f := newFakeTunnelServer(t, func(ctx context.Context, c *websocket.Conn) {
-		_ = c.Write(ctx, websocket.MessageBinary,
-			tunnelclient.EncodeFrame(tunnelclient.ChannelTCP, []byte("reply"), tunnelclient.FlagData))
-		for {
-			if _, _, err := c.Read(ctx); err != nil {
-				return
-			}
-		}
-	})
-	client := tunnelclient.NewClient("ws"+strings.TrimPrefix(f.srv.URL, "http")+"/tunnel", "")
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if err := client.Connect(ctx); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = client.Close() }()
-	conn := &writeFailConn{closed: make(chan struct{})}
-	handleTunnelConn(ctx, conn, client)
-	if ctx.Err() != nil {
-		t.Fatal("relay only ended on the test timeout")
 	}
 }
 

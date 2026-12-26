@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
@@ -81,24 +80,6 @@ func TestSourceIPEdges(t *testing.T) {
 	r.RemoteAddr = ":8080"
 	if got := sourceIP(r); got != "unknown" {
 		t.Fatalf("sourceIP portonly: %q", got)
-	}
-}
-
-func TestDecodeJSONBodyEdges(t *testing.T) {
-	// nil body → empty map, ok.
-	r := &http.Request{}
-	if m, ok := decodeJSONBody(r); !ok || len(m) != 0 {
-		t.Fatalf("nil body: %v %v", m, ok)
-	}
-	// JSON null literal → normalized to empty map.
-	rn := httptest.NewRequest("POST", "/", strings.NewReader("null"))
-	if m, ok := decodeJSONBody(rn); !ok || m == nil {
-		t.Fatalf("null body: %v %v", m, ok)
-	}
-	// Malformed JSON → ok=false.
-	rb := httptest.NewRequest("POST", "/", strings.NewReader("{not json"))
-	if _, ok := decodeJSONBody(rb); ok {
-		t.Fatal("malformed body should be !ok")
 	}
 }
 

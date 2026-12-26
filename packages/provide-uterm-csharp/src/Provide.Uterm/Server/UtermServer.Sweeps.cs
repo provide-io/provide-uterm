@@ -8,12 +8,13 @@ using Provide.Uterm.Recording;
 namespace Provide.Uterm.Server;
 
 /// <summary>
-/// What a running server does at intervals: clear away approvals nobody decided and
-/// recordings past their retention, and keep the head of its audit chain. Python's <c>app/factory_sweeps.py</c>.
+/// What a running server does at intervals: clear away approvals nobody decided, tokens
+/// nobody uses and recordings past their retention, and keep the head of its audit chain. Python's <c>app/factory_sweeps.py</c>.
 /// </summary>
 public sealed partial class UtermServer
 {
     private static readonly TimeSpan DefaultApprovalSweepInterval = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan TunnelTokenSweepInterval = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan DefaultRecordingSweepInterval = TimeSpan.FromSeconds(300);
 
     private readonly CancellationTokenSource _sweeping = new();
@@ -23,6 +24,7 @@ public sealed partial class UtermServer
     {
         // Pending requests past their deadline become a timeout, and long-settled ones are pruned.
         Sweep(_deps.ApprovalSweepInterval ?? DefaultApprovalSweepInterval, _deps.Hub.Approvals.CleanupExpired);
+        Sweep(TunnelTokenSweepInterval, ForgetEndedTunnelTokens);
         Sweep(TimeSpan.FromSeconds(_deps.Config.ControlPlane.ReapIntervalS), SweepControlPlaneAsync);
         if (_deps.Config.Recording.RetentionS > 0 && _recording is LocalFileStore files)
         {

@@ -60,6 +60,7 @@ public sealed partial class UtermServer
             _deps.Config.Server.AllowedOrigins,
             (string line) => Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server").Warn(line));
         UseFrameworkRefusalBodies(app);
+        WatchOpenDoors(app);
         RefuseStrangers(app);
         MapRoutes(app);
         _app = app;

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -206,6 +207,10 @@ func (c *HijackClient) doRequest(
 	}
 
 	decoded := decodeBody(raw)
+	if resp.StatusCode/100 == 3 {
+		// It is not followed, and where it leads is not said.
+		decoded = map[string]any{"error": "redirect refused: HTTP " + strconv.Itoa(resp.StatusCode)}
+	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return resp.StatusCode, decoded, nil
 	}

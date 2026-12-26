@@ -29,6 +29,7 @@ type tunnelInfo struct {
 	ControlURL string `json:"control_url"`
 	WSEndpoint string `json:"ws_endpoint"`
 	WorkerTok  string `json:"worker_token"`
+	ExpiresAt  any    `json:"expires_at"` // seconds since 1970, when the server says it
 }
 
 // resolvedTunnelID returns tunnel_id, falling back to session_id (matching the

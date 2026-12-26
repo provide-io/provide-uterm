@@ -46,7 +46,6 @@ Session ids
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import re
 import secrets
@@ -61,6 +60,7 @@ if TYPE_CHECKING:
 
     from provide.uterm.pty.pam_listener import PamEvent
     from provide.uterm.server.models import PamConfig, ServerConfig
+    from provide.uterm.server.pam_tunnel import PamTunnelBridge
     from provide.uterm.server.registry import SessionRegistry
 
 logger = logging.getLogger(__name__)
@@ -235,7 +235,7 @@ class OpenLogins(dict[tuple[str, int], str]):
 
     def __init__(self) -> None:
         super().__init__()
-        self.bridges: dict[str, object] = {}
+        self.bridges: dict[str, PamTunnelBridge] = {}
         self.gone_since: dict[tuple[str, int], float] = {}
 
 
@@ -344,6 +344,9 @@ async def run_pam_integration(
         pass
     finally:
         await listener.stop()
+        for bridge in _bridges.values():
+            await _stop_bridge(bridge)
+        _bridges.clear()
         logger.info("pam_integration stopped")
 
 
@@ -351,7 +354,7 @@ async def _on_open(
     event: PamEvent,
     pam_cfg: PamConfig,
     registry: SessionRegistry,
-    bridges: dict[str, object] | None = None,
+    bridges: dict[str, PamTunnelBridge] | None = None,
     instances: dict[tuple[str, int], str] | None = None,
     *,
     on_metric: Callable[[str, int], None] | None = None,
@@ -377,12 +380,13 @@ async def _on_open(
     if instances is not None:
         _remember_login(instances, _login_key(ev), session_id)
 
+    made = False
     if cfg.mode == "capture" and ev.capture_socket:
-        await _create_capture_session(
+        made = await _create_capture_session(
             ev, cfg, registry, session_id, on_metric=on_metric, adopted=adopted, egress_proxy_url=egress_proxy_url
         )
     elif cfg.auto_session:
-        await _create_notify_session(ev, cfg, registry, session_id)
+        made = await _create_notify_session(ev, cfg, registry, session_id)
 
     display_name = f"{ev.username} ({ev.tty or 'pam'})"
 
@@ -399,28 +403,45 @@ async def _on_open(
             cfg.relay_token,
             egress_proxy_url=egress_proxy_url,
         )
+        if not made:
+            return  # Nothing is shown that a tunnel could carry.
         result = await _create_relay_tunnel(
             cfg.relay_url, cfg.relay_token, session_id, display_name, egress_proxy_url=egress_proxy_url
         )
         if result is not None and bridges is not None:
             worker_token, ws_endpoint = result
-            connector = _get_connector(registry, session_id)
-            if connector is not None:
-                bridge = PamTunnelBridge(ws_endpoint, worker_token, connector, egress_proxy_url=egress_proxy_url)
-                try:
-                    await bridge.start()
-                    bridges[session_id] = bridge
-                except Exception as exc:
-                    logger.warning("pam_tunnel_start_failed session_id=%s error=%s", session_id, exc)
-                    with contextlib.suppress(Exception):
-                        await bridge.stop()
+            bridge = PamTunnelBridge(
+                ws_endpoint,
+                worker_token,
+                registry.hub,
+                session_id,
+                writable=not (cfg.mode == "capture" and ev.capture_socket),
+                egress_proxy_url=egress_proxy_url,
+            )
+            try:
+                await bridge.start()
+            except Exception as exc:
+                logger.warning("pam_tunnel_start_failed session_id=%s error=%s", session_id, exc)
+                await _stop_bridge(bridge)
+                return
+            if instances is not None and instances.get(_login_key(ev)) != session_id:
+                await bridge.stop()  # The login ended while the tunnel was made.
+                return
+            bridges[session_id] = bridge
+
+
+async def _stop_bridge(bridge: PamTunnelBridge) -> None:
+    try:
+        await bridge.stop()
+    except Exception as exc:
+        logger.debug("pam_bridge_stop_failed error=%s", exc)
 
 
 async def _on_close(
     event: PamEvent,
     pam_cfg: PamConfig,
     registry: SessionRegistry,
-    bridges: dict[str, object] | None = None,
+    bridges: dict[str, PamTunnelBridge] | None = None,
     instances: dict[tuple[str, int], str] | None = None,
     *,
     egress_proxy_url: str | None = None,
@@ -438,12 +459,7 @@ async def _on_close(
     # Stop tunnel bridge first
     bridge = bridges.pop(session_id, None) if bridges is not None else None
     if bridge is not None:
-        try:
-            stop = getattr(bridge, "stop", None)
-            if callable(stop):  # pragma: no branch
-                await stop()
-        except Exception as exc:
-            logger.debug("pam_bridge_stop_failed session_id=%s error=%s", session_id, exc)
+        await _stop_bridge(bridge)
 
     if cfg.relay_url and cfg.relay_token:
         await _forward_to_relay(
@@ -465,7 +481,8 @@ async def _on_close(
 
 async def _create_notify_session(
     event: PamEvent, pam_cfg: PamConfig, registry: SessionRegistry, session_id: str | None = None
-) -> None:
+) -> bool:
+    """Whether a session was made of the login."""
     ev = event
     cfg = pam_cfg
 
@@ -489,7 +506,7 @@ async def _create_notify_session(
         "tags": ["pam", "notify", ev.username],
         "visibility": "operator",
     }
-    await _safe_create(registry, payload)
+    return await _safe_create(registry, payload)
 
 
 # ── capture mode ──────────────────────────────────────────────────────────────
@@ -504,13 +521,14 @@ async def _create_capture_session(
     on_metric: Callable[[str, int], None] | None = None,
     adopted: bool = False,
     egress_proxy_url: str | None = None,
-) -> None:
+) -> bool:
+    """Whether a session was made of what is captured of the login."""
     ev = event
     if ev.capture_socket is None:
-        return
+        return False
 
     if not capture_socket_allowed(ev.capture_socket, pam_cfg):
-        return
+        return False
 
     session_id = session_id if session_id is not None else _session_id(ev)
 
@@ -565,6 +583,7 @@ async def _create_capture_session(
         )
         _hook_tasks.add(task)
         task.add_done_callback(_hook_tasks.discard)
+    return created
 
 
 # ── hook (capture_owner = "hook") ────────────────────────────────────────────
@@ -718,19 +737,3 @@ async def _safe_create(registry: SessionRegistry, payload: dict[str, object]) ->
         return False
     logger.info("pam_session_created session_id=%s", session_id)
     return True
-
-
-def _get_runtime(registry: SessionRegistry, session_id: str) -> object | None:
-    """Return the HostedSessionRuntime if present, else None."""
-    return registry.get_runtime(session_id)
-
-
-def _get_connector(registry: SessionRegistry, session_id: str) -> object | None:
-    """Return the connector for a session if present, else None."""
-    try:
-        runtime = _get_runtime(registry, session_id)
-        if runtime is None:
-            return None
-        return getattr(runtime, "connector", None)
-    except Exception:
-        return None
