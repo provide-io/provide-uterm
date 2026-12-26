@@ -27,6 +27,11 @@ Parity-label definitions — `served`, `unserved`, `unsupported`, `partial`,
 | `Vt` / `Emulator` | pyte-compatible screen/stream |
 | `Hub` / `Server` | Lease, presence, REST health/sessions, WS host |
 
+Idle WebSockets use a 20-second ping interval and a 20-second reply timeout.
+After a missed pong, .NET aborts the socket. The C# transport reports code
+1011 and `keepalive ping timeout` locally. The peer can see a dropped
+connection without a close frame.
+
 ## Package map (mirrors Go)
 
 Portable surfaces live as namespaces under `src/Provide.Uterm/`:

@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.Transports;
+
 namespace Provide.Uterm.Bridge;
 
 /// <summary>
@@ -172,53 +174,59 @@ public interface IWorkerLink
     bool IsConnected { get; }
 }
 
-/// <summary>Minimal TermBridge skeleton implementing IWorkerLink over ClientWebSocket.</summary>
+/// <summary>Worker-side terminal and control output to the hub.</summary>
 public sealed class TermBridge : IWorkerLink, IAsyncDisposable
 {
-    private System.Net.WebSockets.ClientWebSocket? _ws;
-    public bool IsConnected => _ws is { State: System.Net.WebSockets.WebSocketState.Open };
+    private WebSocketTransport? _link;
+    private Task _reading = Task.CompletedTask;
+
+    public bool IsConnected => _link?.IsConnected() == true;
 
     public async Task ConnectAsync(Uri hubUri, CancellationToken cancellationToken = default)
     {
-        var ws = new System.Net.WebSockets.ClientWebSocket();
-        await Transports.WebSocketDial.ConnectAsync(ws, hubUri, cancellationToken);
-        _ws = ws;
+        await DisconnectAsync(cancellationToken).ConfigureAwait(false);
+        var link = new WebSocketTransport();
+        var options = new ConnectOptions { Ws = new WsOptions { Url = hubUri.AbsoluteUri } };
+        await link.ConnectAsync("", 0, options, cancellationToken).ConfigureAwait(false);
+        _link = link;
+        _reading = ReadRepliesAsync(link);
+    }
+
+    // ClientWebSocket processes pings, pongs and a peer's close only during a read.
+    // This output-only link has no consumer for the hub's application messages.
+    private static async Task ReadRepliesAsync(WebSocketTransport link)
+    {
+        try
+        {
+            while (link.IsConnected())
+            {
+                await link.ReceiveMessageAsync(Timeout.InfiniteTimeSpan, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ended) when (ended is TransportClosedException or InvalidOperationException or OperationCanceledException)
+        {
+            // A close, an overlong message or a local disconnect ends this link.
+        }
     }
 
     public async Task DisconnectAsync(CancellationToken cancellationToken = default)
     {
-        if (_ws is { State: System.Net.WebSockets.WebSocketState.Open })
-        {
-            await _ws.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, "bye", cancellationToken);
-        }
-
-        _ws?.Dispose();
-        _ws = null;
+        if (_link is not { } link) return;
+        _link = null;
+        await link.DisconnectAsync(cancellationToken).ConfigureAwait(false);
+        await _reading.ConfigureAwait(false);
     }
 
-    public async Task SendTerminalAsync(byte[] data, CancellationToken cancellationToken = default)
+    public Task SendTerminalAsync(byte[] data, CancellationToken cancellationToken = default) =>
+        SendAsync(ControlChannel.ControlChannelCodec.EncodeTerminalData(Screen.Cp437.Decode(data)), cancellationToken);
+
+    public Task SendControlAsync(IReadOnlyDictionary<string, object?> frame, CancellationToken cancellationToken = default) =>
+        SendAsync(ControlChannel.ControlChannelCodec.EncodeControlFrame(frame), cancellationToken);
+
+    private async Task SendAsync(string text, CancellationToken cancellationToken)
     {
-        if (_ws is null)
-        {
-            throw new InvalidOperationException("not connected");
-        }
-
-        var framed = System.Text.Encoding.UTF8.GetBytes(
-            ControlChannel.ControlChannelCodec.EncodeTerminalData(
-                Screen.Cp437.Decode(data)));
-        await _ws.SendAsync(framed, System.Net.WebSockets.WebSocketMessageType.Text, true, cancellationToken);
-    }
-
-    public async Task SendControlAsync(IReadOnlyDictionary<string, object?> frame, CancellationToken cancellationToken = default)
-    {
-        if (_ws is null)
-        {
-            throw new InvalidOperationException("not connected");
-        }
-
-        var encoded = ControlChannel.ControlChannelCodec.EncodeControlFrame(frame);
-        var bytes = System.Text.Encoding.UTF8.GetBytes(encoded);
-        await _ws.SendAsync(bytes, System.Net.WebSockets.WebSocketMessageType.Text, true, cancellationToken);
+        var link = _link ?? throw new InvalidOperationException("not connected");
+        await link.SendAsync(System.Text.Encoding.UTF8.GetBytes(text), cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync() => await DisconnectAsync();

@@ -51,6 +51,7 @@ public sealed partial class UtermServer
 
         builder.Services.AddSingleton(this);
         builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = TimeSpan.FromSeconds(TerminalDefaults.ShutdownLimitS));
+        builder.Services.Configure<WebSocketOptions>(TerminalDefaults.ConfigureWebSockets);
         var app = builder.Build();
         app.UseMiddleware<TelemetryMiddleware>();
         app.UseMiddleware<SecurityHeadersMiddleware>(_deps.Config.Security);

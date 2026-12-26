@@ -116,11 +116,10 @@ public sealed class LocalWorkerLinkSessionControlTests
     {
         await using var s = await C100Server.StartAsync(new C100Server.Options
         {
-            Configure = cfg => (cfg.Sessions[^1].ConnectorType, cfg.Sessions[^1].AutoStart) = ("ushell", true),
+            Configure = cfg => (cfg.Sessions[^1].ConnectorType, cfg.Sessions[^1].AutoStart, cfg.Sessions[^1].InputMode) = ("ushell", true, "hijack"),
         });
         using var http = s.Http(s.AdminToken);
-        // A shell says of itself that it is open; that it is not is for an operator to say.
-        Assert.Equal(200, (await SecurityCorpus.SendAsync(http, "POST", $"/worker/{C100Server.Session}/input_mode", """{"input_mode":"hijack"}""")).Status);
+        Assert.Equal("hijack", s.Hub.Registry.Get(C100Server.Session)!.InputMode);
         var lease = $"/worker/{C100Server.Session}/hijack";
         var (acquired, held) = await SecurityCorpus.SendAsync(http, "POST", lease + "/acquire", "{}");
         Assert.True(acquired == 200, held.ToString());

@@ -100,6 +100,7 @@ public static class ProxyCommand
             builder.WebHost.UseUrls($"http://{opts.Bind}:{opts.Port}");
         }
 
+        builder.Services.Configure<WebSocketOptions>(TerminalDefaults.ConfigureWebSockets);
         var app = builder.Build();
         app.UseWebSockets();
         if (page is not null)
