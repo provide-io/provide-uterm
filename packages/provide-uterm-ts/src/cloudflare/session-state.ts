@@ -256,6 +256,20 @@ export class SessionState {
     this.store.saveSnapshot(this.workerId, { ...snapshot, typed: typed ?? null });
   }
 
+  /** An alarm can belong to an earlier agent. Save the current deadline alongside invite state. */
+  get tunnelDue(): number | undefined {
+    const due = this.store.loadTunnelInviteState(this.workerId)?._tunnel_due;
+    return typeof due === "number" ? due : undefined;
+  }
+
+  set tunnelDue(due: number | undefined) {
+    const kept = this.store.loadTunnelInviteState(this.workerId);
+    if (due !== undefined || kept?._tunnel_due !== undefined) {
+      this.store.saveTunnelInviteState(this.workerId, { ...kept, _tunnel_due: due });
+    }
+    if (due !== undefined) this.wakeAt(due);
+  }
+
   /** End the session. What is left of it says that it was deleted. */
   markDeleted(): void {
     this.lifecycle = "deleted";
