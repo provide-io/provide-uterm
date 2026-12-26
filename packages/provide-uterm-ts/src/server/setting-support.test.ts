@@ -228,10 +228,7 @@ describe("a document that asks for nothing new", () => {
 
   it("starts from the ones for Cloudflare Access and for consoles", () => {
     const load = (name: string) => loadServerDocument(join(REPOSITORY, "scripts", `uterm-server.${name}.example.toml`));
-    // For the servers that have a ushell.
-    expect(warningsOf(load("cf-access")).map(([fields, message]) => [message, fields.name])).toEqual([
-      ["setting_without_effect", "security.ushell_block_private_addresses"],
-    ]);
+    expect(warningsOf(load("cf-access"))).toEqual([]);
     expect(warningsOf(load("vnc-lab")).map(([, message]) => message)).toEqual([
       "auth_mode_header_trusts_identity_headers",
     ]);
