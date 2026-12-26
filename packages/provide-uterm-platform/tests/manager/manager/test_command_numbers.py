@@ -22,7 +22,7 @@ def fleet(fleet_of: Callable[..., Any]) -> Any:
 
 async def test_the_number_of_a_command_never_comes_back(fleet: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """A worker still says which command it has, and would never be given one with the number of that."""
-    monkeypatch.setattr("provide.uterm.manager.routes.spawn.RESTART_POLL_S", 0.01)
+    monkeypatch.setattr("provide.uterm.manager.routes.spawn.RESTART_POLL_S", 0)
     await fleet.manager.spawn_agent(fleet.config(), "a")
 
     async def queue(action: str, **more: Any) -> tuple[int, int | None]:

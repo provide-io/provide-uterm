@@ -63,19 +63,20 @@ async def test_no_agent_is_wanted_while_they_are_being_ended(fleet: Any, path: s
 
 @pytest.mark.parametrize("how", ["/swarm/kill-all", "/swarm/clear", "DELETE"])
 async def test_an_agent_that_was_to_restart_does_not(fleet: Any, how: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("provide.uterm.manager.routes.spawn.RESTART_POLL_S", 0.01)
+    monkeypatch.setattr("provide.uterm.manager.routes.spawn.RESTART_POLL_S", 0)
     assert (await fleet.ask("POST", "/agent/a/restart")).status_code == 200
     if how == "DELETE":
         assert (await fleet.ask("DELETE", "/agent/a")).json()["result"]["killed"] == "a"
     else:
         await fleet.ask("POST", how)
-    await asyncio.sleep(0.05)
+    for _ in range(100):
+        await asyncio.sleep(0)
     assert fleet.started == []
     assert not fleet.manager._background_tasks
 
 
 async def test_an_agent_that_ended_as_it_was_told_restarts(fleet: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("provide.uterm.manager.routes.spawn.RESTART_POLL_S", 0.01)
+    monkeypatch.setattr("provide.uterm.manager.routes.spawn.RESTART_POLL_S", 0)
     for _ in range(2):  # the second asks for what is under way already
         assert (await fleet.ask("POST", "/agent/a/restart")).status_code == 200
     assert len(fleet.manager._background_tasks) == 1

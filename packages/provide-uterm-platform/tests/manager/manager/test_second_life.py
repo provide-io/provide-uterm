@@ -59,7 +59,7 @@ async def test_it_is_known_what_an_agent_runs_from(fleet: Any) -> None:
 
 async def test_an_agent_that_is_to_restart_keeps_its_place(fleet: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """It has finished only to begin again."""
-    monkeypatch.setattr("provide.uterm.manager.routes.spawn.RESTART_POLL_S", 0.01)
+    monkeypatch.setattr("provide.uterm.manager.routes.spawn.RESTART_POLL_S", 0)
     await fleet.manager.spawn_agent(fleet.config(), "a")
     fleet.manager.set_desired(1)
     await fleet.ask("POST", "/agent/a/restart")

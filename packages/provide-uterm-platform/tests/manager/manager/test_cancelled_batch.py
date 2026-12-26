@@ -17,17 +17,17 @@ from provide.uterm.manager._monitor import _handle_desired_state, _handle_stale_
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-LONG = 60
-
 
 @pytest.fixture
-def fleet(fleet_of: Callable[..., Any]) -> Any:
-    return fleet_of()
+def fleet(fleet_of: Callable[..., Any], next_group: asyncio.Event) -> Any:
+    fleet = fleet_of()
+    fleet.next_group = next_group
+    return fleet
 
 
 async def _begin(fleet: Any, count: int) -> None:
-    """Begin a batch of which one agent is started, and the others are queued for long."""
-    body = {"config_paths": [fleet.config()] * count, "group_delay": LONG}
+    """Begin a batch of which one agent is started, and the others stay queued."""
+    body = {"config_paths": [fleet.config()] * count, "group_delay": 60}
     assert (await fleet.ask("POST", "/swarm/spawn-batch", json=body)).status_code == 200
     while "running" not in fleet.states().values():
         await asyncio.sleep(0)
@@ -85,10 +85,11 @@ async def test_a_worker_that_says_it_is_queued_is_left_alone(fleet: Any) -> None
 
 
 async def test_one_that_was_removed_meanwhile_is_not_started(fleet: Any) -> None:
-    batch = asyncio.create_task(fleet.pm.spawn_swarm([fleet.config()] * 3, group_size=1, group_delay=0.05))
+    batch = asyncio.create_task(fleet.pm.spawn_swarm([fleet.config()] * 3, group_size=1, group_delay=60))
     while not fleet.started:
         await asyncio.sleep(0)
     assert (await fleet.ask("DELETE", "/agent/agent_001")).json()["result"]["removed"] == "agent_001"
+    fleet.next_group.set()
     assert await batch == ["agent_000", "agent_002"]
     assert fleet.states() == {"agent_000": "running", "agent_002": "running"}
 

@@ -59,13 +59,14 @@ async def test_of_a_batch_those_are_started_there_is_room_for(fleet: Any) -> Non
     assert fleet.states() == {"mine": "running", "agent_000": "running"}
 
 
-async def test_room_that_is_made_meanwhile_is_used(fleet: Any) -> None:
+async def test_room_that_is_made_meanwhile_is_used(fleet: Any, next_group: asyncio.Event) -> None:
     await fleet.manager.spawn_agent(fleet.config(), "mine")
-    batch = asyncio.create_task(fleet.pm.spawn_swarm([fleet.config()] * MOST, group_size=1, group_delay=0.05))
+    batch = asyncio.create_task(fleet.pm.spawn_swarm([fleet.config()] * MOST, group_size=1, group_delay=60))
     while len(fleet.started) < 2:
         await asyncio.sleep(0)
     assert (await fleet.ask("DELETE", "/agent/mine")).status_code == 200
     assert (await fleet.ask("DELETE", "/agent/mine")).status_code == 200
+    next_group.set()
     assert await batch == ["agent_000", "agent_001"]
 
 

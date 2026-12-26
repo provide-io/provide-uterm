@@ -76,6 +76,18 @@ class Fleet:
 
 
 @pytest.fixture
+def next_group(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+    """What a batch waits for that is to pause for a minute between two groups."""
+    go_on, sleep = asyncio.Event(), asyncio.sleep
+
+    async def pause(delay: float, *args: Any) -> None:
+        await (go_on.wait() if delay == 60 else sleep(delay, *args))
+
+    monkeypatch.setattr(asyncio, "sleep", pause)
+    return go_on
+
+
+@pytest.fixture
 def fleet_of(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Fleet]:
     """Make a manager by the settings given, with one kind of worker."""
 

@@ -120,7 +120,7 @@ async def test_a_start_that_failed_is_over(fleet: Any, monkeypatch: pytest.Monke
 async def test_an_agent_that_says_it_has_finished_is_ended_before_it_restarts(
     fleet: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("provide.uterm.manager.routes.spawn.RESTART_POLL_S", 0.01)
+    monkeypatch.setattr("provide.uterm.manager.routes.spawn.RESTART_POLL_S", 0)
     await fleet.manager.spawn_agent(fleet.config(), "a")
     first = fleet.manager.processes["a"]
     await fleet.ask("POST", "/agent/a/restart")
