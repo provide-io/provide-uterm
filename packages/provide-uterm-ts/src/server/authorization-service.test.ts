@@ -10,8 +10,8 @@ import { known } from "../testing/socket-harness.ts";
 import { type Caller, LOCAL_AUTHORIZATION } from "./authorization-provider.ts";
 import { Authorization } from "./authorization-service.ts";
 
-const SESSION = { session_id: "s1", owner: "alice", visibility: "private" };
-const PROFILE = { profile_id: "p1", owner: "alice", visibility: "shared" };
+const SESSION = { session_id: "s1", owner: "alice", visibility: "private", connector_type: "shell" };
+const PROFILE = { profile_id: "p1", owner: "alice", visibility: "shared", connector_type: "shell" };
 const HIJACK = "session.control.hijack";
 
 const SHARE: Caller = {

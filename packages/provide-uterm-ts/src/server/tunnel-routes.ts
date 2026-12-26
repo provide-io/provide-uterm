@@ -13,6 +13,7 @@
 
 import { randomUUID } from "node:crypto";
 import { pyTruthy } from "../connectors/overlay.ts";
+import { workerArrival } from "../hub/index.ts";
 import { pyStr, pyStrip } from "../pycompat/index.ts";
 import { auditEvent } from "./audit-event.ts";
 import {
@@ -30,6 +31,9 @@ import { jsonObject, wholeNumber } from "./request-body.ts";
 import { answered, INSUFFICIENT_PRIVILEGES } from "./session-access.ts";
 import { linkCookie } from "./share-link.ts";
 import { type TunnelGrant, type TunnelSettings, tunnelsOf } from "./tunnels.ts";
+import type { SocketHandler } from "./ws/connection.ts";
+import { serveTunnel } from "./ws/tunnel-socket.ts";
+import { presentedWorkerToken } from "./ws/worker-socket.ts";
 
 /** What a request may say of the session. All the rest is for its connector. */
 const SESSION_FIELDS = new Set([
@@ -70,6 +74,9 @@ async function quickConnect(app: AppServices, call: RouteCall): Promise<Response
   }
   const { connector_type = "ssh", input_mode = "open", display_name, tags, recording_enabled } = body;
   const connectorType = text(connector_type);
+  if (!(await app.hub.authorization.canUseConnector(call.principal, connectorType))) {
+    return refusal(403, INSUFFICIENT_PRIVILEGES);
+  }
   const sessionId = newId("connect");
   const session = {
     session_id: sessionId,
@@ -212,7 +219,27 @@ async function shortLink(app: AppServices, { params, url }: RouteCall): Promise<
   return new Response(null, { status: 302, headers });
 }
 
+/** `/tunnel/{worker_id}`: where the program that shares a session connects. */
+function openTunnel(app: AppServices, { params, request, clientAddress }: RouteCall): SocketHandler | Response {
+  const workerId = params.worker_id as string;
+  const { hub, sessions } = app;
+  const token = presentedWorkerToken(request.headers.get("authorization"));
+  const tunnels = tunnelsOf(app);
+  // Whoever else may connect, a session that is shared takes nobody without a token of the two.
+  const admitted =
+    tunnels.typeOf(workerId) === undefined
+      ? hub.admitsWorker(token)
+      : hub.isWorkerToken(token) || tunnels.holderOf(workerId, token, clientAddress) === "worker";
+  const arrival = workerArrival();
+  const onConnected = (connected: boolean) => sessions.setTunnelConnected(workerId, connected);
+  return (
+    malformedId(workerId) ??
+    ((connection) => serveTunnel(hub, connection, { workerId, admitted, arrival, onConnected }))
+  );
+}
+
 export const TUNNELS: ServerFeature = {
+  sockets: [{ template: "/tunnel/{worker_id}", open: openTunnel }],
   routes: [
     sharedRoute("tunnels.connect", quickConnect),
     sharedRoute("tunnels.create", createTunnel),

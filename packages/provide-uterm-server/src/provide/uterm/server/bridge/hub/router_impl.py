@@ -371,10 +371,9 @@ class MessageRouter:
         """Send *msg* to the worker WebSocket; returns False if no worker is connected.
 
         Tunnel workers (``is_tunnel_worker=True``) use the binary tunnel
-        protocol: ``input`` messages are sent as raw UTF-8 PTY bytes, HTTP
-        inspect controls are sent on ``CHANNEL_HTTP``, and other message
-        types are dropped because the worker's bridge loop has no JSON
-        envelope handling.
+        protocol: ``input`` messages are sent as UTF-8 on ``CHANNEL_DATA``,
+        HTTP inspect controls on ``CHANNEL_HTTP``, and other message types are
+        dropped because an agent has nothing to do with them.
         """
         return await _send_worker_impl(self, worker_id, msg, source=source, expected_worker=expected_worker)
 

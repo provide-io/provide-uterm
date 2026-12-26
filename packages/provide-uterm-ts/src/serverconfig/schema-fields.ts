@@ -105,7 +105,7 @@ export const SECTION_FIELD_SPECS = {
     referrer_policy: "str?",
     permissions_policy: "str?",
     block_private_connector_targets: "bool",
-    metrics_require_auth: "bool",
+    ushell_block_private_addresses: "bool",
     default_session_visibility: ["public", "operator", "private"],
     egress_proxy_url: "str?",
   },

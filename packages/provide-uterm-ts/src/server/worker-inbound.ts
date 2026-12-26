@@ -80,7 +80,7 @@ const LONE_SURROGATE = /\p{Cs}/u;
  * notice: a number that is none, and half a character, which JSON has an escape
  * for and UTF-8 nothing.
  */
-function sendable(frame: Record<string, unknown>): Record<string, unknown> {
+export function sendable(frame: Record<string, unknown>): Record<string, unknown> {
   JSON.stringify(frame, (name, value: unknown) => {
     if (typeof value === "number" && !Number.isFinite(value)) {
       throw new InvalidWorkerFrameError("a number that is not finite");
@@ -208,15 +208,9 @@ export async function acceptWorkerFrame(
   switch (message.type) {
     case "worker_hello":
       return acceptHello(source, message);
-    case "snapshot": {
-      // Stored before it is announced, so that nobody can see the event
-      // without the screen.
-      const committed = await hub.commitSnapshotEvent(workerId, workerSnapshotFrame(message, now), socket);
-      if (committed !== undefined) {
-        await hub.router.broadcast(workerId, committed, socket, Number(committed.event_seq));
-      }
+    case "snapshot":
+      await hub.showSnapshot(workerId, workerSnapshotFrame(message, now), socket);
       return undefined;
-    }
     case "analysis": {
       const frame = makeAnalysisFrame({
         formatted: textOf(message, "formatted"),
