@@ -153,7 +153,12 @@ of a tunnel's agent.
   is left, such as a link. A browser comes back by itself with the cookies it has
   then. When it is refused it stops and says that the sign-in has ended. The
   hijack of a terminal is kept for it like any that lost its connection, a lease
-  taken over HTTP is given back. A viewer whose tokens were revoked gets 4410
+  taken over HTTP is given back. Such a lease lasts as long as the newest sign-in of
+  the same person that used it, by a heartbeat or by sending something: the same
+  `iss`, tenant and `sub`, and an `exp` that is later. It is held with what that request
+  came with from then on, so a link that only the sign-in before had counts no more.
+  Somebody else who uses the lease carries nothing over, and a program that never
+  brings a newer sign-in loses it with the first. A viewer whose tokens were revoked gets 4410
   all the same. With an identity webhook the server knows of no end, for the
   webhook is asked at the door only.
 - An event stream says why in a last event, `viewer_access_revoked`,
