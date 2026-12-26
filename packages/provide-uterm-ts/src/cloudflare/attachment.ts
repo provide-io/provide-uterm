@@ -239,3 +239,12 @@ export function encodeAttachment(identity: SocketIdentity): string {
   };
   return ATTACHMENT_PREFIX + pyJsonDumps(value);
 }
+
+/** Have the attachment of a connection say one thing more or otherwise, or not any more. */
+export function attachNote(
+  socket: AttachedSocket & { serializeAttachment(attachment: unknown): void },
+  name: string,
+  value: string | null,
+): void {
+  socket.serializeAttachment(ATTACHMENT_PREFIX + pyJsonDumps({ ...attachmentFields(socket), [name]: value }));
+}

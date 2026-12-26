@@ -14,10 +14,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CLEAR_SCREEN, PROMPT } from "../../shell/output.ts";
 import { tokenFor, WORKER_TOKEN } from "../cf-callers.ts";
 import { loadGolden, must } from "../golden.ts";
-import { LocalWorkerd, type Peer } from "./local-workerd.ts";
+import { ASLEEP_AFTER_MS, LocalWorkerd, type Peer } from "./local-workerd.ts";
 
-/** How long workerd keeps an object in memory that nobody has asked for anything, and some more. */
-const ASLEEP_AFTER_MS = 14_000;
 const LOOPBACK = "127.0.0.1";
 const RECORDING = '{"version": 2, "width": 4, "height": 1}\n[0.0, "o", "a"]\n[0.1, "o", "b"]\n';
 
