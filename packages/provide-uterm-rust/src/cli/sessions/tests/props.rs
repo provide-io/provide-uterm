@@ -76,6 +76,11 @@ async fn run(steps: Vec<(u8, Step, bool)>) {
     for task in going {
         within(task).await.expect("no panic");
     }
+    // What is started answers before it is up.
+    for item in rig.sessions.list().await {
+        let tried = rig.tried(&item.status.session_id).await;
+        tried.expect("there");
+    }
     let listed = rig.sessions.list().await;
     let ids: HashSet<_> = listed.iter().map(|s| &s.status.session_id).collect();
     assert_eq!(ids.len(), listed.len());

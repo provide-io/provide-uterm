@@ -29,17 +29,15 @@ async fn the_states_of_a_session_are_the_references() {
     let made = rig.create(json!({"session_id": "a"})).await;
     assert_eq!(wire(&made), golden["initial"]);
 
-    let starting = [rig.sessions.clone(), rig.sessions.clone()]
-        .map(|sessions| tokio::spawn(async move { sessions.start("a").await }));
+    // It does not wait for the other side to answer.
+    let started = within(rig.sessions.start("a")).await.expect("an answer");
+    assert_eq!(wire(&started), golden["starting"]);
     eventually("dialing", || behaviour.built.load(Ordering::SeqCst) == 1).await;
-    assert_eq!(wire(&rig.status("a").await), golden["starting"]);
-    assert_eq!(wire(&rig.status("a").await), golden["started_twice"]);
+    let again = within(rig.sessions.start("a")).await.expect("an answer");
+    assert_eq!(wire(&again), golden["started_twice"]);
     dial.add_permits(1);
-    for started in starting {
-        let started = within(started).await.expect("a task").expect("started");
-        assert_eq!(started.lifecycle_state, SessionLifecycle::Running);
-        assert!(started.connected);
-    }
+    let up = rig.settles("a", SessionLifecycle::Running).await;
+    assert_eq!(wire(&up), golden["recovered"]);
     assert_eq!(behaviour.built.load(Ordering::SeqCst), 1, "started once");
     let stopped = within(rig.sessions.stop("a")).await.expect("stopped");
     assert_eq!(wire(&stopped), golden["stopped"]);
@@ -48,9 +46,7 @@ async fn the_states_of_a_session_are_the_references() {
         {"session_id": "x", "connector_type": "no-such-connector"},
     ]));
     let rig = rig_with(&config, Setup::default());
-    let failed = within(rig.sessions.start("x"))
-        .await
-        .expect("no request error");
+    let failed = within(rig.start("x")).await.expect("no request error");
     assert_eq!(wire(&failed), golden["unsupported_connector"]);
 }
 
@@ -89,9 +85,9 @@ async fn one_that_cannot_start_does_not_keep_the_others_down() {
     within(rig.sessions.start_auto_start()).await;
     let _peer = host.accept().await;
     let (bad, idle, good) = (
-        rig.status("bad").await,
+        rig.tried("bad").await.expect("there"),
         rig.status("idle").await,
-        rig.status("good").await,
+        rig.tried("good").await.expect("there"),
     );
     assert!(bad.last_error.is_some() && !bad.connected);
     assert!(idle.last_error.is_none() && idle.stopped_at.is_none());
@@ -101,7 +97,7 @@ async fn one_that_cannot_start_does_not_keep_the_others_down() {
     assert!(rig.sessions.workers_attached());
     rig.sessions.shutdown().await;
     assert!(!rig.status("good").await.connected);
-    let refused = rig.sessions.start("good").await;
+    let refused = rig.start("good").await;
     assert!(matches!(refused, Err(RegistryError::Conflict(_))));
 }
 
@@ -170,7 +166,7 @@ async fn a_blocked_target_is_refused_at_every_step() {
     // they dial.
     let made = rig.sessions.create_internal(object(metadata)).await;
     assert!(made.is_ok(), "{made:?}");
-    let status = within(rig.sessions.start("a")).await.expect("an answer");
+    let status = within(rig.start("a")).await.expect("an answer");
     assert_eq!(status.lifecycle_state, SessionLifecycle::Stopped);
     let error = status.last_error.expect("a reason");
     assert!(error.contains("blocked"), "{error}");
@@ -202,7 +198,7 @@ async fn a_name_that_rebinds_to_an_internal_address_is_not_dialed() {
         },
     }))
     .await;
-    let status = within(rig.sessions.start("a")).await.expect("an answer");
+    let status = within(rig.start("a")).await.expect("an answer");
     let error = status.last_error.expect("a reason");
     assert!(error.contains("blocked internal address"), "{error}");
     assert!(!status.connected);
@@ -216,7 +212,7 @@ async fn a_session_whose_upstream_hung_up_connects_again() {
     let host = Host::new().await;
     let rig = rig();
     rig.create(Value::Object(host.session("a"))).await;
-    within(rig.sessions.start("a")).await.expect("started");
+    within(rig.start("a")).await.expect("started");
     let mut first = host.accept().await;
     first.write_all(b"first run").await.expect("sent");
     rig.shows("a", "first run").await;
@@ -227,7 +223,7 @@ async fn a_session_whose_upstream_hung_up_connects_again() {
     let gone = rig.status("a").await;
     assert!(!gone.connected && gone.last_error.is_some());
 
-    let status = within(rig.sessions.start("a")).await.expect("started");
+    let status = within(rig.start("a")).await.expect("started");
     assert!(status.connected && status.last_error.is_none());
     let mut second = host.accept().await;
     second.write_all(b"second run").await.expect("sent");
@@ -244,33 +240,11 @@ async fn a_stop_gives_up_a_dial_that_hangs() {
     });
     let rig = fake_rig(&behaviour);
     rig.create(json!({"session_id": "a"})).await;
-    let sessions = rig.sessions.clone();
-    let start = tokio::spawn(async move { sessions.start("a").await });
+    rig.sessions.start("a").await.expect("an answer");
     eventually("dialing", || behaviour.built.load(Ordering::SeqCst) == 1).await;
     let stopped = within(rig.sessions.stop("a")).await.expect("stopped");
     assert_eq!(stopped.lifecycle_state, SessionLifecycle::Stopped);
-    let given_up = within(start).await.expect("a task").expect("an answer");
-    assert_eq!(given_up.lifecycle_state, SessionLifecycle::Stopped);
-    assert_eq!(given_up.last_error, None, "it was asked to");
-}
-
-#[tokio::test]
-async fn a_start_goes_on_when_its_caller_hangs_up() {
-    let dial = Arc::new(tokio::sync::Semaphore::new(0));
-    let behaviour = Arc::new(Behaviour {
-        dial: Some(Arc::clone(&dial)),
-        ..Behaviour::default()
-    });
-    let rig = fake_rig(&behaviour);
-    rig.create(json!({"session_id": "a"})).await;
-    let hung_up = tokio::time::timeout(Duration::from_millis(20), rig.sessions.start("a")).await;
-    assert!(hung_up.is_err());
-    dial.add_permits(1);
-    let entry = rig.sessions.inner.find("a").expect("there");
-    eventually("running", || {
-        entry.with(|s| s.lifecycle) == SessionLifecycle::Running
-    })
-    .await;
+    assert_eq!(stopped.last_error, None, "it was asked to");
 }
 
 #[tokio::test]
@@ -279,14 +253,14 @@ async fn an_error_is_reported_without_its_secrets() {
     *lock(&behaviour.fail) = Some("dial failed: password=hunter2secret".to_owned());
     let rig = fake_rig(&behaviour);
     rig.create(json!({"session_id": "a"})).await;
-    let status = rig.sessions.start("a").await.expect("an answer");
+    let status = rig.start("a").await.expect("an answer");
     let error = status.last_error.expect("a reason");
     assert!(
         error.contains("dial failed") && !error.contains("hunter2secret"),
         "{error}"
     );
     *lock(&behaviour.fail) = None;
-    let status = rig.sessions.start("a").await.expect("an answer");
+    let status = rig.start("a").await.expect("an answer");
     assert!(status.last_error.is_none() && status.stopped_at.is_none());
 }
 
@@ -295,7 +269,7 @@ async fn a_change_is_stored_and_told_to_what_runs() {
     let behaviour = Arc::new(Behaviour::default());
     let rig = fake_rig(&behaviour);
     rig.create(json!({"session_id": "a"})).await;
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     let same = rig
         .sessions
         .update("a", object(json!({"nothing": 1})))
@@ -329,7 +303,7 @@ async fn a_change_is_stored_and_told_to_what_runs() {
         status.config_pending_restart,
         "what runs still has the old one"
     );
-    let status = rig.sessions.restart("a").await.expect("restarted");
+    let status = rig.restart("a").await.expect("restarted");
     assert!(!status.config_pending_restart);
     // What is stopped owes no restart: the next one gets what is stored.
     let changes = object(json!({"connector_config": {"cols": 120}}));
@@ -337,7 +311,7 @@ async fn a_change_is_stored_and_told_to_what_runs() {
     assert!(status.config_pending_restart);
     let status = rig.sessions.stop("a").await.expect("stopped");
     assert!(!status.config_pending_restart);
-    let status = rig.sessions.start("a").await.expect("started");
+    let status = rig.start("a").await.expect("started");
     assert!(!status.config_pending_restart);
     for refused in [
         json!({"input_mode": "x"}),
@@ -354,7 +328,7 @@ async fn a_configuration_no_connector_takes_is_not_stored() {
     let host = Host::new().await;
     let rig = rig();
     rig.create(Value::Object(host.session("a"))).await;
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     let _peer = host.accept().await;
     let changes = json!({"connector_config": {"host": "127.0.0.1", "baud": 9600}});
     let refused = rig.sessions.update("a", object(changes)).await;
@@ -406,7 +380,7 @@ async fn mode_changes_golden() {
         let rig = fake_rig(&Arc::new(Behaviour::default()));
         rig.create(json!({"session_id": "a", "input_mode": row["before"]}))
             .await;
-        rig.sessions.start("a").await.expect("started");
+        rig.start("a").await.expect("started");
         let hub = &rig.hub;
         let worker = WorkerConn::new(DeafWorker);
         let registered = hub.register_worker("a", &worker, false).await;
@@ -455,7 +429,7 @@ async fn a_screen_is_shown_and_analyzed() {
         Value::Object(offline),
         json!({"session_id": "a", "analysis": "connector offline"})
     );
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     let mut peer = host.accept().await;
     peer.write_all(b"login: ").await.expect("sent");
     rig.shows("a", "login:").await;
@@ -485,7 +459,7 @@ async fn a_clear_waits_its_turn_at_the_screen() {
     let host = Host::new().await;
     let rig = rig();
     rig.create(Value::Object(host.session("a"))).await;
-    rig.sessions.start("a").await.expect("started");
+    rig.start("a").await.expect("started");
     let mut peer = host.accept().await;
     let drawing = tokio::spawn(async move {
         for line in 0..2000 {
@@ -603,7 +577,7 @@ async fn a_session_takes_notes_whether_it_runs_or_not() {
             .await
             .expect("taken");
         assert!((ts - rig.clock.wall()).abs() < 1.0);
-        rig.sessions.start("a").await.expect("started");
+        rig.start("a").await.expect("started");
     }
     let refused = rig.sessions.annotate("b", note).await;
     assert_eq!(refused, Err(RegistryError::NotFound));

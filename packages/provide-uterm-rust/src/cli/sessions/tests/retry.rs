@@ -31,7 +31,7 @@ fn unreachable() -> Arc<Behaviour> {
 async fn waiting(behaviour: &Arc<Behaviour>) -> Rig {
     let rig = fake_rig(behaviour);
     rig.create(json!({"session_id": "a"})).await;
-    let status = rig.sessions.start("a").await.expect("an answer");
+    let status = rig.start("a").await.expect("an answer");
     assert_eq!(status.lifecycle_state, SessionLifecycle::Error);
     assert_eq!(
         status.last_error.as_deref(),
@@ -77,7 +77,7 @@ async fn it_runs_once_its_other_side_is_there() {
     rig.sessions.stop("a").await.expect("stopped");
     behaviour.away.store(true, Ordering::SeqCst);
     lock(&behaviour.tries).clear();
-    rig.sessions.start("a").await.expect("an answer");
+    rig.start("a").await.expect("an answer");
     eventually_paused(|| built(&behaviour) == 4).await;
     assert!(waits(&behaviour)[0] < Duration::from_millis(300));
 }
@@ -97,12 +97,12 @@ async fn it_says_that_it_is_tried() {
     wanted["last_error"] = "Failed to connect to elsewhere:23: timed out after 0ns".into();
     assert_eq!(wire(&tried), wanted);
     // To start it now changes nothing: it is being started.
-    let sessions = rig.sessions.clone();
-    let start = tokio::spawn(async move { sessions.start("a").await });
+    let started = rig.sessions.start("a").await.expect("an answer");
+    assert_eq!(wire(&started), wanted);
     behaviour.away.store(false, Ordering::SeqCst);
     dial.add_permits(1);
-    let started = start.await.expect("a task").expect("an answer");
-    assert_eq!(wire(&started), reference("recovered"));
+    let up = rig.settles("a", SessionLifecycle::Running).await;
+    assert_eq!(wire(&up), reference("recovered"));
     assert_eq!(built(&behaviour), 2);
 }
 
@@ -112,7 +112,7 @@ async fn it_is_not_tried_twice_at_once() {
     let behaviour = unreachable();
     let rig = waiting(&behaviour).await;
     for _ in 0..5 {
-        let status = rig.sessions.start("a").await.expect("an answer");
+        let status = rig.start("a").await.expect("an answer");
         assert_eq!(status.lifecycle_state, SessionLifecycle::Error);
     }
     assert_eq!(built(&behaviour), 1);
@@ -132,7 +132,7 @@ async fn a_stop_ends_the_wait() {
     assert_eq!(built(&behaviour), 1);
     // Whoever starts it again does so at once.
     behaviour.away.store(false, Ordering::SeqCst);
-    let started = rig.sessions.start("a").await.expect("started");
+    let started = rig.start("a").await.expect("started");
     assert_eq!(wire(&started), reference("recovered"));
 }
 
@@ -150,29 +150,6 @@ async fn a_stop_ends_a_later_try() {
     assert_eq!(stopped.lifecycle_state, SessionLifecycle::Stopped);
     tokio::time::sleep(LONG).await;
     assert_eq!(built(&behaviour), 2);
-}
-
-/// A start asked for before the stop, and that waited behind the first, is
-/// stopped as well.
-#[tokio::test(start_paused = true)]
-async fn a_stop_ends_the_starts_before_it() {
-    let behaviour = Arc::new(Behaviour {
-        dial: Some(Arc::new(tokio::sync::Semaphore::new(0))),
-        ..Behaviour::default()
-    });
-    let rig = fake_rig(&behaviour);
-    rig.create(json!({"session_id": "a"})).await;
-    let starts = [0, 1, 2].map(|_| {
-        let sessions = rig.sessions.clone();
-        tokio::spawn(async move { sessions.start("a").await })
-    });
-    eventually("dialing", || built(&behaviour) == 1).await;
-    within(rig.sessions.stop("a")).await.expect("stopped");
-    for start in starts {
-        let start = within(start).await.expect("a task").expect("an answer");
-        assert_eq!(start.lifecycle_state, SessionLifecycle::Stopped);
-    }
-    assert_eq!(built(&behaviour), 1);
 }
 
 /// The next session of its name has nothing to do with it.
@@ -193,9 +170,10 @@ async fn a_restart_does_not_wait() {
     let behaviour = unreachable();
     let rig = waiting(&behaviour).await;
     let before = Instant::now();
-    let status = rig.sessions.restart("a").await.expect("an answer");
+    let status = rig.restart("a").await.expect("an answer");
     assert_eq!(status.lifecycle_state, SessionLifecycle::Error);
-    assert_eq!((built(&behaviour), before.elapsed()), (2, Duration::ZERO));
+    assert_eq!(built(&behaviour), 2);
+    assert!(before.elapsed() < Duration::from_millis(100));
     // One wait goes on, not two, and it is the first again.
     eventually_paused(|| built(&behaviour) == 4).await;
     let waits = waits(&behaviour);
@@ -241,7 +219,7 @@ async fn a_change_counts_for_the_next_try() {
     };
     let rig = rig_with(&config(), setup);
     rig.create(json!({"session_id": "a"})).await;
-    rig.sessions.start("a").await.expect("an answer");
+    rig.start("a").await.expect("an answer");
     let changes = json!({"connector_config": {"cols": 100}, "input_mode": "hijack"});
     let status = rig.sessions.update("a", object(changes)).await;
     let status = status.expect("changed");
@@ -263,12 +241,28 @@ async fn a_configuration_nobody_takes_is_not_tried_again() {
     *lock(&behaviour.fail) = Some("nonsense".to_owned());
     let rig = fake_rig(&behaviour);
     rig.create(json!({"session_id": "a"})).await;
-    let status = rig.sessions.start("a").await.expect("an answer");
+    let status = rig.start("a").await.expect("an answer");
     assert_eq!(status.lifecycle_state, SessionLifecycle::Stopped);
     assert_eq!(status.last_error.as_deref(), Some("nonsense"));
     assert!(status.stopped_at.is_some());
     tokio::time::sleep(LONG).await;
     assert_eq!(built(&behaviour), 1);
+}
+
+/// Nor will a program that cannot be run.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_that_cannot_be_run_is_not_tried_again() {
+    let rig = rig();
+    let command = json!({"command": "/nonexistent/program"});
+    rig.create(json!({
+        "session_id": "a", "connector_type": "pty", "connector_config": command,
+    }))
+    .await;
+    let status = rig.start("a").await.expect("an answer");
+    assert_eq!(status.lifecycle_state, SessionLifecycle::Stopped);
+    let error = status.last_error.expect("a reason");
+    assert!(error.contains("No such file"), "{error}");
 }
 
 /// One that starts with the server and is not there yet is no reason to wait.
@@ -298,7 +292,7 @@ async fn a_host_that_comes_late_is_reached() {
         "connector_config": {"host": "127.0.0.1", "port": port},
     }))
     .await;
-    let status = rig.sessions.start("a").await.expect("an answer");
+    let status = rig.start("a").await.expect("an answer");
     assert_eq!(status.lifecycle_state, SessionLifecycle::Error);
     let error = status.last_error.expect("a reason");
     assert_eq!(error, format!("Failed to connect to 127.0.0.1:{port}"));
@@ -372,7 +366,7 @@ async fn run(steps: Vec<Step>) {
     // There are never two at once, so one is always over before the next.
     assert!(behaviour.most.load(Ordering::SeqCst) <= 1);
     behaviour.away.store(false, Ordering::SeqCst);
-    assert!(rig.sessions.start("a").await.expect("started").connected);
+    assert!(rig.start("a").await.expect("started").connected);
 }
 
 proptest! {

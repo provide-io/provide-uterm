@@ -196,14 +196,18 @@ async fn a_session_that_comes_late_takes_its_place_back() {
     });
     let (status, made) = server.call("POST", "/api/sessions", Some(session)).await;
     assert_eq!(status, 200, "{made}");
-    assert_eq!(made["lifecycle_state"], "error", "{made}");
+    assert_eq!(made["lifecycle_state"], "starting", "{made}");
     assert_eq!(made["stopped_at"], Value::Null, "{made}");
-    let worker = server.websocket("/ws/worker/late/term", &secret);
-    let mut other = worker.await;
     let state = || async {
         let (_, status) = server.call("GET", "/api/sessions/late", None).await;
         status["lifecycle_state"].as_str().map(str::to_owned)
     };
+    until("it waits", || async {
+        state().await.as_deref() == Some("error")
+    })
+    .await;
+    let worker = server.websocket("/ws/worker/late/term", &secret);
+    let mut other = worker.await;
     assert_ne!(state().await.as_deref(), Some("running"));
     let listener = socket.listen(1).expect("listening");
     let (_peer, _) = hosted_kit::within(listener.accept()).await.expect("tried");

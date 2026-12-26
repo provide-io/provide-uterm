@@ -278,8 +278,8 @@ impl HostedSessions {
         WeakSessions(Arc::downgrade(&self.inner))
     }
 
-    /// Starts every session that starts with the server, all at once: one
-    /// whose host does not answer holds up no other.
+    /// Has every session started that starts with the server, all at once:
+    /// one whose host does not answer holds up nobody.
     pub async fn start_auto_start(&self) {
         let entries = self.inner.entries();
         let starting = entries

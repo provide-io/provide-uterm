@@ -33,6 +33,19 @@ fn what_is_wrong_with_the_configuration_is_there_to_stay() {
         // The rest depends on the machine and on the hour.
         assert!(!refused(PamError::Authentication("no".to_owned()).into()));
         assert!(!refused(PtyError::RootRequired));
+        for (kind, wanted) in [
+            (std::io::ErrorKind::NotFound, true),
+            (std::io::ErrorKind::PermissionDenied, true),
+            (std::io::ErrorKind::WouldBlock, false),
+            (std::io::ErrorKind::OutOfMemory, false),
+        ] {
+            let failed = |context| {
+                let source = kind.into();
+                refused(PtyError::Io { context, source })
+            };
+            assert_eq!(failed("spawn"), wanted, "{kind}");
+            assert!(!failed("bind socket"));
+        }
     }
 }
 

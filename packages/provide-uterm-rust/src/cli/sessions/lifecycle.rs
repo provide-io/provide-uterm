@@ -162,19 +162,17 @@ impl Inner {
         }
     }
 
-    /// Stops a session. A start in progress is given up, and so are those
-    /// that wait behind it.
+    /// Stops a session. A start in progress is given up.
     pub(super) async fn stop(&self, entry: &Entry) -> RegistryResult<SessionStatus> {
-        let cancel = entry.with(|state| {
-            state.stops = state.stops.wrapping_add(1);
-            state.starting.clone()
-        });
-        if let Some(cancel) = cancel {
+        if let Some(cancel) = entry.with(|state| state.starting.clone()) {
             cancel.cancel();
         }
         let _turn = entry.turn.lock().await;
         let runtime = entry.with(|state| {
-            state.starting = None;
+            // One that began since, before this had its turn.
+            if let Some(cancel) = state.starting.take() {
+                cancel.cancel();
+            }
             state.runtime.take()
         });
         if let Some(runtime) = runtime {

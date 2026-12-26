@@ -82,17 +82,23 @@ pub(super) struct State {
     pub(super) config_pending_restart: bool,
     /// Ends the start in progress, the waits between its tries included.
     pub(super) starting: Option<CancellationToken>,
-    /// Counts how often it was to be stopped.
-    pub(super) stops: u64,
     /// The session was deleted: nothing may run for it any more.
     pub(super) removed: bool,
+}
+
+impl State {
+    /// Whether the session is tried, or waits for the next try.
+    pub(super) fn is_starting(&self) -> bool {
+        let starting = self.starting.as_ref();
+        !self.removed && starting.is_some_and(|cancel| !cancel.is_cancelled())
+    }
 }
 
 /// One session.
 pub(super) struct Entry {
     pub(super) id: String,
     /// Held across a whole start or stop.
-    pub(super) turn: tokio::sync::Mutex<()>,
+    pub(super) turn: Arc<tokio::sync::Mutex<()>>,
     /// Held across a whole change of the definition.
     pub(super) edit: tokio::sync::Mutex<()>,
     pub(super) recorder: Option<Arc<SessionRecorder>>,
@@ -110,7 +116,7 @@ impl Entry {
     ) -> Self {
         Self {
             id: definition.session_id.clone(),
-            turn: tokio::sync::Mutex::default(),
+            turn: Arc::default(),
             edit: tokio::sync::Mutex::default(),
             recorder,
             keeper,
@@ -125,7 +131,6 @@ impl Entry {
                 hub_away: None,
                 config_pending_restart: false,
                 starting: None,
-                stops: 0,
                 removed: false,
             }),
         }

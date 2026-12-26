@@ -7,6 +7,9 @@ use thiserror::Error;
 
 use super::{ConfigError, PamError, UidMapError, ValidationError};
 
+/// What was being done when a program could not be run.
+pub(super) const SPAWN: &str = "spawn";
+
 /// Why a connector, socket or listener refused or failed.
 #[derive(Debug, Error)]
 pub enum PtyError {
@@ -42,15 +45,26 @@ pub enum PtyError {
 }
 
 impl PtyError {
-    /// Whether what was asked for is wrong, and not what became of it.
+    /// Whether what was asked for is wrong, and not what became of it. A
+    /// program that cannot be run counts: in the reference it is started and
+    /// ends at once, and one that has ended is not run again.
     pub(crate) fn is_misconfigured(&self) -> bool {
-        matches!(
-            self,
+        match self {
             Self::Validation(_)
-                | Self::Config(_)
-                | Self::UidMap(_)
-                | Self::Pam(PamError::Validation(_))
-        )
+            | Self::Config(_)
+            | Self::UidMap(_)
+            | Self::PrivilegeDrop(_)
+            | Self::Pam(PamError::Validation(_)) => true,
+            // Unless the machine only has no room for it now.
+            Self::Io { context, source } => {
+                let full = matches!(
+                    source.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::OutOfMemory
+                );
+                *context == SPAWN && !full
+            }
+            _ => false,
+        }
     }
 }
 

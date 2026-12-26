@@ -316,10 +316,33 @@ impl Rig {
         .await
     }
 
+    /// The session once its first try is over, if it is being started.
+    async fn tried(&self, id: &str) -> RegistryResult<SessionStatus> {
+        let entry = self.sessions.inner.find(id)?;
+        within(async {
+            while entry.with(|state| state.lifecycle) == SessionLifecycle::Starting {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await;
+        self.sessions.status(id).await
+    }
+
+    async fn start(&self, id: &str) -> RegistryResult<SessionStatus> {
+        self.sessions.start(id).await?;
+        self.tried(id).await
+    }
+
+    async fn restart(&self, id: &str) -> RegistryResult<SessionStatus> {
+        self.sessions.restart(id).await?;
+        self.tried(id).await
+    }
+
+    /// Creates a session, and waits for its first try if it starts at once.
     async fn create(&self, value: Value) -> SessionStatus {
-        within(self.sessions.create(object(value)))
-            .await
-            .expect("created")
+        let made = within(self.sessions.create(object(value))).await;
+        let made = made.expect("created");
+        self.tried(&made.session_id).await.expect("there")
     }
 
     async fn status(&self, id: &str) -> SessionStatus {

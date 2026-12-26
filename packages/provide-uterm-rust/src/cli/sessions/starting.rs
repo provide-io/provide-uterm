@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::sync::OwnedMutexGuard;
 use tokio_util::sync::CancellationToken;
 
 use super::entry::{presentable, Entry, Runtime};
@@ -49,17 +50,18 @@ impl From<ConnectorError> for Failure {
 }
 
 impl Inner {
-    /// Starts a session, unless it is up or being started, and answers once
-    /// the first try is over. After one in vain it is tried again until the
-    /// session is stopped. What an earlier start left behind, whose upstream
-    /// has ended, is taken down first: its bridge served a terminal that is no
-    /// more.
+    /// Has a session started, unless it is up or being started, and answers
+    /// at once: one whose other side does not answer holds up nobody. What an
+    /// earlier start left behind, whose upstream has ended, is taken down
+    /// first: its bridge served a terminal that is no more.
     pub(super) async fn start(
         self: &Arc<Self>,
         entry: &Arc<Entry>,
     ) -> RegistryResult<SessionStatus> {
-        let stops = entry.with(|state| state.stops);
-        let _turn = entry.turn.lock().await;
+        if entry.with(|state| state.is_starting()) {
+            return Ok(self.status(entry));
+        }
+        let turn = Arc::clone(&entry.turn).lock_owned().await;
         if self.closed.load(Ordering::SeqCst) {
             return Err(RegistryError::Conflict("the server is stopping".to_owned()));
         }
@@ -67,52 +69,59 @@ impl Inner {
             self.reattach(entry).await;
             return Ok(self.status(entry));
         }
-        let cancel = CancellationToken::new();
         let left_over = entry.with(|state| {
             if state.removed {
                 return Err(RegistryError::NotFound);
             }
-            // Between two tries, or stopped since this was asked for.
-            if state.starting.is_some() || state.stops != stops {
+            if state.is_starting() {
                 return Ok(None);
             }
+            let cancel = CancellationToken::new();
             state.lifecycle = SessionLifecycle::Starting;
             state.last_error = None;
             state.hub_away = None;
             state.stopped_at = None;
             state.starting = Some(cancel.clone());
-            Ok(Some(state.runtime.take()))
+            Ok(Some((cancel, state.runtime.take())))
         })?;
-        let Some(left_over) = left_over else {
-            return Ok(self.status(entry));
-        };
-        if let Some(runtime) = left_over {
-            take_down(entry, runtime).await;
-        }
-        if self.attempt(entry, &cancel).await {
-            self.keep_trying(entry, cancel);
+        if let Some((cancel, left_over)) = left_over {
+            self.keep_trying(entry, cancel, left_over, turn);
         }
         Ok(self.status(entry))
     }
 
     /// Tries to start the session until it is up, will never be, or `cancel`
-    /// says that it need not be.
-    fn keep_trying(self: &Arc<Self>, entry: &Arc<Entry>, cancel: CancellationToken) {
+    /// says that it need not be. `turn` is the session's, for the first try.
+    fn keep_trying(
+        self: &Arc<Self>,
+        entry: &Arc<Entry>,
+        cancel: CancellationToken,
+        left_over: Option<Runtime>,
+        turn: OwnedMutexGuard<()>,
+    ) {
         let (inner, entry) = (Arc::downgrade(self), Arc::downgrade(entry));
         tokio::spawn(async move {
+            let (mut left_over, mut turn) = (left_over, Some(turn));
             let [.., last] = RETRY_DELAYS;
             for delay in RETRY_DELAYS.into_iter().chain(std::iter::repeat(last)) {
+                let (Some(inner), Some(entry)) = (inner.upgrade(), entry.upgrade()) else {
+                    return;
+                };
+                let held = match turn.take() {
+                    Some(turn) => turn,
+                    None => Arc::clone(&entry.turn).lock_owned().await,
+                };
+                if let Some(runtime) = left_over.take() {
+                    take_down(&entry, runtime).await;
+                }
+                if cancel.is_cancelled() || !inner.attempt(&entry, &cancel).await {
+                    return;
+                }
+                drop((held, entry, inner));
                 tokio::select! {
                     biased;
                     () = cancel.cancelled() => return,
                     () = tokio::time::sleep(delay) => {}
-                }
-                let (Some(inner), Some(entry)) = (inner.upgrade(), entry.upgrade()) else {
-                    return;
-                };
-                let _turn = entry.turn.lock().await;
-                if cancel.is_cancelled() || !inner.attempt(&entry, &cancel).await {
-                    return;
                 }
             }
         });
