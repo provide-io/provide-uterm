@@ -248,8 +248,10 @@ async def _run_inspect(
         req_counter += 1
         rid = f"r{req_counter}"
 
-        # Send http_req on channel 0x03 (only when inspect is enabled)
-        if gate.inspect_enabled:
+        # Decide once: the browser can toggle inspection while a send is suspended.
+        intercepted = gate.inspect_enabled and gate.enabled
+
+        async def announce() -> None:
             req_event: dict[str, Any] = {
                 "type": "http_req",
                 "id": rid,
@@ -257,7 +259,7 @@ async def _run_inspect(
                 "method": method,
                 "url": f"{path}?{qs}" if qs else path,
                 "headers": req_headers,
-                "intercepted": gate.enabled,
+                "intercepted": intercepted,
                 **encode_body(req_body, req_ct),
             }
             with suppress(Exception):
@@ -272,8 +274,8 @@ async def _run_inspect(
         fwd_headers = forwarded_request_headers(req_headers)
         fwd_body = req_body
 
-        if gate.enabled and gate.inspect_enabled:
-            decision = await gate.await_decision(rid)
+        if intercepted:
+            decision = await gate.await_decision(rid, announce)
             if decision["action"] == "drop":
                 await send(
                     {"type": "http.response.start", "status": 502, "headers": [(b"content-type", b"text/plain")]}
@@ -298,6 +300,9 @@ async def _run_inspect(
                     fwd_headers = decision["headers"]
                 if decision["body"] is not None:
                     fwd_body = decision["body"]
+
+        elif gate.inspect_enabled:
+            await announce()
 
         # Forward to target
         t0 = time.monotonic()
