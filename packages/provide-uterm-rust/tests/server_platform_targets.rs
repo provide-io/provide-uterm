@@ -283,7 +283,10 @@ async fn bad_bodies_are_refused() {
     let server = start().await;
     let oper = member("oper1", "operator", "acme");
     let bearer = format!("Bearer {oper}");
-    let headers = [("Authorization", bearer.as_str())];
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+    ];
     for (body, code, message) in [
         ("", "graphical_target_invalid", "invalid request body"),
         ("{", "graphical_target_invalid", "invalid request body"),

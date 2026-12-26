@@ -20,6 +20,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 // registerTunnelWS wires GET/WS /tunnel/{worker_id} — binary tunnel protocol
@@ -31,16 +32,21 @@ func (s *Server) registerTunnelWS(mux *routetable.Table) {
 // tunnelWorkerAuthorized reports whether the caller of r may be workerID's
 // tunnel agent: it holds the server's worker token or, while that is live, the
 // worker token the tunnel was created with. A tunnel without a token of its own
-// takes whom the hub takes as a worker. Port of resolve_tunnel_ws_worker_principal and the
-// check in tunnel/fastapi_routes.ws_tunnel.
-func (s *Server) tunnelWorkerAuthorized(r *http.Request, workerID string) bool {
+// takes whom the hub takes as a worker. tokenHash is what the tunnel's own token hashes
+// to if they came with that, and nothing that becomes of it is about anybody else. Port of
+// resolve_tunnel_ws_worker_principal and the check in tunnel/fastapi_routes.ws_tunnel.
+func (s *Server) tunnelWorkerAuthorized(r *http.Request, workerID string) (tokenHash string, ok bool) {
 	provided := bearerToken(r)
-	entry, ok := s.deps.TunnelStore.GetToken(workerID)
-	if !ok {
-		return s.deps.Hub.AdmitsWorker(provided)
+	entry, has := s.deps.TunnelStore.GetToken(workerID)
+	switch {
+	case !has:
+		return "", s.deps.Hub.AdmitsWorker(provided)
+	case s.deps.Hub.IsWorkerToken(provided):
+		return "", true
+	case s.tunnelTokensLive(r, workerID, entry) && tunnel.VerifyToken(provided, entry.WorkerTokenHash):
+		return entry.WorkerTokenHash, true
 	}
-	return s.deps.Hub.IsWorkerToken(provided) ||
-		s.tunnelTokensLive(r, workerID, entry) && tunnel.VerifyToken(provided, entry.WorkerTokenHash)
+	return "", false
 }
 
 // handleTunnelWS accepts a tunnel agent, registers it as the worker, and fans
@@ -51,10 +57,18 @@ func (s *Server) handleTunnelWS(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	visit := s.visits.Open(workerID, withdrawal.Agent)
+	defer visit.Close()
 	// Before the upgrade, same ordering as handleWorkerWS.
-	if !s.tunnelWorkerAuthorized(r, workerID) {
+	tokenHash, ok := s.tunnelWorkerAuthorized(r, workerID)
+	if !ok {
 		detailError(w, http.StatusUnauthorized, "authentication required")
 		return
+	}
+	if tokenHash == "" {
+		visit.Close()
+	} else {
+		visit.LetIn(withdrawal.Held{TokenHash: tokenHash})
 	}
 	arrival := s.deps.Hub.NextArrival()
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
@@ -62,7 +76,12 @@ func (s *Server) handleTunnelWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(int64(s.deps.Hub.MaxWSMessageBytes()))
-	wc := &tunnelWorkerConn{wsBase: wsBase{conn: conn}}
+	wc := &tunnelWorkerConn{wsBase: wsBase{conn: conn, visit: visit}}
+	defer wc.tellWhy()
+	s.visits.Settle(visit)
+	if wc.hasEnded() {
+		return
+	}
 
 	bg := context.Background()
 	prevHijacked, err := s.deps.Hub.RegisterWorkerWithTransport(bg, workerID, wc, true, arrival)
@@ -81,7 +100,7 @@ func (s *Server) handleTunnelWS(w http.ResponseWriter, r *http.Request) {
 	go s.periodicHijackCleanup(cleanupCtx, workerID)
 
 	output := terminalText{}
-	s.tunnelRecvLoop(r.Context(), conn, workerID, wc, output)
+	s.tunnelRecvLoop(r.Context(), workerID, wc, output)
 
 	cancelCleanup()
 	shouldBroadcast, wasHijacked := s.deps.Hub.DeregisterWorker(bg, workerID, wc)
@@ -99,13 +118,13 @@ func (s *Server) handleTunnelWS(w http.ResponseWriter, r *http.Request) {
 }
 
 // tunnelRecvLoop reads binary tunnel frames until the socket closes.
-func (s *Server) tunnelRecvLoop(ctx context.Context, conn *websocket.Conn, workerID string, wc *tunnelWorkerConn, output terminalText) {
+func (s *Server) tunnelRecvLoop(ctx context.Context, workerID string, wc *tunnelWorkerConn, output terminalText) {
 	bg := context.Background()
 	max := s.deps.Hub.MaxWSMessageBytes()
 	for {
 		// Read only ever yields text or binary data messages (control frames
 		// are handled inside the library), and both carry tunnel frames.
-		_, raw, err := conn.Read(ctx)
+		_, raw, err := wc.read(ctx)
 		if err != nil {
 			return
 		}

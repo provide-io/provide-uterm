@@ -53,6 +53,14 @@ internal static partial class GatewayRules
         return (null, gateways);
     }
 
+    /// <summary>What a table says that <see cref="Read"/> has found nothing wrong with.</summary>
+    public static GatewayConfig Build(TomlTable gateway)
+    {
+        var allowAdmin = false;
+        if (gateway.TryGetValue("allow_admin", out var written)) LaxValue.Flag(written, out allowAdmin);
+        return new((string)gateway["id"], (string)gateway["public_key"], allowAdmin);
+    }
+
     public static string? KeyIdleDays(object days) => (long)days is >= 1 and <= MaxKeyIdleDays
         ? null
         : $"auth.ssh_key_max_idle_days must be 1 to {MaxKeyIdleDays}, got: {days}";

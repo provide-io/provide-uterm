@@ -243,6 +243,9 @@ func TestHijackReleaseResumeFailureIsConflict(t *testing.T) {
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Unable to finalize hijack release.") {
 		t.Fatalf("release = %d %s; want 409", rec.Code, rec.Body.String())
 	}
+	if ts.metrics.Snapshot()["hijack_releases_total"] != 1 {
+		t.Fatal("the lease is gone, and nobody is told")
+	}
 }
 
 // hookRegistry runs onDefinition before every GetDefinition, letting a test act
@@ -277,6 +280,9 @@ func TestHijackReleaseLeaseLostDuringOwnershipCheck(t *testing.T) {
 	})
 	ts.setupWorker(t, "w1")
 	hid := acquireLease(t, ts, "w1", adminHeaders()) // AcquiredBy = admin1
+	for _, lease := range ts.srv.visits.Of("w1") {
+		ts.srv.visits.Settle(lease) // which looks at the session as well
+	}
 	calls := 0
 	release := releaseLeaseHook(t, ts, "w1", hid)
 	// Call 1 is the route's authorization; call 2 is mayReleaseLease, which runs

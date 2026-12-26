@@ -518,6 +518,7 @@ impl WsReader {
 struct BrowserConnection {
     sender: WsSender,
     principal: PrincipalRef,
+    holder: String,
     only_watches: Arc<AtomicBool>,
 }
 
@@ -533,6 +534,10 @@ impl BrowserSocket for BrowserConnection {
 
     fn principal(&self) -> Option<PrincipalRef> {
         Some(self.principal.clone())
+    }
+
+    fn holder(&self) -> Option<String> {
+        Some(self.holder.clone())
     }
 
     fn only_watches(&self) -> bool {
@@ -643,8 +648,11 @@ impl AppState {
             principal: Arc::clone(&principal.0),
             only_watches: Arc::default(),
         };
+        // Test mode notes no visits, and knows no links.
+        let holder = caller.visit.as_ref().and_then(|visit| visit.holder());
         let under = BrowserConnection {
             sender,
+            holder: holder.unwrap_or_else(|| principal.holder(None)),
             principal: PrincipalRef::Principal((&**principal).into()),
             only_watches: Arc::clone(&caller.only_watches),
         };

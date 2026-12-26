@@ -8,12 +8,14 @@ use std::fmt;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use super::authorization::is_share_grant;
 use super::request::AuthRequest;
 use super::roles::Role;
 use crate::people::identity_in;
+use crate::pycompat::{dumps, DumpsOptions};
+use crate::tunnel::hash_token;
 
 /// The subject of an unauthenticated request.
 pub const ANONYMOUS: &str = "anonymous";
@@ -89,6 +91,18 @@ impl Principal {
     #[must_use]
     pub fn person(&self) -> String {
         identity_in(self.tenant_id.as_deref(), &self.subject_id)
+    }
+
+    /// Who a resume token is good for: whoever the issuer calls by that name in
+    /// that tenant or, of somebody who did not sign in, the link with that token.
+    #[must_use]
+    pub fn holder(&self, link_token: Option<&str>) -> String {
+        let holder = if self.is_only_a_link() {
+            json!(["link", hash_token(link_token.unwrap_or_default())])
+        } else {
+            json!([self.claims.get("iss"), self.tenant_id, self.subject_id])
+        };
+        dumps(&holder, &DumpsOptions::PYTHON_DEFAULT)
     }
 
     /// Whether this is a sign-in of the same person that ends later than `other`.

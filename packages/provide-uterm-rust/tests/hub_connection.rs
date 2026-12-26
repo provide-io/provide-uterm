@@ -646,7 +646,7 @@ async fn replacing_a_resume_token_revokes_the_old() {
         .await
         .unwrap();
     let old = registered.resume_token.unwrap();
-    let new = store.create("w", Role::Admin, 10.0).await.unwrap();
+    let new = store.create("w", Role::Admin, 10.0, None).await.unwrap();
     kit.hub
         .replace_browser_resume_token(&browser().0, "x")
         .await

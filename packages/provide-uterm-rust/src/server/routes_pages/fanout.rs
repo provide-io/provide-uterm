@@ -6,7 +6,7 @@
 use std::ops::Deref;
 use std::sync::Arc;
 
-use axum::extract::{FromRequest as _, FromRequestParts, Request, State};
+use axum::extract::{FromRequestParts, Request, State};
 use axum::http::request::Parts;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
@@ -15,9 +15,9 @@ use serde_json::{json, Map, Value};
 use crate::fanout::{FanOutGroup, MAX_COLLECT_MS};
 use crate::people::identity_in;
 use crate::server::audit::{record_fanout, Audit, SourceIp};
-use crate::server::body::{finite_number, whole_number};
+use crate::server::body::{finite_number, required_object, whole_number};
 use crate::server::pathvalidate::path_params;
-use crate::server::{is_valid_id, json_response, ApiError, AppState, AuthPrincipal, JsonBody};
+use crate::server::{is_valid_id, json_response, ApiError, AppState, AuthPrincipal};
 use crate::serverauth::Principal;
 
 /// Longest group name, in characters.
@@ -73,6 +73,10 @@ fn unusable(name: &str, kind: &str) -> ApiError {
 }
 
 /// The strings of a list of nothing else.
+fn missing(name: &str) -> ApiError {
+    ApiError::unprocessable(format!("{name} is required"))
+}
+
 fn strings(value: &Value) -> Option<Vec<String>> {
     let texts = value.as_array()?.iter().map(Value::as_str);
     texts.map(|text| text.map(str::to_owned)).collect()
@@ -83,16 +87,7 @@ struct Fields(Map<String, Value>);
 
 impl Fields {
     async fn read(request: Request) -> Result<Self, ApiError> {
-        let body = JsonBody::from_request(request, &()).await;
-        let refused = || ApiError::unprocessable("request body must be a JSON object");
-        let body = body.map_err(|error| match error.status() {
-            StatusCode::UNPROCESSABLE_ENTITY => refused(),
-            _ => error,
-        })?;
-        match body.value() {
-            Some(Value::Object(fields)) => Ok(Self(fields.clone())),
-            _ => Err(refused()),
-        }
+        required_object(request).await.map(Self)
     }
 
     /// The field `name`, which `read` must accept if it is there, `null` or not.
@@ -106,15 +101,18 @@ impl Fields {
         self.0.get(name).map(read).transpose()
     }
 
-    /// The text of a field, empty when it is absent.
+    /// The text of a field that has to be there.
     fn text(&self, name: &str) -> Result<String, ApiError> {
         let text = self.field(name, "a string", |value| value.as_str().map(str::to_owned))?;
-        Ok(text.unwrap_or_default())
+        text.ok_or_else(|| missing(name))
     }
 
-    /// The same for one of at most `max` characters.
-    fn short_text(&self, name: &str, max: usize) -> Result<String, ApiError> {
+    /// The same for what names somebody or something, in at most `max` characters.
+    fn name(&self, name: &str, max: usize) -> Result<String, ApiError> {
         let text = self.text(name)?;
+        if text.is_empty() {
+            return Err(missing(name));
+        }
         if text.chars().nth(max).is_some() {
             let kind = format!("a string of at most {max} characters");
             return Err(unusable(name, &kind));
@@ -151,8 +149,12 @@ impl Fields {
         if !ids.iter().all(|id| is_valid_id(id)) {
             return Err(unusable("worker_ids", "a list of session ids"));
         }
+        // No route adds one later.
+        if ids.is_empty() {
+            return Err(missing("worker_ids"));
+        }
         let id = uuid::Uuid::new_v4().simple().to_string();
-        let name = self.short_text("name", MAX_NAME_CHARS)?;
+        let name = self.name("name", MAX_NAME_CHARS)?;
         let mut group = FanOutGroup::new(id, name, ids, now);
         let mode = self.field("mode", "parallel or sequential", |mode| {
             let mode = mode.as_str()?;
@@ -338,7 +340,7 @@ pub(super) async fn grant(
     let refusal = "only the group creator can grant access";
     own(&state, &principal, &id, refusal)?;
     let fields = Fields::read(request).await?;
-    let grantee = fields.short_text("grantee", MAX_GRANTEE_CHARS)?;
+    let grantee = fields.name("grantee", MAX_GRANTEE_CHARS)?;
     // Somebody of the creator's own tenant: a name says nothing about another's.
     let member = identity_in(principal.tenant_id.as_deref(), &grantee);
     let creator = principal.person();

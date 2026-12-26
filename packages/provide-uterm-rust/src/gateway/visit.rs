@@ -51,8 +51,8 @@ const CTRL_C: u8 = 0x03;
 const CTRL_D: u8 = 0x04;
 const ESCAPE: u8 = 0x1b;
 
-pub(super) const CANNOT_ASK: &str =
-    "The server cannot be asked at the moment. Please try again later.";
+const CANNOT_ASK: &str = "The server cannot be asked at the moment. Please try again later.";
+const NO_SSH_LOGIN: &str = "This server has no SSH login.";
 const NOT_LET_IN: &str = "The server does not let you in with this key.";
 const NO_SESSIONS: &str = "There is no session that you may open.";
 const LOST: &str = "The connection to the server is lost. Trying again; Ctrl-C leaves.";
@@ -91,6 +91,17 @@ pub(super) struct Terminal<R, W> {
 }
 
 /// Why a visit is over before its session has ended.
+impl Refusal {
+    /// What the visitor is told.
+    pub(super) fn text(self) -> &'static str {
+        match self {
+            Self::NoAnswer => CANNOT_ASK,
+            Self::NoSshLogin => NO_SSH_LOGIN,
+            Self::NotLetIn => NOT_LET_IN,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum End {
     /// The visitor has gone; nothing went wrong.
@@ -137,8 +148,7 @@ where
     let text = match visit.run(wanted).await {
         Ok(status) => return status,
         Err(End::Left) => return 0,
-        Err(End::Refused(Refusal::NotLetIn)) => NOT_LET_IN,
-        Err(End::Refused(Refusal::NoAnswer)) => CANNOT_ASK,
+        Err(End::Refused(refusal)) => refusal.text(),
     };
     let _ = visit.screen.say(text).await;
     1

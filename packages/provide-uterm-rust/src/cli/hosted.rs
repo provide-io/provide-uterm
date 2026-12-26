@@ -19,13 +19,13 @@ use crate::annotation::PatternDetector;
 use crate::capturestate::capture_state_from_config;
 use crate::controlplane::{bootstrap, Backend, Config as PlaneConfig, Engine};
 use crate::graphical::ControlPlaneRegistry;
-use crate::hub::{new_real_clock, InMemoryResumeStore};
+use crate::hub::{new_real_clock, SharedClock};
 use crate::recording::{InMemoryStore, LocalFileStore, NullStore, Store};
 use crate::server::{
-    seed_graphical_targets, Metrics, Server, ServerBuilder, ServerCore, SessionRegistry,
-    WebhookOptions, WebhookRecordingStore, WebhookRegistry,
+    seed_graphical_targets, ControlPlaneResumeStore, Metrics, Server, ServerBuilder, ServerCore,
+    SessionRegistry, WebhookOptions, WebhookRecordingStore, WebhookRegistry,
 };
-use crate::serverauth::{operator_egress, ApiKeyStore, DevIdpOptions, Egress};
+use crate::serverauth::{operator_egress, ApiKeyStore, DevIdpOptions, Egress, IdentityProvider};
 use crate::serverconfig::{
     ControlPlaneBackend, FileProfileStore, RecordingConfig, RecordingStoreType, Secret,
     UtermServerConfig,
@@ -160,6 +160,17 @@ fn open_control_plane(config: &UtermServerConfig) -> Result<Arc<dyn Engine>, Cli
     Ok(engine)
 }
 
+/// What a server is put together from.
+struct Parts {
+    clock: SharedClock,
+    /// Validation rewrites the one in the configuration.
+    declared_mode: String,
+    api_keys: Option<Arc<ApiKeyStore>>,
+    identity: Arc<dyn IdentityProvider>,
+    token: Option<Secret>,
+    engine: Arc<dyn Engine>,
+}
+
 impl HostedServer {
     /// Binds the address and puts the server together. PAM capture sessions
     /// that outlived the last server are back; nothing is started yet.
@@ -220,10 +231,44 @@ impl HostedServer {
         )
         .map_err(failed)?;
 
+        let engine = open_control_plane(&config)?;
+        let parts = Parts {
+            clock,
+            declared_mode,
+            api_keys,
+            identity,
+            token,
+            engine: Arc::clone(&engine),
+        };
+        let made = Self::put_together(config, options, listener, address, parts);
+        if made.is_err() {
+            // Why it failed says more than why this does.
+            let _ = engine.close();
+        }
+        made
+    }
+
+    /// The rest of it. If it fails, the caller closes the database.
+    fn put_together(
+        config: UtermServerConfig,
+        options: &HostedOptions,
+        listener: TcpListener,
+        address: SocketAddr,
+        parts: Parts,
+    ) -> Result<(Self, crate::serverconfig::PamConfig), CliError> {
+        let Parts {
+            clock,
+            declared_mode,
+            api_keys,
+            identity,
+            token,
+            engine,
+        } = parts;
         // The hub comes before the sessions, which it tells of their browsers.
         let removal = Arc::new(OnceLock::new());
         let core = ServerCore::new(&config, Arc::clone(&clock), |hub| {
-            hub.resume_store = Some(Arc::new(InMemoryResumeStore::new(Arc::clone(&clock))));
+            let kept = ControlPlaneResumeStore::new(Arc::clone(&engine), Arc::clone(&clock));
+            hub.resume_store = Some(Arc::new(kept));
             hub.resume_ttl_s = RESUME_TTL_S;
             hub.on_worker_empty = Some(HostedSessions::removal_hook(&removal));
         })
@@ -255,13 +300,8 @@ impl HostedServer {
         let worker_token = worker_token.map(|token| token.expose().to_owned());
         sessions.attach_to(own_url(address), worker_token);
 
-        // Among the last of what can fail, as it is what has to be closed.
-        let engine = open_control_plane(&config)?;
         let graphical = Arc::new(ControlPlaneRegistry::new(Arc::clone(&engine)));
-        if let Err(error) = seed_graphical_targets(&config.graphical_targets, &*graphical) {
-            engine.close().map_err(failed)?;
-            return Err(failed(error));
-        }
+        seed_graphical_targets(&config.graphical_targets, &*graphical).map_err(failed)?;
         let profiles = FileProfileStore::new(&config.profiles.directory, Arc::clone(&clock));
         let (pam, auth_mode) = (config.pam.clone(), config.auth.mode.clone());
         let registry: Arc<dyn SessionRegistry> = Arc::new(sessions.clone());

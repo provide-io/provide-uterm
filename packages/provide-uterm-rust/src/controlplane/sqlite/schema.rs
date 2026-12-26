@@ -132,7 +132,24 @@ CREATE INDEX IF NOT EXISTS ix_cp_ssh_keys_subject
     ON cp_ssh_keys(tenant_id, subject_id);
 ";
 
+/// Who a resume token was given to. Those given out before do not say, and are
+/// good for minutes only: they go.
+const V5: &str = "
+DROP TABLE IF EXISTS cp_resume_tokens;
+
+CREATE TABLE cp_resume_tokens (
+    token_value TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    was_hijack_owner INTEGER NOT NULL DEFAULT 0,
+    revoked_at REAL,
+    holder TEXT
+);
+";
+
 /// The migrations, in order.
-pub(super) const MIGRATIONS: [(i64, &str); 4] = [(1, V1), (2, V2), (3, V3), (4, V4)];
+pub(super) const MIGRATIONS: [(i64, &str); 5] = [(1, V1), (2, V2), (3, V3), (4, V4), (5, V5)];
 /// The newest schema this build understands.
-pub(super) const LATEST_VERSION: i64 = 4;
+pub(super) const LATEST_VERSION: i64 = 5;

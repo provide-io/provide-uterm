@@ -165,6 +165,7 @@ mod presence;
 mod query;
 mod registry;
 mod registry_memory;
+mod resume_store;
 mod routes;
 mod routes_admin;
 mod routes_health;
@@ -209,6 +210,7 @@ pub use registry::{
     WebhookRejected, WebhookRequest,
 };
 pub use registry_memory::MemoryRegistry;
+pub use resume_store::ControlPlaneResumeStore;
 pub use routes::{BackgroundLoop, RouteGroup};
 pub use routes_admin::{ShareCheck, WebhookOptions, WebhookRecordingStore, WebhookRegistry};
 pub(crate) use routes_pages::terminal_page;

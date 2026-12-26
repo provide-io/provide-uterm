@@ -53,6 +53,11 @@ func (f *fakeTransport) Send(_ context.Context, data []byte) error {
 
 func (f *fakeTransport) Receive(ctx context.Context, _ int, timeout time.Duration) ([]byte, error) {
 	select {
+	case d := <-f.inbound:
+		return d, nil
+	default:
+	}
+	select {
 	case <-ctx.Done():
 		return nil, transports.ErrConnectionClosed
 	case d := <-f.inbound:

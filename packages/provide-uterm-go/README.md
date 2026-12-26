@@ -60,7 +60,7 @@ Highlights:
 - server `routes/*` + `app/*` + `runtime` (HTTP/WS) → `server`; `audit_chain` →
   `audit`; `capture_state` / `capture_record` → `capturestate`; the egress guard
   (`conformance/EGRESS_GUARD.md`) → `egress`
-- server `connectors/*` (shell/ssh/telnet/websocket sessions) → `connectors`
+- server `connectors/*` (shell/ssh/telnet/websocket/ushell sessions) → `connectors`
 - server `bridge/fanout` (difflib-exact divergence controller) → `fanout`
 - server `gateway` (telnet/SSH listener) → `gateway`
 - server `tunnel` / `tunnel_invites` / `pam_tunnel` → `tunnel`; cli
@@ -98,6 +98,13 @@ e2e test running a real Go worker ↔ hub ↔ browser).
 > **Terminal UI proxy embed** (`mount_terminal_ui` / FastAPI `WsTerminalProxy` router mount) is **Python-only** (permanent de-scope).
 > Go operators use `uterm proxy` for the browser WS → telnet/SSH wire path;
 > `--frontend-dir` names a built frontend to serve the terminal page from.
+
+### Pictures
+
+`render` in a `ushell` session, and the `render` package, read PNG, APNG, GIF and
+JPEG. PNG and GIF come out as Pillow draws them, pixel for pixel; a JPEG comes out
+close to it, since the decoder of the standard library does not smooth colours that
+the file has fewer of than pixels. WebP, BMP and TIFF are refused by name.
 
 ### Settings
 

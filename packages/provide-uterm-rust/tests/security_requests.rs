@@ -136,7 +136,7 @@ async fn what_no_handler_can_use_is_refused_and_changes_nothing() {
     let cases = cases.iter().filter(|case| case["sessions"] != json!([]));
     assert_eq!(cases.clone().count(), 156);
     let bearer = format!("Bearer {}", server.token);
-    let members = json!({"worker_ids": ["s1"]});
+    let members = json!({"name": "g", "worker_ids": ["s1"]});
     let (_, group) = server
         .call("POST", "/api/fanout/groups", Some(members))
         .await;
@@ -197,7 +197,8 @@ async fn a_bulk_delete_by_what_is_no_age_deletes_nothing() {
 async fn a_fan_out_body_must_be_an_object() {
     let server = TestServer::start(config()).await;
     let token = &server.tokens.admin;
-    let group = json!({"name": "g", "worker_ids": []});
+    server.add_session("s1", None, "public");
+    let group = json!({"name": "g", "worker_ids": ["s1"]});
     let made = server
         .send("POST", "/api/fanout/groups", token, Some(&group))
         .await;
@@ -224,6 +225,7 @@ async fn a_fan_out_body_must_be_an_object() {
 async fn a_fan_out_field_has_a_range() {
     let server = TestServer::start(config()).await;
     let token = &server.tokens.admin;
+    server.add_session("s1", None, "public");
     let whole = "must be a whole number from 0 to 600000";
     for (key, value, refusal) in [
         ("quiesce_ms", json!(0), None),
@@ -249,7 +251,8 @@ async fn a_fan_out_field_has_a_range() {
             Some("must be a list of session ids"),
         ),
     ] {
-        let body = json!({ key: value });
+        let mut body = json!({"name": "g", "worker_ids": ["s1"]});
+        body[key] = value;
         let made = server
             .send("POST", "/api/fanout/groups", token, Some(&body))
             .await;
@@ -259,7 +262,7 @@ async fn a_fan_out_field_has_a_range() {
             assert_eq!(made.json(), json!({"detail": format!("{key} {refusal}")}));
         }
     }
-    let group = json!({"worker_ids": [], "quiesce_ms": 5});
+    let group = json!({"name": "g", "worker_ids": ["s1"], "quiesce_ms": 5});
     let made = server
         .send("POST", "/api/fanout/groups", token, Some(&group))
         .await;

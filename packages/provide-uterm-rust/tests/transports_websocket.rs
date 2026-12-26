@@ -257,6 +257,25 @@ async fn a_send_after_the_servers_close_reports_it() {
 }
 
 #[tokio::test]
+async fn what_the_server_said_last_outlives_a_failed_send() {
+    let (transport, mut peer) = connected(|_| {}).await;
+    peer.send(Message::text("last words")).await.unwrap();
+    close(&mut peer, 1001, "going away").await;
+    soon(async {
+        while transport.is_connected() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    for _ in 0..2 {
+        transport.send(b"x").await.unwrap_err();
+    }
+    assert_eq!(transport.receive(1, SOON).await.unwrap(), b"last words");
+    let error = closed(transport.receive(1, SOON).await.unwrap_err());
+    assert_eq!(error.close.code, Some(1001));
+}
+
+#[tokio::test]
 async fn a_disconnect_is_a_local_close_even_with_a_message_undelivered() {
     let (transport, mut peer) = connected(|_| {}).await;
     for _ in 0..3 {
@@ -385,6 +404,9 @@ async fn a_peer_that_does_not_read_cannot_block_forever() {
     .await;
     assert_eq!(error.close.summary(), "local close write timeout");
     assert!(!transport.is_connected());
+    // The peer says nothing, and does not end it either.
+    let end = closed(transport.receive(1, SOON).await.unwrap_err());
+    assert_eq!(end.close, error.close);
 }
 
 #[tokio::test]

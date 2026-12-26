@@ -30,7 +30,10 @@ use super::Connector;
 use crate::emulator::Encoding;
 use crate::pty::InputMode;
 use crate::termsession::SendEncoding;
-use crate::transports::{ConnectOptions, ConnectionTransport, TransportError, TransportFuture};
+use crate::transports::{
+    CloseInitiator, ConnectOptions, ConnectionTransport, TransportClose, TransportClosedError,
+    TransportError, TransportFuture,
+};
 
 const SOON: Duration = Duration::from_secs(20);
 
@@ -41,6 +44,8 @@ struct Fake {
     queued: Notify,
     sent: Mutex<Vec<Vec<u8>>>,
     refuses: AtomicBool,
+    /// Whether what is sent finds the peer gone.
+    is_gone: AtomicBool,
     peer: Option<IpAddr>,
     connects: AtomicUsize,
     disconnects: AtomicUsize,
@@ -70,8 +75,14 @@ impl ConnectionTransport for Arc<Fake> {
     }
 
     fn send<'a>(&'a self, data: &'a [u8]) -> TransportFuture<'a, ()> {
-        lock(&self.sent).push(data.to_vec());
-        Box::pin(async { Ok(()) })
+        let sent = if self.is_gone.load(Ordering::SeqCst) {
+            let close = TransportClose::new(CloseInitiator::Remote);
+            Err(TransportClosedError::new("Send failed", close).into())
+        } else {
+            lock(&self.sent).push(data.to_vec());
+            Ok(())
+        };
+        Box::pin(std::future::ready(sent))
     }
 
     fn receive(&self, _: usize, within: Duration) -> TransportFuture<'_, Vec<u8>> {

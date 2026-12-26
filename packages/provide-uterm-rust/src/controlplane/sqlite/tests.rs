@@ -187,7 +187,7 @@ fn migrating_builds_the_schema_once() {
     let engine = engine(&path);
     engine.migrate().unwrap();
     engine.migrate().unwrap();
-    assert_eq!(versions(&path), [1, 2, 3, 4]);
+    assert_eq!(versions(&path), [1, 2, 3, 4, 5]);
     assert_eq!(MIGRATIONS.last().unwrap().0, LATEST_VERSION);
     let raw = Connection::open(&path).unwrap();
     for table in [
@@ -219,7 +219,7 @@ fn an_older_schema_is_brought_forward() {
     engine.migrate().unwrap();
     engine.set_audit_head(5, "ff").unwrap();
     assert_eq!(engine.audit_head().unwrap().unwrap().seq, 5);
-    assert_eq!(versions(&path), [1, 2, 3, 4]);
+    assert_eq!(versions(&path), [1, 2, 3, 4, 5]);
     // Version 1 was recorded as applied, so it was not applied again.
     let raw = Connection::open(&path).unwrap();
     assert!(!raw.table_exists(None, "cp_sessions").unwrap());
@@ -231,14 +231,14 @@ fn a_newer_schema_is_refused() {
     engine(&path).migrate().unwrap();
     let raw = Connection::open(&path).unwrap();
     raw.execute(
-        "INSERT INTO cp_schema_version(version, applied_at) VALUES(5, 0.0)",
+        "INSERT INTO cp_schema_version(version, applied_at) VALUES(6, 0.0)",
         [],
     )
     .unwrap();
     let engine = engine(&path);
     for result in [engine.open(), engine.migrate(), engine.begin().map(drop)] {
         let error = result.unwrap_err();
-        assert!(error.to_string().contains("version 5 is newer"), "{error}");
+        assert!(error.to_string().contains("version 6 is newer"), "{error}");
     }
 }
 

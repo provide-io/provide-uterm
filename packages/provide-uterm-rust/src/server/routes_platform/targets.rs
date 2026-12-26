@@ -18,10 +18,11 @@ use crate::graphical::{
     ERR_CONFLICT, ERR_IMMUTABLE, ERR_INVALID_PAYLOAD, ERR_NOT_FOUND, ERR_TARGET_ID_MISMATCH,
     ERR_TENANT_MANAGED, ERR_UNAVAILABLE,
 };
-use crate::pycompat::{loads, strip};
+use crate::pycompat::strip;
+use crate::server::body::json_object;
 use crate::server::error::{json_response, ApiError, SERVER_FAILED};
 use crate::server::pathvalidate::path_params;
-use crate::server::{read_body, AppState, AuthPrincipal, QueryParams, MAX_BODY_BYTES};
+use crate::server::{AppState, AuthPrincipal, QueryParams};
 use crate::serverauth::{Capability, Principal};
 
 /// Most targets on a page.
@@ -197,11 +198,8 @@ pub(super) async fn read(
 }
 
 async fn read_target(request: Request) -> Result<GraphicalTargetBody, ApiError> {
-    // Whatever type the body claims to have, as in the reference.
-    let body = read_body(request.into_body(), MAX_BODY_BYTES).await?;
-    let body = std::str::from_utf8(&body).ok();
-    let body = body.and_then(|body| loads(body).ok()).unwrap_or_default();
-    let body = GraphicalTargetBody::read(&body).map_err(|message| invalid(&message))?;
+    let body = json_object(request).await?;
+    let body = GraphicalTargetBody::read(&body.into()).map_err(|message| invalid(&message))?;
     if body.names_tenant {
         return Err(refuse(
             StatusCode::UNPROCESSABLE_ENTITY,

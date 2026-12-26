@@ -320,9 +320,6 @@ func TestTenantIsNeverSaidByWhoeverMakesIt(t *testing.T) {
 	decodeCorpus(t, "tenantaccess", "makes", &makes)
 	alice := tenantPeople(t)["alice of acme"]
 	for _, row := range makes {
-		if row.Path == "/api/pam-events" {
-			continue // this port has no such route yet
-		}
 		ts := tenantServer(t, nil)
 		made := ts.do("POST", "/api/profiles", `{"name":"p","connector_type":"ssh","host":"192.0.2.1"}`, alice)
 		id, _ := decode(t, made.Body.Bytes())["profile_id"].(string)

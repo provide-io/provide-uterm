@@ -119,9 +119,17 @@ func (t *TelnetTransport) Connect(ctx context.Context, host string, port int, op
 func (t *TelnetTransport) Disconnect(ctx context.Context) error {
 	t.mu.Lock()
 	conn := t.conn
-	if conn == nil {
+	t.mu.Unlock()
+	t.hangUp(ctx, conn)
+	return nil
+}
+
+// hangUp closes conn, if that is the connection still.
+func (t *TelnetTransport) hangUp(ctx context.Context, conn net.Conn) {
+	t.mu.Lock()
+	if conn == nil || t.conn != conn {
 		t.mu.Unlock()
-		return nil
+		return
 	}
 	t.conn = nil
 	t.rxBuf = t.rxBuf[:0]
@@ -130,10 +138,10 @@ func (t *TelnetTransport) Disconnect(ctx context.Context) error {
 
 	_ = conn.Close()
 	ptel.GetLogger(ctx, "provide.uterm.transports.telnet").Debug("telnet_transport disconnected")
-	return nil
 }
 
-// Send transmits data after remapping DEL(0x7f)→BS(0x08) and IAC-escaping 0xFF.
+// Send transmits data after remapping DEL(0x7f)→BS(0x08) and IAC-escaping 0xFF. After one
+// that fails, Receive still hands out what came in before, for LastOutputFor at most.
 func (t *TelnetTransport) Send(ctx context.Context, data []byte) error {
 	t.mu.Lock()
 	conn := t.conn
@@ -145,7 +153,7 @@ func (t *TelnetTransport) Send(ctx context.Context, data []byte) error {
 	_, err := conn.Write(escaped)
 	t.mu.Unlock()
 	if err != nil {
-		_ = t.Disconnect(ctx)
+		time.AfterFunc(LastOutputFor, func() { t.hangUp(context.WithoutCancel(ctx), conn) })
 		return closedError("send failed", closeFromSocketError(err), err)
 	}
 	return nil

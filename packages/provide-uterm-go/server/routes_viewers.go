@@ -15,18 +15,10 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/boundedjson"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
-
-// viewerRevokedCloseCode is the close code a revoked share viewer's socket gets:
-// an application code (4000-4999) so a client can tell "access was taken away"
-// from a drop or a policy refusal and stop reconnecting. 4410 echoes HTTP 410.
-const viewerRevokedCloseCode = 4410
-
-// viewerRevokedReason is deliberately generic: the embedder knows why.
-const viewerRevokedReason = "viewer access revoked"
 
 // registerViewerRoutes wires POST /api/sessions/{session_id}/viewers/revoke
 // (port of routes/viewers.py). Runtime-native, not a shared RouteDef.
@@ -141,12 +133,7 @@ func (s *Server) handleRevokeViewers(w http.ResponseWriter, r *http.Request) {
 	// than viewer, and what is revoked is the token, not the role. The predicate
 	// is the same either way: a subject cutoff refuses that subject's sockets
 	// and nobody else's.
-	closed := s.deps.Hub.CloseBrowsersWhere(r.Context(), id, func(ws hub.BrowserConn, _ string) bool {
-		bc, isBrowser := ws.(*browserConn)
-		return isBrowser && authz.ShareViewerRevoked(bc.principal, id)
-	}, viewerRevokedCloseCode, viewerRevokedReason)
-	// Live event streams opened with a revoked token end too, and count.
-	closed += s.viewerStreams.revoke(authz, id)
+	closed := s.visits.ViewersRevoked(id)
 	detail := map[string]any{"closed": closed, "revoked_at": revokedAt}
 	if subject != "" {
 		detail["subject"] = subject
@@ -156,8 +143,8 @@ func (s *Server) handleRevokeViewers(w http.ResponseWriter, r *http.Request) {
 		"session_id":   id,
 		"revoked_at":   revokedAt,
 		"closed":       closed,
-		"close_code":   viewerRevokedCloseCode,
-		"close_reason": viewerRevokedReason,
+		"close_code":   withdrawal.LinkEnded.Code,
+		"close_reason": withdrawal.LinkEnded.Reason,
 	}
 	// The subject that was applied, so a caller can see its body was honoured.
 	// Absent for a whole-session revoke, whose answer keeps its original shape.

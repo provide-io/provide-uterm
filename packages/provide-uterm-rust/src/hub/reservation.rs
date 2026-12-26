@@ -64,6 +64,8 @@ pub(super) enum SlotKind {
     Input,
     /// The worker is being resumed.
     Resume,
+    /// A worker that has just connected is told of the lease that holds.
+    Arrive,
 }
 
 /// A worker's reservation as its state records it.
