@@ -9,32 +9,11 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"regexp"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sessionid"
 )
-
-// MaxSessionIDBytes is the longest session id, in UTF-8 bytes. A recording is
-// <id>.jsonl and a retired one <id>.<19-digit ns>-<8 hex>.jsonl (35 bytes past
-// the id); 200 keeps both inside the 255-byte filename limit, so every id can
-// be retired. Port of MAX_SESSION_ID_BYTES; the same limit holds in every port.
-const MaxSessionIDBytes = 200
-
-// sessionIDPattern mirrors ^[\w\-]+$ from config_schema_session.py.
-var sessionIDPattern = regexp.MustCompile(`^[` + screen.PyWord + `\-]+$`)
-
-// IsSessionID reports whether a session may have that id, its length aside: letters,
-// digits, "_" and "-" of any script. Python counts a number that is no digit (²) among
-// its word characters. The matcher of its routes does not, so a session of that name
-// could be created and then not be addressed. Port of is_session_id_text.
-func IsSessionID(id string) bool {
-	return sessionIDPattern.MatchString(id) &&
-		!strings.ContainsFunc(id, func(one rune) bool { return unicode.Is(unicode.No, one) })
-}
 
 // SessionDefinition ports config_schema_session.SessionDefinition — the
 // config-backed definition for a named hosted terminal session.
@@ -173,11 +152,11 @@ func validateSessionID(value string) (string, error) {
 	if sid == "" {
 		return "", fmt.Errorf("session_id is required for each [[sessions]] entry")
 	}
-	if !IsSessionID(sid) {
+	if !sessionid.IsText(sid) {
 		return "", fmt.Errorf("session_id must match ^[\\w\\-]+$, got: %q", sid)
 	}
-	if len(sid) > MaxSessionIDBytes {
-		return "", fmt.Errorf("session_id must be at most %d bytes (UTF-8), got: %q", MaxSessionIDBytes, sid)
+	if len(sid) > sessionid.MaxBytes {
+		return "", fmt.Errorf("session_id must be at most %d bytes (UTF-8), got: %q", sessionid.MaxBytes, sid)
 	}
 	return sid, nil
 }

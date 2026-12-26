@@ -94,6 +94,11 @@ type AuthConfig struct {
 	WebhookIDPForwardCookies        []string `json:"webhook_idp_forward_cookies" toml:"webhook_idp_forward_cookies"`
 
 	AllowAdhocBrowserObservers bool `json:"allow_adhoc_browser_observers" toml:"allow_adhoc_browser_observers"`
+
+	// Gateways are the SSH gateways people may log in through, and SSHKeyMaxIdleDays how
+	// long a person may go without signing in before their keys are refused.
+	Gateways          []GatewayConfig `json:"gateways" toml:"gateways"`
+	SSHKeyMaxIdleDays int             `json:"ssh_key_max_idle_days" toml:"ssh_key_max_idle_days"`
 }
 
 func defaultAuthConfig() AuthConfig {
@@ -121,6 +126,8 @@ func defaultAuthConfig() AuthConfig {
 		WebhookIDPRequireSignedResponse: true,
 		WebhookIDPForwardHeaders:        []string{},
 		WebhookIDPForwardCookies:        []string{},
+		Gateways:                        []GatewayConfig{},
+		SSHKeyMaxIdleDays:               30,
 	}
 }
 

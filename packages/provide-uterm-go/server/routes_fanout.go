@@ -21,7 +21,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sessionid"
 )
 
 const (
@@ -103,7 +103,7 @@ func groupFromBody(body map[string]any) (*fanout.Group, error) {
 		return nil, errors.New("worker_ids must be a list of strings")
 	}
 	if slices.ContainsFunc(workerIDs, func(id string) bool {
-		return !serverconfig.IsSessionID(id) || len(id) > serverconfig.MaxSessionIDBytes
+		return !sessionid.IsValid(id)
 	}) {
 		return nil, errors.New("worker_ids must be a list of session ids")
 	}

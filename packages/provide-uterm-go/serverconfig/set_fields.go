@@ -34,6 +34,9 @@ func setFields(dst reflect.Value, values map[string]any, at string) error {
 		name := dst.Type().Field(i).Tag.Get("json")
 		value, given := values[name]
 		if !given {
+			if dst.Type().Field(i).Tag.Get("required") != "" {
+				return settingError(at+name, "Field required")
+			}
 			continue
 		}
 		delete(unknown, name)

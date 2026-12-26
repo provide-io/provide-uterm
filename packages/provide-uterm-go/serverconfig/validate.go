@@ -151,6 +151,9 @@ func validateAuth(a *AuthConfig) error {
 	if !inSet(a.IdentityProvider, "local", "webhook") {
 		return literalError("auth.identity_provider", "local", "webhook")
 	}
+	if err := validateGateways(a); err != nil {
+		return err
+	}
 	if err := requireSecureURL(a.WebhookIDPURL, "auth.webhook_idp_url"); err != nil {
 		return err
 	}
