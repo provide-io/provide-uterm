@@ -17,6 +17,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/withdrawal"
 )
 
 // DeckMux collaborative-presence integration tests.
@@ -251,5 +252,69 @@ func TestDeckIdle(t *testing.T) {
 	s.deckTurn(id, nil, nil)
 	if len(r.line) != 0 {
 		t.Fatal("kept keys across workers")
+	}
+}
+
+func TestDeckDelivery(t *testing.T) {
+	ts := newTestServer(t, nil)
+	s := ts.srv
+	const id = "deliver"
+	ctx := t.Context()
+	def := &serverconfig.SessionDefinition{Presence: true, AutoTransferIdleS: 30, KeystrokeQueue: "replay"}
+	store := s.deck().GetPresenceStore(id)
+	join := func(name string) *browserConn {
+		bc := &browserConn{}
+		if _, err := ts.hub.RegisterBrowser(ctx, id, bc, "admin", false); err != nil {
+			t.Fatal(err)
+		}
+		store.Add(name, name, "", "admin", name)
+		s.joinDeck(id, bc, name, def)
+		return bc
+	}
+	owner, first, other := join("a"), join("b"), join("b")
+	r := s.turns.sessions[id]
+	r.handover(0, "", owner, "handover")
+	for bc, keys := range map[*browserConn]string{first: "first", other: "other"} {
+		r.advance(s, id, bc, map[string]any{"type": "queued_input", "keys": keys}, true)
+	}
+	notices := r.handover(31, "a", first, "auto_idle")
+	private := notices[len(notices)-1]
+	if private.to != first || private.frame["queued_keys"] != "first" || !s.maySendDeck(id, r, private) || len(r.line) != 0 {
+		t.Fatal("only the sender should get a private transfer, with other tabs dequeued")
+	}
+	ts.hub.SetBrowserRole(ctx, id, first, "viewer")
+	if s.maySendDeck(id, r, private) {
+		t.Fatal("demoted browser")
+	}
+	ts.hub.SetBrowserRole(ctx, id, first, "admin")
+	store.ClearOwner()
+	if s.maySendDeck(id, r, private) {
+		t.Fatal("no owner")
+	}
+	for _, n := range r.handover(32, "", other, "handover") {
+		if n.frame["queued_keys"] != "" {
+			t.Fatal("another tab kept stale text")
+		}
+	}
+	if s.maySendDeck(id, r, private) {
+		t.Fatal("stale transfer after re-entry")
+	}
+
+	other.onlyWatches = true
+	if len(r.advance(s, id, other, map[string]any{"type": "control_request"}, true)) != 0 {
+		t.Fatal("watcher transferred control")
+	}
+	other.onlyWatches = false
+	fresh := r.handover(33, "b", first, "handover")[0]
+	if _, err := ts.hub.RegisterWorker(ctx, id, &fakeWorkerWS{}); err != nil {
+		t.Fatal(err)
+	}
+	if s.maySendDeck(id, r, fresh) {
+		t.Fatal("worker replaced")
+	}
+	fresh.to.visit = &withdrawal.Visit{}
+	fresh.to.visit.Finish(withdrawal.AccessChanged)
+	if s.maySendDeck(id, r, fresh) {
+		t.Fatal("revoked visit")
 	}
 }
