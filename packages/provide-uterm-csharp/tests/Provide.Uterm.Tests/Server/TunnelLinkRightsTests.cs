@@ -86,7 +86,9 @@ public sealed class TunnelLinkRightsTests
             return null;
         }
 
-        var hello = new ControlFrameDecoder().Feed((await C100Server.NextMessageAsync(socket))!).OfType<ControlChunk>().First();
+        // Whoever may not see it is let on, and told so by the close.
+        if (await C100Server.NextMessageAsync(socket) is not { } first) return null;
+        var hello = new ControlFrameDecoder().Feed(first).OfType<ControlChunk>().First();
         return (string)hello.Control["role"]!;
     }
 
@@ -178,7 +180,7 @@ public sealed class TunnelLinkRightsTests
     {
         var engine = new Lenient();
         var authz = new AuthorizationService(engine);
-        var session = new SessionDefinition { SessionId = "s1", Owner = "alice" };
+        var session = new SessionDefinition { SessionId = "s1", Owner = "alice", TenantId = "t" };
         var link = new Principal { SubjectId = "share:s1:operator", Roles = StringSet.Of("admin"), AdminSessionScope = "s1", TunnelShareRole = "operator" };
 
         var guest = Principal.Anonymous().With(link);
