@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Provide.Uterm.Hub;
+using Provide.Uterm.Patterns;
 using Provide.Uterm.ServerAuth;
 
 namespace Provide.Uterm.Server;
@@ -161,7 +162,7 @@ public sealed partial class UtermServer
             }
 
             var (promptId, badPrompt) = OptionalText(body, "expect_prompt_id", MaxPromptIdLength);
-            var (regex, badRegex) = OptionalText(body, "expect_regex", Hub.PollingCoordinator.MaxExpectRegexLength);
+            var (regex, badRegex) = OptionalText(body, "expect_regex", BoundedPattern.MaxExpectedLength);
             var (timeoutMs, badTimeout) = WholeNumberWithin(body, "timeout_ms", 2_000, 100, 30_000);
             var (pollMs, badPoll) = WholeNumberWithin(body, "poll_interval_ms", 120, 50, 5_000);
             return (badPrompt ?? badRegex ?? badTimeout ?? badPoll) is { } refusal

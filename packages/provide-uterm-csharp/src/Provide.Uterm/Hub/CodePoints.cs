@@ -8,6 +8,14 @@ namespace Provide.Uterm.Hub;
 /// <summary>Text measured in code points, as Python measures it, and not in UTF-16 units.</summary>
 internal static class CodePoints
 {
+    /// <summary>How many code points there are; half a pair is one of its own.</summary>
+    internal static int Count(string text)
+    {
+        var count = 0;
+        for (var i = 0; i < text.Length; i += char.IsSurrogatePair(text, i) ? 2 : 1) count++;
+        return count;
+    }
+
     /// <summary>The first <paramref name="count"/> code points of <paramref name="text"/>, or all of them.</summary>
     internal static string First(string text, int count)
     {

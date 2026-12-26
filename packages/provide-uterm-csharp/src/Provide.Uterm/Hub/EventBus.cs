@@ -5,6 +5,7 @@
 
 using System.Text.RegularExpressions;
 using System.Threading.Channels;
+using Provide.Uterm.Patterns;
 
 namespace Provide.Uterm.Hub;
 
@@ -14,8 +15,6 @@ namespace Provide.Uterm.Hub;
 /// </summary>
 public sealed class EventBus
 {
-    private const int DefaultMaxMatchInputChars = 8192;
-
     private readonly int _maxQueueDepth;
     private readonly int _maxSubscribersPerWorker;
     private readonly int _maxPatternLength;
@@ -28,8 +27,8 @@ public sealed class EventBus
     public EventBus(
         int maxQueueDepth = 500,
         int maxSubscribersPerWorker = 100,
-        int maxPatternLength = WatchPattern.DefaultMaxLength,
-        int maxMatchInputChars = DefaultMaxMatchInputChars,
+        int maxPatternLength = BoundedPattern.DefaultMaxLength,
+        int maxMatchInputChars = BoundedPattern.MaxSearchedChars,
         Action<string, int>? onMetric = null)
     {
         _maxQueueDepth = Math.Max(1, maxQueueDepth);
@@ -104,7 +103,7 @@ public sealed class EventBus
             }
         }
 
-        var compiled = WatchPattern.Compile(pattern, _maxPatternLength);
+        var compiled = pattern is null ? null : BoundedPattern.Compile(pattern, _maxPatternLength);
 
         HashSet<string>? typeSet = null;
         if (eventTypes is not null)
@@ -284,11 +283,8 @@ public sealed class EventBus
 
     /// <summary>Whether the screen an event carries matches, looking at no more than the bounded start of it.</summary>
     internal static bool ScreenMatches(
-        Dictionary<string, object?> @event, Regex pattern, int maxMatchInputChars = DefaultMaxMatchInputChars)
-    {
-        var screen = ExtractScreen(@event);
-        return pattern.IsMatch(screen.Length > maxMatchInputChars ? screen[..maxMatchInputChars] : screen);
-    }
+        Dictionary<string, object?> @event, Regex pattern, int maxMatchInputChars = BoundedPattern.MaxSearchedChars) =>
+        BoundedPattern.IsAtTheBeginningOf(pattern, ExtractScreen(@event), maxMatchInputChars);
 
     private static string ExtractScreen(Dictionary<string, object?> @event)
     {
