@@ -55,6 +55,12 @@ not (`willReconnect` is `false`). Today that is only `4410` (`VIEWER_REVOKED_CLO
 the server revoked this viewer's access, so a reconnect could only be refused).
 A page may still call `connect()` again itself.
 
+After `4401` (`SIGN_IN_ENDED_CLOSE_CODE`: the sign-in has run out that the socket
+was opened with) the element comes back by itself with the cookies there are
+then. A page that renews the sign-in does so in its `uterm:close` listener. When
+the element is refused three times it stops, says that the sign-in has ended, and
+its last `uterm:close` has `willReconnect` `false`; `connect()` starts it again.
+
 ```ts
 import { UTERM_CLOSE_EVENT, UTERM_CONNECTION_EVENT, VIEWER_REVOKED_CLOSE_CODE } from "provide-uterm-frontend";
 

@@ -292,6 +292,31 @@ def test_whoever_waits_for_an_answer_is_refused_at_once(client: TestClient, path
     assert time.monotonic() - began < 8
 
 
+@pytest.mark.parametrize("path", ["events/watch?timeout_ms=20000", "snapshot?wait_ms=10000"])
+@pytest.mark.parametrize("who", ["a link", "an API key"])
+def test_whoever_waits_is_refused_when_what_they_came_with_expires(client: TestClient, path: str, who: str) -> None:
+    key_id, key = _api_key(client)
+    ends, began = time.time() + 1.5, time.monotonic()
+    client.app.state.uterm_tunnel_tokens["s1"]["expires_at"] = ends
+    client.app.state.uterm_api_key_store.find(key_id).expires_at = ends
+    with worker_of(client, "s1"):
+        refused = client.get(
+            f"/api/sessions/s1/{path}", headers=_linked("watch-it", {}) if who == "a link" else key, timeout=30
+        )
+    assert (refused.status_code, refused.json()) == (401, {"detail": "authentication required"})
+    assert 1 < time.monotonic() - began < 8
+
+
+def test_whoever_waits_is_judged_by_the_clock_as_well(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """What changes elsewhere, as in a policy engine, says nothing when it does."""
+    monkeypatch.setattr(withdrawal, "RECHECK_EVERY_S", 1.0)
+    began = time.monotonic()
+    with _waiting(client, lambda: client.get("/api/sessions/s1/events/watch?timeout_ms=20000", headers=BOB)) as answers:
+        client.app.state.uterm_registry._sessions["s1"].visibility = "private"
+    assert answers[0].status_code == 403
+    assert time.monotonic() - began < 8
+
+
 def test_a_lease_ends_with_the_right_to_it(client: TestClient) -> None:
     acquire = "/worker/s1/hijack/acquire"
     with worker_of(client, "s1", "hijack") as worker:

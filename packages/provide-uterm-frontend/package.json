@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/public.ts",
+    "./connection-events": "./src/connection-events.ts",
     "./deckmux": "./src/app/deckmux/deckmux.ts",
     "./deckmux.css": "./src/app/deckmux/deckmux.css",
     "./session-element": "./src/session-element.ts",

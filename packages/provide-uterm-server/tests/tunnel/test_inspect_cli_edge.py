@@ -194,7 +194,7 @@ class TestCmdInspectEdge:
         args = self._make_args(server="https://example.com")
         with (
             patch("provide.uterm.cli.inspect._create_tunnel") as mock_create,
-            patch("provide.uterm.cli.inspect.asyncio.run") as mock_run,
+            patch("provide.uterm.cli.inspect.asyncio.run", return_value=None) as mock_run,
         ):
             mock_create.return_value = {"ws_endpoint": "/tunnel/abc", "worker_token": "w", "share_url": ""}
             _cmd_inspect(args)
@@ -216,7 +216,7 @@ class TestCmdInspectEdge:
         with (
             patch("provide.uterm.cli.inspect._create_tunnel") as mock_create,
             patch("provide.uterm.cli.inspect._run_inspect", side_effect=fake_run_inspect),
-            patch("provide.uterm.cli.inspect.asyncio.run") as mock_asyncio_run,
+            patch("provide.uterm.cli.inspect.asyncio.run", return_value=None) as mock_asyncio_run,
         ):
             mock_create.return_value = {"ws_endpoint": "/tunnel/xyz", "worker_token": "", "share_url": ""}
             # asyncio.run gets a coroutine; extract the resolved endpoint from the _create_tunnel call
@@ -230,7 +230,7 @@ class TestCmdInspectEdge:
         args = self._make_args(server="https://example.com")
         with (
             patch("provide.uterm.cli.inspect._create_tunnel") as mock_create,
-            patch("provide.uterm.cli.inspect.asyncio.run") as mock_run,
+            patch("provide.uterm.cli.inspect.asyncio.run", return_value=None) as mock_run,
         ):
             mock_create.return_value = {
                 "ws_endpoint": "wss://already-absolute.example.com/tunnel/t",
