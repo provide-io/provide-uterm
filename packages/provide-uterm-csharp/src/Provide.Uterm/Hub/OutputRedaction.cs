@@ -15,6 +15,18 @@ internal static class OutputRedaction
 {
     private static readonly StreamRedactor ServerRules = new(RedactionDefaults.DefaultRules());
 
+    /// <summary>
+    /// The event for somebody who only watches the session: without who did it, or null if
+    /// it is not for him. What waits for somebody's decision, and what became of it, is for
+    /// the people of the session, as the frames that say so are.
+    /// </summary>
+    public static Dictionary<string, object?>? WithoutPeople(Dictionary<string, object?> evt)
+    {
+        if (evt["type"] is "terminal.fanout.hold" or "approval_resolved") return null;
+        var data = (Dictionary<string, object?>)evt["data"]!;
+        return new(evt) { ["data"] = data.Where(field => field.Key is not ("owner" or "principal" or "tenant_id")).ToDictionary() };
+    }
+
     public static string WithoutSecrets(string text) => ServerRules.Redact(text);
 
     /// <summary>Whether events of this type carry what the terminal showed, or somebody's words about it.</summary>

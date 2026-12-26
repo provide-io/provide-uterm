@@ -26,6 +26,15 @@ from provide.uterm.control.plane.sqlite import SqliteControlPlane
 
 async def read_all(db_path: str, expected: dict) -> dict:
     plane = SqliteControlPlane(ControlPlaneConfig(database_url=db_path))
+    # The driver's thread outlives an exception, and the process waits for it:
+    # what went wrong is only told once the database is closed.
+    try:
+        return await _read(plane, expected)
+    finally:
+        await plane.close()
+
+
+async def _read(plane: SqliteControlPlane, expected: dict) -> dict:
     await plane.migrate()
     tx = await plane.begin()
     sessions = plane.session_store(tx)
@@ -53,7 +62,6 @@ async def read_all(db_path: str, expected: dict) -> dict:
 
     head = await plane.get_audit_head()
     out["audit_head"] = {"seq": head[0], "record_hash": head[1]}
-    await plane.close()
     return out
 
 

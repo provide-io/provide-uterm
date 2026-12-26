@@ -8,7 +8,6 @@ package server
 import (
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"google.golang.org/grpc"
@@ -216,17 +215,16 @@ func TestGUIAttachWrongProtocol501(t *testing.T) {
 	//
 	// rfb was this case until vnc.RFBClient landed.
 	ts := attachTestServer(t)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", "/worker/w1/gui/attach", nil)
 	unvalidated := &graphical.Definition{
 		TargetID: "gt-odd", TenantID: "acme", Protocol: "vmware",
 		Endpoint: strPtrLocal("127.0.0.1:5900"), Width: 64, Height: 48,
 	}
-	if _, _, _, ready := ts.srv.buildGraphicalSession(rec, req, unvalidated); ready {
+	_, _, _, refused := ts.srv.buildGraphicalSession(t.Context(), unvalidated)
+	if refused == nil {
 		t.Fatal("an unknown protocol must not produce a session")
 	}
-	if rec.Code != http.StatusNotImplemented {
-		t.Fatalf("unknown protocol = %d %s", rec.Code, rec.Body.String())
+	if refused.status != http.StatusNotImplemented {
+		t.Fatalf("unknown protocol = %+v", refused)
 	}
 }
 

@@ -76,8 +76,6 @@ public sealed class ServerConfigBinderCoverageTests
     /// </summary>
     private static readonly Dictionary<string, string> Prerequisites = new(StringComparer.Ordinal)
     {
-        // require_upstream_proxy_secret=true demands a non-empty secret.
-        ["auth.require_upstream_proxy_secret"] = "upstream_proxy_secret = \"probe-secret\"",
     };
 
     private static string GoldenPath()

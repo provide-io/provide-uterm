@@ -34,9 +34,16 @@ public sealed partial class Controller
         {
             WorkerId = "group:" + groupId,
             ClientId = principal.SubjectId,
+            TenantId = principal.TenantId,
             Role = PolicyContext.StrongestRole(principal.Roles),
             Action = "fanout_send",
-            Metadata = new Dictionary<string, object?> { ["is_fanout"] = true, ["group_id"] = groupId },
+            Metadata = new Dictionary<string, object?>
+            {
+                ["is_fanout"] = true,
+                ["group_id"] = groupId,
+                // The group is of its maker, and what it types in is of the tenant of each member.
+                ["session_tenant_ids"] = members.Distinct().ToDictionary(id => id, id => (object?)_hub?.TenantOf(id)),
+            },
         };
         var decision = await _policyGate.InterceptFanoutAsync(data, context, groupId, ct).ConfigureAwait(false);
         if (decision.Action == PolicyActions.Allow || (approved && decision.Action == PolicyActions.Hold))
@@ -50,7 +57,7 @@ public sealed partial class Controller
         }
 
         var approvalId = _hub is null ? null : await _hub.HoldAsync(
-            groupId, members, data, principal.SubjectId,
+            groupId, members, data, principal,
             release => ReleaseAsync(groupId, data, principal, quiesceMs, maxResponseMs, release), ct).ConfigureAwait(false);
         return approvalId is null
             ? Refusal(groupId, data, "fan-out approval store is unavailable")

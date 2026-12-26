@@ -141,6 +141,11 @@ class SessionRegistry:
         self._retiring: dict[str, asyncio.Event] = {}
         hub.on_worker_empty = self._on_worker_empty
 
+    @property
+    def hub(self) -> TermHub:
+        """Where the sessions are watched."""
+        return self._hub
+
     async def _on_worker_empty(self, session_id: str) -> None:
         """Auto-delete an ephemeral session when the last browser disconnects.
 

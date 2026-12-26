@@ -53,13 +53,4 @@ public class FramesTests
     {
         Assert.ThrowsAny<Exception>(() => FrameCodec.DecodeFrame("{\"type\":\"nope\"}"u8.ToArray()));
     }
-
-    [Fact]
-    public void NewIdentityFrame_Defaults()
-    {
-        var f = FrameBuilders.NewIdentityFrame("alice");
-        Assert.Equal("alice", f.Subject);
-        Assert.Equal("ssh", f.Transport);
-        Assert.Equal(1, f.Version);
-    }
 }

@@ -24,6 +24,9 @@ public sealed class ServerConfigSettingTableTests
     private static readonly JsonElement Schema = Golden("configschema_golden.json");
     private static readonly JsonElement Defaults = Golden("serverdefaults_golden.json").GetProperty("config");
 
+    private static readonly string OfficeKey = Golden("gatewaypass_golden.json")
+        .GetProperty("keys").GetProperty("office").GetProperty("public_pem").GetString()!.Replace("\n", "\\n", StringComparison.Ordinal);
+
     private static JsonElement Golden(string name) =>
         JsonDocument.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(ServerConfigNestedKeyTests.LocateGolden())!, name))).RootElement;
 
@@ -63,7 +66,6 @@ public sealed class ServerConfigSettingTableTests
     /// <summary>What a setting may not be written without.</summary>
     private static string Needed(string section, string key) => (section, key) switch
     {
-        ("auth", "require_upstream_proxy_secret") => "upstream_proxy_secret = \"x\"\n",
         ("control_plane", "backend") => "database_url = \"file:x\"\n",
         ("audit", "chain_enabled") => "chain_file = \"/x\"\n",
         ("session_persistence", "persist_capture" or "previous_keep_days") => "state_dir = \"/x\"\n",
@@ -74,6 +76,7 @@ public sealed class ServerConfigSettingTableTests
     /// <summary>A value that is neither the setting's default nor served.</summary>
     private static string Unusual(string name, Setting setting) => name switch
     {
+        "auth.gateways" => $$"""[{ id = "office", public_key = "{{OfficeKey}}" }]""",
         "recording.screen_interval_s" => "1.5",
         "pam.capture_socket_mode" => "0o660",
         "session_persistence.state_dir" => "\"/state\"",
@@ -105,7 +108,7 @@ public sealed class ServerConfigSettingTableTests
         }
 
         static string Ours(SettingKind kind) => kind.Name == "literal" ? "literal " + string.Join('|', kind.Choices)
-            : kind.Name == "list" ? "list " + (kind == SettingKind.Wholes ? "int" : "str")
+            : kind.Name == "list" ? "list " + (kind == SettingKind.Wholes ? "int" : kind == SettingKind.Gateways ? "model" : "str")
             : kind.Name;
 
         static List<string> Sorted(IEnumerable<string> rows) => rows.Order(StringComparer.Ordinal).ToList();
@@ -252,8 +255,9 @@ public sealed class ServerConfigSettingTableTests
             var body = string.Join('\n', kwargs.EnumerateObject().Select(field => $"{field.Name} = {Toml(field.Value)}"));
             if (one.TryGetProperty("model", out var model))
             {
-                var (section, table) = sections[model.GetString()!];
-                body = (table.Many ? $"[[{section}]]\n" : $"[{section}]\n") + body;
+                // The one model that is a list inside a section.
+                var head = model.GetString() == "GatewayConfig" ? "[[auth.gateways]]" : sections[model.GetString()!] is var (section, table) && table.Many ? $"[[{section}]]" : $"[{section}]";
+                body = $"{head}\n{body}";
             }
 
             var refusal = Record.Exception(() => Load(body))?.Message;

@@ -350,11 +350,8 @@ public static class Root
             o.WriteLine("uterm listen WS_URL — telnet client → remote WS terminal (matches Go/Python)");
             o.WriteLine("  WS_URL    upstream terminal WebSocket (ws:// or wss://)");
             o.WriteLine("  --host    bind host (default 127.0.0.1)");
-            o.WriteLine("  --port    telnet listen port (default gateway port; 0 = ephemeral)");
-            o.WriteLine("  --protocol  telnet|ssh (default telnet)");
-            o.WriteLine("  --allow-unauthenticated  allow non-loopback telnet/ssh bind");
-            o.WriteLine("  --authorized-keys FILE  ssh: forward the identity of keys in this OpenSSH file");
-            o.WriteLine("  --require-authorized-keys  ssh: refuse every other key, and passwords");
+            o.WriteLine($"  --port    port to listen at (default {TerminalDefaults.GatewayTelnetPort})");
+            o.WriteLine("  --allow-unauthenticated  allow non-loopback bind");
             o.WriteLine("  --once    bind, print ready, stop (no accept wait)");
             return 0;
         }
@@ -379,62 +376,17 @@ public static class Root
             return 1;
         }
 
-        var proto = f.GetValueOrDefault("protocol", "telnet");
         var host = f.GetValueOrDefault("host", "127.0.0.1");
-        var port = f.ContainsKey("port")
-            ? int.Parse(f["port"])
-            : (proto.Equals("ssh", StringComparison.OrdinalIgnoreCase)
-                ? TerminalDefaults.GatewaySshPort
-                : TerminalDefaults.GatewayTelnetPort);
-        var allowUnauth = f.ContainsKey("allow-unauthenticated");
-
-        if (proto.Equals("ssh", StringComparison.OrdinalIgnoreCase))
+        var port = f.TryGetValue("port", out var chosen) ? int.Parse(chosen) : TerminalDefaults.GatewayTelnetPort;
+        if (port == 0)
         {
-            // --port 0 is ephemeral: the gateway probes a free port itself.
-            var authorizedKeys = f.GetValueOrDefault("authorized-keys");
-            var requireKeys = f.ContainsKey("require-authorized-keys");
-            if (requireKeys && string.IsNullOrEmpty(authorizedKeys))
-            {
-                e.WriteLine("error: --require-authorized-keys requires --authorized-keys to be set");
-                return 1;
-            }
-
-            var sshGw = new SshWsGateway(
-                wsUrl,
-                allowUnauthenticated: allowUnauth,
-                keyResolver: string.IsNullOrEmpty(authorizedKeys)
-                    ? null
-                    : new SshAuth.AuthorizedKeysFileResolver(authorizedKeys),
-                requireResolver: requireKeys);
-            try
-            {
-                sshGw.Start(host, port);
-                o.WriteLine($"listen: ssh gateway on {host}:{sshGw.Port} → {ConnectorSecrets.DisplayUrl(wsUrl)}");
-                if (f.ContainsKey("once"))
-                {
-                    o.WriteLine("listen ready");
-                    return 0;
-                }
-
-                WaitCancel();
-            }
-            finally
-            {
-                sshGw.StopAsync().GetAwaiter().GetResult();
-            }
-
-            return 0;
-        }
-
-        if (!proto.Equals("telnet", StringComparison.OrdinalIgnoreCase))
-        {
-            e.WriteLine("error: --protocol must be telnet or ssh");
+            e.WriteLine("error: --port must be non-zero");
             return 1;
         }
 
         var telnet = new TelnetGateway
         {
-            AllowUnauthenticated = allowUnauth,
+            AllowUnauthenticated = f.ContainsKey("allow-unauthenticated"),
             OnAccept = (client, ct) => GatewayDrive.RunAsync(client, wsUrl, ct),
         };
         try
@@ -461,7 +413,7 @@ public static class Root
     {
         if (args.Any(a => a is "-h" or "--help"))
         {
-            o.WriteLine("uterm share — share a local process over a tunnel");
+            o.WriteLine("uterm share — share a local process over a tunnel, until it ends or Ctrl-C");
             o.WriteLine("  --command   process to run (default /bin/sh)");
             o.WriteLine("  --url       tunnel WebSocket URL (optional)");
             o.WriteLine("  --token     bearer token");
@@ -494,7 +446,8 @@ public static class Root
             o.WriteLine($"share: process started ({cmd}) running={share.Running}");
             if (!f.ContainsKey("once"))
             {
-                WaitCancel();
+                // Nothing is shared any more once the program has ended.
+                if (Task.WaitAny(Task.Run(WaitCancel), share.Ended, share.TunnelEnded) == 2) return SayEnded(tunnel!, e);
             }
         }
         finally
@@ -504,6 +457,13 @@ public static class Root
         }
 
         return 0;
+    }
+
+    /// <summary>Say that it was the server that ended the tunnel.</summary>
+    private static int SayEnded(TunnelCli.Client tunnel, TextWriter e)
+    {
+        e.WriteLine("error: the server has ended the tunnel" + (tunnel.WhyEnded is { Length: > 0 } why ? ": " + why : ""));
+        return 1;
     }
 
     private static int RunTunnel(string[] args, TextWriter o, TextWriter e)
@@ -546,7 +506,7 @@ public static class Root
             o.WriteLine("tunnel: sent hello control frame");
             if (!f.ContainsKey("once"))
             {
-                WaitCancel();
+                if (Task.WaitAny(Task.Run(WaitCancel), client.EndedAsync()) == 1) return SayEnded(client, e);
             }
         }
         finally

@@ -15,6 +15,9 @@ public sealed class ConnectionProfile
     public string ProfileId { get; set; } = "";
     [JsonRequired]
     public string Owner { get; set; } = "";
+    /// <summary>The tenant of its owner, if any.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public string? TenantId { get; set; }
     [JsonRequired]
     public string Name { get; set; } = "Unnamed";
     [JsonRequired]
@@ -30,10 +33,13 @@ public sealed class ConnectionProfile
     public double CreatedAt { get; set; }
     [JsonRequired]
     public double UpdatedAt { get; set; }
+
+    internal bool IsListedFor(string? owner) => owner is null || Owner == owner || Visibility == "shared";
 }
 
 public interface IProfileStore
 {
+    /// <summary>Everybody's, or those of <paramref name="ownerFilter"/> and the shared ones.</summary>
     IReadOnlyList<ConnectionProfile> ListProfiles(string? ownerFilter);
     ConnectionProfile? GetProfile(string profileId);
     ConnectionProfile CreateProfile(ConnectionProfile profile);
@@ -60,7 +66,7 @@ public sealed class FileProfileStore(string directory) : IProfileStore
 
     public IReadOnlyList<ConnectionProfile> ListProfiles(string? ownerFilter)
     {
-        lock (_gate) return Read().Where(p => ownerFilter is null || p.Owner == ownerFilter).ToList();
+        lock (_gate) return Read().Where(p => p.IsListedFor(ownerFilter)).ToList();
     }
 
     public ConnectionProfile? GetProfile(string profileId)
@@ -130,13 +136,7 @@ public sealed class InMemoryProfileStore : IProfileStore
     {
         lock (_gate)
         {
-            var q = _profiles.Values.AsEnumerable();
-            if (ownerFilter is not null)
-            {
-                q = q.Where(p => p.Owner == ownerFilter);
-            }
-
-            return q.Select(Clone).ToList();
+            return _profiles.Values.Where(p => p.IsListedFor(ownerFilter)).Select(Clone).ToList();
         }
     }
 
@@ -177,6 +177,7 @@ public sealed class InMemoryProfileStore : IProfileStore
     {
         ProfileId = p.ProfileId,
         Owner = p.Owner,
+        TenantId = p.TenantId,
         Name = p.Name,
         ConnectorType = p.ConnectorType,
         Host = p.Host,

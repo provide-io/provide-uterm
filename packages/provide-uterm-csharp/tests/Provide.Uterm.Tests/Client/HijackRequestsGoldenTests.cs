@@ -53,6 +53,7 @@ public sealed class HijackRequestsGoldenTests
         ["keys that are held for approval"] = async c => await c.Send("w1", "h1", "sudo id\n"),
         ["keys that are kept until the line is complete"] = async c => await c.Send("w1", "h1", "su"),
         ["a refusal"] = async c => await c.Step("w1", "h1"),
+        ["a redirect"] = async c => await c.Step("w1", "h1"),
         ["a server fault"] = async c => await c.Step("w1", "h1"),
         ["an answer that is not json"] = async c => await c.Step("w1", "h1"),
         ["a created answer"] = async c => await c.Acquire("w1"),
@@ -92,14 +93,15 @@ public sealed class HijackRequestsGoldenTests
         // This port has no previous sessions.
         var missing = rows.Select(row => Text(row, "name")).Where(name => !Calls.ContainsKey(name)).ToList();
         Assert.All(missing, name => Assert.Contains("previous session", name, StringComparison.Ordinal));
-        Assert.Equal((41, 5), (rows.Count, missing.Count));
+        Assert.Equal((42, 5), (rows.Count, missing.Count));
 
         foreach (var row in rows.Where(row => Calls.ContainsKey(Text(row, "name"))))
         {
             var name = Text(row, "name");
             var status = row.GetProperty("status").GetInt32();
             using var server = new Server(
-                (HttpStatusCode)status, row.GetProperty("no_json").GetBoolean() ? "" : row.GetProperty("answer").GetRawText());
+                (HttpStatusCode)status,
+                row.GetProperty("no_json").GetBoolean() ? "" : (row.TryGetProperty("served", out var served) ? served : row.GetProperty("answer")).GetRawText());
             using var client = new HijackClient("http://unused.test", httpClient: new HttpClient(server));
             object? answer = null;
             var refused = await Record.ExceptionAsync(async () => answer = await Calls[name](client)) as ApiException;

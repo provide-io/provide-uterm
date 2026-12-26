@@ -154,8 +154,8 @@ export class Bridge {
   readonly #decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   /** Whether the session tells its output, and not only its screen: a `pty` one does not. */
   #hasOutput = false;
-  /** Whether output was dropped since the last screen that was drawn. */
-  #isBehind = false;
+  /** Whether the next screen is to be drawn even so: there was output before the bridge came, or some was dropped. */
+  #isBehind = true;
   /** Settles when the bridge has ended. */
   #over: Promise<void> = Promise.resolve();
 
@@ -176,10 +176,7 @@ export class Bridge {
     this.#outbox = new BrowserOutbox(connection, new SessionPace(), {
       idleS: WS_IDLE_TIMEOUT_S,
       lastScreen: async () => undefined,
-      askForScreen: () => {
-        this.#isBehind = true;
-        return hub.presence.requestSnapshot(sessionId);
-      },
+      askForScreen: () => this.#askForScreen(),
       logger: hub.logger,
     });
     this.#peer = new BrowserPeer(this.#outbox, {
@@ -193,6 +190,7 @@ export class Bridge {
     const { resumeToken } = await hub.connections.registerBrowser(sessionId, bridge.#peer, "admin");
     // Nobody comes back with it: another tunnel is another one.
     await hub.resume.store.revoke(resumeToken as string);
+    await bridge.#askForScreen();
     bridge.#over = bridge.#type(writable).finally(() => bridge.#leave());
     return bridge;
   }
@@ -201,6 +199,11 @@ export class Bridge {
   async stop(): Promise<void> {
     await this.#client.close();
     await this.#over;
+  }
+
+  async #askForScreen(): Promise<void> {
+    this.#isBehind = true;
+    await this.#hub.presence.requestSnapshot(this.#sessionId);
   }
 
   async #show(text: string): Promise<void> {

@@ -69,7 +69,7 @@ public sealed partial class UtermServer
     }
 
     /// <summary>Whom the cookie of a tunnel's link makes of the caller at the terminal, or null.</summary>
-    private Principal? TunnelLink(HttpContext ctx)
+    private (Principal Link, string Token)? TunnelLink(HttpContext ctx)
     {
         if (ShareSession(ctx.Request.Path.Value!, _deps.Config.Ui.AppPath) is not { } id
             || ctx.Request.Cookies[TunnelCookie(id)] is not { Length: > 0 } token
@@ -80,24 +80,24 @@ public sealed partial class UtermServer
 
         if (TunnelTokens.VerifyToken(token, tokens.ControlTokenHash))
         {
-            return new Principal
+            return (new Principal
             {
                 SubjectId = $"share:{id}:operator",
                 Roles = StringSet.Of("admin"),
                 Scopes = StringSet.Of("*"),
                 AdminSessionScope = id, // the link's own session, wherever this principal ends up
                 TunnelShareRole = "operator",
-            };
+            }, token);
         }
 
         return TunnelTokens.VerifyToken(token, tokens.ShareTokenHash)
-            ? new Principal
+            ? (new Principal
             {
                 SubjectId = $"share:{id}:viewer",
                 Roles = StringSet.Of("viewer"),
                 Scopes = StringSet.Of("session.read"),
                 TunnelShareRole = "viewer",
-            }
+            }, token)
             : null;
     }
 
@@ -109,8 +109,22 @@ public sealed partial class UtermServer
     private bool MayServeTunnel(HttpContext ctx, string workerId)
     {
         var provided = WorkerBearerAuthentication.Presented(ctx.Request.Headers.Authorization);
-        return LiveTunnelTokens(ctx, workerId) is { } tokens
-            ? _deps.Hub.IsWorkerToken(provided) || TunnelTokens.VerifyToken(provided, tokens.WorkerTokenHash)
-            : _deps.Hub.AdmitsWorker(provided);
+        var tokens = EnsureTunnelStore().GetToken(workerId);
+        if (tokens is not { WorkerTokenHash.Length: > 0 } ? _deps.Hub.AdmitsWorker(provided) : _deps.Hub.IsWorkerToken(provided))
+        {
+            // Nothing that becomes of the tunnel's token is about this agent.
+            _visits.Close(VisitOf(ctx)!);
+            return true;
+        }
+
+        if (tokens is null || !IsTheTunnelsAgent(provided, ctx.Connection.RemoteIpAddress?.ToString(), tokens, _clock.Wall())) return false;
+        LetIn(ctx, grounds => grounds with { AgentToken = provided });
+        return true;
     }
+
+    /// <summary>Whether <paramref name="provided"/> is the tunnel's token still, from the address it was given to if it is bound to that.</summary>
+    internal static bool IsTheTunnelsAgent(string provided, string? address, TokenRecord tokens, double now) =>
+        (tokens.IssuedIp is null || tokens.IssuedIp == address)
+        && now < tokens.ExpiresAt
+        && TunnelTokens.VerifyToken(provided, tokens.WorkerTokenHash);
 }

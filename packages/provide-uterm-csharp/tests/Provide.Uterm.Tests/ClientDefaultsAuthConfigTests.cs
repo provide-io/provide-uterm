@@ -124,7 +124,7 @@ public class ClientDefaultsAuthConfigTests
     }
 
     [Fact]
-    public async Task Auth_Fingerprint_And_NullResolver()
+    public void Auth_Fingerprint_Of_A_Line_And_Of_Bytes()
     {
         // Minimal fake "ssh-ed25519 AAAA comment" line (invalid key body is fine for prefix path if b64 ok)
         var blob = Encoding.UTF8.GetBytes("ssh-ed25519 " + Convert.ToBase64String(Encoding.UTF8.GetBytes("key-bytes")) + " user@host");
@@ -134,8 +134,8 @@ public class ClientDefaultsAuthConfigTests
         var raw = SshAuth.FingerprintFromOpenSshBlob(Encoding.UTF8.GetBytes("not-a-key-line"));
         Assert.StartsWith("SHA256:", raw, StringComparison.Ordinal);
 
-        var nullRes = new NullResolver();
-        Assert.Null(await nullRes.ResolveAsync("fp", Array.Empty<byte>(), "u"));
+        // A line that says it is a key and holds none.
+        Assert.Throws<FormatException>(() => SshAuth.FingerprintFromOpenSshBlob("ssh-ed25519"u8.ToArray()));
     }
 
     // A key in wire format is binary, and starts with a zero length byte.
@@ -178,28 +178,6 @@ public class ClientDefaultsAuthConfigTests
         Assert.Equal(SshAuth.FingerprintFromWireKey(wire), SshAuth.FingerprintFromOpenSshBlob(line));
         byte[] shifted = [(byte)space, .. wire];
         Assert.Equal(SshAuth.FingerprintFromWireKey(shifted), SshAuth.FingerprintFromOpenSshBlob(shifted));
-    }
-
-    [Fact]
-    public async Task Auth_AuthorizedKeysFileResolver()
-    {
-        var path = Path.Combine(Path.GetTempPath(), "ak-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            var keyBody = Convert.ToBase64String(Encoding.UTF8.GetBytes("test-key-material"));
-            var line = $"ssh-ed25519 {keyBody} alice@host";
-            File.WriteAllText(path, "# comment\n\n" + line + "\n");
-            var fp = SshAuth.FingerprintFromOpenSshBlob(Encoding.UTF8.GetBytes(line));
-            var resolver = new SshAuth.AuthorizedKeysFileResolver(path);
-            var id = await resolver.ResolveAsync(fp, Encoding.UTF8.GetBytes(line), "alice");
-            Assert.NotNull(id);
-            Assert.False(string.IsNullOrEmpty(id!.Subject));
-            Assert.Null(await resolver.ResolveAsync("SHA256:nope", Array.Empty<byte>(), "x"));
-        }
-        finally
-        {
-            File.Delete(path);
-        }
     }
 
     [Fact]
@@ -344,35 +322,6 @@ public class ClientDefaultsAuthConfigTests
         });
         Assert.Equal("Alice", presence["name"]?.ToString());
         Assert.False(presence.ContainsKey("skip"));
-    }
-
-    [Fact]
-    public void DeckMux_Identity_ParseAndPresence()
-    {
-        var frame = Builders.MakeIdentity("alice",
-            claims: new Dictionary<string, object?> { ["display_name"] = "Alice", ["role"] = "admin", ["color"] = "#ff0000" },
-            includeClaims: true);
-        var id = Identity.ParseIdentityFrame(frame!);
-        Assert.NotNull(id);
-        Assert.Equal("alice", id!.Subject);
-
-        var presence = Identity.PresenceFromIdentity(id, "conn-1");
-        Assert.Equal("Alice", presence.Name);
-        Assert.Equal("admin", presence.Role);
-        Assert.Equal("#ff0000", presence.Color);
-        Assert.Equal("AL", presence.Initials);
-
-        var principal = Identity.IdentityAsPrincipal(id);
-        Assert.Equal("alice", principal.SubjectId);
-        Assert.Equal("Alice", principal.DisplayName);
-
-        Assert.Null(Identity.ParseIdentityFrame(new Dictionary<string, object?> { ["type"] = "other" }));
-        Assert.Null(Identity.ParseIdentityFrame(new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = 99,
-            ["subject"] = "x",
-        }));
     }
 
     [Fact]

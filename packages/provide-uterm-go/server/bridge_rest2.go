@@ -30,8 +30,15 @@ func (s *Server) handleHijackSend(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	body, _ := decodeJSONBody(r)
-	keys := stringField(body, "keys")
+	body, ok := requiredBody(w, r)
+	if !ok {
+		return
+	}
+	keys, isText := body["keys"].(string)
+	if !isText {
+		detailError(w, http.StatusUnprocessableEntity, "keys must be a string")
+		return
+	}
 	if keys == "" {
 		bridgeError(w, http.StatusBadRequest, "keys must not be empty.")
 		return
@@ -236,7 +243,10 @@ func (s *Server) handleWorkerInputMode(w http.ResponseWriter, r *http.Request) {
 	if !s.authorizeHubRoute(w, r, workerID, hubMode) {
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
+	if !ok {
+		return
+	}
 	mode := stringField(body, "input_mode")
 	if mode != "hijack" && mode != "open" {
 		// Matches the Pydantic regex-422 for an invalid input_mode value.

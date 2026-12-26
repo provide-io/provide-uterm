@@ -26,7 +26,7 @@ public sealed class ServerIntegrationReportsTests
         var told = new ConcurrentQueue<object>();
         await using var s = await C100Server.StartAsync(new C100Server.Options
         {
-            Configure = cfg => cfg.Sessions = [new SessionDefinition { SessionId = "private", Owner = "carol", Visibility = "private" }],
+            Configure = cfg => cfg.Sessions = [new SessionDefinition { SessionId = "private", Owner = "carol", Visibility = "private", TenantId = Text(caller, "tenant_id") }],
             Hub = hub => hub.OnTelemetryEvent = (type, worker, principal, role, metadata) =>
                 told.Enqueue(new { event_type = type, worker_id = worker, principal, role, metadata }),
         });

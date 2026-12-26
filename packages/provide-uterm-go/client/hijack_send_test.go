@@ -8,16 +8,20 @@ package client
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 )
 
-// TestSendCorpus replays the sends of hijackrequests_golden.json: what is asked,
-// and that only keys that were typed are a success. A server with an input policy
-// may take keys and hold them.
-func TestSendCorpus(t *testing.T) {
+// TestHijackRequestsCorpus replays hijackrequests_golden.json: what each call of the
+// client asks for, and what it makes of the answer. Only keys that were typed are a
+// success, for a server with an input policy may take keys and hold them, and a redirect
+// is refused without saying where it leads.
+func TestHijackRequestsCorpus(t *testing.T) {
 	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/hijackrequests_golden.json")
 	if err != nil {
 		t.Fatal(err)
@@ -27,47 +31,138 @@ func TestSendCorpus(t *testing.T) {
 			Name  string
 			Calls []struct {
 				Method, Path string
-				JSON         map[string]any
+				JSON, Params map[string]any
 			}
-			OK     bool
-			Answer map[string]any
-			Status int
+			OK             bool
+			NoJSON         bool `json:"no_json"`
+			Answer, Served map[string]any
+			Status         int
 		} `json:"calls"`
 	}
-	if err := json.Unmarshal(raw, &corpus); err != nil {
-		t.Fatal(err)
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Rows) == 0 {
+		t.Fatalf("%d rows, %v", len(corpus.Rows), err)
 	}
-	held := 0
 	for _, row := range corpus.Rows {
-		asked := row.Calls[0]
-		if !strings.HasSuffix(asked.Path, "/send") {
-			continue
+		wanted := row.Calls[0]
+		served := row.Served
+		if served == nil {
+			served = row.Answer
+		}
+		response := fakeResponse{status: row.Status, body: served}
+		if row.Status == http.StatusNoContent { // which has no body, by the protocol
+			row.Answer = map[string]any{"raw": ""}
+		}
+		if row.NoJSON {
+			response = fakeResponse{status: row.Status, raw: "\n"}
+			row.Answer = map[string]any{"raw": "\n"}
 		}
 		fs := newFakeServer(t)
-		fs.on(asked.Method, asked.Path, fakeResponse{status: row.Status, body: row.Answer})
-		text := func(key string) string { value, _ := asked.JSON[key].(string); return value }
-		answer, err := fs.client().Send(ctx(), "w1", "h1", SendOptions{
-			Keys: text("keys"), ExpectPromptID: text("expect_prompt_id"), ExpectRegex: text("expect_regex"),
-			TimeoutMS: int(asked.JSON["timeout_ms"].(float64)), PollIntervalMS: int(asked.JSON["poll_interval_ms"].(float64)),
-		})
-		if sent := fs.last().body; !reflect.DeepEqual(sent, asked.JSON) {
-			t.Errorf("%s: asked %v, want %v", row.Name, sent, asked.JSON)
+		fs.on(wanted.Method, wanted.Path, response)
+		answer, err := ask(fs.client(), wanted.Method+" "+wanted.Path, wanted.JSON, wanted.Params)
+		asked := fs.last()
+		if !reflect.DeepEqual(asked.body, wanted.JSON) || asked.rawQ != query(wanted.Params) {
+			t.Errorf("%s: asked %v ?%s, want %v", row.Name, asked.body, asked.rawQ, wanted)
 		}
 		if row.OK {
-			if err != nil || !reflect.DeepEqual(answer, row.Answer) {
+			if err != nil || !sameJSON(answer, row.Answer) {
 				t.Errorf("%s: %v, %v", row.Name, answer, err)
 			}
 			continue
 		}
-		held++
+		held := row.Answer["status"] != nil
 		var refused *APIError
-		if !errors.As(err, &refused) || answer != nil || !refused.IsHeld() || refused.StatusCode != row.Status ||
-			!sameJSON(refused.Body, row.Answer) || !strings.Contains(err.Error(), row.Answer["status"].(string)) {
+		if !errors.As(err, &refused) || refused.IsHeld() != held || refused.StatusCode != row.Status ||
+			!sameJSON(refused.Body, row.Answer) || held && !strings.Contains(err.Error(), row.Answer["status"].(string)) {
 			t.Errorf("%s: %v, %v", row.Name, answer, err)
 		}
+		if strings.Contains(err.Error(), "elsewhere") {
+			t.Errorf("%s: it says where to: %v", row.Name, err)
+		}
 	}
-	if held == 0 {
-		t.Error("the corpus holds no keys")
+}
+
+// query is what params are in an address.
+func query(params map[string]any) string {
+	values := url.Values{}
+	for name, value := range params {
+		values.Set(name, fmt.Sprint(value))
+	}
+	return values.Encode()
+}
+
+// ask makes the call of the client that is for this route, with these values.
+func ask(c *HijackClient, route string, body, params map[string]any) (any, error) {
+	text := func(key string) string { value, _ := body[key].(string); return value }
+	number := func(key string) int {
+		value, _ := body[key].(float64)
+		if given, ok := params[key].(float64); ok {
+			value = given
+		}
+		return int(value)
+	}
+	switch route {
+	case "POST /worker/w1/hijack/acquire":
+		return c.Acquire(ctx(), "w1", AcquireOptions{Owner: text("owner"), LeaseS: number("lease_s")})
+	case "POST /worker/w1/hijack/h1/heartbeat":
+		return c.Heartbeat(ctx(), "w1", "h1", number("lease_s"))
+	case "POST /worker/w1/hijack/h1/send":
+		answer, err := c.Send(ctx(), "w1", "h1", SendOptions{
+			Keys: text("keys"), ExpectPromptID: text("expect_prompt_id"), ExpectRegex: text("expect_regex"),
+			TimeoutMS: number("timeout_ms"), PollIntervalMS: number("poll_interval_ms"),
+		})
+		return answer, err
+	case "POST /worker/w1/hijack/h1/step":
+		return c.Step(ctx(), "w1", "h1")
+	case "POST /worker/w1/hijack/h1/release":
+		return c.Release(ctx(), "w1", "h1")
+	case "GET /worker/w1/hijack/h1/snapshot":
+		return c.Snapshot(ctx(), "w1", "h1", number("wait_ms"))
+	case "GET /worker/w1/hijack/h1/events":
+		return c.Events(ctx(), "w1", "h1", EventsOptions{AfterSeq: number("after_seq"), Limit: number("limit")})
+	case "GET /worker/w1/hijack/h1/gui/screenshot":
+		return c.GUIScreenshot(ctx(), "w1", "h1")
+	case "POST /worker/w1/hijack/h1/gui/click":
+		return c.GUIClick(ctx(), "w1", "h1", number("x"), number("y"), text("button"))
+	case "POST /worker/w1/hijack/h1/gui/type":
+		return c.GUIType(ctx(), "w1", "h1", text("text"))
+	case "POST /worker/w1/hijack/h1/gui/key":
+		return c.GUIKey(ctx(), "w1", "h1", text("key_name"))
+	case "POST /worker/w1/hijack/h1/gui/drag":
+		return c.GUIDrag(ctx(), "w1", "h1", number("start_x"), number("start_y"), number("end_x"), number("end_y"))
+	case "POST /worker/w1/input_mode":
+		return c.SetInputMode(ctx(), "w1", text("input_mode"))
+	case "POST /worker/w1/disconnect_worker":
+		return c.DisconnectWorker(ctx(), "w1")
+	case "GET /api/health":
+		return c.Health(ctx())
+	case "GET /api/sessions":
+		return c.ListSessions(ctx())
+	case "GET /api/sessions/sess-1":
+		return c.GetSession(ctx(), "sess-1")
+	case "GET /api/sessions/sess-1/snapshot":
+		return c.SessionSnapshot(ctx(), "sess-1")
+	case "GET /api/sessions/sess-1/events":
+		return c.SessionEvents(ctx(), "sess-1", number("limit"))
+	case "POST /api/sessions/sess-1/mode":
+		return c.SetSessionMode(ctx(), "sess-1", text("input_mode"))
+	case "GET /api/previous-sessions":
+		return c.ListPreviousSessions(ctx())
+	case "GET /api/previous-sessions/sess-1":
+		return c.GetPreviousSession(ctx(), "sess-1")
+	case "PATCH /api/previous-sessions/sess-1":
+		return c.UpdatePreviousSession(ctx(), "sess-1", text("owner"), text("visibility"))
+	}
+	return nil, errors.New("no call for " + route)
+}
+
+// An id that is not one is refused before anything is asked.
+func TestPreviousSessionIDsAreChecked(t *testing.T) {
+	c := newFakeServer(t).client()
+	if _, err := c.GetPreviousSession(ctx(), "../keys"); err == nil {
+		t.Error("it asked for a session of that name")
+	}
+	if _, err := c.UpdatePreviousSession(ctx(), "../keys", "o", ""); err == nil {
+		t.Error("it changed a session of that name")
 	}
 }
 

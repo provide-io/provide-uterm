@@ -57,6 +57,9 @@ const (
 	WSCloseTimeout = 10
 	// ReconnectMaxRetries is the number of reconnect attempts before giving up.
 	ReconnectMaxRetries = 5
+	// ShutdownLimitS is how long (seconds) a server that ends waits for the requests
+	// that are open. Port of TerminalDefaults.SHUTDOWN_LIMIT_S.
+	ShutdownLimitS = 10
 	// ReconnectBaseBackoffS is the initial reconnect backoff (seconds).
 	ReconnectBaseBackoffS = 0.5
 	// ReconnectMaxBackoffS is the ceiling for reconnect backoff (seconds).

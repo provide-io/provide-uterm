@@ -17,7 +17,7 @@ namespace Provide.Uterm.Conformance;
 public sealed class LiveStatusRecordingHandler : DelegatingHandler
 {
     public LiveStatusRecordingHandler()
-        : base(new HttpClientHandler())
+        : base(Client.HijackClient.NewHandler())
     {
     }
 

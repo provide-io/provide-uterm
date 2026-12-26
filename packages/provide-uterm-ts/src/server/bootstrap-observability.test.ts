@@ -35,7 +35,7 @@ const CALLER = "10.0.0.1";
 function acquire(token: string): Request {
   return new Request(`${BASE}/worker/provide-shell/hijack/acquire`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: "{}",
   });
 }

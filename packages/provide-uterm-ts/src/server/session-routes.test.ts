@@ -470,11 +470,11 @@ describe("a note about a session", () => {
   });
 
   it.each([
-    [{}, "label is required"],
-    [{ label: "  " }, "label is required"],
-    [{ label: "x", severity: "loud" }, "invalid severity: loud"],
-  ])("needs a label and a severity there is: %j", async (body, detail) => {
-    expect(await ask(serve(), "POST", `${S1}/annotate`, body)).toEqual({ status: 400, body: { detail } });
+    [{}, 422, "label is required"],
+    [{ label: "  " }, 422, "label is required"],
+    [{ label: "x", severity: "loud" }, 400, "invalid severity: loud"],
+  ])("needs a label and a severity there is: %j", async (body, status, detail) => {
+    expect(await ask(serve(), "POST", `${S1}/annotate`, body)).toEqual({ status, body: { detail } });
   });
 });
 

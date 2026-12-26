@@ -23,6 +23,7 @@ import {
   snapshotMatches,
 } from "../hub/rest-helpers.ts";
 import { pyInt } from "../pycompat/index.ts";
+import { isTunnel } from "./attachment.ts";
 import { eventPage } from "./event-routes.ts";
 import { jsonResponse, notFound } from "./http.ts";
 import { type Bounds, intOr } from "./numbers.ts";
@@ -37,7 +38,7 @@ import {
   type SessionRequest,
   textField,
 } from "./session-access.ts";
-import { hasTunnel, NO_STEP } from "./wire.ts";
+import { NO_STEP } from "./wire.ts";
 import { carryOver, rememberHolder, requireStill } from "./withdrawal.ts";
 import { pollUntil, wallAt } from "./workerd.ts";
 
@@ -197,7 +198,7 @@ const step: HijackHandler = async (asked) => {
   const { session, hijackId } = asked;
   const expiresAt = await session.exclusive(async () => {
     const { owner, leaseExpiresAt } = leaseOf(asked);
-    if (hasTunnel(session)) {
+    if (isTunnel(session.worker)) {
       throw new Refusal(409, NO_STEP);
     }
     requireWorker(await session.controlWorker("step", owner, 0));

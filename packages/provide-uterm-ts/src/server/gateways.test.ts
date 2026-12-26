@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { type SshKeyRecord, transact } from "../controlplane/index.ts";
 import type { GatewayPass } from "../sshlogin/index.ts";
+import { type LogRecord, setLogSink } from "../telemetry/index.ts";
 import { FINGERPRINT, KEY_LINES, serveGateways, testGateway } from "../testing/gateway.ts";
 import { must } from "../testing/golden.ts";
 import { recording } from "../testing/recording-logger.ts";
@@ -69,6 +70,16 @@ describe("a gateway", () => {
     expect([refused.status, refused.headers.get("www-authenticate")]).toEqual([401, null]);
     expect(events("gateway_login_refused")).toEqual([{ status: 401, surface: "http" }]);
     expect(events("audit_event").map((event) => event.source_ip)).toEqual([""]);
+  });
+
+  it("is refused in the log of the sign-ins when no other is given", async () => {
+    const lines: LogRecord[] = [];
+    onTestFinished(setLogSink((line) => void lines.push(line)));
+    const headers = testGateway().pass("sessions");
+    await serveGateways([testGateway()]).app.handle(new Request("http://127.0.0.1/api/gateway/sessions", { headers }));
+    expect(lines.filter(({ msg }) => msg === "gateway_login_refused").map(({ name }) => name)).toEqual([
+      "provide.uterm.server.auth",
+    ]);
   });
 
   it("is refused by an error that says how", () => {

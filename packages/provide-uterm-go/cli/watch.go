@@ -165,16 +165,17 @@ func watchWSLoop(ctx context.Context, wsURL string, header http.Header, program 
 	conn.SetReadLimit(-1)
 	defer conn.CloseNow() //nolint:errcheck // best-effort close
 	program.Send(connStateMsg{connected: true})
+	frames := newHTTPFrames()
 	for {
 		typ, msg, rerr := conn.Read(ctx)
 		if rerr != nil {
-			program.Send(connStateMsg{connected: false})
+			program.Send(connStateMsg{why: whyEnded(rerr)})
 			return
 		}
 		if typ != websocket.MessageText {
 			continue
 		}
-		for _, frame := range parseHTTPFrames(string(msg)) {
+		for _, frame := range frames.read(string(msg)) {
 			program.Send(httpFrameMsg(frame))
 		}
 	}

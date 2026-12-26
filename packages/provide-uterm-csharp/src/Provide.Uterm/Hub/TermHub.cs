@@ -45,6 +45,10 @@ public sealed class TermHubConfig
     public int MaxWorkers { get; set; } = 10000;
     public int MaxConnectionsPerPrincipal { get; set; } = 25;
     public TimeSpan BrowserSendTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>After what time a browser that sends nothing is closed, and one that reads nothing of what waits for it.</summary>
+    public TimeSpan WsIdleTimeout { get; set; } = DefaultWsIdleTimeout;
+    internal static readonly TimeSpan DefaultWsIdleTimeout = TimeSpan.FromHours(4);
     public Action<string, int>? OnMetric { get; set; }
     public Action<string, bool, string?>? OnHijackChanged { get; set; }
 
@@ -153,12 +157,10 @@ public sealed partial class TermHub : ILeaseHub
     internal Dictionary<string, int> PrincipalBrowserCounts { get; } = new(StringComparer.Ordinal);
     internal Dictionary<object, string> BrowserPrincipals { get; } = new();
     internal HashSet<object> StartupPendingBrowsers { get; } = new();
-    // Frames that arrived while a browser was still inside its startup
-    // window, in arrival order. See SurvivesStartupWindow for which frames
-    // are held and why the rest are still dropped.
-    internal Dictionary<object, List<Dictionary<string, object?>>> StartupPendingFrames { get; } = new();
+    internal Dictionary<object, StartupBacklog> StartupPendingFrames { get; } = new();
     internal Dictionary<object, long> PendingBrowserOwnershipVersions { get; } = new();
     internal TimeSpan BrowserSendTimeout { get; }
+    internal TimeSpan WsIdleTimeout { get; }
 
     public string? WorkerToken { get; }
 
@@ -181,6 +183,7 @@ public sealed partial class TermHub : ILeaseHub
         BrowserSendTimeout = config.BrowserSendTimeout > TimeSpan.Zero
             ? config.BrowserSendTimeout
             : TimeSpan.FromSeconds(5);
+        WsIdleTimeout = config.WsIdleTimeout > TimeSpan.Zero ? config.WsIdleTimeout : TermHubConfig.DefaultWsIdleTimeout;
         MaxWsMessageBytes = Math.Max(1024, config.MaxWsMessageBytes <= 0 ? 1_048_576 : config.MaxWsMessageBytes);
         WorkerToken = config.WorkerToken;
         AllowWorkersWithoutToken = config.AllowWorkersWithoutToken;

@@ -29,7 +29,7 @@ func TestLaunchQueuedAgentFailure(t *testing.T) {
 	m := testManager(t, sleepCmd("30"))
 	seedQueued(m, "agent_001", "/does/not/exist.yaml")
 	// A launch whose config is missing must flip the agent to error.
-	m.PM.launchQueuedAgent("agent_001", "/does/not/exist.yaml")
+	m.PM.launchQueuedAgent(context.Background(), "agent_001", "/does/not/exist.yaml")
 	if m.agentState("agent_001") != "error" {
 		t.Fatalf("state = %q, want error", m.agentState("agent_001"))
 	}
@@ -54,7 +54,7 @@ func TestHandleStaleQueuedLaunchesWithConfig(t *testing.T) {
 	}
 	// Second pass launches the stale queued agent (real child).
 	m.PM.handleStaleQueued()
-	m.PM.spawnWG.Wait()
+	m.PM.waitForLaunches()
 	waitFor(t, "queued agent to launch", func() bool {
 		return m.agentState("agent_001") == "running" && m.hasProcess("agent_001")
 	})
@@ -253,7 +253,7 @@ func TestHandleDesiredStateScalesUp(t *testing.T) {
 	m.mu.Unlock()
 
 	m.PM.handleDesiredState()
-	m.PM.spawnWG.Wait()
+	m.PM.waitForLaunches()
 	waitFor(t, "scale-up spawn", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -305,7 +305,7 @@ func TestHandleDesiredStatePrunesTerminal(t *testing.T) {
 	m.mu.Unlock()
 
 	m.PM.handleDesiredState()
-	m.PM.spawnWG.Wait()
+	m.PM.waitForLaunches()
 	m.mu.Lock()
 	_, deadPresent := m.Agents["agent_dead"]
 	m.mu.Unlock()

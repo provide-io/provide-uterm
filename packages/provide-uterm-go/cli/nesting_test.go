@@ -33,8 +33,8 @@ func TestWhatACommandIsSentNestsNoDeeperThanItMay(t *testing.T) {
 			}
 		}
 		shown := `{"_channel":"http",` + pad
-		if got, _, _ := parseOneHTTPFrame(fmt.Sprintf("\x10\x02%08x:%s", len(shown), shown), 0); (got != nil) != may {
-			t.Errorf("a frame %d deep: %v", depth, got != nil)
+		if got := newHTTPFrames().read(fmt.Sprintf("\x10\x02%08x:%s", len(shown), shown)); len(got) != 0 {
+			t.Errorf("a frame %d deep: %v", depth, got) // it is a control frame, which nests less
 		}
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte(`{"tunnel_id":"t1",` + pad))

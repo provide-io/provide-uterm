@@ -163,7 +163,7 @@ class Run {
     }
     return new Request(url, {
       method,
-      headers: { host: golden.host, ...headers },
+      headers: { host: golden.host, ...(body !== undefined && { "content-type": "application/json" }), ...headers },
       ...(body !== undefined && { body: JSON.stringify(this.#placed(body)) }),
     });
   }

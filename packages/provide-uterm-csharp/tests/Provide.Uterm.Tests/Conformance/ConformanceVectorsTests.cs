@@ -35,7 +35,6 @@ public class ConformanceVectorsTests
         public List<InOutCase> NormalizeColors { get; set; } = new();
         public List<InOutCase> Upgrade256 { get; set; } = new();
         public List<WebhookCase> WebhookHmac { get; set; } = new();
-        public List<IdentityCase> IdentitySignature { get; set; } = new();
         public List<DeckCase> DeckIdentity { get; set; } = new();
         public EmulatorCase? EmulatorSnapshot { get; set; }
     }
@@ -69,14 +68,6 @@ public class ConformanceVectorsTests
         public string Secret { get; set; } = "";
         public string Body { get; set; } = "";
         public string? Sig { get; set; }
-    }
-
-    private sealed class IdentityCase
-    {
-        public string Subject { get; set; } = "";
-        public Dictionary<string, object?>? Claims { get; set; }
-        public string Secret { get; set; } = "";
-        public Dictionary<string, object?> Frame { get; set; } = new();
     }
 
     private sealed class DeckCase
@@ -225,26 +216,6 @@ public class ConformanceVectorsTests
                     Sig = el.TryGetProperty("sig", out var s) && s.ValueKind != JsonValueKind.Null
                         ? s.GetString()
                         : null,
-                });
-            }
-        }
-
-        if (root.TryGetProperty("identity_signature", out var id))
-        {
-            foreach (var el in id.EnumerateArray())
-            {
-                Dictionary<string, object?>? claims = null;
-                if (el.TryGetProperty("claims", out var c) && c.ValueKind == JsonValueKind.Object)
-                {
-                    claims = JsonElementToDict(c);
-                }
-
-                v.IdentitySignature.Add(new IdentityCase
-                {
-                    Subject = el.GetProperty("subject").GetString() ?? "",
-                    Claims = claims,
-                    Secret = el.GetProperty("secret").GetString() ?? "",
-                    Frame = JsonElementToDict(el.GetProperty("frame")),
                 });
             }
         }
@@ -636,29 +607,6 @@ public class ConformanceVectorsTests
         }
 
         Console.WriteLine($"webhook_hmac: {v.WebhookHmac.Count} cases PASS (byte-exact)");
-    }
-
-    [Fact]
-    public void Conformance_IdentitySignature()
-    {
-        var (v, _) = LoadVectors();
-        Assert.NotEmpty(v.IdentitySignature);
-        for (var i = 0; i < v.IdentitySignature.Count; i++)
-        {
-            var c = v.IdentitySignature[i];
-            var secret = Encoding.UTF8.GetBytes(c.Secret);
-            var frame = Builders.MakeIdentity(
-                c.Subject,
-                claims: c.Claims,
-                includeClaims: c.Claims is not null,
-                fingerprint: "",
-                transport: "ssh",
-                secret: secret);
-            Assert.True(JsonEqual(frame, c.Frame),
-                $"case {i}: identity frame mismatch\n csharp: {JsonSerializer.Serialize(frame)}\n py: {JsonSerializer.Serialize(c.Frame)}");
-        }
-
-        Console.WriteLine($"identity_signature: {v.IdentitySignature.Count} cases PASS (byte-exact)");
     }
 
     [Fact]

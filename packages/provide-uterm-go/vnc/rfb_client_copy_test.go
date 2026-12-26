@@ -5,6 +5,7 @@ package vnc
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"image"
 	"image/color"
@@ -25,7 +26,7 @@ func playRFB(t *testing.T, script []byte) *image.RGBA {
 		_, _ = conn.server.Write(script)
 		_ = conn.server.Close()
 	}()
-	client, err := DialRFB("host", 5900, time.Second, dialTo(conn))
+	client, err := DialRFB(context.Background(), "host", 5900, dialTo(conn))
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

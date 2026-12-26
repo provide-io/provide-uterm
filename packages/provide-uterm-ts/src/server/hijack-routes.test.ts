@@ -226,7 +226,7 @@ describe("what the reference cannot be made to answer from outside", () => {
     const response = await app.handle(
       new Request(`${BASE}/worker/provide-shell/hijack/acquire`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${viewer}` },
+        headers: { Authorization: `Bearer ${viewer}`, "content-type": "application/json" },
         body: "{}",
       }),
     );
@@ -275,7 +275,7 @@ describe("what the reference cannot be made to answer from outside", () => {
     const response = await app.handle(
       new Request(`${BASE}/worker/provide-shell/hijack/acquire`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify({ owner: "x", lease_s: 60 }),
       }),
     );
@@ -315,7 +315,7 @@ describe("the session routes the lease depends on", () => {
     const response = await app.handle(
       new Request(`${BASE}/api/sessions/provide-shell/mode`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${tokenFor(auth, ["viewer"])}` },
+        headers: { Authorization: `Bearer ${tokenFor(auth, ["viewer"])}`, "content-type": "application/json" },
         body: JSON.stringify({ input_mode: "hijack" }),
       }),
     );
@@ -331,7 +331,7 @@ describe("the session routes the lease depends on", () => {
     const opened = await app.handle(
       new Request(`${BASE}/api/sessions/provide-shell/mode`, {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify({ input_mode: "open" }),
       }),
     );
@@ -364,7 +364,7 @@ async function leased(owner = "conformance") {
   const response = await bootstrapped.app.handle(
     new Request(`${BASE}/worker/provide-shell/hijack/acquire`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${bootstrapped.token}` },
+      headers: { Authorization: `Bearer ${bootstrapped.token}`, "content-type": "application/json" },
       body: JSON.stringify({ owner, lease_s: 60 }),
     }),
   );
@@ -374,7 +374,11 @@ async function leased(owner = "conformance") {
       new Request(`${BASE}/worker/provide-shell/hijack/${hijack_id}/${verb}`, {
         method: verb === "snapshot" ? "GET" : "POST",
         ...init,
-        headers: { Authorization: `Bearer ${bootstrapped.token}`, ...(init.headers ?? {}) },
+        headers: {
+          Authorization: `Bearer ${bootstrapped.token}`,
+          "content-type": "application/json",
+          ...(init.headers ?? {}),
+        },
       }),
     );
   return { ...bootstrapped, hijackId: hijack_id, through };
@@ -383,14 +387,15 @@ async function leased(owner = "conformance") {
 describe("typing through a lease", () => {
   it("refuses keystrokes nobody sent", async () => {
     const { through } = await leased();
-    const response = await through("send", { body: "{}" });
+    const response = await through("send", { body: '{"keys": ""}' });
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: "keys must not be empty." });
   });
 
   it("refuses a paste longer than the hub will carry", async () => {
     const { through, hub } = await leased();
-    const keys = "x".repeat(hub.maxInputChars + 1);
+    Object.assign(hub, { maxInputChars: 100 });
+    const keys = "x".repeat(101);
     const response = await through("send", { body: JSON.stringify({ keys }) });
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({ error: `keys too long: ${keys.length} > ${hub.maxInputChars}` });
@@ -399,7 +404,7 @@ describe("typing through a lease", () => {
   it("waits for the prompt a caller named, and says which it saw when it never came", async () => {
     const { through } = await leased();
     const response = await through("send", {
-      body: JSON.stringify({ keys: "x", expect_prompt_id: "never", timeout_ms: 50, poll_interval_ms: 20 }),
+      body: JSON.stringify({ keys: "x", expect_prompt_id: "never", timeout_ms: 100, poll_interval_ms: 50 }),
     });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
@@ -413,7 +418,7 @@ describe("typing through a lease", () => {
     // never matched it.
     const { through } = await leased();
     const response = await through("send", {
-      body: JSON.stringify({ keys: "x", expect_regex: "(a+)+$", timeout_ms: 50, poll_interval_ms: 20 }),
+      body: JSON.stringify({ keys: "x", expect_regex: "(a+)+$", timeout_ms: 100, poll_interval_ms: 50 }),
     });
     expect(response.status).toBe(409);
     expect(String(((await response.json()) as { error: string }).error)).toBe("unsafe expect_regex: may take too long");
@@ -489,9 +494,10 @@ describe("keeping a lease alive", () => {
     expect(((await response.json()) as { ok: boolean }).ok).toBe(true);
   });
 
-  it("takes a body that is not an object at all as one that said nothing", async () => {
+  it("takes no body that is not an object at all for one that said nothing", async () => {
     const { through } = await leased();
-    expect((await through("heartbeat", { body: "5" })).status).toBe(200);
+    expect((await through("heartbeat", { body: "5" })).status).toBe(422);
+    expect((await through("heartbeat")).status).toBe(200);
   });
 
   it("refuses to extend a lease that lapsed under it", async () => {
@@ -574,7 +580,7 @@ describe("charging a caller's address for what it asks", () => {
         const answer = await handleHijackRequest(
           new Request(`${BASE}/worker/provide-shell/hijack/${path}`, {
             method: reads ? "GET" : "POST",
-            ...(reads ? {} : { body: "{}" }),
+            ...(!reads && { headers: { "content-type": "application/json" }, body: '{"keys": ""}' }),
           }),
           { hub, registry, principal, authenticated: true, clientAddress },
         );

@@ -408,11 +408,11 @@ describe("sending to a group", () => {
   it("leaves the timings unset when the caller gives none", async () => {
     // Unset means "use the group's own", which is not the same as zero.
     const { routes, controller } = withGroup();
-    await routes.sendToGroup(request(PRINCIPAL, {}), "g1");
+    await routes.sendToGroup(request(PRINCIPAL, { data: "x" }), "g1");
     expect(controller.calls.at(-1)).toStrictEqual([
       "send",
       "g1",
-      golden.send_defaults_call[2],
+      "x",
       PRINCIPAL,
       golden.send_defaults_call[4],
       golden.send_defaults_call[5],
@@ -460,10 +460,11 @@ describe("granting access", () => {
     expect(controller.calls.at(-1)).toStrictEqual(["grant_access", "g1", `acme/${OTHER}`, PERSON]);
   });
 
-  it("defaults an absent grantee to nobody rather than everybody", async () => {
+  it.each([{}, { grantee: "" }])("needs somebody to grant it to: %j", async (body) => {
     const { routes, controller } = withGroup();
-    await routes.grantAccess(request(PRINCIPAL, {}), "g1");
-    expect(controller.calls.at(-1)).toStrictEqual(["grant_access", "g1", golden.grant_default_call[2], PERSON]);
+    const refused = { status: 422, body: { detail: "grantee is required" } };
+    expect(await routes.grantAccess(request(PRINCIPAL, body), "g1")).toStrictEqual(refused);
+    expect(controller.calls.filter(([name]) => name === "grant_access")).toEqual([]);
   });
 });
 

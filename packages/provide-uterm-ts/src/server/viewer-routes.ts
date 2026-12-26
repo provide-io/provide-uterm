@@ -16,6 +16,7 @@ import { parseJson } from "../control-channel/index.ts";
 import { auditEvent } from "./audit-event.ts";
 import { type AppServices, malformedId, type RouteCall, refusal, type ServerFeature } from "./feature.ts";
 import { visitsOf } from "./open-doors.ts";
+import { jsonText } from "./request-body.ts";
 import { changeableSession } from "./session-access.ts";
 import {
   isShareSubjectOf,
@@ -39,8 +40,8 @@ const JSON_WHITESPACE = /^[ \t\r\n]+|[ \t\r\n]+$/g;
  * optional bodies). Anything else must be exactly `{"subject": "<string>"}`:
  * an unknown key (a misspelt `subject`) or a `null` subject is refused rather
  * than read as "every viewer", which would close sockets the caller meant to
- * leave open. Invalid UTF-8 and a byte-order mark are refused, as in the other
- * ports.
+ * leave open. A byte-order mark is refused, as in the other ports, and so is a
+ * body that is not called JSON or is no UTF-8, as everywhere.
  */
 async function requestedSubject(request: Request, sessionId: string): Promise<string | undefined | Response> {
   const invalid = (): Response => refusal(422, "invalid request body");
@@ -48,12 +49,16 @@ async function requestedSubject(request: Request, sessionId: string): Promise<st
   if (raw === undefined) {
     return invalid();
   }
+  const sent = jsonText(request.headers, raw);
+  if (sent instanceof Response) {
+    return sent;
+  }
+  const text = sent.replace(JSON_WHITESPACE, "");
+  if (text === "") {
+    return undefined;
+  }
   let body: unknown;
   try {
-    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw).replace(JSON_WHITESPACE, "");
-    if (text === "") {
-      return undefined;
-    }
     body = parseJson(text);
   } catch {
     return invalid();

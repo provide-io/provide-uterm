@@ -85,7 +85,7 @@ it.each(sign_ins)("somebody signs in as themselves, or does not: $name", ({ prin
 
 /** The headers of a step. One that is there twice is sent twice. */
 function headersOf({ authorization = [], person, others = {} }: Step): Headers {
-  const headers = new Headers(others);
+  const headers = new Headers({ "content-type": "application/json", ...others });
   for (const one of authorization) {
     headers.append("authorization", one);
   }

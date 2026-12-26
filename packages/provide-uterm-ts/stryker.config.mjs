@@ -57,6 +57,7 @@ export default {
     "src/cloudflare/invitations.ts",
     "src/cloudflare/jwt-verify.ts",
     "src/cloudflare/jwt.ts",
+    "src/cloudflare/kept-output.ts",
     "src/cloudflare/numbers.ts",
     "src/cloudflare/outbound.ts",
     "src/cloudflare/outsiders.ts",

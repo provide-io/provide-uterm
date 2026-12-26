@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.Server;
 using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.ServerAuth;
@@ -18,6 +19,8 @@ public interface IAuthorizationProvider
     bool CanReadRecording(Principal p, SessionDefinition session);
     bool CanCreateSession(Principal p);
     bool CanMutateSession(Principal p, SessionDefinition session, string action);
+    bool CanReadProfile(Principal p, ConnectionProfile profile);
+    bool CanMutateProfile(Principal p, ConnectionProfile profile);
     string ResolveBrowserRole(Principal p, SessionDefinition session);
 }
 
@@ -54,7 +57,7 @@ public sealed class LocalAuthorizationProvider : IAuthorizationProvider
     public bool IsAdmin(Principal p) => p.Roles.Has("admin") && p.AdminSessionScope is null;
 
     public bool IsOwner(Principal p, SessionDefinition session) =>
-        session.Owner is not null && session.Owner == p.SubjectId;
+        session.Owner == p.SubjectId && session.TenantId == p.TenantId;
 
     private static bool IsAdminForSession(Principal p, SessionDefinition session) =>
         p.Roles.Has("admin") && (p.AdminSessionScope is null || p.AdminSessionScope == session.SessionId);
@@ -81,16 +84,19 @@ public sealed class LocalAuthorizationProvider : IAuthorizationProvider
     {
         if (!HasCapability(p, action)) return false;
         if (IsAdminForSession(p, session)) return true;
-        if (session.Owner is null) return false;
         return IsOwner(p, session);
     }
+
+    public bool CanReadProfile(Principal p, ConnectionProfile profile) =>
+        profile.Visibility == "shared" || CanMutateProfile(p, profile);
+
+    public bool CanMutateProfile(Principal p, ConnectionProfile profile) => profile.Owner == p.SubjectId || IsAdmin(p);
 
     public string ResolveBrowserRole(Principal p, SessionDefinition session)
     {
         if (!CanReadSession(p, session)) return "viewer";
-        if (IsAdminForSession(p, session)) return "admin";
-        if (CanMutateSession(p, session, "session.control.hijack") || p.Roles.Has("operator")) return "operator";
-        return "viewer";
+        if (CanMutateSession(p, session, "session.control.hijack")) return "admin";
+        return p.Roles.Has("operator") || IsOwner(p, session) ? "operator" : "viewer";
     }
 }
 
@@ -161,6 +167,9 @@ public sealed partial class AuthorizationService
         return new AuthorizationService(provider);
     }
 
+    /// <summary>Whether somebody else is asked, who may take his time or not answer.</summary>
+    internal bool AsksAnEngine => _provider is not LocalAuthorizationProvider;
+
     /// <summary>
     /// Who judges <paramref name="p"/> by who he is. Nobody signed in when all there is is a
     /// tunnel link. That is no case for a policy engine: the local rules know nobody without a role.
@@ -199,8 +208,46 @@ public sealed partial class AuthorizationService
         !SessionDefinition.AdminOnlyConnectorTypes.Contains(connectorType.Trim(), StringComparer.OrdinalIgnoreCase)
         || (!p.IsOnlyALink && IsAdmin(p));
 
-    public bool IsOwner(Principal p, SessionDefinition session) =>
-        CanUseConnector(p, session.ConnectorType) && JudgeOf(p).IsOwner(p, session);
+    /// <summary>
+    /// Whether <paramref name="p"/> may make a session of this kind, or say what it runs. One
+    /// that reaches the server's own machine is for an admin of the whole server: not of a
+    /// tenant, nor of one session, nor by a link. The provider may refuse it to him as well,
+    /// and can give it to nobody else.
+    /// </summary>
+    public bool MayConfigureConnector(Principal p, string connectorType) =>
+        !SessionDefinition.HostConnectorTypes.Contains(connectorType.Trim(), StringComparer.OrdinalIgnoreCase)
+        || (!p.IsOnlyALink && p.AdminSessionScope is null && HasRole(p, "admin") && IsSystemAdmin(p));
+
+    /// <summary>
+    /// Whether a session is of the tenant of <paramref name="p"/>, who reaches nothing of
+    /// another. Asked ahead of the provider, so none can let anybody else in. Without a
+    /// tenant, an admin is one of the whole server, and a grant that names one session is
+    /// good for it, whichever tenant that is of.
+    /// </summary>
+    public bool Belongs(Principal p, SessionDefinition session) =>
+        (p.TenantId is null && p.NamesSession(session.SessionId)) || Belongs(p, session.TenantId);
+
+    /// <summary>The same for a connection profile.</summary>
+    public bool Belongs(Principal p, ConnectionProfile profile) => Belongs(p, profile.TenantId);
+
+    private bool Belongs(Principal p, string? tenantId) => p.TenantId == tenantId || IsSystemAdmin(p);
+
+    /// <summary>An admin without a tenant is one of the whole server.</summary>
+    public bool IsSystemAdmin(Principal p) => p.TenantId is null && IsAdmin(p);
+
+    /// <summary>Whether <paramref name="p"/> is in the session's tenant, or holds a link to the session.</summary>
+    public bool Reaches(Principal p, SessionDefinition session) => Identities(p).Any(one => Belongs(one, session));
+
+    /// <summary>Whether the session is there for <paramref name="p"/>, who is told otherwise that there is none of that id.</summary>
+    public bool CanKnowOf(Principal p, SessionDefinition session) => session.Visibility == "public" || Reaches(p, session);
+
+    private bool MayDealWith(Principal p, SessionDefinition session) =>
+        CanUseConnector(p, session.ConnectorType) && Belongs(p, session);
+
+    private bool MayDealWith(Principal p, ConnectionProfile profile) =>
+        CanUseConnector(p, profile.ConnectorType) && Belongs(p, profile);
+
+    public bool IsOwner(Principal p, SessionDefinition session) => MayDealWith(p, session) && JudgeOf(p).IsOwner(p, session);
 
     /// <summary>
     /// Whether <paramref name="p"/> may see the session, by who he is or, unless
@@ -208,11 +255,18 @@ public sealed partial class AuthorizationService
     /// ahead of the provider.
     /// </summary>
     public bool CanReadSession(Principal p, SessionDefinition session, bool byLink = true) =>
-        CanUseConnector(p, session.ConnectorType) && Identities(p, byLink).Any(one => !ShareViewerRevoked(one, session.SessionId) && _provider.CanReadSession(one, session));
+        CanUseConnector(p, session.ConnectorType)
+        && Identities(p, byLink).Any(one => !ShareViewerRevoked(one, session.SessionId)
+            // Whoever is not of its tenant may watch a public session, and has no part in its past.
+            && (session.Visibility == "public" || Belongs(one, session))
+            && _provider.CanReadSession(one, session));
 
     /// <summary>Read session recording meta/entries/download (capability + session read).</summary>
     public bool CanReadRecording(Principal p, SessionDefinition session) =>
-        CanUseConnector(p, session.ConnectorType) && Identities(p).Any(one => !ShareViewerRevoked(one, session.SessionId) && _provider.CanReadRecording(one, session));
+        CanUseConnector(p, session.ConnectorType)
+        && Identities(p).Any(one => !ShareViewerRevoked(one, session.SessionId)
+            && Belongs(one, session)
+            && _provider.CanReadRecording(one, session));
 
     public bool CanCreateSession(Principal p) => JudgeOf(p).CanCreateSession(p);
 
@@ -221,7 +275,7 @@ public sealed partial class AuthorizationService
     /// he is. A tunnel link counts for nothing here; see <see cref="CanDriveSession"/>.
     /// </summary>
     public bool CanMutateSession(Principal p, SessionDefinition session, string action) =>
-        CanUseConnector(p, session.ConnectorType) && JudgeOf(p).CanMutateSession(p, session, action);
+        MayDealWith(p, session) && JudgeOf(p).CanMutateSession(p, session, action);
 
     /// <summary>
     /// Whether <paramref name="p"/> may do <paramref name="action"/> at the session's
@@ -231,11 +285,24 @@ public sealed partial class AuthorizationService
     public bool CanDriveSession(Principal p, SessionDefinition session, string action) =>
         CanUseConnector(p, session.ConnectorType) && Identities(p).Any(one => CanMutateSession(one, session, action));
 
+    public bool CanReadProfile(Principal p, ConnectionProfile profile) =>
+        MayDealWith(p, profile) && JudgeOf(p).CanReadProfile(p, profile);
+
+    public bool CanMutateProfile(Principal p, ConnectionProfile profile) =>
+        MayDealWith(p, profile) && JudgeOf(p).CanMutateProfile(p, profile);
+
+    /// <summary>
+    /// The role that <paramref name="p"/> has at the session's terminal, or null when he may not
+    /// see it, and whether he is there to watch only.
+    /// </summary>
+    internal (string? Role, bool OnlyWatches) RoleAtTerminal(Principal p, SessionDefinition session) =>
+        CanReadSession(p, session) ? (ResolveBrowserRole(p, session), !Reaches(p, session)) : (null, false);
+
     /// <summary>The role at the terminal: the higher one of his own and of his link's.</summary>
     public string ResolveBrowserRole(Principal p, SessionDefinition session) =>
         !CanUseConnector(p, session.ConnectorType)
             ? "viewer"
             : Identities(p)
-                .Select(one => _provider.ResolveBrowserRole(one, session))
+                .Select(one => Belongs(one, session) ? _provider.ResolveBrowserRole(one, session) : "viewer")
                 .MaxBy(role => Array.IndexOf(BrowserRoles, role))!;
 }

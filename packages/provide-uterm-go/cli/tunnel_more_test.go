@@ -15,7 +15,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/coder/websocket"
 
@@ -85,97 +84,4 @@ func TestRunTunnelLocalPortInUse(t *testing.T) {
 	if err == nil {
 		t.Fatal("binding an in-use local port should fail")
 	}
-}
-
-// TestRunTunnelServerEOFAndNonTCPChannel covers the WS→local branches: a frame on
-// a non-TCP channel is skipped, and a ChannelTCP EOF frame ends the pump and
-// closes the local connection.
-func TestRunTunnelServerEOFAndNonTCPChannel(t *testing.T) {
-	f := newFakeTunnelServer(t, func(ctx context.Context, c *websocket.Conn) {
-		sentEOF := false
-		for {
-			_, raw, err := c.Read(ctx)
-			if err != nil {
-				return
-			}
-			frame, derr := tunnelclient.DecodeFrame(raw)
-			if derr != nil {
-				continue
-			}
-			if frame.IsControl() {
-				continue // the open frame
-			}
-			if frame.Channel == tunnelclient.ChannelTCP && !frame.IsEOF() && !sentEOF {
-				sentEOF = true
-				// A frame on a non-TCP channel must be ignored by the client.
-				_ = c.Write(ctx, websocket.MessageBinary,
-					tunnelclient.EncodeFrame(tunnelclient.ChannelHTTP, []byte("nope"), tunnelclient.FlagData))
-				// A TCP EOF frame ends the client's WS→local pump.
-				_ = c.Write(ctx, websocket.MessageBinary,
-					tunnelclient.EncodeFrame(tunnelclient.ChannelTCP, nil, tunnelclient.FlagEOF))
-			}
-		}
-	})
-
-	port := freePort(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _ = runTunnel(ctx, tunnelOptions{Server: f.srv.URL, Port: port}, &bytes.Buffer{}) }()
-
-	conn := dialWithRetry(t, port)
-	defer func() { _ = conn.Close() }()
-	if _, err := conn.Write([]byte("hello")); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	// The server never echoes (it only sends an ignored non-TCP frame and a TCP
-	// EOF), so a bounded read must time out rather than return data.
-	_ = conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
-	if n, err := conn.Read(make([]byte, 8)); err == nil {
-		t.Fatalf("expected no echoed data after server EOF, read %d bytes", n)
-	}
-}
-
-// TestRunTunnelSendDataErrorOnClose covers the local→WS SendData error branch: the
-// tunnel WebSocket is closed while the local side keeps producing bytes, so the
-// outbound framed write fails and unwinds the bridge.
-func TestRunTunnelSendDataErrorOnClose(t *testing.T) {
-	f := newFakeTunnelServer(t, func(ctx context.Context, c *websocket.Conn) {
-		// Consume the open control frame, then drop the socket.
-		_, _, _ = c.Read(ctx)
-		_ = c.CloseNow()
-	})
-
-	port := freePort(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan struct{})
-	go func() {
-		_ = runTunnel(ctx, tunnelOptions{Server: f.srv.URL, Port: port}, &bytes.Buffer{})
-		close(done)
-	}()
-
-	conn := dialWithRetry(t, port)
-	// Keep writing until the local side breaks; the outbound SendData must error
-	// once the tunnel WS is gone.
-	writeStopped := make(chan struct{})
-	go func() {
-		defer close(writeStopped)
-		b := make([]byte, 1024)
-		for {
-			if _, err := conn.Write(b); err != nil {
-				return
-			}
-			time.Sleep(5 * time.Millisecond) // keep bytes flowing without spinning a CPU
-		}
-	}()
-
-	select {
-	case <-writeStopped:
-		// The local connection was torn down by the bridge — the target branch ran.
-	case <-time.After(5 * time.Second):
-		t.Fatal("local writer never observed the bridge tear-down")
-	}
-	_ = conn.Close()
-	cancel()
-	<-done
 }

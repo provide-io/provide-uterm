@@ -112,9 +112,8 @@ func (s *Server) handleSessionMode(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, ok := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
 	mode := strings.TrimSpace(stringField(body, "input_mode"))
@@ -196,9 +195,8 @@ func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, ok := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
 	label := strings.TrimSpace(stringField(body, "label"))

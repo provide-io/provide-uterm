@@ -7,6 +7,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.IdentityModel.Tokens;
+using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
 
@@ -106,6 +107,8 @@ public sealed class ShareViewerRevocationTests
     private sealed class AllowAllReads : IAuthorizationProvider
     {
         private readonly LocalAuthorizationProvider _local = new();
+        public bool CanReadProfile(Principal p, ConnectionProfile profile) => _local.CanReadProfile(p, profile);
+        public bool CanMutateProfile(Principal p, ConnectionProfile profile) => _local.CanMutateProfile(p, profile);
         public StringSet CapabilitiesFor(Principal p) => _local.CapabilitiesFor(p);
         public bool HasCapability(Principal p, string capability) => _local.HasCapability(p, capability);
         public bool IsAdmin(Principal p) => _local.IsAdmin(p);

@@ -98,6 +98,10 @@ A visit at the gateway:
   is: `The key FINGERPRINT is not known here, or its holder has not signed in for a
   while.` and `Sign in and look at URL/app/ssh-keys`. If the server cannot be
   asked: `The server cannot be asked at the moment. Please try again later.`
+- A server that answers 404 at the two doors has no SSH login; a Worker at the
+  edge is one. The TypeScript gateway asks once at its start, says
+  `URL has no SSH login` and ends; if that turns out later, a visitor is told
+  `This server has no SSH login.`
 - A signature with SHA-1 (`ssh-rsa`) is refused even if the SSH library takes it.
   Whoever only offers a key has proved nothing: the key that counts is the one
   whose signature was good.

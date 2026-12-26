@@ -4,6 +4,7 @@
 package vnc
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"image"
@@ -11,7 +12,6 @@ import (
 	"net"
 	"strings"
 	"sync"
-	"time"
 )
 
 // RFB security types. Only None is supported, matching every other port.
@@ -53,17 +53,18 @@ type RFBClient struct {
 // DialRFB connects to host:port, completes the handshake, and starts tracking
 // framebuffer updates in the background.
 //
-// The dialer is injectable so tests drive a scripted pipe rather than a socket;
-// a nil dialer uses net.DialTimeout.
-func DialRFB(host string, port int, timeout time.Duration, dial func(string, string, time.Duration) (net.Conn, error)) (*RFBClient, error) {
-	if dial == nil {
-		dial = net.DialTimeout
-	}
-	conn, err := dial("tcp", net.JoinHostPort(host, fmt.Sprint(port)), timeout)
+// All of that has to be done before ctx ends, which does not end the client.
+// The dialer is injectable so tests drive a scripted pipe rather than a socket.
+func DialRFB(ctx context.Context, host string, port int, dial func(ctx context.Context, network, address string) (net.Conn, error)) (*RFBClient, error) {
+	conn, err := dial(ctx, "tcp", net.JoinHostPort(host, fmt.Sprint(port)))
 	if err != nil {
 		return nil, fmt.Errorf("rfb dial: %w", err)
 	}
+	inTime := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	client, err := newRFBClient(conn)
+	if err == nil && !inTime() {
+		err = fmt.Errorf("rfb handshake: %w", ctx.Err())
+	}
 	if err != nil {
 		_ = conn.Close()
 		return nil, err

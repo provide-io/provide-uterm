@@ -186,9 +186,12 @@ describe("starting several", () => {
     const { app } = managed();
     const request = new Request("http://localhost/swarm/spawn-batch", {
       method: "POST",
+      headers: { "content-type": "application/json" },
       body: '{"config_paths": ["a"], "group_delay": NaN}',
     });
-    expect((await app.handle(request)).status).toBe(422);
+    const answer = await app.handle(request);
+    expect(answer.status).toBe(422);
+    expect((await answer.json()).detail[0].loc).toEqual(["body", "group_delay"]);
   });
 
   it("starts none of them when one may not be started, or there are too many", async () => {
@@ -236,5 +239,40 @@ describe("the size of the fleet, and whether the bust are replaced", () => {
       status: 422,
       data: { detail: [{ type: "bool_type", loc: ["body", "enabled"], input: "yes" }] },
     });
+  });
+});
+
+describe("a body", () => {
+  it.each([
+    ["/swarm/desired", '{"count": 1}'],
+    ["/swarm/bust-respawn", '{"enabled": true}'],
+    ["/swarm/spawn-batch", '{"config_paths": []}'],
+    ["/agent/agent_001/register", "{}"],
+    ["/agent/agent_001/status", '{"state": "running"}'],
+    ["/agent/agent_001/set-directive", '{"directive": "x"}'],
+  ])("is taken by %s when it says that it is JSON, and is UTF-8", async (path, text) => {
+    const { app } = managed();
+    app.manager.fleet.agents.set("agent_001", newAgent("agent_001"));
+    const refusals: unknown[] = [];
+    const send = async (type: string | undefined, body: string) => {
+      const answer = await app.handle(
+        new Request(new URL(path, "http://localhost"), {
+          method: "POST",
+          headers: type === undefined ? {} : { "content-type": type },
+          // As bytes, or the platform names a type itself.
+          body: Buffer.from(body, "latin1"),
+        }),
+      );
+      refusals.push([answer.status, (await answer.json()).detail]);
+    };
+    await send(undefined, text);
+    await send("text/plain", text);
+    await send("application/x-www-form-urlencoded", text);
+    await send("application/json", '{"a": "\xff"}');
+    const untyped = [422, "request body must be a JSON object"];
+    expect(refusals).toEqual([untyped, untyped, untyped, [400, "There was an error parsing the body"]]);
+    refusals.length = 0;
+    await send("application/json", text);
+    expect(refusals).not.toEqual([untyped]);
   });
 });
