@@ -100,6 +100,8 @@ async def test_a_hijack_is_given_back_though_another_browser_does_not_read(cance
     await _until(lambda: not hub._startup_pending_browsers)
     holder.says({"type": "hijack_request"})
     await other.until('"hijacked":true')
+    # Which the hub is told only after that.
+    await _until(lambda: changes)
     state = hub.registry.get("w1")
     assert state is not None
     other.reads.clear()

@@ -14,6 +14,7 @@
  * once at the door, including again when a held command is finally released.
  */
 
+import { identityOf } from "../auth/tenancy.ts";
 import { compileExpectRegex, MAX_EXPECT_REGEX_LEN } from "../hub/index.ts";
 import { compileBounded } from "../patterns/index.ts";
 import { pyTake } from "../pycompat/index.ts";
@@ -21,6 +22,7 @@ import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
 import type { CollectedOutput, OutputCapture } from "./collector.ts";
 import { computeDivergence } from "./divergence.ts";
+import type { FanOutControllerHub, FanOutPolicyDecision, FanOutPolicyGate } from "./host.ts";
 import {
   type FanOutGroup,
   type FanOutResult,
@@ -41,46 +43,6 @@ const REDACTOR = new StreamRedactor(defaultRedactionRules());
 
 /** What a refusal by a policy that gives no reason says. */
 const BLOCKED_BY_POLICY = "Command blocked by fan-out policy";
-
-/** A policy decision about a fan-out command. */
-export interface FanOutPolicyDecision {
-  /** Whether to run it, refuse it, or hold it for approval. */
-  action: "allow" | "deny" | "hold";
-  /** Why, when it was refused. Surfaced to the caller. */
-  reason?: string | undefined;
-}
-
-/** Gate consulted before a fan-out command runs. */
-export interface FanOutPolicyGate {
-  /** Decide what to do with `command` for `groupId`. */
-  interceptFanout(command: string, context: Record<string, unknown>, groupId: string): Promise<FanOutPolicyDecision>;
-}
-
-/** Exact identity of one store generation of an approval id. */
-export interface ApprovalIdentity {
-  id: string;
-  revision: number;
-}
-
-/** The hub surface the controller drives. */
-export interface FanOutControllerHub {
-  /** Deliver a frame to one worker. Returns whether it was accepted. */
-  sendWorker(workerId: string, message: Record<string, unknown>): Promise<boolean>;
-  /** Tell a worker's observers something. */
-  broadcast(workerId: string, message: Record<string, unknown>): Promise<void>;
-  /** Append to a worker's audit log. */
-  appendEvent(workerId: string, eventType: string, data?: Record<string, unknown>): Promise<void>;
-  /** Register a command held for approval. */
-  addApproval(request: Record<string, unknown>): ApprovalIdentity | undefined;
-  /** Tell whoever can decide about a held command that it waits. */
-  announceHold?(requestId: string): Promise<void>;
-  /** Open output capture before a worker can emit anything. */
-  openOutputCapture?(workerId: string): Promise<OutputCapture | undefined>;
-  /** What a worker printed, as the output policy lets `principal` read it: all of it where there is none. */
-  readableOutput(workerId: string, output: string, principal: AuthorizablePrincipal): Promise<string>;
-  /** Set by the controller so it hears about approvals that lapse. */
-  onApprovalExpired?: ((approval: ApprovalIdentity) => void) | undefined;
-}
 
 /** Construction options for {@link FanOutController}. */
 export interface FanOutControllerOptions {
@@ -315,7 +277,7 @@ export class FanOutController {
     }
     const { group, dispatchGroup, refusedWorkerIds, principal: actor } = authorized;
 
-    const decision = await this.#decide(data, groupId, actor);
+    const decision = await this.#decide(data, dispatchGroup, actor);
     if (decision.action === "deny") {
       return this.#errorResult(groupId, data, decision.reason ?? BLOCKED_BY_POLICY);
     }
@@ -344,7 +306,7 @@ export class FanOutController {
     }
     // The policy may have come to forbid it since. That it would hold the
     // command once more is what the approval is for.
-    const decision = await this.#decide(pending.command, pending.groupId, authorized.principal);
+    const decision = await this.#decide(pending.command, authorized.dispatchGroup, authorized.principal);
     if (decision.action === "deny") {
       return this.#errorResult(pending.groupId, pending.command, decision.reason ?? BLOCKED_BY_POLICY);
     }
@@ -409,29 +371,37 @@ export class FanOutController {
       return { error: this.#errorResult(groupId, data, "fan-out authorization failed") };
     }
     const group = await this.#store.get(groupId);
-    if (group === undefined) {
-      return { error: this.#errorResult(groupId, data, "fan-out group not found") };
-    }
-    if (group.createdBy !== principal.subject_id && !group.grants.includes(principal.subject_id)) {
+    const person = identityOf(principal);
+    if (group === undefined || (group.createdBy !== person && !group.grants.includes(person))) {
       return { error: this.#errorResult(groupId, data, "fan-out group not found") };
     }
     const [allowed, refused] = await this.validateMembers(group.workerIds, principal);
     return { group, dispatchGroup: { ...group, workerIds: allowed }, refusedWorkerIds: refused, principal };
   }
 
-  /** Ask the policy gate, defaulting to allow when none is configured. */
-  async #decide(data: string, groupId: string, principal: AuthorizablePrincipal): Promise<FanOutPolicyDecision> {
+  /**
+   * Ask the policy gate, defaulting to allow when none is configured.
+   *
+   * A group is of its maker, and what it types in is of the tenant of each member.
+   */
+  async #decide(
+    data: string,
+    { groupId, workerIds }: FanOutGroup,
+    principal: AuthorizablePrincipal,
+  ): Promise<FanOutPolicyDecision> {
     if (this.#policyGate === undefined) {
       return { action: "allow" };
     }
+    const tenants = Object.fromEntries(workerIds.map((workerId) => [workerId, this.#hub.tenantOf(workerId)]));
     return this.#policyGate.interceptFanout(
       data,
       {
         worker_id: `group:${groupId}`,
         client_id: principal.subject_id,
+        tenant_id: principal.tenant_id ?? null,
         role: this.#strongestRole(principal),
         action: "fanout_send",
-        metadata: { is_fanout: true, group_id: groupId },
+        metadata: { is_fanout: true, group_id: groupId, session_tenant_ids: tenants },
       },
       groupId,
     );

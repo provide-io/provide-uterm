@@ -43,6 +43,7 @@ beforeEach(() => {
 const CONTEXT = {
   worker_id: "group:g1",
   client_id: "alice",
+  tenant_id: "acme",
   role: "admin",
   action: "fanout_send",
   metadata: { is_fanout: true, group_id: "g1" },
@@ -69,6 +70,8 @@ describe("a command for a group", () => {
       {
         worker_id: "group:g1",
         client_id: "alice",
+        tenant_id: "acme",
+        session_tenant_id: null,
         role: "admin",
         command: "mysql [PASSWORD_REDACTED] x\n",
         group_id: "g1",

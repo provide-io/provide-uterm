@@ -132,6 +132,9 @@ export const MAX_CAPTURE_FRAME_BYTES = 16 * 1024 * 1024;
 /** How many frames are held for a reader that has fallen behind. */
 export const CAPTURE_QUEUE_MAXSIZE = 4096;
 
+/** How much payload is held for it, the newest frame excepted, which is kept whatever its size. */
+export const CAPTURE_QUEUE_MAX_BYTES = 64 * 1024 * 1024;
+
 /** The mode the capture socket is created with by default, and nothing wider. */
 export const CAPTURE_SOCKET_MODE = 0o600;
 
@@ -218,10 +221,13 @@ export async function readCaptureFrames(
 export class CaptureQueue {
   readonly #frames: CaptureFrame[] = [];
   readonly #maxsize: number;
+  readonly #maxBytes: number;
+  #bytes = 0;
   #dropped = 0;
 
-  constructor(maxsize: number = CAPTURE_QUEUE_MAXSIZE) {
+  constructor(maxsize: number = CAPTURE_QUEUE_MAXSIZE, maxBytes: number = CAPTURE_QUEUE_MAX_BYTES) {
     this.#maxsize = maxsize;
+    this.#maxBytes = maxBytes;
   }
 
   /** How many frames are waiting. */
@@ -236,15 +242,18 @@ export class CaptureQueue {
 
   /** Add a frame, dropping the oldest if there is no room. */
   push(frame: CaptureFrame): void {
-    if (this.#frames.length >= this.#maxsize) {
-      this.#frames.shift();
+    this.#frames.push(frame);
+    this.#bytes += frame.data.length;
+    while (this.#frames.length > this.#maxsize || (this.#bytes > this.#maxBytes && this.#frames.length > 1)) {
+      this.pop();
       this.#dropped += 1;
     }
-    this.#frames.push(frame);
   }
 
   /** The next frame, or nothing when there is none waiting. */
   pop(): CaptureFrame | undefined {
-    return this.#frames.shift();
+    const frame = this.#frames.shift();
+    this.#bytes -= frame?.data.length ?? 0;
+    return frame;
   }
 }

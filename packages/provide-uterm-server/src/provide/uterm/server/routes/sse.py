@@ -22,7 +22,6 @@ from provide.uterm.api_routes import API_ROUTES, RouteDef
 from provide.uterm.server.bridge.hub.refusals import refusals_answered
 from provide.uterm.server.routes._helpers import session_definition, watch_pattern
 from provide.uterm.server.routes.route_defs import bind_api_routes
-from provide.uterm.server.viewer_revocation import share_viewer_streams, stream_until_revoked
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -83,6 +82,7 @@ def sse_capability_handlers() -> dict[str, Callable[..., object]]:
                 event_bus.require_room(session_id)
 
         event_types_list = [e.strip() for e in event_types.split(",") if e.strip()] if event_types else None
+        # ``app.open_doors`` ends it with the right to it.
         generator = registry.stream_session_events(
             session_id,
             event_types=event_types_list,
@@ -90,10 +90,8 @@ def sse_capability_handlers() -> dict[str, Callable[..., object]]:
             heartbeat_s=_HEARTBEAT_S,
             recipient=request,
         )
-        # A share viewer's stream is ended if the session's viewers are revoked.
-        streams = share_viewer_streams(request.app)
         return StreamingResponse(
-            stream_until_revoked(generator, streams, authz, principal, session_id),
+            generator,
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",

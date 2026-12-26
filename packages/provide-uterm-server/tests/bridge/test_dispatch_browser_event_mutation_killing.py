@@ -511,6 +511,14 @@ async def test_deckmux_reads_the_principal_from_the_socket_when_not_in_test_mode
     assert recorder.calls == [((WID, ws, msg_b), {"principal": principal})]
 
 
+async def test_deckmux_hears_nothing_from_one_that_only_watches() -> None:
+    hub, ws = _Hub(), _WS(state=SimpleNamespace(uterm_principal=None, uterm_only_watches=True))
+    msg_b = {"type": "queued_input", "marker": "distinct"}
+    hub.deckmux_handle_message = recorder = _Recorder((WID, ws, msg_b), {"principal": None})
+    assert await _dispatch(hub, ws, SimpleNamespace(control=msg_b)) == (ROLE_IN, CAN_HIJACK_IN, OWNED_IN)
+    assert recorder.calls == []
+
+
 async def test_deckmux_forces_the_principal_to_none_in_test_mode_even_when_the_socket_has_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -38,6 +38,10 @@ export class SessionFanOutHub implements FanOutControllerHub {
     };
   }
 
+  tenantOf(sessionId: string): string | null {
+    return this.#hub.tenantOf(sessionId);
+  }
+
   sendWorker(workerId: string, message: Record<string, unknown>): Promise<boolean> {
     return this.#hub.sendWorker(workerId, message);
   }

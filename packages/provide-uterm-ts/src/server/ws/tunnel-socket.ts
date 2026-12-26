@@ -28,7 +28,7 @@ import {
 } from "../../tunnel/index.ts";
 import type { SessionHub } from "../session-hub.ts";
 import { InvalidWorkerFrameError, sendable, workerSnapshotFrame } from "../worker-inbound.ts";
-import { MAX_WS_MESSAGE_BYTES, type SocketConnection, WS_IDLE_TIMEOUT_S } from "./connection.ts";
+import { type SocketConnection, WS_IDLE_TIMEOUT_S } from "./connection.ts";
 import { attachWorker } from "./worker-socket.ts";
 
 /** What a browser may have done to the exchanges of a web server that is shared. */
@@ -37,7 +37,7 @@ const HTTP_CONTROLS: ReadonlySet<unknown> = new Set(["http_action", "http_interc
 /** The program at the other end, as the hub writes to it. */
 class TunnelAgent implements WorkerSocket {
   readonly #connection: SocketConnection;
-  readonly #decoder = new ControlFrameDecoder({ maxControlPayloadBytes: MAX_WS_MESSAGE_BYTES });
+  readonly #decoder = new ControlFrameDecoder();
 
   constructor(connection: SocketConnection) {
     this.#connection = connection;
@@ -113,18 +113,14 @@ async function converse(
     }
   };
   /** Give out what a channel has begun and will not end. */
-  const finish = async (channel: number) => {
-    const decoder = decoders.get(channel);
-    decoders.delete(channel);
-    await show(decoder?.decode() ?? "");
-  };
+  const finish = async (channel: number) => show(decoders.get(channel)?.decode() ?? "");
   for (;;) {
     const raw = await connection.receiveMessage(WS_IDLE_TIMEOUT_S);
     if (hub.registry.get(workerId)?.workerWs !== agent) {
       return;
     }
     if (raw === undefined) {
-      for (const channel of [...decoders.keys()]) {
+      for (const channel of decoders.keys()) {
         await finish(channel);
       }
       return;

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Mutation-killing tests for ``rest._hijack_release`` and ``rest._may_release_lease``.
+"""Mutation-killing tests for ``rest._hijack_release``, ``rest._may_release_lease`` and ``lease_end.end_lease``.
 
 Kill-suite only -- behavioural coverage of the REST release route lives in
 ``test_rest_lease_ownership.py`` (ownership matrix, via ``AsyncMock`` hub
@@ -28,8 +28,8 @@ these fakes use ``AsyncMock(return_value=...)``: a mock configured that way
 would still return a value after an argument was silently dropped or
 replaced with ``None``, so it cannot distinguish the real call from a
 mutant's. A plain assert on each received argument can. The clock is pinned
-via ``monkeypatch.setattr(rest, "time", ...)`` so the compensating resume
-frame's ``ts`` is exact, and ``rest.logger`` is replaced with a recorder so
+via ``monkeypatch.setattr(lease_end, "time", ...)`` so the compensating resume
+frame's ``ts`` is exact, and ``lease_end.logger`` is replaced with a recorder so
 the exact ``logger.info`` call (format string plus every substitution
 argument) can be pinned.
 
@@ -79,7 +79,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.responses import JSONResponse
 
-from provide.uterm.server.bridge.routes import rest
+from provide.uterm.server.bridge.routes import lease_end, rest
 from provide.uterm.server.bridge.routes.rest import _hijack_release, _may_release_lease
 
 WID = "worker-1"
@@ -98,23 +98,23 @@ async def _call(coro: Any) -> Any:
 
 
 def _hs(*, acquired_by: str | None = None, owner: str = OWNER) -> SimpleNamespace:
-    return SimpleNamespace(acquired_by=acquired_by, owner=owner)
+    return SimpleNamespace(acquired_by=acquired_by, owner=owner, hijack_id=HID)
 
 
 @pytest.fixture(autouse=True)
 def _pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(rest, "time", SimpleNamespace(time=lambda: NOW))
+    monkeypatch.setattr(lease_end, "time", SimpleNamespace(time=lambda: NOW))
 
 
 @pytest.fixture
 def logger_recorder(monkeypatch: pytest.MonkeyPatch) -> _LoggerRecorder:
     recorder = _LoggerRecorder()
-    monkeypatch.setattr(rest, "logger", recorder)
+    monkeypatch.setattr(lease_end, "logger", recorder)
     return recorder
 
 
 class _LoggerRecorder:
-    """Strict stand-in for ``rest.logger``; records the exact positional call."""
+    """Strict stand-in for ``lease_end.logger``; records the exact positional call."""
 
     def __init__(self) -> None:
         self.info_calls: list[tuple[Any, ...]] = []

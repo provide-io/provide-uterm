@@ -75,7 +75,13 @@ describe("the policy engine", () => {
     await authorization.canReadProfile(ADA, PROFILE);
     await authorization.canMutateProfile(ADA, PROFILE);
     await authorization.browserRole(ADA, SESSION);
-    const principal = { subject_id: "ada", roles: ["viewer"], scopes: ["session.read"], claims: { team: "a" } };
+    const principal = {
+      subject_id: "ada",
+      tenant_id: null,
+      roles: ["viewer"],
+      scopes: ["session.read"],
+      claims: { team: "a" },
+    };
     const [session, profile] = [{ session_id: "s1" }, { profile_id: "p1" }];
     expect(wire.arrived.map(({ body }) => JSON.parse(body))).toEqual([
       { principal, action: "graphical.target.read", context: {} },
@@ -87,7 +93,11 @@ describe("the policy engine", () => {
       { principal, action: "session.control.mode", context: session },
       { principal, action: "profile.read", context: profile },
       { principal, action: "profile.mutate", context: profile },
-      { principal: { subject_id: "ada", roles: ["viewer"] }, session_id: "s1", action: "resolve_role" },
+      {
+        principal: { subject_id: "ada", tenant_id: null, roles: ["viewer"] },
+        session_id: "s1",
+        action: "resolve_role",
+      },
     ]);
     const { body, headers } = wire.arrived[0] as Arrived;
     const signed = [headers["x-uterm-signature"], headers["x-uterm-timestamp"]] as [string, string];

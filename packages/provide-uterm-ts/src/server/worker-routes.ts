@@ -19,12 +19,27 @@ export const WORKERS: ServerFeature = {
         if (malformed !== undefined) {
           return malformed;
         }
-        if (!(await app.hub.authorization.isAdmin(principal))) {
+        const denied = (status: number, reason: string, detail: string): Response => {
           app.hub.report("auth.denied", workerId, {
             principal: principal.subject_id,
-            metadata: { status: 403, reason: "admin_required" },
+            metadata: { status, reason },
           });
-          return refusal(403, "admin role required");
+          return refusal(status, detail);
+        };
+        const { authorization } = app.hub;
+        if (!(await authorization.isAdmin(principal))) {
+          return denied(403, "admin_required", "admin role required");
+        }
+        // The hub knows workers that no session describes, and tells an admin of
+        // the whole server which it does not.
+        if (principal.tenant_id !== null) {
+          const session = app.registry.definition(workerId);
+          if (session === undefined || !(await authorization.canKnowOf(principal, session))) {
+            return denied(404, "unknown_session", `unknown session: ${workerId}`);
+          }
+          if (!(await authorization.belongs(principal, session))) {
+            return denied(403, "admin_required", "admin role required");
+          }
         }
         return (await disconnectWorker(app.hub, workerId))
           ? Response.json({ ok: true, worker_id: workerId })

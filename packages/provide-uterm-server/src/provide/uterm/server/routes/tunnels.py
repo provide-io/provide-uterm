@@ -301,6 +301,7 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
             raise HTTPException(status_code=403, detail="insufficient privileges")
         tunnel_tokens = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_tokens)
         removed = tunnel_tokens.pop(tunnel_id, None)
+        request.app.state.uterm_visits.session_changed(tunnel_id)
         tunnel_invites = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_invites)
         discard_tunnel_invites_for_session(tunnel_invites, tunnel_id)
         from provide.telemetry import get_logger
@@ -352,6 +353,7 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
             "tunnel_type": tunnel_type_r,
             "share_page": share_page_r,
         }
+        request.app.state.uterm_visits.session_changed(tunnel_id)
         discard_tunnel_invites_for_session(tunnel_invites, tunnel_id)
         share_invite, control_invite = issue_tunnel_invites(
             tunnel_invites,

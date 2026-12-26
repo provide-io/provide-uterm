@@ -83,7 +83,7 @@ async function kept(app: AppServices, { params, principal }: RouteCall, reads: b
     return refusal(422, "invalid route path parameters");
   }
   const session = app.registry.definition(sessionId);
-  if (session === undefined) {
+  if (session === undefined || !(await app.hub.authorization.canKnowOf(principal, session))) {
     return refusal(404, `unknown session: ${sessionId}`);
   }
   // A console is part of the terminal, which a control link drives.

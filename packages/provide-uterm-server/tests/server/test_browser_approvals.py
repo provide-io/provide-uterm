@@ -87,6 +87,7 @@ async def test_resolve_approval_approved() -> None:
             id=request_id,
             worker_id=worker_id,
             submitter_id="admin",
+            submitter_tenant_id=None,
             command=command,
             status=ApprovalStatus.PENDING,
             created_at=time.time(),

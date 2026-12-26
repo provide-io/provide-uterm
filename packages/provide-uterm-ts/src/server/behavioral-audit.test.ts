@@ -53,13 +53,13 @@ afterEach(async () => {
 });
 
 /** A server that audits, with one worker, in place of the one before. */
-async function audited(settings: Record<string, unknown> = {}, now = NOW) {
+async function audited(settings: Record<string, unknown> = {}, now = NOW, outbound = OUTBOUND) {
   // Its audits would be counted among those of the new one.
   await stop?.();
   const log = recording();
   const governance = { behavioral_audit_url: "https://audit.example/typing?key=hunter2", ...settings };
   const auth = { worker_bearer_token: WORKER_TOKEN };
-  const server = serve([], { governance, auth }, { outbound: OUTBOUND, logger: log.logger, now: () => now });
+  const server = serve([], { governance, auth }, { outbound, logger: log.logger, now: () => now });
   stop = await server.app.start();
   const worker = await joinWorker(server.hub);
   return { ...server, log, worker };
@@ -68,6 +68,8 @@ async function audited(settings: Record<string, unknown> = {}, now = NOW) {
 const saying = (answer: unknown, more: object = {}) => {
   wire.answer = () => ({ body: JSON.stringify(answer), ...more });
 };
+/** Time for what was asked to get out, on a clock that is not the test's. */
+const aMoment = () => new Promise((resolve) => setTimeout(resolve, 20));
 const questions = () => wire.arrived.map(({ body }) => JSON.parse(body));
 
 /** Audit until every one of `browsers` was sent away or asked about again, and say how each was closed. */
@@ -97,6 +99,7 @@ describe("the audit of how browsers type", () => {
     const bob = await joinBrowser(hub, { principal: known("bob", ["viewer"]), role: "viewer" });
     vi.spyOn(hub.keystrokes, "heuristics").mockReturnValueOnce({ cps: 7.5, jitter: 0.25 });
     vi.advanceTimersByTime(29_999);
+    await aMoment();
     expect(wire.arrived).toEqual([]);
     vi.advanceTimersByTime(1);
     await vi.waitUntil(() => wire.arrived.length === 2, { interval: 1 });
@@ -105,6 +108,8 @@ describe("the audit of how browsers type", () => {
       {
         worker_id: "w1",
         client_id: "ada",
+        tenant_id: null,
+        session_tenant_id: null,
         heuristics: { cps: 7.5, jitter: 0.25, timestamp: NOW },
         thresholds,
         metadata: { principal: { subject_id: "ada", roles: ["admin", "viewer"] } },
@@ -112,6 +117,8 @@ describe("the audit of how browsers type", () => {
       {
         worker_id: "w1",
         client_id: "bob",
+        tenant_id: null,
+        session_tenant_id: null,
         heuristics: { cps: 0, jitter: 0, timestamp: NOW },
         thresholds,
         metadata: { principal: { subject_id: "bob", roles: ["viewer"] } },
@@ -182,16 +189,18 @@ describe("the audit of how browsers type", () => {
 
   it("lets a browser stay whose input is only held", async () => {
     saying({ action: "hold" });
-    const { hub } = await audited();
+    const { hub, log } = await audited();
     expect(await audit(30, await joinBrowser(hub))).toEqual([undefined]);
+    expect(log.events("background_service_failed")).toEqual([]);
   });
 
   it("asks once a second at most", async () => {
     saying({ action: "allow" });
-    const { hub } = await audited({ behavioral_audit_interval_s: 0.01 });
-    const resolve = vi.spyOn(OUTBOUND, "resolve");
+    const resolve = vi.fn(OUTBOUND.resolve);
+    const { hub } = await audited({ behavioral_audit_interval_s: 0.01 }, NOW, { ...OUTBOUND, resolve });
     const browser = await joinBrowser(hub);
     vi.advanceTimersByTime(999);
+    await aMoment();
     expect(resolve).not.toHaveBeenCalled();
     expect(await audit(1, browser)).toEqual([undefined]);
   });
@@ -201,13 +210,12 @@ describe("the audit of how browsers type", () => {
     const asked = new Promise<void>((resolve) => {
       arrived = resolve;
     });
-    const { hub } = await audited();
     // No answer comes.
-    const hanging = vi.spyOn(OUTBOUND, "resolve");
-    hanging.mockImplementation(() => {
+    const hanging = vi.fn(() => {
       arrived();
-      return new Promise(() => {});
+      return new Promise<string[]>(() => {});
     });
+    const { hub } = await audited({}, NOW, { ...OUTBOUND, resolve: hanging });
     const browsers = [await joinBrowser(hub), await joinBrowser(hub)];
     vi.advanceTimersByTime(30_000);
     await asked;
@@ -216,14 +224,25 @@ describe("the audit of how browsers type", () => {
     expect(performance.now() - before).toBeLessThan(1000);
     expect(browsers.map(({ closed }) => closed)).toEqual([undefined, undefined]);
     expect(hanging).toHaveBeenCalledTimes(1);
-    hanging.mockRestore();
   });
 
   it("asks nobody unless somebody is named", async () => {
-    const { hub } = await audited({ behavioral_audit_url: null, behavioral_audit_interval_s: 1 });
+    const { hub, log } = await audited({ behavioral_audit_url: null, behavioral_audit_interval_s: 1 });
     await joinBrowser(hub);
     vi.advanceTimersByTime(10_000);
-    await stop?.();
+    await aMoment();
     expect(wire.dialled).toEqual([]);
+    expect(log.events("behavioral_audit_webhook_failed")).toEqual([]);
+  });
+
+  it("says what failed in a server that is at fault", async () => {
+    const { hub, log } = await audited();
+    const error = new Error("broken");
+    vi.spyOn(hub.registry, "items").mockImplementationOnce(() => {
+      throw error;
+    });
+    vi.advanceTimersByTime(30_000);
+    await aMoment();
+    expect(log.events("background_service_failed")).toEqual([{ error, name: "behavioral_audit" }]);
   });
 });

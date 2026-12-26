@@ -45,8 +45,12 @@ export class AuditLog {
 
   /** Write down what somebody did. Never fails: what was asked for has happened by now. */
   record(event: AuditEvent): void {
-    const { action, principal = "", sessionId = "", sourceIp = "", detail = {} } = event;
-    this.#logger.info({ action, principal, session_id: sessionId, source_ip: sourceIp, detail }, "audit_event");
+    const { action, principal = "", tenantId = null, sourceIp = "", detail = {} } = event;
+    const session = { session_id: event.sessionId ?? "", session_tenant_id: event.sessionTenantId ?? null };
+    this.#logger.info(
+      { action, principal, tenant_id: tenantId, ...session, source_ip: sourceIp, detail },
+      "audit_event",
+    );
     try {
       this.#chain?.append(event);
     } catch (error) {

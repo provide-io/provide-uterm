@@ -49,11 +49,11 @@ describe("a browser that joins", () => {
     expect(alice.received[0]).toMatchObject({ presence_enabled: true });
     expect(alice.received[2]).toMatchObject({
       config: { auto_transfer_idle_s: 30, keystroke_queue: "display" },
-      users: [{ user_id: "alice", name: "alice", role: "admin", is_owner: false }],
+      users: [{ user_id: "/alice", name: "alice", role: "admin", is_owner: false }],
     });
     const bob = await join(BOB);
-    expect(roster(bob)).toEqual(["alice", "bob"]);
-    expect(roster(alice)).toEqual(["alice", "bob"]);
+    expect(roster(bob)).toEqual(["/alice", "/bob"]);
+    expect(roster(alice)).toEqual(["/alice", "/bob"]);
     expect(hub.registry.get("w1")?.browsers.size).toBe(2);
   });
 
@@ -62,16 +62,16 @@ describe("a browser that joins", () => {
     const { join } = build({ now: () => seconds });
     const alice = await join();
     seconds += 3600;
-    expect(roster(await join(BOB))).toEqual(["alice", "bob"]);
+    expect(roster(await join(BOB))).toEqual(["/alice", "/bob"]);
     alice.news();
     await alice.say({ type: "presence_update", typing: true });
-    expect(told(alice, "presence_update")).toMatchObject([{ user_id: "alice", typing: true }]);
+    expect(told(alice, "presence_update")).toMatchObject([{ user_id: "/alice", typing: true }]);
   });
 
   it("is told of its own session only", async () => {
     const { join } = build();
     const [alice, bob] = [await join(), await join(BOB, "w2")];
-    expect([roster(alice), roster(bob)]).toEqual([["alice"], ["bob"]]);
+    expect([roster(alice), roster(bob)]).toEqual([["/alice"], ["/bob"]]);
   });
 
   it("is a person of its own in every tab of a test server, where everybody is the same admin", async () => {
@@ -90,8 +90,8 @@ describe("a browser that leaves", () => {
     const [alice, bob] = [await join(), await join(BOB)];
     alice.news();
     await bob.leave();
-    expect(told(alice, "presence_leave")).toEqual([{ type: "presence_leave", user_id: "bob" }]);
-    expect(roster(await join(known("carol", ["viewer"])))).toEqual(["alice", "carol"]);
+    expect(told(alice, "presence_leave")).toEqual([{ type: "presence_leave", user_id: "/bob" }]);
+    expect(roster(await join(known("carol", ["viewer"])))).toEqual(["/alice", "/carol"]);
   });
 
   it("is still there while another of its tabs is", async () => {
@@ -101,7 +101,7 @@ describe("a browser that leaves", () => {
     await tab.leave();
     expect(told(alice, "presence_leave")).toEqual([]);
     await other.say({ type: "presence_update", typing: true });
-    expect(told(alice, "presence_update")).toMatchObject([{ user_id: "bob", typing: true }]);
+    expect(told(alice, "presence_update")).toMatchObject([{ user_id: "/bob", typing: true }]);
     await other.leave();
     expect(told(alice, "presence_leave")).toHaveLength(1);
   });
@@ -124,7 +124,7 @@ describe("a browser that leaves", () => {
       await hook({ workerId: "gone", peer } as BrowserSession);
     }
     expect(alice.news()).toEqual([]);
-    expect(roster(await join(BOB))).toEqual(["alice", "bob"]);
+    expect(roster(await join(BOB))).toEqual(["/alice", "/bob"]);
   });
 });
 
@@ -136,11 +136,11 @@ describe("what browsers say of themselves", () => {
       socket.news();
     }
     await bob.say({ type: "presence_update", scroll_line: 7, unheard_of: 1 });
-    expect(told(alice, "presence_update")).toMatchObject([{ user_id: "bob", scroll_line: 7 }]);
+    expect(told(alice, "presence_update")).toMatchObject([{ user_id: "/bob", scroll_line: 7 }]);
     await bob.say({ type: "presence_update", scroll_range: 7 });
     expect(told(alice, "presence_update")).toEqual([]);
     await bob.say({ type: "queued_input", keys: "ls\r" });
-    expect(told(alice, "presence_update")).toMatchObject([{ user_id: "bob", queued_keys: "ls↵" }]);
+    expect(told(alice, "presence_update")).toMatchObject([{ user_id: "/bob", queued_keys: "ls↵" }]);
     await bob.say({ type: "queued_input", keys: ["ls"] });
     expect(alice.news()).toEqual([]);
     expect(bob.closed).toBeUndefined();
@@ -153,13 +153,13 @@ describe("what browsers say of themselves", () => {
     alice.news();
     await bob.say({ type: "control_request" });
     expect(told(alice, "control_transfer")).toEqual([
-      { type: "control_transfer", from_user_id: "", to_user_id: "bob", reason: "handover", queued_keys: "ls" },
+      { type: "control_transfer", from_user_id: "", to_user_id: "/bob", reason: "handover", queued_keys: "ls" },
     ]);
     // Somebody else has it.
     await alice.say({ type: "control_request" });
     expect(told(alice, "control_transfer")).toEqual([]);
     await bob.say({ type: "control_request" });
     await settled();
-    expect(told(alice, "control_transfer")).toMatchObject([{ from_user_id: "bob", to_user_id: "" }]);
+    expect(told(alice, "control_transfer")).toMatchObject([{ from_user_id: "/bob", to_user_id: "" }]);
   });
 });

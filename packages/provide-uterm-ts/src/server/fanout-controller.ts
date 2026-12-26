@@ -14,8 +14,9 @@ import { policyWebhookOf } from "./policy-webhook.ts";
 import { mayRead } from "./session-access.ts";
 import type { SessionDefinition } from "./session-status.ts";
 
-/** Whether somebody the server knows may read one of its sessions. */
+/** Whether somebody the server knows may type into one of its sessions with others, which whoever only watches may not. */
 export const sessionReader = (app: AppServices) => async (principal: AuthorizablePrincipal, session: unknown) =>
+  (await app.hub.authorization.belongs(principal, session as SessionDefinition)) &&
   mayRead(app, principal as RouteCall["principal"], session as SessionDefinition);
 
 /** The controller of an application, which keeps its groups. */

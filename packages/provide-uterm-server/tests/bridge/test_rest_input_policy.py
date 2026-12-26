@@ -77,7 +77,9 @@ class _Holder:
         return self.hub.registry.get(WID)
 
     async def send(self, keys: str, hijack_id: str = HID) -> tuple[int, Any]:
-        principal = SimpleNamespace(subject_id="alice", roles=frozenset({"operator"}), claims={"operator": True})
+        principal = SimpleNamespace(
+            subject_id="alice", tenant_id="acme", roles=frozenset({"operator"}), claims={"operator": True}
+        )
         request = Request({"type": "http", "headers": [], "state": {"uterm_principal": principal}})
         answer = await _hijack_send(self.hub, request, WID, hijack_id, HijackSendRequest(keys=keys))
         if isinstance(answer, JSONResponse):
@@ -160,6 +162,7 @@ async def test_what_needs_approval_waits_for_it(monkeypatch: pytest.MonkeyPatch)
         id="r1",
         worker_id=WID,
         submitter_id="alice",
+        submitter_tenant_id="acme",
         command="ls; sudo id\n",
         status=ApprovalStatus.PENDING,
         created_at=now,

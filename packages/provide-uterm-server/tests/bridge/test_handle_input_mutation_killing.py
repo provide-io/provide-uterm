@@ -123,7 +123,7 @@ class _Hub:
         others: tuple[_WS, ...] = (),
     ) -> None:
         self.ws = ws
-        self.context = SimpleNamespace(client_id=CLIENT_ID)
+        self.context = SimpleNamespace(client_id=CLIENT_ID, tenant_id="acme")
         self._policy_gate = gate if gate is not None else NoOpPolicyGate()
         self._generation = generation
         self._send_result = send_result
@@ -431,6 +431,7 @@ def _expected_request(request_id: str, command: str, ws: _WS) -> ApprovalRequest
         id=request_id,
         worker_id=WID,
         submitter_id=str(CLIENT_ID),
+        submitter_tenant_id="acme",
         command=command,
         status=ApprovalStatus.PENDING,
         created_at=NOW,

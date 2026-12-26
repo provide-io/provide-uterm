@@ -20,6 +20,8 @@
  * part of zeros is accepted.
  */
 
+import { coerceBool } from "../serverconfig/index.ts";
+
 /** One validation failure, in pydantic's error shape. */
 export interface QueryError {
   type: string;
@@ -112,6 +114,14 @@ export function checkString(name: string, raw: string, maxLength: number): Check
   return { ok: true, value: raw };
 }
 
+/** A yes or no, in any of the words the settings take for it. */
+export function checkFlag(name: string, raw: string): Checked<boolean> {
+  const read = coerceBool(raw);
+  return "value" in read
+    ? { ok: true, value: read.value as boolean }
+    : refuse(read.error, name, "Input should be a valid boolean, unable to interpret input", raw);
+}
+
 /** The refusal for every failing parameter, as the reference's framework answers. */
 export function validationFailure(errors: readonly QueryError[]): Response {
   return Response.json({ detail: errors }, { status: 422 });
@@ -135,6 +145,11 @@ export class QueryReader {
   /** A string of at most `maxLength` characters, or nothing. An empty one is none. */
   text(name: string, maxLength: number): string | undefined {
     return this.#read(name, (raw) => checkString(name, raw, maxLength)) || undefined;
+  }
+
+  /** A yes or no, or `fallback` when it is not given or is refused. */
+  flag(name: string, fallback: boolean): boolean {
+    return this.#read(name, (raw) => checkFlag(name, raw)) ?? fallback;
   }
 
   #read<T>(name: string, check: (raw: string) => Checked<T>): T | undefined {

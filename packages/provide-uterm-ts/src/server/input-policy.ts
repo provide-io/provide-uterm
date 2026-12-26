@@ -23,8 +23,11 @@ import {
 /** Who is typing, and where. */
 export interface InputPolicyContext {
   workerId: string;
-  /** The authenticated subject, or `anonymous`. */
+  /** The authenticated subject, or `anonymous`: a name within `tenantId`. */
   clientId: string;
+  tenantId: string | null;
+  /** The tenant that the session is of. */
+  sessionTenantId: string | null;
   role: string | null;
   action: string;
   metadata: Readonly<Record<string, unknown>>;
@@ -51,6 +54,8 @@ export class WebhookInputPolicyGate implements InputPolicyGate {
       {
         worker_id: context.workerId,
         client_id: context.clientId,
+        tenant_id: context.tenantId,
+        session_tenant_id: context.sessionTenantId,
         role: context.role,
         action: context.action,
         data: withoutKnownSecrets(data),

@@ -126,7 +126,7 @@ describe("the last line of a log a crash cut off", () => {
 });
 
 describe("what a server writes to its audit log", () => {
-  it("replays every row", () => expect(golden.written).toHaveLength(7));
+  it("replays every row", () => expect(golden.written).toHaveLength(10));
 
   it.each(golden.written)("verifies: $name", ({ line }) => {
     const { record_hash } = JSON.parse(line) as { record_hash: string };

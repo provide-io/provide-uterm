@@ -115,6 +115,21 @@ def extract_bearer_token(headers: Any) -> str | None:
     return token or None
 
 
+def _claim(claims: object, name: str) -> Any:
+    """The claim of that *name*, which may be the path to one below others, as ``custom.roles``.
+
+    Cloudflare Access puts what an identity provider says below ``custom``. A
+    name may have dots of its own, as that of ``https://example.com/roles``: a
+    claim whose name is all that is left of the path comes first.
+    """
+    if not isinstance(claims, dict):
+        return None
+    if name in claims:
+        return claims[name]
+    first, dot, below = name.partition(".")
+    return _claim(claims.get(first), below) if dot else None
+
+
 class LocalIdentityProvider(IdentityProvider):
     """Standard AGPL RBAC implementation of IdentityProvider."""
 
@@ -196,7 +211,7 @@ class LocalIdentityProvider(IdentityProvider):
         return text or None
 
     def _roles_from_claims(self, claims: dict[str, Any]) -> frozenset[str]:
-        raw = claims.get(self.auth.jwt_roles_claim)
+        raw = _claim(claims, self.auth.jwt_roles_claim)
         pieces: list[Any] = []
         if isinstance(raw, str):
             pieces = re.split(r"[,\s]+", raw)
@@ -211,7 +226,7 @@ class LocalIdentityProvider(IdentityProvider):
         return known or _filter_known_roles([self.auth.jwt_default_role])
 
     def _scopes_from_claims(self, claims: dict[str, Any]) -> frozenset[str]:
-        raw = claims.get(self.auth.jwt_scopes_claim)
+        raw = _claim(claims, self.auth.jwt_scopes_claim)
         if isinstance(raw, str):
             return frozenset(part.strip() for part in raw.split() if part.strip())
         if isinstance(raw, list):
@@ -254,7 +269,7 @@ class LocalIdentityProvider(IdentityProvider):
         subject = str(claims["sub"]).strip()
         if not subject:
             raise ValueError("sub claim is required")
-        raw_tenant_claim = claims.get(self.auth.jwt_tenant_claim)
+        raw_tenant_claim = _claim(claims, self.auth.jwt_tenant_claim)
         raw_tenant = "" if raw_tenant_claim is None else str(raw_tenant_claim).strip()
         tenant = canonical_tenant_id(raw_tenant)
         if raw_tenant and tenant is None:

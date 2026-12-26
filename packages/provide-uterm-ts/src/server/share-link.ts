@@ -39,7 +39,7 @@ export function sharedSession(path: string, appPath: string): string | undefined
 }
 
 /** Who a request is from. */
-export type Known = Pick<RouteCall, "principal" | "share">;
+export type Known = Pick<RouteCall, "principal" | "share" | "gateway">;
 
 /** Who the holder of a link to `sessionId` is at its terminal. */
 function holder(sessionId: string, which: "share" | "control"): ServerPrincipal {

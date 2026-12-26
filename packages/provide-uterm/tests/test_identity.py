@@ -9,6 +9,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+
 from provide.uterm.identity import identity_in, identity_of
 
 

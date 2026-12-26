@@ -28,7 +28,9 @@ class ApprovalStatus(Enum):
 class ApprovalRequest:
     id: str
     worker_id: str
+    # A name means somebody within their tenant alone, so the two go together.
     submitter_id: str
+    submitter_tenant_id: str | None
     command: str
     status: ApprovalStatus
     created_at: float

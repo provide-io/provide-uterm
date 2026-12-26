@@ -78,6 +78,39 @@ def test_bytes_are_read_as_the_parser_reads_them(encoding: str) -> None:
         loads(bytearray(_lists(MAX_NESTING + 1).encode(encoding)))
 
 
+@pytest.mark.parametrize(
+    ("pieces", "deeper"),
+    [
+        (['["a', "[[", '"]'], False),
+        (['["a"', "["], True),
+        (['["a', '"['], True),
+        # The quote belongs to the backslash of the piece before.
+        (['["\\', '"[', '"]'], False),
+        (['["\\', '""['], True),
+        (['["\\\\', '"['], True),
+        (['["\\\\\\', '"[', '"]'], False),
+        (['["\\\\\\\\', '"['], True),
+        (["[", "", "["], True),
+        (["[", "]", "["], False),
+        (["[]]", "[["], False),
+    ],
+)
+def test_a_text_in_pieces(pieces: list[str], deeper: bool) -> None:
+    count = NestingCount(1)
+    assert [count.exceeded_by(piece) for piece in pieces] == [*[False] * (len(pieces) - 1), deeper]
+
+
+def test_half_a_surrogate_pair_is_read_as_the_parser_reads_it() -> None:
+    raw = '"\ud800"'.encode(errors="surrogatepass")
+    assert loads(raw) == json.loads(raw) == "\ud800"
+
+
+def test_the_error_is_at_the_begin() -> None:
+    with pytest.raises(json.JSONDecodeError) as raised:
+        loads("[[1]]", levels=1)
+    assert (raised.value.msg, raised.value.doc, raised.value.pos) == ("nests deeper than 1 levels", "[[1]]", 0)
+
+
 def test_a_limit_and_the_options_of_the_parser_are_taken() -> None:
     assert loads("[1.5]", levels=1, parse_float=str) == ["1.5"]
     with pytest.raises(json.JSONDecodeError, match="nests deeper than 1"):
@@ -92,6 +125,13 @@ def _token(header: str, claims: str) -> str:
 def test_a_token_is_checked_in_both_parts(levels: int) -> None:
     check_token(_token(_lists(64), _lists(64)))
     for token in (_token(_lists(levels), "{}"), _token("{}", _lists(levels))):
+        with pytest.raises(json.JSONDecodeError, match="nests deeper than 64"):
+            check_token(token)
+
+
+def test_the_claims_are_all_between_the_header_and_the_signature() -> None:
+    header, claims, signature = _token("{}", _lists(65)).split(".")
+    for token in (f"{header}.{claims[:4]}.{claims[4:]}.{signature}", f"_.{claims}.{signature}"):
         with pytest.raises(json.JSONDecodeError, match="nests deeper than 64"):
             check_token(token)
 

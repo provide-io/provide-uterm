@@ -78,7 +78,11 @@ def _request(
     subject_id: str = "alice",
 ) -> MagicMock:
     req = MagicMock(name="request")
+    # Whatever the links had opened is judged again, by what is stored at that moment.
+    judged: list[tuple[str, dict[str, Any]]] = []
+    req.judged = judged
     req.app.state = SimpleNamespace(
+        uterm_visits=SimpleNamespace(session_changed=lambda sid: judged.append((sid, dict(tokens.get(sid, {}))))),
         uterm_registry=registry,
         uterm_authz=authz_obj,
         uterm_config=config if config is not None else _config(),
@@ -500,6 +504,28 @@ class TestRotateEffects:
             "issued_ip": None,
             "now": _NOW,
         }
+
+
+class TestWhatIsOpenIsJudgedAgain:
+    @pytest.mark.parametrize("name", ["tunnels.revoke_token", "tunnels.rotate_token"])
+    async def test_by_the_tokens_there_are_now(self, name: str) -> None:
+        env = _Env()
+        env.tokens.update(_live_tokens())
+        req = _request(
+            registry=_registry(SimpleNamespace(tenant_id="acme")),
+            authz_obj=_authz(admin=True),
+            tokens=env.tokens,
+            invites=env.invites,
+        )
+        patchers = _patches(env)
+        for p in patchers:
+            p.start()
+        try:
+            await _handler(name)(req, _TID)
+        finally:
+            for p in patchers:
+                p.stop()
+        assert req.judged == [(_TID, env.tokens.get(_TID, {}))]
 
 
 class TestRotateArgumentForwarding:

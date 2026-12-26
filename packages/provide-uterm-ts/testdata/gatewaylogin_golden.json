@@ -581,6 +581,116 @@
    "ordinary": false
   }
  ],
+ "terminals": [
+  {
+   "columns": 80,
+   "rows": 24,
+   "taken": {
+    "columns": 80,
+    "rows": 24
+   },
+   "scrolled": 24
+  },
+  {
+   "columns": 0,
+   "rows": 0,
+   "taken": {
+    "columns": 0,
+    "rows": 0
+   },
+   "scrolled": 0
+  },
+  {
+   "columns": 1,
+   "rows": 1,
+   "taken": {
+    "columns": 1,
+    "rows": 1
+   },
+   "scrolled": 1
+  },
+  {
+   "columns": 1000,
+   "rows": 1000,
+   "taken": {
+    "columns": 1000,
+    "rows": 1000
+   },
+   "scrolled": 1000
+  },
+  {
+   "columns": 1001,
+   "rows": 24,
+   "taken": {
+    "columns": 1000,
+    "rows": 24
+   },
+   "scrolled": 24
+  },
+  {
+   "columns": 80,
+   "rows": 1001,
+   "taken": {
+    "columns": 80,
+    "rows": 1000
+   },
+   "scrolled": 1000
+  },
+  {
+   "columns": 5000,
+   "rows": 5000,
+   "taken": {
+    "columns": 1000,
+    "rows": 1000
+   },
+   "scrolled": 1000
+  },
+  {
+   "columns": 65536,
+   "rows": 65536,
+   "taken": {
+    "columns": 1000,
+    "rows": 1000
+   },
+   "scrolled": 1000
+  },
+  {
+   "columns": 2147483648,
+   "rows": 2147483648,
+   "taken": {
+    "columns": 1000,
+    "rows": 1000
+   },
+   "scrolled": 1000
+  },
+  {
+   "columns": 4294967295,
+   "rows": 4294967295,
+   "taken": {
+    "columns": 1000,
+    "rows": 1000
+   },
+   "scrolled": 1000
+  },
+  {
+   "columns": 4294967295,
+   "rows": 24,
+   "taken": {
+    "columns": 1000,
+    "rows": 24
+   },
+   "scrolled": 24
+  },
+  {
+   "columns": 80,
+   "rows": 4294967295,
+   "taken": {
+    "columns": 80,
+    "rows": 1000
+   },
+   "scrolled": 1000
+  }
+ ],
  "scenarios": [
   {
    "name": "one key, from its adding to its removal",

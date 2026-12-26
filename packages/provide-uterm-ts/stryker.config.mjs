@@ -34,8 +34,9 @@ export default {
   // Perimeter: egress/CIDR + webhook-destination guards, the hub state
   // store, the hosted-server bootstrap factory, server-config schema +
   // validators + posture/security-headers resolution, and the rate
-  // limiter's boundary arithmetic, the audit chain, the patterns of callers, and what the Cloudflare
-  // Worker lets in, up to where it sends webhooks. Excludes anything needing a real
+  // limiter's boundary arithmetic, the audit chain, the patterns of callers, what the Cloudflare
+  // Worker lets in, up to where it sends webhooks, who a request to the server is from, the built-in
+  // shell, and the pictures it reads. Excludes anything needing a real
   // WebSocket/PTY/child-process (transports, connectors, the actual hub
   // wiring beyond the store) --- matching why Python/Go exclude live-I/O
   // code from their perimeters; that code is exercised by integration/e2e
@@ -43,6 +44,7 @@ export default {
   mutate: [
     "src/audit/chain.ts",
     "src/audit/startup.ts",
+    "src/audit/writer.ts",
     "src/cloudflare/assets.ts",
     "src/cloudflare/body.ts",
     "src/cloudflare/event-routes.ts",
@@ -53,8 +55,8 @@ export default {
     "src/cloudflare/hijack-routes.ts",
     "src/cloudflare/http.ts",
     "src/cloudflare/invitations.ts",
-    "src/cloudflare/jwt.ts",
     "src/cloudflare/jwt-verify.ts",
+    "src/cloudflare/jwt.ts",
     "src/cloudflare/numbers.ts",
     "src/cloudflare/outbound.ts",
     "src/cloudflare/pages.ts",
@@ -82,20 +84,42 @@ export default {
     "src/cloudflare/wire.ts",
     "src/cloudflare/worker.ts",
     "src/control-channel/nesting.ts",
+    "src/deckmux/service.ts",
     "src/egress/egress.ts",
     "src/egress/proxy-url.ts",
     "src/egress/webhook-url.ts",
     "src/hub/store.ts",
+    "src/mcp/authorization.ts",
     "src/patterns/bounded.ts",
     "src/patterns/characters.ts",
     "src/patterns/parser.ts",
     "src/patterns/source.ts",
     "src/patterns/steps.ts",
+    "src/ratelimit/ratelimit.ts",
+    "src/render/bmp.ts",
+    "src/render/codecs.ts",
+    "src/render/jpeg.ts",
+    "src/render/packing.ts",
+    "src/render/picture.ts",
+    "src/render/resample.ts",
+    "src/render/tiff.ts",
+    "src/render/webp.ts",
+    "src/server/api-key-routes.ts",
+    "src/server/audit-event.ts",
+    "src/server/audit-log.ts",
+    "src/server/authorization-service.ts",
     "src/server/authorization.ts",
+    "src/server/background.ts",
     "src/server/bootstrap.ts",
     "src/server/config-guards.ts",
+    "src/server/operations.ts",
     "src/server/policy-role.ts",
+    "src/server/request-auth.ts",
+    "src/server/request-log.ts",
+    "src/server/session-sweeps.ts",
     "src/server/setting-support.ts",
+    "src/server/ws/browser-outbox.ts",
+    "src/server/ws/tunnel-socket.ts",
     "src/serverauth/api-keys.ts",
     "src/serverauth/dev-idp.ts",
     "src/serverauth/digests.ts",
@@ -116,8 +140,14 @@ export default {
     "src/serverconfig/security-headers.ts",
     "src/serverconfig/server-defaults.ts",
     "src/serverconfig/validators.ts",
-    "src/ratelimit/ratelimit.ts",
-    "src/mcp/authorization.ts",
+    "src/shell/cast.ts",
+    "src/shell/connector.ts",
+    "src/shell/dispatcher.ts",
+    "src/shell/flags.ts",
+    "src/shell/line-buffer.ts",
+    "src/shell/web.ts",
+    "src/vnc/held-down.ts",
+    "src/vnc/human-relay.ts",
   ],
 
   vitest: {

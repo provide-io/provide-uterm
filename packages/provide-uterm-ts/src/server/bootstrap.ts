@@ -19,7 +19,7 @@
  */
 
 import { PatternDetector } from "../annotation/index.ts";
-import { type ControlPlane, MemoryControlPlane } from "../controlplane/index.ts";
+import { bootstrapControlPlane, type ControlPlane, databasePath } from "../controlplane/index.ts";
 import { effectiveAllowLoopbackDestinations, type WebhookEgressConfig } from "../egress/index.ts";
 import { pyStrip } from "../pycompat/index.ts";
 import { type AuthSettings, applyCfAccessTeamDomain, type DevIdpAuthConfig, setupDevIdp } from "../serverauth/index.ts";
@@ -42,7 +42,9 @@ import {
   authModeComplaint,
   authSecretsComplaint,
   devHeadersComplaint,
+  type GatewayBounds,
   type GuardedAuthSettings,
+  gatewaysComplaint,
   unsignedIdentityComplaint,
 } from "./config-guards.ts";
 import { registerHostedConnectors } from "./connect/index.ts";
@@ -51,6 +53,8 @@ import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts"
 import { INITIAL_METRICS } from "./operations.ts";
 import type { OutputPolicy } from "./output-policy.ts";
 import { policyWebhookOf } from "./policy-webhook.ts";
+import { movedTo } from "./public-url.ts";
+import { ControlPlaneResumeStore } from "./resume-store.ts";
 import { SessionHub } from "./session-hub.ts";
 import { SessionLifecycle } from "./session-lifecycle.ts";
 import { buildRecordingStore, recordingSettingsFrom } from "./session-recording.ts";
@@ -78,6 +82,8 @@ export class ServerBootstrapError extends Error {}
 export interface BootstrapOptions {
   /** A configuration document, merged over the defaults. */
   document?: Readonly<Record<string, unknown>> | undefined;
+  /** Where to listen in place of where the document says, as a command line has it. Every link names it then. */
+  address?: { host?: string; port?: number } | undefined;
   /** Overrides the document's `auth.mode`, as a command line would. */
   authMode?: string | undefined;
   /** Where the built frontend is. Without it the pages are there and its files are not. */
@@ -216,13 +222,39 @@ function section<T = Record<string, unknown>>(config: Readonly<Record<string, un
  *   that silently does nothing.
  */
 function checkedConfig(options: BootstrapOptions): Record<string, unknown> {
-  const merged = deepMerge(SERVER_CONFIG_DEFAULTS, normalizeDocument(options.document ?? {}));
+  const document = normalizeDocument(options.document ?? {});
+  if (options.address !== undefined) {
+    document.server = movedTo((document.server ?? {}) as Record<string, unknown>, options.address);
+  }
+  const merged = deepMerge(SERVER_CONFIG_DEFAULTS, document);
   if (options.authMode !== undefined) {
     merged.auth = { ...section<object>(merged, "auth"), mode: options.authMode };
   }
   const wrong = validateServerConfig(merged).map(({ loc, msg }) => `${loc.join(".")}: ${msg}`);
   refuse(wrong.length === 0 ? undefined : wrong.join("\n"));
   return coerceServerConfig(merged);
+}
+
+/** Whether the operator wrote out where the server is, and it listens there. */
+function writesAddress({ document, address = {} }: BootstrapOptions): boolean {
+  const { public_base_url: url } = (document?.server ?? {}) as { public_base_url?: string };
+  return Boolean(url) && Object.keys(address).length === 0;
+}
+
+/** Where state is kept. A database is opened when the server starts. */
+function controlPlaneOf(config: Readonly<Record<string, unknown>>): ControlPlane {
+  const { backend, database_url: url } = section(config, "control_plane");
+  if (backend === "memory") {
+    return bootstrapControlPlane({ backend });
+  }
+  // The schema has seen to it that there is one.
+  const databaseUrl = url as string;
+  try {
+    databasePath(databaseUrl);
+  } catch (error) {
+    refuse(`control_plane.database_url: ${(error as Error).message}`);
+  }
+  return bootstrapControlPlane({ backend: "sqlite", databaseUrl });
 }
 
 /** How the audit chain is kept, if one is. The schema has seen to the file's name. */
@@ -267,6 +299,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   const security = section<SecuritySettings>(config, "security");
   refuse(devHeadersComplaint(security, host));
   refuse(unsignedIdentityComplaint(auth, config.environment as string, host));
+  refuse(gatewaysComplaint(config as unknown as GatewayBounds, host, writesAddress(options)));
   if (auth.mode === "header") {
     const trusted = auth.trusted_proxy_ips.length > 0 ? auth.trusted_proxy_ips : "all callers";
     logger.warn(
@@ -303,8 +336,14 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   const fleet = governanceWebhook({ config, outbound: options.outbound, clock }, "telemetry_webhook");
   registerHostedConnectors(options.logger ?? getLogger("provide.uterm.server.connectors"));
   const policyWebhook = policyWebhookOf(config, options.now);
+  const controlPlane = controlPlaneOf(config);
+  const onMetric = (name: string, value: number) => {
+    metrics.set(name, (metrics.get(name) ?? 0) + value);
+  };
   const hub = new SessionHub({
     wallNow: options.now,
+    // One in memory is no use for tokens: it would copy them all for each.
+    resumeStore: controlPlane.backend === "sqlite" ? new ControlPlaneResumeStore(controlPlane, clock) : undefined,
     inputPolicy: options.inputPolicy ?? (policyWebhook && new WebhookInputPolicyGate(policyWebhook)),
     outputPolicy: options.outputPolicy,
     restAcquireRate: config.rest_acquire_rate_limit_per_sec as number,
@@ -320,23 +359,27 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     telemetry: fleet && new TelemetryWebhook(fleet, options.logger ?? getLogger("provide.uterm.server.telemetry")),
     delegateRoles: section(config, "auth").delegate_roles as boolean,
     allowStaleOwnerRoleResume: config.allow_stale_owner_role_resume as boolean,
+    sessionOf: (workerId) => registry.definition(workerId),
     mayResume: (kept) => resumesInto(registry, kept),
     logger: options.logger,
-    onMetric: (name, value) => {
-      metrics.set(name, (metrics.get(name) ?? 0) + value);
-    },
+    onMetric,
     onHijackChanged: options.onHijackChanged,
     onBrowsersGone: (sessionId) => sessions.browsersGone(sessionId),
   });
   // The runtimes record: the store the configuration chose, and its knobs.
   const runtimes = new SessionRuntimes(registry, hub, {
     now: options.now,
-    recordingStore: buildRecordingStore(recording),
+    recordingStore: buildRecordingStore(recording, {
+      ...outboundWay({ config, outbound: options.outbound }),
+      logger: options.logger ?? getLogger("provide.uterm.server.recording"),
+      onMetric,
+    }),
     recordingSettings: recording,
     // One detector for every session, as the reference's factory builds it:
     // it is stateless, and each recording wraps it in streams of its own.
     detector: new PatternDetector(),
     blockPrivateConnectorTargets: security.block_private_connector_targets,
+    captureSocketMode: section(config, "pam").capture_socket_mode as number,
     ushellSend: ushellSend(
       security.ushell_block_private_addresses,
       outboundWay({ config, outbound: options.outbound }),
@@ -368,11 +411,11 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     sessions,
     recordings: runtimes,
     version: SERVER_VERSION,
-    controlPlaneBackend: String(section(config, "control_plane").backend),
+    controlPlane,
     startupTime: (options.now ?? (() => Date.now() / 1000))(),
     now: options.now,
     logger: options.logger,
-    auditChain: auditChainSettings(config, new MemoryControlPlane()),
+    auditChain: auditChainSettings(config, controlPlane),
     securityHeaders: resolveSecurityHeaders(security),
     frontendDir: options.frontendDir,
     allowedOrigins: section(config, "server").allowed_origins as string[],
