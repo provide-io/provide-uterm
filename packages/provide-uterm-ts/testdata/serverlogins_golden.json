@@ -1,0 +1,99 @@
+{
+  "principal_cookie": [
+    {
+      "subject": "alice",
+      "set": "alice",
+      "read": "alice"
+    },
+    {
+      "subject": "alice@example.com",
+      "set": "\"alice@example.com\"",
+      "read": "alice@example.com"
+    },
+    {
+      "subject": "Alice Example",
+      "set": "\"Alice Example\"",
+      "read": "Alice Example"
+    },
+    {
+      "subject": "a\"b\\c;d,e=f",
+      "set": "\"a\\\"b\\\\c\\073d\\054e=f\"",
+      "read": "a\"b\\c;d,e=f"
+    },
+    {
+      "subject": "50%",
+      "set": "50%25",
+      "read": "50%"
+    },
+    {
+      "subject": "%41",
+      "set": "%2541",
+      "read": "%41"
+    },
+    {
+      "subject": "a+b",
+      "set": "a+b",
+      "read": "a+b"
+    },
+    {
+      "subject": "J\u00fcrgen",
+      "set": "J%C3%BCrgen",
+      "read": "J\u00fcrgen"
+    },
+    {
+      "subject": "\u0141ukasz",
+      "set": "%C5%81ukasz",
+      "read": "\u0141ukasz"
+    },
+    {
+      "subject": "\u65e5\u672c\u8a9e",
+      "set": "%E6%97%A5%E6%9C%AC%E8%AA%9E",
+      "read": "\u65e5\u672c\u8a9e"
+    },
+    {
+      "subject": "\ud83d\ude00",
+      "set": "%F0%9F%98%80",
+      "read": "\ud83d\ude00"
+    },
+    {
+      "subject": "two\nlines",
+      "set": "two%0Alines",
+      "read": "two\nlines"
+    },
+    {
+      "subject": "nul\u0000",
+      "set": "nul%00",
+      "read": "nul\u0000"
+    },
+    {
+      "subject": "tab\tbed",
+      "set": "tab%09bed",
+      "read": "tab\tbed"
+    },
+    {
+      "subject": "esc\u001b[31m",
+      "set": "\"esc%1B[31m\"",
+      "read": "esc\u001b[31m"
+    },
+    {
+      "subject": "del\u007f",
+      "set": "del%7F",
+      "read": "del\u007f"
+    },
+    {
+      "subject": "c1\u009b",
+      "set": "c1%C2%9B",
+      "read": "c1\u009b"
+    },
+    {
+      "subject": "\ud800",
+      "set": "\"?\"",
+      "read": "?"
+    },
+    {
+      "subject": " spaces around ",
+      "set": "\"spaces around\"",
+      "read": "spaces around"
+    }
+  ]
+}
