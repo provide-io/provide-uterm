@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     import argparse
 
+from provide.uterm.cli._opener import open_named
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.tunnel.http_proxy import (
@@ -77,7 +78,7 @@ def _create_tunnel(server: str, display_name: str, token: str | None, target_por
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")  # noqa: S310
     try:
-        with urllib.request.urlopen(req) as resp:  # noqa: S310  # nosec B310
+        with open_named(req) as resp:
             return json.loads(resp.read())  # type: ignore[no-any-return]
     except urllib.error.HTTPError as exc:
         detail = ""
@@ -163,7 +164,7 @@ async def _run_inspect(
         import websockets
 
         from provide.uterm.server import _http
-        from provide.uterm.transports.ws_dial import unquoted
+        from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
     except ImportError as exc:  # pragma: no cover — can't test without uninstalling deps
         print(
             f"error: missing dependency — {exc}\ninstall the cli extra: pip install 'provide-uterm[cli]'",
@@ -176,7 +177,7 @@ async def _run_inspect(
         headers["Authorization"] = f"Bearer {worker_token}"
 
     async with unquoted(ws_endpoint):
-        ws = await websockets.connect(ws_endpoint, additional_headers=headers)
+        ws = await websockets.connect(ws_endpoint, additional_headers=headers, create_connection=NoRedirectConnection)
     await ws.send(
         encode_control(
             {
