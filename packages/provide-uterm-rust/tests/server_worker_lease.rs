@@ -9,14 +9,21 @@
 mod server_support;
 mod server_ws_kit;
 
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
 use futures_util::{SinkExt as _, StreamExt as _};
-use provide_uterm::hub::{Clock as _, TermHub};
+use provide_uterm::hub::{
+    Clock as _, SocketError, TermHub, TunnelSender, WorkerConn, WorkerSocket,
+};
 use provide_uterm::tunnelclient::{
     decode_frame, encode_control, encode_frame, CHANNEL_DATA, FLAG_DATA,
 };
 use serde_json::{json, Value};
 use server_support::{golden, object, token, within, TestServer, WORKER_TOKEN};
 use server_ws_kit::{browser, eventually, hub, Object, Peer, Setup};
+use tokio::sync::Semaphore;
 use tokio_tungstenite::tungstenite::Message;
 
 /// The last thing that a connection is sent when it is asked what it got.
@@ -25,6 +32,10 @@ const MARK: &str = "that is all";
 const SPOKEN: &str = "that was it";
 /// Longer than any lease here.
 const LONG: f64 = 61.0;
+/// How long a newcomer has to get to where it waits.
+const COMING: Duration = Duration::from_millis(100);
+/// How a row says that the newcomer came between the pause and the lease.
+const BETWEEN: &str = "in between";
 
 /// A frame as the corpus tells it.
 fn told(frame: &Object) -> Value {
@@ -129,6 +140,48 @@ impl Agent {
     }
 }
 
+/// A worker's connection that takes its time with the pause.
+struct Held {
+    worker: WorkerConn,
+    is_told: Arc<Semaphore>,
+    go_on: Arc<Semaphore>,
+}
+
+#[async_trait]
+impl WorkerSocket for Held {
+    async fn send_text(&self, payload: &str) -> Result<(), SocketError> {
+        let sent = self.worker.socket().send_text(payload).await;
+        if payload.contains("\"pause\"") {
+            self.is_told.add_permits(1);
+            self.go_on.acquire().await.unwrap().forget();
+        }
+        sent
+    }
+
+    async fn close(&self, code: u16, reason: &str) -> Result<(), SocketError> {
+        self.worker.socket().close(code, reason).await
+    }
+
+    fn tunnel(&self) -> Option<&dyn TunnelSender> {
+        self.worker.socket().tunnel()
+    }
+}
+
+/// Puts such a connection in the place of the one that stands. Returns it with
+/// what tells that it was told, and what lets it go on.
+fn hold(hub: &TermHub) -> (WorkerConn, Arc<Semaphore>, Arc<Semaphore>) {
+    let (is_told, go_on) = (Arc::new(Semaphore::new(0)), Arc::new(Semaphore::new(0)));
+    let mut state = hub.registry().get("s1").unwrap();
+    let held = WorkerConn::new(Held {
+        worker: state.worker_ws.take().unwrap(),
+        is_told: Arc::clone(&is_told),
+        go_on: Arc::clone(&go_on),
+    });
+    state.worker_ws = Some(held.clone());
+    hub.registry().put("s1", state);
+    (held, is_told, go_on)
+}
+
 /// The browser of an admin, and what it was told of workers and leases.
 struct Watcher {
     peer: Peer,
@@ -223,7 +276,10 @@ async fn case(row: &Value) -> Value {
         another: &another,
         hijack_id: String::new(),
     };
+    watcher.told.clear();
     let by_rest = row["taken"] == "rest";
+    // A tunnel is told nothing, so that nobody can come in between.
+    let between = (row["how"] == BETWEEN && first == "worker").then(|| hold(&hub));
     if by_rest {
         let body = json!({"owner": "me", "lease_s": 60});
         let path = "/worker/s1/hijack/acquire";
@@ -236,9 +292,15 @@ async fn case(row: &Value) -> Value {
     }
     let owner = if by_rest { "other" } else { "me" };
     let is_taken = |frame: &Object| frame["type"] == "hijack_state" && frame["owner"] == owner;
-    watcher.hears(is_taken).await;
+    if let Some((_, is_told, _)) = &between {
+        within(is_told.acquire()).await.unwrap().forget();
+    } else {
+        watcher.hears(is_taken).await;
+    }
     now["first_got"] = agent.got().await.into();
-    watcher.told.clear();
+    if row["how"] != BETWEEN {
+        watcher.told.clear();
+    }
 
     if row["how"] == "expired" {
         clock.set_monotonic(clock.monotonic() + LONG);
@@ -253,7 +315,17 @@ async fn case(row: &Value) -> Value {
         eventually("it is gone", || !hub.has_worker_socket("s1")).await;
     }
     if let Some(then) = row["then"].as_str() {
-        let next = Agent::connect(&server, then, &mut watcher).await;
+        let goes_on = async {
+            if let Some((held, _, go_on)) = &between {
+                tokio::time::sleep(COMING).await;
+                // It waits: a lease is told to whoever stands when it begins.
+                let stands = hub.registry().get("s1").unwrap().worker_ws;
+                assert_eq!(stands.as_ref(), Some(held));
+                assert!(!hub.check_still_hijacked("s1"));
+                go_on.add_permits(1);
+            }
+        };
+        let (next, ()) = tokio::join!(Agent::connect(&server, then, &mut watcher), goes_on);
         let before = std::mem::replace(&mut agent, next);
         now["then_got"] = agent.got().await.into();
         now["first_ended"] = if is_gone {
@@ -302,14 +374,28 @@ async fn case(row: &Value) -> Value {
     now
 }
 
+/// The reference lets a newcomer stand at once and tells it of the lease
+/// afterwards. Here it waits, and is told before it stands: everybody gets the
+/// same, in another order.
+fn in_any_order(mut row: Value) -> Value {
+    for name in ["then_got", "watcher_got"] {
+        let got = row[name].as_array_mut().unwrap();
+        got.sort_by_key(ToString::to_string);
+    }
+    row
+}
+
 #[tokio::test]
 async fn a_lease_outlives_whoever_it_was_taken_on() {
     let golden = golden("workerlease");
     let rows = golden["rows"].as_array().unwrap();
-    assert_eq!(rows.len(), 44);
+    assert_eq!(rows.len(), 48);
     let mut differ = Vec::new();
     for row in rows {
-        let now = case(row).await;
+        let (mut now, mut row) = (case(row).await, row.clone());
+        if row["how"] == BETWEEN {
+            (now, row) = (in_any_order(now), in_any_order(row));
+        }
         for (name, want) in row.as_object().unwrap() {
             if now[name] != *want {
                 let which = ["first", "taken", "how", "then", "says"].map(|key| &row[key]);

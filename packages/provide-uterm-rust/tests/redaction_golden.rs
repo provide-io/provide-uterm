@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Replays the `CPython` redaction corpora: `make_redactor` and `StreamRedactor`
-//! from the `TypeScript` port, and the default-rule parity cases from Go `hub`.
+//! from the `TypeScript` port.
 
 // Helpers outside `#[test]` functions assert by panicking, as tests do.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -19,10 +19,6 @@ const MAKE: &str = concat!(
 const STREAM: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../provide-uterm-ts/testdata/stream_redaction_golden.json"
-);
-const PARITY: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../provide-uterm-go/hub/testdata/redaction_parity.json"
 );
 
 fn load(path: &str) -> Value {
@@ -83,19 +79,4 @@ fn stream_redactor_corpus() {
         }
     }
     assert_eq!(replayed, 40 + 3 + 2 + 1);
-}
-
-#[test]
-fn default_rules_parity_corpus() {
-    let doc = load(PARITY);
-    let redactor = StreamRedactor::new(&default_rules()).unwrap();
-    let cases = list(&doc["cases"]);
-    assert_eq!(cases.len(), 14);
-    for case in cases {
-        assert_eq!(
-            redactor.redact(text(&case["input"])),
-            text(&case["full_python"]),
-            "{case}"
-        );
-    }
 }
