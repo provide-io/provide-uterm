@@ -17,6 +17,7 @@ import {
   ShellSessionConnector,
   type WorkerMessage,
 } from "./index.ts";
+import { pyTruthy } from "./overlay.ts";
 
 interface ConnectorsGolden {
   session_id: string;
@@ -333,5 +334,21 @@ describe("the registry", () => {
     expect(original).toBeInstanceOf(ShellSessionConnector);
     registerConnector("shell", (sessionId, displayName) => new ShellSessionConnector(sessionId, displayName));
     expect(buildConnector("w9", "name", "shell", {})).toBeInstanceOf(ShellSessionConnector);
+  });
+});
+
+describe("a setting counts as set", () => {
+  it.each([
+    [{ a: 1 }, true],
+    [["a"], true],
+    [{}, false],
+    [[], false],
+    ["", false],
+    [0, false],
+    [null, false],
+    [undefined, false],
+    ["no", true],
+  ])("as Python counts it: %j", (value, isTrue) => {
+    expect(pyTruthy(value)).toBe(isTrue);
   });
 });
