@@ -35,11 +35,11 @@ public sealed class InputPolicyTests
         });
         var worker = new RecordingWorker();
         s.Hub.Conn.RegisterWorker("demo", worker);
-        Lease(s.Hub, "h1");
+        Lease(s.Hub, "a1");
         return (s, worker, s.Http(s.Token("alice", "admin")));
     }
 
-    private static Task<(int Status, JsonElement Body)> TypeAsync(HttpClient http, string keys, string id = "h1") =>
+    private static Task<(int Status, JsonElement Body)> TypeAsync(HttpClient http, string keys, string id = "a1") =>
         SendAsync(http, "POST", $"/worker/demo/hijack/{id}/send", JsonSerializer.Serialize(new { keys }));
 
     [Fact]
@@ -51,7 +51,7 @@ public sealed class InputPolicyTests
             await using var server = s;
             using var http = alice;
             using var admin = s.Http(s.AdminToken);
-            var id = "h1";
+            var id = "a1";
             foreach (var step in row.GetProperty("steps").EnumerateArray())
             {
                 var name = Text(row, "name") + ": " + step.GetRawText();
@@ -64,7 +64,7 @@ public sealed class InputPolicyTests
                 }
                 else if (action == "retake")
                 {
-                    id = Lease(s.Hub, "h2").HijackId;
+                    id = Lease(s.Hub, "a2").HijackId;
                 }
                 else
                 {
@@ -95,9 +95,10 @@ public sealed class InputPolicyTests
         Assert.Equal(200, (await TypeAsync(http, "ls\n")).Status);
         Assert.Equal(["ls\n"], worker.Inputs);
 
-        Assert.Equal(404, (await TypeAsync(http, "ls\n", "h9")).Status);
+        Assert.Equal(422, (await TypeAsync(http, "ls\n", "h9")).Status);
+        Assert.Equal(404, (await TypeAsync(http, "ls\n", "a9")).Status);
         s.Hub.Registry.Get("demo")!.WorkerWs = null;
-        Lease(s.Hub, "h1");
+        Lease(s.Hub, "a1");
         Assert.Equal((409, "No worker connected for this session."), await ErrorAsync(TypeAsync(http, "ls\n")));
 
         static async Task<(int, string?)> ErrorAsync(Task<(int Status, JsonElement Body)> sent)
@@ -124,7 +125,7 @@ public sealed class InputPolicyTests
     public async Task A_lease_lost_while_the_policy_decides_types_nothing(string action, string keys)
     {
         TermHub? hub = null;
-        var (s, worker, http) = await StartAsync(new MeddlingGate(action, () => Lease(hub!, "h2")));
+        var (s, worker, http) = await StartAsync(new MeddlingGate(action, () => Lease(hub!, "a2")));
         await using var server = s;
         hub = s.Hub;
         Assert.Equal(404, (await TypeAsync(http, keys)).Status);
@@ -145,7 +146,7 @@ public sealed class InputPolicyTests
         await using var server = s;
         var worker = new RecordingWorker();
         s.Hub.Conn.RegisterWorker("demo", worker);
-        Lease(s.Hub, "h1");
+        Lease(s.Hub, "a1");
         using var http = s.Http(s.Token("alice", "admin"));
 
         Assert.Equal(202, (await TypeAsync(http, "sudo id\n")).Status);
@@ -276,10 +277,10 @@ public sealed class InputPolicyTests
         var hub = new TermHub();
         var worker = new ClosingWorker();
         hub.Conn.RegisterWorker("closing", worker);
-        Assert.True((await hub.TryAcquireRestHijackAsync("closing", "alice", 60, "h1", hub.Clock.Monotonic())).Ok);
+        Assert.True((await hub.TryAcquireRestHijackAsync("closing", "alice", 60, "a1", hub.Clock.Monotonic())).Ok);
         worker.ClosesOnInput = true;
 
-        Assert.False((await hub.Conn.SendRestInputAsync("closing", "h1", "ls")).Ok);
+        Assert.False((await hub.Conn.SendRestInputAsync("closing", "a1", "ls")).Ok);
     }
 
     private sealed class ClosingWorker : IAbortableBrowserWs
