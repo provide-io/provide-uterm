@@ -55,6 +55,34 @@ class Principal:
         """Whether the caller holds a tunnel link and did not sign in."""
         return self.link is not None and self.link.subject_id == self.subject_id
 
+    def names_session(self, session_id: str) -> bool:
+        """Whether this is a grant for that one session: a share or control link, or an admin of it alone."""
+        return self.admin_session_scope == session_id or self.subject_id.startswith(f"share:{session_id}:")
+
+
+def identity_of(principal: Any) -> str | None:
+    """Who *principal* is among the people of every tenant, or ``None`` when that is not known.
+
+    A name means somebody within a tenant alone. No tenant has a slash in it,
+    so the first one ends the tenant, which is empty for whoever has none.
+    """
+    subject = getattr(principal, "subject_id", None)
+    return None if subject is None else identity_in(getattr(principal, "tenant_id", None), subject)
+
+
+def identity_in(tenant_id: str | None, subject_id: str) -> str:
+    """The person of that name in that tenant; see :func:`identity_of`."""
+    return f"{tenant_id or ''}/{subject_id}"
+
+
+def only_watches(ws: Any) -> bool:
+    """Whether the browser is there to watch a public session of a tenant that its person is not of.
+
+    Set when its role is resolved. It gets the terminal, and neither meets the
+    people in the session nor hears what they are about to do.
+    """
+    return getattr(getattr(ws, "state", None), "uterm_only_watches", False) is True
+
 
 @runtime_checkable
 class IdentityProvider(Protocol):

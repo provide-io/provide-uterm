@@ -423,6 +423,7 @@ class SessionRegistry:
                 None if payload.get("recording_enabled") is None else bool(payload.get("recording_enabled"))
             ),
             owner=(None if payload.get("owner") is None else str(payload.get("owner"))),
+            tenant_id=payload.get("tenant_id"),
             visibility=visibility_raw,
             ephemeral=bool(payload.get("ephemeral")),
         )
@@ -440,8 +441,7 @@ class SessionRegistry:
                 self._sessions[session.session_id] = session
                 runtime = self._runtime_for(session)
         finally:
-            # However this ended, a cancelled wait for the lock included.
-            self._release_mine(session.session_id, reservation)
+            self._release_mine(session.session_id, reservation)  # However this ended, cancelled included.
         await self._save_definition(session)
         if session.auto_start:
             await runtime.start()

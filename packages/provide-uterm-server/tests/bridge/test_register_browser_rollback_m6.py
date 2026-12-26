@@ -55,12 +55,12 @@ async def test_register_browser_rolls_back_count_when_resume_create_raises() -> 
 
     hub._resume_store.create = _boom  # type: ignore[union-attr,method-assign]
 
-    assert hub._principal_browser_counts.get("alice", 0) == 0
+    assert hub._principal_browser_counts.get("/alice", 0) == 0
     with pytest.raises(RuntimeError, match="simulated sqlite IO error"):
         await hub.register_browser("w1", ws, "viewer")
 
     # Rolled back: count back to 0, ws not tracked.
-    assert hub._principal_browser_counts.get("alice", 0) == 0, "quota leaked on resume-create failure"
+    assert hub._principal_browser_counts.get("/alice", 0) == 0, "quota leaked on resume-create failure"
     assert ws not in hub._ws_principal
 
 
@@ -80,13 +80,13 @@ async def test_register_browser_no_lockout_after_repeated_create_failures() -> N
         with pytest.raises(RuntimeError):
             await hub.register_browser("w1", ws, "viewer")
 
-    assert hub._principal_browser_counts.get("alice", 0) == 0, "repeated failures must not accumulate quota"
+    assert hub._principal_browser_counts.get("/alice", 0) == 0, "repeated failures must not accumulate quota"
 
     # And a subsequent successful register still works (not spuriously rejected).
     ok_ws = _PrincipalWS("alice")
     hub._resume_store.create = InMemoryResumeStore().create  # type: ignore[union-attr,method-assign]
     state = await hub.register_browser("w1", ok_ws, "viewer")
-    assert hub._principal_browser_counts.get("alice", 0) == 1
+    assert hub._principal_browser_counts.get("/alice", 0) == 1
     assert state["resume_token"] is not None
 
 
@@ -98,7 +98,7 @@ async def test_register_browser_rollback_leaves_other_connections_counted() -> N
     # First connection succeeds → count is 1.
     ws1 = _PrincipalWS("carol")
     await hub.register_browser("w1", ws1, "viewer")
-    assert hub._principal_browser_counts.get("carol", 0) == 1
+    assert hub._principal_browser_counts.get("/carol", 0) == 1
 
     # Second connection raises in create → its increment (to 2) is rolled back to 1,
     # NOT popped to 0 — the first connection must remain counted.
@@ -110,9 +110,9 @@ async def test_register_browser_rollback_leaves_other_connections_counted() -> N
     with pytest.raises(RuntimeError):
         await hub.register_browser("w1", ws2, "viewer")
 
-    assert hub._principal_browser_counts.get("carol", 0) == 1, "rollback must not drop the surviving connection"
+    assert hub._principal_browser_counts.get("/carol", 0) == 1, "rollback must not drop the surviving connection"
     assert ws2 not in hub._ws_principal
-    assert hub._ws_principal[ws1] == "carol"
+    assert hub._ws_principal[ws1] == "/carol"
 
 
 @pytest.mark.asyncio
@@ -145,10 +145,10 @@ async def test_register_browser_happy_path_increments_then_disconnect_decrements
     ws = _PrincipalWS("bob")
 
     state = await hub.register_browser("w1", ws, "viewer")
-    assert hub._principal_browser_counts.get("bob", 0) == 1
-    assert hub._ws_principal[ws] == "bob"
+    assert hub._principal_browser_counts.get("/bob", 0) == 1
+    assert hub._ws_principal[ws] == "/bob"
     assert state["resume_token"] is not None
 
     await hub.cleanup_browser_disconnect("w1", ws, owned_hijack=False)
-    assert hub._principal_browser_counts.get("bob", 0) == 0
+    assert hub._principal_browser_counts.get("/bob", 0) == 0
     assert ws not in hub._ws_principal

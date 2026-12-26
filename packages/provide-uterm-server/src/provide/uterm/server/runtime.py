@@ -207,6 +207,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
             recording_enabled=self._recording_enabled(),
             recording_available=self._recording_enabled(),
             owner=self.definition.owner,
+            tenant_id=self.definition.tenant_id,
             visibility=self.definition.visibility,
             stopped_at=self._stopped_at,
             last_error=self._last_error,

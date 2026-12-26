@@ -39,6 +39,8 @@ from fastapi.responses import JSONResponse
 
 from provide.uterm.server.registry import SessionValidationError
 
+from .tenant_helpers import authz_in_tenant
+
 MODULE = "provide.uterm.server.routes.pam_events"
 
 
@@ -49,11 +51,11 @@ def _handler() -> Any:
 
 
 def _principal(subject_id: str = "alice", roles: tuple[str, ...] = ()) -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id, roles=set(roles))
+    return SimpleNamespace(tenant_id=None, subject_id=subject_id, roles=set(roles))
 
 
 def _authz(*, can_create: bool = True, admin: bool = False) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.can_create_session = AsyncMock(return_value=can_create)
     az.is_admin = AsyncMock(return_value=admin)
     return az
@@ -367,6 +369,7 @@ class TestIngestOpen:
             "tags": ["pam", "enforce", "alice"],
             "recording_enabled": False,
             "owner": "alice",
+            "tenant_id": None,
             "visibility": "operator",
         }
         assert result == {"ok": True, "session_id": "pam-alice-3", "action": "created"}

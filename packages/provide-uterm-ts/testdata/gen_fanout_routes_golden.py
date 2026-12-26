@@ -45,6 +45,7 @@ from fastapi.responses import JSONResponse
 from provide.uterm.server.bridge.fanout import _routes as routes_module
 from provide.uterm.server.bridge.fanout._controller import FanOutGroupRejectedError
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes.websockets_browser import dispatch_browser_event
 
 OUT = Path(__file__).with_name("fanout_routes_golden.json")
@@ -67,7 +68,7 @@ class FakeRequest:
     """Stands in for the FastAPI request the handlers read."""
 
     def __init__(self, principal: str, body: dict[str, Any] | None, *, readable: set[str] | None = None) -> None:
-        self.state = SimpleNamespace(uterm_principal=SimpleNamespace(subject_id=principal))
+        self.state = SimpleNamespace(uterm_principal=Principal(principal, tenant_id="acme"))
         self._body = {} if body is None else body
         known = {"w1", "w2", "w3", "secret"} if readable is None else readable | {"secret"}
         allowed = {"w1", "w2", "w3"} if readable is None else readable
@@ -78,6 +79,10 @@ class FakeRequest:
         async def can_read_session(_principal: Any, session_def: Any) -> bool:
             return session_def.worker_id in allowed
 
+        # Whose tenant a session is of is pinned by the corpus tenantaccess.
+        async def always(*_: Any) -> bool:
+            return True
+
         # Every route rejects non-admins before doing anything else; the
         # boundary itself is pinned by hand-written tests on both sides, so
         # the corpus records the admin's view of each route's shaping.
@@ -86,7 +91,9 @@ class FakeRequest:
 
         self.app = SimpleNamespace(
             state=SimpleNamespace(
-                uterm_authz=SimpleNamespace(can_read_session=can_read_session, is_admin=is_admin),
+                uterm_authz=SimpleNamespace(
+                    can_read_session=can_read_session, is_admin=is_admin, can_know_of=always, belongs=always
+                ),
                 uterm_registry=SimpleNamespace(get_definition=get_definition),
             )
         )
@@ -193,7 +200,7 @@ async def _call(handler: Any, request: FakeRequest, **kwargs: Any) -> dict[str, 
 
 async def _send_over_socket(hub: Any, group_id: str, data: str) -> None:
     """Send to a group as a browser does, by a `fanout_send` frame."""
-    state = SimpleNamespace(uterm_principal=SimpleNamespace(subject_id=PRINCIPAL))
+    state = SimpleNamespace(uterm_principal=Principal(PRINCIPAL, tenant_id="acme"))
     app = SimpleNamespace(state=SimpleNamespace(uterm_authz=SimpleNamespace(is_admin=AsyncMock(return_value=True))))
     browser = SimpleNamespace(state=state, app=app, send_text=AsyncMock())
     frame = SimpleNamespace(control={"type": "fanout_send", "group_id": group_id, "data": data})

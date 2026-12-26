@@ -116,7 +116,7 @@
   },
   "create_defaults": {
     "group": {
-      "created_by": "operator@example.org",
+      "created_by": "acme/operator@example.org",
       "divergence_threshold": 0.8,
       "error_pattern": null,
       "grants": [],
@@ -146,7 +146,7 @@
   },
   "create_full": {
     "group": {
-      "created_by": "operator@example.org",
+      "created_by": "acme/operator@example.org",
       "divergence_threshold": 0.5,
       "error_pattern": "ERROR",
       "grants": [],
@@ -226,8 +226,8 @@
   "grant_default_call": [
     "grant_access",
     "<uuid>",
-    "",
-    "operator@example.org"
+    "acme/",
+    "acme/operator@example.org"
   ],
   "list": {
     "body": [
@@ -249,9 +249,9 @@
     },
     "grant": {
       "body": {
-        "detail": "request body must be a JSON object"
+        "error": "only the group creator can grant access"
       },
-      "status": 422
+      "status": 403
     },
     "send": {
       "body": {

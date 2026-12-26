@@ -443,7 +443,7 @@ async def test_successful_acquire_returns_the_exact_body_and_side_effects() -> N
         (WID, "hijack_acquired", {"hijack_id": FIXED_HIJACK_ID, "owner": "dashboard", "lease_s": 42})
     ]
     assert hub.broadcast_calls == [WID]
-    assert hub.try_acquire_calls == [{**EXPECTED_TRY_ACQUIRE_CALL, "acquired_by": "alice-1"}]
+    assert hub.try_acquire_calls == [{**EXPECTED_TRY_ACQUIRE_CALL, "acquired_by": "/alice-1"}]
     assert hub.release_calls == []
 
 

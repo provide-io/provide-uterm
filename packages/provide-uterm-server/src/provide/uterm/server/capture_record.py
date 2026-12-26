@@ -40,6 +40,7 @@ from typing import Any, TypeGuard
 from pydantic import ValidationError
 
 from provide.uterm.json_nesting import loads
+from provide.uterm.server.api_keys import canonical_tenant_id
 from provide.uterm.server.config_schema import SessionDefinition
 
 #: The file format; a file naming a newer one is not read. A change no
@@ -49,7 +50,7 @@ FORMAT_VERSION = 1
 
 #: The definition's keys a file must have. Their defaults would change what a
 #: session connects to and who may read it, so a file without one is refused.
-REQUIRED_KEYS = ("session_id", "connector_type", "connector_config", "owner", "visibility")
+REQUIRED_KEYS = ("session_id", "connector_type", "connector_config", "owner", "tenant_id", "visibility")
 
 #: The largest file read or written. A screen is a few tens of KiB and the
 #: scrollback at most ``previous_scrollback_lines`` rows of one; this bounds
@@ -105,6 +106,7 @@ _SESSION_FIELDS: dict[str, Any] = {
     "recording_enabled": lambda v: v is None or isinstance(v, bool),
     "created_at": lambda v: isinstance(v, str) and _RFC3339.match(v) is not None,
     "owner": lambda v: v is None or isinstance(v, str),
+    "tenant_id": lambda v: v is None or (isinstance(v, str) and canonical_tenant_id(v) == v),
     "visibility": lambda v: v in ("public", "operator", "private"),
     "ephemeral": lambda v: isinstance(v, bool),
     "presence": lambda v: isinstance(v, bool),
@@ -158,6 +160,7 @@ class CaptureRecord:
             "id": self.session_id,
             "display_name": self.definition.display_name,
             "owner": self.definition.owner,
+            "tenant_id": self.definition.tenant_id,
             "ended_at": self.ended_at,
             "cols": self.cols,
             "rows": self.rows,

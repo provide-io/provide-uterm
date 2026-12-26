@@ -32,6 +32,7 @@ from provide.uterm.server.authorization import (
     ShareViewerRevocationsFullError,
     ShareViewerSubjectRevocationsFullError,
 )
+from provide.uterm.server.bridge.identity import identity_of
 from provide.uterm.server.routes._helpers import (
     SessionId,
     authz,
@@ -185,7 +186,8 @@ async def _revoke_session(request: Request, session_id: str) -> float:
     az = authz(request)
     # The embedder's service token is a global admin and revokes for everyone,
     # so only other callers are held to a per-principal share of the table.
-    revoker = None if await az.is_admin(p) else p.subject_id
+    # An admin of a tenant is one of them: the table is the whole server's.
+    revoker = None if p.tenant_id is None and await az.is_admin(p) else identity_of(p)
     evicted: list[str] = []
     try:
         revoked_at = az.revoke_share_viewers(session_id, revoker=revoker, on_evict=evicted.append)

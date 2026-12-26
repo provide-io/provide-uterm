@@ -31,6 +31,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
+from .tenant_helpers import authz_in_tenant
+
 MODULE = "provide.uterm.server.routes.sessions"
 _SID = "s-1"
 
@@ -42,11 +44,11 @@ def _handler(name: str) -> Any:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id=None, subject_id=subject_id, roles=set())
 
 
 def _authz(*, admin: bool = True) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.is_admin = AsyncMock(return_value=admin)
     az.can_create_session = AsyncMock(return_value=True)
     az.can_use_connector = AsyncMock(side_effect=lambda _p, connector_type: connector_type != "ushell")
@@ -221,7 +223,7 @@ class TestModuleLevelHelpers:
         req = _request(
             registry=_registry(),
             authz_obj=_authz(admin=False),
-            principal=SimpleNamespace(subject_id="mallory", roles={"admin"}),
+            principal=SimpleNamespace(tenant_id=None, subject_id="mallory", roles={"admin"}),
         )
 
         assert await authorize_session_route_roles(req, ("admin",)) is False
@@ -233,7 +235,7 @@ class TestModuleLevelHelpers:
         req = _request(
             registry=_registry(),
             authz_obj=az,
-            principal=SimpleNamespace(subject_id="op", roles={"operator"}),
+            principal=SimpleNamespace(tenant_id=None, subject_id="op", roles={"operator"}),
         )
 
         assert await authorize_session_route_roles(req, ("operator",)) is True
@@ -245,7 +247,7 @@ class TestModuleLevelHelpers:
         req = _request(
             registry=_registry(),
             authz_obj=_authz(admin=False),
-            principal=SimpleNamespace(subject_id="v", roles={"viewer"}),
+            principal=SimpleNamespace(tenant_id=None, subject_id="v", roles={"viewer"}),
         )
 
         assert await authorize_session_route_roles(req, ("operator",)) is False
@@ -259,7 +261,7 @@ class TestModuleLevelHelpers:
         req = _request(
             registry=_registry(),
             authz_obj=_authz(admin=True),
-            principal=SimpleNamespace(subject_id="root", roles=set()),
+            principal=SimpleNamespace(tenant_id=None, subject_id="root", roles=set()),
         )
 
         assert await authorize_session_route_roles(req, ("admin", "operator")) is False
@@ -270,7 +272,7 @@ class TestModuleLevelHelpers:
         req = _request(
             registry=_registry(),
             authz_obj=_authz(admin=True),
-            principal=SimpleNamespace(subject_id="root", roles={"operator"}),
+            principal=SimpleNamespace(tenant_id=None, subject_id="root", roles={"operator"}),
         )
 
         assert await authorize_session_route_roles(req, ("admin", "operator")) is True
@@ -281,7 +283,7 @@ class TestModuleLevelHelpers:
         req = _request(
             registry=_registry(),
             authz_obj=_authz(admin=False),
-            principal=SimpleNamespace(subject_id="op", roles={"operator"}),
+            principal=SimpleNamespace(tenant_id=None, subject_id="op", roles={"operator"}),
         )
 
         assert await authorize_session_route_roles(req, ("admin", "operator")) is False

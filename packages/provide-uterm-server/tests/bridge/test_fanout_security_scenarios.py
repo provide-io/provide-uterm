@@ -22,7 +22,7 @@ from provide.uterm.server.bridge.fanout._models import FanOutGroup, FanOutResult
 from provide.uterm.server.bridge.fanout._store import InMemoryFanOutStore
 from provide.uterm.server.bridge.hub import EventBus, TermHub
 from provide.uterm.server.bridge.hub.ext import PolicyContext, PolicyDecision
-from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.server.bridge.identity import Principal, identity_in
 from provide.uterm.server.config_schema_session import SessionDefinition
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -225,9 +225,9 @@ async def _build(
             group_id=group_data["id"],
             name="fixture-group",
             worker_ids=list(group_data["members"]),
-            created_by=group_data["creator"],
+            created_by=identity_in(None, group_data["creator"]),
             created_at=time.time(),
-            grants=list(group_data["grants"]),
+            grants=[identity_in(None, grantee) for grantee in group_data["grants"]],
             quiesce_ms=1,
             max_response_ms=input_data.get("max_response_ms", DEFAULT_MAX_RESPONSE_MS),
         ),

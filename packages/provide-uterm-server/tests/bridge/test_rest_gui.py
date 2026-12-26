@@ -27,6 +27,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.bridge.routes import rest_gui
 from provide.uterm.server.bridge.routes.rest_gui import register_gui_routes
@@ -424,13 +425,18 @@ class TestScreenshot:
     async def test_the_lease_is_its_owners(self) -> None:
         """Knowing the hijack id is not enough to read somebody else's console."""
         st = WorkerTermState(graphical_session=MemoryGraphicalSession(4, 3))
-        lease = SimpleNamespace(lease_expires_at=time.monotonic() + 60, acquired_by="alice")
+        lease = SimpleNamespace(lease_expires_at=time.monotonic() + 60, acquired_by="acme/alice")
         ep = _endpoint(_hub(rest_session=lease, worker_state=st), SHOT)
-        for caller in (SimpleNamespace(subject_id="bob"), None):
+        for caller in (
+            Principal("bob", tenant_id="acme"),
+            Principal("alice", tenant_id="globex"),
+            Principal("alice"),
+            None,
+        ):
             resp = await ep(_FakeRequest(principal=caller), WID, HID)
             assert _status(resp) == 403
             assert _body(resp) == {"error": "hijack lease not owned by caller"}
-        assert (await ep(_FakeRequest(principal=SimpleNamespace(subject_id="alice")), WID, HID))["ok"] is True
+        assert (await ep(_FakeRequest(principal=Principal("alice", tenant_id="acme")), WID, HID))["ok"] is True
 
     async def test_success_returns_png(self) -> None:
         st = WorkerTermState(graphical_session=MemoryGraphicalSession(4, 3))

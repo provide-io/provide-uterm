@@ -68,8 +68,43 @@ The columns map to:
 | Command approval workflow (dangerous-command gate) | ✅ | Buffered hold + resume implemented; webhook approval delegated. |
 | Webhook-IdP response-signature verification | ✅ | `WebhookIdentityProvider` verifies the IdP response HMAC by default (`auth.webhook_idp_require_signed_response=true`); fails closed at config-load without a secret. |
 | Webhook-IdP response replay protection | ✅ | Always-on bounded per-instance replay cache, plus optional per-request nonce binding (`auth.webhook_idp_require_response_nonce`, default off). |
+| Sessions belong to a tenant | ✅ | Whoever is of a tenant reaches the sessions, connection profiles, ended sessions, held commands and fan-out groups of that tenant alone, the admins of it included; see [below](#sessions-belong-to-a-tenant). Asked ahead of the authorization provider, so none can let anybody else in (`AuthorizationService.belongs`). |
 | Admin-only connector | ✅ | Whatever `ushell` fetches, it fetches with the server's own reach. Only an admin makes, sees, watches or drives such a session, whoever owns it and whatever its visibility; a tunnel link never opens one (`AuthorizationService.can_use_connector`). |
 | `ushell` egress / SSRF filtering | Optional | `security.ushell_block_private_addresses` (default off: an admin reaches whatever the server does) keeps `fetch`, `render` and `cast` to the internet: loopback, private, link-local and metadata addresses are refused, for every address a name resolves to and for each redirect, and the requests leave through `security.egress_proxy_url` if it is set. In a cloud the metadata address (`169.254.169.254`) hands out the credentials of the machine to whoever asks from it, so switch the setting on there. See `conformance/EGRESS_GUARD.md` §8. |
+
+### Sessions belong to a tenant
+
+A session and a connection profile store the `tenant_id` of whoever makes them.
+The server sets it, from the sign-in (`auth.jwt_tenant_claim`,
+`auth.tenant_header`, an API key's tenant, or `tenant_id` in the answer of an
+identity webhook); a request that names one is refused with 422.
+
+- A name means somebody within a tenant: an owner is the same subject of the
+  same tenant. So are the holder of a lease, whoever a connection counts for,
+  and the maker of a fan-out group and those it is granted to.
+- Whoever has a tenant reaches what is of it, and nothing else, whatever their
+  role and whatever a session's visibility: `operator` means the operators of
+  the tenant, and `shared` everybody of it.
+- Whoever has none reaches what has none. An **admin without a tenant**
+  administers the whole server. Give nobody the role without a tenant who is
+  the admin of one tenant.
+- A `public` session may be watched by anybody: its state, screen and events,
+  its pages and its terminal, as a viewer. Whoever is not of its tenant gets no
+  recording of it, starts nothing in it, and is not among those who are present:
+  neither side sees the other.
+- A share or control link, and a token made for a share of one session
+  (`share:{session}:...`), are good for that session in any tenant.
+- What somebody does not reach is answered like an id that there is not (404,
+  or for a terminal socket `insufficient privileges`), so an answer does not
+  say that there is one in another tenant. The exception is making a session
+  under an id that is taken: ids are one namespace, and that is a 409.
+- Sessions of the config file take an optional `tenant_id`, and those of PAM
+  logins that of `pam.tenant_id`. Without it they belong to no tenant: people
+  with one do not reach them, unless they are public.
+- A worker that no session describes is of no tenant.
+
+`packages/provide-uterm-ts/testdata/tenantaccess_golden.json` has what each
+person gets at every door; every implementation is held to it.
 
 ## 4. Transport security
 

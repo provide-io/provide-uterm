@@ -29,6 +29,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
+from .tenant_helpers import authz_in_tenant
+
 MODULE = "provide.uterm.server.routes.tunnels"
 _TID = "tunnel-abc123"
 _NOW = 2_000_000.0
@@ -52,7 +54,7 @@ def _config(*, token_ttl_s: int = _TTL, ip_binding: bool = False, public_base_ur
 
 
 def _authz(*, admin: bool = False, owner: bool = False) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.is_admin = AsyncMock(return_value=admin)
     az.is_owner = AsyncMock(return_value=owner)
     return az
@@ -83,7 +85,7 @@ def _request(
         uterm_tunnel_tokens=tokens,
         uterm_tunnel_invites=invites,
     )
-    req.state = SimpleNamespace(uterm_principal=SimpleNamespace(subject_id=subject_id))
+    req.state = SimpleNamespace(uterm_principal=SimpleNamespace(tenant_id=None, subject_id=subject_id))
     req.base_url = base_url
     req.client = SimpleNamespace(host=client_host) if client_host is not None else None
     return req

@@ -64,13 +64,13 @@ def test_mid_handshake_raise_does_not_leak_quota() -> None:
 
     client = _counted_router_client(hub)
 
-    assert hub._principal_browser_counts.get("alice", 0) == 0
+    assert hub._principal_browser_counts.get("/alice", 0) == 0
     # The handler raises mid-handshake; the WS closes. We tolerate the close.
     with contextlib.suppress(Exception), client.websocket_connect("/ws/browser/w1/term"):
         pass
 
     # No leak: count is back to its pre-connect value.
-    assert hub._principal_browser_counts.get("alice", 0) == 0, "browser quota leaked on mid-handshake failure"
+    assert hub._principal_browser_counts.get("/alice", 0) == 0, "browser quota leaked on mid-handshake failure"
 
 
 def test_no_lockout_after_repeated_mid_handshake_failures() -> None:
@@ -88,7 +88,7 @@ def test_no_lockout_after_repeated_mid_handshake_failures() -> None:
         with contextlib.suppress(Exception), client.websocket_connect("/ws/browser/w1/term"):
             pass
 
-    assert hub._principal_browser_counts.get("alice", 0) == 0, "repeated failures must not accumulate quota"
+    assert hub._principal_browser_counts.get("/alice", 0) == 0, "repeated failures must not accumulate quota"
 
 
 def test_normal_connect_still_counts_and_decrements() -> None:
@@ -101,7 +101,7 @@ def test_normal_connect_still_counts_and_decrements() -> None:
         ws.receive_text()
         ws.receive_text()
         # Mid-session: the principal is counted.
-        assert hub._principal_browser_counts.get("alice", 0) == 1
+        assert hub._principal_browser_counts.get("/alice", 0) == 1
 
     # After clean disconnect the finally decremented the count (key removed).
-    assert hub._principal_browser_counts.get("alice", 0) == 0
+    assert hub._principal_browser_counts.get("/alice", 0) == 0

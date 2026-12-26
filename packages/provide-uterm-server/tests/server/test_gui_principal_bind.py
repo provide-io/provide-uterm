@@ -24,7 +24,7 @@ def _request(subject: str | None) -> Request:
     }
     req = Request(scope)
     if subject is not None:
-        req.state.uterm_principal = MagicMock(subject_id=subject)
+        req.state.uterm_principal = MagicMock(subject_id=subject, tenant_id="acme")
     else:
         req.state.uterm_principal = None
     return req
@@ -34,7 +34,7 @@ def _request(subject: str | None) -> Request:
 async def test_gui_inject_forbidden_for_non_owner() -> None:
     hub = MagicMock()
     hs = MagicMock()
-    hs.acquired_by = "alice"
+    hs.acquired_by = "acme/alice"
     hub.get_rest_session = AsyncMock(return_value=hs)
     st = MagicMock()
     st.graphical_session = object()
@@ -48,7 +48,7 @@ async def test_gui_inject_forbidden_for_non_owner() -> None:
 async def test_gui_inject_allowed_for_owner() -> None:
     hub = MagicMock()
     hs = MagicMock()
-    hs.acquired_by = "alice"
+    hs.acquired_by = "acme/alice"
     hub.get_rest_session = AsyncMock(return_value=hs)
     gui = object()
     st = MagicMock()

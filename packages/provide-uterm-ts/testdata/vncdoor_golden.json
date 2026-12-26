@@ -11,6 +11,8 @@
       "lease": "live",
       "lease_of": "root",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": true,
       "close": [
         1013,
@@ -29,6 +31,8 @@
       "lease": "live",
       "lease_of": "alice",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -47,6 +51,8 @@
       "lease": "live",
       "lease_of": "bob",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -65,6 +71,8 @@
       "lease": "live",
       "lease_of": "eve",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -79,6 +87,8 @@
       "lease": "live",
       "lease_of": null,
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         401,
@@ -97,6 +107,8 @@
       "lease": "live",
       "lease_of": "root",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": true,
       "close": [
         1013,
@@ -115,6 +127,8 @@
       "lease": "live",
       "lease_of": "alice",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -133,6 +147,8 @@
       "lease": "live",
       "lease_of": "bob",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -151,6 +167,8 @@
       "lease": "live",
       "lease_of": "eve",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -165,6 +183,8 @@
       "lease": "live",
       "lease_of": null,
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -183,6 +203,8 @@
       "lease": "live",
       "lease_of": "root",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": true,
       "close": [
         1013,
@@ -201,6 +223,8 @@
       "lease": "live",
       "lease_of": "alice",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": true,
       "close": [
         1013,
@@ -219,6 +243,8 @@
       "lease": "live",
       "lease_of": "bob",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": true,
       "close": [
         1013,
@@ -237,6 +263,8 @@
       "lease": "live",
       "lease_of": "eve",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -251,6 +279,8 @@
       "lease": "live",
       "lease_of": null,
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -269,6 +299,8 @@
       "lease": "expired",
       "lease_of": "root",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -287,6 +319,8 @@
       "lease": "none",
       "lease_of": "root",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -305,6 +339,8 @@
       "lease": "live",
       "lease_of": "alice",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -323,6 +359,8 @@
       "lease": "live",
       "lease_of": null,
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": true,
       "close": [
         1013,
@@ -341,6 +379,8 @@
       "lease": "live",
       "lease_of": "alice",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -361,6 +401,8 @@
       "lease": "live",
       "lease_of": "root",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -381,6 +423,8 @@
       "lease": "live",
       "lease_of": "root",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -402,6 +446,8 @@
       "lease": "live",
       "lease_of": "root",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": true,
       "close": [
         1013,
@@ -422,6 +468,8 @@
       "lease": "live",
       "lease_of": "root",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": true,
       "close": [
         1013,
@@ -442,6 +490,8 @@
       "lease": "live",
       "lease_of": "bob",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -462,6 +512,8 @@
       "lease": "live",
       "lease_of": "bob",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": true,
       "close": [
         1013,
@@ -480,6 +532,8 @@
       "lease": "live",
       "lease_of": "root",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -498,6 +552,8 @@
       "lease": "live",
       "lease_of": "bob",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -516,6 +572,8 @@
       "lease": "none",
       "lease_of": "bob",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -534,6 +592,8 @@
       "lease": "live",
       "lease_of": "alice",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -552,6 +612,8 @@
       "lease": "none",
       "lease_of": "eve",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -570,6 +632,8 @@
       "lease": "none",
       "lease_of": "root",
       "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -587,10 +651,255 @@
       "session": true,
       "lease": "live",
       "lease_of": "root",
+      "policy": null,
+      "session_tenant": "acme",
+      "lease_tenant": "globex",
+      "dialled": false,
+      "close": [
+        1008,
+        "hijack lease not owned by caller"
+      ],
+      "attach": 200
+    },
+    {
+      "who": {
+        "subject": "root",
+        "role": "admin",
+        "scopes": []
+      },
+      "link": null,
+      "session": true,
+      "lease": "live",
+      "lease_of": "root",
+      "policy": null,
+      "session_tenant": "globex",
+      "lease_tenant": "acme",
+      "dialled": false,
+      "close": [
+        1008,
+        "insufficient privileges"
+      ],
+      "attach": 404
+    },
+    {
+      "who": {
+        "subject": "alice",
+        "role": "operator",
+        "scopes": []
+      },
+      "link": null,
+      "session": true,
+      "lease": "live",
+      "lease_of": "alice",
+      "policy": null,
+      "session_tenant": "globex",
+      "lease_tenant": "acme",
+      "dialled": false,
+      "close": [
+        1008,
+        "insufficient privileges"
+      ],
+      "attach": 404
+    },
+    {
+      "who": {
+        "subject": "root",
+        "role": "admin",
+        "scopes": []
+      },
+      "link": "control",
+      "session": true,
+      "lease": "live",
+      "lease_of": "root",
+      "policy": null,
+      "session_tenant": "globex",
+      "lease_tenant": "acme",
+      "dialled": true,
+      "close": [
+        1013,
+        "upstream unavailable"
+      ],
+      "attach": 404
+    },
+    {
+      "who": {
+        "subject": "alice",
+        "role": "operator",
+        "scopes": []
+      },
+      "link": "control",
+      "session": true,
+      "lease": "live",
+      "lease_of": "alice",
+      "policy": null,
+      "session_tenant": "globex",
+      "lease_tenant": "acme",
+      "dialled": true,
+      "close": [
+        1013,
+        "upstream unavailable"
+      ],
+      "attach": 404
+    },
+    {
+      "who": {
+        "subject": "bob",
+        "role": "operator",
+        "scopes": []
+      },
+      "link": "share",
+      "session": true,
+      "lease": "live",
+      "lease_of": "bob",
+      "policy": null,
+      "session_tenant": "globex",
+      "lease_tenant": "acme",
+      "dialled": false,
+      "close": [
+        1008,
+        "insufficient privileges"
+      ],
+      "attach": 404
+    },
+    {
+      "who": {
+        "subject": "root",
+        "role": "admin",
+        "scopes": []
+      },
+      "link": null,
+      "session": true,
+      "lease": "live",
+      "lease_of": "root",
+      "policy": null,
+      "session_tenant": null,
+      "lease_tenant": "acme",
+      "dialled": false,
+      "close": [
+        1008,
+        "insufficient privileges"
+      ],
+      "attach": 404
+    },
+    {
+      "who": {
+        "subject": "alice",
+        "role": "operator",
+        "scopes": []
+      },
+      "link": null,
+      "session": true,
+      "lease": "live",
+      "lease_of": "alice",
+      "policy": null,
+      "session_tenant": null,
+      "lease_tenant": "acme",
+      "dialled": false,
+      "close": [
+        1008,
+        "insufficient privileges"
+      ],
+      "attach": 404
+    },
+    {
+      "who": {
+        "subject": "root",
+        "role": "admin",
+        "scopes": []
+      },
+      "link": "control",
+      "session": true,
+      "lease": "live",
+      "lease_of": "root",
+      "policy": null,
+      "session_tenant": null,
+      "lease_tenant": "acme",
+      "dialled": true,
+      "close": [
+        1013,
+        "upstream unavailable"
+      ],
+      "attach": 404
+    },
+    {
+      "who": {
+        "subject": "alice",
+        "role": "operator",
+        "scopes": []
+      },
+      "link": "control",
+      "session": true,
+      "lease": "live",
+      "lease_of": "alice",
+      "policy": null,
+      "session_tenant": null,
+      "lease_tenant": "acme",
+      "dialled": true,
+      "close": [
+        1013,
+        "upstream unavailable"
+      ],
+      "attach": 404
+    },
+    {
+      "who": {
+        "subject": "bob",
+        "role": "operator",
+        "scopes": []
+      },
+      "link": "share",
+      "session": true,
+      "lease": "live",
+      "lease_of": "bob",
+      "policy": null,
+      "session_tenant": null,
+      "lease_tenant": "acme",
+      "dialled": false,
+      "close": [
+        1008,
+        "insufficient privileges"
+      ],
+      "attach": 404
+    },
+    {
+      "who": {
+        "subject": "root",
+        "role": "admin",
+        "scopes": []
+      },
+      "link": null,
+      "session": true,
+      "lease": "live",
+      "lease_of": "root",
       "policy": {
         "graphical.session.attach": true,
         "session.control.hijack": true
       },
+      "session_tenant": "globex",
+      "lease_tenant": "acme",
+      "dialled": false,
+      "close": [
+        1008,
+        "insufficient privileges"
+      ],
+      "attach": 404
+    },
+    {
+      "who": {
+        "subject": "root",
+        "role": "admin",
+        "scopes": []
+      },
+      "link": null,
+      "session": true,
+      "lease": "live",
+      "lease_of": "root",
+      "policy": {
+        "graphical.session.attach": true,
+        "session.control.hijack": true
+      },
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": true,
       "close": [
         1013,
@@ -612,6 +921,8 @@
         "graphical.session.attach": false,
         "session.control.hijack": true
       },
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -633,6 +944,8 @@
         "graphical.session.attach": true,
         "session.control.hijack": false
       },
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -651,6 +964,8 @@
       "lease": "live",
       "lease_of": "root",
       "policy": {},
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -669,6 +984,8 @@
       "lease": "live",
       "lease_of": "root",
       "policy": "error",
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -690,6 +1007,8 @@
         "graphical.session.attach": true,
         "session.control.hijack": true
       },
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": true,
       "close": [
         1013,
@@ -711,6 +1030,8 @@
         "graphical.session.attach": false,
         "session.control.hijack": true
       },
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,
@@ -732,6 +1053,8 @@
         "graphical.session.attach": true,
         "session.control.hijack": true
       },
+      "session_tenant": "acme",
+      "lease_tenant": "acme",
       "dialled": false,
       "close": [
         1008,

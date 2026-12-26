@@ -309,6 +309,8 @@ def _decision_record(decision: str, submitter: str, decider: str) -> dict[str, A
     app.include_router(create_approvals_router())
     app.state.uterm_hub = mock.Mock(approval_store=store, resolve_approval=mock.AsyncMock(return_value=(True, None)))
     app.state.uterm_authz = mock.Mock(is_admin=mock.AsyncMock(return_value=True))
+    # The sessions are not described, which leaves them to an admin of the whole server.
+    app.state.uterm_registry = mock.Mock(get_definition=mock.AsyncMock(return_value=None))
 
     @app.middleware("http")
     async def sign_in(request: Request, call_next: Any) -> Response:

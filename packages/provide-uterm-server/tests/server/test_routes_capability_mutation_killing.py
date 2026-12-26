@@ -28,6 +28,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
+from .tenant_helpers import authz_in_tenant
+
 
 def _request(
     *,
@@ -96,7 +98,7 @@ class TestSseCapabilityHandler:
 
         gen = _gen()
         reg.stream_session_events = MagicMock(return_value=gen)
-        az = MagicMock()
+        az = authz_in_tenant()
         az.can_read_session = AsyncMock(return_value=True)
 
         wrapped = _gen()
@@ -128,7 +130,7 @@ class TestSseCapabilityHandler:
             yield "x"
 
         reg.stream_session_events = MagicMock(return_value=_gen())
-        az = MagicMock()
+        az = authz_in_tenant()
         az.can_read_session = AsyncMock(return_value=True)
 
         resp = await ep(_sse_request(registry=reg, authz_obj=az, principal=object()), "s1")
@@ -235,7 +237,9 @@ def _session_request(*, registry: Any, authz_obj: Any, principal: Any = None) ->
             "uterm_authz": authz_obj,
             "uterm_tunnel_tokens": {},
         },
-        state={"uterm_principal": principal if principal is not None else SimpleNamespace(subject_id="u1")},
+        state={
+            "uterm_principal": principal if principal is not None else SimpleNamespace(tenant_id=None, subject_id="u1")
+        },
     )
 
 
@@ -246,7 +250,7 @@ def _registry_with(definition: Any) -> MagicMock:
 
 
 def _authz(route: _Route, *, allow: bool) -> MagicMock:
-    az = MagicMock()
+    az = authz_in_tenant()
     setattr(az, route.authz_method, AsyncMock(return_value=allow))
     az.is_admin = AsyncMock(return_value=True)
     return az
@@ -262,7 +266,7 @@ class TestSessionCapabilityHandlers:
     @pytest.mark.parametrize("route", _ROUTES, ids=_IDS)
     async def test_denied_is_403_with_the_exact_capability_consulted(self, route: _Route) -> None:
         definition = SimpleNamespace(owner=None)
-        principal = SimpleNamespace(subject_id="u1")
+        principal = SimpleNamespace(tenant_id=None, subject_id="u1")
         az = _authz(route, allow=False)
         req = _session_request(registry=_registry_with(definition), authz_obj=az, principal=principal)
 

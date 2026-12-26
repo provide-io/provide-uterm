@@ -44,7 +44,9 @@ from provide.uterm.server.routes._helpers import (
     SessionId,
     authz,
     principal,
+    refuse_tenant,
     registry,
+    session_definition,
     set_span_attrs,
     source_ip,
     whole_number,
@@ -56,6 +58,15 @@ from provide.uterm.tunnel.token_hash import hash_token
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from provide.uterm.server.auth import Principal
+    from provide.uterm.server.authorization import AuthorizationService
+    from provide.uterm.server.config_schema_session import SessionDefinition
+
+
+async def _manages(az: AuthorizationService, p: Principal, session: SessionDefinition) -> bool:
+    """Whether the links to the session are for *p* to replace and to take back."""
+    return await az.belongs(p, session) and (await az.is_admin(p) or await az.is_owner(p, session))
+
 
 def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
     """Return the FastAPI handlers for shared tunnel RouteDefs."""
@@ -66,6 +77,7 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         connector_type = str(payload.get("connector_type", "ssh")).strip()
         if not await az.can_create_session(p) or not await az.can_use_connector(p, connector_type):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        refuse_tenant(payload)
         display_name = str(payload.get("display_name") or connector_type).strip() or connector_type
         input_mode = str(payload.get("input_mode", "open")).strip()
         tags_raw = payload.get("tags", [])
@@ -96,6 +108,7 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
             "ephemeral": True,
             "visibility": "private",
             "owner": p.subject_id,
+            "tenant_id": p.tenant_id,
         }
         if payload.get("recording_enabled"):
             session_payload["recording_enabled"] = True
@@ -151,6 +164,7 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         az = authz(request)
         if not await az.can_create_session(p):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        refuse_tenant(payload)
         cfg = request.app.state.uterm_config
         tunnel_cfg = cfg.tunnel
 
@@ -203,6 +217,7 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
                         # principals cannot list/read/mutate it without that
                         # cookie.
                         "owner": p.subject_id,
+                        "tenant_id": p.tenant_id,
                         "visibility": "private",
                         "recording_enabled": True,
                     },
@@ -270,12 +285,15 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
 
         Idempotent: if the tunnel session no longer exists, return 200 (the
         tokens are effectively already revoked).  If the session exists but
-        the caller is not the owner/admin, return 403.
+        the caller is not the owner/admin, return 403.  One of another tenant
+        is answered as one that is gone, and keeps its tokens.
         """
         p = principal(request)
         az = authz(request)
         session = await registry(request).get_definition(tunnel_id)
-        if session is not None and not (await az.is_admin(p) or await az.is_owner(p, session)):
+        if session is not None and not await az.can_know_of(p, session):
+            return {"ok": True, "session_id": tunnel_id}
+        if session is not None and not await _manages(az, p, session):
             raise HTTPException(status_code=403, detail="insufficient privileges")
         tunnel_tokens = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_tokens)
         removed = tunnel_tokens.pop(tunnel_id, None)
@@ -298,10 +316,8 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
 
         p = principal(request)
         az = authz(request)
-        session = await registry(request).get_definition(tunnel_id)
-        if session is None:
-            raise HTTPException(status_code=404, detail=f"unknown session: {tunnel_id}")
-        if not (await az.is_admin(p) or await az.is_owner(p, session)):
+        session = await session_definition(request, tunnel_id)
+        if not await _manages(az, p, session):
             raise HTTPException(status_code=403, detail="insufficient privileges")
 
         tunnel_tokens = cast("dict[str, dict[str, object]]", request.app.state.uterm_tunnel_tokens)

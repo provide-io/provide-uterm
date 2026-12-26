@@ -85,6 +85,7 @@ class SessionRuntimeStatus(ServerBaseModel):
     recording_enabled: bool
     recording_available: bool = False
     owner: str | None = None
+    tenant_id: str | None = None
     visibility: Visibility = "public"
     stopped_at: float | None = None
     last_error: str | None = None

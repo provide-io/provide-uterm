@@ -39,7 +39,12 @@ def client() -> Iterator[TestClient]:
     config.auth.worker_bearer_token = "w" * 40
     config.sessions = [
         SessionDefinition(
-            session_id="s1", connector_type="shell", auto_start=False, owner="alice", visibility="private"
+            session_id="s1",
+            connector_type="shell",
+            auto_start=False,
+            owner="alice",
+            tenant_id="acme",
+            visibility="private",
         )
     ]
     app = create_server_app(config, api_only=True)
@@ -60,7 +65,7 @@ def _knock(client: TestClient, subject: str, role: str, *, link: bool = False, w
     hub.registry.get(worker).hijack_session = HijackSession(
         hijack_id=HIJACK_ID,
         owner="page",
-        acquired_by=subject,
+        acquired_by=f"acme/{subject}",
         acquired_at=now,
         lease_expires_at=now + 600,
         last_heartbeat=now,

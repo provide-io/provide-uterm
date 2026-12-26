@@ -20,7 +20,7 @@ from fastapi.responses import StreamingResponse
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef
 from provide.uterm.server.bridge.hub.refusals import refusals_answered
-from provide.uterm.server.routes._helpers import watch_pattern
+from provide.uterm.server.routes._helpers import session_definition, watch_pattern
 from provide.uterm.server.routes.route_defs import bind_api_routes
 from provide.uterm.server.viewer_revocation import share_viewer_streams, stream_until_revoked
 
@@ -72,9 +72,7 @@ def sse_capability_handlers() -> dict[str, Callable[..., object]]:
         authz = _authz(request)
         registry = _registry(request)
 
-        definition = await registry.get_definition(session_id)
-        if definition is None:
-            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+        definition = await session_definition(request, session_id)
         if not await authz.can_read_session(principal, definition):
             raise HTTPException(status_code=403, detail="insufficient privileges")
 

@@ -233,6 +233,7 @@ class TestAuthDeniedReadDenied:
         registry.get_definition = AsyncMock(return_value=session_obj)
 
         authz = MagicMock()
+        authz.can_know_of = AsyncMock(return_value=True)
         authz.can_read_session = AsyncMock(return_value=False)
 
         dep = build_require_hub_route_authz(registry_getter=lambda: registry)
@@ -268,6 +269,7 @@ class TestAuthDeniedMutateDenied:
         registry.get_definition = AsyncMock(return_value=session_obj)
 
         authz = MagicMock()
+        authz.can_know_of = AsyncMock(return_value=True)
         authz.can_drive_session = AsyncMock(return_value=False)
 
         dep = build_require_hub_route_authz(registry_getter=lambda: registry)
