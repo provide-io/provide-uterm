@@ -119,7 +119,7 @@ internal static class Commands
                         return ShellResult.OfText(ShellOutput.InfoMsg("key not found: " + fullKey) + ShellOutput.Prompt);
                     }
 
-                    return ShellResult.OfText(ShellOutput.Dim + fullKey + ShellOutput.Reset + "\r\n" + value + "\r\n" + ShellOutput.Prompt);
+                    return ShellResult.OfText(ShellOutput.Dim + fullKey + ShellOutput.Reset + "\r\n" + SessionEntry.AsShown(value) + "\r\n" + ShellOutput.Prompt);
                 }
                 case "set":
                 {
