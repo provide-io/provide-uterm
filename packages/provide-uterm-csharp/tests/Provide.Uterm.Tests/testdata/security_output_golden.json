@@ -501,6 +501,9 @@
           "type": "hijack_state"
         },
         {
+          "type": "http_req"
+        },
+        {
           "type": "presence_sync"
         }
       ],
@@ -600,10 +603,16 @@
       ]
     },
     {
-      "name": "what is said again or is of no use later",
-      "released": [],
+      "name": "what the worker says, but not where a cursor is",
+      "released": [
+        {
+          "type": "status"
+        },
+        {
+          "type": "analysis"
+        }
+      ],
       "steps": [
-        "term",
         "presence_update",
         "status",
         "analysis"
