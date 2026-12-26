@@ -13,7 +13,7 @@ use std::process::Command;
 
 use provide_uterm::controlplane::{
     bootstrap, ApprovalRecord, ApprovalState, Config, Engine, LeaseRecord, LifecycleState,
-    ResumeTokenRecord, SessionRecord, SessionTokenRecord, Visibility,
+    ResumeTokenRecord, SessionRecord, SessionTokenRecord, SshKeyRecord, Visibility,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -87,9 +87,7 @@ fn read_all(engine: &dyn Engine, golden: &Value) -> Value {
     let mut resume_tokens = Vec::new();
     for row in rows(golden, "resume_tokens") {
         let got = tx.token_store().get_resume_token(&text(row, "token_value"));
-        let Some(got) = got.expect("get") else {
-            continue;
-        };
+        let got = got.expect("get").expect("the resume token");
         resume_tokens.push(json!({
             "token_value": got.token_value,
             "session_id": got.session_id,
@@ -129,6 +127,25 @@ fn read_all(engine: &dyn Engine, golden: &Value) -> Value {
             "deleted_at": got.deleted_at,
         }));
     }
+    let mut ssh_keys = Vec::new();
+    for row in rows(golden, "ssh_keys") {
+        let got = tx.ssh_key_store().get_ssh_key(&text(row, "fingerprint"));
+        let got = got.expect("get").expect("the key");
+        ssh_keys.push(json!({
+            "fingerprint": got.fingerprint,
+            "public_key": got.public_key,
+            "key_type": got.key_type,
+            "name": got.name,
+            "subject_id": got.subject_id,
+            "tenant_id": got.tenant_id,
+            "role": got.role,
+            "created_at": got.created_at,
+            "created_by": got.created_by,
+            "last_seen_at": got.last_seen_at,
+            "last_used_at": got.last_used_at,
+            "expires_at": got.expires_at,
+        }));
+    }
     drop(tx);
     let head = engine.audit_head().expect("audit_head").expect("a head");
     json!({
@@ -137,6 +154,7 @@ fn read_all(engine: &dyn Engine, golden: &Value) -> Value {
         "resume_tokens": resume_tokens,
         "approvals": approvals,
         "leases": leases,
+        "ssh_keys": ssh_keys,
         "audit_head": {"seq": head.seq, "record_hash": head.record_hash},
     })
 }
@@ -209,6 +227,24 @@ fn write_all(engine: &dyn Engine, golden: &Value) {
         };
         tx.lease_store().put_lease(&record).expect("put_lease");
     }
+    for row in rows(golden, "ssh_keys") {
+        let record = SshKeyRecord {
+            fingerprint: text(row, "fingerprint"),
+            public_key: text(row, "public_key"),
+            key_type: text(row, "key_type"),
+            name: text(row, "name"),
+            subject_id: text(row, "subject_id"),
+            tenant_id: opt_text(row, "tenant_id"),
+            role: text(row, "role"),
+            created_at: time(row, "created_at"),
+            created_by: text(row, "created_by"),
+            last_seen_at: time(row, "last_seen_at"),
+            last_used_at: row["last_used_at"].as_f64(),
+            expires_at: row["expires_at"].as_f64(),
+        };
+        let added = tx.ssh_key_store().add_ssh_key(&record);
+        assert!(added.expect("add_ssh_key"));
+    }
     tx.commit().expect("commit");
     let head = &golden["audit_head"];
     engine
@@ -238,12 +274,8 @@ fn python_to_rust() {
     std::fs::copy(testdata("golden_py.sqlite"), &path).expect("copy");
     let golden = golden();
     let engine = engine(&path);
-    // Python left it at schema version 2.
     engine.migrate().expect("migrate");
-    let mut kept = golden.clone();
-    // They did not say yet who they were given to.
-    kept["resume_tokens"] = json!([]);
-    assert_eq!(read_all(engine.as_ref(), &golden), kept);
+    assert_eq!(read_all(engine.as_ref(), &golden), golden);
 }
 
 #[test]
@@ -252,30 +284,16 @@ fn the_schema_text_is_pythons() {
     let path = dir.path().join("rust.db");
     engine(&path).migrate().expect("migrate");
     let ours = schema(&path);
-    let mut theirs = schema(&testdata("golden_py.sqlite"));
-    // Python has replaced it since.
-    assert!(theirs.remove("cp_resume_tokens").is_some());
-    let since = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../provide-uterm/src/provide/uterm/control/plane/sqlite/schema/v0005_resume_holder.py"
-    );
-    let since = std::fs::read_to_string(since).expect("Python's migration");
-    assert!(since.contains(&ours["cp_resume_tokens"]), "{since}");
+    let theirs = schema(&testdata("golden_py.sqlite"));
     assert!(!theirs.is_empty());
-    for (name, sql) in theirs {
-        assert_eq!(ours.get(&name), Some(&sql), "{name}");
-    }
+    assert_eq!(ours, theirs);
 }
 
 #[test]
 fn rust_to_python() {
     let dir = tempfile::tempdir().expect("temporary directory");
     let path = dir.path().join("rust.db");
-    let mut golden = golden();
-    golden["resume_tokens"][0]["holder"] = json!(r#"[null, "acme", "ann"]"#);
-    golden["resume_tokens"][1]["holder"] = Value::Null;
-    let expected = dir.path().join("expected.json");
-    std::fs::write(&expected, golden.to_string()).expect("written");
+    let golden = golden();
     let engine = engine(&path);
     engine.migrate().expect("migrate");
     write_all(engine.as_ref(), &golden);
@@ -286,7 +304,7 @@ fn rust_to_python() {
         .args(["run", "python"])
         .arg(testdata("validate_cross.py"))
         .arg(&path)
-        .arg(&expected)
+        .arg(testdata("golden_py.json"))
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
         .output();
     let output = match run {
