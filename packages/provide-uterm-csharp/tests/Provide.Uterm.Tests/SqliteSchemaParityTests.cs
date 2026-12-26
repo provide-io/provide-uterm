@@ -55,6 +55,8 @@ public sealed class SqliteSchemaParityTests
     [InlineData("v0001_initial.py", nameof(Schema.V0001))]
     [InlineData("v0002_audit_head.py", nameof(Schema.V0002))]
     [InlineData("v0003_graphical_targets.py", nameof(Schema.V0003))]
+    [InlineData("v0004_ssh_keys.py", nameof(Schema.V0004))]
+    [InlineData("v0005_resume_holder.py", nameof(Schema.V0005))]
     public void Ddl_IsByteIdenticalToPython(string module, string constant)
     {
         var root = RepoRoot();
@@ -75,7 +77,9 @@ public sealed class SqliteSchemaParityTests
         {
             nameof(Schema.V0001) => Schema.V0001,
             nameof(Schema.V0002) => Schema.V0002,
-            _ => Schema.V0003,
+            nameof(Schema.V0003) => Schema.V0003,
+            nameof(Schema.V0004) => Schema.V0004,
+            _ => Schema.V0005,
         };
 
         Assert.Equal(expected, actual.ReplaceLineEndings("\n"));
@@ -143,13 +147,15 @@ public sealed class SqliteSchemaParityTests
         foreach (var table in new[]
                  {
                      "cp_schema_version", "cp_sessions", "cp_session_tokens", "cp_resume_tokens",
-                     "cp_approvals", "cp_leases", "cp_audit_head", "cp_graphical_targets",
+                     "cp_approvals", "cp_leases", "cp_audit_head", "cp_graphical_targets", "cp_ssh_keys",
                  })
         {
             Assert.True(stored.ContainsKey(table), $"missing table {table}");
         }
 
         Assert.True(stored.ContainsKey("ix_cp_graphical_targets_tenant"));
+
+        Assert.True(stored.ContainsKey("ix_cp_ssh_keys_subject"));
 
         // The recorded text for a representative table matches the shared DDL
         // verbatim, whitespace included.

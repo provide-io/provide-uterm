@@ -132,7 +132,7 @@ public sealed class CliServerControlPlaneTests
             }
         }
 
-        Assert.Equal([1L, 2L, 3L], versions);
+        Assert.Equal([1L, 2L, 3L, 4L, 5L], versions);
 
         Directory.Delete(dir, recursive: true);
     }

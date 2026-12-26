@@ -171,8 +171,16 @@ public sealed class Annotation
     }
 }
 
+/// <summary>A rule that tells what is worth an annotation in a session's text.</summary>
+/// <remarks>
+/// If the pattern has a group named <c>found</c>, a match in which it has no part is none,
+/// and the search goes on after it. So a pattern can pass over a text at once in which one
+/// start after the other would read all the rest in vain.
+/// </remarks>
 public sealed class DetectionRule
 {
+    private const string Found = "found";
+
     public string RuleId { get; set; } = "";
     public string Label { get; set; } = "";
     public Regex? Pattern { get; set; }
@@ -182,4 +190,13 @@ public sealed class DetectionRule
     public string Category { get; set; } = "";
 
     public bool AppliesTo(string eventType) => EventTypes.Contains(eventType);
+
+    /// <summary>The first match in <paramref name="text"/>, if there is one.</summary>
+    public Match? Find(string text)
+    {
+        var isPartly = Pattern?.GroupNumberFromName(Found) >= 0;
+        var match = Pattern?.Match(text);
+        while (match is { Success: true } && isPartly && !match.Groups[Found].Success) match = match.NextMatch();
+        return match is { Success: true } ? match : null;
+    }
 }

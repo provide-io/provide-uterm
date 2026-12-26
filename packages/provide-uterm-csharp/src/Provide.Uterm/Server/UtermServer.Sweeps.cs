@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.ControlPlane;
 using Provide.Uterm.Recording;
 
 namespace Provide.Uterm.Server;
@@ -58,7 +59,8 @@ public sealed partial class UtermServer
         await _deps.Audit.KeepHeadAsync(_sweeping.Token).ConfigureAwait(false);
         try
         {
-            var deleted = await _deps.ControlPlane.ReapAsync(_clock.Wall(), _deps.Config.ControlPlane.ReapRetentionS, _sweeping.Token)
+            var deleted = await _deps.ControlPlane.InTransactionAsync(
+                    own => own.ReapAsync(_clock.Wall(), _deps.Config.ControlPlane.ReapRetentionS, _sweeping.Token), _sweeping.Token)
                 .ConfigureAwait(false);
             if (deleted > 0) _deps.Hub.Log("info", $"control_plane_reap deleted_rows={deleted}");
         }

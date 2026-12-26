@@ -18,7 +18,9 @@ namespace Provide.Uterm.Annotation;
 /// recognises. The masks run in order, each over the output of the one before.
 /// Every mask has three groups -- kept prefix, secret, kept suffix -- and every
 /// non-overlapping match, left to right, becomes prefix + <see cref="Marker"/> +
-/// suffix. The patterns use ASCII-only classes, no <c>\s</c> or IgnoreCase, and
+/// suffix. A match in which the groups have no part stays as it is: it passes
+/// over a text at once in which one start after the other would read all the
+/// rest and find no secret. The patterns use ASCII-only classes, no <c>\s</c> or IgnoreCase, and
 /// no lookaround, so CPython, RE2, ECMAScript and .NET agree on every input.
 /// Detection and the match key are unaffected.
 /// </summary>
@@ -40,8 +42,8 @@ public static class SecretMasking
         @"(://)([^/ \t\n\r\f\v@:'""]*:[^/ \t\n\r\f\v@'""]*)(@)",
         @"()(AKIA[0-9A-Z]{12,})()",
         @"()(gh[psourx]_[A-Za-z0-9_]{8,})()",
-        @"()(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)()",
-        @"(-----BEGIN[ \t]+[A-Z ]*PRIVATE KEY-----)([^-]+)()",
+        @"()(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)()|eyJ[A-Za-z0-9_-]+",
+        @"(-----BEGIN[ \t]+(?:[A-Z][A-Z ]*)?PRIVATE KEY-----)([^-]+)()",
     ];
 
     private static readonly Regex[] Masks =
@@ -52,7 +54,7 @@ public static class SecretMasking
     {
         foreach (var mask in Masks)
         {
-            text = mask.Replace(text, m => m.Groups[1].Value + Marker + m.Groups[3].Value);
+            text = mask.Replace(text, m => m.Groups[2].Success ? m.Groups[1].Value + Marker + m.Groups[3].Value : m.Value);
         }
 
         return text;

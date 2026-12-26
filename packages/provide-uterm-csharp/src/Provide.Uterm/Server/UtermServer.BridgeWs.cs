@@ -84,7 +84,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        var conn = OpenBrowserConn(workerId, ws, p, role, onlyWatches);
+        var conn = OpenBrowserConn(workerId, ws, p, role, onlyWatches, VisitOf(ctx)?.Grounds.LinkToken ?? "");
         // Match Python/Go: register, then hello from registry state + immediate hijack_state.
         Dictionary<string, object?> state;
         try
@@ -114,8 +114,8 @@ public sealed partial class UtermServer
                 (Dictionary<string, object?>?)state["initial_snapshot"],
                 _deps.Hub.PreparePolicyContext(workerId, conn, "output"),
                 ctx.RequestAborted).ConfigureAwait(false);
-            var resumeToken = _resumeTokens.Mint(workerId, role);
-            BindResumeToken(conn, resumeToken);
+            var resumeToken = await _resumeTokens.MintAsync(workerId, role, conn.Holder).ConfigureAwait(false);
+            await BindResumeTokenAsync(conn, resumeToken).ConfigureAwait(false);
             var hello = BrowserHello(workerId, role, state, resumeToken);
             if (!onlyWatches) hello["presence_enabled"] = true;
             await conn.SendTextAsync(ControlChannelCodec.EncodeControlFrame(hello), ctx.RequestAborted).ConfigureAwait(false);
@@ -233,7 +233,7 @@ public sealed partial class UtermServer
             // Make the single-use token reclaimable before the worker resume
             // can block. A matching reclaim coordinates with that in-flight
             // resume through the hub reservation.
-            FinishResumeToken(conn, ownershipVersion);
+            await FinishResumeTokenAsync(conn, ownershipVersion).ConfigureAwait(false);
             if (ownershipVersion is not null)
             {
                 _ = await _deps.Hub.Conn.ResumeWorkerIfOwnershipUnchangedAsync(
@@ -544,6 +544,9 @@ public sealed partial class UtermServer
         /// which is never a share viewer.
         /// </summary>
         public Principal Principal { get; }
+
+        /// <summary>Whom its resume tokens are given to.</summary>
+        public string Holder { get; init; } = "";
 
         /// <summary>What a browser may do here; a resume can lower it.</summary>
         public string Role { get; set; } = "viewer";

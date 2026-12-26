@@ -88,6 +88,9 @@ public sealed partial class UtermServer : IAsyncDisposable
 
     private readonly ResumeTokenStore _resumeTokens;
     private readonly object _resumeGate = new();
+
+    // When each session of the configuration was made, which this server did as it began.
+    private readonly Dictionary<string, string> _configuredAt;
     private readonly Dictionary<object, string> _browserResumeTokens = new();
     private readonly DeckMuxPresence _deckMux;
     private readonly HttpClient? _ushellWeb;
@@ -101,7 +104,10 @@ public sealed partial class UtermServer : IAsyncDisposable
         _clock = deps.Clock ?? new RealClock();
         _recording = deps.Recording ?? new NullStore();
         _startTime = _clock.Wall();
-        _resumeTokens = new ResumeTokenStore(_clock);
+        _resumeTokens = new ResumeTokenStore(_clock, kept: deps.ControlPlane.Capabilities().Durable ? deps.ControlPlane : null);
+        var configured = deps.Config.Sessions.Select(session => session.SessionId).ToHashSet(StringComparer.Ordinal);
+        _configuredAt = deps.Registry.ListWithDefinitions().Select(item => item.Status!).Where(status => configured.Contains(status.SessionId))
+            .ToDictionary(status => status.SessionId, status => status.CreatedAt, StringComparer.Ordinal);
         _deckMux = new DeckMuxPresence(new HubDeckMuxBroadcaster(_deps.Hub));
         _ushellWeb = UshellWebGuard.ClientFor(deps.Config.Security);
         _visits = WatchOver();
@@ -133,13 +139,16 @@ public sealed partial class UtermServer : IAsyncDisposable
     }
 
     /// <summary>Make <paramref name="token"/> the one that brings a connection back, and end the one before.</summary>
-    private void BindResumeToken(object connection, string token)
+    private async Task BindResumeTokenAsync(object connection, string token)
     {
+        string? previous;
         lock (_resumeGate)
         {
-            if (_browserResumeTokens.Remove(connection, out var previous)) _resumeTokens.Revoke(previous);
+            _browserResumeTokens.Remove(connection, out previous);
             _browserResumeTokens[connection] = token;
         }
+
+        if (previous is not null) await _resumeTokens.RevokeAsync(previous).ConfigureAwait(false);
     }
 
     private string? CurrentResumeToken(object connection)
@@ -150,7 +159,7 @@ public sealed partial class UtermServer : IAsyncDisposable
         }
     }
 
-    private void FinishResumeToken(object connection, long? ownershipVersion)
+    private async Task FinishResumeTokenAsync(object connection, long? ownershipVersion)
     {
         string? token;
         lock (_resumeGate)
@@ -159,7 +168,15 @@ public sealed partial class UtermServer : IAsyncDisposable
         }
 
         if (token is null) return;
-        _resumeTokens.MarkDisconnected(token, ownershipVersion);
+        try
+        {
+            await _resumeTokens.MarkDisconnectedAsync(token, ownershipVersion).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            // It holds until the next restart, and whoever left is to be cleaned up after in any case.
+            _deps.Hub.Log("error", $"resume_token_not_kept error={error.Message}");
+        }
     }
 
     /// <summary>The graphical-target registry this server was built with.

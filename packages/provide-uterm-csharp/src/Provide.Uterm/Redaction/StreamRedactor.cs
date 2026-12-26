@@ -97,11 +97,16 @@ public static class RedactionDefaults
             "[AWS_SECRET_REDACTED]"),
         new(@"\bgh[opusr]_[A-Za-z0-9_]{36,251}\b", "[GITHUB_TOKEN_REDACTED]"),
         new(@"\bxox[abeprs]-(?:[0-9]+-){2,}[A-Za-z0-9-]{20,}\b", "[SLACK_TOKEN_REDACTED]"),
-        new(@"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b", "[JWT_REDACTED]"),
+        // With more than 32 "-" in a header, where other tokens could begin, it is not read
+        // on: "eyJ-" over and over takes no more time than any other text.
+        new(
+            @"\beyJ[A-Za-z0-9_-][A-Za-z0-9_]*(?:-[A-Za-z0-9_]*){0,32}"
+            + @"\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b",
+            "[JWT_REDACTED]"),
+        // A key without its END was cut off, and all that follows is taken for it.
         new(
             @"-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----"
-            + @"[\s\S]+?"
-            + @"-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----",
+            + @"(?:[\s\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|[\s\S]*)",
             "[PRIVATE_KEY_REDACTED]"),
         new(@"(?i:\bauthorization\s*:\s*bearer\s+([A-Za-z0-9._\-+/=]+))", "Authorization: Bearer [REDACTED]"),
         new(@"(?i:\b(?:password|passwd|pwd)\s*[:=]\s*['\""]?(\S{1,128}?)['\""]?(?=\s|$|,|;|&))", "[PASSWORD_REDACTED]"),
