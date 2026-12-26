@@ -677,6 +677,22 @@ class TestRegistryCrud:
         await mgr.unregister(cfg.webhook_id)
         assert cfg.webhook_id not in mgr._blocked_counts
 
+    async def test_a_session_that_ends_clears_blocked_count(self) -> None:
+        mgr = _make_manager()
+        cfg = await mgr.register("s1", _URL, event_bus=None)
+        mgr._blocked_counts[cfg.webhook_id] = 2
+        mgr.forget_session("s1")
+        assert mgr._blocked_counts == {}
+
+    async def test_a_session_with_too_many_watchers_gets_no_webhook(self) -> None:
+        mgr = _make_manager()
+        bus = MagicMock()
+        bus.require_room.side_effect = RuntimeError("full")
+        with pytest.raises(RuntimeError, match="full"):
+            await mgr.register("s1", _URL, event_bus=bus)
+        bus.require_room.assert_called_once_with("s1")
+        assert mgr.list_webhooks("s1") == []
+
     async def test_shutdown_cancels_live_tasks_and_clears(self) -> None:
         mgr = _make_manager()
         started = asyncio.Event()

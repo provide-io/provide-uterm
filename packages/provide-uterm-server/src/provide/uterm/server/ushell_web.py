@@ -30,7 +30,7 @@ def ushell_send(security: SecurityConfig) -> Send | None:
     proxy = security.egress_proxy_url
 
     async def send(method: str, url: str, body: str | None, max_bytes: int, timeout_s: float) -> Answer:
-        route = await route_to_public(url, egress_proxy_url=proxy)
+        route = await route_to_public(url, egress_proxy_url=proxy, allow_loopback_destinations=False)
         if route is None:
             raise RequestError("the address is internal or cannot be found (security.ushell_block_private_addresses)")
         headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "identity"}
