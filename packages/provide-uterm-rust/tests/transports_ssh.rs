@@ -32,6 +32,8 @@ enum Shell {
     #[default]
     Echo,
     Exit(u32),
+    /// Says this once it is asked, and exits.
+    LastWords(&'static [u8]),
     Signal(Sig),
     /// Sends EOF and leaves the channel open.
     EofOnly,
@@ -158,7 +160,7 @@ impl server::Handler for Server {
             }
             Shell::EofOnly => session.eof(channel),
             Shell::Close => session.close(channel),
-            Shell::Stall | Shell::Unanswered(_) => Ok(()),
+            Shell::LastWords(_) | Shell::Stall | Shell::Unanswered(_) => Ok(()),
             Shell::Disconnect => {
                 *self.handle.lock().unwrap() = Some(session.handle());
                 Ok(())
@@ -174,6 +176,10 @@ impl server::Handler for Server {
     ) -> Result<(), Self::Error> {
         if matches!(self.behaviour.shell, Shell::Stall) {
             return std::future::pending().await;
+        }
+        if let Shell::LastWords(words) = self.behaviour.shell {
+            session.data(channel, words)?;
+            return session.close(channel);
         }
         session.data(channel, data.to_vec())
     }
@@ -439,6 +445,30 @@ async fn a_send_after_the_peer_closed_reports_its_close() {
 }
 
 #[tokio::test]
+async fn what_the_peer_said_last_outlives_a_failed_send() {
+    let server = serve(Behaviour {
+        shell: Shell::LastWords(b"last words"),
+        ..Behaviour::default()
+    })
+    .await;
+    let transport = try_connect(server.port, &options()).await.unwrap();
+    read_until(&transport, b"early ").await;
+    transport.send(b"x").await.unwrap();
+    // Nobody receives; the reader notices the end on its own.
+    let noticed = async {
+        while transport.is_connected() {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(SOON, noticed).await.unwrap();
+    for _ in 0..2 {
+        transport.send(b"x").await.unwrap_err();
+    }
+    read_until(&transport, b"last words").await;
+    assert_eq!(end_of(&transport).await.summary(), "remote close");
+}
+
+#[tokio::test]
 async fn a_disconnect_wakes_a_waiting_receive() {
     let server = serve(Behaviour::default()).await;
     let transport = try_connect(server.port, &options()).await.unwrap();
@@ -676,6 +706,10 @@ async fn a_peer_that_takes_nothing_cannot_block_forever() {
     let error = tokio::time::timeout(SOON, fill).await.unwrap();
     assert!(error.to_string().contains("write timeout"), "{error}");
     assert!(!transport.is_connected());
+    read_until(&transport, b"early ").await;
+    // The peer says no more, and does not end it either.
+    let close = end_of(&transport).await;
+    assert_eq!(close.summary(), "local close write timeout");
 }
 
 #[tokio::test]

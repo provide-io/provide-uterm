@@ -151,6 +151,9 @@ impl Setup {
         let mut public = session("s", Some("alice"), "public");
         public.created_at = "2020-01-01T00:00:00Z".parse().unwrap();
         registry.insert(public);
+        for session in &config.sessions {
+            registry.insert(session.clone());
+        }
         let sessions = Arc::<MemoryRegistry>::clone(&registry);
         let builder = ServerBuilder::new(config, core.unwrap(), sessions).test_mode(false);
         TestServer::run(build(builder).build(), registry).await

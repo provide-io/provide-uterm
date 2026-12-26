@@ -176,7 +176,9 @@ impl TermHub {
         let resume_token = match self.resume_store() {
             Some(store) => {
                 let ttl_s = self.config().resume_ttl_s;
-                Some(store.create(worker_id, role, ttl_s).await?)
+                let holder = ws.socket().holder();
+                let token = store.create(worker_id, role, ttl_s, holder.as_deref());
+                Some(token.await?)
             }
             None => None,
         };

@@ -60,6 +60,8 @@ class JwtValidationError(ValueError):
     pass
 
 
+# What a number of JSON is exact up to.
+_MAX_SAFE_INTEGER = (1 << 53) - 1
 _ADMIN_SESSION_SCOPE_CLAIM = "admin_session_scope"
 _ADMIN_SESSION_SCOPE = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
@@ -237,10 +239,15 @@ async def _verify_web_crypto(
     return payload
 
 
+def _leeway(config: JwtConfig) -> int:
+    """By how many seconds the clocks may differ."""
+    return max(0, int(config.clock_skew_seconds))
+
+
 def _validate_claims(payload: dict[str, Any], config: JwtConfig) -> None:
     """Validate standard JWT claims (exp, nbf, iss, aud)."""
     now = time.time()
-    leeway = max(0, int(config.clock_skew_seconds))
+    leeway = _leeway(config)
     _check_exp(payload, now, leeway)
     _check_nbf(payload, now, leeway)
     _check_issuer(payload, config)
@@ -251,8 +258,23 @@ def _check_exp(payload: dict[str, Any], now: float, leeway: int) -> None:
     exp = payload.get("exp")
     if exp is None:
         raise JwtValidationError("missing exp claim")
+    if isinstance(exp, bool) or not isinstance(exp, (int, float)) or not math.isfinite(exp):
+        raise JwtValidationError("invalid exp claim")
     if now > exp + leeway:
         raise JwtValidationError("token has expired")
+
+
+def _signed_in_until(claims: dict[str, Any], leeway: int) -> int | None:
+    """When whatever was opened with a token ends, in seconds since 1970.
+
+    To the whole second, in every implementation, and ``None`` if a number of
+    JSON cannot say it. That there is an ``exp``, and a number, is looked at
+    where the token is.
+    """
+    if "exp" not in claims:
+        return None
+    end = int(claims["exp"]) + leeway
+    return end if end <= _MAX_SAFE_INTEGER else None
 
 
 def _check_nbf(payload: dict[str, Any], now: float, leeway: int) -> None:
@@ -333,7 +355,7 @@ async def _verify_pyjwt(token: str, config: JwtConfig) -> dict[str, Any]:
             issuer=config.issuer,
             audience=config.audience,
             options=cast("Any", options),  # PyJWT Options stub is narrower than accepted runtime dict.
-            leeway=max(0, int(config.clock_skew_seconds)),
+            leeway=_leeway(config),
         )
     except InvalidTokenError as exc:
         raise JwtValidationError(str(exc)) from exc
@@ -386,11 +408,15 @@ def _principal_from_claims(claims: dict[str, Any], config: JwtConfig) -> Princip
     scope = _admin_session_scope(claims)
     # What somebody is everywhere. Whoever is an admin of one session only is none there.
     everywhere = frozenset(roles) - ({"admin"} if scope is not None else set())
+    issuer = claims.get("iss")
     return Principal(
         subject_id=sub,
         tenant_id=_tenant(claims, config),
         roles=everywhere,
         admin_session_scope=scope if "admin" in roles else None,
+        # Two issuers may each have somebody of one name.
+        claims={"iss": issuer} if isinstance(issuer, str) else {},
+        signed_in_until=_signed_in_until(claims, _leeway(config)),
     )
 
 

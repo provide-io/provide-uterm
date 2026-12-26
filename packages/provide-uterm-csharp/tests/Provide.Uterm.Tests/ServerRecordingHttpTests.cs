@@ -133,7 +133,7 @@ public class ServerRecordingHttpTests
             var noLabel = await client.PostAsync(
                 $"/api/sessions/{sid}/annotate",
                 new StringContent("""{"label":"  "}""", Encoding.UTF8, "application/json"));
-            Assert.Equal(HttpStatusCode.BadRequest, noLabel.StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, noLabel.StatusCode);
 
             var badSev = await client.PostAsync(
                 $"/api/sessions/{sid}/annotate",

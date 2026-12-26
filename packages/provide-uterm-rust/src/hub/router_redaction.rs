@@ -102,7 +102,7 @@ pub(super) fn without_people(mut event: Event) -> Option<Event> {
         return None;
     }
     if let Some(Value::Object(data)) = event.get_mut("data") {
-        data.retain(|name, _| !matches!(name.as_str(), "owner" | "principal"));
+        data.retain(|name, _| !matches!(name.as_str(), "owner" | "principal" | "tenant_id"));
     }
     Some(event)
 }

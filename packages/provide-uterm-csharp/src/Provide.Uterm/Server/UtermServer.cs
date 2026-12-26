@@ -197,6 +197,7 @@ public sealed partial class UtermServer : IAsyncDisposable
     private void MapRoutes(WebApplication app)
     {
         app.MapGet("/api/health", HandleHealth).AllowAnonymous();
+        app.MapGet("/api/durability/capabilities", (Delegate)HandleDurability);
         app.MapGet("/healthz", () => Results.Json(new { status = "ok" })).AllowAnonymous();
         app.MapGet("/readyz", () => _ready
             ? Results.Json(new { status = "ready" })
@@ -217,15 +218,7 @@ public sealed partial class UtermServer : IAsyncDisposable
             return Results.Text(body, "text/plain; version=0.0.4; charset=utf-8");
         });
 
-        app.MapGet("/api/sessions", async (HttpContext ctx) =>
-        {
-            var p = await Authenticate(ctx).ConfigureAwait(false);
-            var items = _deps.Registry.ListWithDefinitions()
-                .Where(it => it.Definition is not null && it.Status is not null && _deps.Authz.CanReadSession(p, it.Definition!))
-                .Select(it => RecordFor(p, it.Definition!, it.Status!))
-                .ToList();
-            return Results.Json(items, JsonOpts);
-        });
+        app.MapGet("/api/sessions", (Delegate)HandleListSessions);
 
         app.MapGet("/api/sessions/{sessionId}", async (HttpContext ctx, string sessionId) =>
         {
@@ -276,6 +269,7 @@ public sealed partial class UtermServer : IAsyncDisposable
         MapSessionControlRoutes(app);
         // Share-viewer revocation (Go routes_viewers)
         MapViewerRoutes(app);
+        MapPreviousSessionRoutes(app);
         // Session webhooks (Go routes_webhooks)
         MapWebhookRoutes(app);
         // Fan-out groups (Go routes_fanout)

@@ -72,7 +72,7 @@ fn builtin_rule_structure() {
 
 fn matches(rule_id: &str, text: &str) -> bool {
     let rule = BUILTIN_RULES.iter().find(|r| r.rule_id == rule_id);
-    rule.unwrap().pattern.is_match(text)
+    rule.unwrap().find(text).is_some()
 }
 
 #[test]
@@ -140,6 +140,6 @@ fn builtin_positive_matches() {
 fn normal_text_matches_no_credential_rule() {
     let text = "Hello world, this is a normal terminal output line.";
     for rule in BUILTIN_RULES.iter().filter(|r| r.category == "credentials") {
-        assert!(!rule.pattern.is_match(text), "{}", rule.rule_id);
+        assert!(rule.find(text).is_none(), "{}", rule.rule_id);
     }
 }

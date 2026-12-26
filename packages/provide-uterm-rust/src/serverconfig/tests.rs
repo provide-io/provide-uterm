@@ -612,6 +612,22 @@ fn profiles() {
     }
 }
 
+/// Profiles hold logins.
+#[cfg(unix)]
+#[test]
+fn profiles_that_others_could_read_are_taken_from_them() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("profiles.json");
+    fs::write(&file, "[]").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    let store = store(dir.path());
+    assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(store.list_profiles(None).unwrap(), []);
+}
+
 #[test]
 fn a_store_that_cannot_be_used() {
     let new = || profile("p", "a", ProfileVisibility::Private);

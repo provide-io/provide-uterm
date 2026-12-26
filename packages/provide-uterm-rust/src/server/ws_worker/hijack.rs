@@ -16,7 +16,7 @@ use super::body::Fields;
 use super::served::Served;
 use crate::hub::{
     extract_prompt_id, BrowserConn, HijackDenied, HijackSession, HubError, OwnedInputDenied,
-    RestHijackRequest, RestInputError, RestInputOutcome, MAX_EXPECT_REGEX_LEN,
+    RestHijackRequest, RestInputError, RestInputOutcome, MAX_EXPECT_REGEX_LEN, TUNNEL_STEPPED,
 };
 use crate::redaction::redact_credentials;
 use crate::server::auth::Peer;
@@ -193,9 +193,6 @@ async fn take(
                     StatusCode::CONFLICT,
                     "Hijack not available in open input mode.",
                 ),
-                HijackDenied::Unsupported => {
-                    ApiError::error(StatusCode::CONFLICT, denied.to_string())
-                }
                 HijackDenied::Cancelled | HijackDenied::InvalidHijackId => {
                     failed("try_acquire_rest_hijack", &denied)
                 }
@@ -401,9 +398,8 @@ async fn deliver(state: &AppState, path: &HijackPath, message: Value) -> Result<
 fn undelivered(denied: OwnedInputDenied) -> ApiError {
     match denied {
         OwnedInputDenied::InvalidHijack | OwnedInputDenied::NotOwner => no_lease(),
-        OwnedInputDenied::NoWorker
-        | OwnedInputDenied::SendFailed
-        | OwnedInputDenied::Unsupported => no_worker(),
+        OwnedInputDenied::NoWorker | OwnedInputDenied::SendFailed => no_worker(),
+        OwnedInputDenied::Unsupported => ApiError::error(StatusCode::CONFLICT, TUNNEL_STEPPED),
         OwnedInputDenied::Cancelled => failed("send_rest_owned_input", &denied),
     }
 }

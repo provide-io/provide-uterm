@@ -9,10 +9,11 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
-use crate::pycompat::{loads, str_value, truthy};
+use crate::pycompat::{str_value, truthy};
+use crate::server::body::json_object;
 use crate::server::error::{json_response, ApiError};
 use crate::server::routes_sessions::refuse_tenant;
-use crate::server::{read_body, AppState, AuthPrincipal, RegistryError, MAX_BODY_BYTES};
+use crate::server::{AppState, AuthPrincipal, RegistryError};
 use crate::serverauth::Role;
 
 /// The part of a session id a terminal gives: `/dev/pts/3` is `3`.
@@ -46,9 +47,7 @@ pub(super) async fn ingest(
     if !state.authz.can_create_session(&principal).await {
         return Err(ApiError::insufficient());
     }
-    let body = read_body(request.into_body(), MAX_BODY_BYTES).await?;
-    let body = std::str::from_utf8(&body).ok();
-    let Some(Value::Object(body)) = body.and_then(|body| loads(body).ok()) else {
+    let Some(body) = json_object(request).await? else {
         let body = json!({"error": "invalid_json"});
         return Err(ApiError::with_body(StatusCode::BAD_REQUEST, body));
     };

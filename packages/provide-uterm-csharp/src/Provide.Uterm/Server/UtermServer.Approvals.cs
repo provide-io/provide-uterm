@@ -43,7 +43,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        if (text.Length > _deps.Hub.MaxInputChars)
+        if (CodePoints.Count(text) > _deps.Hub.MaxInputChars)
         {
             await TermHub.SendInputErrorAsync(conn, "Input too long.", ct).ConfigureAwait(false);
             return;

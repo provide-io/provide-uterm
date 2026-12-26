@@ -178,6 +178,9 @@ pub struct ResumeTokenRecord {
     pub was_hijack_owner: bool,
     /// Revocation time.
     pub revoked_at: Option<f64>,
+    /// Who it was given to, as the server that gave it says it; `None` where it
+    /// knows nobody by name.
+    pub holder: Option<String>,
 }
 
 impl ResumeTokenRecord {
@@ -193,7 +196,8 @@ impl ResumeTokenRecord {
         text("role", &self.role, MAX_NAME_BYTES)?;
         time("created_at", self.created_at)?;
         time("expires_at", self.expires_at)?;
-        opt_time("revoked_at", self.revoked_at)
+        opt_time("revoked_at", self.revoked_at)?;
+        opt_text("holder", self.holder.as_ref(), MAX_TEXT_BYTES)
     }
 }
 
@@ -207,6 +211,7 @@ impl fmt::Debug for ResumeTokenRecord {
             .field("expires_at", &self.expires_at)
             .field("was_hijack_owner", &self.was_hijack_owner)
             .field("revoked_at", &self.revoked_at)
+            .field("holder", &self.holder)
             .finish()
     }
 }

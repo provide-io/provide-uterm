@@ -182,6 +182,11 @@ public sealed class SqliteEngine : IEngine, IAsyncDisposable
                 {
                     Directory.CreateDirectory(dir);
                 }
+
+                // The database holds tokens. SQLite gives those files it makes beside it
+                // the mode that the database has.
+                if (!File.Exists(path)) FileIo.FileIo.WritePrivate(path, []);
+                foreach (var each in new[] { path, path + "-wal", path + "-shm" }) FileIo.FileIo.KeepToOwner(each);
             }
 
             var conn = new SqliteConnection(new SqliteConnectionStringBuilder

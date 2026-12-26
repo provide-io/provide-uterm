@@ -25,7 +25,7 @@ use super::close::{
     close_from_ws_frames, CloseInitiator, TransportClose, TransportClosedError, WsCloseFrame,
 };
 use super::error::TransportError;
-use super::net::{dial, lock, raised, within, CloseSignal, Deadline};
+use super::net::{dial, lock, raised, within, CloseSignal, Deadline, SendFailure};
 use super::options::{
     validate_max_bytes, validate_target, BinaryEncoding, ConnectOptions, TextEncoding, WsOptions,
     MAX_MESSAGE_BYTES_LIMIT,
@@ -76,6 +76,7 @@ struct Connection {
     shared: Arc<Shared>,
     messages: AsyncMutex<mpsc::Receiver<Payload>>,
     received_bytes: Option<Arc<AtomicU64>>,
+    failed: SendFailure,
     /// Tells the reader task to stop; so does dropping it.
     quit: watch::Sender<bool>,
     send_binary: bool,
@@ -315,8 +316,19 @@ impl WebSocketTransport {
         TransportClosedError::new("Connection closed", close)
     }
 
-    async fn send_message(&self, data: &[u8]) -> Result<(), TransportError> {
+    /// The connection, unless a send has already failed on it.
+    fn writable(&self) -> Result<Arc<Connection>, TransportError> {
         let connection = self.current()?;
+        if connection.failed.is_noted() {
+            return Err(TransportError::NotConnected);
+        }
+        Ok(connection)
+    }
+
+    /// Sends one message. After a failure what the peer said last can still be
+    /// received.
+    async fn send_message(&self, data: &[u8]) -> Result<(), TransportError> {
+        let connection = self.writable()?;
         if data.len() > MAX_MESSAGE_BYTES_LIMIT {
             return Err(TransportError::invalid(
                 "data",
@@ -324,9 +336,10 @@ impl WebSocketTransport {
             ));
         }
         let shared = &connection.shared;
-        if let Some(close) = shared.over.get() {
-            return Err(self.closed(&connection, close).into());
-        }
+        let failed = |close: TransportClose| {
+            connection.failed.note(close.clone());
+            TransportClosedError::new("Connection closed", close)
+        };
         let message = if connection.send_binary {
             Message::Binary(data.to_vec().into())
         } else {
@@ -336,7 +349,7 @@ impl WebSocketTransport {
         let write = async { shared.sink.lock().await.send(message).await };
         let written = tokio::select! {
             biased;
-            close = shared.over.wait() => return Err(self.closed(&connection, close).into()),
+            close = shared.over.wait() => return Err(failed(close).into()),
             written = Deadline::after(connection.write_timeout).limit(write) => written,
         };
         match written {
@@ -345,12 +358,11 @@ impl WebSocketTransport {
                 let close = shared.over.get().unwrap_or_else(|| {
                     TransportClose::new(CloseInitiator::Unknown).with_detail(error.to_string())
                 });
-                Err(self.closed(&connection, close).with_source(error).into())
+                Err(failed(close).with_source(error).into())
             }
             None => {
                 let close = TransportClose::new(CloseInitiator::Local).with_reason("write timeout");
-                shared.over.raise(close.clone());
-                Err(self.closed(&connection, close).into())
+                Err(failed(close).into())
             }
         }
     }
@@ -358,19 +370,26 @@ impl WebSocketTransport {
     async fn receive_message(&self, timeout: Duration) -> Result<Vec<u8>, TransportError> {
         let connection = self.current()?;
         let next = async { connection.messages.lock().await.recv().await };
+        let next = async {
+            tokio::select! {
+                biased;
+                close = connection.failed.given_up() => Err(close),
+                next = next => match next {
+                    Some(payload) => Ok(payload),
+                    None => Err(connection.shared.over.wait().await),
+                },
+            }
+        };
         match Deadline::after(timeout).limit(next).await {
             None => Ok(Vec::new()),
-            Some(Some(payload)) => {
+            Some(Ok(payload)) => {
                 if let Some(total) = &connection.received_bytes {
                     let size = u64::try_from(payload.wire_bytes).unwrap_or(u64::MAX);
                     total.fetch_add(size, Ordering::Relaxed);
                 }
                 Ok(payload.data)
             }
-            Some(None) => {
-                let close = connection.shared.over.wait().await;
-                Err(self.closed(&connection, close).into())
-            }
+            Some(Err(close)) => Err(self.closed(&connection, close).into()),
         }
     }
 }
@@ -420,6 +439,7 @@ impl ConnectionTransport for WebSocketTransport {
                 shared,
                 messages: AsyncMutex::new(messages),
                 received_bytes: options.ws.received_bytes.clone(),
+                failed: SendFailure::default(),
                 quit,
                 send_binary: options.ws.send_binary,
                 write_timeout: options.write_timeout,
@@ -467,9 +487,7 @@ impl ConnectionTransport for WebSocketTransport {
     }
 
     fn is_connected(&self) -> bool {
-        lock(&self.connection)
-            .as_ref()
-            .is_some_and(|c| c.shared.over.get().is_none())
+        self.writable().is_ok_and(|c| c.shared.over.get().is_none())
     }
 }
 

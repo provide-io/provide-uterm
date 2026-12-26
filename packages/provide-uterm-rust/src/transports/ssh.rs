@@ -17,7 +17,7 @@ use tokio::sync::{mpsc, watch, Mutex as AsyncMutex};
 use super::close::{close_from_io_error, CloseInitiator, TransportClose, TransportClosedError};
 use super::error::TransportError;
 use super::known_hosts::KnownHosts;
-use super::net::{dial, join_host_port, lock, raised, within, CloseSignal, Deadline};
+use super::net::{dial, join_host_port, lock, raised, within, CloseSignal, Deadline, SendFailure};
 use super::options::{
     validate_max_bytes, validate_size, validate_target, ConnectOptions, SshKeyAuth, SshOptions,
 };
@@ -56,6 +56,7 @@ struct Connection {
     writer: ChannelWriteHalf<Msg>,
     rx: AsyncMutex<Rx>,
     over: Arc<CloseSignal>,
+    failed: SendFailure,
     /// Tells the reader task to stop; so does dropping it.
     quit: watch::Sender<bool>,
     write_timeout: Duration,
@@ -410,7 +411,7 @@ impl SshTransport {
     /// A zero size, no connection, or a connection that has ended.
     pub async fn set_size(&self, cols: u16, rows: u16) -> Result<(), TransportError> {
         validate_size(cols, rows)?;
-        let connection = self.current()?;
+        let connection = self.writable()?;
         let resize = connection
             .writer
             .window_change(u32::from(cols), u32::from(rows), 0, 0);
@@ -422,6 +423,15 @@ impl SshTransport {
         lock(&self.connection)
             .clone()
             .ok_or(TransportError::NotConnected)
+    }
+
+    /// The connection, unless a send has already failed on it.
+    fn writable(&self) -> Result<Arc<Connection>, TransportError> {
+        let connection = self.current()?;
+        if connection.failed.is_noted() {
+            return Err(TransportError::NotConnected);
+        }
+        Ok(connection)
     }
 
     /// Reports `close`, dropping `connection` unless a newer one replaced it.
@@ -439,18 +449,21 @@ impl SshTransport {
         TransportClosedError::new(message, close)
     }
 
-    /// Runs one write, bounded and abandoned if the connection ends.
+    /// Runs one write, bounded and abandoned if the connection ends. After a
+    /// failure what the peer said last can still be received.
     async fn write(
         &self,
         connection: &Arc<Connection>,
         message: &str,
         write: impl std::future::Future<Output = Result<(), russh::Error>>,
     ) -> Result<(), TransportError> {
+        let failed = |close: TransportClose| {
+            connection.failed.note(close.clone());
+            TransportClosedError::new(message, close)
+        };
         let written = tokio::select! {
             biased;
-            close = connection.over.wait() => {
-                return Err(self.closed(connection, message, close).into());
-            }
+            close = connection.over.wait() => return Err(failed(close).into()),
             written = Deadline::after(connection.write_timeout).limit(write) => written,
         };
         match written {
@@ -464,15 +477,11 @@ impl SshTransport {
                         TransportClose::new(CloseInitiator::Unknown)
                             .with_detail(format!("ssh: {error}"))
                     });
-                Err(self
-                    .closed(connection, message, close)
-                    .with_source(error)
-                    .into())
+                Err(failed(close).with_source(error).into())
             }
             None => {
                 let close = TransportClose::new(CloseInitiator::Local).with_reason("write timeout");
-                connection.over.raise(close.clone());
-                Err(self.closed(connection, message, close).into())
+                Err(failed(close).into())
             }
         }
     }
@@ -493,13 +502,20 @@ impl SshTransport {
             rx.rest = data.split_off(max_bytes.min(data.len()));
             Some(data)
         };
+        let next = async {
+            tokio::select! {
+                biased;
+                close = connection.failed.given_up() => Err(close),
+                next = next => match next {
+                    Some(data) => Ok(data),
+                    None => Err(connection.over.wait().await),
+                },
+            }
+        };
         match Deadline::after(timeout).limit(next).await {
             None => Ok(Vec::new()),
-            Some(Some(data)) => Ok(data),
-            Some(None) => {
-                let close = connection.over.wait().await;
-                Err(self.closed(&connection, "Connection closed", close).into())
-            }
+            Some(Ok(data)) => Ok(data),
+            Some(Err(close)) => Err(self.closed(&connection, "Connection closed", close).into()),
         }
     }
 }
@@ -546,6 +562,7 @@ impl ConnectionTransport for SshTransport {
                     rest: shell.early,
                 }),
                 over,
+                failed: SendFailure::default(),
                 quit,
                 write_timeout: options.write_timeout,
             });
@@ -580,7 +597,7 @@ impl ConnectionTransport for SshTransport {
 
     fn send<'a>(&'a self, data: &'a [u8]) -> TransportFuture<'a, ()> {
         Box::pin(async move {
-            let connection = self.current()?;
+            let connection = self.writable()?;
             let write = connection.writer.data_bytes(data.to_vec());
             self.write(&connection, "Send failed", write).await
         })
@@ -591,9 +608,7 @@ impl ConnectionTransport for SshTransport {
     }
 
     fn is_connected(&self) -> bool {
-        lock(&self.connection)
-            .as_ref()
-            .is_some_and(|c| c.over.get().is_none())
+        self.writable().is_ok_and(|c| c.over.get().is_none())
     }
 }
 

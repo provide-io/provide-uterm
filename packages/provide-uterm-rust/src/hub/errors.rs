@@ -106,6 +106,9 @@ impl PromptRegexErrorKind {
     }
 }
 
+/// What somebody who holds a tunnel is told when they step it.
+pub const TUNNEL_STEPPED: &str = "a tunnel cannot be stepped";
+
 /// Why a hijack was not granted. The text is the wire's error code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum HijackDenied {
@@ -118,9 +121,6 @@ pub enum HijackDenied {
     /// The session is in open input mode.
     #[error("open_mode")]
     OpenMode,
-    /// A tunnel worker cannot be paused.
-    #[error("unsupported")]
-    Unsupported,
     /// The browser is gone, or another transition held the session for too long.
     #[error("cancelled")]
     Cancelled,

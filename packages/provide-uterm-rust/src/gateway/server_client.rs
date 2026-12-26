@@ -45,9 +45,14 @@ pub enum GatewayServerError {
 pub(super) enum Refusal {
     /// The server could not be asked, or what it said is no answer.
     NoAnswer,
+    /// The server has no doors for a gateway, as a Worker at the edge has none.
+    NoSshLogin,
     /// The server does not let this person in, or no longer.
     NotLetIn,
 }
+
+/// The status of a server that has no such door.
+const NOT_FOUND: u16 = 404;
 
 impl From<NoAnswer> for Refusal {
     fn from(_: NoAnswer) -> Self {
@@ -179,18 +184,21 @@ impl ServerClient {
     }
 
     /// Whether the key opens anything.
-    pub(super) async fn is_known(&self, visitor: &Visitor) -> Result<bool, NoAnswer> {
+    pub(super) async fn is_known(&self, visitor: &Visitor) -> Result<bool, Refusal> {
         let pass = self.pass(Door::Key, visitor, None)?;
         let asked = self
             .server
             .ask(Method::POST, "/api/gateway/key", &pass, None);
         let (status, answer) = asked.await?;
+        if status == NOT_FOUND {
+            return Err(Refusal::NoSshLogin);
+        }
         let known = answer.get("known").and_then(Value::as_bool);
         known.filter(|_| status == 200).ok_or_else(|| {
             // A 401 here is about this gateway, not about the key.
             let log = get_logger(Some(LOGGER));
             log.warn(&format!("gateway_key_not_checked status={status}"));
-            NoAnswer
+            Refusal::NoAnswer
         })
     }
 
@@ -234,8 +242,10 @@ impl Doors for ServerClient {
             .server
             .ask(Method::GET, "/api/gateway/sessions", &pass, None);
         let (status, answer) = asked.await?;
-        if status == 401 {
-            return Err(Refusal::NotLetIn);
+        match status {
+            401 => return Err(Refusal::NotLetIn),
+            NOT_FOUND => return Err(Refusal::NoSshLogin),
+            _ => {}
         }
         let person = Person::from_answer(&answer).filter(|_| status == 200);
         person.ok_or_else(|| {

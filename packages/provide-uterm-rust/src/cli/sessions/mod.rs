@@ -40,6 +40,7 @@ use self::entry::{bridge_mode, Entry};
 use self::keeper::CaptureKeeper;
 use super::{RecorderError, SessionRecorder};
 use crate::annotation::PatternDetector;
+use crate::audit::legible_fingerprints;
 use crate::capturestate::CaptureStateStore;
 use crate::connectors::{self, Connector, ConnectorError};
 use crate::hub::{SharedClock, TermHub, WorkerEmptyFn};
@@ -72,8 +73,11 @@ fn info(message: &str) {
     provide_telemetry::get_logger(Some(LOGGER)).info(message);
 }
 
+/// Warns, showing no key's fingerprint whole: the key of a host can be why a
+/// session did not start.
 fn warn(message: &str) {
-    provide_telemetry::get_logger(Some(LOGGER)).warn(message);
+    let message = legible_fingerprints(message);
+    provide_telemetry::get_logger(Some(LOGGER)).warn(&message);
 }
 
 /// Makes a session's connector, not yet started.

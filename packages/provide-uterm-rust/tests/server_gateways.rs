@@ -9,9 +9,11 @@
 mod server_support;
 mod server_ws_kit;
 
+use std::sync::Arc;
+
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use futures_util::SinkExt as _;
-use provide_uterm::hub::{Clock as _, SharedClock};
+use provide_uterm::hub::{Clock as _, ManualClock};
 use provide_uterm::server::encode_message;
 use provide_uterm::serverauth::gateway_pass::{Door, GatewaySigner, PassToMake};
 use provide_uterm::serverauth::ssh_key_text::parse_public_key;
@@ -43,7 +45,8 @@ fn fingerprint() -> String {
 struct Lab {
     server: TestServer,
     signer: GatewaySigner,
-    clock: SharedClock,
+    /// It stands still, a minute after the start.
+    clock: Arc<ManualClock>,
 }
 
 impl Lab {
@@ -62,9 +65,11 @@ impl Lab {
             config.auth.gateways = vec![gateway];
             change(config);
         });
-        let clock = SharedClock::clone(&setup.clock);
+        let (setup, clock) = setup.manual_clock();
+        let server = setup.start().await;
+        clock.set_wall(clock.wall() + 60.0);
         Self {
-            server: setup.start().await,
+            server,
             signer,
             clock,
         }
@@ -177,8 +182,7 @@ async fn what_a_removed_key_still_sends_is_not_read() {
 /// Nobody tells the server when a key ends by itself: it looks.
 #[tokio::test]
 async fn a_key_that_runs_out_ends_its_connection() {
-    let (setup, clock) = Setup::new().manual_clock();
-    let lab = Lab::of(setup, |_| {}).await;
+    let lab = Lab::start(|_| {}).await;
     let root = token("root", "admin", json!({}));
     let body = json!({
         "public_key": key_line(), "name": "robot",
@@ -188,7 +192,7 @@ async fn a_key_that_runs_out_ends_its_connection() {
     let added = lab.server.send("POST", path, &root, Some(&body)).await;
     assert_eq!(added.status, 200, "{}", added.body);
     let mut robot = lab.open().await;
-    clock.set_wall(clock.wall() + 60.0);
+    lab.clock.set_wall(lab.clock.wall() + 60.0);
     let reason = "this SSH key has expired".to_owned();
     assert_eq!(robot.end().await, Some((ENDED, reason)));
     lab.server.stop().await;
@@ -289,8 +293,7 @@ async fn test_mode_is_no_way_around_a_pass() {
 #[tokio::test]
 async fn a_gateway_that_asks_too_often_is_told_so() {
     // Time stands still, so nothing is given back.
-    let (setup, clock) = Setup::new().manual_clock();
-    let lab = Lab::of(setup, |_| {}).await;
+    let lab = Lab::start(|_| {}).await;
     let path = "/api/gateway/key";
     for _ in 0..100 {
         assert_eq!(lab.ask("POST", path, Door::Key).await.status, 200);
@@ -300,7 +303,8 @@ async fn a_gateway_that_asks_too_often_is_told_so() {
     assert_eq!(answer.json(), json!({"detail": "too many requests"}));
     let failures = metric(&lab.server, "auth_failures_http_total");
     assert_eq!(failures, 1);
-    clock.set_monotonic(clock.monotonic() + 1.0);
+    let now = lab.clock.monotonic();
+    lab.clock.set_monotonic(now + 1.0);
     assert_eq!(lab.ask("POST", path, Door::Key).await.status, 200);
     lab.server.stop().await;
 }

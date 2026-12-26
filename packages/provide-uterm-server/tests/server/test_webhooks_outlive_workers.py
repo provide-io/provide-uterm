@@ -44,7 +44,6 @@ async def test_the_next_worker_reports_to_it(how: str, monkeypatch: pytest.Monke
     assert cfg is not None
     first = AsyncMock()
     await hub.register_worker("w1", first)
-    await _until(lambda: hub.event_bus.subscriber_count("w1"))  # type: ignore[union-attr]
     await hub.append_event("w1", "snapshot", {"screen": "one"})
     await sending.wait()
     await (hub.deregister_worker("w1", first) if how == "deregister" else hub.disconnect_worker("w1"))
@@ -94,3 +93,37 @@ def test_one_that_no_event_reaches_is_refused(event_types: Any) -> None:
     answer = client.post("/api/sessions/s1/webhooks", json={"url": HOOK, "event_types": event_types})
     assert (answer.status_code, answer.json()["detail"]) == (422, "event_types must be a list of event types")
     assert app.state.uterm_webhooks.list_webhooks("s1") == []
+
+
+async def test_it_hears_what_happens_right_after_it_is_registered(monkeypatch: pytest.MonkeyPatch) -> None:
+    hub, manager, delivered = TermHub(event_bus=EventBus()), WebhookManager(), list[int]()
+
+    async def deliver(_cfg: Any, event: dict[str, Any]) -> None:
+        delivered.append(event["seq"])
+
+    monkeypatch.setattr(manager, "_deliver", deliver)
+    bus = hub.event_bus
+    assert bus is not None
+    cfg = await manager.register("w1", HOOK, event_types=["snapshot"], event_bus=bus)
+    assert cfg is not None
+    # In the same step, so nothing else of the server has run since.
+    bus._enqueue("w1", {"type": "snapshot", "seq": 1, "data": {"screen": "$ "}})
+    await _until(lambda: delivered)
+    assert delivered == [1]
+    await manager.shutdown()
+
+
+@pytest.mark.parametrize("how", ["unregistered", "forgotten", "shut down"])
+async def test_one_that_goes_at_once_hears_nothing_more(how: str) -> None:
+    """Its task has not begun yet, so nothing in it can see to that."""
+    bus, manager = EventBus(), WebhookManager()
+    cfg = await manager.register("w1", HOOK, event_bus=bus)
+    assert cfg is not None
+    assert bus.subscriber_count("w1") == 1
+    if how == "unregistered":
+        await manager.unregister(cfg.webhook_id)
+    elif how == "forgotten":
+        manager.forget_session("w1")
+    else:
+        await manager.shutdown()
+    await _until(lambda: bus.subscriber_count("w1") == 0)
