@@ -53,7 +53,7 @@ pub use watchmodel::{parse_http_frames, Exchange, Key, Layout, WatchModel};
 pub use watchview::render;
 
 use crate::gateway::GatewayError;
-use crate::tunnelclient::{ClientError, ForwardError, InspectError, RegisterError};
+use crate::tunnelclient::{ClientError, ForwardError, InspectError, RegisterError, TunnelEnded};
 
 /// Why a command did not do what it was asked.
 #[derive(Debug, thiserror::Error)]
@@ -87,6 +87,9 @@ pub enum CliError {
     /// The tunnel connection failed.
     #[error(transparent)]
     Tunnel(#[from] ClientError),
+    /// The tunnel was up, and has ended before a word was said through it.
+    #[error(transparent)]
+    Ended(#[from] TunnelEnded),
     /// The local listener of `uterm tunnel` failed.
     #[error(transparent)]
     Forward(#[from] ForwardError),

@@ -12,8 +12,9 @@ use tokio::time::timeout;
 use super::encode::object;
 use super::errors::{HubError, WebSocketRejection};
 use super::eventbus::Event;
+use super::lease_acquire::pause_for;
 use super::models::{Arrival, WorkerTermState};
-use super::reservation::{Deadline, Step};
+use super::reservation::{Deadline, SlotKind, Step};
 use super::socket::WorkerConn;
 use super::termhub::TermHub;
 use crate::bridge::{InputMode, WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON};
@@ -74,7 +75,8 @@ impl TermHub {
         arrival: Arrival,
     ) -> Result<bool, HubError> {
         let max_workers = self.config().max_workers;
-        let (registered, _) = self
+        let wall = self.wall();
+        let (registered, reservation) = self
             .transition(worker_id, Deadline::operation(), |state, now| {
                 let full = state.workers.len() >= max_workers;
                 if full && !state.workers.contains_key(worker_id) {
@@ -91,23 +93,32 @@ impl TermHub {
                 if st.worker_ws.is_some() && arrival < st.worker_arrival {
                     return Step::Done(Err(WebSocketRejection::replaced()));
                 }
-                let was_hijacked = !st.has_valid_rest_lease(now) && !st.lease().is_idle();
-                if was_hijacked {
-                    st.clear_leases();
+                let mut lease = st.lease();
+                let has_expired = lease.expire(now) != (false, false);
+                let pause = pause_for(&lease, wall).filter(|_| !is_tunnel);
+                let is_idle = lease.is_idle();
+                if has_expired {
+                    st.apply_lease(lease);
                 }
-                let before = st.worker_ws.replace(ws.clone());
-                if before.as_ref() != Some(ws) {
-                    st.bump_generation();
+                if pause.is_some() {
+                    // Nobody takes, uses or ends a lease until it has been told.
+                    return Step::Hold(SlotKind::Arrive, Ok((false, None, pause)));
                 }
-                let replaced = before.filter(|before| before != ws);
-                st.worker_arrival = arrival;
-                st.is_tunnel_worker = is_tunnel;
-                // Whatever the previous connection announced, this one has not.
-                st.hello_applied = false;
-                Step::Done(Ok((was_hijacked, replaced)))
+                let replaced = st.let_stand(ws, arrival, is_tunnel);
+                Step::Done(Ok((has_expired && is_idle, replaced, None)))
             })
             .await?;
-        let (was_hijacked, replaced) = registered?;
+        let (lease_ended, mut replaced, pause) = registered?;
+        if let Some(pause) = pause {
+            // One that is gone already ends soon.
+            let _ = self.deliver(worker_id, ws, false, &pause).await;
+            let mut state = self.registry.lock();
+            // The lease keeps the state while it is reserved.
+            if let Some(st) = state.workers.get_mut(worker_id) {
+                replaced = st.let_stand(ws, arrival, false);
+            }
+        }
+        drop(reservation);
         if let Some(replaced) = replaced {
             // Not waited for: a peer that is gone answers no close.
             self.spawn_background(async move {
@@ -126,7 +137,7 @@ impl TermHub {
             object(json!({"session_type": "worker"})),
         )
         .await;
-        Ok(was_hijacked)
+        Ok(lease_ended)
     }
 
     /// Whether `ws` is the current connection of `worker_id`.

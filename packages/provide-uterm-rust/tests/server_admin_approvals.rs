@@ -15,7 +15,7 @@ use hub_kit::{browser_as, principal, worker, Wire, WordGate};
 use provide_uterm::fanout::{FanOutGroup, FanOutPolicyGate};
 use provide_uterm::hub::{
     new_real_clock, BrowserConn, Clock as _, InputOutcome, ManualClock, PolicyAction,
-    PolicyContext, PolicyDecision, PolicyGateError, Role, TermHub,
+    PolicyContext, PolicyDecision, PolicyGateError, PrincipalRef, Role, TermHub,
 };
 use provide_uterm::server::{MemoryRegistry, ServerBuilder, ServerCore};
 use provide_uterm::serverauth::{validate_startup, DevIdpOptions, Principal};
@@ -50,6 +50,11 @@ struct Desk {
 }
 
 async fn desk() -> Desk {
+    desk_of(None).await
+}
+
+/// [`desk`], where `alice` is of `tenant`.
+async fn desk_of(tenant: Option<&str>) -> Desk {
     let mut config = config();
     validate_startup(&mut config, &DevIdpOptions::default()).unwrap();
     let gate = WordGate::new(&[("sudo", PolicyAction::Hold), ("rm", PolicyAction::Deny)]);
@@ -67,7 +72,11 @@ async fn desk() -> Desk {
     let server = TestServer::run(server, registry).await;
     let (conn, wire) = worker();
     hub.register_worker("w", &conn, false).await.unwrap();
-    let (ws, seen) = browser_as(Some(principal("alice", &["operator"])));
+    let mut alice = principal("alice", &["operator"]);
+    if let PrincipalRef::Principal(alice) = &mut alice {
+        alice.tenant_id = tenant.map(str::to_owned);
+    }
+    let (ws, seen) = browser_as(Some(alice));
     hub.register_browser("w", &ws, Role::Operator, false)
         .await
         .unwrap();
@@ -126,6 +135,7 @@ async fn a_held_command_is_listed_and_delivered_once() {
             "group_id",
             "is_fanout",
             "submitter_id",
+            "submitter_tenant_id",
             "command",
             "status",
             "created_at",
@@ -134,6 +144,7 @@ async fn a_held_command_is_listed_and_delivered_once() {
     );
     assert_eq!(request["id"], json!(id));
     assert_eq!(request["submitter_id"], "alice");
+    assert_eq!(request["submitter_tenant_id"], Value::Null);
     assert_eq!(request["command"], "sudo reboot\r");
     assert_eq!(request["status"], "pending");
     assert_eq!(
@@ -183,13 +194,21 @@ async fn nobody_decides_about_their_own_command() {
 async fn decisions_are_those_of_the_reference() {
     let corpus = golden("approvals");
     let cases = corpus["decisions"].as_array().unwrap();
-    assert_eq!(cases.len(), 4);
+    assert_eq!(cases.len(), 16);
     for case in cases {
         // Every command is alice's.
         assert_eq!(case["submitter"], "alice");
-        let desk = desk().await;
+        let tenants = [&case["submitter_tenant"], &case["decider_tenant"]];
+        let [of_alice, of_decider] = tenants.map(Value::as_str);
+        let desk = desk_of(of_alice).await;
+        // A session that is not described is left to an admin of the server.
+        if of_alice.or(of_decider).is_some() {
+            let server = &desk.server;
+            server.add_session_of("acme", "w", None, "private");
+        }
         let id = desk.hold("sudo reboot\r").await;
-        let decider = token(case["decider"].as_str().unwrap(), "admin", json!({}));
+        let more = of_decider.map_or(json!({}), |tenant| json!({"tenant_id": tenant}));
+        let decider = token(case["decider"].as_str().unwrap(), "admin", more);
         let verb = case["decision"].as_str().unwrap();
         let reply = desk.decide(&id, verb, &decider).await;
         assert_eq!(case["http_status"], reply.status, "{case}");

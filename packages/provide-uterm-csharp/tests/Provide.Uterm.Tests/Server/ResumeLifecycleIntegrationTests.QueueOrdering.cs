@@ -56,24 +56,21 @@ public sealed partial class ResumeLifecycleIntegrationTests
     }
 
     [Fact]
-    public async Task ReplacementsWaitingForPauseRepairKeepFifoPriorityOverLaterInput()
+    public async Task ReplacementsWaitingForAPauseKeepFifoPriorityOverLaterInput()
     {
-        const string workerId = "pause-repair-fifo";
+        const string workerId = "pause-fifo";
         var hub = new TermHub();
         var original = new RecordingWorker();
         var firstReplacement = new RecordingWorker();
         var finalReplacement = new RecordingWorker();
         var owner = new RecordingBrowser();
-        var viewer = new RecordingBrowser();
         Assert.True(hub.Conn.RegisterWorker(workerId, original));
         hub.Conn.RegisterBrowser(workerId, owner, "admin");
-        hub.Conn.RegisterBrowser(workerId, viewer, "admin");
         var pause = original.DelayNextPause();
-        original.DelayNextResume();
+        var told = firstReplacement.DelayNextPause();
 
         var acquire = hub.Lease.TryAcquireWsAsync(workerId, owner);
         await pause.Attempted.WaitAsync(TimeSpan.FromSeconds(1));
-        Assert.True(hub.Router.SetInputMode(workerId, InputModes.Open).Ok);
         var firstTransition = hub.Conn.RegisterWorkerAsync(workerId, firstReplacement);
         var finalTransition = hub.Conn.RegisterWorkerAsync(workerId, finalReplacement);
         var state = hub.Registry.Get(workerId)!;
@@ -82,18 +79,18 @@ public sealed partial class ResumeLifecycleIntegrationTests
         Assert.Single(state.LifecycleTransitionQueue);
 
         var server = NewUnstartedServer(hub);
-        var laterInput = server.SendBrowserInputAsync(workerId, viewer, "input-i");
+        var laterInput = server.SendBrowserInputAsync(workerId, owner, "input-i");
         Assert.False(laterInput.IsCompleted);
 
         pause.Release();
         Assert.True((await acquire.WaitAsync(TimeSpan.FromSeconds(1))).Ok);
-        await original.ResumeAttempted.WaitAsync(TimeSpan.FromSeconds(1));
+        await told.Attempted.WaitAsync(TimeSpan.FromSeconds(1));
 
-        Assert.Same(firstReplacement, state.WorkerWs);
+        Assert.Same(original, state.WorkerWs);
         Assert.False(finalTransition.IsCompleted);
         Assert.False(laterInput.IsCompleted);
 
-        original.ReleaseResume();
+        told.Release();
         Assert.True(await firstTransition.WaitAsync(TimeSpan.FromSeconds(1)));
         Assert.True(await finalTransition.WaitAsync(TimeSpan.FromSeconds(1)));
         Assert.True(await laterInput.WaitAsync(TimeSpan.FromSeconds(1)));

@@ -24,10 +24,14 @@ import {
 } from "../testing/fanout-routes-harness.ts";
 import { type FanOutGroup, FanOutGroupRejectedError } from "./index.ts";
 
+/** A request for a group that is one when `fields` leave it so. */
+const asking = (fields: Record<string, unknown> = {}) =>
+  request(PRINCIPAL, { name: "fleet", worker_ids: ["w1"], ...fields });
+
 describe("creating a group", () => {
   it("fills in every default", async () => {
     const { routes, controller } = harness();
-    const response = await routes.createGroup(request(PRINCIPAL, {}));
+    const response = await routes.createGroup(asking());
     expect({ ...response, body: withoutId(response.body) }).toStrictEqual(golden.create_defaults.response);
     const group = [...controller.groups.values()][0] as FanOutGroup;
     expect({
@@ -53,7 +57,7 @@ describe("creating a group", () => {
     [{ quiesce_ms: 1.9, divergence_threshold: " 5e-1 " }, [undefined, 1, 10_000, 0.5]],
   ])("keeps %j as the reference does", async (fields, kept) => {
     const { routes, controller } = harness();
-    expect((await routes.createGroup(request(PRINCIPAL, fields))).status).toBe(200);
+    expect((await routes.createGroup(asking(fields))).status).toBe(200);
     const group = [...controller.groups.values()][0] as FanOutGroup;
     expect([group.errorPattern, group.quiesceMs, group.maxResponseMs, group.divergenceThreshold]).toStrictEqual(kept);
   });
@@ -61,12 +65,23 @@ describe("creating a group", () => {
   it("names the first field that is wrong", async () => {
     const { routes } = harness();
     const wrong = { grantee: 1, divergence_threshold: "x", max_response_ms: "x", quiesce_ms: "x", mode: "x", name: 1 };
-    expect((await routes.createGroup(request(PRINCIPAL, wrong))).body).toStrictEqual({
+    expect((await routes.createGroup(asking(wrong))).body).toStrictEqual({
       detail: "name must be a string",
     });
     // Before anybody's access is looked at.
     const unready = harness({ authorizationReady: false });
-    expect((await unready.routes.createGroup(request(PRINCIPAL, { mode: "x" }))).status).toBe(422);
+    expect((await unready.routes.createGroup(asking({ mode: "x" }))).status).toBe(422);
+  });
+
+  it.each([
+    [{ name: "" }, "name is required"],
+    [{ name: undefined }, "name is required"],
+    [{ worker_ids: [] }, "worker_ids is required"],
+    [{ worker_ids: undefined }, "worker_ids is required"],
+  ])("makes none of %j", async (fields, detail) => {
+    const { routes, controller, audited } = harness();
+    expect(await routes.createGroup(asking(fields))).toStrictEqual({ status: 422, body: { detail } });
+    expect([controller.calls, audited]).toStrictEqual([[], []]);
   });
 
   it("carries every field through when they are given", async () => {
@@ -105,7 +120,7 @@ describe("creating a group", () => {
     // failure this route exists to prevent. The members here are readable, so
     // the unwired controller is the only reason to refuse.
     const { routes, controller, readChecks } = harness({ authorizationReady: false });
-    const response = await routes.createGroup(request(PRINCIPAL, { worker_ids: ["w1"] }));
+    const response = await routes.createGroup(asking());
     expect(response).toStrictEqual(golden.create_authorization_unavailable);
     // Refused before any member was looked at, and nothing was created.
     expect(readChecks).toStrictEqual([]);
@@ -116,7 +131,7 @@ describe("creating a group", () => {
     // Otherwise a group is a way to reach sessions the caller was never
     // allowed to see.
     const { routes, controller } = harness();
-    const response = await routes.createGroup(request(PRINCIPAL, { worker_ids: ["w1", "secret"] }));
+    const response = await routes.createGroup(asking({ worker_ids: ["w1", "secret"] }));
     expect(response).toStrictEqual(golden.create_forbidden);
     expect(controller.groups.size).toBe(0);
   });
@@ -127,7 +142,7 @@ describe("creating a group", () => {
 
   it("rejects a session it has never heard of by default", async () => {
     const { routes, controller } = harness();
-    const response = await routes.createGroup(request(PRINCIPAL, { worker_ids: ["never-registered"] }));
+    const response = await routes.createGroup(asking({ worker_ids: ["never-registered"] }));
     expect(response).toStrictEqual({ status: 400, body: { error: "unknown fan-out session: never-registered" } });
     expect(controller.groups.size).toBe(0);
   });
@@ -136,14 +151,14 @@ describe("creating a group", () => {
     // The gate is the controller's own, not the routes': the corpus records a
     // strict controller refusing an unknown member with a 400 and no group.
     const { routes: strict } = harness();
-    const refused = await strict.createGroup(request(PRINCIPAL, { worker_ids: ["never-registered"] }));
+    const refused = await strict.createGroup(asking({ worker_ids: ["never-registered"] }));
     expect(refused.status).toBe(golden.create_unknown_session.status);
     expect((refused.body as Record<string, unknown>).session_count).toBe(
       golden.create_unknown_session.body.session_count,
     );
 
     const { routes, controller } = harness({ allowUnknownMembers: true });
-    const response = await routes.createGroup(request(PRINCIPAL, { worker_ids: ["never-registered"] }));
+    const response = await routes.createGroup(asking({ worker_ids: ["never-registered"] }));
     expect(response.status).toBe(200);
     expect((response.body as Record<string, unknown>).session_count).toBe(1);
     expect(controller.groups.size).toBe(1);
@@ -153,7 +168,7 @@ describe("creating a group", () => {
     // The opt-in admits unknown members only; a known-but-unreadable session
     // is refused exactly as before.
     const { routes, controller } = harness({ allowUnknownMembers: true });
-    const response = await routes.createGroup(request(PRINCIPAL, { worker_ids: ["never-registered", "secret"] }));
+    const response = await routes.createGroup(asking({ worker_ids: ["never-registered", "secret"] }));
     expect(response).toStrictEqual({ status: 403, body: { error: "forbidden: no read access to session secret" } });
     expect(controller.groups.size).toBe(0);
   });
@@ -164,8 +179,8 @@ describe("creating a group", () => {
     // the refusals by kind instead would let the order of the request decide
     // whether a session the caller may not read is even mentioned.
     const { routes } = harness();
-    const forbiddenFirst = await routes.createGroup(request(PRINCIPAL, { worker_ids: ["secret", "never-registered"] }));
-    const unknownFirst = await routes.createGroup(request(PRINCIPAL, { worker_ids: ["never-registered", "secret"] }));
+    const forbiddenFirst = await routes.createGroup(asking({ worker_ids: ["secret", "never-registered"] }));
+    const unknownFirst = await routes.createGroup(asking({ worker_ids: ["never-registered", "secret"] }));
     expect(forbiddenFirst).toStrictEqual(golden.create_forbidden);
     expect(unknownFirst).toStrictEqual({ status: 400, body: { error: "unknown fan-out session: never-registered" } });
   });
@@ -175,7 +190,7 @@ describe("creating a group", () => {
     // definition: a controller wired to a wider view than the server's
     // registry cannot widen what a group is allowed to reach.
     const { routes, readChecks } = harness();
-    await routes.createGroup(request(PRINCIPAL, { worker_ids: ["secret"] }));
+    await routes.createGroup(asking({ worker_ids: ["secret"] }));
     expect(readChecks).toStrictEqual([{ workerId: "secret" }]);
   });
 
@@ -183,14 +198,14 @@ describe("creating a group", () => {
     const controller = new FakeController();
     controller.createError = new FanOutGroupRejectedError("group too large: 99 > 50");
     const { routes } = harness({ controller });
-    expect(await routes.createGroup(request(PRINCIPAL, { worker_ids: ["w1"] }))).toStrictEqual(golden.create_rejected);
+    expect(await routes.createGroup(asking())).toStrictEqual(golden.create_rejected);
   });
 
   it("passes an unusable error pattern back as a 400 naming the rule", async () => {
     const controller = new FakeController();
     controller.createError = new PromptRegexError("expect_regex too long", "too_long", 200);
     const { routes } = harness({ controller });
-    expect(await routes.createGroup(request(PRINCIPAL, { worker_ids: ["w1"] }))).toStrictEqual({
+    expect(await routes.createGroup(asking())).toStrictEqual({
       status: 400,
       body: { error: "expect_regex too long" },
     });
@@ -201,7 +216,7 @@ describe("creating a group", () => {
     const controller = new FakeController();
     controller.createError = new Error("store backend /var/lib/uterm/fanout.db is locked");
     const { routes } = harness({ controller });
-    await expect(routes.createGroup(request(PRINCIPAL, { worker_ids: ["w1"] }))).rejects.toThrow("fanout.db");
+    await expect(routes.createGroup(asking())).rejects.toThrow("fanout.db");
   });
 
   it("lets a failure that is not a refusal through", async () => {
@@ -210,13 +225,13 @@ describe("creating a group", () => {
     const controller = new FakeController();
     controller.createError = new TypeError("controller is broken");
     const { routes } = harness({ controller });
-    await expect(routes.createGroup(request(PRINCIPAL, { worker_ids: ["w1"] }))).rejects.toThrow(TypeError);
+    await expect(routes.createGroup(asking())).rejects.toThrow(TypeError);
   });
 
   it("gives the group a fresh identifier", async () => {
     const { routes, controller } = harness();
-    await routes.createGroup(request(PRINCIPAL, {}));
-    await routes.createGroup(request(PRINCIPAL, {}));
+    await routes.createGroup(asking());
+    await routes.createGroup(asking());
     expect(controller.groups.size).toBe(2);
     const [first, second] = [...controller.groups.keys()];
     expect(first).not.toBe(second);
@@ -224,7 +239,7 @@ describe("creating a group", () => {
 
   it("stamps the creator and the time", async () => {
     const { routes, controller } = harness();
-    await routes.createGroup(request(PRINCIPAL, {}));
+    await routes.createGroup(asking());
     const group = [...controller.groups.values()][0] as FanOutGroup;
     expect(group.createdBy).toBe(PERSON);
     expect(group.createdAt).toBe(1000.0);

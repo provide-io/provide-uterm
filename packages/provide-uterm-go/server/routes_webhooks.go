@@ -78,9 +78,8 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 	if pattern != "" {
 		filter = &pattern
 	}
-	view, err := s.deps.Hub.Router.EventView(r.Context(), id, s.readerOf(r, id), filter)
-	if err != nil {
-		s.withholdEvents(w, id, err)
+	view, ok := s.viewFor(w, r, id, filter)
+	if !ok {
 		return
 	}
 	cfg, err := s.deps.Webhooks.Register(id, url, eventTypes, pattern, stringField(body, "secret"), view)

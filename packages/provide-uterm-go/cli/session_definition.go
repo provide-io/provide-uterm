@@ -16,6 +16,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sessionid"
 )
 
 // The values of two fields, as a refusal names them.
@@ -101,11 +102,11 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 	}
 	id := server.PythonStr(payload["session_id"])
 	quoted := server.PythonRepr(id)
-	if !serverconfig.IsSessionID(id) {
+	if !sessionid.IsText(id) {
 		return def, refused(`session_id must match ^[\w\-]+$, got: %s`, quoted)
 	}
-	if len(id) > serverconfig.MaxSessionIDBytes {
-		return def, refused("session_id must be at most %d bytes (UTF-8), got: %s", serverconfig.MaxSessionIDBytes, quoted)
+	if len(id) > sessionid.MaxBytes {
+		return def, refused("session_id must be at most %d bytes (UTF-8), got: %s", sessionid.MaxBytes, quoted)
 	}
 	if known := connectors.RegisteredTypes(); !slices.Contains(known, def.ConnectorType) {
 		return def, refused("connector_type must be one of ['%s'], got: %s",

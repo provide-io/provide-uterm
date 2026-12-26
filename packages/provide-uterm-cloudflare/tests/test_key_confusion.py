@@ -37,7 +37,7 @@ async def _outcome(row: dict[str, Any], **key: str) -> str:
         principal = await worker_jwt.decode_jwt(row["token"], config)
     except worker_jwt.JwtValidationError:
         return "refused"
-    assert principal == worker_jwt.Principal("mallory", roles=frozenset({"admin"}))
+    assert (principal.subject_id, principal.roles) == ("mallory", frozenset({"admin"}))
     return "accepted"
 
 

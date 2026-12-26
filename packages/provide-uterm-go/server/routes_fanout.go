@@ -21,7 +21,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sessionid"
 )
 
 const (
@@ -80,15 +80,32 @@ func millisecondsField(body map[string]any, key string) (*int, error) {
 	return value, err
 }
 
-// textField reads a text body field of at most longest characters, empty when
-// absent; the error is the 422 detail for anything else in it, null included.
-// Port of fanout/_routes._text.
-func textField(body map[string]any, key string, longest int) (string, error) {
-	text, isText := body[key].(string)
-	if _, given := body[key]; given && !isText {
+// textField reads a text body field; the error is the 422 detail without one, or for
+// anything else in it, null included. Port of fanout/_routes._text.
+func textField(body map[string]any, key string) (string, error) {
+	given, there := body[key]
+	if !there {
+		return "", missingField(key)
+	}
+	text, isText := given.(string)
+	if !isText {
 		return "", errors.New(key + " must be a string")
 	}
-	if utf8.RuneCountInString(text) > longest {
+	return text, nil
+}
+
+func missingField(key string) error { return errors.New(key + " is required") }
+
+// nameField is textField for what names somebody or something: neither empty nor of
+// more than longest characters. Port of fanout/_routes._name.
+func nameField(body map[string]any, key string, longest int) (string, error) {
+	text, err := textField(body, key)
+	switch {
+	case err != nil:
+		return "", err
+	case text == "":
+		return "", missingField(key)
+	case utf8.RuneCountInString(text) > longest:
 		return "", fmt.Errorf("%s must be a string of at most %d characters", key, longest)
 	}
 	return text, nil
@@ -103,11 +120,14 @@ func groupFromBody(body map[string]any) (*fanout.Group, error) {
 		return nil, errors.New("worker_ids must be a list of strings")
 	}
 	if slices.ContainsFunc(workerIDs, func(id string) bool {
-		return !serverconfig.IsSessionID(id) || len(id) > serverconfig.MaxSessionIDBytes
+		return !sessionid.IsValid(id)
 	}) {
 		return nil, errors.New("worker_ids must be a list of session ids")
 	}
-	name, err := textField(body, "name", longestGroupName)
+	if len(workerIDs) == 0 {
+		return nil, missingField("worker_ids") // No route adds one later.
+	}
+	name, err := nameField(body, "name", longestGroupName)
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +291,7 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, badData := textField(body, "data", math.MaxInt)
+	data, badData := textField(body, "data")
 	quiesceMS, badQuiesce := millisecondsField(body, "quiesce_ms")
 	maxResponseMS, badMax := millisecondsField(body, "max_response_ms")
 	if err := cmp.Or(badData, badQuiesce, badMax); err != nil {
@@ -321,7 +341,7 @@ func (s *Server) handleFanoutGrant(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	grantee, err := textField(body, "grantee", longestGrantee)
+	grantee, err := nameField(body, "grantee", longestGrantee)
 	if err != nil {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return

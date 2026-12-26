@@ -135,7 +135,6 @@ async def test_webhook_snapshot_delivered(shell_server: Any) -> None:
 
         async with connect_async_ws(ws_url(base_url, "/ws/worker/wh1/term")) as worker:
             await worker.recv()  # snapshot_req
-            await asyncio.sleep(0.1)
             await worker.send_json(snapshot_msg("$ webhook e2e"))
 
             payload = await asyncio.wait_for(received.get(), timeout=8.0)
@@ -165,7 +164,6 @@ async def test_webhook_event_types_filter(shell_server: Any) -> None:
 
         async with connect_async_ws(ws_url(base_url, "/ws/worker/wh1/term")) as worker:
             await worker.recv()  # snapshot_req
-            await asyncio.sleep(0.1)
 
             # snapshot — should be filtered. hijack_acquired (injected
             # immediately after) is the positive control: if the filter
@@ -209,7 +207,6 @@ async def test_webhook_unregister_stops_delivery(shell_server: Any) -> None:
 
         async with connect_async_ws(ws_url(base_url, "/ws/worker/wh1/term")) as worker:
             await worker.recv()
-            await asyncio.sleep(0.1)
             await worker.send_json(snapshot_msg("$ after unregister"))
             # Probe for an unexpected delivery — fails fast on regression
             # (any item arriving wakes wait_for_condition immediately) and
@@ -266,7 +263,6 @@ async def test_webhook_hmac_signature_header(shell_server: Any) -> None:
 
         async with connect_async_ws(ws_url(base_url, "/ws/worker/wh1/term")) as worker:
             await worker.recv()
-            await asyncio.sleep(0.1)
             await worker.send_json(snapshot_msg("$ signed"))
             # Wait for delivery
             deadline2 = loop.time() + 8.0

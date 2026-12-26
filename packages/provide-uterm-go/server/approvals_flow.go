@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"errors"
+	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/frames"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
@@ -43,7 +44,7 @@ func (s *Server) browserInputGated(ctx context.Context, workerID string, bc *bro
 		return
 	}
 
-	if len(data) > s.deps.Hub.MaxInputChars() {
+	if utf8.RuneCountInString(data) > s.deps.Hub.MaxInputChars() {
 		s.writeFrame(ctx, bc, frames.MakeErrorFrame("Input too long."))
 		return
 	}

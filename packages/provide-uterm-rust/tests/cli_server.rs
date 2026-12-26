@@ -14,12 +14,17 @@ use std::io::Write;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use futures_util::{SinkExt as _, StreamExt as _};
 use hosted_kit::{until, Home, NO_SESSIONS, ONE_SHELL, WAIT};
 use provide_uterm::cli::{run, wait_ready, Console, HostedServer};
+use provide_uterm::controlchannel::Chunk;
 use provide_uterm::controlplane::{bootstrap, Backend, Config, ResumeTokenRecord};
-use provide_uterm::server::SessionRegistry as _;
-use serde_json::Value;
+use provide_uterm::server::{encode_message, FrameReader, SessionRegistry as _};
+use serde_json::{json, Map, Value};
+use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
+
+type Browser = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
 
 #[derive(Clone, Default)]
 struct Output(Arc<Mutex<Vec<u8>>>);
@@ -253,6 +258,7 @@ async fn expired_rows_of_the_control_plane_go() {
         expires_at: 2.0,
         was_hijack_owner: false,
         revoked_at: None,
+        holder: None,
     };
     let created = change.token_store().create_resume_token(&row);
     created.expect("created");
@@ -268,4 +274,88 @@ async fn expired_rows_of_the_control_plane_go() {
     .await;
     server.stop().await;
     engine.close().expect("closed");
+}
+
+/// What comes after the database is opened may fail as well.
+#[tokio::test]
+async fn a_start_that_fails_leaves_no_database_open() {
+    let home = Home::new();
+    let dir = home.path().display();
+    let database = home.path().join("plane.sqlite");
+    std::fs::write(home.path().join("file"), "").expect("written");
+    let plane =
+        format!("[control_plane]\nbackend = \"sqlite\"\ndatabase_url = \"{dir}/plane.sqlite\"\n");
+    for (more, reason) in [
+        (
+            "[[graphical_targets]]\ntarget_id = \"g\"\nprotocol = \"rfb\"\n".to_owned(),
+            "address",
+        ),
+        (
+            format!(
+                "[session_persistence]\npersist_capture = true\nstate_dir = \"{dir}/file/x\"\n"
+            ),
+            "",
+        ),
+    ] {
+        let started = HostedServer::start(home.load(&format!("{plane}{more}")), home.options());
+        let error = tokio::time::timeout(WAIT, started).await.expect("in time");
+        let error = error.expect_err("refused").to_string();
+        assert!(!error.is_empty() && error.contains(reason), "{error}");
+        assert!(database.exists());
+        // The last connection that is closed takes it along.
+        assert!(!database.with_extension("sqlite-wal").exists());
+    }
+}
+
+/// The next frame of `kind` that the browser is sent.
+async fn told(browser: &mut Browser, kind: &str) -> Value {
+    let mut reader = FrameReader::new(1 << 20);
+    let wait = async {
+        loop {
+            let message = browser.next().await.expect("open").expect("a message");
+            let Message::Text(text) = message else {
+                continue;
+            };
+            for chunk in reader.read(&text).expect("a frame") {
+                if let Chunk::Control(frame) = chunk {
+                    if frame["type"] == kind {
+                        return Value::Object(frame);
+                    }
+                }
+            }
+        }
+    };
+    tokio::time::timeout(WAIT, wait).await.expect("told")
+}
+
+/// As `/api/durability/capabilities` promises for a database.
+#[tokio::test]
+async fn a_browser_resumes_after_a_restart() {
+    let home = Home::new();
+    let path = "/ws/browser/idle/term";
+    let plane = format!(
+        "[control_plane]\nbackend = \"sqlite\"\ndatabase_url = \"{}/plane.sqlite\"\n{NO_SESSIONS}",
+        home.path().display()
+    );
+    let server = home.serve(&plane).await;
+    let (_, durable) = server
+        .call("GET", "/api/durability/capabilities", None)
+        .await;
+    assert_eq!(durable["durable_state"], json!(["resume_tokens"]));
+    let mut browser = server.websocket(path, &server.token).await;
+    let token = told(&mut browser, "hello").await["resume_token"].clone();
+    drop(browser);
+    server.stop().await;
+
+    let server = home.serve(&plane).await;
+    let mut browser = server.websocket(path, &server.token).await;
+    told(&mut browser, "hello").await;
+    let ask = [("type", json!("resume")), ("token", token)];
+    let ask = Map::from_iter(ask.map(|(name, value)| (name.to_owned(), value)));
+    let ask = Message::Text(encode_message(&ask).into());
+    browser.send(ask).await.expect("sent");
+    let hello = told(&mut browser, "hello").await;
+    assert_eq!(hello["resumed"], true, "{hello}");
+    drop(browser);
+    server.stop().await;
 }

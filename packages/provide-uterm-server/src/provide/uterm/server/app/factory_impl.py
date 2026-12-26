@@ -102,11 +102,6 @@ if TYPE_CHECKING:
 
         async def aclose(self) -> None: ...
 
-    class _Shutdown(Protocol):
-        """Structural type for the session registry's shutdown."""
-
-        async def shutdown(self) -> None: ...
-
     class _Closeable(Protocol):
         """Structural type for the control plane's close."""
 
@@ -139,26 +134,29 @@ async def _aclose_webhook_gates(*gates: _GateClient | None) -> None:
             await gate.aclose()
 
 
-async def _shutdown_registry_then_close(registry: _Shutdown, control_plane: _Closeable) -> None:
-    """Shut the session registry down, then close the control plane, always.
+class _ClosedAtTheEnd:
+    """Close the control plane whichever way the server ends, a failed start included.
 
-    ``registry.shutdown()`` re-raises the first ``runtime.stop()`` failure (a
-    recording whose final flush failed). The control plane is closed regardless,
-    and the SHUTDOWN failure is the one that propagates: a close that also fails
-    is logged (``server_control_plane_close_failed``) rather than allowed to
-    replace it. With a clean shutdown, a close failure propagates as itself.
-    A module-level helper for the same Python 3.11 coverage reason as
-    ``_aclose_webhook_gates``.
+    A database that stays open keeps its thread, and that keeps the process.
+    What ended the server is what propagates: a close that also fails is logged
+    (``server_control_plane_close_failed``) rather than allowed to replace it.
+    After a clean end a close failure propagates as itself.
+    A class for the same Python 3.11 coverage reason as ``_aclose_webhook_gates``.
     """
-    try:
-        await registry.shutdown()
-    except BaseException:
+
+    def __init__(self, control_plane: _Closeable) -> None:
+        self._control_plane = control_plane
+
+    async def __aenter__(self) -> None:
+        """Nothing is open yet."""
+
+    async def __aexit__(self, _kind: object, ended_by: BaseException | None, _trace: object) -> None:
         try:
-            await control_plane.close()
+            await self._control_plane.close()
         except Exception as close_exc:
+            if ended_by is None:
+                raise
             logger.warning("server_control_plane_close_failed error=%s", close_exc)
-        raise
-    await control_plane.close()
 
 
 def create_server_app(
@@ -547,7 +545,7 @@ def create_server_app(
     attach_vnc_upstream_factory(hub, graphical_targets, block_private=config.security.block_private_connector_targets)
 
     @asynccontextmanager
-    async def _lifespan(_app: FastAPI) -> AsyncGenerator[None]:
+    async def _running(_app: FastAPI) -> AsyncGenerator[None]:
         async def _delayed_boot() -> None:
             # Yield to the event loop so FastAPI finishes its own startup tasks
             # (route registration, middleware init) before we connect sessions.
@@ -673,7 +671,12 @@ def create_server_app(
             # Delegated to a module-level helper so the branchy close loop is
             # tracked correctly on Python 3.11 (see ``_aclose_webhook_gates``).
             await _aclose_webhook_gates(policy_gate, fanout_policy_gate, behavioral_audit_gate, telemetry_sink)
-            await _shutdown_registry_then_close(registry, control_plane)
+            await registry.shutdown()
+
+    @asynccontextmanager
+    async def _lifespan(app: FastAPI) -> AsyncGenerator[None]:
+        async with _ClosedAtTheEnd(control_plane), _running(app):
+            yield
 
     app = FastAPI(title=config.server.title, lifespan=_lifespan)
     install_ws_denial_support(app)

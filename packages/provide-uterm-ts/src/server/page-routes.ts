@@ -99,6 +99,7 @@ function mounted(app: AppServices): FeatureRoute[] {
   const logger = app.logger ?? getLogger("provide.uterm.server.ui");
   // Read once: the names in it change with a build, and a build with a restart.
   const build = readBuild(frontendDir, logger);
+  const sshKeys = gatewayLoginsOf(app) !== undefined;
 
   async function show(kind: PageKind, call: RouteCall): Promise<Response> {
     const sessionId = call.params.session_id;
@@ -110,7 +111,7 @@ function mounted(app: AppServices): FeatureRoute[] {
       }
       title = session.display_name;
     }
-    const html = renderPage({ kind, title, sessionId, shareRole: call.share?.role }, ui, build);
+    const html = renderPage({ kind, title, sessionId, shareRole: call.share?.role, sshKeys }, ui, build);
     const page = new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
     for (const cookie of pageCookies(app, call, kind, sessionId)) {
       page.headers.append("set-cookie", cookie);
@@ -124,7 +125,7 @@ function mounted(app: AppServices): FeatureRoute[] {
     handle: (_app, call) => show(kind, call),
   });
   const pages = PAGES.map(page);
-  if (gatewayLoginsOf(app) !== undefined) {
+  if (sshKeys) {
     pages.push(page(["/ssh-keys", "ssh-keys"]));
     const keysPage = `${mountPrefix(ui.app_path)}/ssh-keys`;
     if (keysPage !== KEYS_PAGE) {

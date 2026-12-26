@@ -13,11 +13,12 @@ import {
   type RouteResponse,
   resultFields,
   sentRecord,
+  UnusableBodyError,
 } from "../fanout/index.ts";
 import { auditEvent } from "./audit-event.ts";
 import { fanOutControllerOf, sessionReader } from "./fanout-controller.ts";
 import type { AppServices, FeatureRoute, ServerFeature } from "./feature.ts";
-import { sentJson } from "./request-body.ts";
+import { jsonObject } from "./request-body.ts";
 import type { SessionDefinition } from "./session-status.ts";
 import type { BrowserMessageHook } from "./ws/browser-socket.ts";
 
@@ -43,12 +44,10 @@ function route(
         now: app.clock,
       });
       const { principal, params, request } = call;
-      const sent = method === "POST" ? await sentJson(request) : undefined;
-      if (sent instanceof Response && sent.status === 400) {
-        return sent;
-      }
-      // What else is no JSON is refused once the group is known to be the caller's.
-      const body = sent instanceof Response ? undefined : sent;
+      const sent = method === "POST" ? await jsonObject(request) : undefined;
+      // Refused once the group is known to be the caller's.
+      const body =
+        sent instanceof Response ? new UnusableBodyError((await sent.json()).detail as string, sent.status) : sent;
       const answer = await pick(routes)({ principal, body }, params.group_id ?? "");
       return answer.status === 204
         ? new Response(null, { status: 204 })
@@ -64,10 +63,15 @@ const sendFromBrowser =
     if (message.type !== "fanout_send") {
       return false;
     }
-    const { group_id: groupId = "", data = "" } = message as { group_id?: string; data?: string };
+    const { group_id: groupId = "", data } = message as { group_id?: string; data?: string };
     const controller = fanOutControllerOf(app);
     // A group that is not theirs is not mentioned, as one that is not there.
-    if ((await controller.getGroup(groupId, identityOf(peer.principal))) !== undefined) {
+    if ((await controller.getGroup(groupId, identityOf(peer.principal))) === undefined) {
+      return true;
+    }
+    if (data === undefined) {
+      await peer.complain("data is required");
+    } else {
       const result = await controller.send(groupId, data, peer.principal);
       auditEvent(app, peer, "fanout.send", "", sentRecord(result, data));
       await peer.tell({ type: "fanout_result", ...resultFields(result) });

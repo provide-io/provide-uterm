@@ -36,7 +36,7 @@ fn malformed_rows_are_errors_and_not_absences() {
         INSERT INTO cp_sessions VALUES('state','n','pty',NULL,'private','dozing',1.0,1.0,NULL);
         INSERT INTO cp_sessions VALUES('bytes',x'ff','pty',NULL,'private','waiting',1.0,1.0,NULL);
         INSERT INTO cp_session_tokens VALUES('s1','share','v','oops',NULL,NULL);
-        INSERT INTO cp_resume_tokens VALUES('r1','s1','viewer','oops',2.0,0,NULL);
+        INSERT INTO cp_resume_tokens VALUES('r1','s1','viewer','oops',2.0,0,NULL,NULL);
         INSERT INTO cp_approvals VALUES('a1','s1','ls',NULL,'pending','oops',NULL,NULL);
         INSERT INTO cp_leases VALUES('s1','h','alice','oops',1.0,NULL);
         INSERT INTO cp_graphical_targets(target_id, tenant_id, display_name, protocol, width, height,

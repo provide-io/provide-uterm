@@ -24,7 +24,8 @@ func (s *Server) browserFanoutSend(ctx context.Context, bc *browserConn, msg map
 	if p == nil {
 		p = serverauth.AnonymousPrincipal()
 	}
-	if !s.deps.Authz.IsAdmin(p) {
+	// A gateway's pass is good for the session it names, not for a group.
+	if p.Gateway != "" || !s.deps.Authz.IsAdmin(p) {
 		s.writeFrame(ctx, bc, frames.MakeErrorFrame("global admin role required"))
 		return
 	}

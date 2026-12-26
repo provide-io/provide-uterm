@@ -157,9 +157,9 @@ func TestSendWorkerTunnelRouting(t *testing.T) {
 	mustTrue(t, ok, "http control ok")
 	mustEqual(t, len(tun.httpControl), 1, "one http control")
 
-	// other type -> explicitly unsupported
+	// other type -> nothing that an agent would have to do with
 	ok, _ = h.SendWorker(bg(), "w1", map[string]any{"type": "snapshot_req"})
-	mustFalse(t, ok, "unsupported type returns false")
+	mustTrue(t, ok, "another type is dropped")
 	mustEqual(t, len(tun.inputs), 1, "no new input")
 	mustEqual(t, len(tun.httpControl), 1, "no new http control")
 

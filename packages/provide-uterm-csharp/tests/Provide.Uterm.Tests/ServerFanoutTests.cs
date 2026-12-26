@@ -91,11 +91,11 @@ public sealed class ServerFanoutTests
         using var http = AdminClient(server);
 
         var members = string.Join(",", Enumerable.Range(0, 51).Select(i => $"\"w{i}\""));
-        var (status, body) = await PostCreateAsync(http, "{\"worker_ids\":[" + members + "]}");
+        var (status, body) = await PostCreateAsync(http, "{\"name\":\"g\",\"worker_ids\":[" + members + "]}");
         Assert.Equal(400, status);
         Assert.Equal("{\"error\":\"Group size 51 exceeds max 50\"}", body);
 
-        (status, body) = await PostCreateAsync(http, "{\"worker_ids\":[\"w1\"],\"error_pattern\":\"(unterminated\"}");
+        (status, body) = await PostCreateAsync(http, "{\"name\":\"g\",\"worker_ids\":[\"w1\"],\"error_pattern\":\"(unterminated\"}");
         Assert.Equal(400, status);
         Assert.Equal("{\"error\":\"invalid expect_regex: missing ), unterminated subpattern at position 0\"}", body);
     }
@@ -113,7 +113,7 @@ public sealed class ServerFanoutTests
         await using var server = await StartAsync(fanout);
         using var http = AdminClient(server);
 
-        var (status, body) = await PostCreateAsync(http, "{\"worker_ids\":[\"w1\"]}");
+        var (status, body) = await PostCreateAsync(http, "{\"name\":\"g\",\"worker_ids\":[\"w1\"]}");
 
         Assert.Equal(500, status);
         Assert.Equal("Internal Server Error", body);

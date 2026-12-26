@@ -61,6 +61,10 @@ type WSOptions struct {
 	SendBinary bool
 }
 
+// LastOutputFor is how long a connection that takes nothing more is still read for what
+// the other end said last.
+const LastOutputFor = 2 * time.Second
+
 // SSHKeyAuth holds a private key (PEM) and optional passphrase for key auth.
 type SSHKeyAuth struct {
 	// PrivateKeyPEM is the PEM-encoded private key bytes.

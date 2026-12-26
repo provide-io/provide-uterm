@@ -195,6 +195,7 @@ func (s *Server) signedInPrincipal(r *http.Request) *serverauth.Principal {
 	if err != nil || p == nil {
 		return serverauth.AnonymousPrincipal()
 	}
+	s.followSignIn(r, p)
 	return p
 }
 
@@ -204,6 +205,12 @@ func (s *Server) signedInPrincipal(r *http.Request) *serverauth.Principal {
 // per-router Depends(require_authenticated).
 func (s *Server) authenticated(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if s.carriesPass(r) {
+			if login, ok := s.admit(w, r); ok {
+				next(w, r.WithContext(withLogin(r.Context(), login)))
+			}
+			return
+		}
 		p := s.resolvePrincipal(r)
 		if isAnonymous(p) {
 			s.metrics.Inc("auth_failures_http_total", 1)

@@ -407,13 +407,3 @@ export function validateSessionPersistenceConfig(input: Record<string, unknown>)
     throw new Error(STATE_DIR_REQUIRED);
   }
 }
-
-/**
- * The base URL the server hands out in links.
- *
- * Derived from the bind when the operator gave none; behind a proxy the bind
- * address is not what a browser can reach, so an explicit one always wins.
- */
-export function derivePublicBaseUrl(host: string, port: number, explicit?: string): string {
-  return explicit !== undefined && explicit !== "" ? explicit : `http://${host}:${port}`;
-}

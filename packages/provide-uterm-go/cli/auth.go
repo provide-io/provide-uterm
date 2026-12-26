@@ -6,9 +6,11 @@
 package cli
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gatewaylogin"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -41,7 +43,7 @@ func buildAuthenticator(
 		}
 		// SetupDevIDP mutated Auth.Mode → "jwt"; fall through to the local provider.
 	}
-	if err := serverauth.ValidateStartup(cfg); err != nil {
+	if err := cmp.Or(serverauth.ValidateStartup(cfg), gatewaylogin.ValidateStartup(cfg)); err != nil {
 		return nil, "", err
 	}
 

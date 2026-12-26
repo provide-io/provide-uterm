@@ -4,30 +4,22 @@
 //! Taking a session's share links back (Go `routes_viewers.go`, Python
 //! `routes/viewers.py`).
 
-use std::collections::HashSet;
-
-use axum::body::Body;
-use axum::extract::State;
+use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::post;
 use serde_json::{json, Value};
 
-use crate::hub::BrowserConn;
 use crate::pycompat::loads_strict;
 use crate::server::audit::{Audit, SourceIp};
+use crate::server::body::{is_called_json, json_text};
+use crate::server::visits::{LINK_ENDED_CODE, LINK_ENDED_REASON};
 use crate::server::{
     json_response, read_body, ApiError, AppState, AuthPrincipal, RouteGroup, SessionId,
 };
 use crate::serverauth::{
     is_share_subject_of, Capability, ShareViewerRevocationError, SHARE_VIEWER_REVOKE_BODY_MAX_BYTES,
 };
-
-/// How the socket of a revoked viewer is closed. The code is one for
-/// applications, so that a client can tell this from a dropped connection and
-/// stop reconnecting; it echoes HTTP 410.
-const CLOSE_CODE: u16 = 4410;
-const CLOSE_REASON: &str = "viewer access revoked";
 
 pub(super) fn routes(group: RouteGroup) -> RouteGroup {
     group.route("/api/sessions/{session_id}/viewers/revoke", post(revoke))
@@ -46,12 +38,19 @@ fn too_many(message: &str) -> ApiError {
 /// Nothing, blanks, `null` and `{}` mean every viewer. Anything else must be
 /// exactly `{"subject": "…"}`: a misspelt key is refused rather than taken for
 /// "everyone", whose sockets the caller meant to leave open.
-fn requested_subject(body: &[u8], session_id: &str) -> Result<Option<String>, ApiError> {
+fn requested_subject(
+    body: &[u8],
+    is_called_json: bool,
+    session_id: &str,
+) -> Result<Option<String>, ApiError> {
     let blank = |byte: &u8| b" \t\r\n".contains(byte);
     if body.iter().all(blank) {
         return Ok(None);
     }
-    // Refuses invalid UTF-8 and lone surrogates, as the reference does.
+    if !is_called_json {
+        return Err(invalid_body());
+    }
+    let body = json_text(body)?.as_bytes();
     let body = loads_strict(body).map_err(|_| invalid_body())?;
     let mut fields = match body {
         Value::Null => return Ok(None),
@@ -79,24 +78,24 @@ async fn revoke(
     principal: AuthPrincipal,
     source: SourceIp,
     SessionId(session_id): SessionId,
-    body: Body,
+    request: Request,
 ) -> Result<Response, ApiError> {
     // Who may not do this is told so before the body is looked at.
     let session = state
         .mutable_session(&principal, &session_id, Capability::SessionUpdate)
         .await?;
-    let body = read_body(body, SHARE_VIEWER_REVOKE_BODY_MAX_BYTES)
+    let is_called_json = is_called_json(request.headers());
+    let body = read_body(request.into_body(), SHARE_VIEWER_REVOKE_BODY_MAX_BYTES)
         .await
         .map_err(|_| invalid_body())?;
-    let subject = requested_subject(&body, &session_id)?;
+    let subject = requested_subject(&body, is_called_json, &session_id)?;
 
     forget_ended_sessions(&state).await;
     let revoked_at = match &subject {
         Some(subject) => revoke_subject(&state, &session_id, subject)?,
         None => revoke_everyone(&state, &principal, &source, &session_id).await?,
     };
-    let sockets = close_revoked(&state, &session_id).await;
-    let closed = sockets.saturating_add(state.end_revoked_streams(&session_id));
+    let closed = state.visits.viewers_revoked(&session_id);
 
     let mut detail = json!({"closed": closed, "revoked_at": revoked_at});
     if let (Some(subject), Some(detail)) = (&subject, detail.as_object_mut()) {
@@ -118,8 +117,8 @@ async fn revoke(
         "session_id": session_id,
         "revoked_at": revoked_at,
         "closed": closed,
-        "close_code": CLOSE_CODE,
-        "close_reason": CLOSE_REASON,
+        "close_code": LINK_ENDED_CODE,
+        "close_reason": LINK_ENDED_REASON,
     });
     if let (Some(subject), Some(answer)) = (subject, answer.as_object_mut()) {
         answer.insert("subject".to_owned(), subject.into());
@@ -187,29 +186,6 @@ async fn revoke_everyone(
     Ok(revoked.cutoff)
 }
 
-/// Closes the sockets of the viewers the cutoffs now refuse. The token decides
-/// that and not the role, which a provider can resolve to more than viewer.
-async fn close_revoked(state: &AppState, session_id: &str) -> usize {
-    let revoked: HashSet<BrowserConn> = state
-        .roles
-        .admitted()
-        .iter()
-        .filter(|(_, caller)| {
-            let authz = &state.authz;
-            authz.share_viewer_revoked(&caller.principal, session_id)
-        })
-        .map(|(conn, _)| conn.clone())
-        .collect();
-    let hub = &state.hub;
-    hub.close_browsers_where(
-        session_id,
-        |conn, _| revoked.contains(conn),
-        CLOSE_CODE,
-        CLOSE_REASON,
-    )
-    .await
-}
-
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
@@ -219,7 +195,7 @@ mod tests {
     #[test]
     fn a_body_past_the_grammar_never_means_everyone() {
         for everyone in ["", " \t\r\n", "null", "{}", " {} "] {
-            assert_eq!(requested_subject(everyone.as_bytes(), "s"), Ok(None));
+            assert_eq!(requested_subject(everyone.as_bytes(), true, "s"), Ok(None));
         }
         for bad in [
             "\u{a0}",
@@ -231,19 +207,19 @@ mod tests {
             "{\"subject\":\"share:s:a\",\"x\":1}",
             "{",
         ] {
-            let error = requested_subject(bad.as_bytes(), "s").unwrap_err();
+            let error = requested_subject(bad.as_bytes(), true, "s").unwrap_err();
             assert_eq!(error.body()["detail"], "invalid request body", "{bad}");
         }
-        assert!(requested_subject(b"\xff", "s").is_err());
+        assert!(requested_subject(b"\xff", true, "s").is_err());
     }
 
     proptest! {
         #[test]
         fn a_subject_is_always_one_of_the_session(body in prop::collection::vec(any::<u8>(), 0..64),
                                                   tail in ".{0,20}", id in "[a-z]{1,4}") {
-            let _ = requested_subject(&body, "s");
+            let _ = requested_subject(&body, true, "s");
             let body = serde_json::json!({"subject": format!("share:{id}:{tail}")}).to_string();
-            let read = requested_subject(body.as_bytes(), "s");
+            let read = requested_subject(body.as_bytes(), true, "s");
             prop_assert_eq!(read.is_ok(), id == "s" && !tail.is_empty());
         }
     }

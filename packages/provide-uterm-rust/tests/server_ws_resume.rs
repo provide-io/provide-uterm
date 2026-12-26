@@ -201,7 +201,9 @@ async fn roles_do_not_grow() {
     let server = Setup::new().start().await;
     let _worker = worker(&server, "s").await;
     let admins = departed(&server).await;
-    let (mut viewer, _) = browser(&server, "s", &server.tokens.viewer).await;
+    // The same person, who is an admin no more.
+    let less = token("admin1", "viewer", json!({}));
+    let (mut viewer, _) = browser(&server, "s", &less).await;
     let resumed = resume(&mut viewer, &admins).await.unwrap();
     assert_eq!(
         (&resumed["role"], &resumed["hijacked_by_me"]),
@@ -210,7 +212,7 @@ async fn roles_do_not_grow() {
     viewer.send(json!({"type": "hijack_request"})).await;
     assert_eq!(viewer.error().await, "Hijack requires admin role.");
 
-    let (past, hello) = browser(&server, "s", &server.tokens.viewer).await;
+    let (past, hello) = browser(&server, "s", &less).await;
     let viewers = hello["resume_token"].clone();
     past.close().await;
     let (mut admin, _) = browser(&server, "s", &server.tokens.admin).await;
@@ -243,10 +245,13 @@ async fn sessions_that_are_gone() {
     let mut successor = session("s", Some("alice"), "public");
     successor.created_at = "2100-01-01T00:00:00Z".parse().unwrap();
     server.registry.insert(successor);
+    // Whoever is there when a session is made is not in it.
+    let (mut back, _) = browser(&server, "s", &server.tokens.admin).await;
     assert_eq!(resume(&mut back, &token).await, None);
     let mut original = session("s", Some("alice"), "public");
     original.created_at = "2020-01-01T00:00:00Z".parse().unwrap();
     server.registry.insert(original);
+    let (mut back, _) = browser(&server, "s", &server.tokens.admin).await;
     assert!(resume(&mut back, &token).await.is_some());
     server.stop().await;
 }
@@ -313,9 +318,15 @@ impl Shaky {
 
 #[async_trait]
 impl ResumeTokenStore for Shaky {
-    async fn create(&self, id: &str, role: Role, ttl_s: f64) -> Result<String, ResumeStoreError> {
+    async fn create(
+        &self,
+        id: &str,
+        role: Role,
+        ttl_s: f64,
+        holder: Option<&str>,
+    ) -> Result<String, ResumeStoreError> {
         Self::check(&self.create_fails)?;
-        let token = self.inner.create(id, role, ttl_s).await?;
+        let token = self.inner.create(id, role, ttl_s, holder).await?;
         lock(&self.minted).push(token.clone());
         Ok(token)
     }

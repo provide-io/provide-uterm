@@ -204,20 +204,25 @@ public sealed partial class UtermServer
     private const int LongestGrantee = 1024;
 
     /// <summary>Whether a session may have this id: letters and digits of any script, <c>_</c> and <c>-</c>.</summary>
-    private static bool IsMemberId(string id) =>
+    internal static bool IsSessionId(string id) =>
         id.Length > 0
         && System.Text.Encoding.UTF8.GetByteCount(id) <= MaxSessionIdBytes
-        && id.EnumerateRunes().All(rune => rune.Value is '_' or '-' || System.Text.Rune.IsLetter(rune) || System.Text.Rune.IsNumber(rune));
+        && id.EnumerateRunes().All(rune => rune.Value is '_' or '-' || System.Text.Rune.IsLetter(rune)
+            // Not a number that is no digit, such as a half.
+            || System.Text.Rune.GetUnicodeCategory(rune) is System.Globalization.UnicodeCategory.DecimalDigitNumber or System.Globalization.UnicodeCategory.LetterNumber);
 
     private async Task<IResult> HandleFanoutCreate(HttpContext ctx)
     {
         var (p, authError) = await RequireFanoutAdmin(ctx).ConfigureAwait(false);
         if (authError is not null) return authError;
-        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
         if (StringListRefusal(body, "worker_ids") is { } badMembers) return badMembers;
         var workerIds = body.TryGetValue("worker_ids", out var w) ? StringList(w) : new List<string>();
-        if (!workerIds.All(IsMemberId)) return DetailError(422, "worker_ids must be a list of session ids");
-        if (TextRefusal(body, "name", LongestFanoutName) is { } badName) return badName;
+        if (!workerIds.All(IsSessionId)) return DetailError(422, "worker_ids must be a list of session ids");
+        // No route adds one later.
+        if (workerIds.Count == 0) return Missing("worker_ids");
+        if (NameRefusal(body, "name", LongestFanoutName) is { } badName) return badName;
         var name = Str(body, "name");
         var mode = "parallel";
         if (body.TryGetValue("mode", out var named))
@@ -361,7 +366,9 @@ public sealed partial class UtermServer
             return BridgeError(404, "group not found");
         }
 
-        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        if (!body.ContainsKey("data")) return Missing("data");
         if (TextRefusal(body, "data") is { } badData) return badData;
         var (quiesceMs, badQuiesce) = Milliseconds(body, "quiesce_ms");
         if (badQuiesce is not null) return badQuiesce;
@@ -450,8 +457,9 @@ public sealed partial class UtermServer
             return BridgeError(403, "only the group creator can grant access");
         }
 
-        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
-        if (TextRefusal(body, "grantee", LongestGrantee) is { } badGrantee) return badGrantee;
+        var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        if (NameRefusal(body, "grantee", LongestGrantee) is { } badGrantee) return badGrantee;
         var grantee = Str(body, "grantee");
         // Somebody of the creator's own tenant: a name says nothing about another's.
         fanout.GrantAccess(groupId, Principal.IdentityIn(p.TenantId, grantee), p.Identity);

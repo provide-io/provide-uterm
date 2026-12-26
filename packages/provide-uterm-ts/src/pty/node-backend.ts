@@ -17,6 +17,7 @@ import type { IPty } from "node-pty";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import type { PtyBackend } from "./connector.ts";
 import { childEnvironment } from "./environment.ts";
+import { keepLastOutput } from "./last-output.ts";
 import { nodePty } from "./spawn-helper.ts";
 
 /** How much unread output is kept before the oldest is dropped. */
@@ -148,6 +149,7 @@ export async function spawnNodePty(options: SpawnOptions): Promise<PtyBackend & 
     env: options.env ?? childEnvironment(process.env),
   });
 
+  keepLastOutput(child);
   const input = new TerminalInput(child, options.logger ?? getLogger("provide.uterm.pty"));
   let queue = new Uint8Array();
   let alive = true;

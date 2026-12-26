@@ -88,6 +88,9 @@ public sealed partial class UtermServer : IAsyncDisposable
 
     private readonly ResumeTokenStore _resumeTokens;
     private readonly object _resumeGate = new();
+
+    // When each session of the configuration was made, which this server did as it began.
+    private readonly Dictionary<string, string> _configuredAt;
     private readonly Dictionary<object, string> _browserResumeTokens = new();
     private readonly DeckMuxPresence _deckMux;
     private readonly HttpClient? _ushellWeb;
@@ -101,7 +104,10 @@ public sealed partial class UtermServer : IAsyncDisposable
         _clock = deps.Clock ?? new RealClock();
         _recording = deps.Recording ?? new NullStore();
         _startTime = _clock.Wall();
-        _resumeTokens = new ResumeTokenStore(_clock);
+        _resumeTokens = new ResumeTokenStore(_clock, kept: deps.ControlPlane.Capabilities().Durable ? deps.ControlPlane : null);
+        var configured = deps.Config.Sessions.Select(session => session.SessionId).ToHashSet(StringComparer.Ordinal);
+        _configuredAt = deps.Registry.ListWithDefinitions().Select(item => item.Status!).Where(status => configured.Contains(status.SessionId))
+            .ToDictionary(status => status.SessionId, status => status.CreatedAt, StringComparer.Ordinal);
         _deckMux = new DeckMuxPresence(new HubDeckMuxBroadcaster(_deps.Hub));
         _ushellWeb = UshellWebGuard.ClientFor(deps.Config.Security);
         _visits = WatchOver();
@@ -133,13 +139,16 @@ public sealed partial class UtermServer : IAsyncDisposable
     }
 
     /// <summary>Make <paramref name="token"/> the one that brings a connection back, and end the one before.</summary>
-    private void BindResumeToken(object connection, string token)
+    private async Task BindResumeTokenAsync(object connection, string token)
     {
+        string? previous;
         lock (_resumeGate)
         {
-            if (_browserResumeTokens.Remove(connection, out var previous)) _resumeTokens.Revoke(previous);
+            _browserResumeTokens.Remove(connection, out previous);
             _browserResumeTokens[connection] = token;
         }
+
+        if (previous is not null) await _resumeTokens.RevokeAsync(previous).ConfigureAwait(false);
     }
 
     private string? CurrentResumeToken(object connection)
@@ -150,7 +159,7 @@ public sealed partial class UtermServer : IAsyncDisposable
         }
     }
 
-    private void FinishResumeToken(object connection, long? ownershipVersion)
+    private async Task FinishResumeTokenAsync(object connection, long? ownershipVersion)
     {
         string? token;
         lock (_resumeGate)
@@ -159,7 +168,15 @@ public sealed partial class UtermServer : IAsyncDisposable
         }
 
         if (token is null) return;
-        _resumeTokens.MarkDisconnected(token, ownershipVersion);
+        try
+        {
+            await _resumeTokens.MarkDisconnectedAsync(token, ownershipVersion).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            // It holds until the next restart, and whoever left is to be cleaned up after in any case.
+            _deps.Hub.Log("error", $"resume_token_not_kept error={error.Message}");
+        }
     }
 
     /// <summary>The graphical-target registry this server was built with.
@@ -180,6 +197,7 @@ public sealed partial class UtermServer : IAsyncDisposable
     private void MapRoutes(WebApplication app)
     {
         app.MapGet("/api/health", HandleHealth).AllowAnonymous();
+        app.MapGet("/api/durability/capabilities", (Delegate)HandleDurability);
         app.MapGet("/healthz", () => Results.Json(new { status = "ok" })).AllowAnonymous();
         app.MapGet("/readyz", () => _ready
             ? Results.Json(new { status = "ready" })
@@ -200,15 +218,7 @@ public sealed partial class UtermServer : IAsyncDisposable
             return Results.Text(body, "text/plain; version=0.0.4; charset=utf-8");
         });
 
-        app.MapGet("/api/sessions", async (HttpContext ctx) =>
-        {
-            var p = await Authenticate(ctx).ConfigureAwait(false);
-            var items = _deps.Registry.ListWithDefinitions()
-                .Where(it => it.Definition is not null && it.Status is not null && _deps.Authz.CanReadSession(p, it.Definition!))
-                .Select(it => RecordFor(p, it.Definition!, it.Status!))
-                .ToList();
-            return Results.Json(items, JsonOpts);
-        });
+        app.MapGet("/api/sessions", (Delegate)HandleListSessions);
 
         app.MapGet("/api/sessions/{sessionId}", async (HttpContext ctx, string sessionId) =>
         {
@@ -259,6 +269,7 @@ public sealed partial class UtermServer : IAsyncDisposable
         MapSessionControlRoutes(app);
         // Share-viewer revocation (Go routes_viewers)
         MapViewerRoutes(app);
+        MapPreviousSessionRoutes(app);
         // Session webhooks (Go routes_webhooks)
         MapWebhookRoutes(app);
         // Fan-out groups (Go routes_fanout)

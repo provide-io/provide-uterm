@@ -19,7 +19,7 @@
 //
 //   - extra="forbid" (the default): unknown fields are rejected.
 //   - extra="ignore" (HelloFrame): unknown fields are dropped.
-//   - extra="allow" (IdentityFrame, StatusFrame, PresenceUpdateFrame,
+//   - extra="allow" (StatusFrame, PresenceUpdateFrame,
 //     PresenceSyncFrame): unknown fields round-trip via the Extra map.
 //
 // Deviation from Python: the server builders make_snapshot_frame,
@@ -50,28 +50,21 @@ const (
 	TypePong               = "pong"
 	TypeHello              = "hello"
 	TypeResume             = "resume"
-	TypeIdentity           = "identity"
-	TypeSessionToken       = "session_token"
-	TypeResumeOk           = "resume_ok"
-	TypeResumeFailed       = "resume_failed"
-	TypeLinkPatterns       = "link_patterns"
-	TypeAnalysis           = "analysis"
-	TypeError              = "error"
-	TypeStatus             = "status"
-	TypeInputModeChanged   = "input_mode_changed"
-	TypeApprovalPending    = "approval_pending"
-	TypeApprovalResolved   = "approval_resolved"
-	TypePresenceUpdate     = "presence_update"
-	TypePresenceSync       = "presence_sync"
-	TypePresenceLeave      = "presence_leave"
-	TypeControlTransfer    = "control_transfer"
-)
 
-// IdentityFrame defaults (mirroring the Pydantic field defaults).
-const (
-	IdentityDefaultVersion     = 1
-	IdentityDefaultFingerprint = ""
-	IdentityDefaultTransport   = "ssh"
+	TypeSessionToken     = "session_token"
+	TypeResumeOk         = "resume_ok"
+	TypeResumeFailed     = "resume_failed"
+	TypeLinkPatterns     = "link_patterns"
+	TypeAnalysis         = "analysis"
+	TypeError            = "error"
+	TypeStatus           = "status"
+	TypeInputModeChanged = "input_mode_changed"
+	TypeApprovalPending  = "approval_pending"
+	TypeApprovalResolved = "approval_resolved"
+	TypePresenceUpdate   = "presence_update"
+	TypePresenceSync     = "presence_sync"
+	TypePresenceLeave    = "presence_leave"
+	TypeControlTransfer  = "control_transfer"
 )
 
 // ---------------------------------------------------------------------------
@@ -269,22 +262,6 @@ type ResumeFrame struct {
 	Type     string `json:"type"`
 	Token    string `json:"token"`
 	PlayerID *int   `json:"player_id,omitzero"`
-}
-
-// IdentityFrame is the inline control-channel identity frame. The Python
-// model is extra="allow": unknown fields round-trip via Extra. Version,
-// Fingerprint and Transport have Pydantic defaults (1, "", "ssh") which
-// NewIdentityFrame applies and DecodeFrame restores when the keys are absent.
-type IdentityFrame struct {
-	Type        string         `json:"type"`
-	Version     int            `json:"version"`
-	Subject     string         `json:"subject"`
-	Fingerprint string         `json:"fingerprint"`
-	Transport   string         `json:"transport"`
-	Claims      map[string]any `json:"claims,omitzero"`
-	Signature   *string        `json:"signature,omitzero"`
-	// Extra holds unknown wire fields (extra="allow").
-	Extra map[string]any `json:"-"`
 }
 
 // SessionTokenFrame hands the browser a resumable session token.

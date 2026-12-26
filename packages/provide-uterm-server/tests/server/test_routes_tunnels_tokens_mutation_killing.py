@@ -330,6 +330,12 @@ class TestRevokeEffects:
             source_ip="10.0.0.9",
         )
 
+    async def test_the_audit_record_names_the_tenant_of_a_session_that_is_there(self) -> None:
+        env = await _run(
+            "tunnels.revoke_token", session=SimpleNamespace(tenant_id="acme"), authz_obj=_authz(admin=True)
+        )
+        assert env.audit.call_args.kwargs["session_tenant_id"] == "acme"
+
 
 # ===========================================================================
 # rotate_tunnel_tokens

@@ -48,7 +48,7 @@ export interface RoutesGolden {
   send: { status: number; body: Record<string, unknown> };
   send_defaults_call: [string, string, string, string, number | null, number | null];
   grant: { status: number; body: null };
-  grant_default_call: [string, string, string, string];
+  grant_call: [string, string, string, string];
   delete: { status: number; body: null };
   delete_removed_it: boolean;
   audit: Array<{ event: string; principal: string; detail: Record<string, unknown> }>;

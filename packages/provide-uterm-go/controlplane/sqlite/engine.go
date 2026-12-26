@@ -260,3 +260,6 @@ func (e *Engine) LeaseStore(tx cp.Tx) cp.LeaseStore {
 func (e *Engine) GraphicalTargetStore(tx cp.Tx) cp.GraphicalTargetStore {
 	return &graphicalTargetStore{conn: txConn(tx).conn}
 }
+
+// SSHKeyStore returns a store of SSH keys bound to tx.
+func (e *Engine) SSHKeyStore(tx cp.Tx) cp.SSHKeyStore { return &sshKeyStore{conn: txConn(tx).conn} }

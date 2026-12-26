@@ -348,7 +348,7 @@ async fn a_lease_outlives_a_change_of_agent() {
 }
 
 #[tokio::test]
-async fn connecting_and_disconnecting_end_a_dashboard_lease() {
+async fn a_dashboard_lease_lasts_as_long_as_somebody_is_connected() {
     let server = TestServer::start(config()).await;
     let hub = &server.server.state().hub;
     let worker = WorkerConn::new(Silent);
@@ -356,10 +356,10 @@ async fn connecting_and_disconnecting_end_a_dashboard_lease() {
     let (_, browser) = Screen::watch(&server, "tun").await;
     assert!(hub.try_acquire_ws_hijack("tun", &browser).await.is_ok());
     let mut agent = connect(&server, "tun").await;
-    until("the old lease ends", || !hub.check_still_hijacked("tun")).await;
-    assert!(hub.try_acquire_ws_hijack("tun", &browser).await.is_ok());
+    until("the agent stands", || !hub.is_active_worker("tun", &worker)).await;
+    assert!(hub.check_still_hijacked("tun"));
     agent.close(None).await.unwrap();
-    until("the new lease ends", || !hub.check_still_hijacked("tun")).await;
+    until("the lease ends", || !hub.check_still_hijacked("tun")).await;
 }
 
 #[tokio::test]

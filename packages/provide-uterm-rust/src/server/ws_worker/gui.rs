@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::routing::{get, post};
@@ -20,13 +20,14 @@ use super::hijack::lease;
 use crate::graphical::Scope;
 use crate::gui::{encode_image, GraphicalSession, GuiError};
 use crate::hub::{HijackSession, SessionEnd};
-use crate::pycompat::loads_strict;
+use crate::server::body::required_object;
 use crate::server::routes::RouteGroup;
 use crate::server::state::AppState;
+use crate::server::visits::Came;
 use crate::server::WorkerAccess::{Hijack, Read};
 use crate::server::{
-    json_response, log_info, log_warn, read_body, ApiError, AuthPrincipal, HijackPath, WorkerId,
-    GUI_FAILED, HUB_FAILED, MAX_BODY_BYTES,
+    json_response, log_info, log_warn, ApiError, AuthPrincipal, HijackPath, WorkerId, GUI_FAILED,
+    HUB_FAILED,
 };
 use crate::serverauth::{Capability, Principal, SystemResolver};
 
@@ -62,24 +63,11 @@ pub(super) fn add(group: RouteGroup) -> RouteGroup {
         )
 }
 
-/// A body of which only what is usable counts: anything but a JSON object is
-/// an empty one, and a field of another type is absent.
-#[derive(Debug, Default)]
-pub(super) struct Lenient(Map<String, Value>);
+/// A body of which only what is usable counts: a field of another type is absent.
+#[derive(Debug)]
+pub(super) struct Lenient(pub(super) Map<String, Value>);
 
 impl Lenient {
-    pub(super) fn from_bytes(bytes: &[u8]) -> Self {
-        match loads_strict(bytes) {
-            Ok(Value::Object(object)) => Self(object),
-            _ => Self::default(),
-        }
-    }
-
-    async fn read(body: axum::body::Body) -> Result<Self, ApiError> {
-        let bytes = read_body(body, MAX_BODY_BYTES).await?;
-        Ok(Self::from_bytes(&bytes))
-    }
-
     /// An integer, or a text that is one.
     pub(super) fn int(&self, name: &str) -> i64 {
         match self.0.get(name) {
@@ -131,7 +119,7 @@ async fn attach(
     State(state): State<AppState>,
     principal: AuthPrincipal,
     WorkerId(worker_id): WorkerId,
-    body: axum::body::Body,
+    request: Request,
 ) -> Result<Response, ApiError> {
     let capability = Capability::GraphicalAttach;
     if !state.authz.has_capability(&principal, capability).await {
@@ -140,7 +128,7 @@ async fn attach(
             "insufficient privileges",
         ));
     }
-    let body = Lenient::read(body).await?;
+    let body = Lenient(required_object(request).await?);
     let target_id = body.text("target_id").unwrap_or_default().trim().to_owned();
     if target_id.is_empty() {
         return Err(ApiError::error(
@@ -260,8 +248,20 @@ async fn leased(
     Ok((held, console))
 }
 
-fn done(outcome: Result<(), GuiError>) -> Result<Response, ApiError> {
+/// The answer to whoever drove the console, whose lease lasts as long as the
+/// sign-in they came with.
+fn used(
+    state: &AppState,
+    path: &HijackPath,
+    came: &Came,
+    outcome: Result<(), GuiError>,
+) -> Result<Response, ApiError> {
     outcome.map_err(|error| failed(&error))?;
+    let HijackPath {
+        worker_id,
+        hijack_id,
+    } = path;
+    state.visits.carry_over(worker_id, hijack_id, came);
     Ok(json_response(StatusCode::OK, &json!({"ok": true})))
 }
 
@@ -273,11 +273,12 @@ fn press(console: &dyn GraphicalSession, sym: u32) -> Result<(), GuiError> {
 async fn click(
     State(state): State<AppState>,
     principal: AuthPrincipal,
+    came: Came,
     path: HijackPath,
-    body: axum::body::Body,
+    request: Request,
 ) -> Result<Response, ApiError> {
     let (_, console) = leased(&state, &principal, &path).await?;
-    let body = Lenient::read(body).await?;
+    let body = Lenient(required_object(request).await?);
     let mask = button_mask(body.text("button").unwrap_or("left")).ok_or_else(|| {
         ApiError::error(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -286,43 +287,49 @@ async fn click(
     })?;
     let (x, y) = (body.int("x"), body.int("y"));
     let pressed = console.inject_pointer(x, y, mask);
-    done(pressed.and_then(|()| console.inject_pointer(x, y, 0)))
+    let released = pressed.and_then(|()| console.inject_pointer(x, y, 0));
+    used(&state, &path, &came, released)
 }
 
 async fn type_text(
     State(state): State<AppState>,
     principal: AuthPrincipal,
+    came: Came,
     path: HijackPath,
-    body: axum::body::Body,
+    request: Request,
 ) -> Result<Response, ApiError> {
     let (_, console) = leased(&state, &principal, &path).await?;
-    let body = Lenient::read(body).await?;
+    let body = Lenient(required_object(request).await?);
     let mut keys = body.text("text").unwrap_or_default().chars();
-    done(keys.try_for_each(|key| press(console.as_ref(), key.into())))
+    let typed = keys.try_for_each(|key| press(console.as_ref(), key.into()));
+    used(&state, &path, &came, typed)
 }
 
 async fn key(
     State(state): State<AppState>,
     principal: AuthPrincipal,
+    came: Came,
     path: HijackPath,
-    body: axum::body::Body,
+    request: Request,
 ) -> Result<Response, ApiError> {
     let (_, console) = leased(&state, &principal, &path).await?;
-    let body = Lenient::read(body).await?;
+    let body = Lenient(required_object(request).await?);
     let sym = key_sym(body.text("key_name").unwrap_or_default());
-    done(press(console.as_ref(), sym))
+    used(&state, &path, &came, press(console.as_ref(), sym))
 }
 
 async fn drag(
     State(state): State<AppState>,
     principal: AuthPrincipal,
+    came: Came,
     path: HijackPath,
-    body: axum::body::Body,
+    request: Request,
 ) -> Result<Response, ApiError> {
     let (_, console) = leased(&state, &principal, &path).await?;
-    let body = Lenient::read(body).await?;
+    let body = Lenient(required_object(request).await?);
     let start = (body.int("start_x"), body.int("start_y"));
     let end = (body.int("end_x"), body.int("end_y"));
     let mut moves = [(start, LEFT_BUTTON), (end, LEFT_BUTTON), (end, 0)].into_iter();
-    done(moves.try_for_each(|((x, y), mask)| console.inject_pointer(x, y, mask)))
+    let moved = moves.try_for_each(|((x, y), mask)| console.inject_pointer(x, y, mask));
+    used(&state, &path, &came, moved)
 }

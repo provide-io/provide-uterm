@@ -9,7 +9,8 @@
 // the built-in implementations. ssh, telnet, websocket and pty each drive a live
 // termsession.TransportSession (and thus a session.Session) over the matching
 // transports.ConnectionTransport, pty_capture shows the terminal of somebody who
-// logged in, and shell is a demonstration in memory. Only pty starts a program.
+// logged in, shell is a demonstration in memory, and ushell runs a few commands of its
+// own. Only pty starts a program.
 //
 // Deviation from Python: the transport connectors run a background reader goroutine
 // (inside TransportSession) rather than the Python poll_messages pull loop.

@@ -146,7 +146,7 @@ describe("a request nobody can make sense of", () => {
     onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
     const server = serve(undefined, { profiles: { directory } });
     server.registry.setState("s1", { stopped_at: NOW - 3600 });
-    const group = (await ask(server, "POST", "/api/fanout/groups", { worker_ids: ["s1"] })).body.group_id;
+    const group = (await ask(server, "POST", "/api/fanout/groups", { name: "g", worker_ids: ["s1"] })).body.group_id;
     const answer = await ask(server, method, path.replace("{group}", group), body ?? undefined);
     expect([answer.status, answer.body?.detail ?? null]).toEqual([status, detail]);
     expect(await ids(server)).toEqual(sessions);

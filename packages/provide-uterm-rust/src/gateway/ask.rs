@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use provide_telemetry::get_logger;
 use reqwest::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE};
-use reqwest::{redirect, Method};
+use reqwest::{redirect, Method, StatusCode};
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig, RootCertStore};
@@ -149,8 +149,13 @@ async fn read(request: reqwest::RequestBuilder) -> Result<(u16, Value), &'static
         }
         content.extend_from_slice(&chunk);
     }
-    let answer = serde_json::from_slice(&content).map_err(|_| "json")?;
-    Ok((response.status().as_u16(), answer))
+    let status = response.status();
+    let answer = match serde_json::from_slice(&content) {
+        // Who does not know a path says so in words of their own.
+        Err(_) if status == StatusCode::NOT_FOUND => Value::Null,
+        answer => answer.map_err(|_| "json")?,
+    };
+    Ok((status.as_u16(), answer))
 }
 
 #[allow(

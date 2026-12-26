@@ -45,11 +45,6 @@ func goldenGoFrames() map[string]Frame {
 	hello.InputMode = Ptr("raw")
 	hello.Protocol = map[string]int{"selected": 2, "server_min": 1, "server_max": 2}
 
-	identityFull := NewIdentityFrame("user:alice")
-	identityFull.Claims = map[string]any{"role": "admin", "n": 3}
-	identityFull.Fingerprint = "SHA256:fp"
-	identityFull.Transport = "ws"
-
 	return map[string]Frame{
 		"error":               MakeErrorFrame("boom"),
 		"pong":                MakePongFrame(123.5),
@@ -87,8 +82,6 @@ func goldenGoFrames() map[string]Frame {
 		"hijack_state_on":   MakeHijackStateFrame(true, Ptr("alice"), Ptr(99.5), "cooked"),
 		"hello":             hello,
 		"status":            CoerceWorkerStatusFrame(map[string]any{"cpu": 12.5, "tag": "ok", "ts": 6.5}),
-		"identity_defaults": NewIdentityFrame("user:bob"),
-		"identity_full":     identityFull,
 		"session_token": SessionTokenFrame{
 			Type: TypeSessionToken, Token: "tok", PlayerID: Ptr(3),
 		},

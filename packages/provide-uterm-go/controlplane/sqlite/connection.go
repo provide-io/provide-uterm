@@ -9,13 +9,17 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver; registers "sqlite".
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fileio"
 )
 
 // ConnectionError is returned when a SQLite control-plane connection cannot be
@@ -108,50 +112,74 @@ type conn struct {
 	conn *sql.Conn
 }
 
+func notConnected(err error) error {
+	return &ConnectionError{msg: fmt.Sprintf("failed to initialize sqlite control-plane connection: %v", err)}
+}
+
+// prepareFile makes the database at path if there is none. It holds tokens, so its files
+// are for their owner alone. SQLite gives those it makes beside it the mode that the
+// database has.
+func prepareFile(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	made, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // the operator's own setting
+	if err == nil {
+		err = made.Close()
+	}
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	for _, each := range []string{path, path + "-wal", path + "-shm"} {
+		fileio.KeepToOwner(each)
+	}
+	return nil
+}
+
+// sourceOf is what the driver is given to open the file at path, whatever is in its name:
+// in a bare one it takes a question mark for the start of its own settings.
+func sourceOf(path string) string {
+	return "file:" + strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(filepath.Clean(path))
+}
+
 // connectSQLite opens a SQLite connection with the baseline bootstrap pragmas
 // applied. Port of control.plane.sqlite.connection.connect_sqlite.
 func connectSQLite(ctx context.Context, driverName, databaseURL string, busyTimeoutMS int, wal bool) (*conn, error) {
-	dbPath, err := ResolveDatabasePath(databaseURL)
+	source, err := ResolveDatabasePath(databaseURL)
 	if err != nil {
 		return nil, err
 	}
-	if dbPath != memoryURL {
-		if dir := filepath.Dir(expandUser(dbPath)); dir != "" {
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				return nil, &ConnectionError{msg: fmt.Sprintf(
-					"failed to initialize sqlite control-plane connection: %v", err)}
-			}
+	pragmas := []string{fmt.Sprintf("PRAGMA busy_timeout=%d", busyTimeoutMS)}
+	if source != memoryURL {
+		path := expandUser(source)
+		if err := prepareFile(path); err != nil {
+			return nil, notConnected(err)
+		}
+		source = sourceOf(path)
+		if wal {
+			pragmas = append(pragmas, "PRAGMA journal_mode=WAL")
 		}
 	}
 	// MaxOpenConns(1) + a single grabbed *sql.Conn reproduces Python's single
 	// aiosqlite connection: BEGIN IMMEDIATE and its COMMIT run on the same conn.
-	db, err := sql.Open(driverName, dbPath)
+	db, err := sql.Open(driverName, source)
 	if err != nil {
-		return nil, &ConnectionError{msg: fmt.Sprintf(
-			"failed to initialize sqlite control-plane connection: %v", err)}
+		return nil, notConnected(err)
 	}
 	db.SetMaxOpenConns(1)
 	c, err := db.Conn(ctx)
 	if err != nil {
 		_ = db.Close()
-		return nil, &ConnectionError{msg: fmt.Sprintf(
-			"failed to initialize sqlite control-plane connection: %v", err)}
+		return nil, notConnected(err)
 	}
-	if _, err := c.ExecContext(ctx, fmt.Sprintf("PRAGMA busy_timeout=%d", busyTimeoutMS)); err != nil {
-		_ = c.Close()
-		_ = db.Close()
-		return nil, &ConnectionError{msg: fmt.Sprintf(
-			"failed to initialize sqlite control-plane connection: %v", err)}
-	}
-	if wal && dbPath != memoryURL {
-		if _, err := c.ExecContext(ctx, "PRAGMA journal_mode=WAL"); err != nil {
-			_ = c.Close()
-			_ = db.Close()
-			return nil, &ConnectionError{msg: fmt.Sprintf(
-				"failed to initialize sqlite control-plane connection: %v", err)}
+	opened := &conn{db: db, conn: c}
+	for _, pragma := range pragmas {
+		if _, err := c.ExecContext(ctx, pragma); err != nil {
+			_ = opened.close()
+			return nil, notConnected(err)
 		}
 	}
-	return &conn{db: db, conn: c}, nil
+	return opened, nil
 }
 
 // close releases the dedicated conn and the pool.

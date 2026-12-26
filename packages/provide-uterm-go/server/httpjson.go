@@ -102,6 +102,9 @@ func bridgeError(w http.ResponseWriter, status int, msg string) {
 // absent). One an event watch cannot use is a 422 and ok=false. Port of
 // routes/_helpers.watch_pattern.
 func watchPattern(w http.ResponseWriter, r *http.Request) (pattern *string, ok bool) {
+	if !boundedQueryText(w, r, "event_types", 500) || !boundedQueryText(w, r, "pattern", 200) {
+		return nil, false
+	}
 	text := r.URL.Query().Get("pattern")
 	if text == "" {
 		return nil, true

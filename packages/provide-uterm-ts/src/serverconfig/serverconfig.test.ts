@@ -10,7 +10,6 @@ import {
   captureSocketModeComplaint,
   cleanPath,
   coerceSection,
-  derivePublicBaseUrl,
   LOOPBACK_HOSTS,
   pyFloat,
   requireSecureUrl,
@@ -32,7 +31,6 @@ interface ServerConfigGolden {
   pam_owner: Array<{ name: string; kwargs: Record<string, unknown>; error: string | null }>;
   models: Array<{ name: string; model: string; kwargs: Record<string, unknown>; error: string | null }>;
   ui_defaults: Record<string, string>;
-  bind: { derived_public_base_url: string; explicit_public_base_url: string };
   auth_defaults: Record<string, unknown>;
   loopback_hosts: string[];
 }
@@ -520,23 +518,5 @@ describe("the UI defaults", () => {
   it("normalises a path the operator gave loosely", () => {
     expect(cleanPath("app/", UI_DEFAULTS.appPath)).toBe(golden.ui_defaults.normalised_app_path);
     expect(cleanPath("assets/", UI_DEFAULTS.assetsPath)).toBe(golden.ui_defaults.normalised_assets_path);
-  });
-});
-
-describe("derivePublicBaseUrl", () => {
-  it("derives one from the bind when none is given", () => {
-    // Something has to go in the links the server hands out.
-    expect(derivePublicBaseUrl("0.0.0.0", 8080)).toBe(golden.bind.derived_public_base_url);
-  });
-
-  it("keeps an explicit one", () => {
-    // Behind a proxy the bind address is not what a browser can reach.
-    expect(derivePublicBaseUrl("0.0.0.0", 8080, "https://uterm.example.org")).toBe(
-      golden.bind.explicit_public_base_url,
-    );
-  });
-
-  it("treats an empty one as absent", () => {
-    expect(derivePublicBaseUrl("0.0.0.0", 8080, "")).toBe(golden.bind.derived_public_base_url);
   });
 });

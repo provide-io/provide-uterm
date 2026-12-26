@@ -161,7 +161,7 @@ func browserRoleOf(t *testing.T, ts *testServer, headers map[string]string) stri
 // A link is no way to anything else over its socket, such as a fan-out.
 func TestALinkSendsNoFanout(t *testing.T) {
 	ts := tunnelledServer(t, "shell")
-	made := ts.do("POST", "/api/fanout/groups", `{"worker_ids": ["s1"]}`, adminHeaders())
+	made := ts.do("POST", "/api/fanout/groups", `{"name": "g", "worker_ids": ["s1"]}`, adminHeaders())
 	group := decode(t, made.Body.Bytes())["group_id"]
 	base, stop := wsServer(t, ts)
 	defer stop()

@@ -48,6 +48,7 @@ from .fetch import _FetchMixin
 from .flow_control import FlowController
 from .io import _SessionRuntimeIoMixin
 from .lifecycle import _LifecycleMixin
+from .withdrawal import _WithdrawalMixin
 from .ws_helpers import _WsHelperMixin
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,7 @@ class SessionRuntime(
     _AuthMixin,
     _FetchMixin,
     _LifecycleMixin,
+    _WithdrawalMixin,
     DurableObject,
 ):
     """Durable Object runtime for one worker/session channel."""
@@ -122,6 +124,10 @@ class SessionRuntime(
         self._meta_stored = False
         # When the Worker last changed the tunnel's tokens, as it said itself.
         self._credentials_at = 0.0
+        # What the alarm is set to, see wake_at.
+        self._alarm_at: float | None = None
+        # Which sockets the object ended itself, until it hears that they are closed.
+        self._ended_sockets: set[str] = set()
         # BLAKE2b digests of the tunnel-issued bearer tokens. The plain
         # values exist only in the JSON response of the create/rotate API;
         # the DO never sees them in cleartext. See provide.uterm.tunnel.
@@ -173,8 +179,8 @@ class SessionRuntime(
         a revoked token goes on working here: revoking writes nulls over them.
         An entry that is not there is a session that was deleted, and its tokens
         end as well. One that cannot be read says nothing, and what was known
-        last stands. Whoever is in already stays in: a token is judged when a
-        socket opens.
+        last stands. Whoever came with a token that has ended goes with it, see
+        end_without_right.
 
         What the session is, is learned once and changed here from then on. As
         long as nobody said, the session is private and nobody's. That is an

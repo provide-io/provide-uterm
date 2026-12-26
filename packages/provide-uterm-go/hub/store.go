@@ -154,7 +154,7 @@ func (s *StateStore) BufferAndGetCommand(ws BrowserConn, data string) (string, b
 	s.inputBuffersMu.Lock()
 	defer s.inputBuffersMu.Unlock()
 	buf := s.inputBuffers[ws] + data
-	if len(buf) > s.maxBufferChars {
+	if runeLen(buf) > s.maxBufferChars {
 		delete(s.inputBuffers, ws)
 		return "", false
 	}
@@ -234,17 +234,6 @@ func (s *StateStore) Metric(name string, value int) {
 		}
 	}()
 	s.onMetric(name, value)
-}
-
-// ClampLease clamps a lease duration into [1, 14400] seconds. Port of clamp_lease.
-func ClampLease(leaseS int) int {
-	if leaseS < 1 {
-		return 1
-	}
-	if leaseS > 14400 {
-		return 14400
-	}
-	return leaseS
 }
 
 // HasValidRESTLease reports whether st has an unexpired REST hijack session.

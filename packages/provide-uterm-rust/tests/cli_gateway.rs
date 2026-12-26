@@ -102,6 +102,36 @@ async fn run_says_what_is_wrong_before_it_begins() {
     }
 }
 
+/// A Worker at the edge is such a server.
+#[tokio::test]
+async fn run_does_not_begin_before_a_server_without_ssh_login() {
+    let home = tempfile::tempdir().unwrap();
+    GatewayKeys::create(home.path()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asked = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut asked = String::new();
+        BufReader::new(&mut stream)
+            .read_line(&mut asked)
+            .await
+            .unwrap();
+        let answer = "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nnot found";
+        stream.write_all(answer.as_bytes()).await.unwrap();
+        // It is asked no more than once.
+        drop(listener);
+        asked
+    });
+    let url = format!("http://127.0.0.1:{port}/x");
+    let keys = path(home.path());
+    let said = failed(&[
+        "gateway", "run", "--server", &url, "--id", "office", "--keys", keys, "--port", "0",
+    ])
+    .await;
+    assert_eq!(said, format!("error: {url} has no SSH login\n"));
+    assert_eq!(asked.await.unwrap(), "POST /x/api/gateway/key HTTP/1.1\r\n");
+}
+
 #[tokio::test]
 async fn run_lets_people_in_until_it_is_told_to_stop() {
     let home = tempfile::tempdir().unwrap();

@@ -1,301 +1,232 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! `pty_test.go`, `pty_failure_test.go` and `shell_test.go`, with real
-//! children. None may outlive its test.
+//! The `pty` connector and its transport, with real programs. How those are
+//! started and ended is the `pty` module's, and tested there.
 
 use rustix::process::{test_kill_process, Pid};
+use serde_json::json;
 
-use super::super::PtyTransport;
+use super::super::{build, PtyTransport};
 use super::*;
-use crate::processgroup::{
-    self,
-    tests::{forking, nobody_is_left},
-};
-use crate::termsession::{Options, TransportSession};
-use crate::transports::CloseInitiator;
+use crate::pty::PtyConnector;
+use crate::transports::{CloseInitiator, TransportClose};
 
-fn argv(command: &[&str]) -> Vec<String> {
-    command.iter().map(|&arg| arg.to_owned()).collect()
-}
-
-async fn running(command: &[&str]) -> PtyTransport {
-    let transport = PtyTransport::new(argv(command));
-    connect(&transport).await.expect("connect");
-    transport
+/// A transport for a shell that runs `script`.
+fn transport(script: &str) -> PtyTransport {
+    let settings = config(&json!({"command": "/bin/sh", "args": ["-c", script]}));
+    let program = PtyConnector::new("sh", "Shell", settings).expect("valid");
+    PtyTransport::new(Arc::new(program))
 }
 
 async fn connect(transport: &PtyTransport) -> Result<(), TransportError> {
     transport.connect("", 0, &ConnectOptions::default()).await
 }
 
+async fn running(script: &str) -> PtyTransport {
+    let transport = transport(script);
+    connect(&transport).await.expect("connect");
+    transport
+}
+
 async fn read_until(transport: &PtyTransport, text: &str, max_bytes: usize) -> String {
-    let mut got = String::new();
+    let mut got = Vec::new();
     let reading = async {
-        while !got.contains(text) {
+        while !got.windows(text.len()).any(|w| w == text.as_bytes()) {
             let data = transport.receive(max_bytes, SOON).await.expect("output");
-            assert!(data.len() <= max_bytes);
-            got.push_str(&String::from_utf8_lossy(&data));
+            assert!((1..=max_bytes).contains(&data.len()));
+            got.extend(data);
         }
     };
     let read = tokio::time::timeout(SOON, reading).await;
     read.unwrap_or_else(|_| panic!("never {text:?}"));
-    got
+    String::from_utf8(got).expect("UTF-8")
 }
 
-fn pid(transport: &PtyTransport) -> Pid {
-    let pid = transport.child_pid().expect("a child");
-    Pid::from_raw(i32::try_from(pid).expect("a pid")).expect("a pid")
+/// What the end is, once all that was printed has been received.
+async fn end_of(transport: &PtyTransport) -> TransportClose {
+    loop {
+        match transport.receive(64, SOON).await {
+            Ok(_) => {}
+            Err(TransportError::Closed(closed)) => return closed.close,
+            Err(error) => panic!("want a close, got {error:?}"),
+        }
+    }
+}
+
+/// Waits for the end of the program that printed its pid first.
+async fn is_gone(shown: &str) {
+    let pid = shown
+        .split(' ')
+        .next()
+        .unwrap_or_default()
+        .parse()
+        .ok()
+        .and_then(Pid::from_raw);
+    let pid = pid.expect("a pid");
+    eventually("the program is gone", || test_kill_process(pid).is_err()).await;
 }
 
 #[tokio::test]
-async fn a_command_is_talked_to() {
-    let transport = PtyTransport::new(argv(&["cat"]));
+async fn a_program_is_talked_to() {
+    let transport = transport("echo $$ up; exec cat");
     assert!(!transport.is_connected());
-    assert!(matches!(
-        transport.send(b"x").await,
-        Err(TransportError::NotConnected)
-    ));
-    assert!(matches!(
-        transport.receive(1, SOON).await,
-        Err(TransportError::NotConnected)
-    ));
+    let refused = transport.send(b"x").await;
+    assert!(matches!(refused, Err(TransportError::NotConnected)));
+    let refused = transport.receive(1, SOON).await;
+    assert!(matches!(refused, Err(TransportError::NotConnected)));
     connect(&transport).await.expect("connect");
     assert!(transport.is_connected());
+    // A byte at a time: the rest is kept.
+    let shown = read_until(&transport, "up", 1).await;
     transport.send(b"ping-pty\n").await.expect("send");
-    // A byte at a time: the rest stays in the terminal.
-    read_until(&transport, "ping-pty", 1).await;
-    let child = pid(&transport);
+    read_until(&transport, "ping-pty", 64).await;
     transport.disconnect().await.expect("disconnect");
-    test_kill_process(child).expect_err("reaped");
+    is_gone(&shown).await;
     transport.disconnect().await.expect("disconnect again");
     assert!(!transport.is_connected());
-}
-
-#[tokio::test]
-async fn a_terminal_has_the_size_asked_for() {
-    let transport = PtyTransport::new(argv(&["/bin/sh", "-c", "stty size; exec cat"]));
-    let options = ConnectOptions {
-        cols: 100,
-        rows: 40,
-        ..ConnectOptions::default()
-    };
-    transport.connect("", 0, &options).await.expect("connect");
-    read_until(&transport, "40 100", 64).await;
-    let none = ConnectOptions { cols: 0, ..options };
-    transport.connect("", 0, &none).await.expect_err("no size");
+    // And once more from the start.
+    connect(&transport).await.expect("connect");
+    read_until(&transport, "up", 64).await;
     transport.disconnect().await.expect("disconnect");
 }
 
-#[test]
-fn the_shell_is_the_default() {
-    let default = PtyTransport::new(Vec::new());
-    assert_eq!(default.argv_with(Some("/usr/bin/fish")), ["/usr/bin/fish"]);
-    assert_eq!(default.argv_with(Some("")), ["/bin/sh"]);
-    assert_eq!(default.argv_with(None), ["/bin/sh"]);
-    let explicit = PtyTransport::new(argv(&["cat", "-u"]));
-    assert_eq!(explicit.argv_with(Some("/bin/zsh")), ["cat", "-u"]);
-}
-
 #[tokio::test]
-async fn a_command_that_cannot_run_is_an_error() {
+async fn a_program_that_cannot_run_is_an_error() {
     let dir = tempfile::tempdir().expect("tempdir");
     let missing = dir.path().join("definitely-not-a-binary");
-    let missing = missing.to_str().expect("a path");
-    let long = "x".repeat(1 << 20);
-    for command in [&[missing][..], &[""], &["cat", "a\0b"], &["cat", &long]] {
-        let transport = PtyTransport::new(argv(command));
-        connect(&transport).await.expect_err("not a command");
-        assert!(!transport.is_connected());
-    }
+    let settings = config(&json!({"command": missing.to_str()}));
+    let program = PtyConnector::new("s", "S", settings).expect("valid");
+    let transport = PtyTransport::new(Arc::new(program));
+    let error = connect(&transport).await.expect_err("not a program");
+    assert!(error.to_string().contains("definitely-not-a-binary"));
+    assert!(!transport.is_connected());
 }
 
 #[tokio::test]
 async fn a_quiet_terminal_is_no_error() {
-    let transport = running(&["cat"]).await;
+    let transport = running("exec cat").await;
     let brief = Duration::from_millis(20);
     assert_eq!(transport.receive(64, brief).await.expect("none"), b"");
     transport.receive(0, brief).await.expect_err("no size");
     transport.disconnect().await.expect("disconnect");
 }
 
-#[tokio::test]
-async fn an_exit_is_the_far_ends_close() {
-    let transport = running(&["true"]).await;
-    let error = loop {
-        match transport.receive(64, SOON).await {
-            Ok(_) => {}
-            Err(error) => break error,
-        }
-    };
-    let TransportError::Closed(closed) = error else {
-        panic!("want a close, got {error:?}");
-    };
-    assert_eq!(closed.close.summary(), "remote close child exited");
-    assert!(!transport.is_connected());
-}
-
 /// macOS drops it 0.6 s after the end, unless somebody has the terminal open.
 #[tokio::test]
-async fn the_last_output_waits_for_its_reader() {
-    let transport = running(&["echo", "bye"]).await;
+async fn an_exit_is_the_far_ends_close_after_its_last_words() {
+    let transport = running("echo bye").await;
     tokio::time::sleep(Duration::from_millis(1500)).await;
     read_until(&transport, "bye\r\n", 64).await;
-    let ended = transport.receive(64, SOON).await;
-    assert!(matches!(ended, Err(TransportError::Closed(_))), "{ended:?}");
+    assert_eq!(
+        end_of(&transport).await.summary(),
+        "remote close child exited"
+    );
+    assert!(!transport.is_connected());
+    transport.disconnect().await.expect("disconnect");
 }
 
 #[tokio::test]
 async fn disconnecting_wakes_whoever_waits() {
-    let transport = running(&["cat"]).await;
-    let (received, disconnected) =
-        tokio::join!(transport.receive(64, SOON), transport.disconnect());
+    let transport = running("exec cat").await;
+    let (close, disconnected) = tokio::join!(end_of(&transport), transport.disconnect());
     disconnected.expect("disconnect");
-    let Err(TransportError::Closed(closed)) = received else {
-        panic!("want a close, got {received:?}");
-    };
-    assert_eq!(closed.close.initiator, CloseInitiator::Local);
+    assert_eq!(close.initiator, CloseInitiator::Local);
 }
 
-/// `sleep` never reads, so its terminal fills up.
+/// More than may wait, and nobody reads it for a while.
 #[tokio::test]
-async fn a_child_that_stops_reading_is_given_up_on() {
-    let transport = PtyTransport::new(argv(&["/bin/sh", "-c", "stty raw; echo up; sleep 60"]));
-    let options = ConnectOptions {
-        write_timeout: Duration::from_millis(100),
-        ..ConnectOptions::default()
-    };
-    transport.connect("", 0, &options).await.expect("connect");
-    read_until(&transport, "up", 64).await;
-    let group = pid(&transport);
-    let flood = vec![b'x'; 1 << 20];
-    let error = transport.send(&flood).await.expect_err("full");
-    assert!(matches!(error, TransportError::Closed(_)), "{error:?}");
-    assert!(!transport.is_connected());
-    // The `sleep` as well as the shell that ran it.
-    eventually("the group is gone", || {
-        !processgroup::is_alive(group.as_raw_pid())
-    })
-    .await;
+async fn nothing_is_lost_to_a_slow_reader() {
+    let transport = running("seq 1 60000; echo over").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let printed = read_until(&transport, "over", 1000).await;
+    let wanted: Vec<String> = (1..=60000).map(|n| n.to_string()).collect();
+    // Not by lines: macOS repeats a CR when the terminal was full at it.
+    let mut words: Vec<&str> = printed.split_whitespace().collect();
+    assert_eq!(words.pop(), Some("over"));
+    assert!(words == wanted);
+    transport.disconnect().await.expect("disconnect");
 }
 
 #[tokio::test]
-async fn a_dropped_transport_takes_its_children_along() {
-    let transport = running(&["/bin/sh", "-c", "sleep 60 & echo up; wait"]).await;
-    read_until(&transport, "up", 64).await;
-    let group = pid(&transport);
+async fn a_dropped_transport_takes_its_program_along() {
+    let transport = running("echo $$ up; sleep 60 & wait").await;
+    let shown = read_until(&transport, "up", 64).await;
     drop(transport);
-    eventually("the group is gone", || {
-        !processgroup::is_alive(group.as_raw_pid())
-    })
-    .await;
+    is_gone(&shown).await;
 }
 
-/// On macOS a program is not gone before its output is read.
-#[tokio::test]
-async fn whoever_has_unread_output_goes_too() {
-    for script in ["echo unread; exec cat", "echo unread"] {
-        let transport = running(&["/bin/sh", "-c", script]).await;
-        let group = pid(&transport);
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        drop(transport);
-        eventually("the child is reaped", || test_kill_process(group).is_err()).await;
-    }
+fn pty(value: &Value) -> Box<dyn Connector> {
+    build("sh", "Shell", "pty", &config(value)).expect("built")
 }
 
 #[tokio::test]
-async fn whoever_is_forked_during_the_kill_is_killed_too() {
-    for round in 0..6 {
-        let transport = running(&["/bin/sh", "-c", &forking()]).await;
-        read_until(&transport, "up", 64).await;
-        let group = pid(&transport);
-        if round % 2 == 0 {
-            transport.disconnect().await.expect("disconnect");
-        }
-        drop(transport);
-        nobody_is_left(group.as_raw_pid()).await;
-    }
-}
-
-/// A connector over a program, as somebody may make one of their own.
-fn program(command: &[&str], cols: u16, rows: u16) -> TransportConnector {
-    let label = Label {
-        session_id: "sh".into(),
-        kind: "program",
-        upstream: vec![("upstream", "local program".into())],
-    };
-    let command = argv(command);
-    let build = move || {
-        let transport = Arc::new(PtyTransport::new(command.clone()));
-        let spawned = Arc::clone(&transport);
-        let size = ConnectOptions {
-            cols,
-            rows,
-            ..ConnectOptions::default()
-        };
-        let connect = Box::new(move || {
-            let (transport, size) = (Arc::clone(&spawned), size.clone());
-            Box::pin(async move { transport.connect("", 0, &size).await }) as _
-        });
-        let options = Options {
-            cols,
-            rows,
-            send_encoding: SendEncoding::Utf8,
-            receive_encoding: Encoding::Utf8,
-            control_frames: false,
-        };
-        TransportSession::new(transport, connect, options).map(Arc::new)
-    };
-    TransportConnector::new(label, InputMode::Open, Box::new(build))
-}
-
-#[tokio::test]
-async fn a_connector_over_it_runs_what_is_typed() {
-    let connector = program(&["/bin/sh"], 100, 30);
+async fn a_connector_runs_what_is_typed() {
+    let connector = pty(&json!({"command": "/bin/sh", "cols": 100, "rows": 30}));
     connector.start().await.expect("start");
-    // Spelt so that the echo of the input does not count as its output.
     let typed = "echo uterm-$((40+2)) $(stty size)\n";
     connector.handle_input(typed).await.expect("input");
-    shows(&connector, "uterm-42 30 100").await;
+    shows(&*connector, "uterm-42 30 100").await;
     let snapshot = connector.snapshot();
     assert_eq!((snapshot.cols, snapshot.rows), (100, 30));
-    assert!(connector.analysis().contains("\nupstream: local program\n"));
+    // It has seen no prompt, and does not say that there is none.
+    assert!(snapshot.prompt_detected.is_none());
+    let analysis = connector.analysis();
+    assert!(analysis.starts_with("[pty session analysis — worker: sh]\ncommand: /bin/sh\n"));
     connector.handle_input("exit\n").await.expect("input");
     eventually("the exit", || !connector.is_connected()).await;
-    let session = connector.session().expect("a session");
-    let close = session.close_info().expect("a close");
+    let close = connector.session().and_then(|session| session.close_info());
+    let close = close.expect("a close");
     assert_eq!(close.summary(), "remote close child exited");
+    // A start after that is a new program.
+    connector.start().await.expect("start");
+    connector.handle_input("echo again\n").await.expect("input");
+    shows(&*connector, "again").await;
     connector.stop().await.expect("stop");
+}
+
+/// Somebody types after the program has ended.
+#[tokio::test]
+async fn a_program_is_heard_to_its_end() {
+    let connector = pty(&json!({"command": "/bin/echo", "args": ["last words"]}));
+    for _ in 0..5 {
+        connector.start().await.expect("start");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        connector.handle_input("typed\n").await.expect("input");
+        eventually("the end", || !connector.is_connected()).await;
+        shows(&*connector, "last words").await;
+        connector.handle_input("typed\n").await.expect("input");
+        connector.stop().await.expect("stop");
+    }
+}
+
+#[tokio::test]
+async fn a_connector_says_why_its_program_cannot_run() {
+    let connector = pty(&json!({"command": "/definitely/not/a/program"}));
+    let error = connector.start().await.expect_err("no program").to_string();
+    assert!(error.starts_with("spawn: No such file"), "{error}");
 }
 
 #[tokio::test]
 async fn a_program_writes_utf_8() {
     let print = r"printf '\344\270\255\303\251!'; exec cat";
-    let connector = program(&["/bin/sh", "-c", print], 80, 25);
+    let connector = pty(&json!({"command": "/bin/sh", "args": ["-c", print]}));
     connector.start().await.expect("start");
-    shows(&connector, "中é!").await;
+    shows(&*connector, "中é!").await;
     connector.stop().await.expect("stop");
 }
 
-#[tokio::test]
-async fn the_users_own_shell_starts_and_stops() {
-    let connector = program(&[], 80, 25);
-    connector.start().await.expect("start");
-    assert!(connector.is_connected());
-    connector.stop().await.expect("stop");
-}
-
-/// Whoever may type in the session can print it all.
-#[tokio::test]
-async fn the_servers_own_environment_stays_with_the_server() {
-    // Cargo sets this one for every test, as an operator sets a secret.
-    const OF_THE_SERVER: &str = "CARGO_MANIFEST_DIR";
-    assert!(std::env::var_os(OF_THE_SERVER).is_some());
-    // Names only, so that a failure prints nobody's secrets.
-    let script = "env | sed 's/=.*//'; echo over";
-    let transport = running(&["/bin/sh", "-c", script]).await;
-    let printed = read_until(&transport, "over", 4096).await;
-    let names: Vec<_> = printed.lines().collect();
-    assert!(!names.contains(&OF_THE_SERVER));
-    assert!(names.contains(&"PATH"));
+#[test]
+fn a_connector_checks_its_configuration() {
+    for (value, wrong) in [
+        (json!({}), "command"),
+        (json!({"command": "sh"}), "absolute"),
+        (json!({"command": "/bin/sh", "cwd": "/"}), "cwd"),
+        (json!({"command": "/bin/sh", "cols": 2049}), "2049"),
+        (json!({"command": "/bin/sh", "input_mode": "x"}), "x"),
+    ] {
+        let refused = build("s", "S", "pty", &config(&value)).err();
+        let refused = refused.expect(wrong).to_string();
+        assert!(refused.contains(wrong), "{refused}");
+    }
 }

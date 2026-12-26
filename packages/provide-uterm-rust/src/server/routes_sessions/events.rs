@@ -13,6 +13,7 @@ use serde_json::{json, Map, Value};
 use crate::hub::DEFAULT_MAX_PATTERN_LENGTH;
 use crate::patterns::{compile, Flags};
 use crate::server::routes_pages::streams;
+use crate::server::visits::Visiting;
 use crate::server::{
     json_of, json_response, ApiError, AppState, AuthPrincipal, PathId, QueryParams, WatchParams,
 };
@@ -59,12 +60,13 @@ fn age_ms(snapshot: &Map<String, Value>, now: f64) -> Option<i64> {
 pub(super) async fn snapshot(
     State(state): State<AppState>,
     principal: AuthPrincipal,
+    visiting: Visiting,
     PathId(id): PathId,
     mut query: QueryParams,
 ) -> Result<Response, ApiError> {
     let wait_ms = query.int("wait_ms", 0, 0, Some(MAX_SNAPSHOT_WAIT_MS));
     query.check()?;
-    let session = state.readable_session(&principal, &id).await?;
+    let recipient = state.followed_session(&principal, &visiting, &id).await?;
     let wait_ms = u32::try_from(wait_ms).unwrap_or(0);
     let fresh = if wait_ms == 0 {
         None
@@ -76,7 +78,6 @@ pub(super) async fn snapshot(
     };
     // What was waited for is unredacted, so it is read again as this caller
     // may see it.
-    let recipient = state.reader(&principal, &session).await;
     let known = state.hub.get_last_snapshot(&id, Some(&recipient)).await;
     let mut snapshot = known.map_err(|error| ApiError::policy_unavailable(&error))?;
     if snapshot.is_none() {
@@ -127,13 +128,14 @@ pub(super) async fn recent(
 pub(super) async fn watch(
     State(state): State<AppState>,
     principal: AuthPrincipal,
+    visiting: Visiting,
     PathId(id): PathId,
     mut query: QueryParams,
 ) -> Result<Response, ApiError> {
     let timeout_ms = query.int("timeout_ms", 5000, 100, Some(MAX_WATCH_MS));
     let max_events = query.int("max_events", 50, 1, Some(MAX_WATCH_EVENTS));
     let (event_types, pattern) = watch_filter(&mut query)?;
-    let session = state.readable_session(&principal, &id).await?;
+    let reader = state.followed_session(&principal, &visiting, &id).await?;
     let _slot = streams::admit(&state, &principal)?;
     let timeout_ms = u64::try_from(timeout_ms).unwrap_or(0);
     let params = WatchParams {
@@ -141,7 +143,7 @@ pub(super) async fn watch(
         event_types,
         pattern,
         max_events: usize::try_from(max_events).unwrap_or(1),
-        reader: Some(state.reader(&principal, &session).await),
+        reader: Some(reader),
     };
     let ended = || async {
         tokio::select! {
@@ -158,9 +160,5 @@ pub(super) async fn watch(
             return Ok(json_response(StatusCode::OK, &nothing));
         }
     };
-    // Revoked while it waited, the caller may no longer see what came.
-    if state.authz.share_viewer_revoked(&principal, &id) {
-        return Err(ApiError::insufficient());
-    }
     Ok(json_response(StatusCode::OK, &Value::Object(batch)))
 }

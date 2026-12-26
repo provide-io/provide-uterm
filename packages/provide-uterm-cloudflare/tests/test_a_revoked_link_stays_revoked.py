@@ -147,6 +147,7 @@ async def test_what_the_worker_writes_of_the_status_is_put_right() -> None:
     lags_behind = dict(tunnel.registry.data)
     await tunnel.edge.runtime.webSocketClose(agent, 1000, "")
     tunnel.registry.lags_behind, tunnel.edge.alarm = lags_behind, None
+    tunnel.edge.runtime._alarm_at = None
     await tunnel.change(handle_tunnel_rotate_tokens)
     tunnel.registry.lags_behind = None
     assert (tunnel.registry.entry("s1") or {})["connected"] is True

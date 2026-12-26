@@ -273,6 +273,7 @@ async fn who_opens_nothing_is_told_so() {
     let nothing = |subject, role| Ok(person(subject, role, &[]));
     for (answer, said) in [
         (Err(Refusal::NoAnswer), CANNOT_ASK.to_owned()),
+        (Err(Refusal::NoSshLogin), NO_SSH_LOGIN.to_owned()),
         (Err(Refusal::NotLetIn), NOT_LET_IN.to_owned()),
         (
             nothing("alice", "operator"),
@@ -480,12 +481,29 @@ async fn only_the_first_screen_moves_up_what_was_there() {
         went.text,
         format!("{GREETING}{PAINTED}a{again}\r\n{LOST}\r\n{again}")
     );
-    // However high the terminal says it is.
-    let server = Server::new([Ok(says(&[&frame]))]);
-    let mut giant = Guest::typing(&[]);
-    giant.rows = u32::MAX;
-    let went = giant.at(&server).await;
-    assert_eq!(went.text.matches("\r\n").count(), 1001);
+}
+
+/// The width of a terminal is nothing that this gateway goes by.
+#[tokio::test(start_paused = true)]
+async fn terminals_golden() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/gatewaylogin_golden.json"
+    );
+    let corpus = std::fs::read_to_string(path).unwrap();
+    let corpus: Value = serde_json::from_str(&corpus).unwrap();
+    let frame = json!({"type": "snapshot", "screen": "a"});
+    let frame = encode_control_frame(frame.as_object().unwrap());
+    let rows = corpus["terminals"].as_array().unwrap();
+    assert_eq!(rows.len(), 12);
+    for row in rows {
+        let server = Server::new([Ok(says(&[&frame]))]);
+        let mut guest = Guest::typing(&[]);
+        guest.rows = row["rows"].as_u64().unwrap().try_into().unwrap();
+        let went = guest.at(&server).await;
+        let shown = went.text.strip_prefix(GREETING).unwrap();
+        assert_eq!(shown.matches("\r\n").count(), row["scrolled"], "{row}");
+    }
 }
 
 #[tokio::test(start_paused = true)]

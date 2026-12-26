@@ -115,6 +115,44 @@ CREATE INDEX IF NOT EXISTS ix_cp_graphical_targets_tenant
     ON cp_graphical_targets(tenant_id);
 `
 
+// v0004SQL is control.plane.sqlite.schema.v0004_ssh_keys.SQL (verbatim).
+const v0004SQL = `
+CREATE TABLE IF NOT EXISTS cp_ssh_keys (
+    fingerprint TEXT PRIMARY KEY,
+    public_key TEXT NOT NULL,
+    key_type TEXT NOT NULL,
+    name TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    tenant_id TEXT,
+    role TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    created_by TEXT NOT NULL,
+    last_seen_at REAL NOT NULL,
+    last_used_at REAL,
+    expires_at REAL
+);
+
+CREATE INDEX IF NOT EXISTS ix_cp_ssh_keys_subject
+    ON cp_ssh_keys(tenant_id, subject_id);
+`
+
+// v0005SQL is control.plane.sqlite.schema.v0005_resume_holder.SQL (verbatim). The
+// tokens given out before do not say to whom, and are good for minutes only: they go.
+const v0005SQL = `
+DROP TABLE IF EXISTS cp_resume_tokens;
+
+CREATE TABLE cp_resume_tokens (
+    token_value TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    was_hijack_owner INTEGER NOT NULL DEFAULT 0,
+    revoked_at REAL,
+    holder TEXT
+);
+`
+
 // migration is one ordered schema step.
 type migration struct {
 	version int
@@ -122,9 +160,11 @@ type migration struct {
 }
 
 // migrations is the ordered migration list. Port of control.plane.sqlite.
-// migration.MIGRATIONS: ((1, V0001_SQL), (2, V0002_SQL), (3, V0003_SQL)).
+// migration.MIGRATIONS.
 var migrations = []migration{
 	{version: 1, sql: v0001SQL},
 	{version: 2, sql: v0002SQL},
 	{version: 3, sql: v0003SQL},
+	{version: 4, sql: v0004SQL},
+	{version: 5, sql: v0005SQL},
 }

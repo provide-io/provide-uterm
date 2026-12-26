@@ -93,6 +93,7 @@ impl SessionStatus {
     /// Takes out whose it is, which is for the people of its tenant.
     pub(super) fn hide_owner(&mut self) {
         self.owner = None;
+        self.tenant_id = None;
     }
 }
 

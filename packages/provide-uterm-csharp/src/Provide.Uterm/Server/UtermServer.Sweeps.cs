@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.ControlPlane;
 using Provide.Uterm.Recording;
 
 namespace Provide.Uterm.Server;
@@ -15,6 +16,7 @@ public sealed partial class UtermServer
 {
     private static readonly TimeSpan DefaultApprovalSweepInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan TunnelTokenSweepInterval = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan PreviousSessionSweepInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan DefaultRecordingSweepInterval = TimeSpan.FromSeconds(300);
 
     private readonly CancellationTokenSource _sweeping = new();
@@ -26,6 +28,7 @@ public sealed partial class UtermServer
         Sweep(_deps.ApprovalSweepInterval ?? DefaultApprovalSweepInterval, _deps.Hub.Approvals.CleanupExpired);
         Sweep(TunnelTokenSweepInterval, ForgetEndedTunnelTokens);
         Sweep(TimeSpan.FromSeconds(_deps.Config.ControlPlane.ReapIntervalS), SweepControlPlaneAsync);
+        if (_captureState is { } kept) Sweep(PreviousSessionSweepInterval, kept.Prune);
         if (_deps.Config.Recording.RetentionS > 0 && _recording is LocalFileStore files)
         {
             Sweep(_deps.RecordingSweepInterval ?? DefaultRecordingSweepInterval, () => DeleteOldRecordings(files));
@@ -58,7 +61,8 @@ public sealed partial class UtermServer
         await _deps.Audit.KeepHeadAsync(_sweeping.Token).ConfigureAwait(false);
         try
         {
-            var deleted = await _deps.ControlPlane.ReapAsync(_clock.Wall(), _deps.Config.ControlPlane.ReapRetentionS, _sweeping.Token)
+            var deleted = await _deps.ControlPlane.InTransactionAsync(
+                    own => own.ReapAsync(_clock.Wall(), _deps.Config.ControlPlane.ReapRetentionS, _sweeping.Token), _sweeping.Token)
                 .ConfigureAwait(false);
             if (deleted > 0) _deps.Hub.Log("info", $"control_plane_reap deleted_rows={deleted}");
         }

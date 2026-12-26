@@ -82,6 +82,7 @@ func TestRejectApprovalResolvesEvenWhenTheNoticeFails(t *testing.T) {
 func fanoutSendDirect(ts *testServer, groupID string, p *serverauth.Principal) *httptest.ResponseRecorder {
 	req := principalRequest(context.Background(), "POST", "/api/fanout/groups/"+groupID+"/send", `{"data":"ls"}`, p)
 	req.SetPathValue("group_id", groupID)
+	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	ts.srv.handleFanoutSend(rec, req)
 	return rec

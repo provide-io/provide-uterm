@@ -7,6 +7,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"html"
 	"os"
 	"path/filepath"
@@ -111,9 +112,7 @@ func styleTags(entry map[string]any, assetsPath string) string {
 	var b strings.Builder
 	cssFiles, _ := entry["css"].([]any)
 	for _, cf := range cssFiles {
-		if name, ok := cf.(string); ok {
-			b.WriteString("<link rel='stylesheet' href='" + safe + "/" + html.EscapeString(name) + "'>")
-		}
+		b.WriteString("<link rel='stylesheet' href='" + safe + "/" + html.EscapeString(fmt.Sprint(cf)) + "'>")
 	}
 	return b.String()
 }
@@ -261,12 +260,15 @@ func standardBody(bootstrap map[string]any) string {
 
 // operatorDashboardHTML renders the operator dashboard page. Port of
 // operator_dashboard_html.
-func (m *uiManifests) operatorDashboardHTML(title, appPath, assetsPath string, cdn pageCDN) string {
+func (m *uiManifests) operatorDashboardHTML(title, appPath, assetsPath string, sshKeys bool, cdn pageCDN) string {
 	bootstrap := map[string]any{
 		"page_kind":   "dashboard",
 		"title":       title,
 		"app_path":    appPath,
 		"assets_path": assetsPath,
+	}
+	if sshKeys {
+		bootstrap["ssh_keys"] = true
 	}
 	return m.shell(shellOpts{title: title, assetsPath: assetsPath, body: standardBody(bootstrap), cdn: cdn})
 }
@@ -318,6 +320,19 @@ func (m *uiManifests) connectPageHTML(title, assetsPath, appPath string, cdn pag
 		"assets_path": assetsPath,
 	}
 	return m.shell(shellOpts{title: title, assetsPath: assetsPath, body: standardBody(bootstrap), cdn: cdn})
+}
+
+// sshKeysPageHTML renders the page where a person registers their SSH keys. What runs in it
+// can open the server to somebody else for good, so it loads nothing from another host. It
+// shows no terminal and needs none of it. Port of ssh_keys_page_html.
+func (m *uiManifests) sshKeysPageHTML(title, assetsPath, appPath string) string {
+	bootstrap := map[string]any{
+		"page_kind":   "ssh-keys",
+		"title":       title,
+		"app_path":    appPath,
+		"assets_path": assetsPath,
+	}
+	return m.shell(shellOpts{title: title, assetsPath: assetsPath, body: standardBody(bootstrap)})
 }
 
 // inspectPageHTML renders the HTTP-inspect page. Port of inspect_page_html.

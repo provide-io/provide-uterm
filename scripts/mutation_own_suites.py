@@ -165,6 +165,7 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/server/webhooks.py": (
         "packages/provide-uterm-server/tests/server/test_routes_webhooks_mutation_killing.py",
         "packages/provide-uterm-server/tests/server/test_webhooks_of_a_deleted_session.py",
+        "packages/provide-uterm-server/tests/server/test_webhooks_outlive_workers.py",
         "packages/provide-uterm-server/tests/server/test_webhook_egress.py",
         "packages/provide-uterm-server/tests/server/test_webhook_extensions.py",
         "packages/provide-uterm-server/tests/server/test_what_a_control_link_is_good_for.py",
@@ -185,6 +186,7 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/server/registry.py": (
         "packages/provide-uterm-server/tests/server/test_registry_mutation_killing.py",
         "packages/provide-uterm-server/tests/server/test_registry_recording_retire.py",
+        "packages/provide-uterm-server/tests/server/test_registry_tells.py",
         "packages/provide-uterm-server/tests/server/test_capture_restore.py",
         "packages/provide-uterm-server/tests/server/test_bulk_delete_filter.py",
         "packages/provide-uterm-server/tests/server/test_hostile_request_bodies.py",

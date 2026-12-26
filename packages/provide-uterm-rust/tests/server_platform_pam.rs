@@ -1,119 +1,33 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! PAM logins, from the socket `pam_uterm.so` writes to down to the server
-//! they are relayed to. Ports `server_pam_test.go`, `server_pam_tunnel_test.go`
-//! and the reference's owner hook tests. Which login is which session is
+//! PAM logins, from the socket `pam_uterm.so` writes to on.
+//! Ports `server_pam_test.go` and
+//! the reference's owner hook tests. Which login is which session is
 //! tested next to the code.
 
 #![cfg(test)]
 #![cfg(unix)]
 
+mod pam_kit;
 mod server_support;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use async_trait::async_trait;
 use axum::body::Bytes;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse as _;
 use axum::Router;
-use provide_uterm::controlchannel::Chunk;
-use provide_uterm::hub::{BrowserConn, BrowserSocket, Role, SocketError, WorkerConn, WorkerSocket};
-use provide_uterm::server::{FrameReader, RegistryError, SessionRegistry as _};
+use pam_kit::{capture, login, service, until, Host, EVENTS};
+use provide_uterm::server::{RegistryError, SessionRegistry as _};
 use provide_uterm::serverauth::{build_webhook_signature, verify_webhook_signature};
-use provide_uterm::serverconfig::{CaptureOwner, EgressProxy, PamMode, Secret, UtermServerConfig};
+use provide_uterm::serverconfig::{CaptureOwner, PamMode, Secret};
 use serde_json::{json, Value};
-use server_support::{config, object, token, within, TestServer};
-use tempfile::TempDir;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::{TcpListener, UnixStream};
+use server_support::{config, token, within, TestServer};
 
-const EVENTS: &str = "/api/pam-events";
 const SECRET: &str = "owner-hook-secret-of-forty-characters-ok"; // pragma: allowlist secret
-
-async fn until(what: &str, mut ready: impl FnMut() -> bool) {
-    let wait = async {
-        while !ready() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
-    let done = tokio::time::timeout(server_support::WAIT, wait).await;
-    assert!(done.is_ok(), "never: {what}");
-}
-
-/// A server that listens for logins in a directory of its own.
-struct Host {
-    server: TestServer,
-    directory: TempDir,
-}
-
-impl Host {
-    async fn start(change: impl FnOnce(&mut UtermServerConfig)) -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let mut config = config();
-        let socket = directory.path().join("pam.sock");
-        config.pam.notify_socket = Some(socket.to_str().unwrap().to_owned());
-        config.pam.auto_session = true;
-        config.pam.require_peer_uids = Some(vec![rustix::process::geteuid().as_raw()]);
-        change(&mut config);
-        let server = TestServer::start(config).await;
-        until("the socket is there", || socket.exists()).await;
-        Self { server, directory }
-    }
-
-    fn path(&self, name: &str) -> String {
-        self.directory
-            .path()
-            .join(name)
-            .to_str()
-            .unwrap()
-            .to_owned()
-    }
-
-    async fn tell(&self, event: Value) {
-        let mut stream = UnixStream::connect(self.path("pam.sock")).await.unwrap();
-        stream
-            .write_all(event.to_string().as_bytes())
-            .await
-            .unwrap();
-        stream.write_all(b"\n").await.unwrap();
-        stream.shutdown().await.unwrap();
-    }
-
-    async fn called(&self, call: &str) {
-        let calls = || self.server.registry.calls();
-        until(call, || calls().iter().any(|one| one.starts_with(call))).await;
-    }
-
-    async fn session(&self, id: &str) -> Value {
-        self.called(&format!("create {id}")).await;
-        // The call is noted before it takes effect.
-        let mut found = self.server.registry.definition(id).await;
-        while found.is_none() {
-            tokio::task::yield_now().await;
-            found = self.server.registry.definition(id).await;
-        }
-        let found = found.unwrap();
-        json!({
-            "display_name": found.display_name,
-            "connector_type": found.connector_type,
-            "connector_config": serde_json::to_value(&found.connector_config.0).unwrap(),
-            "input_mode": found.input_mode.as_str(),
-            "auto_start": found.auto_start,
-            "ephemeral": found.ephemeral,
-            "tags": found.tags,
-            "owner": found.owner,
-            "visibility": found.visibility.as_str(),
-        })
-    }
-}
-
-fn login(event: &str) -> Value {
-    json!({"event": event, "username": "ada", "tty": "/dev/pts/3", "pid": 4242, "mode": "notify"})
-}
 
 #[tokio::test]
 async fn a_login_is_a_session_until_it_ends() {
@@ -180,13 +94,6 @@ async fn sessions_are_only_made_when_asked_for() {
     assert_eq!(host.server.registry.calls(), ["delete pam-ada-3"]);
 }
 
-fn capture(pid: i64, socket: &str) -> Value {
-    json!({
-        "event": "open", "username": "ada", "tty": "/dev/pts/3", "pid": pid,
-        "mode": "capture", "capture_socket": socket,
-    })
-}
-
 #[tokio::test]
 async fn capture_sockets_are_confined_to_their_directory() {
     let host = Host::start(|config| {
@@ -235,14 +142,6 @@ async fn capture_sockets_are_confined_to_their_directory() {
     let close = json!({"event": "close", "username": "ada", "pid": 77, "mode": "capture"});
     host.tell(close).await;
     host.called(&format!("delete {id}")).await;
-}
-
-/// A plain HTTP service on loopback.
-async fn service(router: Router) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, router).await });
-    url
 }
 
 /// An owner service that answers with `answer` and the nonce it was asked
@@ -363,237 +262,6 @@ async fn an_owner_service_that_cannot_be_trusted_changes_nothing() {
     }
 }
 
-/// A connection of the hub that writes down what it is sent.
-#[derive(Clone, Default)]
-struct Notes(Arc<Mutex<Vec<String>>>);
-
-#[async_trait]
-impl BrowserSocket for Notes {
-    async fn send_text(&self, payload: &str) -> Result<(), SocketError> {
-        self.0.lock().unwrap().push(payload.to_owned());
-        Ok(())
-    }
-}
-
-#[async_trait]
-impl WorkerSocket for Notes {
-    async fn send_text(&self, payload: &str) -> Result<(), SocketError> {
-        BrowserSocket::send_text(self, payload).await
-    }
-}
-
-impl Notes {
-    /// The terminal's bytes; what is typed reaches a worker as such too.
-    fn text(&self) -> String {
-        let mut reader = FrameReader::new(1 << 20);
-        let mut text = String::new();
-        for message in self.0.lock().unwrap().iter() {
-            for chunk in reader.read(message).unwrap() {
-                if let Chunk::Data(data) = chunk {
-                    text.push_str(&data);
-                }
-            }
-        }
-        text
-    }
-}
-
-/// The far server, and a host that relays to it.
-async fn relayed(change: impl FnOnce(&mut UtermServerConfig)) -> (TestServer, Host) {
-    let mut there = config();
-    // It answers with the address it was asked at.
-    there.server.public_base_url = String::new();
-    let far = TestServer::start(there).await;
-    let url = far.base_url.clone();
-    let host = Host::start(|config| {
-        config.pam.relay_url = Some(format!("{url}/"));
-        let relay = token("relay", "operator", json!({}));
-        config.pam.relay_token = Some(Secret::new(relay));
-        change(config);
-    })
-    .await;
-    (far, host)
-}
-
-/// A proxy whose only destination is `far`, by whatever name. It keeps what it
-/// was asked for, and whether it was told who asks.
-async fn proxy_to(far: &TestServer) -> (String, Arc<Mutex<Vec<String>>>) {
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap().to_string();
-    let far = far.base_url.strip_prefix("http://").unwrap().to_owned();
-    let noted = Arc::clone(&asked);
-    tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            let (far, noted) = (far.clone(), Arc::clone(&noted));
-            tokio::spawn(async move {
-                let mut head = Vec::new();
-                while !head.ends_with(b"\r\n\r\n") {
-                    head.push(stream.read_u8().await.unwrap());
-                }
-                let text = String::from_utf8(head.clone()).unwrap();
-                let line = text.lines().next().unwrap();
-                let lower = text.to_ascii_lowercase();
-                let named = lower.contains("proxy-authorization: basic dtpwqhc=\r\n");
-                noted.lock().unwrap().push(format!("{line} {named}"));
-                let mut far = tokio::net::TcpStream::connect(far).await.unwrap();
-                if text.starts_with("CONNECT ") {
-                    let ready = b"HTTP/1.1 200 Connection established\r\n\r\n";
-                    stream.write_all(ready).await.unwrap();
-                } else {
-                    // The server reads the absolute form as well.
-                    far.write_all(&head).await.unwrap();
-                }
-                let _ = tokio::io::copy_bidirectional(&mut stream, &mut far).await;
-            });
-        }
-    });
-    (address, asked)
-}
-
-/// Neither the events nor the terminal have another way out than the proxy: no
-/// address is known here for the far server's name.
-#[tokio::test]
-async fn a_login_is_relayed_through_the_egress_proxy() {
-    let mut there = config();
-    there.server.public_base_url = String::new();
-    let far = TestServer::start(there).await;
-    let (proxy, asked) = proxy_to(&far).await;
-    let host = Host::start(|config| {
-        config.pam.relay_url = Some("http://far.invalid".to_owned());
-        let relay = token("relay", "operator", json!({}));
-        config.pam.relay_token = Some(Secret::new(relay));
-        let proxy = EgressProxy::parse(&format!("http://u:p%40w@{proxy}"));
-        config.security.egress_proxy_url = Some(proxy.unwrap());
-    })
-    .await;
-    host.tell(login("open")).await;
-    let _ = watch(&far).await;
-    let asked = asked.lock().unwrap().clone();
-    let is_tunnel = |line: &&String| *line == "CONNECT far.invalid:80 HTTP/1.1 true";
-    assert_eq!(asked.iter().filter(is_tunnel).count(), 1, "{asked:?}");
-    assert!(
-        asked.iter().all(|line| line.ends_with(" true")),
-        "{asked:?}"
-    );
-}
-
-/// Watches the session as the far server shows it: its output, and the
-/// tunnel's id.
-async fn watch(far: &TestServer) -> (Notes, String) {
-    let hub = &far.server.state().hub;
-    until("the tunnel is served", || hub.registry().len() == 1).await;
-    let calls = far.registry.calls();
-    let id = calls
-        .iter()
-        .find_map(|call| call.strip_prefix("create tunnel-"));
-    let id = format!("tunnel-{}", id.unwrap());
-    let screen = Notes::default();
-    let conn = BrowserConn::new(screen.clone());
-    let registered = hub.register_browser(&id, &conn, Role::Admin, false).await;
-    assert!(registered.is_ok());
-    (screen, id)
-}
-
-#[tokio::test]
-async fn a_relayed_login_can_be_watched_and_used_from_afar() {
-    let (far, host) = relayed(|_| {}).await;
-    let near = &host.server.server.state().hub;
-    host.tell(login("open")).await;
-    let _ = host.session("pam-ada-3").await;
-    let shell = Notes::default();
-    let worker = WorkerConn::new(shell.clone());
-    assert!(near
-        .register_worker("pam-ada-3", &worker, false)
-        .await
-        .is_ok());
-    let (screen, id) = watch(&far).await;
-    // The event got there too.
-    let sessions = far.registry.calls();
-    assert!(
-        sessions.contains(&"create pam-ada-3".to_owned()),
-        "{sessions:?}"
-    );
-
-    until("the bridge listens", || {
-        near.browser_count("pam-ada-3") == 1
-    })
-    .await;
-    let output = object(json!({"type": "term", "data": "h\u{e9}llo", "ts": 1.0}));
-    assert!(near.broadcast("pam-ada-3", &output).await.is_ok());
-    until("the output arrives", || screen.text() == "h\u{e9}llo").await;
-    // Among it what would be the header of a frame, and of another channel.
-    let typed = ["l\u{e9}s\r", "x", "\x02\0GET / HTTP/1.1\r\n", "\x01\x01"];
-    for text in typed {
-        let input = object(json!({"type": "input", "data": text}));
-        assert!(far.server.state().hub.send_worker(&id, &input, None).await);
-    }
-    until("the input arrives", || shell.text() == typed.concat()).await;
-
-    host.tell(login("close")).await;
-    host.called("delete pam-ada-3").await;
-    until("the bridge is gone", || {
-        near.browser_count("pam-ada-3") == 0
-    })
-    .await;
-    let far_hub = &far.server.state().hub;
-    until("the tunnel ends", || !far_hub.has_worker_socket(&id)).await;
-    until("the event arrives", || {
-        far.registry
-            .calls()
-            .contains(&"delete pam-ada-3".to_owned())
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn a_captured_login_can_only_be_watched_from_afar() {
-    let (far, host) = relayed(|config| config.pam.mode = PamMode::Capture).await;
-    let near = &host.server.server.state().hub;
-    host.tell(capture(77, &host.path("uterm-cap-77.sock")))
-        .await;
-    host.called("create").await;
-    let calls = host.server.registry.calls();
-    let session = calls[0].strip_prefix("create ").unwrap();
-    let shell = Notes::default();
-    let worker = WorkerConn::new(shell.clone());
-    assert!(near.register_worker(session, &worker, false).await.is_ok());
-    let (screen, id) = watch(&far).await;
-    until("the bridge listens", || near.browser_count(session) == 1).await;
-    let typed = object(json!({"type": "input", "data": "rm"}));
-    assert!(far.server.state().hub.send_worker(&id, &typed, None).await);
-    let output = object(json!({"type": "term", "data": "seen", "ts": 1.0}));
-    assert!(near.broadcast(session, &output).await.is_ok());
-    until("the output arrives", || screen.text() == "seen").await;
-    assert_eq!(shell.text(), "");
-}
-
-#[tokio::test]
-async fn a_relay_that_fails_leaves_the_login_alone() {
-    let failing = Router::new().fallback(|| async { StatusCode::OK });
-    // A tunnel at an address nobody may be sent to.
-    let astray = Router::new().fallback(|| async {
-        json!({"ws_endpoint": "ws://169.254.169.254/tunnel/x", "worker_token": "t"}).to_string()
-    });
-    for url in [
-        service(failing).await,
-        service(astray).await,
-        "https://169.254.169.254".to_owned(),
-    ] {
-        let host = Host::start(|config| {
-            config.pam.relay_url = Some(url.clone());
-            config.pam.relay_token = Some(Secret::new("t".to_owned()));
-        })
-        .await;
-        host.tell(login("open")).await;
-        let _ = host.session("pam-ada-3").await;
-        host.tell(login("close")).await;
-        host.called("delete pam-ada-3").await;
-        let hub = &host.server.server.state().hub;
-        assert_eq!(hub.browser_count("pam-ada-3"), 0);
-    }
-}
-
 #[tokio::test]
 async fn a_socket_that_cannot_be_made_stops_nothing_else() {
     for socket in ["relative.sock", "/nonexistent-uterm-dir/pam.sock"] {
@@ -634,7 +302,10 @@ async fn events_come_in_over_http_too() {
     assert!(server.registry.definition("pam-ada-3").await.is_none());
 
     let bearer = format!("Bearer {relay}");
-    let headers = [("Authorization", bearer.as_str())];
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+    ];
     for (body, status, answer) in [
         ("", 400, json!({"error": "invalid_json"})),
         ("[]", 400, json!({"error": "invalid_json"})),

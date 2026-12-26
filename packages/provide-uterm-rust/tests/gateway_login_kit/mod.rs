@@ -6,10 +6,10 @@
 
 #![cfg(test)]
 // Reason: a module that test binaries share.
-#![allow(unreachable_pub)]
+#![allow(dead_code, unreachable_pub)]
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use provide_uterm::gateway::{GatewayKeys, SshGateway};
 use provide_uterm::server::MemoryRegistry;
@@ -46,6 +46,9 @@ impl Live {
         let gateway = json!({"id": "office", "public_key": keys.public_pem().unwrap()});
         let gateway = GatewayConfig::from_value(&ConfigValue::from(&gateway)).unwrap();
         config.auth.gateways = vec![gateway];
+        // A server takes no pass from before its start, nor from as long after
+        // it as a gateway's clock may be ahead.
+        config.auth.clock_skew_seconds = 0;
         for (id, owner, visibility) in [
             ("lobby", "nobody", "public"),
             ("alices", "alice", "private"),
@@ -59,6 +62,7 @@ impl Live {
         let host_key = keys.host_key_fingerprint();
         let known = GatewayKeys::load(directory.path()).unwrap();
         let (port, stop) = open(&url, keys).await;
+        next_second().await;
         Self {
             server,
             host_key,
@@ -95,6 +99,12 @@ impl Live {
         assert!(visitor.tries(key, user).await);
         visitor
     }
+}
+
+async fn next_second() {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let passed = Duration::from_nanos(now.subsec_nanos().into());
+    tokio::time::sleep(Duration::from_secs(1).saturating_sub(passed)).await;
 }
 
 /// Opens a gateway with `keys` in front of `url`.

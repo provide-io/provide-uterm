@@ -17,7 +17,7 @@ use crate::pycompat::{str_value, strip, truthy};
 use crate::server::audit::{Audit, SourceIp};
 use crate::server::body::whole_number;
 use crate::server::error::{json_response, ApiError, SERVER_FAILED, SESSION_FAILED};
-use crate::server::routes_sessions::refuse_tenant;
+use crate::server::routes_sessions::{refuse_tenant, require_set_up};
 use crate::server::{AppState, AuthPrincipal, BodyShape, JsonBody, PathId};
 use crate::serverauth::{assert_session_egress_allowed, SystemResolver};
 use crate::serverconfig::{mount_prefix, ConnectorConfig, SessionDefinition};
@@ -84,6 +84,7 @@ pub(super) async fn quick_connect(
     {
         return Err(ApiError::insufficient());
     }
+    require_set_up(&state, &principal, &connector_type).await?;
     refuse_tenant(&payload)?;
     let mut name = display_name(&payload, &connector_type);
     if name.is_empty() {
@@ -107,7 +108,8 @@ pub(super) async fn quick_connect(
         // Not masked: it is what the connector signs in with. No answer
         // shows it.
         "connector_config": connector.0,
-        "input_mode": given("input_mode", "open"),
+        // Spelled exactly: a mode with blanks around it is none.
+        "input_mode": payload.get("input_mode").map_or_else(|| "open".to_owned(), str_value),
         "tags": tags,
         "auto_start": true,
         "ephemeral": true,
@@ -213,6 +215,7 @@ fn publish(
     };
     state.tunnels.put_token(id, record);
     state.tunnels.discard_invites_for_session(id);
+    state.visits.session_changed(id);
     let invites = state.tunnels.issue_invites(InviteRequest {
         session_id: id,
         share_token: &tokens.share,
@@ -226,6 +229,7 @@ fn publish(
         Err(error) => {
             // Tokens nobody was given are of no use.
             state.tunnels.delete_token(id);
+            state.visits.session_changed(id);
             Err(ApiError::internal("issue_invites", &error, SERVER_FAILED))
         }
     }
@@ -365,6 +369,7 @@ pub(super) async fn revoke_tokens(
     let session_tenant = session.and_then(|session| session.tenant_id.clone());
     state.tunnels.delete_token(&id);
     state.tunnels.discard_invites_for_session(&id);
+    state.visits.session_changed(&id);
     Audit {
         action: "tunnel.tokens.revoke",
         principal: &principal.subject_id,

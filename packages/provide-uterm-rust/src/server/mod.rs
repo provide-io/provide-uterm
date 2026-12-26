@@ -165,6 +165,7 @@ mod presence;
 mod query;
 mod registry;
 mod registry_memory;
+mod resume_store;
 mod routes;
 mod routes_admin;
 mod routes_health;
@@ -177,6 +178,7 @@ mod state;
 mod testmode;
 mod unused;
 mod ushell_web;
+mod visits;
 mod ws_browser;
 mod ws_conn;
 mod ws_worker;
@@ -204,9 +206,11 @@ pub use places::DRAIN_TIMEOUT;
 pub use posture::security_posture;
 pub use query::QueryParams;
 pub use registry::{
-    RegistryError, RegistryResult, SessionRegistry, WebhookManager, WebhookRejected, WebhookRequest,
+    RegistryError, RegistryResult, SessionListener, SessionRegistry, WebhookManager,
+    WebhookRejected, WebhookRequest,
 };
 pub use registry_memory::MemoryRegistry;
+pub use resume_store::ControlPlaneResumeStore;
 pub use routes::{BackgroundLoop, RouteGroup};
 pub use routes_admin::{ShareCheck, WebhookOptions, WebhookRecordingStore, WebhookRegistry};
 pub(crate) use routes_pages::terminal_page;

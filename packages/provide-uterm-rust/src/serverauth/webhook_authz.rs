@@ -3,8 +3,10 @@
 
 //! Authorization by an external policy engine.
 
+use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::fmt;
+use std::future::Future;
 
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
@@ -86,10 +88,12 @@ impl WebhookAuthorizationProvider {
             .ok_or(WebhookError::Response("response is not a JSON object"))
     }
 
-    /// Asks a question and logs why there was no answer.
+    /// Asks a question, and says in the log and to [`heard`] when there was no
+    /// answer.
     async fn answer(&self, question: &Value) -> Map<String, Value> {
         self.ask(question).await.unwrap_or_else(|error| {
             super::warn(&format!("webhook_authz_failed error={error}"));
+            unanswered();
             Map::new()
         })
     }
@@ -129,6 +133,30 @@ impl WebhookAuthorizationProvider {
         let context = json!({"profile_id": profile.profile_id});
         self.check(principal, action, context).await
     }
+}
+
+tokio::task_local! {
+    /// Whether the engine left a question of [`heard`] without an answer.
+    static UNANSWERED: Cell<bool>;
+}
+
+/// Notes that there was no answer, for whoever may be listening.
+pub(crate) fn unanswered() {
+    let _ = UNANSWERED.try_with(|unanswered| unanswered.set(true));
+}
+
+/// What `asking` comes to, and whether the policy engine answered everything it
+/// was asked meanwhile.
+///
+/// To a question of its own that is a no: nothing is opened on the strength of
+/// no answer. What has been opened already is another matter, and whoever
+/// guards it has to know the one from the other.
+pub(crate) async fn heard<T>(asking: impl Future<Output = T>) -> (T, bool) {
+    let listening = async {
+        let said = asking.await;
+        (said, !UNANSWERED.with(Cell::get))
+    };
+    UNANSWERED.scope(Cell::new(false), listening).await
 }
 
 fn role_names(principal: &Principal) -> Vec<&'static str> {

@@ -100,7 +100,7 @@ func TestUnusableRequestsCorpus(t *testing.T) {
 		}
 		stopped := 1.0
 		bundle.registry.entries["s1"].stoppedAt = &stopped
-		rec := do("POST", "/api/fanout/groups", `{"worker_ids": ["s1"]}`)
+		rec := do("POST", "/api/fanout/groups", `{"name": "g", "worker_ids": ["s1"]}`)
 		if err := json.Unmarshal(rec.Body.Bytes(), &group); err != nil || group.ID == "" {
 			t.Fatalf("%d %s", rec.Code, rec.Body.String())
 		}
@@ -144,5 +144,17 @@ func TestQuickConnectKeepsOwnerAndTags(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || rec.Code != http.StatusOK ||
 		answer.Owner != "alice" || answer.Visibility != "private" || !reflect.DeepEqual(answer.Tags, []string{"x", "y"}) {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// The mode of a session is spelled exactly, wherever one is named.
+func TestAModeIsSpelledExactly(t *testing.T) {
+	_, do := headerServer(t)
+	for mode, status := range map[string]int{
+		`"open"`: 200, `"hijack"`: 200, `" open"`: 422, `"open\n"`: 422, `"Open"`: 422, `""`: 422, `7`: 422,
+	} {
+		if rec := do("POST", "/api/connect", `{"connector_type":"shell","input_mode":`+mode+`}`); rec.Code != status {
+			t.Errorf("%s: %d %s", mode, rec.Code, rec.Body)
+		}
 	}
 }

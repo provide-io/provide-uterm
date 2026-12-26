@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from provide.uterm.json_nesting import loads
 
 from . import _row_utils
+from ._kept_output import kept_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -357,6 +358,8 @@ class SqliteStateStore:
         )
 
     def append_event(self, worker_id: str, event_type: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Keep what happened. @returns it as it is kept, without secrets."""
+        payload = kept_of(event_type, payload)
         # CF DO SQLite auto-coalesces writes atomically (no SAVEPOINT/ROLLBACK).
         current_seq = self.current_event_seq(worker_id)
         seq = current_seq + 1

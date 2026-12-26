@@ -19,9 +19,14 @@ import secrets
 import time
 from typing import TYPE_CHECKING, Any, cast
 
+from provide.uterm.cloudflare.auth.visitor import NOBODY
+
+from .withdrawal import visitor_text
+
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.api._hello import hello_frame
     from provide.uterm.cloudflare.api.ws_routes import handle_socket_message
+    from provide.uterm.cloudflare.auth.visitor import Visitor
     from provide.uterm.cloudflare.cf_types import CFWebSocket
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
     from provide.uterm.cloudflare.do.ushell import init_ushell, on_browser_connected
@@ -40,6 +45,7 @@ else:
 logger = logging.getLogger(__name__)
 
 _NORMAL_CLOSURE = 1000
+_OPEN = 1
 # These say that there was no code, a broken connection or a failed TLS
 # handshake. RFC 6455 reserves them for that, and none may be sent.
 _UNSENDABLE_CODES = frozenset({1005, 1006, 1015})
@@ -93,13 +99,22 @@ class _LifecycleMixin:
         _worker_generation: str | None
         _all_live_sockets: Any
         report_to_registry: Any
+        wake_for: Any
+        _ended_sockets: set[str]
         unregister_worker_socket: Any
         remove_browser_socket: Any
         broadcast_hijack_state: Any
         tell_worker_flow: Any
 
     async def join(
-        self, ws: CFWebSocket, role: str, browser_role: str, *, is_tunnel: bool = False, only_watches: bool = False
+        self,
+        ws: CFWebSocket,
+        role: str,
+        browser_role: str,
+        visitor: Visitor = NOBODY,
+        *,
+        is_tunnel: bool = False,
+        only_watches: bool = False,
     ) -> bool:
         """Take in a socket that was just accepted, and tell it and everybody else.
 
@@ -107,12 +122,14 @@ class _LifecycleMixin:
         nothing when a socket of an object opens. The answer is whether the
         socket was taken in, which a worker is not when the session is hijacked
         and it cannot be told so. A browser *only_watches* a public session that
-        is of another tenant than its person.
+        is of another tenant than its person. By what the *visitor* came with
+        they are judged again.
         """
+        self.wake_for(visitor)
         if role == "worker":
-            return await self._join_worker(ws, browser_role, is_tunnel=is_tunnel)
+            return await self._join_worker(ws, browser_role, visitor, is_tunnel=is_tunnel)
         token = secrets.token_urlsafe(32) if role == "browser" and self.config.resume_enabled else None
-        self._attach(ws, role, browser_role, token, only_watches=only_watches)
+        self._attach(ws, role, browser_role, token, visitor, only_watches=only_watches)
         if role == "raw":
             self._register_socket(ws, role)
             screen = (self.last_snapshot or {}).get("screen")
@@ -140,8 +157,8 @@ class _LifecycleMixin:
             logger.warning("browser not greeted worker_id=%s: %s", self.worker_id, exc)
         return True
 
-    async def _join_worker(self, ws: CFWebSocket, browser_role: str, *, is_tunnel: bool) -> bool:
-        self._attach(ws, "worker", browser_role, None, is_tunnel=is_tunnel)
+    async def _join_worker(self, ws: CFWebSocket, browser_role: str, visitor: Visitor, *, is_tunnel: bool) -> bool:
+        self._attach(ws, "worker", browser_role, None, visitor, is_tunnel=is_tunnel)
         if not await self.register_worker_socket(ws):
             return False
         self.lifecycle_state = "running"
@@ -156,6 +173,7 @@ class _LifecycleMixin:
         role: str,
         browser_role: str,
         resume_token: str | None,
+        visitor: Visitor,
         *,
         is_tunnel: bool = False,
         only_watches: bool = False,
@@ -170,6 +188,7 @@ class _LifecycleMixin:
                 resume_token=resume_token,
                 is_tunnel=is_tunnel,
                 only_watches=only_watches,
+                visitor=visitor_text(visitor),
             )
         except Exception as exc:
             logger.warning("attachment not written, lost with a hibernation worker_id=%s: %s", self.worker_id, exc)
@@ -177,6 +196,7 @@ class _LifecycleMixin:
             ws._ut_browser_role = browser_role
             ws._ut_is_tunnel = is_tunnel
             ws._ut_only_watches = only_watches
+            ws._ut_visitor = visitor
 
     def recall_sockets(self) -> None:
         """Take up the sockets again that were open before this runtime was started."""
@@ -193,6 +213,9 @@ class _LifecycleMixin:
                 self.lifecycle_state = "running"
 
     async def webSocketMessage(self, ws: CFWebSocket, message: Any) -> None:  # noqa: N802
+        if getattr(ws, "readyState", _OPEN) != _OPEN:
+            # It was closed from here, and what was still on its way counts no more.
+            return
         self._restore_worker_id_from_socket(ws)
         if self._deleted_at is not None:
             with contextlib.suppress(Exception):
@@ -259,6 +282,10 @@ class _LifecycleMixin:
     async def _leave(self, ws: CFWebSocket, state: str) -> None:
         """Let a socket go, and tell everybody else. *state* is the session's if that was its worker."""
         self._restore_worker_id_from_socket(ws)
+        if self.ws_key(ws) in self._ended_sockets:
+            # The object let it go itself, and hears now that it is closed.
+            self._ended_sockets.discard(self.ws_key(ws))
+            return
         deleted = self._deleted_at is not None
         # By the attachment and the generation, for a runtime that did not see
         # the socket arrive does not have it as its worker_ws.

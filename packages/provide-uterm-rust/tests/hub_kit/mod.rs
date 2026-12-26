@@ -511,12 +511,13 @@ impl ResumeTokenStore for FlakyStore {
         worker_id: &str,
         role: Role,
         ttl_s: f64,
+        holder: Option<&str>,
     ) -> Result<String, ResumeStoreError> {
         Self::pass(&self.stall_create).await;
         if self.fail_create.load(Ordering::SeqCst) {
             return Err(ResumeStoreError("disk full".to_owned()));
         }
-        self.inner.create(worker_id, role, ttl_s).await
+        self.inner.create(worker_id, role, ttl_s, holder).await
     }
 
     async fn get(&self, token: &str) -> Result<Option<ResumeSession>, ResumeStoreError> {

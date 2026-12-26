@@ -13,7 +13,7 @@ use std::process::Command;
 
 use provide_uterm::controlplane::{
     bootstrap, ApprovalRecord, ApprovalState, Config, Engine, LeaseRecord, LifecycleState,
-    ResumeTokenRecord, SessionRecord, SessionTokenRecord, Visibility,
+    ResumeTokenRecord, SessionRecord, SessionTokenRecord, SshKeyRecord, Visibility,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -96,6 +96,7 @@ fn read_all(engine: &dyn Engine, golden: &Value) -> Value {
             "expires_at": got.expires_at,
             "was_hijack_owner": got.was_hijack_owner,
             "revoked_at": got.revoked_at,
+            "holder": got.holder,
         }));
     }
     let mut approvals = Vec::new();
@@ -126,6 +127,25 @@ fn read_all(engine: &dyn Engine, golden: &Value) -> Value {
             "deleted_at": got.deleted_at,
         }));
     }
+    let mut ssh_keys = Vec::new();
+    for row in rows(golden, "ssh_keys") {
+        let got = tx.ssh_key_store().get_ssh_key(&text(row, "fingerprint"));
+        let got = got.expect("get").expect("the key");
+        ssh_keys.push(json!({
+            "fingerprint": got.fingerprint,
+            "public_key": got.public_key,
+            "key_type": got.key_type,
+            "name": got.name,
+            "subject_id": got.subject_id,
+            "tenant_id": got.tenant_id,
+            "role": got.role,
+            "created_at": got.created_at,
+            "created_by": got.created_by,
+            "last_seen_at": got.last_seen_at,
+            "last_used_at": got.last_used_at,
+            "expires_at": got.expires_at,
+        }));
+    }
     drop(tx);
     let head = engine.audit_head().expect("audit_head").expect("a head");
     json!({
@@ -134,6 +154,7 @@ fn read_all(engine: &dyn Engine, golden: &Value) -> Value {
         "resume_tokens": resume_tokens,
         "approvals": approvals,
         "leases": leases,
+        "ssh_keys": ssh_keys,
         "audit_head": {"seq": head.seq, "record_hash": head.record_hash},
     })
 }
@@ -176,6 +197,7 @@ fn write_all(engine: &dyn Engine, golden: &Value) {
             expires_at: time(row, "expires_at"),
             was_hijack_owner: row["was_hijack_owner"].as_bool().expect("a boolean"),
             revoked_at: row["revoked_at"].as_f64(),
+            holder: opt_text(row, "holder"),
         };
         let stored = tx.token_store().create_resume_token(&record);
         stored.expect("create_resume_token");
@@ -204,6 +226,24 @@ fn write_all(engine: &dyn Engine, golden: &Value) {
             deleted_at: row["deleted_at"].as_f64(),
         };
         tx.lease_store().put_lease(&record).expect("put_lease");
+    }
+    for row in rows(golden, "ssh_keys") {
+        let record = SshKeyRecord {
+            fingerprint: text(row, "fingerprint"),
+            public_key: text(row, "public_key"),
+            key_type: text(row, "key_type"),
+            name: text(row, "name"),
+            subject_id: text(row, "subject_id"),
+            tenant_id: opt_text(row, "tenant_id"),
+            role: text(row, "role"),
+            created_at: time(row, "created_at"),
+            created_by: text(row, "created_by"),
+            last_seen_at: time(row, "last_seen_at"),
+            last_used_at: row["last_used_at"].as_f64(),
+            expires_at: row["expires_at"].as_f64(),
+        };
+        let added = tx.ssh_key_store().add_ssh_key(&record);
+        assert!(added.expect("add_ssh_key"));
     }
     tx.commit().expect("commit");
     let head = &golden["audit_head"];
@@ -234,8 +274,6 @@ fn python_to_rust() {
     std::fs::copy(testdata("golden_py.sqlite"), &path).expect("copy");
     let golden = golden();
     let engine = engine(&path);
-    // As Python left it, at schema version 2, and again once brought forward.
-    assert_eq!(read_all(engine.as_ref(), &golden), golden);
     engine.migrate().expect("migrate");
     assert_eq!(read_all(engine.as_ref(), &golden), golden);
 }
@@ -248,9 +286,7 @@ fn the_schema_text_is_pythons() {
     let ours = schema(&path);
     let theirs = schema(&testdata("golden_py.sqlite"));
     assert!(!theirs.is_empty());
-    for (name, sql) in theirs {
-        assert_eq!(ours.get(&name), Some(&sql), "{name}");
-    }
+    assert_eq!(ours, theirs);
 }
 
 #[test]

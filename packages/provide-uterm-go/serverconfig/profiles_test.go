@@ -6,6 +6,8 @@
 package serverconfig
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -90,5 +92,21 @@ func TestProfileEmptyStoreReturnsEmpty(t *testing.T) {
 	all, err := store.ListProfiles(nil)
 	if err != nil || len(all) != 0 {
 		t.Fatalf("empty store: %v len=%d", err, len(all))
+	}
+}
+
+// Profiles hold logins, which others who could read them can no longer.
+func TestProfilesAreTheirOwnersAlone(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "profiles.json")
+	if err := os.WriteFile(path, []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	NewFileProfileStore(dir)
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("%v, %v", info.Mode(), err)
 	}
 }
