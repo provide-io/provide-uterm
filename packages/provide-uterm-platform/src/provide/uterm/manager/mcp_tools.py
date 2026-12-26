@@ -145,8 +145,10 @@ def register_manager_tools(
             # dir) and validates on receipt, so we do not pre-validate here.
             try:
                 manager.refuse_oversized_batch(len(config_paths))
-                for path in config_paths:
-                    _validate_config_path(path, config_dir_env=manager.config.spawn_config_dir)
+                config_paths = [
+                    str(_validate_config_path(path, config_dir_env=manager.config.spawn_config_dir))
+                    for path in config_paths
+                ]
             except ValueError as e:
                 return {"error": str(e)}
             total = len(config_paths)

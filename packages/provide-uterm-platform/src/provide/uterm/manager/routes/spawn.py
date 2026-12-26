@@ -81,7 +81,12 @@ def _validate_config_path(config_path: str, *, config_dir_env: str = "") -> Path
         msg = "config dir is not configured; refusing to spawn from an unrestricted path"
         raise ConfigPathRejectedError(msg, msg)
     base = Path(os.path.realpath(base_raw))
-    resolved = Path(os.path.realpath(config_path))
+    try:
+        resolved = Path(os.path.realpath(config_path))
+    except ValueError as exc:  # a zero byte is in no path
+        raise ConfigPathRejectedError(
+            f"config_path is no path: {config_path!r}", "config_path is outside the spawn config dir"
+        ) from exc
     if resolved.suffix.lower() not in (".yaml", ".yml"):
         raise ConfigPathRejectedError(
             f"config_path must be a .yaml or .yml file: {config_path}", "config_path must be a .yaml or .yml file"
@@ -96,7 +101,8 @@ def _validate_config_path(config_path: str, *, config_dir_env: str = "") -> Path
 @router.post("/swarm/spawn")
 async def spawn(config_path: str, agent_id: str = "", manager: AgentManager = Depends(require_manager)) -> Any:  # noqa: B008
     try:
-        _validate_config_path(config_path, config_dir_env=manager.config.spawn_config_dir)
+        # The path as it was given may lead somewhere else a moment later.
+        checked = str(_validate_config_path(config_path, config_dir_env=manager.config.spawn_config_dir))
     except ConfigPathRejectedError as e:
         return JSONResponse({"error": e.public_message}, status_code=400)
     try:
@@ -104,7 +110,7 @@ async def spawn(config_path: str, agent_id: str = "", manager: AgentManager = De
             agent_id = manager.agent_process_manager.allocate_agent_id()
         else:
             manager.agent_process_manager.note_agent_id(agent_id)
-        agent_id = await manager.spawn_agent(config_path, agent_id)
+        agent_id = await manager.spawn_agent(checked, agent_id)
         return {"agent_id": agent_id, "pid": manager.agents[agent_id].pid}
     except Exception as e:
         logger.warning("swarm_spawn_failed", config_path=config_path, agent_id=agent_id, error=str(e))
@@ -117,16 +123,18 @@ async def spawn_batch(request: SpawnBatchRequest, manager: AgentManager = Depend
         manager.refuse_oversized_batch(len(request.config_paths))
     except ValueError as e:
         return JSONResponse({"error": str(e)}, status_code=422)
-    for path in request.config_paths:
-        try:
-            _validate_config_path(path, config_dir_env=manager.config.spawn_config_dir)
-        except ConfigPathRejectedError as e:
-            return JSONResponse({"error": e.public_message}, status_code=400)
-    total = len(request.config_paths)
+    try:
+        config_paths = [
+            str(_validate_config_path(path, config_dir_env=manager.config.spawn_config_dir))
+            for path in request.config_paths
+        ]
+    except ConfigPathRejectedError as e:
+        return JSONResponse({"error": e.public_message}, status_code=400)
+    total = len(config_paths)
     groups = (total + request.group_size - 1) // request.group_size
 
     await manager.start_spawn_swarm(
-        request.config_paths,
+        config_paths,
         group_size=request.group_size,
         group_delay=request.group_delay,
         cancel_existing=True,
