@@ -215,6 +215,12 @@ public sealed class WithdrawnServerGoldenTests
                 _kept[Keep(step)!] = (await ComesAsync(New), () => AnsweredAsync(asked), http);
             }
 
+            // A watcher consumes its change signal before awaiting the decision.
+            // Wait for the actual end of each visit due to close in this step.
+            foreach (var expected in step.GetProperty("ended").EnumerateObject())
+            {
+                await _kept[expected.Name].Visit.Ended.WaitAsync(TimeSpan.FromSeconds(5));
+            }
             await SettleAsync();
             foreach (var (name, (visit, ended, holds)) in _kept.ToList())
             {
@@ -309,7 +315,8 @@ public sealed class WithdrawnServerGoldenTests
         {
             foreach (var visit in server.Server.OpenVisits.All)
             {
-                while (visit.Changed.IsCompleted && visit.End is null) await Task.Delay(5);
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                while (visit.Changed.IsCompleted && visit.End is null) await Task.Delay(5, limit.Token);
             }
         }
 
