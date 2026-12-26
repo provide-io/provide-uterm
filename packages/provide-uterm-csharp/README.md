@@ -62,7 +62,11 @@ CLI subcommands (real, not stubs): `proxy`, `listen`, `share`, `tunnel`,
   plain `ssh`, by public key alone, and `uterm ssh-key` registers the keys, as
   [`docs/ard-ssh-gateway-login.md`](../../docs/ard-ssh-gateway-login.md) says. The
   keys are exchanged over P-384 or P-256: there is no Curve25519, and nothing that
-  withstands a quantum computer, of which `ssh` of OpenSSH 10.1 and later warns
+  withstands a quantum computer, of which `ssh` of OpenSSH 10.1 and later warns.
+  The only cipher is `aes256-gcm@openssh.com`. The SSH library has no strict key
+  exchange, and that cipher needs none: it checks every packet together with a
+  count of its own. This leaves out OpenSSH before 6.2, PuTTY before 0.78 and
+  Paramiko before 3.5, which do not have it
 
 > **Terminal UI proxy embed** (`mount_terminal_ui` / library-mounted
 > `WsTerminalProxy` router) is **Python FastAPI only** (permanent de-scope).

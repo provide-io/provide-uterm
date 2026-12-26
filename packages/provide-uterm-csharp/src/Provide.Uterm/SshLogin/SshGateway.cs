@@ -212,7 +212,10 @@ internal sealed class GatewayConnection
             MaxClientAuthenticationAttempts = MaxKeysTried + 1,
         };
         Only(spoken.KeyExchangeAlgorithms, SshKeyExchange.P384, SshKeyExchange.P256);
-        Only(spoken.EncryptionAlgorithms, SshAlgorithms.Encryption.Aes256Gcm, SshAlgorithms.Encryption.Aes256Ctr);
+        // Alone, since it counts its packets itself: the library has no strict exchange of keys, which the others need.
+        Only(spoken.EncryptionAlgorithms, SshCipher.Aes256Gcm);
+        // Not used with that cipher, but some clients want to agree on one.
+        Only(spoken.HmacAlgorithms, SshAlgorithms.Hmac.HmacSha512Etm, SshAlgorithms.Hmac.HmacSha256Etm, SshAlgorithms.Hmac.HmacSha512, SshAlgorithms.Hmac.HmacSha256);
         // One packet of a compressed stream can be a thousand times as long as it came.
         Only(spoken.CompressionAlgorithms, SshAlgorithms.Compression.None);
         Only(spoken.PublicKeyAlgorithms, [.. SshSignatures.Taken.Select(one => new SshSignatures.Algorithm(one.Name, one.KeyType))]);
