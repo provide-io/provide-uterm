@@ -916,6 +916,7 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_register_browser.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_worker_lifecycle.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_worker_state.py",
+    "packages/provide-uterm-server/tests/bridge/hub/test_worker_meets_a_lease.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_browser_disconnect.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_hijack_clearing.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_ratelimit_force.py",

@@ -74,6 +74,7 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_register_browser.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_worker_lifecycle.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_connection_kill_worker_state.py",
+        "packages/provide-uterm-server/tests/bridge/hub/test_worker_meets_a_lease.py",
         "packages/provide-uterm-server/tests/bridge/test_connections_coverage.py",
         "packages/provide-uterm-server/tests/bridge/test_connections_fixes.py",
         "packages/provide-uterm-server/tests/bridge/test_connections_fixes_2.py",
