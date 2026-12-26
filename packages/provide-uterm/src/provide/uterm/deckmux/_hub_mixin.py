@@ -20,9 +20,7 @@ the DeckMux responsibility into :class:`DeckMuxPresence` (in
   directly. The facade preserves those attributes by aliasing them to
   the service's containers (same dict objects, not copies).
 
-The service owns the state and logic; the mixin only forwards. Wire
-format, lock semantics, and the public ``hub.deckmux_*`` API are
-identical to the pre-extraction implementation.
+The service owns the state and logic; the mixin only forwards.
 """
 
 from __future__ import annotations
@@ -109,14 +107,9 @@ class DeckMuxMixin:
         """Called when a browser connects. Returns presence_sync message to send."""
         return await self.deckmux.on_browser_connect(worker_id, ws, role, principal=principal)
 
-    async def deckmux_on_browser_disconnect(
-        self,
-        worker_id: str,
-        ws: Any,
-        principal: Any = None,
-    ) -> None:
-        """Called when a browser disconnects. Broadcasts presence_leave."""
-        await self.deckmux.on_browser_disconnect(worker_id, ws, principal=principal)
+    async def deckmux_on_browser_disconnect(self, worker_id: str, ws: Any) -> None:
+        """Called when a browser disconnects. Broadcasts presence_leave with a user's last one."""
+        await self.deckmux.on_browser_disconnect(worker_id, ws)
 
     async def deckmux_handle_message(
         self,
@@ -127,7 +120,3 @@ class DeckMuxMixin:
     ) -> None:
         """Route a DeckMux message from a browser."""
         await self.deckmux.handle_message(worker_id, ws, msg, principal=principal)
-
-    def deckmux_cleanup(self, worker_id: str) -> None:
-        """Clean up DeckMux state for a session."""
-        self.deckmux.cleanup(worker_id)

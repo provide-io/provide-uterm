@@ -16,7 +16,7 @@ the ``principal and ...`` truthiness flip — are equivalent mutants: see
 from __future__ import annotations
 
 from dataclasses import dataclass
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -205,16 +205,13 @@ async def test_connect_passes_taken_colors_to_color_generator(monkeypatch: pytes
     assert calls == [("sre:alice", set()), ("sre:bob", {"#111111"})]
 
 
-async def test_connect_prunes_30_seconds_and_returns_exact_sync_config() -> None:
+async def test_connect_returns_exact_sync_config() -> None:
     hub = _FakeHub()
-    store = hub._get_presence_store("w1")
-    store.prune_idle = Mock(wraps=store.prune_idle)  # type: ignore[method-assign]
 
     result = await hub.deckmux_on_browser_connect(
         "w1", _FakeWS(), "operator", principal=_FakePrincipal(subject_id="sre:alice", display_name="Alice")
     )
 
-    store.prune_idle.assert_called_once_with(30.0)
     assert result is not None
     assert result["type"] == "presence_sync"
     assert result["config"] == {"auto_transfer_idle_s": 30, "keystroke_queue": "display"}
@@ -246,7 +243,7 @@ async def test_authenticated_disconnect_removes_subject_and_broadcasts_leave() -
     await hub.deckmux_on_browser_connect("w1", ws, "operator", principal=principal)
     hub.broadcast.reset_mock()
 
-    await hub.deckmux_on_browser_disconnect("w1", ws, principal=principal)
+    await hub.deckmux_on_browser_disconnect("w1", ws)
 
     assert hub._get_presence_store("w1").get("sre:alice") is None
     hub.broadcast.assert_awaited_once_with("w1", {"type": MSG_PRESENCE_LEAVE, "user_id": "sre:alice"})
@@ -367,17 +364,6 @@ async def test_control_request_grants_and_releases_with_handover_reason() -> Non
     assert release["from_user_id"] == "sre:alice"
     assert release["to_user_id"] == ""
     assert release["reason"] == "handover"
-
-
-async def test_disconnect_principal_without_subject_id_is_safe() -> None:
-    """``principal and hasattr(...)`` in disconnect must be ``and`` not ``or``.
-
-    The ``or`` mutant short-circuits a truthy principal into the branch and
-    dereferences the missing ``subject_id`` (AttributeError).
-    """
-    hub = _FakeHub()
-    # Must not raise (correct ``and`` takes the anonymous path).
-    await hub.deckmux_on_browser_disconnect("w1", _FakeWS(), principal=_NoSubjectPrincipal())
 
 
 async def test_handle_message_principal_without_subject_id_is_safe() -> None:

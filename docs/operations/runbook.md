@@ -35,6 +35,44 @@ This runbook is for incident triage of the hosted terminal server.
    - use `x-request-id` response header from failed requests
    - filter logs with `request_id=<id>`
 
+## Logging a program in: API keys
+
+A monitor, a script or a CI job logs in with an API key. Set
+`auth.api_keys_enabled = true`; it works beside a person's login in the modes
+`dev_token`, `jwt` and `header`. In `webhook` mode a key logs nobody in: the
+identity webhook is told the `X-API-Key` header and decides.
+
+An admin whose own login has a tenant (the `tenant_id` claim, or the
+`x-uterm-tenant` header in `header` mode) makes one. The key belongs to that
+tenant; an admin without one is refused with 403. For a monitor, which only
+reads, the scope is `viewer`:
+
+```bash
+curl -X POST "$UTERM_URL/api/keys" \
+  -H "Authorization: Bearer $ADMIN_JWT" -H "Content-Type: application/json" \
+  -d '{"name": "prometheus", "scopes": ["viewer"], "expires_in_s": 7776000}'
+```
+
+- `scopes`: at least one of `viewer`, `operator`, `admin`. The key has the
+  highest of them as its role.
+- `expires_in_s`: 60 or more. Without it the key never expires.
+- `key` in the answer is shown this one time. Keep it as a secret; `key_id`
+  names it from then on.
+
+The program sends the key as `X-API-Key`, not as `Authorization: Bearer`, which
+is for tokens:
+
+```bash
+curl -H "X-API-Key: $UTERM_API_KEY" "$UTERM_URL/api/metrics"
+curl -H "X-API-Key: $UTERM_API_KEY" "$UTERM_URL/api/metrics/prometheus"
+```
+
+`GET /api/keys` lists the keys with their expiry and last use, and
+`DELETE /api/keys/<key_id>` revokes one at once. Keys are kept in the server's
+memory: after a restart every one of them has to be made again. That is also why
+the mode `api_key`, in which nothing but a key logs in, is only for a server that
+is embedded in a program which fills the key store itself.
+
 ## Common incidents
 
 ### Auth failures spike

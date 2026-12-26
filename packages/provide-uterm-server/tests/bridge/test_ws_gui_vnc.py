@@ -24,6 +24,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from provide.uterm.server.bridge.frames import make_hello_frame
 from provide.uterm.server.bridge.hub import TermHub
+from provide.uterm.server.bridge.hub.registry import WorkerRegistry
 from provide.uterm.server.bridge.routes import ws_gui_vnc
 from provide.uterm.server.bridge.routes.ws_gui_vnc import (
     VncRelayAuth,
@@ -169,7 +170,7 @@ class _PrincipalASGI:
 
 
 def _client(*, rest_session: Any, principal: Any | None) -> TestClient:
-    hub = SimpleNamespace()
+    hub = SimpleNamespace(registry=WorkerRegistry())
     hub.get_rest_session = AsyncMock(return_value=rest_session)
     hub.vnc_upstream_factory = None
 
@@ -245,7 +246,7 @@ def test_ws_upstream_factory_relays_bytes() -> None:
         assert (target_id, tenant_id) == ("lab-vnc", "lab")
         return (up_r, up_w)  # type: ignore[return-value]
 
-    hub = SimpleNamespace()
+    hub = SimpleNamespace(registry=WorkerRegistry())
     hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
     hub.vnc_upstream_factory = factory
 
@@ -266,7 +267,7 @@ def test_ws_upstream_factory_relays_bytes() -> None:
 
 
 def _relay_hub(factory: Any) -> Any:
-    hub = SimpleNamespace()
+    hub = SimpleNamespace(registry=WorkerRegistry())
     hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
     hub.vnc_upstream_factory = factory
     return hub
@@ -346,6 +347,8 @@ def _leased_console(*, start: bytes = b"") -> Iterator[tuple[Any, _FakeUpstreamW
         def end(how: str) -> None:
             if how == "expired":
                 hub.registry.get(WID).hijack_session.lease_expires_at = time.monotonic()  # type: ignore[union-attr]
+            elif how == "session deleted":
+                client.portal.call(hub.registry.end_session, WID)  # type: ignore[union-attr]
             elif how == "gone with the worker":
                 hub.registry._workers.clear()
             else:
@@ -395,6 +398,30 @@ def test_what_is_held_down_when_the_socket_closes_is_let_go() -> None:
         _until(lambda: bytes(up_w.buf).endswith(_CTRL_UP + _CLICK_END))
 
 
+def test_the_console_closes_when_its_session_is_deleted() -> None:
+    """Whoever watched went on seeing the console of a session that was no more."""
+    with _leased_console(start=_CTRL) as (ws, up_w, end):
+        end("session deleted")
+        message = ws.receive()
+        assert (message["type"], message["code"], message["reason"]) == ("websocket.close", 1000, "session ended")
+        _until(lambda: bytes(up_w.buf).endswith(_CTRL_UP))
+
+
+def test_a_session_deleted_while_its_console_is_dialled_gets_none() -> None:
+    hub = _relay_hub(None)
+    up_w = _FakeUpstreamW()
+
+    async def dial(*_target: Any) -> Any:
+        hub.registry.end_session(WID)
+        return _FakeUpstreamR(), up_w
+
+    hub.vnc_upstream_factory = dial
+    with _relay_client(hub).websocket_connect(PATH + "?target_id=lab-vnc") as ws:
+        while (message := ws.receive())["type"] == "websocket.send":
+            pass
+        assert (message["code"], message["reason"]) == (1000, "session ended")
+
+
 def test_what_was_let_go_is_not_let_go_again() -> None:
     with _leased_console(start=_CTRL + _CLICK + _CTRL_UP + _CLICK_END) as (_ws, up_w, end):
         end("released")
@@ -423,7 +450,7 @@ def test_ws_factory_error_closes_connection() -> None:
 
 def test_ws_no_factory_configured_closes() -> None:
     """No upstream factory on the hub → upstream unavailable → clean close."""
-    hub = SimpleNamespace()
+    hub = SimpleNamespace(registry=WorkerRegistry())
     hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
     # deliberately no vnc_upstream_factory attribute
     client = _relay_client(hub)
@@ -433,7 +460,7 @@ def test_ws_no_factory_configured_closes() -> None:
 
 def test_ws_relay_with_explicit_upstream_factory() -> None:
     """upstream_factory passed to the route (not via hub) is used directly."""
-    hub = SimpleNamespace()
+    hub = SimpleNamespace(registry=WorkerRegistry())
     hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
     hub.vnc_upstream_factory = None
     app = FastAPI()
@@ -504,6 +531,7 @@ async def test_ws_relay_logs_error_on_bad_security_type(monkeypatch: pytest.Monk
         auth=VncRelayAuth("s", "l", "alice", "operator"),
         worker_id=WID,
         may_inject=lambda: True,
+        ended=asyncio.Event(),
     )
     websocket.close.assert_awaited_once()
     ((_message, worker_id, error), _) = log.warning.call_args
@@ -556,6 +584,7 @@ async def test_a_closed_page_leaves_nothing_behind_at_a_console_that_says_nothin
             auth=VncRelayAuth("s", "l", "alice", "operator"),
             worker_id=WID,
             may_inject=lambda: True,
+            ended=asyncio.Event(),
         )
     )
     longest = 0.0
