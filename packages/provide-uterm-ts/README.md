@@ -81,7 +81,7 @@ it was not running.
 
 A session runs on the `shell`, `telnet`, `ssh`, `websocket`, `pty` or `ushell`
 connector, and reaches only the hosts the egress rules of `[security]` allow.
-`ushell` is for admins alone; its `render` reads PNG, APNG and GIF. The `pty`
+`ushell` is for admins alone; its `render` reads PNG, APNG, GIF and BMP. The `pty`
 connector starts programs as the server's own user: another account, a PAM
 sign-in and the capture library are refused.
 

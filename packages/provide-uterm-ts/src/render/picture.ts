@@ -7,9 +7,10 @@
  * A picture file, made into frames of terminal art.
  *
  * Port of `image_to_ansi_frames` of `provide.uterm.render.image`. It reads PNG,
- * APNG and GIF, which need nothing that the platform does not have.
+ * APNG, GIF and BMP, which need nothing that the platform does not have.
  */
 
+import { bmpScreens, isBmp, readBmp } from "./bmp.ts";
 import { gifScreens, isGif, readGif } from "./gif.ts";
 import { type ColorMode, renderFrame, SGR_EMITTERS } from "./image.ts";
 import { type Pause, pauses } from "./pauses.ts";
@@ -73,7 +74,13 @@ function sourceOf(data: Uint8Array): Source {
     const png = readPng(own);
     return { ...png, delay: (png.pictures[0] as PngPicture).delay, screens: (pause) => pngScreens(png, pause) };
   }
-  throw new Error("it is no PNG and no GIF");
+  if (isBmp(own)) {
+    const bitmap = readBmp(own);
+    const { width, height } = bitmap;
+    const pictures = [{ left: 0, top: 0, width, height }];
+    return { width, height, pictures, delay: 0, screens: (pause) => bmpScreens(bitmap, pause) };
+  }
+  throw new Error("it is no PNG, GIF or BMP");
 }
 
 /** Refuse what is not to be decoded. A file of a few bytes can say that it has more pixels than memory holds. */
