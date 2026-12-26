@@ -91,7 +91,7 @@ pub mod pycompat;
 #[cfg(any(not(mutation_slice), mutation_server))]
 pub mod recording;
 pub mod redaction;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod render;
 #[cfg(not(mutation_slice))]
 pub mod replay;
@@ -104,11 +104,11 @@ pub mod server;
 pub mod serverauth;
 #[cfg(not(mutation_core))]
 pub mod serverconfig;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod session;
 #[cfg(not(mutation_slice))]
 pub mod sessionlogger;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod shell;
 #[cfg(not(mutation_slice))]
 pub mod termsession;
@@ -122,5 +122,5 @@ pub mod tunnel;
 pub mod tunnelclient;
 #[cfg(any(not(mutation_slice), mutation_server))]
 pub mod vnc;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod vt;
