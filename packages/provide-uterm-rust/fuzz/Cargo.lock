@@ -2402,6 +2402,7 @@ dependencies = [
  "libc",
  "md-5",
  "nix 0.31.4",
+ "num-bigint 0.4.8",
  "percent-encoding",
  "portable-pty",
  "prost",
@@ -2432,6 +2433,7 @@ dependencies = [
  "tonic-prost",
  "url",
  "uuid",
+ "weezl",
  "zeroize",
 ]
 
