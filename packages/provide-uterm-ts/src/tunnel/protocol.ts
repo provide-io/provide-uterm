@@ -16,6 +16,7 @@
  * would be delivered nowhere and reported as nothing.
  */
 
+import { parseJson } from "../control-channel/index.ts";
 import { pyJsonDumps } from "../pycompat/json.ts";
 
 /** Control messages: what the two ends say to each other. */
@@ -111,13 +112,13 @@ export function encodeControl(message: Record<string, unknown>): Uint8Array {
 /**
  * Decode a control payload.
  *
- * @throws {TunnelProtocolError} If it is not readable JSON, or is JSON that is
- *   not an object — a list or a bare string has no type to dispatch on.
+ * @throws {TunnelProtocolError} If it is not readable JSON, nests too deep, or
+ *   is not an object — a list or a bare string has no type to dispatch on.
  */
 export function decodeControl(payload: Uint8Array): Record<string, unknown> {
   let decoded: unknown;
   try {
-    decoded = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(payload));
+    decoded = parseJson(new TextDecoder("utf-8", { fatal: true }).decode(payload));
   } catch {
     throw new TunnelProtocolError("invalid control payload");
   }
