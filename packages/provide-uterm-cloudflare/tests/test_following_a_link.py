@@ -65,6 +65,30 @@ async def test_who_only_looks_whether_it_is_there_does_not_use_it_up(link: str, 
     assert (await fleet.ask(path, {})).status == 302
 
 
+@pytest.mark.parametrize(
+    ("settings", "asked", "lasts"),
+    [
+        ({}, {}, 3600),
+        ({"TUNNEL_TOKEN_TTL_S": "600"}, {}, 600),
+        ({"TUNNEL_TOKEN_TTL_S": "600"}, {"ttl_s": 700}, 700),
+        ({"TUNNEL_TOKEN_TTL_S": "600"}, {"ttl_s": 1}, 60),
+        ({"TUNNEL_TOKEN_TTL_S": "600"}, {"ttl_s": 86400}, 14400),
+        ({"TUNNEL_TOKEN_TTL_S": "172800"}, {}, 172800),
+    ],
+)
+async def test_a_tunnel_lasts_as_long_as_the_deployment_says(
+    settings: dict[str, str], asked: dict[str, int], lasts: int
+) -> None:
+    """Whoever makes it may ask for another time, of a minute at least and 24 times the usual one at most."""
+    fleet = Fleet(**settings)
+    before = time.time()
+    tunnel = json.loads((await fleet.ask("/api/tunnels", signed_in("operator"), "POST", asked)).body)
+    assert before + lasts <= tunnel["expires_at"] <= time.time() + lasts
+    entry = fleet.registry.entry(tunnel["tunnel_id"])
+    assert entry is not None
+    assert entry["expires_at"] == tunnel["expires_at"]
+
+
 async def test_it_leads_nowhere_after_five_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
     fleet = Fleet()
     path = (await _tunnel(fleet))["share_url"].removeprefix(ORIGIN)
