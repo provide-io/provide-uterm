@@ -1,0 +1,215 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BANNER, CLEAR_SCREEN, MAX_PENDING, PROMPT, type Send, UshellConnector, type UshellOptions } from "./index.ts";
+
+const NOW = 1_700_000_000;
+const HELLO = { ts: NOW, protocol: { min: 1, max: 1, preferred: 1 }, type: "worker_hello" };
+const term = (data: string) => ({ type: "term", data, ts: NOW });
+
+async function started(options: UshellOptions = {}): Promise<UshellConnector> {
+  const shell = new UshellConnector("s1", { now: () => NOW, ...options });
+  await shell.start();
+  await shell.pollMessages();
+  return shell;
+}
+
+/** All that is polled in `ms`. */
+async function polled(shell: UshellConnector, ms = 0): Promise<unknown[]> {
+  await vi.advanceTimersByTimeAsync(ms);
+  return (await shell.pollMessages()).map(({ data }) => data);
+}
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+describe("a session of the shell", () => {
+  it("says hello once it runs, and nothing before or after", async () => {
+    const shell = new UshellConnector("s1", { now: () => NOW });
+    expect(shell.isConnected()).toBe(false);
+    expect(await shell.pollMessages()).toEqual([]);
+    await shell.start();
+    expect(shell.isConnected()).toBe(true);
+    expect(await shell.pollMessages()).toEqual([{ ...HELLO, input_mode: "open" }, term(BANNER + PROMPT)]);
+    expect(await shell.pollMessages()).toEqual([]);
+    await shell.stop();
+    expect(shell.isConnected()).toBe(false);
+  });
+
+  it("echoes at once, and answers when it is polled", async () => {
+    const shell = await started();
+    expect(await shell.handleInput("cle")).toEqual([term("cle")]);
+    expect(await shell.handleInput("\x1b[A")).toEqual([]);
+    expect(await shell.handleInput("ar\r")).toEqual([term("ar\r\n")]);
+    expect(await polled(shell)).toEqual([CLEAR_SCREEN + PROMPT]);
+  });
+
+  it("keeps nobody waiting for the web, and runs one line after the other", async () => {
+    const answers: (() => void)[] = [];
+    const send: Send = ({ url }) =>
+      new Promise((resolve) => {
+        answers.push(() => resolve({ status: 200, body: new TextEncoder().encode(url), more: false }));
+      });
+    const shell = await started({ send });
+    await shell.handleInput("fetch http://a.example/\rfetch http://b.example/\rclear\r");
+    expect(await shell.handleInput("x")).toEqual([term("x")]);
+    expect(await polled(shell, 5000)).toEqual([]);
+    expect(answers).toHaveLength(1);
+    answers[0]?.();
+    expect(await polled(shell)).toEqual([expect.stringContaining("http://a.example/")]);
+    expect(answers).toHaveLength(2);
+    answers[1]?.();
+    expect(await polled(shell)).toEqual([expect.stringContaining("http://b.example/"), CLEAR_SCREEN + PROMPT]);
+  });
+
+  it("ends the request that runs when it ends, and runs no other line", async () => {
+    const asked: AbortSignal[] = [];
+    const send: Send = ({ signal }) => {
+      asked.push(signal);
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+      });
+    };
+    const shell = await started({ send });
+    await shell.handleInput("fetch http://a.example/\rfetch http://b.example/\r");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked.map((signal) => signal.aborted)).toEqual([false]);
+    await shell.stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked.map((signal) => signal.aborted)).toEqual([true]);
+    expect(await shell.pollMessages()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("asks the platform where nobody hands it a way", async () => {
+    const asked = vi.fn(async (_url: string) => new Response("there"));
+    vi.stubGlobal("fetch", asked);
+    const shell = await started();
+    await shell.handleInput("fetch http://a.example/\r");
+    expect(await polled(shell)).toEqual([expect.stringContaining("there")]);
+    expect(asked.mock.calls[0]?.[0]).toBe("http://a.example/");
+    vi.unstubAllGlobals();
+  });
+
+  it("has the commands of its host, and lists what it works with", async () => {
+    const shell = await started({ commands: { kv: (argument) => [`<${argument}>`] }, context: { env: "Env" } });
+    await shell.handleInput("kv list\renv\rhelp\rhelp kv\r");
+    const said = await polled(shell);
+    expect(said[0]).toBe("<list>");
+    expect(said[1]).toContain("Env");
+    expect(said[2]).toContain("ushell commands");
+    expect(said[3]).toContain("kv list  ");
+  });
+});
+
+describe("an animation", () => {
+  const playing = (loop = false, fps = 10, frames = ["one", "two"]) =>
+    started({ commands: { play: () => ({ frames, fps, loop }), other: () => ({ frames: ["other"], fps: 10, loop }) } });
+
+  it("comes a frame at a time, and the prompt after it", async () => {
+    const shell = await playing();
+    await shell.handleInput("play\r");
+    expect(await polled(shell, 99)).toEqual([]);
+    expect(await polled(shell, 1)).toEqual(["one"]);
+    expect(await polled(shell, 100)).toEqual(["two", PROMPT]);
+    expect(await polled(shell, 1000)).toEqual([]);
+  });
+
+  it("starts again when it is told to, until the session ends", async () => {
+    const shell = await playing(true);
+    await shell.handleInput("play\r");
+    expect(await polled(shell, 500)).toEqual(["one", "two", "one", "two", "one"]);
+    await shell.stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives way to the next one", async () => {
+    const shell = await playing(true);
+    await shell.handleInput("play\r");
+    expect(await polled(shell, 100)).toEqual(["one"]);
+    await shell.handleInput("other\r");
+    expect(await polled(shell, 200)).toEqual([PROMPT, "other", "other"]);
+  });
+
+  it("waits for whoever does not poll, and loses nothing", async () => {
+    const frames = Array.from({ length: MAX_PENDING + 5 }, (_value, i) => `${i}`);
+    const shell = await playing(false, 1000, frames);
+    await shell.handleInput("play\r");
+    expect(await polled(shell, 400)).toEqual(frames.slice(0, MAX_PENDING));
+    expect(await polled(shell, 400)).toEqual([...frames.slice(MAX_PENDING), PROMPT]);
+  });
+
+  it("ends where it is while it waits for whoever does not poll", async () => {
+    const frames = Array.from({ length: MAX_PENDING + 5 }, (_value, i) => `${i}`);
+    const shell = await playing(true, 1000, frames);
+    await shell.handleInput("play\r");
+    await vi.advanceTimersByTimeAsync(400);
+    await shell.stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("what is asked of the session", () => {
+  it("shows the line being typed until there is something to see", async () => {
+    const shell = await started();
+    const snapshot = await shell.getSnapshot();
+    expect(snapshot).toEqual({
+      type: "snapshot",
+      screen: `ushell s1\r\n${PROMPT}`,
+      cursor: { x: [...PROMPT].length, y: 1 },
+      cols: 80,
+      rows: 24,
+      screen_hash: expect.stringMatching(/^[0-9a-f]{16}$/),
+      cursor_at_end: true,
+      has_trailing_space: false,
+      prompt_detected: { prompt_id: "ushell_prompt" },
+      ts: NOW,
+    });
+    await shell.handleInput("ab");
+    const later = await shell.getSnapshot();
+    expect([later.screen, later.cursor]).toEqual(["ab", { x: [...PROMPT].length + 2, y: 1 }]);
+    expect(later.screen_hash).not.toBe(snapshot.screen_hash);
+    await shell.handleInput("\x7f\x7fclear\r");
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await shell.getSnapshot()).screen).toBe(CLEAR_SCREEN + PROMPT);
+  });
+
+  it("holds its output back while its viewers cannot follow", async () => {
+    const shell = await started();
+    expect(await shell.handleControl("flow_pause")).toEqual([]);
+    await shell.handleInput("clear\r");
+    expect(await polled(shell)).toEqual([]);
+    expect(await shell.handleControl("flow_resume")).toEqual([]);
+    expect(await polled(shell)).toEqual([CLEAR_SCREEN + PROMPT]);
+  });
+
+  it("answers a request for a screen, and takes no note of a lease", async () => {
+    const shell = await started();
+    expect(await shell.handleControl("snapshot_request")).toEqual([await shell.getSnapshot()]);
+    for (const action of ["pause", "resume", "step"]) {
+      expect(await shell.handleControl(action)).toEqual([]);
+    }
+    await shell.handleInput("clear\r");
+    expect(await polled(shell)).toEqual([CLEAR_SCREEN + PROMPT]);
+  });
+
+  it("describes itself, forgets the line, and says the mode it is told", async () => {
+    const shell = await started();
+    await shell.handleInput("it's");
+    expect(await shell.getAnalysis()).toBe('[ushell analysis — session: s1]\nconnected: True\ncurrent_line: "it\'s"');
+    expect(await shell.clear()).toEqual([term(CLEAR_SCREEN + PROMPT)]);
+    expect(await shell.setMode("hijack")).toEqual([{ ...HELLO, input_mode: "hijack" }]);
+    await shell.stop();
+    expect(await shell.getAnalysis()).toContain("connected: False\ncurrent_line: ''");
+  });
+
+  it("reads the clock itself unless it is told", async () => {
+    vi.setSystemTime(NOW * 1000);
+    expect((await new UshellConnector("s1").getSnapshot()).ts).toBe(NOW);
+  });
+});
