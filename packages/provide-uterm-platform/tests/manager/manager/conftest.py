@@ -30,6 +30,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx2
 import pytest
+from starlette.testclient import TestClient
 
 from provide.uterm.manager import process_impl_spawn
 from provide.uterm.manager.app import create_manager_app
@@ -106,6 +107,19 @@ def fleet_of(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., F
         return fleet
 
     return make
+
+
+@pytest.fixture(autouse=True)
+def _asked_from_this_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Without a token the manager answers to the names of this machine only, and
+    # the test client's own is another.
+    init, connect = TestClient.__init__, TestClient.websocket_connect
+
+    def here(self: TestClient, app: Any, base_url: str = "http://localhost", **more: Any) -> None:
+        init(self, app, base_url, **more)
+
+    monkeypatch.setattr(TestClient, "__init__", here)
+    monkeypatch.setattr(TestClient, "websocket_connect", lambda self, url: connect(self, f"ws://localhost{url}"))
 
 
 @pytest.fixture
