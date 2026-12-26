@@ -8,6 +8,8 @@ package deckmux
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"maps"
+	"slices"
 	"sync"
 )
 
@@ -69,7 +71,9 @@ func newAnonID() string {
 
 // DeckMuxPresence is the presence-routing + control-transfer service,
 // mirroring _service.DeckMuxPresence. It owns the per-worker PresenceStore and
-// TransferManager containers and routes the browser-facing operations. Safe
+// TransferManager containers and routes the browser-facing operations. Somebody is
+// present for as long as one of their connections is open, however still they sit and
+// however many tabs they have; a session's state goes with the last connection. Safe
 // for concurrent use: the container maps are mutex-guarded, and each contained
 // store/manager is itself concurrency-safe.
 type DeckMuxPresence struct {
@@ -77,6 +81,7 @@ type DeckMuxPresence struct {
 	hub              Broadcaster
 	presenceStores   map[string]*PresenceStore
 	transferManagers map[string]*TransferManager
+	connections      map[string]map[Conn]string // whose each open one is, per worker
 }
 
 // NewDeckMuxPresence constructs the service with a back reference to the host
@@ -86,6 +91,7 @@ func NewDeckMuxPresence(hub Broadcaster) *DeckMuxPresence {
 		hub:              hub,
 		presenceStores:   make(map[string]*PresenceStore),
 		transferManagers: make(map[string]*TransferManager),
+		connections:      make(map[string]map[Conn]string),
 	}
 }
 
@@ -94,6 +100,11 @@ func NewDeckMuxPresence(hub Broadcaster) *DeckMuxPresence {
 func (d *DeckMuxPresence) GetPresenceStore(workerID string) *PresenceStore {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.presenceStore(workerID)
+}
+
+// presenceStore needs d.mu.
+func (d *DeckMuxPresence) presenceStore(workerID string) *PresenceStore {
 	store, ok := d.presenceStores[workerID]
 	if !ok {
 		store = NewPresenceStore()
@@ -122,8 +133,6 @@ func (d *DeckMuxPresence) GetTransferManager(workerID string, config map[string]
 // is also broadcast so they observe the new user. Mirrors
 // _service.on_browser_connect.
 func (d *DeckMuxPresence) OnBrowserConnect(workerID string, ws Conn, role string, principal any) (map[string]any, error) {
-	store := d.GetPresenceStore(workerID)
-
 	userID := ws.DeckMuxAnonID()
 	var name string
 	if subject, ok := principalSubject(principal); ok {
@@ -137,20 +146,11 @@ func (d *DeckMuxPresence) OnBrowserConnect(workerID string, ws Conn, role string
 		name = GenerateName(userID)
 	}
 
-	color := GenerateColor(userID, store.TakenColors())
-	initials := GenerateInitials(name)
-
-	// Prune stale reconnect debris (no activity in the last 30 s).
-	store.PruneIdle(30.0)
-
-	store.Add(userID, name, color, role, initials)
-
-	config := map[string]any{"auto_transfer_idle_s": 30, "keystroke_queue": "display"}
-	result := store.GetSyncPayload(config)
+	result, others := d.join(workerID, ws, userID, name, role)
 
 	// Broadcast to existing browsers so they see the new user (addUser is
 	// idempotent on the frontend).
-	if store.Count() > 1 {
+	if others {
 		if err := d.hub.Broadcast(workerID, result); err != nil {
 			return result, err
 		}
@@ -158,16 +158,53 @@ func (d *DeckMuxPresence) OnBrowserConnect(workerID string, ws Conn, role string
 	return result, nil
 }
 
-// OnBrowserDisconnect removes a disconnecting browser and broadcasts a
-// presence_leave when the user was present. Mirrors
-// _service.on_browser_disconnect.
-func (d *DeckMuxPresence) OnBrowserDisconnect(workerID string, ws Conn, principal any) error {
-	store := d.GetPresenceStore(workerID)
-	userID := d.resolveUserID(ws, principal)
-	if _, removed := store.Remove(userID); removed {
-		return d.hub.Broadcast(workerID, MakePresenceLeave(userID))
+// join notes the connection ws of userID and returns who is there now, and whether
+// that is anybody else.
+func (d *DeckMuxPresence) join(workerID string, ws Conn, userID, name, role string) (sync map[string]any, others bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	store := d.presenceStore(workerID)
+	if d.connections[workerID] == nil {
+		d.connections[workerID] = map[Conn]string{}
 	}
-	return nil
+	d.connections[workerID][ws] = userID
+	// Another tab of theirs: what they hold and where they look stays.
+	if !store.SetRole(userID, role) {
+		store.Add(userID, name, GenerateColor(userID, store.TakenColors()), role, GenerateInitials(name))
+	}
+	config := map[string]any{"auto_transfer_idle_s": 30, "keystroke_queue": "display"}
+	return store.GetSyncPayload(config), store.Count() > 1
+}
+
+// OnBrowserDisconnect removes a disconnecting browser, and with the last one of a user
+// the user, which presence_leave tells the others. Mirrors
+// _service.on_browser_disconnect.
+func (d *DeckMuxPresence) OnBrowserDisconnect(workerID string, ws Conn) error {
+	userID, left := d.leave(workerID, ws)
+	if !left {
+		return nil
+	}
+	return d.hub.Broadcast(workerID, MakePresenceLeave(userID))
+}
+
+// leave forgets the connection ws and tells whose it was, if that was their last. It
+// keeps nothing of a session that nobody is left in.
+func (d *DeckMuxPresence) leave(workerID string, ws Conn) (userID string, left bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	open := d.connections[workerID]
+	userID, joined := open[ws]
+	delete(open, ws)
+	if !joined || slices.Contains(slices.Collect(maps.Values(open)), userID) {
+		return "", false
+	}
+	d.presenceStore(workerID).Remove(userID)
+	if len(open) == 0 {
+		delete(d.connections, workerID)
+		delete(d.presenceStores, workerID)
+		delete(d.transferManagers, workerID)
+	}
+	return userID, true
 }
 
 // HandleMessage routes a DeckMux message from a browser. Mirrors
@@ -257,14 +294,6 @@ func (d *DeckMuxPresence) handleControlRequest(workerID string, store *PresenceS
 	}
 	// Another user owns — ignore.
 	return nil
-}
-
-// Cleanup drops all DeckMux state for a worker. Mirrors _service.cleanup.
-func (d *DeckMuxPresence) Cleanup(workerID string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	delete(d.presenceStores, workerID)
-	delete(d.transferManagers, workerID)
 }
 
 // resolveUserID resolves the store key for a connection the same way
