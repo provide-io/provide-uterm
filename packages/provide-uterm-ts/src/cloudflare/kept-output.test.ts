@@ -140,6 +140,49 @@ describe("what is kept of a session's output", () => {
     expect(text.split("REDACTED").length).toBeGreaterThan(5);
   });
 
+  // Each is one character short of what its rule knows it by.
+  const HALVES: [string, string][] = [
+    ["key id of AWS", `AKIA${"A".repeat(15)}`],
+    ["secret of AWS", `aws_secret_access_key=${"A".repeat(39)}`], // pragma: allowlist secret
+    ["token of GitHub", `ghp_${"a".repeat(35)}`],
+    ["token of Slack", `xoxb-1-1-${"a".repeat(19)}`], // pragma: allowlist secret
+    ["JWT", "eyJh.eyJi."],
+    ["bearer", "authorization:bearer"],
+    ["key of an API", "api_key=abcde"], // pragma: allowlist secret
+    ["token", "token=a!b]c.d"], // pragma: allowlist secret
+  ];
+  /** A secret of some length that becomes short. */
+  const long = (length: number) => `eyJh.eyJ${"i".repeat(length - 10)}.k`;
+  /** Text without a blank that ends as it is said to where the look through it does, and has more after that. */
+  const upTo = (end: string, separator: string) => {
+    const room = 2 * MAX_EVENT_DATA_CHARS - end.length;
+    const count = Math.floor(room / 200);
+    const first = long(200 + (room % 200) - separator.length);
+    return `${first}${separator}${`${long(200 - separator.length)}${separator}`.repeat(count - 1)}${end}`;
+  };
+
+  it.each(HALVES)("has no half of a %s of a text without blanks", async (_name, half) => {
+    for (const separator of [",", ";", "&", "|"]) {
+      const text = await keptOfPrinted(`${upTo(half, separator)}${"z".repeat(300)}`);
+      const count = Math.floor((2 * MAX_EVENT_DATA_CHARS - half.length) / 200);
+      const wanted = `[JWT_REDACTED]${separator}`.repeat(count);
+      expect(text).toBe(separator === "|" ? wanted.slice(0, -1) : wanted);
+    }
+  });
+
+  it("has nothing of a word that is cut, if there is no end before it", async () => {
+    const text = `${"a".repeat(8000)}|${long(8000)}|${"b".repeat(1000)}`;
+    expect(await keptOfPrinted(text)).toBe(`${"a".repeat(8000)}|[JWT_REDACTED]`);
+    const start = `x${"\u{1f600}".repeat(100)}`;
+    expect(await keptOfPrinted(start + BEGIN + "k".repeat(20_000))).toBe(`${start}[PRIVATE_KEY_REDACTED]`);
+  });
+
+  it("loses nothing of a text without blanks that becomes longer", async () => {
+    const ids = `AKIA${"A".repeat(16)}|`.repeat(1000); // pragma: allowlist secret
+    const wanted = "[AWS_ACCESS_KEY_REDACTED]|".repeat(1000).slice(0, MAX_EVENT_DATA_CHARS);
+    expect(await keptOfPrinted(ids)).toBe(wanted);
+  });
+
   it("is looked through for twice as much as is kept", async () => {
     const most = 2 * MAX_EVENT_DATA_CHARS;
     const secret = "password=x"; // pragma: allowlist secret
@@ -160,10 +203,7 @@ describe("what is kept of a session's output", () => {
     const words = "ab ".repeat(20_000);
     const left = 2 * MAX_EVENT_DATA_CHARS - start.length;
     expect(await keptOfPrinted(start + words)).toBe(short + words.slice(0, left - (left % 3)));
-    // The last word is left out only if what is kept without it is as long as an event may be.
-    const first = `${start.slice(0, 50 * long.length).padEnd(MAX_EVENT_DATA_CHARS - 1, "-")} `;
-    expect(await keptOfPrinted(first + "c".repeat(100_000))).toMatch(/- c{4000,}$/);
-    expect(await keptOfPrinted(`-${first}${"c".repeat(100_000)}`)).toMatch(/- $/);
+    expect(await keptOfPrinted(start + "c".repeat(100_000))).toBe(short);
   });
 
   it("is a word that has no end within that, as far as it is kept", async () => {

@@ -51,7 +51,7 @@ def test_a_pattern_that_can_be_used(client: Any) -> None:
 def test_a_fanout_body_that_is_not_an_object(client: Any, body: str) -> None:
     group = client.post("/api/fanout/groups", json={"name": "g", "worker_ids": ["s1"]}).json()["group_id"]
     for path in ("groups", f"groups/{group}/send", f"groups/{group}/grants"):
-        response = client.post(f"/api/fanout/{path}", content=body)
+        response = client.post(f"/api/fanout/{path}", content=body, headers={"Content-Type": "application/json"})
         assert (response.status_code, response.json()) == (422, {"detail": "request body must be a JSON object"}), path
 
 

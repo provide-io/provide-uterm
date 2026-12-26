@@ -23,7 +23,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
@@ -62,12 +62,10 @@ class _FakeRequest:
         self.scope: dict[str, Any] = {}
         self.state = SimpleNamespace(uterm_principal=principal)
         self.app = SimpleNamespace(state=SimpleNamespace(uterm_authz=authz, uterm_graphical_targets=targets))
-        self._body = {} if body is None else body
-        self._bad_json = bad_json
+        self.headers = {"content-type": "application/json"}
+        self._body = b"{" if bad_json else json.dumps({} if body is None else body).encode()
 
-    async def json(self) -> Any:
-        if self._bad_json:
-            raise ValueError("bad json")
+    async def body(self) -> bytes:
         return self._body
 
 
@@ -407,12 +405,13 @@ class TestAttach:
         assert resp == {"ok": True, "target_id": "gt-mem"}
         assert isinstance(existing.graphical_session, MemoryGraphicalSession)
 
-    async def test_bad_json_body_treated_as_missing_target(self) -> None:
+    async def test_an_unreadable_body_is_not_an_empty_one(self) -> None:
         hub = _hub()
         ep = _endpoint(hub, ATTACH)
         req = _FakeRequest(principal=_principal(), authz=_authz(), targets=_seeded_targets(), bad_json=True)
-        resp = await ep(req, WID)
-        assert _status(resp) == 422
+        with pytest.raises(HTTPException) as refused:
+            await ep(req, WID)
+        assert (refused.value.status_code, refused.value.detail) == (422, "request body must be a JSON object")
 
 
 # ---------------------------------------------------------------------------
@@ -601,12 +600,6 @@ class TestDrag:
 
 
 class TestFieldHelpers:
-    async def test_read_json_non_dict_is_empty(self) -> None:
-        assert await rest_gui._read_json_object(_FakeRequest(body=[1, 2, 3])) == {}
-
-    async def test_read_json_bad_is_empty(self) -> None:
-        assert await rest_gui._read_json_object(_FakeRequest(bad_json=True)) == {}
-
     def test_int_field_variants(self) -> None:
         assert rest_gui._int_field({"a": 7}, "a") == 7
         assert rest_gui._int_field({"a": "9"}, "a") == 9

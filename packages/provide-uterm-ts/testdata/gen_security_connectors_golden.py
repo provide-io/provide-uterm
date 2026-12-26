@@ -217,7 +217,8 @@ async def _gui_attach_case(target_id: str, block_private: bool) -> dict[str, Any
     request.app.state.uterm_authz.has_capability = mock.AsyncMock(return_value=True)
     request.app.state.uterm_graphical_targets = registry
     request.app.state.uterm_config.security.block_private_connector_targets = block_private
-    request.json = mock.AsyncMock(return_value={"target_id": target_id})
+    request.headers = {"content-type": "application/json"}
+    request.body = mock.AsyncMock(return_value=json.dumps({"target_id": target_id}).encode())
     with (
         mock.patch.object(egress, "_resolve_host", resolve),
         mock.patch.object(socket, "create_connection", connect),
@@ -259,7 +260,8 @@ async def _gui_lease_case(acquired_by: str | None, caller: str | None) -> dict[s
     hub.registry.get.return_value.graphical_session = MemoryGraphicalSession(2, 2)
     request: Any = mock.Mock()
     request.state.uterm_principal = None if caller is None else mock.Mock(subject_id=caller, tenant_id="acme")
-    request.json = mock.AsyncMock(return_value={})
+    request.headers = {"content-type": "application/json"}
+    request.body = mock.AsyncMock(return_value=b"{}")
     status: dict[str, int] = {}
     for route in ("screenshot", "click", "type", "key", "drag"):
         answer = await _gui_endpoint(hub, route)(request, "w1", "h1")

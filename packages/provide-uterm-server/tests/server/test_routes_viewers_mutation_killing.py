@@ -47,6 +47,7 @@ def _request(
         app=SimpleNamespace(state=state),
         state=SimpleNamespace(uterm_principal=SimpleNamespace(tenant_id="globex", subject_id="owner-1", roles=set())),
         client=SimpleNamespace(host="10.0.0.9"),
+        headers={"content-type": "application/json"},
         stream=_Stream([body] if isinstance(body, bytes) else body),
     )
 

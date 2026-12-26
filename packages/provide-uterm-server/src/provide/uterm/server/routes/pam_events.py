@@ -32,6 +32,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef
+from provide.uterm.server.json_bodies import NoJsonObjectError, json_object
 from provide.uterm.server.registry import SessionValidationError
 from provide.uterm.server.routes._helpers import authz, principal, refuse_tenant, registry
 from provide.uterm.server.routes.route_defs import bind_api_routes
@@ -76,12 +77,9 @@ def pam_event_capability_handlers() -> dict[str, Callable[..., object]]:
             raise HTTPException(status_code=403, detail="insufficient privileges")
 
         try:
-            raw = await request.json()
-        except Exception:
+            body = await json_object(request)
+        except NoJsonObjectError:
             return JSONResponse({"error": "invalid_json"}, status_code=400)
-        if not isinstance(raw, dict):
-            return JSONResponse({"error": "invalid_json"}, status_code=400)
-        body: dict[str, Any] = raw
 
         refuse_tenant(body)
         event = str(body.get("event") or "")

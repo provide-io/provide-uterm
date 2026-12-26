@@ -29,7 +29,7 @@ import { LINK_ENDED } from "./withdrawal.ts";
 const LONE_SURROGATE = /\p{Cs}/u;
 
 /** JSON's own whitespace (RFC 8259), the only blank a revoke body may be. */
-const JSON_WHITESPACE = /^[ \t\r\n]+|[ \t\r\n]+$/g;
+const JSON_WHITESPACE = Buffer.from(" \t\r\n");
 
 /**
  * The share subject a revoke body names, `undefined` to revoke every share
@@ -49,17 +49,16 @@ async function requestedSubject(request: Request, sessionId: string): Promise<st
   if (raw === undefined) {
     return invalid();
   }
+  if (raw.every((byte) => JSON_WHITESPACE.includes(byte))) {
+    return undefined;
+  }
   const sent = jsonText(request.headers, raw);
   if (sent instanceof Response) {
-    return sent;
-  }
-  const text = sent.replace(JSON_WHITESPACE, "");
-  if (text === "") {
-    return undefined;
+    return sent.status === 422 ? invalid() : sent;
   }
   let body: unknown;
   try {
-    body = parseJson(text);
+    body = parseJson(sent);
   } catch {
     return invalid();
   }

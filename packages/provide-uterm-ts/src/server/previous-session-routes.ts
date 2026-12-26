@@ -29,7 +29,7 @@ import {
   refusal,
   type ServerFeature,
 } from "./feature.ts";
-import { readableJson } from "./request-body.ts";
+import { jsonObject } from "./request-body.ts";
 import { INSUFFICIENT_PRIVILEGES } from "./session-access.ts";
 
 const LIST_PATH = "/api/previous-sessions";
@@ -147,12 +147,9 @@ async function get(app: AppServices, call: RouteCall): Promise<Response> {
 
 /** What a request changes, as the session would take it while it ran, or the refusal. */
 async function changesIn(request: Request, { definition }: CaptureRecord): Promise<PreviousChanges | Response> {
-  const body = await readableJson(request);
+  const body = await jsonObject(request, () => refusal(422, "invalid request body"));
   if (body instanceof Response) {
     return body;
-  }
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    return refusal(422, "invalid request body");
   }
   const keys = Object.keys(body);
   if (keys.length === 0 || !keys.every((key) => UPDATABLE.has(key))) {

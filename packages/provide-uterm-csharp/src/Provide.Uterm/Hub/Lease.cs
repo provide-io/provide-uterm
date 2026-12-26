@@ -610,8 +610,10 @@ public sealed partial class HijackLeaseManager
                 // Identity-gated reconciliation remains authoritative.
             }
         }
-        var (reconciled, _) = await _hub.ReconcileWorkerDisconnectAsync(workerId, worker)
+        var (reconciled, wasHijacked) = await _hub.ReconcileWorkerDisconnectAsync(workerId, worker)
             .ConfigureAwait(false);
+        // The lease had ended already, and its end is not told yet.
+        if (reconciled && !wasHijacked) await _hub.BroadcastHijackStateAsync(workerId).ConfigureAwait(false);
         return reconciled;
     }
 

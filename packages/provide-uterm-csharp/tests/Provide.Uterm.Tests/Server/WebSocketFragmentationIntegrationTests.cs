@@ -284,6 +284,8 @@ public sealed class WebSocketFragmentationIntegrationTests
         await socket.ConnectAsync(
             endpoint == "worker" ? fixture.WorkerUri : fixture.TunnelUri,
             CancellationToken.None);
+        // A worker is asked for its screen at once; a tunnel has nobody to ask.
+        if (endpoint == "worker") Assert.Contains("snapshot_req", await ReceiveTextAsync(socket));
         return socket;
     }
 

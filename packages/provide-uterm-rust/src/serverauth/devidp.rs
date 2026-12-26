@@ -181,7 +181,7 @@ pub fn setup_dev_idp(
 }
 
 /// A compact HS256 token, byte for byte as `PyJWT` writes it.
-pub(super) fn sign_hs256(claims: &Map<String, Value>, secret: &str) -> String {
+pub(crate) fn sign_hs256(claims: &Map<String, Value>, secret: &str) -> String {
     let encode = |text: &str| URL_SAFE_NO_PAD.encode(text);
     let header = encode(r#"{"alg":"HS256","typ":"JWT"}"#);
     let input = format!(

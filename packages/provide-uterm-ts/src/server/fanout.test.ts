@@ -146,12 +146,14 @@ describe("a group over HTTP", () => {
 
   it("holds only sessions there are, unless the server lets others in", async () => {
     const strict = await build();
-    expect(await ask(strict, "POST", GROUPS, { worker_ids: ["a", "ghost"] })).toEqual({
+    expect(await ask(strict, "POST", GROUPS, { name: "g", worker_ids: ["a", "ghost"] })).toEqual({
       status: 400,
       body: { error: "unknown fan-out session: ghost" },
     });
     const lax = await build({ fanout_allow_unknown_members: true });
-    expect((await ask(lax, "POST", GROUPS, { worker_ids: ["a", "ghost"] })).body).toMatchObject({ session_count: 2 });
+    expect((await ask(lax, "POST", GROUPS, { name: "g", worker_ids: ["a", "ghost"] })).body).toMatchObject({
+      session_count: 2,
+    });
   });
 });
 
@@ -277,6 +279,18 @@ describe("a command for a group from a browser", () => {
     expect(page.news().map(({ type }) => type)).toEqual(["pong"]);
     expect(typed("a")).toEqual([]);
     expect(audited).toHaveLength(before);
+  });
+
+  it("has to say what is sent, which may be nothing", async () => {
+    const { audited, browser, group, typed } = await build();
+    const id = await group();
+    const page = await browser();
+    const before = audited.length;
+    await page.say({ type: "fanout_send", group_id: id });
+    expect(page.of("error").map(({ message }) => message)).toEqual(["data is required"]);
+    expect([typed("a"), audited.length]).toEqual([[], before]);
+    await page.say({ type: "fanout_send", group_id: id, data: "" });
+    await vi.waitFor(() => expect(page.of("fanout_result")).toHaveLength(1));
   });
 
   it("leaves other messages to whoever they are for", async () => {

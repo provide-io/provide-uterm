@@ -23,6 +23,7 @@ import {
   guiKey,
   guiScreenshot,
   guiType,
+  RefusedBody,
   type RouteResponse,
 } from "../gui/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
@@ -37,7 +38,7 @@ import {
 } from "./feature.ts";
 import { graphicalTargetsOf } from "./graphical-target-routes.ts";
 import { carryOver } from "./lease-end.ts";
-import { readableJson } from "./request-body.ts";
+import { jsonObject } from "./request-body.ts";
 import { HIJACK_IN_PATH, SESSION_IN_PATH } from "./route-binding.ts";
 import { INSUFFICIENT_PRIVILEGES, mayRead } from "./session-access.ts";
 
@@ -106,13 +107,13 @@ function route(method: FeatureRoute["method"], path: string, answer: Answer): Fe
       if (refused !== undefined) {
         return refused;
       }
-      const sent = await readableJson(call.request);
-      if (sent instanceof Response) {
-        return sent;
-      }
+      const sent = method === "POST" ? await jsonObject(call.request) : undefined;
       const { worker_id: workerId, hijack_id: hijackId } = call.params as { worker_id: string; hijack_id: string };
       const { tenant_id: tenantId, subject_id: subjectId } = call.principal;
-      const request = { principal: { ...call.principal, tenantId, subjectId }, body: sent };
+      const request = {
+        principal: { ...call.principal, tenantId, subjectId },
+        body: sent instanceof Response ? new RefusedBody(sent.status, (await sent.json()).detail) : sent,
+      };
       const { status, body } = await answer(depsOf(app), request, workerId, hijackId);
       if (method === "POST" && status === 200) {
         carryOver(app, call);

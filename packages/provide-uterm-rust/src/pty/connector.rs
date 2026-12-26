@@ -13,7 +13,7 @@ use pty_process::OwnedWritePty;
 use serde_json::{json, Map, Value};
 use tempfile::TempDir;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use zeroize::Zeroizing;
 
@@ -51,6 +51,8 @@ const KEYS: &[&str] = &[
 /// Characters of output kept for the snapshot.
 pub const BUFFER_CAP: usize = 32768;
 const READ_SIZE: usize = 4096;
+/// Reads that wait for whoever taps the output. Then the program waits.
+const TAPPED_READS: usize = 16;
 /// How long a child has to act on the hangup before it is killed: time to
 /// save shell history or an editor's swap file.
 const STOP_GRACE: Duration = Duration::from_secs(1);
@@ -105,6 +107,9 @@ impl Capture {
     }
 }
 
+/// Where a program's output goes besides the screen kept here.
+pub(super) type Tap = mpsc::Sender<Vec<u8>>;
+
 struct AbortOnDrop<T = ()>(JoinHandle<T>);
 
 impl<T> Drop for AbortOnDrop<T> {
@@ -128,6 +133,7 @@ pub struct PtyConnector {
     inject: bool,
     shared: Arc<Shared>,
     running: tokio::sync::Mutex<Option<Running>>,
+    tap: Mutex<Option<Tap>>,
     uid_map: UidMap,
     pam_backend: Arc<dyn PamBackend>,
     // Fixed outside tests.
@@ -220,6 +226,7 @@ impl PtyConnector {
                 closed: watch::Sender::new(false),
             }),
             running: tokio::sync::Mutex::default(),
+            tap: Mutex::default(),
             uid_map: UidMap::new(BTreeMap::new(), false),
             pam_backend: Arc::new(StubPamBackend),
             is_root: || rustix::process::geteuid().is_root(),
@@ -248,6 +255,26 @@ impl PtyConnector {
     #[must_use]
     pub fn display_name(&self) -> &str {
         &self.display_name
+    }
+
+    /// The size of the terminal.
+    #[must_use]
+    pub fn size(&self) -> TerminalSize {
+        self.shared.size
+    }
+
+    /// The program that is run.
+    #[must_use]
+    pub fn command(&self) -> &str {
+        &self.command
+    }
+
+    /// What the program of the next start prints, byte for byte. It waits when
+    /// this is not read, and this ends with it.
+    pub(crate) fn tap(&self) -> mpsc::Receiver<Vec<u8>> {
+        let (tap, output) = mpsc::channel(TAPPED_READS);
+        *lock(&self.tap) = Some(tap);
+        output
     }
 
     /// Logs in, resolves the user, sets up capture and runs the command. On
@@ -293,7 +320,8 @@ impl PtyConnector {
             state.connected = true;
         }
         let (stop, stopping) = oneshot::channel();
-        let reader = read_loop(Arc::clone(&self.shared), spawned.reader);
+        let tap = lock(&self.tap).take();
+        let reader = read_loop(Arc::clone(&self.shared), spawned.reader, tap);
         let writer = write_loop(Arc::clone(&self.shared), spawned.writer);
         *running = Some(Running {
             reader: AbortOnDrop(tokio::spawn(reader)),
@@ -421,14 +449,19 @@ impl PtyConnector {
     /// Types `data` into the terminal and returns a snapshot. What the terminal
     /// does not take in yet waits for the child to read, up to a limit.
     pub fn handle_input(&self, data: &str) -> Vec<Frame> {
-        if self.is_connected() && !self.shared.input.push(data.as_bytes()) {
+        self.type_in(data.as_bytes());
+        vec![self.snapshot()]
+    }
+
+    /// Types `data` into the terminal, as [`Self::handle_input`] does.
+    pub(crate) fn type_in(&self, data: &[u8]) {
+        if self.is_connected() && !self.shared.input.push(data) {
             warn(&format!(
                 "pty_input_dropped session_id={} bytes={}",
                 self.session_id,
                 data.len()
             ));
         }
-        vec![self.snapshot()]
     }
 
     /// `pause`, `resume` and `step` are the lease holder's; they stop nothing
@@ -535,8 +568,13 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// Reads the terminal until the child is gone. The reference reads inside
-/// `poll_messages`; here a task reads ahead, except while paused.
-pub(super) async fn read_loop<R: AsyncRead + Unpin>(shared: Arc<Shared>, mut terminal: R) {
+/// `poll_messages`; here a task reads ahead, except while paused or while a tap
+/// is full.
+pub(super) async fn read_loop<R: AsyncRead + Unpin>(
+    shared: Arc<Shared>,
+    mut terminal: R,
+    tap: Option<Tap>,
+) {
     let mut hold = shared.hold.subscribe();
     let mut buf = vec![0; READ_SIZE];
     loop {
@@ -550,7 +588,13 @@ pub(super) async fn read_loop<R: AsyncRead + Unpin>(shared: Arc<Shared>, mut ter
             read = terminal.read(&mut buf) => read,
         };
         match read.ok().and_then(|n| buf.get(..n)) {
-            Some(data) if !data.is_empty() => shared.feed(data),
+            Some(data) if !data.is_empty() => {
+                shared.feed(data);
+                if let Some(tap) = &tap {
+                    // Nobody may want it any more.
+                    let _ = tap.send(data.to_vec()).await;
+                }
+            }
             // Linux reports the last close as EIO, macOS as end of file.
             _ => {
                 lock(&shared.state).connected = false;
@@ -597,14 +641,9 @@ impl Shared {
         lock(&self.state).buffer.len()
     }
 
-    /// `row`/`col` and a false prompt: how this connector's reference spells
-    /// them, unlike the capture connector's.
+    /// `row`/`col`: how this connector's reference spells them, unlike the
+    /// capture connector's.
     fn snapshot(&self, state: &State) -> Frame {
-        snapshot(
-            state.buffer.text(),
-            self.size,
-            &json!({"row": 0, "col": 0}),
-            &Value::Bool(false),
-        )
+        snapshot(state.buffer.text(), self.size, &json!({"row": 0, "col": 0}))
     }
 }

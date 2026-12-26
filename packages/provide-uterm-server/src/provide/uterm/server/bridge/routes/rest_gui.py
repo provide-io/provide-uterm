@@ -49,6 +49,7 @@ from provide.uterm.server.bridge.models import WorkerTermState
 from provide.uterm.server.bridge.routes.lease_end import carry_over
 from provide.uterm.server.graphical_targets import PROTOCOL_MEMORY, scope_for_tenant
 from provide.uterm.server.gui_session import GraphicalSession, MemoryGraphicalSession, encode_rgba_png
+from provide.uterm.server.json_bodies import json_object
 from provide.uterm.server.vnc_upstream import dial_config_from_target
 
 if TYPE_CHECKING:
@@ -93,15 +94,6 @@ _BUTTON_MASKS: dict[str, int] = {"left": 1, "middle": 2, "right": 4}
 def _mono_to_wall(mono_ts: float) -> float:
     """Convert a monotonic timestamp to wall-clock for external API responses."""
     return time.time() + (mono_ts - time.monotonic())
-
-
-async def _read_json_object(request: Request) -> dict[str, Any]:
-    """Read a JSON object body; an invalid/absent/non-object body yields ``{}``."""
-    try:
-        raw = await request.json()
-    except Exception:
-        return {}
-    return raw if isinstance(raw, dict) else {}
 
 
 def _int_field(body: dict[str, Any], key: str, default: int = 0) -> int:
@@ -160,7 +152,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         if not await has_attach_capability(request, principal):
             return JSONResponse({"error": "insufficient privileges"}, status_code=403)
 
-        body = await _read_json_object(request)
+        body = await json_object(request)
         target_id = _str_field(body, "target_id").strip()
         if not target_id:
             return JSONResponse({"error": "target_id is required for gui attach"}, status_code=422)
@@ -255,7 +247,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         gui = await _require_graphical_session(hub, request, worker_id, hijack_id)
         if isinstance(gui, JSONResponse):
             return gui
-        body = await _read_json_object(request)
+        body = await json_object(request)
         button = _str_field(body, "button", "left")
         if button not in _BUTTON_MASKS:
             return JSONResponse({"error": "invalid button: must be left, middle, or right"}, status_code=422)
@@ -275,7 +267,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         gui = await _require_graphical_session(hub, request, worker_id, hijack_id)
         if isinstance(gui, JSONResponse):
             return gui
-        body = await _read_json_object(request)
+        body = await json_object(request)
         for ch in _str_field(body, "text"):
             gui.inject_key(ord(ch), True)
             gui.inject_key(ord(ch), False)
@@ -290,7 +282,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         gui = await _require_graphical_session(hub, request, worker_id, hijack_id)
         if isinstance(gui, JSONResponse):
             return gui
-        body = await _read_json_object(request)
+        body = await json_object(request)
         sym = _KEY_SYMS.get(_str_field(body, "key_name"), 0)
         gui.inject_key(sym, True)
         gui.inject_key(sym, False)
@@ -305,7 +297,7 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
         gui = await _require_graphical_session(hub, request, worker_id, hijack_id)
         if isinstance(gui, JSONResponse):
             return gui
-        body = await _read_json_object(request)
+        body = await json_object(request)
         start_x = _int_field(body, "start_x")
         start_y = _int_field(body, "start_y")
         end_x = _int_field(body, "end_x")

@@ -5,6 +5,7 @@
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::stream::{SplitSink, SplitStream};
@@ -25,6 +26,7 @@ use super::protocol::{
     decode_frame, encode_control, encode_frame, Frame, ProtocolError, FLAG_DATA, FLAG_EOF,
 };
 use crate::defaults;
+use crate::serverauth::ssh_key_text::without_controls;
 use crate::serverauth::Route;
 
 /// The reference's reconnect delays in seconds; the last one repeats.
@@ -80,6 +82,23 @@ pub enum ClientError {
     /// The WebSocket handshake or stream failed.
     #[error(transparent)]
     Transport(#[from] Box<tungstenite::Error>),
+}
+
+/// The server has ended a tunnel that was up.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub struct TunnelEnded {
+    /// What it said when it did, fit to be shown; often nothing at all.
+    pub why: String,
+}
+
+impl fmt::Display for TunnelEnded {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the server has ended the tunnel")?;
+        if self.why.is_empty() {
+            return Ok(());
+        }
+        write!(f, ": {}", self.why)
+    }
 }
 
 type Result<T> = std::result::Result<T, ClientError>;
@@ -159,6 +178,8 @@ pub struct Client {
     /// Bumped by `connect` and `close` to release a waiting receive.
     epoch: watch::Sender<u64>,
     connected: AtomicBool,
+    /// What the server said when it closed the connection.
+    why: std::sync::Mutex<String>,
 }
 
 impl fmt::Debug for Client {
@@ -223,6 +244,7 @@ impl Client {
             reader: Mutex::new(None),
             epoch: watch::Sender::new(0),
             connected: AtomicBool::new(false),
+            why: std::sync::Mutex::default(),
         })
     }
 
@@ -316,6 +338,7 @@ impl Client {
         let (socket, _) = timeout(self.options.open_timeout, open)
             .await
             .map_err(|_| ClientError::Timeout("connect"))??;
+        self.why().clear();
         let (sink, stream) = socket.split();
         self.epoch.send_modify(|e| *e = e.wrapping_add(1));
         *self.writer.lock().await = Some(sink);
@@ -462,6 +485,7 @@ impl Client {
                     let (code, reason) = frame.map_or((None, String::new()), |f| {
                         (Some(u16::from(f.code)), f.reason.as_str().to_owned())
                     });
+                    reason.clone_into(&mut self.why());
                     // Send the queued answering close before dropping.
                     if let Some(sink) = self.writer.lock().await.as_mut() {
                         let _ = timeout(self.options.close_timeout, sink.flush()).await;
@@ -475,6 +499,24 @@ impl Client {
                 None => break self.lost(&mut guard, ClientError::NotConnected),
             }
         }
+    }
+
+    fn why(&self) -> MutexGuard<'_, String> {
+        self.why.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Why there is no connection any more.
+    ///
+    /// Whoever could not send learns it here: what the server said last may not
+    /// have been read yet.
+    pub async fn ended(&self) -> TunnelEnded {
+        if !self.connected() {
+            let rest = async { while self.recv_message().await.is_ok() {} };
+            let _ = timeout(self.options.close_timeout, rest).await;
+        }
+        // It is shown in a terminal, and it is not this program that wrote it.
+        let why = without_controls(&self.why()).trim().to_owned();
+        TunnelEnded { why }
     }
 
     fn lost<T>(&self, reader: &mut Option<Reader>, error: ClientError) -> Result<T> {

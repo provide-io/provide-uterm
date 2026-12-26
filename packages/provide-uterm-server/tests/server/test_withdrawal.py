@@ -33,13 +33,12 @@ def test_it_is_asked_again_after_longer_and_longer_pauses_for_five_minutes() -> 
     now = 1000.0
     patience = Patience(lambda: now)
     pauses = []
-    while (pause := patience.pause()) is not None:
-        pauses.append(pause)
-        now += pause
-    assert pauses == [1, 2, 4, 8, 16, 32, 60, 60, 60, 57]
-    assert now == 1300.0
+    for _ in range(12):
+        pauses.append(patience.pause())
+        now += pauses[-1] or 0
     # Enough is enough, until there is an answer.
-    assert patience.pause() is None
+    assert pauses == [1, 2, 4, 8, 16, 32, 60, 60, 60, 57, None, None]
+    assert now == 1300.0
     patience.answered()
     assert [patience.pause(), patience.pause()] == [1, 2]
 
@@ -51,6 +50,8 @@ def test_the_time_that_asking_takes_counts() -> None:
     now = 299.5
     assert patience.pause() == 0.5
     now = 300.0
+    assert patience.pause() is None
+    now = 1000.0
     assert patience.pause() is None
 
 
@@ -68,16 +69,20 @@ class Judge:
         self.while_judging: Callable[[], None] = lambda: None
         self.judged: list[Visit] = []
 
-    def let_in(self, _visit: Visit) -> bool:
+    def let_in(self, visit: Visit) -> bool:
+        assert isinstance(visit, Visit)
         return self.is_let_in
 
-    def lost(self, _visit: Visit) -> bool:
+    def lost(self, visit: Visit) -> bool:
+        assert isinstance(visit, Visit)
         return self.is_lost
 
-    def cut_off(self, _visit: Visit) -> bool:
+    def cut_off(self, visit: Visit) -> bool:
+        assert isinstance(visit, Visit)
         return self.is_cut_off
 
-    def good_for_s(self, _visit: Visit) -> float:
+    def good_for_s(self, visit: Visit) -> float:
+        assert isinstance(visit, Visit)
         return self.good_for
 
     async def judge(self, visit: Visit) -> End | None:
@@ -112,6 +117,31 @@ async def _soon(holds: Callable[[], Any]) -> None:
 async def _idle() -> None:
     for _ in range(20):
         await asyncio.sleep(0)
+
+
+def test_who_is_at_the_door(visits: Visits) -> None:
+    state: dict[str, Any] = {}
+    visit = visits.open("s1", "terminal", state)
+    assert (visit.session_id, visit.door, visit.end, visit.is_gone()) == ("s1", "terminal", None, False)
+    assert visit.state is state
+
+
+async def test_what_is_logged(judge: Judge, visits: Visits) -> None:
+    now = 0.0
+    visits._clock = lambda: now
+    judge.verdict = NoAnswerError("admin: a word that is not for the log")
+    unanswered, ended = visits.open("s1", "terminal", {}), visits.open("s2", "reader", {})
+    with mock.patch.object(withdrawal, "logger") as logger:
+        visits.session_changed("s1")
+        await visits.settle(unanswered)
+        judge.verdict = LINK_ENDED
+        visits.session_changed("s2")
+        await visits.settle(ended)
+        [warned], [informed] = logger.warning.mock_calls, logger.info.mock_calls
+    assert warned == mock.call(
+        "withdrawal_no_answer session_id=%s door=%s error=%s again_in_s=%s", "s1", "terminal", "NoAnswerError", 1.0
+    )
+    assert informed == mock.call("withdrawal_ended session_id=%s door=%s code=%d", "s2", "reader", 4410)
 
 
 async def test_whoever_was_let_in_is_not_judged_before_something_changes(judge: Judge, visits: Visits) -> None:
@@ -294,6 +324,7 @@ async def test_what_is_over_is_forgotten(judge: Judge, visits: Visits) -> None:
     assert (told, visits.of("s1"), list(visits)) == (["one"], [two], [two])
     with pytest.raises(asyncio.CancelledError):
         await watch
+    visits.close(two)
     visits.close(two)
     assert (visits.of("s1"), visits._open) == ([], {})
 

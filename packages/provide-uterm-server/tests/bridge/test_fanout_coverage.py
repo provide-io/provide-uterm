@@ -339,6 +339,7 @@ def _make_rest_app() -> object:
     cfg.auth.header_mode_acknowledged = True
     cfg.auth.worker_bearer_token = "test-bearer-token-32-chars-long-x"
     cfg.sessions = []
+    cfg.fanout_allow_unknown_members = True
     return create_server_app(cfg)
 
 
@@ -409,7 +410,7 @@ class TestSendAudit:
             TestClient(_make_rest_app()) as client,
             patch("provide.uterm.server.bridge.fanout._routes.audit_event") as audit,
         ):
-            group_id = client.post("/api/fanout/groups", json={"name": "g", "worker_ids": []}).json()["group_id"]
+            group_id = client.post("/api/fanout/groups", json={"name": "g", "worker_ids": ["s1"]}).json()["group_id"]
             answer = client.post(f"/api/fanout/groups/{group_id}/send", json={"data": command}).json()
         assert answer["command"] == command
         assert audit.call_args.args == ("fanout.send",)

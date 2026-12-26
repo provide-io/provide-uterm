@@ -456,6 +456,12 @@
    "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
   },
   {
+   "name": "cut in the application",
+   "line": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIGcEwod1VBMpBd/k440p2fn4eVzeEEf1oNhHKyNEA3/7AAAABHNzaA==",
+   "refused": "damaged",
+   "message": "the public key is damaged: copy the whole line of the file that ends in .pub"
+  },
+  {
    "name": "a compressed point",
    "line": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAAAhAu3yBuAQOqBL6pGPhHu1Jjx17k6W0GoxQnY2B9k37kJK",
    "refused": "damaged",

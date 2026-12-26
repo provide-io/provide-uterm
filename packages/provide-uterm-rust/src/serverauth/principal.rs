@@ -46,6 +46,9 @@ pub struct Principal {
     pub link: Option<Arc<Principal>>,
     /// The SSH gateway that vouched for the key they came with.
     pub gateway: Option<String>,
+    /// When the sign-in runs out that they came with, in Unix seconds, and
+    /// opens nothing more; `None` where no end of it is known.
+    pub signed_in_until: Option<f64>,
 }
 
 impl Principal {
@@ -62,6 +65,7 @@ impl Principal {
             tunnel_share: false,
             link: None,
             gateway: None,
+            signed_in_until: None,
         }
     }
 
@@ -85,6 +89,20 @@ impl Principal {
     #[must_use]
     pub fn person(&self) -> String {
         identity_in(self.tenant_id.as_deref(), &self.subject_id)
+    }
+
+    /// Whether this is a sign-in of the same person that ends later than `other`.
+    /// The person is whoever the same issuer calls by that name in that tenant.
+    ///
+    /// One whose end is not known is not compared: it is of another kind.
+    #[must_use]
+    pub fn outlasts(&self, other: &Self) -> bool {
+        let issuer = |of: &Self| of.claims.get("iss").filter(|iss| !iss.is_null()).cloned();
+        let is_same = issuer(self) == issuer(other)
+            && self.tenant_id == other.tenant_id
+            && self.subject_id == other.subject_id;
+        let ends = self.signed_in_until.zip(other.signed_in_until);
+        is_same && ends.is_some_and(|(ends, before)| ends > before)
     }
 
     /// Whether this is a grant for that one session: a share or control link, or
@@ -132,6 +150,7 @@ impl fmt::Debug for Principal {
             .field("tunnel_share", &self.tunnel_share)
             .field("link", &self.link)
             .field("gateway", &self.gateway)
+            .field("signed_in_until", &self.signed_in_until)
             .finish()
     }
 }

@@ -37,6 +37,12 @@ export const PASS_LIFETIME_S = 30;
 export const MAX_PASS_LIFETIME_S = 60;
 /** The most that a clock may be off by. */
 export const MAX_PASS_SKEW_S = 15;
+/**
+ * How far a gateway's clock may be ahead of the server's.
+ *
+ * It is short, because that is how long a server takes no pass after its start.
+ */
+export const MAX_PASS_AHEAD_S = 3;
 /** The used passes that are remembered at once. */
 export const MAX_USED_PASSES = 100_000;
 
@@ -206,13 +212,16 @@ export interface PassBearer {
 export class PassVerifier {
   readonly #options: PassVerifierOptions;
   readonly #skew: number;
-  readonly #startedAt: number;
+  readonly #ahead: number;
+  readonly #first: number;
   readonly #used: UsedPasses;
 
   constructor(options: PassVerifierOptions) {
     this.#options = options;
     this.#skew = Math.min(Math.max(options.clockSkewS, 0), MAX_PASS_SKEW_S);
-    this.#startedAt = Math.floor(options.startedAt);
+    this.#ahead = Math.min(this.#skew, MAX_PASS_AHEAD_S);
+    // One that says so, or later, cannot have been used before the start.
+    this.#first = options.startedAt + this.#ahead;
     this.#used = options.used ?? new UsedPasses();
   }
 
@@ -260,13 +269,13 @@ export class PassVerifier {
     if (lifetime < 1 || lifetime > MAX_PASS_LIFETIME_S) {
       return "lifetime";
     }
-    if (said.issuedAt > bearer.now + this.#skew) {
+    if (said.issuedAt > bearer.now + this.#ahead) {
       return "not_yet";
     }
     if (bearer.now >= until) {
       return "expired";
     }
-    if (said.issuedAt < this.#startedAt) {
+    if (said.issuedAt < this.#first) {
       // It may have been used already, and the table of used ones begins empty.
       return "before_start";
     }

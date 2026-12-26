@@ -514,14 +514,9 @@ impl State {
         self.pending.push_str(&text);
     }
 
-    /// `x`/`y` and a null prompt, as the snapshot frame contract has them.
+    /// `x`/`y`, as the snapshot frame contract has them.
     fn snapshot(&self) -> Frame {
-        snapshot(
-            self.buffer.text(),
-            self.size,
-            &json!({"x": 0, "y": 0}),
-            &Value::Null,
-        )
+        snapshot(self.buffer.text(), self.size, &json!({"x": 0, "y": 0}))
     }
 }
 

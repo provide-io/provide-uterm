@@ -114,7 +114,7 @@ async fn a_lost_tunnel_ends_the_port_and_its_connection() {
         }
         drop(peer);
         let ended = within(server).await.expect("join");
-        assert!(matches!(ended, Err(ForwardError::Lost)), "{ended:?}");
+        assert!(matches!(ended, Err(ForwardError::Lost(_))), "{ended:?}");
         if let Some(mut local) = local {
             let mut rest = Vec::new();
             within(local.read_to_end(&mut rest)).await.expect("read");

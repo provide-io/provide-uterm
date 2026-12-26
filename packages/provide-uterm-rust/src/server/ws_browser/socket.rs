@@ -97,7 +97,7 @@ async fn serve(
     sender: WsSender,
     mut reader: WsReader,
 ) {
-    let key = sender.clone();
+    let right = sender.clone();
     let admitted = state.admit_browser(&worker_id, sender, &principal);
     let (role, registration) = match register(&state, &worker_id, admitted.conn()).await {
         Ok(registered) => registered,
@@ -131,13 +131,15 @@ async fn serve(
     };
     let ending = tokio::select! {
         biased;
-        (code, reason) = key.key_ended() => Some(Ending::new(code, reason)),
+        _ = right.has_ended() => None,
         ending = run => ending,
         () = housekeeping(&state, &worker_id, &peer) => Some(Ending::new(1000, "")),
     };
     let leave = browser.leave();
     let outbox = browser.admitted.outbox();
-    let ending = if outbox.too_slow() {
+    let ending = if let Some((code, reason)) = right.how_it_ended() {
+        Some(Ending::new(code, reason))
+    } else if outbox.too_slow() {
         Some(Ending::new(TOO_SLOW, TOO_SLOW_REASON))
     } else {
         ending

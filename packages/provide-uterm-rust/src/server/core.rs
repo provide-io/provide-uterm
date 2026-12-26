@@ -12,6 +12,7 @@ use async_trait::async_trait;
 
 use super::metrics::Metrics;
 use super::registry::SessionRegistry;
+use super::visits::{Admission, Visitor};
 use crate::hub::{
     ApprovalRequest, BehavioralAuditGate, BehavioralThresholds, BrowserConn, EventBus,
     EventBusOptions, PolicyGate, RateError, RoleResolveError, RoleResolver, SharedClock,
@@ -21,7 +22,7 @@ use crate::serverauth::{
     authorization_service_from_config, behavioral_gate_from_config, policy_gate_from_config,
     telemetry_sink_from_config, AuthorizationService, Principal, Role, WebhookTelemetrySink,
 };
-use crate::serverconfig::{InvalidFramePolicy, UtermServerConfig};
+use crate::serverconfig::{InvalidFramePolicy, SessionDefinition, UtermServerConfig};
 
 /// The hub and its companions, built first because the session registry needs
 /// the hub and the hub's role decisions need the registry.
@@ -70,12 +71,8 @@ impl ServerCore {
             config,
             Arc::clone(&clock),
         ));
-        let roles = Arc::new(BrowserRoles {
-            authz: Arc::clone(&authz),
-            allow_adhoc: config.auth.allow_adhoc_browser_observers,
-            registry: OnceLock::new(),
-            admitted: Mutex::default(),
-        });
+        let allow_adhoc = config.auth.allow_adhoc_browser_observers;
+        let roles = Arc::new(BrowserRoles::new(Arc::clone(&authz), allow_adhoc));
         let telemetry = telemetry_sink_from_config(config, &clock);
         let on_metric = metrics.hook();
         let resolver: Arc<dyn RoleResolver> = Arc::<BrowserRoles>::clone(&roles);
@@ -174,9 +171,28 @@ pub(super) struct Caller {
     /// What [`BrowserSocket::only_watches`](crate::hub::BrowserSocket::only_watches)
     /// says of the connection, known once its role is.
     pub(super) only_watches: Arc<AtomicBool>,
+    /// What it counts as while it is open.
+    pub(super) visit: Option<Visitor>,
+}
+
+/// As what somebody gets a terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct BrowserRole {
+    pub(super) role: Role,
+    /// See [`Caller::only_watches`].
+    pub(super) only_watches: bool,
 }
 
 impl BrowserRoles {
+    pub(super) fn new(authz: Arc<AuthorizationService>, allow_adhoc: bool) -> Self {
+        Self {
+            authz,
+            allow_adhoc,
+            registry: OnceLock::new(),
+            admitted: Mutex::default(),
+        }
+    }
+
     pub(super) fn bind(&self, registry: Arc<dyn SessionRegistry>) {
         // A core serves one server; a second registry would change nothing.
         let _ = self.registry.set(registry);
@@ -194,39 +210,62 @@ impl BrowserRoles {
         }
     }
 
+    /// As what `principal` gets the terminal of `session`; `None` if they do
+    /// not. A worker that connected on its own has no session.
+    pub(super) async fn role_for(
+        &self,
+        principal: &Principal,
+        session: Option<&SessionDefinition>,
+    ) -> Option<BrowserRole> {
+        let Some(session) = session else {
+            // There is no visibility policy to consult, so only an admin of
+            // everything may watch it. It is of no tenant, so whoever has one at
+            // most watches it.
+            let here = principal.tenant_id.is_none();
+            if here && self.authz.is_admin(principal).await {
+                return Some(BrowserRole {
+                    role: Role::Admin,
+                    only_watches: false,
+                });
+            }
+            return self.allow_adhoc.then(|| BrowserRole {
+                role: if here && self.authz.has_role(principal, Role::Operator) {
+                    Role::Operator
+                } else {
+                    Role::Viewer
+                },
+                only_watches: !here,
+            });
+        };
+        if !self.authz.can_read_session(principal, session).await {
+            return None;
+        }
+        Some(BrowserRole {
+            only_watches: !self.authz.reaches(principal, session).await,
+            role: self.authz.resolve_browser_role(principal, session).await,
+        })
+    }
+
     async fn role_of(&self, caller: &Caller, worker_id: &str) -> Option<Role> {
-        let principal = &*caller.principal;
         let definition = match self.registry.get() {
             Some(registry) => registry.definition(worker_id).await,
             None => None,
         };
-        let Some(definition) = definition else {
-            // A worker that connected on its own has no visibility policy to
-            // consult, so only an admin of everything may watch it. It is of no
-            // tenant, so whoever has one at most watches it.
-            let here = principal.tenant_id.is_none();
-            if here && self.authz.is_admin(principal).await {
-                return Some(Role::Admin);
-            }
-            return self.allow_adhoc.then(|| {
-                caller.only_watches.store(!here, Ordering::SeqCst);
-                if here && self.authz.has_role(principal, Role::Operator) {
-                    Role::Operator
-                } else {
-                    Role::Viewer
-                }
+        let session = definition.as_deref();
+        let given = self.role_for(&caller.principal, session).await?;
+        caller
+            .only_watches
+            .store(given.only_watches, Ordering::SeqCst);
+        if let Some(visit) = &caller.visit {
+            visit.note(|who| {
+                who.only_watches = Some(given.only_watches);
+                who.admission = Some(Admission {
+                    role: given.role,
+                    adhoc: session.is_none(),
+                });
             });
-        };
-        if !self.authz.can_read_session(principal, &definition).await {
-            return None;
         }
-        let is_within = self.authz.reaches(principal, &definition).await;
-        caller.only_watches.store(!is_within, Ordering::SeqCst);
-        Some(
-            self.authz
-                .resolve_browser_role(principal, &definition)
-                .await,
-        )
+        Some(given.role)
     }
 }
 

@@ -161,6 +161,10 @@ describe("typing", () => {
     const { hub, worker, typed } = await build();
     const browser = await joinBrowser(hub);
     browser.news();
+    // Characters are counted, not the halves of one.
+    await browser.type("\u{1f511}".repeat(10_000));
+    expect(errors(browser)).toEqual([]);
+    expect(typed()).toEqual(["\u{1f511}".repeat(10_000)]);
     await browser.type("x".repeat(10_001));
     expect(errors(browser)).toEqual(["Input too long."]);
     worker.broken = true;
