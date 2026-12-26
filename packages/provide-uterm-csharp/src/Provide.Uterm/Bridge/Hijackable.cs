@@ -76,7 +76,7 @@ public sealed class Hijackable
         }
     }
 
-    public void RequestStep(int tokens = 1)
+    public void RequestStep(int tokens = 2)
     {
         lock (_lock)
         {
@@ -85,9 +85,9 @@ public sealed class Hijackable
                 return;
             }
 
-            _stepTokens += Math.Max(1, tokens);
-            _gate.TrySetResult();
-            _gate = CreateClosedGate();
+            // Checkpoints consume tokens on entry. A waiter already blocked
+            // on the resume gate stays there until the hijack ends.
+            _stepTokens += Math.Clamp(tokens, 0, 100 - _stepTokens);
         }
     }
 
