@@ -73,8 +73,9 @@ internal sealed class HeldDown(Stream upstream)
         using var timer = new PeriodicTimer(LetGoWithin);
         try
         {
-            while (await timer.WaitForNextTickAsync(ended).ConfigureAwait(false))
+            while (true)
             {
+                await timer.WaitForNextTickAsync(ended).ConfigureAwait(false);
                 if (!mayInject()) LetGo();
             }
         }
