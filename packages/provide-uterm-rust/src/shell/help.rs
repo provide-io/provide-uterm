@@ -6,10 +6,9 @@
 use super::output::{fmt_kv, heading, DEFAULT_KV_WIDTH};
 
 /// Each command and its one-line summary.
-const COMMANDS: [(&str, &str); 16] = [
+const COMMANDS: [(&str, &str); 15] = [
     ("help [cmd]", "this help text, or detail for <cmd>"),
     ("clear", "erase the terminal screen"),
-    ("py <expr>", "evaluate Python expression or statement"),
     ("sessions", "list active sessions from KV registry"),
     ("sessions kill <id>", "force-terminate a session DO"),
     ("kv list", "list all KV session keys"),
@@ -42,11 +41,6 @@ pub(super) fn command_help(command: &str) -> Option<&'static str> {
     Some(match command {
         "help" => "help [cmd] — show all commands or detail for <cmd>.\r\n",
         "clear" => "clear — erase the terminal screen (ANSI reset).\r\n",
-        "py" => concat!(
-            "py <expr> — evaluate a Python expression or exec a statement.\r\n",
-            "Variables persist across py calls for the session lifetime.\r\n",
-            "Available: json, datetime, re, hashlib, base64, plus safe builtins.\r\n",
-        ),
         "sessions" => concat!(
             "sessions — list all sessions from the KV registry.\r\n",
             "sessions kill <id> — force-terminate a session Durable Object.\r\n",

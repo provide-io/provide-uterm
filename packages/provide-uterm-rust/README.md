@@ -335,7 +335,6 @@ Known differences:
 - An `https` webhook whose URL has an IPv6 address for a host cannot be reached
   through `security.egress_proxy_url`: the HTTP client fails after the
   `CONNECT`. Nothing is sent.
-- The Python sandbox behind the `py` command of `ushell` is not ported.
 - Smaller ones are listed in the documentation of the module concerned.
 
 What each port serves is in the repository's

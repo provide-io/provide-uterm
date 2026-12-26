@@ -31,11 +31,6 @@ impl CommandDispatcher {
         }
     }
 
-    /// The context commands run in.
-    pub(super) const fn context(&self) -> &ShellContext {
-        &self.ctx
-    }
-
     /// Runs a completed line. A failure is output too: a red `error:` line.
     ///
     /// Dropping the future abandons the command. Needs a Tokio runtime with
@@ -56,8 +51,6 @@ impl CommandDispatcher {
                 None => error(&format!("no help for {}", str_repr(arg))),
             },
             "clear" => CommandOutput::text(CLEAR_SCREEN),
-            "py" if arg.is_empty() => error("usage: py <expr>"),
-            "py" => error("py: unavailable in the Rust build (Python sandbox not ported)"),
             "sessions" => match arg.strip_prefix("kill ") {
                 Some(id) => registry::sessions_kill(&self.ctx, strip(id)).await,
                 None if arg == "kill" => registry::sessions_kill(&self.ctx, "").await,

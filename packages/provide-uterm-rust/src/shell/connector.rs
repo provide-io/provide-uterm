@@ -316,18 +316,14 @@ impl UshellConnector {
         ])
     }
 
-    /// The state, for people. In place of the names in the Python sandbox,
-    /// those in the context.
+    /// The state, for people.
     #[must_use]
     pub fn analysis(&self) -> String {
-        let names = self.dispatcher.context().names().into_iter();
-        let names: Value = names.filter(|name| !name.starts_with("__")).collect();
         let state = self.shared.lock();
         [
             format!("[ushell analysis — session: {}]", self.session_id),
             format!("connected: {}", repr_value(&json!(state.connected))),
             format!("current_line: {}", str_repr(state.buffer.current_line())),
-            format!("context_names: {}", repr_value(&names)),
         ]
         .join("\n")
     }
