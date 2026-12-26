@@ -147,6 +147,14 @@ public sealed class OpenDoorsTests
         await UntilAsync(() => server.Server.OpenVisits.All.Count == 0);
     }
 
+    [Fact]
+    public void A_guarded_socket_speaks_what_the_socket_behind_it_speaks()
+    {
+        using var inner = WebSocket.CreateFromStream(new MemoryStream(), isServer: true, "uterm", Timeout.InfiniteTimeSpan);
+        using var guarded = new GuardedSocket(inner, new("s", Door.Terminal), new(new Judge(), new RealClock(), static (_, _) => { }));
+        Assert.Equal(("uterm", WebSocketState.Open), (guarded.SubProtocol, guarded.State));
+    }
+
     // -- the commands of the agent ----------------------------------------------------------
 
     [Theory]
