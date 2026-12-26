@@ -10,8 +10,13 @@ import { createServer } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { WS_OPEN_TIMEOUT } from "../defaults/index.ts";
+import { loadGolden } from "../testing/golden.ts";
 import { tunnelServer } from "../testing/tunnel-server.ts";
 import { bytesOf, connectTunnelSocket, frameOf, TunnelEnded } from "./node-socket.ts";
+
+const { receive_limits } = loadGolden<{ receive_limits: { bytes: number; accepted: boolean }[] }>(
+  "tunnelclient_golden.json",
+);
 
 const never = new AbortController().signal;
 
@@ -27,6 +32,29 @@ async function tunnel(headers = {}) {
 }
 
 describe("the WebSocket of a tunnel", () => {
+  it.each(receive_limits)("counts the header in a $bytes byte message", async ({ bytes, accepted }) => {
+    const { socket, far } = await tunnel();
+    const closed = once(far.ws, "close");
+    // Neither fragment alone reaches the limit. The complete tunnel message does.
+    far.ws.send(Buffer.from([1, 0]), { fin: false });
+    far.ws.send(Buffer.alloc(bytes - 2, 65));
+    if (accepted) {
+      const frame = frameOf(await socket.recv());
+      expect(frame?.channel).toBe(1);
+      expect(frame?.payload.byteLength).toBe(bytes - 2);
+      await socket.close();
+      expect((await closed)[0]).toBe(1000);
+    } else {
+      await expect(socket.recv()).rejects.toThrow(TunnelEnded);
+      expect((await closed)[0]).toBe(1009);
+    }
+  });
+
+  it.each([0, -1, 1.5, 16_777_217, Number.NaN])("refuses a limit of %s before connecting", async (maxMessageBytes) => {
+    const opening = connectTunnelSocket("ws://127.0.0.1:1/", {}, never, undefined, { maxMessageBytes });
+    await expect(opening).rejects.toThrow(RangeError);
+  });
+
   it("carries messages both ways, in order, and shows who it is", async () => {
     const { socket, far } = await tunnel({ Authorization: "Bearer w" });
     expect(far.headers.authorization).toBe("Bearer w");

@@ -9,14 +9,12 @@ import { once } from "node:events";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket } from "ws";
+import { type MessageLimit, messageByteLimit } from "../client/message-limit.ts";
 import { WS_OPEN_TIMEOUT } from "../defaults/index.ts";
 import { keepAlive } from "../transports/keep-alive.ts";
 import { decodeFrame, type TunnelFrame } from "../tunnel/index.ts";
 import type { TunnelSocket } from "./client.ts";
 import { reasonOf } from "./register.ts";
-
-/** The longest message a server may send. */
-const MAX_MESSAGE_BYTES = 1 << 20;
 
 /** How many messages wait to be read before the server has to. */
 const MAX_WAITING = 16;
@@ -61,6 +59,7 @@ export async function connectTunnelSocket(
   headers: Record<string, string>,
   signal: AbortSignal,
   over?: Duplex,
+  limit?: MessageLimit,
 ): Promise<NodeTunnelSocket> {
   if (!/^wss?:\/\//.test(url)) {
     throw new Error("the server names no WebSocket for the tunnel");
@@ -69,7 +68,7 @@ export async function connectTunnelSocket(
   const ws = new WebSocket(url, {
     headers,
     handshakeTimeout: WS_OPEN_TIMEOUT * 1000,
-    maxPayload: MAX_MESSAGE_BYTES,
+    maxPayload: messageByteLimit(limit),
     perMessageDeflate: false,
     // Said out loud, since the environment can lower the default.
     rejectUnauthorized: true,

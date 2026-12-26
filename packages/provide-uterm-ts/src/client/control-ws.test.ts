@@ -55,6 +55,33 @@ function recorder(chunks: string[] = []): InlineSocket & { sent: unknown[] } {
   };
 }
 
+const { message_limits } = loadGolden<{ message_limits: { bytes: number; valid: boolean }[] }>(
+  "tunnelclient_golden.json",
+);
+
+describe("control message size", () => {
+  it.each(message_limits)("checks $bytes bytes at construction", ({ bytes, valid }) => {
+    const open = () => new InlineWebSocketClient(recorder(), "browser", { maxMessageBytes: bytes });
+    if (valid) {
+      expect(open).not.toThrow();
+    } else {
+      expect(open).toThrow(RangeError);
+    }
+  });
+
+  it("counts UTF-8 bytes before decoding inline frames", async () => {
+    const client = new InlineWebSocketClient(recorder(["é", "界", "a"]), "worker", { maxMessageBytes: 2 });
+    expect(await client.recvFrame()).toEqual({ type: "input", data: "é" });
+    await expect(client.recvFrame()).rejects.toThrow(RangeError);
+    await expect(client.recvFrame()).rejects.toThrow(RangeError);
+  });
+
+  it("rejects a message above one MiB by default", async () => {
+    const client = new InlineWebSocketClient(recorder(["x".repeat(1_048_577)]), "browser");
+    await expect(client.recvFrame()).rejects.toThrow(RangeError);
+  });
+});
+
 describe("encoding a logical frame", () => {
   it.each(golden.encoded)("$name", (record) => {
     expect(encodeLogicalFrame(record.payload)).toBe(record.encoded);
