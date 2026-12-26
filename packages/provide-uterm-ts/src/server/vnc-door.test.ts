@@ -6,6 +6,7 @@
 /** Who gets to a console over the VNC socket: every row that the reference recorded. */
 
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { identityIn } from "../auth/tenancy.ts";
 import { clearEgressCache } from "../egress/index.ts";
 import * as gui from "../gui/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
@@ -24,6 +25,8 @@ interface Case {
   session: boolean;
   lease: "live" | "expired" | "none";
   lease_of: string | null;
+  session_tenant: string | null;
+  lease_tenant: string | null;
   policy: Record<string, boolean> | "error" | null;
   dialled: boolean;
   close: [number, string | null];
@@ -44,7 +47,7 @@ const POLICY = { authz_webhook_url: "https://policy.example/decide" };
 const LEASE = "00000000-0000-0000-0000-0000000000ab";
 
 /** A server as each case has it, and what its caller comes with. */
-async function build({ who, link, session, policy, lease, lease_of }: Case) {
+async function build({ who, link, session, policy, lease, lease_of, session_tenant, lease_tenant }: Case) {
   const document = {
     auth: JWT_AUTH,
     graphical_targets: [
@@ -54,7 +57,9 @@ async function build({ who, link, session, policy, lease, lease_of }: Case) {
     ...(policy === null ? {} : { governance: POLICY }),
   };
   const outbound = { resolve: async () => ["93.184.216.34"], dial: wire.dialler(true), ca: wire.ca };
-  const sessions = session ? [{ session_id: "s1", owner: "alice", visibility: "private" }] : [];
+  const sessions = session
+    ? [{ session_id: "s1", owner: "alice", tenant_id: session_tenant, visibility: "private" }]
+    : [];
   const { server, app } = built(() => serve(sessions, document, { outbound }));
   wire.answer = ({ body }) =>
     policy === "error"
@@ -66,7 +71,7 @@ async function build({ who, link, session, policy, lease, lease_of }: Case) {
     must(server.hub.registry.get("s1"), "a worker").hijackSession = {
       hijackId: LEASE,
       owner: "page",
-      acquiredBy: lease_of ?? undefined,
+      acquiredBy: lease_of === null ? undefined : identityIn(lease_tenant, lease_of),
       leaseExpiresAt: now + (lease === "live" ? 600 : -60),
     };
   }
@@ -80,7 +85,7 @@ async function build({ who, link, session, policy, lease, lease_of }: Case) {
 }
 
 it.each(cases)(
-  "answers $who.subject ($who.scopes) with link $link, session $session, a $lease lease of $lease_of, policy $policy",
+  "answers $who.subject ($who.scopes) with link $link, session $session of $session_tenant, a $lease lease of $lease_of of $lease_tenant, policy $policy",
   async (one) => {
     const { server, headers } = await build(one);
     const socket = await converse(server, `/worker/s1/hijack/${LEASE}/gui/vnc?target_id=console`, headers);

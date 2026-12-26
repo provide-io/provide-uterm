@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 function build(endpoint = "127.0.0.1:1", document: Record<string, unknown> = {}): BootstrappedServer {
-  return serve([{ session_id: "s1", input_mode: "hijack" }], {
+  return serve([{ session_id: "s1", tenant_id: "acme", input_mode: "hijack" }], {
     graphical_targets: [
       { target_id: "console", tenant_id: "acme", protocol: "rfb", target_address: endpoint },
       { target_id: "stub", tenant_id: "acme", protocol: "memory" },
@@ -314,9 +314,11 @@ describe("a console that a browser does not get", () => {
 
   it("is refused to its owner who is no admin, who may not take the session over either", async () => {
     const { endpoint, sockets } = await listeningConsole();
-    const server = build(endpoint, { sessions: [{ session_id: "s1", owner: "olga", input_mode: "hijack" }] });
+    const server = build(endpoint, {
+      sessions: [{ session_id: "s1", tenant_id: "acme", owner: "olga", input_mode: "hijack" }],
+    });
     await takenOver(server, ROOT);
-    must(server.hub.registry.get("s1")?.hijackSession, "the lease").acquiredBy = "olga";
+    must(server.hub.registry.get("s1")?.hijackSession, "the lease").acquiredBy = "acme/olga";
     const lease = `/worker/s1/hijack/${server.hub.registry.get("s1")?.hijackSession?.hijackId}`;
     const socket = await open(server, `${lease}/gui/vnc?target_id=console`, bearer("olga", ["operator"], "acme"));
     await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1008, reason: "insufficient privileges" }));

@@ -77,7 +77,14 @@ const signing =
     return { headers: { "X-Uterm-Timestamp": String(at), "X-Uterm-Signature": signature }, body: answer };
   };
 
-const NOBODY = { subject_id: "anonymous", roles: ["viewer"], scopes: [], claims: {}, display_name: null };
+const NOBODY = {
+  subject_id: "anonymous",
+  tenant_id: null,
+  roles: ["viewer"],
+  scopes: [],
+  claims: {},
+  display_name: null,
+};
 const refusedFor = (error: string) => [["auth.webhook_idp_failure", { url: "https://idp.example/who?***", error }]];
 
 describe("what the service is asked", () => {
@@ -222,7 +229,6 @@ describe("what an answer makes of a caller", () => {
     const { display_name: _, ...caller } = principal ?? NOBODY;
     expect({ ...who, roles: [...who.roles].sort(), scopes: [...who.scopes].sort() }).toEqual({
       ...caller,
-      tenant_id: null,
       admin_session_scope: null,
     });
   });
