@@ -81,7 +81,7 @@ const BROWSER_FIELDS: readonly string[] = [
 export class DeckMuxPresence {
   readonly #hub: DeckMuxHub;
   readonly #newUserId: () => string;
-  readonly #now: (() => number) | undefined;
+  readonly #clock: Pick<DeckMuxPresenceOptions, "now">;
   readonly #stores = new Map<string, PresenceStore>();
   readonly #managers = new Map<string, TransferManager>();
   /** Whose each open connection is, by session. */
@@ -94,10 +94,10 @@ export class DeckMuxPresence {
    */
   readonly #identities = new WeakMap<object, string>();
 
-  constructor(hub: DeckMuxHub, options: DeckMuxPresenceOptions = {}) {
+  constructor(hub: DeckMuxHub, { newUserId, ...clock }: DeckMuxPresenceOptions = {}) {
     this.#hub = hub;
-    this.#newUserId = options.newUserId ?? (() => randomUUID().replaceAll("-", ""));
-    this.#now = options.now;
+    this.#newUserId = newUserId ?? (() => randomUUID().replaceAll("-", ""));
+    this.#clock = clock;
   }
 
   /**
@@ -131,7 +131,7 @@ export class DeckMuxPresence {
     if (existing !== undefined) {
       return existing;
     }
-    const store = new PresenceStore(this.#now === undefined ? {} : { now: this.#now });
+    const store = new PresenceStore(this.#clock);
     this.#stores.set(workerId, store);
     return store;
   }
@@ -207,9 +207,9 @@ export class DeckMuxPresence {
    * were queued included: whoever comes next under its id must not get them.
    */
   async onBrowserDisconnect(workerId: string, socket: BrowserSocket): Promise<void> {
-    const connections = this.#connections.get(workerId);
-    const userId = connections?.get(socket);
-    if (connections === undefined || userId === undefined) {
+    const connections = this.#connections.get(workerId) ?? new Map<BrowserSocket, string>();
+    const userId = connections.get(socket);
+    if (userId === undefined) {
       return;
     }
     connections.delete(socket);
@@ -268,8 +268,7 @@ export class DeckMuxPresence {
     } catch {
       // An oversized or unusable value. Swallowed deliberately: without this a
       // browser could end everybody else's session by sending one message.
-      // Nothing was written, so there is nothing to undo.
-      return;
+      // Nothing was written, so there is nothing to undo, or to tell.
     }
     if (user === undefined) {
       return;

@@ -666,6 +666,12 @@ describe("how long somebody is present", () => {
 });
 
 describe("per-session containers", () => {
+  it("is timed by the clock that the service was given", async () => {
+    const { service } = build({ now: () => 1234 });
+    await service.onBrowserConnect("w1", socket(), "viewer", { subjectId: "alice" });
+    expect(service.getPresenceStore("w1").get("alice")?.lastActivityAt).toBe(1234);
+  });
+
   it("keeps one session's participants out of another's", async () => {
     const { service } = build();
     const storeA = service.getPresenceStore("w1");
