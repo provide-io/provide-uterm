@@ -42,7 +42,10 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
+	if !ok {
+		return
+	}
 	url := stringField(body, "url")
 	if url == "" {
 		detailError(w, http.StatusUnprocessableEntity, "url is required")

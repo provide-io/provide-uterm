@@ -107,7 +107,7 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, ok := requiredJSONBody(w, r)
+	body, ok := requiredBody(w, r)
 	if !ok {
 		return
 	}
@@ -164,7 +164,7 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, ok := requiredJSONBody(w, r)
+	body, ok := requiredBody(w, r)
 	if !ok {
 		return
 	}
@@ -218,7 +218,7 @@ func (s *Server) handleConnectProfile(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, ok := requiredJSONBody(w, r)
+	body, ok := requiredBody(w, r)
 	if !ok {
 		return
 	}

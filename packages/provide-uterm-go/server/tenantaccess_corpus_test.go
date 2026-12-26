@@ -105,6 +105,7 @@ func (ts *testServer) answered(method, path string, body json.RawMessage, id str
 		text = ""
 	}
 	r := httptest.NewRequest(method, path, strings.NewReader(text))
+	r.Header.Set("Content-Type", "application/json")
 	// A stream has begun by then, and ends with this.
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()

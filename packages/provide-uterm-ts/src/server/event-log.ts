@@ -60,12 +60,10 @@ export function typedKeys(text: string): string {
 }
 
 /** `data` without the secrets in what the terminal showed, for an event of `type`. */
-function redactedData(type: string, data: Record<string, unknown>): Record<string, unknown> {
+function redactedData(type: string, data: Record<string, unknown>, maxChars: number): Record<string, unknown> {
   switch (type) {
     case "term":
-      return typeof data.data === "string"
-        ? { ...data, data: cut(withoutSecrets(data.data), MAX_EVENT_DATA_CHARS) }
-        : data;
+      return typeof data.data === "string" ? { ...data, data: cut(withoutSecrets(data.data), maxChars) } : data;
     case "analysis": {
       const { type: _tag, ...redacted } = redactFrameFields({ ...data, type }, STORED_EVENT_RULES);
       return redacted;
@@ -89,9 +87,15 @@ export class EventLog {
   readonly #registry: WorkerRegistry<WorkerTermState>;
   readonly #wallNow: () => number;
   readonly #watchers = new Map<string, Set<EventWatcher>>();
+  readonly #maxDataChars: number;
 
-  constructor(registry: WorkerRegistry<WorkerTermState>, wallNow: () => number) {
+  constructor(
+    registry: WorkerRegistry<WorkerTermState>,
+    wallNow: () => number,
+    maxDataChars: number = MAX_EVENT_DATA_CHARS,
+  ) {
     this.#registry = registry;
+    this.#maxDataChars = maxDataChars;
     this.#wallNow = wallNow;
   }
 
@@ -104,7 +108,7 @@ export class EventLog {
    * {@link commitSnapshot} and nowhere else.
    */
   append(workerId: string, type: string, data: Record<string, unknown> = {}): StoredEvent {
-    const kept = redactedData(type, structuredClone(data));
+    const kept = redactedData(type, structuredClone(data), this.#maxDataChars);
     const state = this.#registry.get(workerId);
     if (state === undefined) {
       return { seq: 0, ts: this.#wallNow(), type, data: kept };

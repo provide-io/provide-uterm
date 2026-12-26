@@ -41,9 +41,8 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	if !s.requireAPIKeyAdmin(w, r) {
 		return
 	}
-	body, ok := decodeJSONBody(r)
+	body, ok := requiredBody(w, r)
 	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
 	name := strings.TrimSpace(stringField(body, "name"))

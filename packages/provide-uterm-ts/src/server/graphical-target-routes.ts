@@ -29,7 +29,7 @@ import {
 import { pyInt, pyStrip } from "../pycompat/index.ts";
 import { type AppServices, type FeatureRoute, perApp, type RouteCall, refusal, type ServerFeature } from "./feature.ts";
 import { lastQueryValue } from "./query-params.ts";
-import { jsonBody } from "./request-body.ts";
+import { sentJson } from "./request-body.ts";
 
 const PATH = "/api/graphical-targets";
 
@@ -73,11 +73,15 @@ export const graphicalTargetsOf = perApp((app) => {
 class Refused extends Error {
   readonly response: Response;
 
-  constructor(status: number, code: string, message: string) {
-    super(message);
-    this.response = Response.json({ detail: { code, message } }, { status });
+  constructor(response: Response) {
+    super();
+    this.response = response;
   }
 }
+
+/** A refusal by `code`, which a program can go by. */
+const refused = (status: number, code: string, message: string): Refused =>
+  new Refused(Response.json({ detail: { code, message } }, { status }));
 
 const NOT_FOUND = [404, "graphical_target_not_found", "graphical target not found"] as const;
 
@@ -91,7 +95,7 @@ const REFUSALS: Readonly<Partial<Record<GraphicalTargetErrorCode, readonly [numb
 function field(body: Body, name: string): string | null {
   const value = body[name] ?? null;
   if (value !== null && typeof value !== "string") {
-    throw new Refused(422, INVALID, `${name} must be a string`);
+    throw refused(422, INVALID, `${name} must be a string`);
   }
   return value;
 }
@@ -100,21 +104,25 @@ function pixels(body: Body, name: string, fallback: number): number {
   const value = body[name] ?? fallback;
   const whole = typeof value === "string" ? pyInt(value) : value;
   if (!Number.isInteger(whole)) {
-    throw new Refused(422, INVALID, `${name} must be an integer`);
+    throw refused(422, INVALID, `${name} must be an integer`);
   }
   return whole as number;
 }
 
 /** The target a request describes. Whether there can be one like it is the registry's to say. */
 async function described(request: Request): Promise<{ target: GraphicalTarget; given: Body }> {
-  const body = await jsonBody(request);
+  const body = await sentJson(request);
+  if (body instanceof Response && body.status === 400) {
+    throw new Refused(body);
+  }
   if (
+    body instanceof Response ||
     typeof body !== "object" ||
     body === null ||
     Array.isArray(body) ||
     Object.keys(body).some((name) => !FIELDS.has(name))
   ) {
-    throw new Refused(422, INVALID, "invalid request body");
+    throw refused(422, INVALID, "invalid request body");
   }
   const given = body as Body;
   const { config } = given;
@@ -132,7 +140,7 @@ async function described(request: Request): Promise<{ target: GraphicalTarget; g
     config: typeof config === "object" && !Array.isArray(config) ? { ...config } : {},
   });
   if ("tenant_id" in given) {
-    throw new Refused(422, "tenant_managed", "tenant_id is assigned from authenticated identity");
+    throw refused(422, "tenant_managed", "tenant_id is assigned from authenticated identity");
   }
   return { target, given };
 }
@@ -154,7 +162,7 @@ function refuseForgetting(existing: GraphicalTarget, given: Body): void {
   const forgotten = Object.entries(set).flatMap(([name, value]) => (value === null || name in given ? [] : [name]));
   if (forgotten.length > 0) {
     const names = forgotten.join(", ");
-    throw new Refused(422, INVALID, `${names} is set and not in the update: send it again, or null to remove it`);
+    throw refused(422, INVALID, `${names} is set and not in the update: send it again, or null to remove it`);
   }
 }
 
@@ -184,7 +192,7 @@ function route(
         return await answer(graphicalTargetsOf(app), scope as typeof scope & { tenantId: string }, call);
       } catch (error) {
         if (error instanceof GraphicalTargetError) {
-          return new Refused(...(REFUSALS[error.code] ?? NOT_FOUND)).response;
+          return refused(...(REFUSALS[error.code] ?? NOT_FOUND)).response;
         }
         if (error instanceof Refused) {
           return error.response;
@@ -200,7 +208,7 @@ function paged(url: URL, name: string, fallback: number, least: number, most: nu
   const raw = pyStrip(lastQueryValue(url.searchParams, name) ?? "");
   const value = raw === "" ? fallback : pyInt(raw);
   if (value === undefined || value < least || value > most) {
-    throw new Refused(422, INVALID, message);
+    throw refused(422, INVALID, message);
   }
   return value;
 }
@@ -220,7 +228,7 @@ export const GRAPHICAL_TARGETS: ServerFeature = {
     route("GET", `${PATH}/{target_id}`, "graphical.target.read", async (targets, scope, { params }) => {
       const target = targets.get(scope, params.target_id as string);
       if (target === null) {
-        throw new Refused(...NOT_FOUND);
+        throw refused(...NOT_FOUND);
       }
       return Response.json(shown(target));
     }),
@@ -228,7 +236,7 @@ export const GRAPHICAL_TARGETS: ServerFeature = {
     route("POST", PATH, "graphical.target.manage", async (targets, scope, { request, principal }) => {
       const { target, given } = await described(request);
       if ("target_id" in given) {
-        throw new Refused(422, INVALID, "target_id is server-assigned and cannot be supplied");
+        throw refused(422, INVALID, "target_id is server-assigned and cannot be supplied");
       }
       const created = targets.create(scope, {
         ...target,
@@ -244,11 +252,11 @@ export const GRAPHICAL_TARGETS: ServerFeature = {
       const targetId = call.params.target_id as string;
       const { target, given } = await described(call.request);
       if (target.targetId !== "" && target.targetId !== targetId) {
-        throw new Refused(409, "target_id_mismatch", "target_id must match the request path");
+        throw refused(409, "target_id_mismatch", "target_id must match the request path");
       }
       const existing = targets.get(scope, targetId);
       if (existing === null) {
-        throw new Refused(...NOT_FOUND);
+        throw refused(...NOT_FOUND);
       }
       refuseForgetting(existing, given);
       const updated = targets.update(scope, {

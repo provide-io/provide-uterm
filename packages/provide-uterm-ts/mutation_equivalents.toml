@@ -609,3 +609,102 @@ replacement = "left <= right"
 reason = """\
 They are ids of different records of one table, so no two of them are the same.\
 """
+
+[[equivalent]]
+file = "src/sshlogin/key-text.ts"
+mutator = "ArrayDeclaration"
+code = "const [type, ...parts] = wireStrings(blob) ?? [];"
+original = "[]"
+replacement = '["Stryker was here"]'
+reason = """\
+A blob that cannot be read is damaged, and the placeholder names no type of key \
+either, so the answer is the same.\
+"""
+
+[[equivalent]]
+file = "src/sshlogin/key-text.ts"
+mutator = "OptionalChaining"
+code = '(shape.kind === "ed25519" || (parts[0]?.toString("latin1") === shape.curve && parts[1]?.[0] === 4));'
+original = "parts[0]?.toString"
+replacement = "parts[0].toString"
+reason = """\
+The number and the lengths of the parts are compared first in the same \
+expression, so the part is there.\
+"""
+
+[[equivalent]]
+file = "src/sshlogin/key-text.ts"
+mutator = "OptionalChaining"
+code = '(shape.kind === "ed25519" || (parts[0]?.toString("latin1") === shape.curve && parts[1]?.[0] === 4));'
+original = "parts[1]?.[0]"
+replacement = "parts[1][0]"
+reason = """\
+The number and the lengths of the parts are compared first in the same \
+expression, so the part is there.\
+"""
+
+[[equivalent]]
+file = "src/sshlogin/key-text.ts"
+mutator = "StringLiteral"
+code = 'const [encoded = ""] = others;'
+original = '""'
+replacement = '"Stryker was here!"'
+reason = """\
+A line without a key is damaged: nothing decodes to no key, and the placeholder \
+is no canonical base64.\
+"""
+
+[[equivalent]]
+file = "src/sshlogin/pass-text.ts"
+mutator = "ArrayDeclaration"
+code = "const objects: Set<string>[] = [];"
+original = "[]"
+replacement = '["Stryker was here"]'
+reason = """\
+A name with a colon after it is always in an object that was pushed on top, so \
+the first entry is never read.\
+"""
+
+[[equivalent]]
+file = "src/sshlogin/pass.ts"
+mutator = "ConditionalExpression"
+code = "signature.length !== SIGNATURE_BYTES ||"
+original = "signature.length !== SIGNATURE_BYTES"
+replacement = "false"
+reason = """\
+The check of a signature in the form ieee-p1363 refuses every other length by \
+itself.\
+"""
+
+[[equivalent]]
+file = "src/server/gateways.ts"
+mutator = "StringLiteral"
+code = '(app.logger ?? getLogger("provide.uterm.server.auth")).info({ status, surface }, "gateway_login_refused");'
+original = '"provide.uterm.server.auth"'
+replacement = '""'
+reason = """\
+The name only labels the lines of the log, and no line says which logger wrote \
+it to whoever is served.\
+"""
+
+[[equivalent]]
+file = "src/server/gateways.ts"
+mutator = "EqualityOperator"
+code = "sessions: open.sort((left, right) => (left.session_id < right.session_id ? -1 : 1)),"
+original = "left.session_id < right.session_id"
+replacement = "left.session_id <= right.session_id"
+reason = """\
+They are ids of different sessions of one registry, so no two of them are the \
+same.\
+"""
+
+[[equivalent]]
+file = "src/server/ssh-keys.ts"
+mutator = "EqualityOperator"
+code = "return ROLES.indexOf(one) < ROLES.indexOf(other) ? one : other;"
+original = "ROLES.indexOf(one) < ROLES.indexOf(other)"
+replacement = "ROLES.indexOf(one) <= ROLES.indexOf(other)"
+reason = """\
+Where the two are equal they are the same role, and either of them is the \
+answer.\
+"""
