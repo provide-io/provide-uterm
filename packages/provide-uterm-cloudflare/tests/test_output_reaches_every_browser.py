@@ -28,9 +28,11 @@ class Watched:
         return self
 
     async def browser(self) -> Socket:
-        browser = await self.edge.browser()
+        browser = await self.edge.arriving_browser()
+        for frame in self.worker.take():
+            if frame["type"] == "snapshot_req":
+                await self.edge.say(self.worker, {"type": "snapshot", "screen": "now", "req_id": frame["req_id"]})
         browser.take()
-        self.worker.take()
         return browser
 
     async def print(self, *chunks: str) -> None:
@@ -130,7 +132,7 @@ async def test_a_worker_that_comes_back_is_told_whether_to_wait(behind: bool) ->
         await session.edge.runtime.webSocketClose(session.worker, 1006, "", False)
         await session.ack(browser, 5000)
     session.worker = await session.edge.arriving_worker()
-    assert session.told() == ["flow_pause" if behind else "flow_resume"]
+    assert session.told() == ["flow_pause" if behind else "flow_resume", "snapshot_req"]
 
 
 async def test_counting_goes_on_after_a_wake() -> None:

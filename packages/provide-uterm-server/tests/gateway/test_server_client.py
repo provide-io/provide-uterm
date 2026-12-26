@@ -61,6 +61,8 @@ async def _server(
 ) -> AsyncGenerator[tuple[str, list[str]]]:
     """Answers every request with *answer* and, a byte at a time, *slowly*; and keeps what it was asked."""
     asked: list[str] = []
+    # A writer that nobody holds is closed.
+    silent: list[asyncio.StreamWriter] = []
 
     async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         asked.append((await reader.readuntil(b"\r\n\r\n")).decode())
@@ -69,13 +71,17 @@ async def _server(
             await asyncio.sleep(0.05)
             writer.write(bytes([byte]))
         await writer.drain()
-        if not answer.endswith(b"..."):
+        if answer.endswith(b"..."):
+            silent.append(writer)
+        else:
             writer.close()
 
     server = await asyncio.start_server(serve, "127.0.0.1", 0, ssl=tls)
     try:
         yield f"127.0.0.1:{server.sockets[0].getsockname()[1]}", asked
     finally:
+        for writer in silent:
+            writer.close()
         server.close()
 
 

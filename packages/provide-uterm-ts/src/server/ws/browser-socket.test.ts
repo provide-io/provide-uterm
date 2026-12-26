@@ -413,6 +413,10 @@ describe("a browser that reads slowly", () => {
   async function two(options: SessionHubOptions = {}) {
     const built = await build(options);
     const [slow, quick] = [await joinBrowser(built.hub), await joinBrowser(built.hub, { role: "viewer" })];
+    // Both are shown the screen that the worker was asked for.
+    const [question] = built.worker.of("snapshot_req");
+    await built.worker.say({ type: "snapshot", screen: "", req_id: question?.req_id });
+    expect(quick.received.at(-1)).toMatchObject({ screen: "" });
     let read = () => {};
     slow.unread = new Promise((resolve) => {
       read = resolve;

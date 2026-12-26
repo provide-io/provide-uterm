@@ -95,13 +95,14 @@ function protocolRange(block: object): Record<string, number> {
   return range;
 }
 
-/** What a snapshot says besides the text: the cursor, the size and the prompt, as far as they are given. */
+/** What a snapshot says besides the text: the cursor, the size, the prompt and its question, as far as they are given. */
 function aboutTheScreen(value: Record<string, unknown>): Record<string, unknown> {
   const isGiven: Readonly<Record<string, (said: unknown) => boolean>> = {
     cursor: isObject,
     cols: isSize,
     rows: isSize,
     prompt_detected: isObject,
+    req_id: (said) => typeof said === "string",
   };
   return Object.fromEntries(
     Object.entries(isGiven)

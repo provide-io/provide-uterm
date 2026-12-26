@@ -235,7 +235,7 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
 
                 # Builder succeeded → dispatch the I/O OUTSIDE the guard so a
                 # downstream failure propagates instead of being miscounted.
-                await _dispatch_worker_frame(hub, worker_id, mtype, built_frame, websocket)
+                await _dispatch_worker_frame(hub, worker_id, mtype, built_frame, websocket, msg.get("req_id"))
     except WebSocketDisconnect:
         # Normal worker disconnect; the finally block below performs cleanup.
         pass
@@ -384,8 +384,8 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
             # register_browser (role-scoped to this websocket). initial_snapshot
             # here is already a redacted copy when a policy is active (M5).
             await websocket.send_text(encode_control_frame(initial_snapshot))
-        else:
-            await hub.request_snapshot(worker_id)
+        # That one may be old, and there may be none.
+        await hub.request_screen_for(worker_id, websocket)
         await hub.activate_browser_broadcasts(worker_id, websocket)
         await show_pending_approvals(hub, worker_id, websocket, role)
 
@@ -492,7 +492,7 @@ async def _behind_an_outbox(hub: TermHub, websocket: WebSocket, worker_id: str) 
         pace,
         idle_limit_s=hub.ws_idle_timeout_s,
         last_screen=last_screen,
-        ask_for_screen=lambda: hub.request_snapshot(worker_id),
+        ask_for_screen=lambda: hub.request_screen_for(worker_id, outbox.socket),
     )
 
     async def put_away() -> None:

@@ -44,18 +44,21 @@ class _Runtime:
         self._pushed: list[str] = []
         self._acks: list[tuple[str, int]] = []
         self._broadcast: list[dict] = []
-        self._snapshots_saved: list[dict] = []
+        self._screens: list[dict] = []
         self._input_modes_saved: list[str] = []
         self._runtime_incarnation = "test-incarnation"
         self._runtime_activation_seq = 7
         self._socket_roles: dict[str, str] = {}  # ws_key → role
         self.config = SimpleNamespace(limits=SimpleNamespace(max_ws_message_bytes=1_048_576, max_input_chars=10_000))
         self.store = SimpleNamespace(
-            save_snapshot=lambda wid, snap: self._snapshots_saved.append(snap),
             save_input_mode=lambda wid, mode: self._input_modes_saved.append(mode),
         )
         self.ctx = SimpleNamespace(getWebSockets=list)
         self.worker_ws = None
+
+    async def take_screen(self, frame: dict) -> bool:
+        self._screens.append(frame)
+        return "req_id" not in frame
 
     async def send_ws(self, ws: object, frame: dict) -> None:
         self._sent.append(frame)
@@ -135,22 +138,13 @@ async def test_message_too_large_sends_error() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_worker_snapshot_frame_saves_snapshot() -> None:
-    """snapshot frame from worker: saves to store and sets last_snapshot."""
+async def test_worker_snapshot_goes_on_when_it_is_for_everybody() -> None:
+    """snapshot frame from worker: the runtime takes it, and says whether everybody is to have it."""
     runtime = _Runtime()
-    ws = _Ws()
-    await handle_socket_message(runtime, ws, _raw("snapshot", screen="hello"), is_worker=True)
-    assert runtime.last_snapshot is not None
-    assert runtime.last_snapshot["screen"] == "hello"
-    assert runtime._snapshots_saved
-
-
-async def test_worker_snapshot_broadcasts() -> None:
-    """snapshot frame from worker: broadcast_worker_frame called."""
-    runtime = _Runtime()
-    ws = _Ws()
-    await handle_socket_message(runtime, ws, _raw("snapshot", screen="x"), is_worker=True)
-    assert runtime._broadcast
+    message = _raw("snapshot", screen="one", req_id="join:1") + _raw("snapshot", screen="two")
+    await handle_socket_message(runtime, _Ws(), message, is_worker=True)
+    assert [frame["screen"] for frame in runtime._screens] == ["one", "two"]
+    assert [frame["screen"] for frame in runtime._broadcast] == ["two"]
 
 
 async def test_worker_hello_hijack_mode_sets_input_mode() -> None:
