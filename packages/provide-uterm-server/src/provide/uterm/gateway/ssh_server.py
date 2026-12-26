@@ -42,6 +42,11 @@ KEEPALIVE_S = 30
 MAX_COLUMNS = 1_000
 MAX_ROWS = 1_000
 
+#: What a connection may send of its environment, in all its shells together: so many
+#: variables, and so many bytes of names and values. A client may send them at any time.
+MAX_ENVIRONMENT_VARIABLES = 32
+MAX_ENVIRONMENT_BYTES = 1024
+
 #: How much typing is kept for a server that does not take it yet.
 _MAX_TYPED_BYTES = 64 * 1024
 
@@ -99,6 +104,34 @@ def peer_address(peername: Any) -> str:
     return str(mapped or ip)
 
 
+class Allowance:
+    """What is left to a connection of its environment."""
+
+    def __init__(self) -> None:
+        self._variables = self._bytes = 0
+
+    def take(self, name: bytes, value: bytes) -> bool:
+        """Whether one more variable is taken; also one that was sent before counts."""
+        self._variables += 1
+        self._bytes += len(name) + len(value)
+        return self._variables <= MAX_ENVIRONMENT_VARIABLES and self._bytes <= MAX_ENVIRONMENT_BYTES
+
+
+class _Environment(dict[bytes, bytes]):
+    """The variables of one shell. asyncssh keeps in it whatever a client sends."""
+
+    def __init__(self, allowance: Allowance) -> None:
+        super().__init__()
+        self._allowance = allowance
+
+    def __setitem__(self, name: bytes, value: bytes) -> None:
+        if not self._allowance.take(name, value):
+            logger.warning("gateway_too_much_environment")
+            # Ends the connection.
+            raise asyncssh.ProtocolError("Too much environment")
+        super().__setitem__(name, value)
+
+
 class GatewayConnection(asyncssh.SSHServer):
     """One SSH connection."""
 
@@ -111,6 +144,7 @@ class GatewayConnection(asyncssh.SSHServer):
         # nothing about who is there: anybody can offer any public key.
         self._fingerprint: str | None = None
         self._shells = 0
+        self._allowance = Allowance()
 
     # --- the connection ---
 
@@ -179,7 +213,8 @@ class GatewayConnection(asyncssh.SSHServer):
             return False
         self._shells += 1
         visitor = Visitor(self._fingerprint, self._address)
-        return Shell(self._server, visitor, self._conn.get_extra_info("username"), self._shell_ended)
+        wanted = self._conn.get_extra_info("username")
+        return Shell(self._server, visitor, wanted, self._shell_ended, self._allowance)
 
     def _shell_ended(self) -> None:
         self._shells -= 1
@@ -188,8 +223,9 @@ class GatewayConnection(asyncssh.SSHServer):
 class Shell(asyncssh.SSHServerSession[bytes]):
     """The terminal of a visitor: a shell, and nothing but a shell."""
 
-    def __init__(self, server: ServerClient, visitor: Visitor, wanted: str, ended: Any) -> None:
+    def __init__(self, server: ServerClient, visitor: Visitor, wanted: str, ended: Any, allowance: Allowance) -> None:
         self._server, self._visitor, self._wanted, self._ended = server, visitor, wanted, ended
+        self._allowance = allowance
         self._typed = bytearray()
         self._gone = False
         self._news = asyncio.Event()
@@ -202,6 +238,8 @@ class Shell(asyncssh.SSHServerSession[bytes]):
 
     def connection_made(self, chan: asyncssh.SSHServerChannel[bytes]) -> None:
         self._chan = chan
+        # asyncssh asks nobody whether it may keep one more.
+        chan._env = _Environment(self._allowance)
 
     def pty_requested(self, term_type: str, term_size: Any, term_modes: Any) -> bool:
         return True
@@ -293,6 +331,8 @@ async def listen(server: ServerClient, keys: GatewayKeys, bind: str, port: int) 
         line_editor=False,
         encoding=None,
         signature_algs=_SIGNATURES,
+        # One packet of a compressed stream can be a thousand times as long as it came.
+        compression_algs=("none",),
         login_timeout=LOGIN_TIMEOUT_S,
         keepalive_interval=KEEPALIVE_S,
     )

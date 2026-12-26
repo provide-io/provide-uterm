@@ -211,7 +211,7 @@ class _Channel:
 def _shell(channel: _Channel) -> tuple[ssh_server.Shell, list[str]]:
     ended: list[str] = []
     visitor = Visitor("SHA256:" + "A" * 43, "192.0.2.7")
-    shell = ssh_server.Shell(cast("Any", None), visitor, "lobby", lambda: ended.append("ended"))
+    shell = ssh_server.Shell(cast("Any", None), visitor, "lobby", lambda: ended.append("ended"), ssh_server.Allowance())
     shell.connection_made(cast("Any", channel))
     return shell, ended
 
@@ -280,6 +280,54 @@ async def test_a_client_that_says_it_is_huge_gets_its_screen(tmp_path: Path, res
             shown = await _until(shell.stdout, PROMPT)
     before, _, _ = shown.partition("\x1b[!p")
     assert before == "2" + "\r\n" * (1 + 1000)
+
+
+async def test_nothing_is_compressed(tmp_path: Path) -> None:
+    """One packet of a compressed stream can be a thousand times as long as it came."""
+    key = new_key()
+    async with live(tmp_path) as at:
+        await at.add_key(key)
+        async with at.connect(key, compression_algs=["zlib@openssh.com", "zlib", "none"]) as conn:
+            assert conn.get_extra_info("recv_compression") == "none"
+            assert conn.get_extra_info("send_compression") == "none"
+        with pytest.raises(asyncssh.KeyExchangeFailed):
+            async with at.connect(key, compression_algs=["zlib@openssh.com"]):
+                pytest.fail("it came in")
+
+
+@pytest.mark.parametrize(
+    ("each", "shells", "ended"),
+    [
+        ([(b"A", b"")] * 32, 1, False),
+        ([(b"A", b"")] * 33, 1, True),
+        ([(b"A", b"x" * 1023)], 1, False),
+        ([(b"A", b"x" * 1024)], 1, True),
+        ([(b"A", b"x" * 511), (b"A", b"x" * 511)], 1, False),
+        # It is the whole connection that has so much, in however many shells.
+        ([(b"A", b"")] * 16, 2, False),
+        ([(b"A", b"")] * 17, 2, True),
+    ],
+)
+async def test_a_connection_takes_so_much_of_an_environment(
+    tmp_path: Path, each: list[tuple[bytes, bytes]], shells: int, ended: bool
+) -> None:
+    key = new_key()
+    async with live(tmp_path) as at:
+        await at.add_key(key)
+        async with at.connect(key, user="") as conn:
+            shown = []
+            for _ in range(shells):
+                shell = await conn.create_process(term_type="xterm")
+                for name, value in each:
+                    # As a client may at any time, and as often as it likes.
+                    shell.channel._send_request(b"env", asyncssh.packet.String(name), asyncssh.packet.String(value))
+                shown.append(shell)
+            if ended:
+                async with asyncio.timeout(10):
+                    await conn.wait_closed()
+            else:
+                for shell in shown:
+                    await _until(shell.stdout, "leave: ")
 
 
 async def test_a_visit_that_fails_ends_the_shell_as_failed() -> None:
