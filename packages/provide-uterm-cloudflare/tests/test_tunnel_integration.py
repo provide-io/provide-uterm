@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from cf_js_values import JsNull
+from cf_session_doubles import stream_of
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api._tunnel_api import (
     handle_share_route,
@@ -184,7 +185,7 @@ class TestHandleTunnelsTTL:
         req = MagicMock()
         req.method = "POST"
         req.url = "https://example.com/api/tunnels"
-        req.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal"}))
+        req.body = stream_of(json.dumps({"tunnel_type": "terminal"}))
         req.headers = MagicMock()
         req.headers.get = MagicMock(return_value=None)
 
@@ -206,7 +207,7 @@ class TestHandleTunnelsTTL:
         req = MagicMock()
         req.method = "POST"
         req.url = "https://example.com/api/tunnels"
-        req.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal", "ttl_s": 7200}))
+        req.body = stream_of(json.dumps({"tunnel_type": "terminal", "ttl_s": 7200}))
         req.headers = MagicMock()
         req.headers.get = MagicMock(return_value=None)
 
@@ -224,7 +225,7 @@ class TestHandleTunnelsTTL:
         req = MagicMock()
         req.method = "POST"
         req.url = "https://example.com/api/tunnels"
-        req.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal", "ttl_s": 5}))
+        req.body = stream_of(json.dumps({"tunnel_type": "terminal", "ttl_s": 5}))
         req.headers = MagicMock()
         req.headers.get = MagicMock(return_value=None)
 
@@ -242,7 +243,7 @@ class TestHandleTunnelsTTL:
         req = MagicMock()
         req.method = "POST"
         req.url = "https://example.com/api/tunnels"
-        req.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal", "ttl_s": 999999}))
+        req.body = stream_of(json.dumps({"tunnel_type": "terminal", "ttl_s": 999999}))
         req.headers = MagicMock()
         req.headers.get = MagicMock(return_value=None)
 
@@ -258,7 +259,7 @@ class TestHandleTunnelsTTL:
         """A TTL that is not a number is the caller's error, not a 500."""
         env = _mock_env()
         req = MagicMock(method="POST", url="https://example.com/api/tunnels")
-        req.text = AsyncMock(return_value=f'{{"tunnel_type": "terminal", "ttl_s": {ttl}}}')
+        req.body = stream_of(f'{{"tunnel_type": "terminal", "ttl_s": {ttl}}}')
 
         response = await handle_tunnels(req, env)
 
@@ -489,7 +490,7 @@ class TestHandleTunnelsBody:
     async def _create(body: Any) -> tuple[Any, Any]:
         env = _mock_env()
         req = MagicMock(method="POST", url="https://example.com/api/tunnels", headers={})
-        req.text = AsyncMock(return_value=json.dumps(body))
+        req.body = stream_of(json.dumps(body))
         return await handle_tunnels(req, env), env.SESSION_REGISTRY.put
 
     @pytest.mark.parametrize("body", [[], None, "x", 5])

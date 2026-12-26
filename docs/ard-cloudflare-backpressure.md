@@ -75,6 +75,14 @@ server. Nothing is dropped for it, since nobody could tell when it has caught up
 and needs a fresh screen. A client that falls silent while frames are being
 dropped for it gets the screen first, and all output from then on.
 
+There is an end to that, for what a silent client does not read stays in the
+object's memory, which everybody in the session shares. A client that ever sent
+an ACK misses output and screens once it is more than `MAX_BUFFER_BYTES` behind
+the high-water mark. It gets the last screen when it has read enough again. It is
+closed with `1013 reading too slowly` when what it may not miss is as much again,
+or when it has missed output for four hours. One that never sent an ACK is sent
+everything: nobody knows what it has read.
+
 While the worker is paused it prints nothing, so no output comes that would have
 the decision made again. The object therefore looks again by itself until the
 pause ends, looks again when a browser leaves, and tells every worker that

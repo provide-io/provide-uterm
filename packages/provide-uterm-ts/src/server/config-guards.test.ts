@@ -9,15 +9,6 @@ import { describe, expect, it } from "vitest";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { bootstrapServer, ServerBootstrapError } from "./bootstrap.ts";
 
-const started = (start: () => unknown): boolean => {
-  try {
-    start();
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 describe("the relaxed response headers", () => {
   const serve = (host: string, security: Record<string, unknown>) =>
     bootstrapServer({ document: { server: { host }, auth: JWT_AUTH, security } });
@@ -40,7 +31,12 @@ describe("the relaxed response headers", () => {
       ["127.0.0.2", false],
       ["[::1]", false],
     ] as const) {
-      expect([host, started(() => serve(host, { mode: "dev" }))]).toEqual([host, starts]);
+      const start = expect(() => serve(host, { mode: "dev" }), host);
+      if (starts) {
+        start.not.toThrow();
+      } else {
+        start.toThrow("security.mode='dev' on a non-loopback bind");
+      }
     }
   });
 });

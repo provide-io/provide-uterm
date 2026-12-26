@@ -114,3 +114,5 @@ CHANGED = End(4403, "your access to this session has changed")
 SIGNED_OUT = End(4401, "your sign-in has ended")
 #: The token that an agent runs its tunnel with was taken back.
 TUNNEL_ENDED = End(4410, "the token of this tunnel is no longer valid")
+#: What a browser does not read is too much, or has waited too long. It is told everything anew when it comes again.
+READS_TOO_SLOWLY = End(1013, "reading too slowly")

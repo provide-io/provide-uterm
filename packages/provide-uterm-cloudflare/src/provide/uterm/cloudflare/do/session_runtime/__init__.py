@@ -15,13 +15,12 @@ from __future__ import annotations
 
 from .auth import _AuthMixin
 from .fetch import _FetchMixin
-from .io import _MAX_REQUEST_BODY, _mono_to_wall, _SessionRuntimeIoMixin
+from .io import _mono_to_wall, _SessionRuntimeIoMixin
 from .lifecycle import _LifecycleMixin
 from .runtime import SessionRuntime
 from .ws_helpers import _WsHelperMixin
 
 __all__ = [
-    "_MAX_REQUEST_BODY",
     "_AuthMixin",
     "_FetchMixin",
     "_LifecycleMixin",

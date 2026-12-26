@@ -27,9 +27,6 @@ public class TermSessionTransportCloseLiveTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
 
-    // Telnet negotiation TelnetTransport.ConnectAsync writes with default options:
-    // WILL NAWS + WILL TTYPE (6), NAWS 80x25 (9), TTYPE IS "ANSI" (10).
-    private const int TelnetHandshakeBytes = 25;
 
     /// <summary>One-route WebSocket server on an ephemeral loopback port.</summary>
     internal static async Task<(WebApplication App, string Url)> StartWsServer(Func<HttpContext, WebSocket, Task> onSocket)
@@ -149,7 +146,7 @@ public class TermSessionTransportCloseLiveTests
             try
             {
                 using var socket = await listener.AcceptSocketAsync();
-                var buf = new byte[TelnetHandshakeBytes];
+                var buf = new byte[TelnetTransport.Offer.Length];
                 var got = 0;
                 while (got < buf.Length)
                 {
