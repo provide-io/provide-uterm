@@ -28,6 +28,7 @@ mod auth;
 mod egress_proxy;
 mod error;
 mod field;
+mod gateway;
 mod load;
 mod pam;
 mod profiles;
@@ -44,6 +45,7 @@ pub use auth::{AuthConfig, IdentityProvider};
 pub use egress_proxy::EgressProxy;
 pub use error::{ConfigError, ErrorDetail, ErrorKind, Loc};
 pub use field::Secret;
+pub use gateway::GatewayConfig;
 pub use load::{
     config_from_mapping, config_from_toml, load_server_config, LoadOptions, MAX_CONFIG_BYTES,
 };

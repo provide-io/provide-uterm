@@ -697,7 +697,9 @@ proptest! {
         let Ok(config) = config_from_mapping(&document, &LoadOptions::default()) else {
             return Ok(());
         };
-        let again = UtermServerConfig::from_value(&config.to_value()).unwrap();
+        let mut again = UtermServerConfig::from_value(&config.to_value()).unwrap();
+        // The document says the address, and not that nobody had written it.
+        again.server.assumed_base_url.clone_from(&config.server.assumed_base_url);
         prop_assert_eq!(&again, &config);
         prop_assert!(config.browser_rate_limit_per_sec.is_finite());
         prop_assert!(config.auth.webhook_idp_timeout_s.is_finite());

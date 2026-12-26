@@ -350,7 +350,6 @@ async fn credentials_that_are_taken_are_not_written_down() {
     // The login has a tenant, for only one that has makes API keys.
     let config = format!(
         "[auth]\nmode = \"dev_token\"\njwt_tenant_claim = \"sub\"\napi_keys_enabled = true\n\
-         upstream_proxy_secret = \"{}\"\n\
          [control_plane]\nbackend = \"sqlite\"\ndatabase_url = \"sqlite:///{}/{}.db\"\n\
          [pam]\nnotify_socket = \"{}/pam.sock\"\nrelay_url = \"http://{service}\"\n\
          relay_token = \"{}\"\nmode = \"capture\"\nrequire_peer_uids = [{}]\n\
@@ -361,7 +360,6 @@ async fn credentials_that_are_taken_are_not_written_down() {
          telemetry_webhook_{}\ntelemetry_webhook_secret = \"{}\"\n\
          registry_webhook_{}\nregistry_webhook_secret = \"{}\"\n\
          [[sessions]]\nsession_id = \"main\"\nconnector_type = \"shell\"\ninput_mode = \"open\"\n",
-        secret("proxy"),
         home.path().display(),
         secret("database"),
         home.path().display(),
