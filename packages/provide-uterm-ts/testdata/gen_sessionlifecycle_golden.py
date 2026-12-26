@@ -149,12 +149,12 @@ class RecordingRuntime:
     async def tell_worker_flow(self) -> None:
         self.actions.append({"kind": "tell_worker_flow"})
 
-    def _attach(self, _ws: Any, _role: str, _browser_role: str, _resume_token: str | None) -> None:
+    def _attach(self, _ws: Any, _role: str, _browser_role: str, _resume_token: str | None, **_options: Any) -> None:
         # What is written on the socket is the socket corpus's business.
         pass
 
-    async def _join_worker(self, ws: Any, browser_role: str) -> bool:
-        return await lifecycle._LifecycleMixin._join_worker(self, ws, browser_role)
+    async def _join_worker(self, ws: Any, browser_role: str, *, is_tunnel: bool) -> bool:
+        return await lifecycle._LifecycleMixin._join_worker(self, ws, browser_role, is_tunnel=is_tunnel)
 
     async def _leave(self, ws: Any, state: str) -> None:
         await lifecycle._LifecycleMixin._leave(self, ws, state)
