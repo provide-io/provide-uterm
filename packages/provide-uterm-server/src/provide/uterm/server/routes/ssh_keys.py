@@ -86,14 +86,11 @@ async def ssh_keys_view(request: Request) -> HTMLResponse:
 async def list_ssh_keys(
     request: Request, everybody: Annotated[bool, Query(alias="all")] = False
 ) -> list[dict[str, Any]]:
-    """The caller's own keys or, for an admin who asks, those of their tenant."""
+    """The caller's own keys or, for an admin who asks, those of their tenant: all, if they have none."""
     caller = principal(request)
-    if everybody:
-        if not await authz(request).is_admin(caller):
-            raise HTTPException(status_code=403, detail="admin role required")
-        records = await _keys(request).list_for(caller.tenant_id)
-    else:
-        records = await _keys(request).list_for(caller.tenant_id, caller.subject_id)
+    if everybody and not await authz(request).is_admin(caller):
+        raise HTTPException(status_code=403, detail="admin role required")
+    records = await _keys(request).list_for(caller, as_admin=everybody)
     return [_shown(request, record) for record in records]
 
 

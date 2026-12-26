@@ -86,8 +86,8 @@ identity webhook); a request that names one is refused with 422.
   role and whatever a session's visibility: `operator` means the operators of
   the tenant, and `shared` everybody of it.
 - Whoever has none reaches what has none. An **admin without a tenant**
-  administers the whole server. Give nobody the role without a tenant who is
-  the admin of one tenant.
+  administers the whole server: every session and profile, and everybody's SSH
+  keys. Give nobody the role without a tenant who is the admin of one tenant.
 - A `public` session may be watched by anybody: its state, screen and events,
   its pages and its terminal, as a viewer. Whoever is not of its tenant gets no
   recording of it, starts nothing in it, and is not among those who are present:
@@ -100,7 +100,9 @@ identity webhook); a request that names one is refused with 422.
   under an id that is taken: ids are one namespace, and that is a 409.
 - Sessions of the config file take an optional `tenant_id`, and those of PAM
   logins that of `pam.tenant_id`. Without it they belong to no tenant: people
-  with one do not reach them, unless they are public.
+  with one do not reach them, unless they are public. That holds for admins, too.
+  Where people sign in with a tenant, name it in the config's sessions, or keep
+  an admin without one.
 - A worker that no session describes is of no tenant.
 
 `packages/provide-uterm-ts/testdata/tenantaccess_golden.json` has what each
