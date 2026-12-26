@@ -22,12 +22,8 @@
 //   - extra="allow" (StatusFrame, PresenceUpdateFrame,
 //     PresenceSyncFrame): unknown fields round-trip via the Extra map.
 //
-// Deviation from Python: the server builders make_snapshot_frame,
-// make_analysis_frame and make_hijack_state_frame dump with
-// exclude_none=False, emitting explicit nulls for unset optionals
-// (e.g. "prompt_detected": null, "raw": null, "owner": null). The Go
-// marshalers uniformly use exclude_none=True semantics and omit those keys;
-// consumers treat absent and null identically.
+// The frames that a server makes of a screen, of an analysis and of who has a session
+// say null where there is nothing to say, as the Python ones do.
 package frames
 
 // Wire "type" discriminator literals, one per frame struct.
@@ -101,11 +97,11 @@ type SnapshotFrame struct {
 	ScreenHash       *string        `json:"screen_hash,omitzero"`
 	CursorAtEnd      *bool          `json:"cursor_at_end,omitzero"`
 	HasTrailingSpace *bool          `json:"has_trailing_space,omitzero"`
-	PromptDetected   map[string]any `json:"prompt_detected,omitzero"`
+	PromptDetected   map[string]any `json:"prompt_detected"`
 	// RawTail is a bounded rolling tail of raw decoded output (ANSI/control
 	// intact) so consumers can recover content that scrolled off the 25-row
 	// viewport within a single turn. Optional/backward-compatible.
-	RawTail *string  `json:"raw_tail,omitzero"`
+	RawTail *string  `json:"raw_tail"`
 	TS      *float64 `json:"ts,omitzero"`
 	// ChunksRead/BytesRead are the reader-loop ingest counters from the worker's
 	// own session, counted before any emulator work. They let a consumer tell
@@ -121,8 +117,8 @@ type SnapshotFrame struct {
 	// not notice because its golden corpus predated the fields -- a port passing
 	// against a stale recording of the old behaviour, which is the exact failure
 	// .ci/check_goldens.sh exists to prevent. Re-recording surfaced it.
-	ChunksRead *int `json:"chunks_read,omitzero"`
-	BytesRead  *int `json:"bytes_read,omitzero"`
+	ChunksRead *int `json:"chunks_read"`
+	BytesRead  *int `json:"bytes_read"`
 }
 
 // ---------------------------------------------------------------------------
@@ -142,8 +138,8 @@ type ControlFrame struct {
 type HijackStateFrame struct {
 	Type           string   `json:"type"`
 	Hijacked       bool     `json:"hijacked"`
-	Owner          *string  `json:"owner,omitzero"`
-	LeaseExpiresAt *float64 `json:"lease_expires_at,omitzero"`
+	Owner          *string  `json:"owner"`
+	LeaseExpiresAt *float64 `json:"lease_expires_at"`
 	InputMode      *string  `json:"input_mode,omitzero"`
 }
 
@@ -316,7 +312,7 @@ type LinkPatternsFrame struct {
 type AnalysisFrame struct {
 	Type      string   `json:"type"`
 	Formatted string   `json:"formatted"`
-	Raw       any      `json:"raw,omitzero"`
+	Raw       any      `json:"raw"`
 	TS        *float64 `json:"ts,omitzero"`
 }
 

@@ -210,12 +210,7 @@ func (s *StateStore) TouchActivity(workerID string) {
 func (s *StateStore) GetOrCreate(workerID string) *WorkerTermState {
 	s.lock.Lock()
 	defer s.lock.Unlock()
-	st := s.registry.Get(workerID)
-	if st == nil {
-		st = NewWorkerTermState()
-		s.registry.Put(workerID, st)
-	}
-	return st
+	return s.registry.SetDefault(workerID, NewWorkerTermState())
 }
 
 // Metric emits a named metric via the configured callback, swallowing (and
