@@ -626,12 +626,15 @@ class TestRegistryCrud:
     async def test_register_done_callback_silent_on_success(self) -> None:
         """A task that completes cleanly (event_bus=None) must NOT log — kills the
         condition mutants (`and`→`or`, `is not None`→`is None`)."""
-        mgr = _make_manager()
+        mgr, failed = _make_manager(), []
+        asyncio.get_running_loop().set_exception_handler(lambda _loop, context: failed.append(context))
         with patch("provide.uterm.server.webhooks.logger") as log:
             cfg = await mgr.register("s1", _URL, event_bus=None)
             await asyncio.wait_for(mgr._tasks[cfg.webhook_id], timeout=1.0)
             await asyncio.sleep(0)
         log.error.assert_not_called()
+        # No bus, so there is nothing to leave either.
+        assert failed == []
 
     async def test_unregister_found_true_unknown_false(self) -> None:
         mgr = _make_manager()
