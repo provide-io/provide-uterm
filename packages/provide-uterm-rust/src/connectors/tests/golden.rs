@@ -17,7 +17,7 @@ use super::super::wsurl::WsUrl;
 use super::super::{build, remote, OutputEvent};
 use super::*;
 use crate::screen::decode_cp437;
-use crate::transports::{CloseInitiator, TextEncoding, TransportClose, TransportClosedError};
+use crate::transports::TextEncoding;
 
 pub(super) fn corpus(name: &str) -> Value {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../provide-uterm-ts/testdata");
@@ -283,6 +283,65 @@ async fn websocket_sessions_replay() {
             sent.push(text);
         }
         assert_eq!(json!(sent), case["sent"], "{name}");
+    }
+}
+
+/// Reading goes on by itself here, so what was left is read as it always is.
+#[tokio::test]
+async fn failed_writes_replay() {
+    let url = json!({"url": "wss://feed.example/session"});
+    let unchecked = json!({"insecure_no_host_check": true});
+    for kind in ["telnet", "ssh", "ws"] {
+        let (built, encoding): (fn(&_, &_) -> _, _) = match kind {
+            "telnet" => (remote::telnet, Encoding::Cp437),
+            "ssh" => (remote::ssh, Encoding::Cp437),
+            _ => (remote::websocket, Encoding::Utf8),
+        };
+        let config = match kind {
+            "telnet" => Map::new(),
+            "ssh" => config(&unchecked),
+            _ => config(&url),
+        };
+        let corpus = corpus(&format!("{kind}connector_golden.json"));
+        for case in cases(&corpus, "failed_writes", 3) {
+            let name = format!("{kind}: {}", case["name"]);
+            let fake = Arc::new(Fake::default());
+            let dialed = Arc::clone(&fake);
+            let connector = built("sess-1", &config).expect(kind);
+            let connector = connector.with_build(Box::new(move || {
+                let dialed = Arc::clone(&dialed);
+                session_with(dialed, target(false), SendEncoding::Utf8, encoding)
+            }));
+            connector.start().await.expect("start");
+            fake.is_gone.store(true, Ordering::SeqCst);
+            connector.handle_input("x").await.expect(&name);
+            for left in case["left"].as_array().expect("left") {
+                let data = left.as_str().expect("text");
+                fake.queue(Ok(match encoding {
+                    Encoding::Utf8 => data.as_bytes().to_vec(),
+                    Encoding::Cp437 => received(left).expect("bytes"),
+                }));
+            }
+            fake.queue(received(&json!({"closed": true})));
+            eventually(&name, || !connector.is_connected()).await;
+            assert_eq!(connector.is_connected(), case["connected"], "{name}");
+            let said: Vec<u8> = connector
+                .events()
+                .into_iter()
+                .flat_map(|e| e.data)
+                .collect();
+            let want = output(case);
+            match encoding {
+                Encoding::Utf8 => assert_eq!(said, want.as_bytes(), "{name}"),
+                Encoding::Cp437 => assert_eq!(decode_cp437(&said), want, "{name}"),
+            }
+            assert_eq!(connector.analysis(), case["analysis"], "{name}");
+            for line in want.lines() {
+                shows(&connector, line).await;
+            }
+            connector.handle_input("y").await.expect(&name);
+            assert_eq!(connector.analysis(), case["analysis"], "{name}");
+        }
     }
 }
 

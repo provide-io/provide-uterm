@@ -22,6 +22,7 @@ namespace Provide.Uterm.Tests.Hub;
 public sealed class WorkerLeaseGoldenTests
 {
     private const string Corpus = "workerlease_golden.json";
+    private const string Between = "in between";
     private const string Mark = "that is all";
     private static readonly string[] Told = ["worker_connected", "worker_disconnected"];
 
@@ -187,11 +188,18 @@ public sealed class WorkerLeaseGoldenTests
         var stands = await WorkerAsync(server, first, browser);
         await HelloAsync(stands, "hijack", browser);
         await stands.GotAsync();
+        var held = new Held(stands.End);
         var id = "";
         if (taken == "rest")
         {
             var (_, answer) = await SendAsync(http, "POST", "/worker/s1/hijack/acquire", """{"owner": "me", "lease_s": 60}""");
             id = Text(answer, "hijack_id")!;
+        }
+        else if (how == Between)
+        {
+            lock (server.Hub.SharedLock) State(server).WorkerWs = held;
+            await browser.SayAsync(new() { ["type"] = "hijack_request" });
+            await held.Told.Task.WaitAsync(TimeSpan.FromSeconds(20));
         }
         else
         {
@@ -220,7 +228,16 @@ public sealed class WorkerLeaseGoldenTests
         if (then is not null)
         {
             var before = stands;
-            stands = await WorkerAsync(server, then, browser);
+            var comes = WorkerAsync(server, then, browser);
+            if (how == Between)
+            {
+                // It has to wait for the pause, so no one but the first can have been told.
+                await UntilAsync(() => State(server).DisconnectResumeCompletion is not null);
+                Assert.Same(held, State(server).WorkerWs);
+                held.GoOn.SetResult();
+            }
+
+            stands = await comes;
             var watched = await browser.UntilAsync("worker_connected");
             watched.Add(Item("frame", "worker_connected", null));
             var told = then == "worker" ? await stands.UntilAsync("snapshot_req") : [];
@@ -258,14 +275,55 @@ public sealed class WorkerLeaseGoldenTests
         return row;
     }
 
-    public static TheoryData<int> Numbers => [.. Enumerable.Range(0, 44)];
+    /// <summary>A worker that takes its time with the pause.</summary>
+    private sealed class Held(IWorkerWs worker) : IWorkerWs
+    {
+        internal TaskCompletionSource Told { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal TaskCompletionSource GoOn { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool IsTunnel => worker.IsTunnel;
+
+        public void Replaced() => worker.Replaced();
+
+        public async Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
+        {
+            await worker.SendTextAsync(payload, cancellationToken);
+            Told.TrySetResult();
+            await GoOn.Task;
+        }
+    }
+
+    /// <summary>
+    /// The reference lets the newcomer stand at once and tells it of the lease afterwards; here it
+    /// waits, so that it is told before it stands. What everybody gets is the same, not the order.
+    /// </summary>
+    private static string AnyOrder(JsonElement row)
+    {
+        var fields = row.EnumerateObject().ToDictionary(field => field.Name, field => field.Value.GetRawText());
+        foreach (var name in new[] { "then_got", "watcher_got" })
+        {
+            fields[name] = string.Join('\n', row.GetProperty(name).EnumerateArray().Select(item => item.GetRawText()).Order(StringComparer.Ordinal));
+        }
+
+        return JsonSerializer.Serialize(fields.OrderBy(field => field.Key, StringComparer.Ordinal).ToDictionary());
+    }
+
+    public static TheoryData<int> Numbers => [.. Enumerable.Range(0, 48)];
 
     [Theory]
     [MemberData(nameof(Numbers))]
     public async Task A_lease_lives_on_whoever_comes_and_goes(int number)
     {
-        var recorded = Rows(Corpus, "rows", 44)[number];
+        var recorded = Rows(Corpus, "rows", 48)[number];
         var row = JsonSerializer.SerializeToElement(await RowAsync(recorded));
+        if (Text(recorded, "how") == Between)
+        {
+            recorded = JsonSerializer.SerializeToElement(recorded);
+            Assert.Equal(AnyOrder(recorded), AnyOrder(row));
+            return;
+        }
+
         Assert.True(JsonElement.DeepEquals(recorded, row), $"{recorded.GetRawText()}\n{row.GetRawText()}");
     }
 

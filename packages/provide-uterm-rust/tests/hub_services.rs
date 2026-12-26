@@ -144,11 +144,11 @@ async fn resume_store() {
     let clock = Arc::new(ManualClock::new(WALL));
     let store = InMemoryResumeStore::new(clock.clone());
     assert!(store.is_empty());
-    let token = store.create("w", Role::Operator, 10.0).await.unwrap();
+    let token = store.create("w", Role::Operator, 10.0, None).await.unwrap();
     assert_eq!(token.len(), 43);
     assert_ne!(
         token,
-        store.create("w", Role::Operator, 20.0).await.unwrap()
+        store.create("w", Role::Operator, 20.0, None).await.unwrap()
     );
     let session = store.get(&token).await.unwrap().unwrap();
     assert_eq!(
@@ -180,16 +180,16 @@ async fn resume_store() {
     clock.set_monotonic(20.1);
     assert_eq!(store.cleanup_expired(), 1);
     let short = store
-        .create("w", Role::Viewer, f64::INFINITY)
+        .create("w", Role::Viewer, f64::INFINITY, None)
         .await
         .unwrap();
     assert!(store.get(&short).await.unwrap().is_some());
     clock.set_monotonic(21.0);
     assert!(store.get(&short).await.unwrap().is_none() && store.is_empty());
-    let late = store.create("w", Role::Viewer, 1.0).await.unwrap();
+    let late = store.create("w", Role::Viewer, 1.0, None).await.unwrap();
     clock.set_monotonic(30.0);
     assert!(store.consume(&late).await.unwrap().is_none());
-    let revoked = store.create("w", Role::Viewer, 1.0).await.unwrap();
+    let revoked = store.create("w", Role::Viewer, 1.0, None).await.unwrap();
     store.revoke(&revoked).await.unwrap();
     assert!(store.is_empty() && format!("{store:?}").starts_with("InMemory"));
 }

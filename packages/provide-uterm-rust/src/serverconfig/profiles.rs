@@ -212,14 +212,18 @@ pub struct FileProfileStore {
 }
 
 impl FileProfileStore {
-    /// A store in `directory`, which the first write creates.
+    /// A store in `directory`, which the first write creates. Profiles that
+    /// others could read are taken from them.
     #[must_use]
     pub fn new(directory: impl Into<PathBuf>, clock: SharedClock) -> Self {
-        Self {
+        let store = Self {
             directory: directory.into(),
             clock,
             lock: Mutex::new(()),
-        }
+        };
+        // Profiles hold logins.
+        crate::fileio::keep_to_owner(&store.path());
+        store
     }
 
     fn path(&self) -> PathBuf {

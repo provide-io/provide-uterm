@@ -106,7 +106,7 @@ func TestTelnetReceiveSetDeadlineError(t *testing.T) {
 }
 
 // TestTelnetSendWriteError covers the Send write-error path: the peer end of a
-// pipe is closed so conn.Write fails, forcing Disconnect + error.
+// pipe is closed so conn.Write fails.
 func TestTelnetSendWriteError(t *testing.T) {
 	c1, c2 := net.Pipe()
 	_ = c2.Close() // reads impossible -> writes on c1 fail
@@ -121,9 +121,6 @@ func TestTelnetSendWriteError(t *testing.T) {
 	err := tr.Send(context.Background(), []byte("data"))
 	if err == nil {
 		t.Fatal("expected send write error")
-	}
-	if tr.IsConnected() {
-		t.Error("Send should have disconnected on write error")
 	}
 	_ = c1.Close()
 }

@@ -13,7 +13,7 @@ use serde_json::json;
 use super::encode::{object, resume_frame};
 use super::errors::{HijackDenied, HubError};
 use super::eventbus::Event;
-use super::models::{HijackSession, WorkerTermState};
+use super::models::{HijackLease, HijackSession, WorkerTermState};
 use super::registry::HubState;
 use super::reservation::{Deadline, SlotKind, Step};
 use super::router_broadcast::WorkerSend;
@@ -57,15 +57,29 @@ fn pause_frame(owner: &str, ts: f64) -> Event {
     }))
 }
 
-/// Whether the session is free, and if so its worker. A caller about to pause
-/// that worker is refused in open mode, and for a tunnel worker, whose byte
-/// stream has no place for the pause.
+fn rest_pause_frame(owner: &str, hijack_id: &str, ts: f64) -> Event {
+    let mut pause = pause_frame(owner, ts);
+    pause.shift_remove("lease_s");
+    pause.insert("hijack_id".to_owned(), hijack_id.into());
+    pause
+}
+
+/// What tells a worker that connects under `lease` to pause, if anybody has it.
+pub(super) fn pause_for(lease: &HijackLease, ts: f64) -> Option<Event> {
+    match &lease.session {
+        Some(session) => Some(rest_pause_frame(&session.owner, &session.hijack_id, ts)),
+        None => lease.ws.as_ref().map(|_| pause_frame("dashboard", ts)),
+    }
+}
+
+/// Whether the session is free, and if so its worker, and whether that is a
+/// tunnel. A caller about to pause the worker is refused in open mode.
 fn check_free(
     state: &HubState,
     worker_id: &str,
     now: f64,
     will_pause: bool,
-) -> Step<Result<WorkerConn, HijackDenied>> {
+) -> Step<Result<(WorkerConn, bool), HijackDenied>> {
     let refuse = |reason| Step::Done(Err(reason));
     let Some(st) = state.workers.get(worker_id) else {
         return refuse(HijackDenied::NoWorker);
@@ -83,17 +97,15 @@ fn check_free(
     if will_pause && st.input_mode == InputMode::Open {
         return refuse(HijackDenied::OpenMode);
     }
-    if will_pause && st.is_tunnel_worker {
-        return refuse(HijackDenied::Unsupported);
-    }
     if st.is_hijacked(now) {
         return refuse(HijackDenied::AlreadyHijacked);
     }
-    Step::Hold(SlotKind::Acquire, Ok(worker))
+    Step::Hold(SlotKind::Acquire, Ok((worker, st.is_tunnel_worker)))
 }
 
 impl TermHub {
-    /// Pauses the reserved worker, then writes the lease with `grant`.
+    /// Pauses the reserved worker, then writes the lease with `grant`. A tunnel
+    /// has no agent that could pause: its lease only says who alone may type.
     async fn pause_and_grant<T>(
         &self,
         worker_id: &str,
@@ -106,8 +118,8 @@ impl TermHub {
             })
             .await
             .map_err(|_| HijackDenied::Cancelled)?;
-        let worker = worker?;
-        if self.deliver(worker_id, &worker, false, &pause).await != WorkerSend::Sent {
+        let (worker, is_tunnel) = worker?;
+        if !is_tunnel && self.deliver(worker_id, &worker, false, &pause).await != WorkerSend::Sent {
             return Err(HijackDenied::NoWorker);
         }
         let now = self.monotonic();
@@ -154,9 +166,7 @@ impl TermHub {
         request: RestHijackRequest,
     ) -> Result<HijackSession, HijackDenied> {
         let lease_s = clamp_lease(request.lease_s);
-        let mut pause = pause_frame(&request.owner, self.wall());
-        pause.shift_remove("lease_s");
-        pause.insert("hijack_id".to_owned(), request.hijack_id.clone().into());
+        let pause = rest_pause_frame(&request.owner, &request.hijack_id, self.wall());
         let session = self
             .pause_and_grant(worker_id, pause, |st, now| {
                 let session = HijackSession {

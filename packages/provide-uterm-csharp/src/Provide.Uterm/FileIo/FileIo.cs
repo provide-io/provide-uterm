@@ -54,11 +54,48 @@ public static class FileIo
         TrySetUnixFileMode(directory, mode);
     }
 
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+
+    private static readonly Provide.Telemetry.Logger Log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.file_io");
+
+    /// <summary>
+    /// Make <paramref name="content"/> the content of the file, which nobody but its owner
+    /// may read. Others are kept out before the first byte is written, of a file that was
+    /// there already as well; one that cannot be closed to them is not written.
+    /// </summary>
+    internal static void WritePrivate(string path, ReadOnlySpan<byte> content, bool toDisk = false)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.OpenOrCreate, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = OwnerOnly;
+        using var file = new FileStream(path, options);
+        TrySetUnixFileMode(path, OwnerOnly);
+        file.SetLength(0);
+        file.Write(content);
+        file.Flush(toDisk);
+    }
+
+    /// <summary>
+    /// Take the file at <paramref name="path"/>, if there is one, from everybody but its
+    /// owner. One of another user stays as it is, and the log says so.
+    /// </summary>
+    internal static void KeepToOwner(string path)
+    {
+        if (!OsPlatform.HasUnixFileModes || !File.Exists(path) || (File.GetUnixFileMode(path) & ~(OwnerOnly | UnixFileMode.UserExecute)) == 0) return;
+        try
+        {
+            TrySetUnixFileMode(path, OwnerOnly);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn("others_may_use_private_file", new Dictionary<string, object?> { ["path"] = path, ["error"] = ex.Message });
+        }
+    }
+
     /// <summary>
     /// Create/open path for append with owner-only permissions when the platform supports it.
     /// </summary>
     public static FileStream SecureOpenAppend(string path) =>
-        SecureOpenAppendMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite,
+        SecureOpenAppendMode(path, OwnerOnly,
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
     public static FileStream SecureOpenAppendMode(string path, UnixFileMode mode, UnixFileMode dirMode)

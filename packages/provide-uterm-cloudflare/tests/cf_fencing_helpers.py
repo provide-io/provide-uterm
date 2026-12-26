@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes._hijack import route_hijack
+from provide.uterm.cloudflare.auth.visitor import Rights
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder
@@ -115,6 +116,8 @@ def _runtime() -> SessionRuntime:
 
     runtime.browser_role_for_request = admin_role  # type: ignore[method-assign]
     runtime.may_manage_session = yes  # type: ignore[method-assign]
+    everything = Rights("admin", there=True, reads=True, only_watches=False)
+    runtime.rights_of = lambda _visitor: everything  # type: ignore[method-assign]
     return runtime
 
 

@@ -18,6 +18,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/shell"
 )
 
 func inUI(settings document) document     { return document{"ui": settings} }
@@ -202,6 +203,17 @@ var serverProofs = map[string]func(*testing.T) proof{
 			return made
 		},
 	}),
+	"security.ushell_block_private_addresses": func(t *testing.T) proof {
+		inside := newEndpoint(t, says{reply: document{"said": "from inside"}})
+		return proof{
+			set: inSecurity(document{"ushell_block_private_addresses": true}), answers: [2]any{true, false},
+			ask: func(s *provenServer) any {
+				page := s.startUshell("one")
+				page.types("fetch "+inside.URL+"\r", shell.Prompt)
+				return strings.Contains(page.text(), "from inside")
+			},
+		}
+	},
 	"security.default_session_visibility": just(proof{
 		set: inSecurity(document{"default_session_visibility": "private"}), answers: [2]any{200, 403},
 		ask: func(s *provenServer) any {

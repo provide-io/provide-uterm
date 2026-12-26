@@ -32,10 +32,9 @@ internal static class SettingTable
     public const string Sessions = "sessions";
 
     private const string NoRegistry = "it announces itself to no registry";
-    private const string NoGateway = "it lets nobody in through an SSH gateway";
     private const string NoAudit = "it audits nobody's behavior";
     private const string NoTelemetry = "it sends no telemetry to a webhook";
-    private const string NoCapture = "it keeps no captured sessions";
+    private const string NoCapture = "it brings no captured session back";
     private const string NoPam = "it serves no PAM integration";
     private const string NoWebhookStore = "it does not serve recording.store_type='webhook'";
     private const string WrittenAtOnce = "it writes every event at once";
@@ -89,8 +88,8 @@ internal static class SettingTable
             ["webhook_idp_forward_headers"] = Applied(Texts),
             ["webhook_idp_forward_cookies"] = Applied(Texts),
             ["allow_adhoc_browser_observers"] = Applied(Flag),
-            ["gateways"] = Warned(Gateways, NoGateway),
-            ["ssh_key_max_idle_days"] = Warned(Whole, NoGateway, 30L) with { Check = GatewayRules.KeyIdleDays },
+            ["gateways"] = Applied(Gateways),
+            ["ssh_key_max_idle_days"] = Applied(Whole) with { Check = GatewayRules.KeyIdleDays },
         }),
         ["control_plane"] = new("ControlPlaneConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
@@ -165,11 +164,11 @@ internal static class SettingTable
         ["session_persistence"] = new("SessionPersistenceConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
             ["persist_capture"] = Refused(Flag, NoCapture, false),
-            ["previous_keep_days"] = Refused(Whole, NoCapture, 0L)
+            ["previous_keep_days"] = Applied(Whole)
                 with { Check = v => (long)v is >= 0 and <= 3650 ? null : $"session_persistence.previous_keep_days must be between 0 (keep no previous sessions) and 3650, got: {v}" },
-            ["previous_scrollback_lines"] = Warned(Whole, NoCapture, 1000L)
+            ["previous_scrollback_lines"] = Applied(Whole)
                 with { Check = v => (long)v is >= 0 and <= 10000 ? null : $"session_persistence.previous_scrollback_lines must be between 0 and 10000, got: {v}" },
-            ["state_dir"] = Warned(PathText, NoCapture) with { Check = StateDirectory },
+            ["state_dir"] = Applied(PathText) with { Check = StateDirectory },
         }, Rule: StateDirectoryWhereNeeded),
         ["pam"] = new("PamConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {

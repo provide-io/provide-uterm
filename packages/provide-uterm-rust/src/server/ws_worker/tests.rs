@@ -110,7 +110,7 @@ fn snapshots_match_the_reference() {
 #[test]
 fn lenient_fields_match_the_reference() {
     let golden = golden("guiroutes");
-    let body = |raw: &Value| Lenient::from_bytes(json!({"f": raw}).to_string().as_bytes());
+    let body = |raw: &Value| Lenient(object(json!({"f": raw})));
     for case in golden["int_fields"].as_array().unwrap() {
         assert_eq!(json!(body(&case["raw"]).int("f")), case["value"], "{case}");
     }
@@ -280,6 +280,7 @@ async fn old_rows_are_reaped() {
         expires_at: 1_000_000.0 - 61.0,
         was_hijack_owner: false,
         revoked_at: None,
+        holder: None,
     };
     change.token_store().create_resume_token(&row).unwrap();
     row.token_value = "recent".to_owned();
@@ -424,11 +425,5 @@ proptest! {
             let text = Value::Object(frame.clone()).to_string();
             prop_assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), Value::Object(frame));
         }
-    }
-
-    #[test]
-    fn lenient_bodies_never_fail(bytes in prop::collection::vec(any::<u8>(), 0..64)) {
-        let body = Lenient::from_bytes(&bytes);
-        let _ = (body.int("x"), body.text("x").is_some());
     }
 }

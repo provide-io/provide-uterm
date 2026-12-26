@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Replays the Go port's `CPython` differential golden in place.
+//! Replays the Go port's `CPython` differential golden in place. The patterns
+//! themselves are compared with the newer corpus, in `annotation_golden.rs`.
 
 // Golden helpers sit outside `#[test]` fns, and a broken corpus must fail loudly.
 #![allow(clippy::expect_used)]
 
 use provide_uterm::annotation::{
     mask_secrets, Annotation, PatternDetector, StreamingDetector, SECRET_MARKER,
-    SECRET_MASK_PATTERNS,
 };
 use serde_json::Value;
 
@@ -89,11 +89,6 @@ fn differential_masks() {
     let golden = golden();
     let masks = &golden["masks"];
     assert_eq!(text(&masks["marker"]), SECRET_MARKER);
-    let patterns: Vec<&str> = cases(&masks["patterns"], "patterns")
-        .iter()
-        .map(text)
-        .collect();
-    assert_eq!(patterns, SECRET_MASK_PATTERNS);
     let all = cases(&masks["cases"], "mask cases");
     for case in all {
         let input = text(&case["text"]);

@@ -472,6 +472,10 @@ impl BrowserSocket for Outbox {
     fn principal(&self) -> Option<PrincipalRef> {
         self.0.under.principal()
     }
+
+    fn holder(&self) -> Option<String> {
+        self.0.under.holder()
+    }
 }
 
 #[cfg(test)]

@@ -34,6 +34,9 @@ use crate::serverconfig::UtermServerConfig;
 
 /// How many times a second each gateway may ask.
 const LOOKUPS_PER_S: f64 = 100.0;
+/// Said to a gateway whose pass may have been used before the start. The next one
+/// is good.
+const JUST_STARTED: &str = "the server has just started: try again in a moment";
 /// How often the keys of the open sockets are looked up again.
 pub(in crate::server) const RECHECK_EVERY: Duration = Duration::from_millis(500);
 
@@ -264,10 +267,15 @@ impl GatewayLogins {
             })
         });
         verified.map_err(|PassRefused { reason, said }| {
-            let answer = if reason == PassRefusal::Rate {
-                ApiError::detail(StatusCode::TOO_MANY_REQUESTS, "too many requests")
-            } else {
-                ApiError::unauthenticated()
+            let answer = match reason {
+                PassRefusal::Rate => {
+                    ApiError::detail(StatusCode::TOO_MANY_REQUESTS, "too many requests")
+                }
+                // A gateway ends the visit of whoever is not let in.
+                PassRefusal::BeforeStart => {
+                    ApiError::detail(StatusCode::SERVICE_UNAVAILABLE, JUST_STARTED)
+                }
+                _ => ApiError::unauthenticated(),
             };
             (said, reason.as_str(), answer)
         })

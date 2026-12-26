@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Provide.Uterm.Hub;
+using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Patterns;
 using Provide.Uterm.ServerAuth;
 
@@ -21,9 +22,13 @@ public sealed partial class UtermServer
     /// SERVER_FEATURES). <c>viewers.revoke.subject</c>: the viewer-revoke route
     /// honours a <c>{"subject": ...}</c> body; a server without it ignores the
     /// body and revokes every share viewer of the session, so a caller must not
-    /// send one blind.
+    /// send one blind. <c>sessions.previous</c>: a captured session that has ended can be
+    /// read, and with <c>sessions.previous.owner</c> an admin can give it an owner; listed
+    /// only where such sessions are kept.
     /// </summary>
-    internal static readonly IReadOnlyList<string> ServerFeatures = ["viewers.revoke.subject"];
+    internal static IReadOnlyList<string> ServerFeatures(UtermServerConfig config) => config.SessionPersistence.PreviousKeepDays > 0
+        ? ["viewers.revoke.subject", "sessions.previous", "sessions.previous.owner"]
+        : ["viewers.revoke.subject"];
 
     private IResult HandleHealth()
     {
@@ -38,9 +43,6 @@ public sealed partial class UtermServer
             }, statusCode: 503);
         }
 
-        var backend = string.IsNullOrEmpty(_deps.Config.ControlPlane.Backend)
-            ? "memory"
-            : _deps.Config.ControlPlane.Backend;
         var uptime = Math.Round((_clock.Wall() - _startTime) * 100) / 100;
         var active = _deps.Registry.ListWithDefinitions().Count;
         return Results.Json(new
@@ -52,8 +54,39 @@ public sealed partial class UtermServer
             version = _deps.Version,
             uptime_s = uptime,
             active_sessions = active,
-            control_plane_backend = backend,
-            features = ServerFeatures,
+            control_plane_backend = ControlPlaneBackend,
+            features = ServerFeatures(_deps.Config),
+        });
+    }
+
+    private string ControlPlaneBackend =>
+        string.IsNullOrEmpty(_deps.Config.ControlPlane.Backend) ? "memory" : _deps.Config.ControlPlane.Backend;
+
+    /// <summary>What is there after a restart, and what is not.</summary>
+    private IResult HandleDurability()
+    {
+        // Without a gateway there are no registered SSH keys, kept or not.
+        string[] keys = _gateways is null ? [] : ["ssh_keys"];
+        var keeps = ControlPlaneBackend == "sqlite";
+        string[] kept = keeps ? ["resume_tokens", .. keys] : [];
+        string[] lost =
+        [
+            "tunnel_tokens", "webhook_registrations", "fanout_groups", "approvals", "leases",
+            "live_session_arbitration", "session_registry_runtime_state", .. keeps ? [] : keys,
+        ];
+        return Results.Json(new
+        {
+            control_plane_backend = ControlPlaneBackend,
+            durable_state = kept,
+            process_local_state = lost,
+            ha_safe = false,
+            notes = new[]
+            {
+                "SQLite mode persists only the resume-token store" + (keys.Length > 0 ? " and the registered SSH keys." : " wired into the factory."),
+                "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
+                "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
+                "Run one active FastAPI control-plane instance, or use the durable backend for HA deployments.",
+            },
         });
     }
 

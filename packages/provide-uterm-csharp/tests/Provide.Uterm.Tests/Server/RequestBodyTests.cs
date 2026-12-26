@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Provide.Uterm.Audit;
+using Provide.Uterm.CaptureState;
 using Provide.Uterm.Gui;
 using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Tunnel;
@@ -26,9 +27,9 @@ public sealed class RequestBodyTests
 {
     private const string Corpus = "requestbodies_golden.json";
 
-    /// <summary>What the server has no room for: no login through PAM, no record of previous sessions.</summary>
+    /// <summary>What the server has no room for: no login through PAM, and on Windows none that has ended.</summary>
     private static bool IsHere(string path) =>
-        path != "/api/pam-events" && !path.StartsWith("/api/previous-sessions", StringComparison.Ordinal);
+        path != "/api/pam-events" && !(OperatingSystem.IsWindows() && path.StartsWith("/api/previous-sessions", StringComparison.Ordinal));
 
     public static TheoryData<string, string> Routes()
     {
@@ -38,12 +39,12 @@ public sealed class RequestBodyTests
             routes.Add(Text(route, "method")!, Text(route, "path")!);
         }
 
-        Assert.Equal(29, routes.Count);
+        Assert.Equal(OperatingSystem.IsWindows() ? 29 : 30, routes.Count);
         return routes;
     }
 
     /// <summary>A server with a session that has a worker and a console, and what it wrote into its audit log.</summary>
-    private sealed class World(C100Server server, ConcurrentQueue<IReadOnlyDictionary<string, object?>> audited) : IAsyncDisposable
+    private sealed class World(C100Server server, ConcurrentQueue<IReadOnlyDictionary<string, object?>> audited, DirectoryInfo folder) : IAsyncDisposable
     {
         internal C100Server Server => server;
 
@@ -58,10 +59,23 @@ public sealed class RequestBodyTests
         internal static async Task<World> StartAsync()
         {
             var audited = new ConcurrentQueue<IReadOnlyDictionary<string, object?>>();
+            var folder = Directory.CreateTempSubdirectory("uterm-bodies-");
+            var ended = Path.Combine(folder.FullName, "ended");
+            if (!OperatingSystem.IsWindows())
+            {
+                var store = new CaptureStateStore(ended, 7, 100);
+                store.Track(new() { SessionId = "pam-bob-capture-4-10", ConnectorType = "pty_capture", TenantId = "acme" }, "i");
+                store.KeepScreen("pam-bob-capture-4-10", "$", 80, 24, []);
+                await store.EndAsync("pam-bob-capture-4-10");
+            }
+
             var server = await C100Server.StartAsync(new()
             {
                 Configure = config =>
-                    config.Sessions = [new SessionDefinition { SessionId = "s1", ConnectorType = "shell", AutoStart = false, TenantId = "acme" }],
+                {
+                    config.Sessions = [new SessionDefinition { SessionId = "s1", ConnectorType = "shell", AutoStart = false, TenantId = "acme" }];
+                    config.SessionPersistence = new() { PreviousKeepDays = OperatingSystem.IsWindows() ? 0 : 7, StateDir = ended };
+                },
                 Deps = (config, hub) =>
                 {
                     config.Auth.Mode = "header";
@@ -72,7 +86,7 @@ public sealed class RequestBodyTests
             });
             Assert.True(server.Hub.Conn.RegisterWorker("s1", new RecordingWorker()));
             server.Hub.Registry.Get("s1")!.GraphicalSession = new MemoryGraphicalSession(6, 4);
-            return new World(server, audited);
+            return new World(server, audited, folder);
         }
 
         /// <summary>The path with the id of what has been made for each name in it.</summary>
@@ -99,6 +113,7 @@ public sealed class RequestBodyTests
         {
             Http.Dispose();
             await server.DisposeAsync();
+            folder.Delete(recursive: true);
         }
     }
 

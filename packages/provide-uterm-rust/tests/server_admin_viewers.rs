@@ -47,8 +47,10 @@ async fn closed(socket: &mut Socket) -> (u16, String) {
 async fn revoke(server: &TestServer, session: &str, token: &str, body: &str) -> Reply {
     let path = format!("/api/sessions/{session}/viewers/revoke");
     let bearer = format!("Bearer {token}");
-    // No content type: the reference reads the body whatever it is called.
-    let headers = [("Authorization", bearer.as_str())];
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+    ];
     server.raw("POST", &path, &headers, body).await
 }
 

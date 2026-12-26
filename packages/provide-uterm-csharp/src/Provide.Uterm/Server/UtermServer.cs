@@ -111,6 +111,10 @@ public sealed partial class UtermServer : IAsyncDisposable
         _deckMux = new DeckMuxPresence(new HubDeckMuxBroadcaster(_deps.Hub));
         _ushellWeb = UshellWebGuard.ClientFor(deps.Config.Security);
         _visits = WatchOver();
+        if (deps.Config.Auth.Gateways.Count > 0)
+        {
+            _gateways = new GatewayLogins(deps.Config, deps.ControlPlane, _clock, deps.Audit, TenantOf, deps.Hub.Log);
+        }
 
         deps.Hub.DecidesApproval = DecidesApproval;
         deps.Hub.TenantOf = TenantOf;
@@ -197,6 +201,7 @@ public sealed partial class UtermServer : IAsyncDisposable
     private void MapRoutes(WebApplication app)
     {
         app.MapGet("/api/health", HandleHealth).AllowAnonymous();
+        app.MapGet("/api/durability/capabilities", (Delegate)HandleDurability);
         app.MapGet("/healthz", () => Results.Json(new { status = "ok" })).AllowAnonymous();
         app.MapGet("/readyz", () => _ready
             ? Results.Json(new { status = "ready" })
@@ -268,6 +273,8 @@ public sealed partial class UtermServer : IAsyncDisposable
         MapSessionControlRoutes(app);
         // Share-viewer revocation (Go routes_viewers)
         MapViewerRoutes(app);
+        MapPreviousSessionRoutes(app);
+        MapGatewayRoutes(app);
         // Session webhooks (Go routes_webhooks)
         MapWebhookRoutes(app);
         // Fan-out groups (Go routes_fanout)

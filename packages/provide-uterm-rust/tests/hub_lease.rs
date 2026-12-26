@@ -562,17 +562,61 @@ async fn a_browser_that_left_gets_no_lease() {
 }
 
 #[tokio::test]
-async fn tunnel_workers_cannot_be_paused() {
+async fn a_tunnel_is_held_without_a_word_to_it() {
     let kit = lease_kit();
     let (conn, wire) = tunnel_worker();
     kit.hub.register_worker("w", &conn, true).await.unwrap();
     let (ws, _) = kit.browser("w", Role::Admin).await;
     let rest = kit.hub.try_acquire_rest_hijack("w", request("h")).await;
-    assert_eq!(rest, Err(HijackDenied::Unsupported));
+    assert!(rest.is_ok());
+    let release = kit.hub.release_rest_hijack_and_resume("w", "h").await;
+    assert!(release.unwrap().resume_sent);
     let dashboard = kit.hub.acquire_ws_hijack_and_pause("w", &ws).await;
-    assert_eq!(dashboard, Err(HijackDenied::Unsupported));
+    assert_eq!(dashboard, Ok(()));
+    assert!(kit.hub.release_ws_hijack("w", &ws).await.unwrap().released);
     assert!(wire.raw().is_empty());
     assert!(kit.hub.has_worker_socket("w"));
+}
+
+/// A lease taken in the moment in which another worker takes the first one's
+/// place holds for the one that is there afterwards.
+#[tokio::test]
+async fn whoever_comes_while_a_lease_is_taken_is_told_of_it() {
+    for by_rest in [true, false] {
+        let kit = lease_kit();
+        let (_, first) = kit.worker("w").await;
+        let (ws, _) = kit.browser("w", Role::Admin).await;
+        let gate = first.stall();
+        let hub = kit.hub.clone();
+        let taking = blocked(async move {
+            if by_rest {
+                let taken = hub.try_acquire_rest_hijack("w", request("h")).await;
+                taken.map(|_| ())
+            } else {
+                hub.acquire_ws_hijack_and_pause("w", &ws).await
+            }
+        })
+        .await;
+        let (conn, second) = worker();
+        let hub = kit.hub.clone();
+        let coming = blocked(async move { hub.register_worker("w", &conn, false).await }).await;
+        assert!(second.raw().is_empty());
+        gate.add_permits(1);
+        assert_eq!(taking.await.unwrap(), Ok(()));
+        assert!(!coming.await.unwrap().unwrap());
+
+        assert!(kit.hub.check_still_hijacked("w"));
+        for wire in [&first, &second] {
+            let told = wire.frames();
+            assert_eq!(told.len(), 1, "{told:?}");
+            assert_eq!(told[0]["action"], "pause");
+        }
+        first.take();
+        second.take();
+        kit.hub.force_release_hijack("w").await.unwrap();
+        assert!(first.raw().is_empty());
+        assert_eq!(second.frames()[0]["action"], "resume");
+    }
 }
 
 #[tokio::test]

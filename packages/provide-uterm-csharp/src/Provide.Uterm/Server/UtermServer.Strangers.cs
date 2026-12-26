@@ -82,6 +82,8 @@ public sealed partial class UtermServer
             req.Cookies[c.Key] = c.Value;
         }
 
-        return await _deps.Auth.AuthenticateAsync(req, ctx.RequestAborted).ConfigureAwait(false);
+        var principal = await _deps.Auth.AuthenticateAsync(req, ctx.RequestAborted).ConfigureAwait(false);
+        await FollowSignInAsync(ctx, principal).ConfigureAwait(false);
+        return principal;
     }
 }

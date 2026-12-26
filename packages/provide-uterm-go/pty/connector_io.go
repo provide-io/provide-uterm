@@ -11,22 +11,24 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"time"
 	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
+// lastOutputFor is how long a terminal that takes nothing more is still read for what its
+// program printed last.
+const lastOutputFor = 2 * time.Second
+
 // PollMessages returns a snapshot frame when new output has arrived since the
 // last poll, else nil. A hijack ("pause") hides nothing: its holder reads as well.
-// Only backpressure ("flow_pause") does. Port of
+// Only backpressure ("flow_pause") does, and only until the program has ended. Port of
 // PTYConnector.poll_messages.
 func (c *PTYConnector) PollMessages() []Frame {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.connected || c.master == nil || c.flowPaused {
-		return nil
-	}
-	if !c.dirty {
+	if c.master == nil || !c.dirty || c.flowPaused && c.connected {
 		return nil
 	}
 	c.dirty = false
@@ -60,7 +62,17 @@ func (c *PTYConnector) hasMaster(master *os.File) {
 	c.master = master
 	c.connected = true
 	c.keyboard = NewKeyboard(master, c.sessionID, func() {
-		// The PTY master flips to EIO/EPIPE the instant the child exits.
+		// The PTY master flips to EIO/EPIPE the instant the child exits. What it printed
+		// before is read first.
+		c.mu.Lock()
+		read := c.readDone
+		c.mu.Unlock()
+		if read != nil {
+			select {
+			case <-read:
+			case <-time.After(lastOutputFor):
+			}
+		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.master == master {

@@ -61,6 +61,7 @@ public sealed partial class UtermServer
             (string line) => Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server").Warn(line));
         UseFrameworkRefusalBodies(app);
         WatchOpenDoors(app);
+        JudgePasses(app);
         RefuseStrangers(app);
         MapRoutes(app);
         _app = app;
@@ -89,6 +90,7 @@ public sealed partial class UtermServer
             await _deps.Audit.ResumeAsync(chain, _deps.ControlPlane, cancellationToken).ConfigureAwait(false);
         }
 
+        StartCaptureState();
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         BaseAddress = app.Urls.FirstOrDefault();
         MarkReady();

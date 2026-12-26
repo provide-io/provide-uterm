@@ -10,12 +10,13 @@ mod server_support;
 mod server_ws_kit;
 
 use futures_util::SinkExt as _;
+use provide_uterm::hub::Clock as _;
 use provide_uterm::tunnelclient::{
     encode_frame, CHANNEL_CONTROL, CHANNEL_DATA, CHANNEL_HTTP, FLAG_DATA,
 };
 use serde_json::{json, Value};
 use server_support::{golden, WORKER_TOKEN};
-use server_ws_kit::{browser, eventually, hub, Peer, Setup};
+use server_ws_kit::{browser, events, eventually, hub, Peer, Setup};
 use tokio_tungstenite::tungstenite::Message;
 
 /// A message with `payload` for a tunnel's `channel`, or for a worker's control
@@ -106,9 +107,12 @@ async fn one_bad_frame_ends_nothing() {
     assert!(differ.is_empty(), "{differ:#?}");
 }
 
-/// What a viewer is shown of the output of a tunnel, in one piece.
-async fn output_of(corpus: &Value, row: &Value) -> String {
-    let server = Setup::new().start().await;
+/// What a viewer is shown of the output of a tunnel, in one piece, and what the
+/// events keep of it.
+async fn output_of(corpus: &Value, row: &Value) -> (String, String) {
+    let chars = usize::try_from(corpus["event_chars"].as_u64().unwrap()).unwrap();
+    let setup = Setup::new().hub(move |hub| hub.max_event_data_chars = chars);
+    let server = setup.start().await;
     let agent = server.websocket("/tunnel/s", WORKER_TOKEN).await.unwrap();
     let mut agent = Peer::new(agent);
     let hub = hub(&server);
@@ -147,20 +151,27 @@ async fn output_of(corpus: &Value, row: &Value) -> String {
         }
         shown += frame["data"].as_str().unwrap();
     }
+    let events = events(&server, "s").into_iter();
+    let kept = events.filter(|(kind, _)| kind == "term");
+    let kept: String = kept
+        .map(|(_, data)| data["data"].as_str().unwrap().to_owned())
+        .collect();
+    let kept = kept.trim_end_matches(still_here).to_owned();
+    drop((agent, viewer));
     server.stop().await;
-    shown
+    (shown, kept)
 }
 
 #[tokio::test]
 async fn a_character_may_begin_in_one_frame_and_end_in_the_next() {
     let corpus = golden("workerframes");
     let rows = corpus["tunnel_data"].as_array().unwrap();
-    assert_eq!(rows.len(), 23);
+    assert_eq!(rows.len(), 27);
     let mut differ = Vec::new();
     for row in rows {
-        let shown = output_of(&corpus, row).await;
-        if row["shown"] != shown {
-            differ.push(format!("{}: {shown:?} for {}", row["name"], row["shown"]));
+        let (shown, kept) = output_of(&corpus, row).await;
+        if row["shown"] != shown || row["kept"] != kept {
+            differ.push(format!("{}: {shown:?} {kept:?} for {row}", row["name"]));
         }
     }
     assert!(differ.is_empty(), "{differ:#?}");
@@ -196,5 +207,55 @@ async fn an_inactive_connection_is_told_why() {
             drop((viewer, second));
             server.stop().await;
         }
+    }
+}
+
+/// What keeps a session that nobody watches from being disconnected.
+#[tokio::test]
+async fn what_counts_as_activity() {
+    let corpus = golden("workerframes");
+    let rows = corpus["activity"].as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    for row in rows {
+        let (setup, clock) = Setup::new().manual_clock();
+        clock.set_monotonic(5.0);
+        let server = setup.start().await;
+        let hub = hub(&server);
+        let (mut viewer, _) = browser(&server, "s", &server.tokens.operator).await;
+
+        let is_tunnel = row["door"] == "tunnel";
+        let path = if is_tunnel {
+            "/tunnel/s"
+        } else {
+            "/ws/worker/s/term"
+        };
+        clock.set_monotonic(6.0);
+        let agent = server.websocket(path, WORKER_TOKEN).await.unwrap();
+        let mut agent = Peer::new(agent);
+        viewer.until("worker_connected").await;
+        if let Some(sent) = row["sent"].as_str() {
+            clock.set_monotonic(7.0);
+            // What comes behind it is told to the viewer, and is no activity.
+            let messages = if is_tunnel {
+                let open = r#"{"type":"open","input_mode":"open"}"#;
+                let sent = hex::decode(sent).unwrap();
+                [
+                    Message::Binary(sent.into()),
+                    framed(Some(CHANNEL_CONTROL), open),
+                ]
+            } else {
+                let hello = r#"{"type":"worker_hello","input_mode":"open"}"#;
+                [Message::Text(sent.into()), framed(None, hello)]
+            };
+            for message in messages {
+                agent.socket.send(message).await.unwrap();
+            }
+            viewer.until("hijack_state").await;
+        }
+        let state = hub.registry().get("s").unwrap();
+        let counts = state.last_activity_at >= clock.monotonic();
+        assert_eq!(json!(counts), row["counts"], "{row}");
+        drop((agent, viewer));
+        server.stop().await;
     }
 }

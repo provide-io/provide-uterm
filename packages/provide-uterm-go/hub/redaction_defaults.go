@@ -38,13 +38,14 @@ const patSlackToken = `\bxox[abeprs]-(?:[0-9]+-){2,}[A-Za-z0-9-]{20,}\b`
 // Generic shapes.
 const (
 	// JSON Web Token — three base64url segments joined by dots, redacted only
-	// when the header decodes plausibly (leading eyJ).
-	patJWT = `\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b`
+	// when the header decodes plausibly (leading eyJ). A header holds a "-" for each "~"
+	// or ">" at most, so real ones have next to none.
+	patJWT = `\beyJ[A-Za-z0-9_-][A-Za-z0-9_]*(?:-[A-Za-z0-9_]*){0,32}\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b`
 
-	// SSH/PEM private key block — the BEGIN/END marker pair as one region.
+	// SSH/PEM private key block — from the BEGIN marker to its END, or to the end of
+	// the text if the block is cut off.
 	patPEMPrivateKey = `-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----` +
-		`[\s\S]+?` +
-		`-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----`
+		`(?:[\s\S]*?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|[\s\S]*)`
 
 	// Authorization: Bearer <token> HTTP header.
 	patBearerHeader = `(?i:\bauthorization\s*:\s*bearer\s+([A-Za-z0-9._\-+/=]+))`

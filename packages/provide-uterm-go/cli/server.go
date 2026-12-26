@@ -203,6 +203,7 @@ func buildServerFromConfig(
 		telemetry = telemetryWebhook
 	}
 	registry := NewSessionRegistry(cfg)
+	registry.SetUshellWeb(server.UshellWeb(cfg.Security, guard))
 	engine, err := bootstrap.New(controlPlaneConfig(cfg))
 	if err != nil {
 		return nil, err
@@ -304,7 +305,7 @@ func buildServerFromConfig(
 	webhooks := webhookManagerFor(cfg, bus, tunnelStore, clock, metrics, logger, guard)
 	registry.SetWebhooks(webhooks)
 
-	pam := server.NewPamIntegration(cfg.Pam, registry, guard, logger)
+	pam := server.NewPamIntegration(cfg.Pam, registry, h, guard, logger)
 	pam.OnMetric = metrics.Inc
 
 	srv, err := newServer(server.Deps{

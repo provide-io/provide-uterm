@@ -302,7 +302,10 @@ async fn events_come_in_over_http_too() {
     assert!(server.registry.definition("pam-ada-3").await.is_none());
 
     let bearer = format!("Bearer {relay}");
-    let headers = [("Authorization", bearer.as_str())];
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+    ];
     for (body, status, answer) in [
         ("", 400, json!({"error": "invalid_json"})),
         ("[]", 400, json!({"error": "invalid_json"})),

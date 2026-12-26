@@ -8,8 +8,12 @@ package hub
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/redaction"
 )
@@ -337,55 +341,81 @@ func TestGetLastSnapshotRedactsRealSecret(t *testing.T) {
 
 // --- differential parity vs Python StreamRedactor -------------------------
 
-type parityCase struct {
-	Input            string `json:"input"`
-	ExpectedGoSubset string `json:"expected_go_subset"`
-	FullPython       string `json:"full_python"`
+// TestStreamRedactionCorpus replays stream_redaction_golden: the rules that ship, and what
+// each set of rules makes of a text.
+func TestStreamRedactionCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/stream_redaction_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct{ Input, Output string }
+	var corpus struct {
+		DefaultRules []RedactionRule `json:"default_rules"`
+		Default      []row
+		CustomRules  []RedactionRule `json:"custom_rules"`
+		Custom       []row
+		UniformRules []RedactionRule `json:"uniform_rules"`
+		Uniform      []row
+		Empty        []row
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	shipped := DefaultRules()
+	for i := range corpus.DefaultRules { // Python escapes the quotes
+		corpus.DefaultRules[i].Pattern = strings.ReplaceAll(corpus.DefaultRules[i].Pattern, `\"`, `"`)
+	}
+	if !slices.Equal(shipped, corpus.DefaultRules) {
+		t.Errorf("the rules are\n%q, want\n%q", shipped, corpus.DefaultRules)
+	}
+	for _, set := range []struct {
+		name  string
+		rules []RedactionRule
+		rows  []row
+	}{
+		{"default", shipped, corpus.Default}, {"custom", corpus.CustomRules, corpus.Custom},
+		{"uniform", corpus.UniformRules, corpus.Uniform}, {"empty", nil, corpus.Empty},
+	} {
+		if len(set.rows) == 0 {
+			t.Errorf("%s has no rows", set.name)
+		}
+		redactor := NewStreamRedactor(set.rules)
+		for _, row := range set.rows {
+			if got := redactor.Redact(row.Input); got != row.Output {
+				t.Errorf("%s: %q becomes %q, want %q", set.name, row.Input, got, row.Output)
+			}
+		}
+	}
 }
 
-// TestStreamRedactorPythonParity drives a corpus through the Go StreamRedactor
-// with the built-in DefaultRules and asserts the output matches the Python
-// StreamRedactor's. FullPython is the Python engine with every default rule;
-// ExpectedGoSubset is the same engine restricted to the rules without a
-// lookahead, which is all Go once honoured. The three generic rules
-// (password/api_key/token) end in a lookahead, which Go now honours, so Go
-// matches the full set; the corpus must still exercise both kinds of rule.
-//
-// Golden regenerated with:
-//
-//	uv run python scratchpad/gen_redaction_golden.py > hub/testdata/redaction_parity.json
-func TestStreamRedactorPythonParity(t *testing.T) {
-	raw, err := os.ReadFile("testdata/redaction_parity.json")
-	if err != nil {
-		t.Fatalf("read golden: %v", err)
-	}
-	var golden struct {
-		Cases []parityCase `json:"cases"`
-	}
-	if err := json.Unmarshal(raw, &golden); err != nil {
-		t.Fatalf("parse golden: %v", err)
-	}
-	if len(golden.Cases) == 0 {
-		t.Fatal("golden has no cases")
-	}
-	r := NewStreamRedactor(DefaultRules())
-	sawShared, sawLookahead := false, false
-	for i, c := range golden.Cases {
-		got := r.Redact(c.Input)
-		if got != c.FullPython {
-			t.Fatalf("case %d %q: go=%q python=%q", i, c.Input, got, c.FullPython)
+// growth is how much longer do takes for four times the text: the least of what a few
+// tries say, for a machine with other work to do makes one of them long.
+func growth(do func(string), text string) float64 {
+	quickest := func(text string) time.Duration {
+		best := time.Hour
+		for range 5 {
+			began := time.Now()
+			do(text)
+			best = min(best, time.Since(began))
 		}
-		switch {
-		case c.ExpectedGoSubset != c.FullPython:
-			sawLookahead = true // only a lookahead rule redacted this
-		case c.ExpectedGoSubset != c.Input:
-			sawShared = true
+		return best
+	}
+	least := math.Inf(1)
+	for try := 0; try < 5 && least > 6; try++ {
+		least = min(least, float64(quickest(strings.Repeat(text, 4)))/float64(quickest(text)))
+	}
+	return least
+}
+
+// What nearly is a secret, over and over, costs no more than its length.
+func TestRedactionTakesAsLongAsTheTextIs(t *testing.T) {
+	redactor := NewStreamRedactor(DefaultRules())
+	for _, almost := range []string{
+		"-----BEGIN PRIVATE KEY-----\n", "eyJ-", "eyJa.", "eyJa.eyJ", "password password ", "aws_secret_access_key=", // pragma: allowlist secret
+		"token=", "xoxb-1-", "authorization: ", "gho_",
+	} {
+		if times := growth(func(text string) { redactor.Redact(text) }, strings.Repeat(almost, 1<<12/len(almost))); times > 8 {
+			t.Errorf("%q: four times the text takes %.1f times as long", almost, times)
 		}
-	}
-	if !sawShared {
-		t.Fatal("corpus must exercise at least one rule without a lookahead")
-	}
-	if !sawLookahead {
-		t.Fatal("corpus must exercise at least one lookahead rule")
 	}
 }

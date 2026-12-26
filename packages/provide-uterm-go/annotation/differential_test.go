@@ -7,8 +7,13 @@ package annotation
 
 import (
 	"encoding/json"
+	"maps"
+	"math"
 	"os"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 // Differential test: replay the Python-built corpus through the Go port and
@@ -130,6 +135,98 @@ func TestDifferentialMasks(t *testing.T) {
 	for _, c := range g.Masks.Cases {
 		if got := MaskSecrets(c.Text); got != c.Masked {
 			t.Errorf("MaskSecrets(%q) = %q, want %q", c.Text, got, c.Masked)
+		}
+	}
+}
+
+// TestAnnotationCorpus replays the corpus that all ports share: the rules that ship, and
+// what they find in a chunk and in a stream of them.
+func TestAnnotationCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/annotation_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Rules []map[string]any
+		Scans []struct {
+			Name, Text  string
+			EventType   string `json:"event_type"`
+			MatchEnd    int    `json:"match_end"`
+			Annotations []map[string]any
+		}
+		Streams []struct {
+			Name  string
+			Steps []struct {
+				Chunk       string
+				Annotations []map[string]any
+			}
+		}
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if len(corpus.Rules) == 0 || len(corpus.Scans) == 0 || len(corpus.Streams) == 0 {
+		t.Fatal("a section is empty")
+	}
+	shipped := []map[string]any{}
+	for _, rule := range BuiltinRules {
+		shipped = append(shipped, map[string]any{
+			"rule_id": rule.RuleID, "label": rule.Label, "pattern": rule.Pattern.String(), "severity": rule.Severity,
+			"description_template": rule.DescriptionTemplate, "category": rule.Category,
+			"event_types": slices.Sorted(maps.Keys(rule.EventTypes)),
+		})
+	}
+	if got, want := canonicalJSON(t, shipped), canonicalJSON(t, corpus.Rules); got != want {
+		t.Errorf("the rules are\n%s, want\n%s", got, want)
+	}
+	for _, scan := range corpus.Scans {
+		found, end := NewPatternDetector(nil).Scan(scan.EventType, scan.Text, 7)
+		if got, want := canonicalJSON(t, annsToDicts(found)), canonicalJSON(t, scan.Annotations); got != want || end != scan.MatchEnd {
+			t.Errorf("%s: found %s to %d, want %s to %d", scan.Name, got, end, want, scan.MatchEnd)
+		}
+	}
+	for _, stream := range corpus.Streams {
+		detector := NewStreamingDetector(NewPatternDetector(nil), 0)
+		for i, step := range stream.Steps {
+			got, want := canonicalJSON(t, annsToDicts(detector.Detect("read", step.Chunk, i))), canonicalJSON(t, step.Annotations)
+			if got != want {
+				t.Errorf("%s, %d: found %s, want %s", stream.Name, i, got, want)
+			}
+		}
+	}
+}
+
+// growth is how much longer do takes for four times the text: the least of what a few
+// tries say, for a machine with other work to do makes one of them long.
+func growth(do func(string), text string) float64 {
+	quickest := func(text string) time.Duration {
+		best := time.Hour
+		for range 5 {
+			began := time.Now()
+			do(text)
+			best = min(best, time.Since(began))
+		}
+		return best
+	}
+	least := math.Inf(1)
+	for try := 0; try < 5 && least > 6; try++ {
+		least = min(least, float64(quickest(strings.Repeat(text, 4)))/float64(quickest(text)))
+	}
+	return least
+}
+
+// What nearly is something to find, over and over, costs no more than its length.
+func TestScansTakeAsLongAsTheTextIs(t *testing.T) {
+	detector := NewPatternDetector(nil)
+	for _, almost := range []string{"eyJ-", "eyJa.", "-----BEGIN PRIVATE KEY-----\n", "-----BEGIN A", "curl ", "wget ", "://a:", "ssh a", " -u"} { // pragma: allowlist secret
+		text := strings.Repeat(almost, 1<<12/len(almost))
+		for name, do := range map[string]func(string){
+			"mask": func(text string) { MaskSecrets(text) },
+			"scan": func(text string) { detector.Scan("read", text, 0) },
+		} {
+			if times := growth(do, text); times > 8 {
+				t.Errorf("%s of %q: four times the text takes %.1f times as long", name, almost, times)
+			}
 		}
 	}
 }

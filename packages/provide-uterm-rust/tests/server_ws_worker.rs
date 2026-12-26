@@ -276,9 +276,14 @@ async fn a_new_connection_replaces_the_old() {
     old.action("pause").await;
     assert_eq!(admin.until("hijack_state").await["owner"], "me");
 
-    let mut new = worker(&server, "s").await;
-    // The new process is not paused, so nobody holds it.
-    assert_eq!(admin.until("hijack_state").await["hijacked"], false);
+    let socket = server.websocket("/ws/worker/s/term", WORKER_TOKEN).await;
+    let mut new = Peer::new(socket.unwrap());
+    // The new process is held as the old one was, and learns that first of all.
+    let first = new.next().await;
+    assert_eq!(
+        (&first["action"], &first["owner"]),
+        (&json!("pause"), &json!("dashboard"))
+    );
     // The old one says nothing, and is told at once all the same.
     let reason = "another connection of this worker took over".to_owned();
     assert_eq!(old.end().await, Some((4409, reason)));

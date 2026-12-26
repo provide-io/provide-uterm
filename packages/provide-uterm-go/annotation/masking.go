@@ -20,9 +20,11 @@ const SecretMarker = "[SECRET]"
 // receives MaskSecrets(fullMatch) cut to 80 code points -- masked FIRST, so the
 // cut cannot leave the head of a credential behind. Each mask has three groups,
 // kept prefix / secret / kept suffix, and every non-overlapping match, left to
-// right, becomes prefix + SecretMarker + suffix. The patterns use ASCII-only
-// classes, no \s or (?i), and no lookaround, so RE2, CPython, ECMAScript and
-// .NET agree on every input. Detection and MatchKey are unaffected.
+// right, becomes prefix + SecretMarker + suffix. A match in which the secret has no
+// part stays as it is: it is there for engines that would read the same text again.
+// The patterns use ASCII-only classes, no \s or (?i), and no lookaround, so RE2,
+// CPython, ECMAScript and .NET agree on every input. Detection and MatchKey are
+// unaffected.
 var SecretMaskPatterns = []string{
 	`([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][ \t]*:[ \t]*)([^'"\r\n]+)()`,
 	`((?:[Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc])[ \t\n\r\f\v]+)([^ \t\n\r\f\v'"]+)()`,
@@ -34,8 +36,8 @@ var SecretMaskPatterns = []string{
 	`(://)([^/ \t\n\r\f\v@:'"]*:[^/ \t\n\r\f\v@'"]*)(@)`,
 	`()(AKIA[0-9A-Z]{12,})()`,
 	`()(gh[psourx]_[A-Za-z0-9_]{8,})()`,
-	`()(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)()`,
-	`(-----BEGIN[ \t]+[A-Z ]*PRIVATE KEY-----)([^-]+)()`,
+	`()(eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)()|eyJ[A-Za-z0-9_-]+`,
+	`(-----BEGIN[ \t]+(?:[A-Z][A-Z ]*)?PRIVATE KEY-----)([^-]+)()`,
 }
 
 var secretMasks = compileMasks(SecretMaskPatterns)
@@ -68,6 +70,9 @@ func maskOne(mask *regexp.Regexp, text string) string {
 	for _, loc := range locs {
 		// loc[4], loc[5] bound the secret group; the prefix and suffix around
 		// it are kept as they are.
+		if loc[4] < 0 {
+			continue
+		}
 		b.WriteString(text[last:loc[4]])
 		b.WriteString(SecretMarker)
 		last = loc[5]
