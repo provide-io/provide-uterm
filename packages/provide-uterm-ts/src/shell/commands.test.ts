@@ -104,7 +104,7 @@ describe("help", () => {
     expect(rest).toEqual(others);
     const same = (text = "") => text.split("\r\n").filter((line) => !/Supports PNG|Requires/.test(line));
     expect(same(ours)).toEqual(same(theirs));
-    expect(ours).toContain("Supports PNG, APNG and GIF.\r\n");
+    expect(ours).toContain("Supports PNG, JPEG, GIF, APNG, WebP, BMP and TIFF.\r\n");
   });
 });
 
