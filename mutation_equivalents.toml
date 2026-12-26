@@ -1465,7 +1465,7 @@ token: no input distinguishes them."""
 # ---------------------------------------------------------------------------
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_browser.x_dispatch_browser_event__mutmut_188"
+mutant = "provide.uterm.server.bridge.routes.websockets_browser.x_dispatch_browser_event__mutmut_193"
 reason = """`_fo_is_admin = False` in the fan-out authz `except Exception:` handler ->
 `= None`. Its only later use is `if not _fo_is_admin:`, and `not None` is
 `not False`, so the rejection path is identical."""
