@@ -131,8 +131,11 @@ that waits for events or for the screen, and a lease taken over HTTP.
   the owner or the visibility of the session changes, and when an API key is
   revoked; at the moment when the link or the API key expires; and every 60
   seconds, which is how a policy engine that has changed its mind is heard.
-  Nothing more is sent, and nothing more is read, before a change that is known
-  was judged. SSH keys are looked up every second (`docs/ard-ssh-gateway-login.md`).
+  What is open goes on until there is a verdict, which is at once unless a policy
+  engine has to be asked, and then when it answers. After the verdict nothing
+  more is sent or read. Whoever is only just being let in when something changes
+  gets nothing before they are judged by it. SSH keys are looked up every second
+  (`docs/ard-ssh-gateway-login.md`).
 - Whoever has no right left is closed: with **4410** `viewer access revoked` if
   it was a link that gave it, after which a browser does not come back, else
   with **4403**. Whoever has less than before, a lower role or only the sight of
