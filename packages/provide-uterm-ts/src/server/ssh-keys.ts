@@ -12,7 +12,7 @@
  * Port of the Python module `provide.uterm.server.ssh_keys`.
  */
 
-import type { ControlPlane, SshKeyRecord, Transaction } from "../controlplane/index.ts";
+import { type ControlPlane, type SshKeyRecord, type Transaction, transact } from "../controlplane/index.ts";
 import { ANONYMOUS_SUBJECT, type ServerPrincipal } from "../serverauth/index.ts";
 import type { PublicKey } from "../sshlogin/index.ts";
 import { highestRole } from "./authorization.ts";
@@ -99,6 +99,9 @@ const ownerOf = ({ tenant_id: tenant, subject_id: subjectId }: ServerPrincipal) 
   subjectId,
 });
 
+/** A key that somebody asks for, and why it opens nothing if it does not: it may not be there at all. */
+type KeyFound = { record: SshKeyRecord; refused: undefined } | { record: SshKeyRecord | undefined; refused: KeyEnd };
+
 /** The registered keys of one server. */
 export class SshKeys {
   readonly #plane: ControlPlane;
@@ -120,23 +123,9 @@ export class SshKeys {
    * Do `work` when nothing else is being done.
    *
    * One at a time, or two that count the same keys would both find room.
-   *
-   * @param isChange Whether what it wrote is to stay.
    */
-  #alone<T>(isChange: boolean, work: (tx: Transaction) => Promise<T>): Promise<T> {
-    const run = async () => {
-      const tx = await this.#plane.begin();
-      try {
-        const result = await work(tx);
-        if (isChange) {
-          await tx.commit();
-        }
-        return result;
-      } finally {
-        await tx.rollback();
-      }
-    };
-    const done = this.#before.then(run);
+  #alone<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {
+    const done = this.#before.then(() => transact(this.#plane, work));
     this.#before = done.catch(() => undefined);
     return done;
   }
@@ -182,7 +171,7 @@ export class SshKeys {
       tenantId: tenantId ?? undefined,
       ...holder,
     };
-    await this.#alone(true, async ({ sshKeys }) => {
+    await this.#alone(async ({ sshKeys }) => {
       if ((await sshKeys.getSshKey(record.fingerprint)) !== undefined) {
         throw new SshKeyTakenError();
       }
@@ -202,12 +191,12 @@ export class SshKeys {
   listFor(principal: ServerPrincipal, asAdmin: boolean): Promise<SshKeyRecord[]> {
     const owner = ownerOf(principal);
     const everybody = owner.tenantId === undefined ? undefined : { tenantId: owner.tenantId };
-    return this.#alone(false, ({ sshKeys }) => sshKeys.listSshKeys(asAdmin ? everybody : owner));
+    return this.#alone(({ sshKeys }) => sshKeys.listSshKeys(asAdmin ? everybody : owner));
   }
 
   /** Remove a key that is `principal`'s own or, `asAdmin`, one that they answer for; nothing if there is none. */
   remove(fingerprint: string, principal: ServerPrincipal, asAdmin: boolean): Promise<SshKeyRecord | undefined> {
-    return this.#alone(true, async ({ sshKeys }) => {
+    return this.#alone(async ({ sshKeys }) => {
       const record = await sshKeys.getSshKey(fingerprint);
       if (record === undefined) {
         return undefined;
@@ -223,23 +212,20 @@ export class SshKeys {
   }
 
   /** The key, if it opens something now, or why it does not. With `use` it is written down that it was used. */
-  lookUp(
-    fingerprint: string,
-    use: boolean,
-  ): Promise<{ record: SshKeyRecord | undefined; refused: KeyEnd | undefined }> {
-    return this.#alone(use, async ({ sshKeys }) => {
+  lookUp(fingerprint: string, use: boolean): Promise<KeyFound> {
+    return this.#alone(async ({ sshKeys }) => {
       const record = await sshKeys.getSshKey(fingerprint);
-      const refused = this.whyRefused(record);
-      if (use && record !== undefined && refused === undefined) {
-        await sshKeys.updateSshKey({ ...record, lastUsedAt: this.#now() });
+      const found = { record, refused: this.whyRefused(record) } as KeyFound;
+      if (use && found.refused === undefined) {
+        await sshKeys.updateSshKey({ ...found.record, lastUsedAt: this.#now() });
       }
-      return { record, refused };
+      return found;
     });
   }
 
   /** The keys that are there of those with these fingerprints. */
   lookUpAll(fingerprints: Iterable<string>): Promise<ReadonlyMap<string, SshKeyRecord>> {
-    return this.#alone(false, async ({ sshKeys }) => {
+    return this.#alone(async ({ sshKeys }) => {
       const found = new Map<string, SshKeyRecord>();
       for (const fingerprint of fingerprints) {
         const record = await sshKeys.getSshKey(fingerprint);
@@ -267,7 +253,7 @@ export class SshKeys {
     if (last?.role === role && now < last.at + SEEN_EVERY_S) {
       return;
     }
-    await this.#alone(true, async ({ sshKeys }) => {
+    await this.#alone(async ({ sshKeys }) => {
       for (const record of await sshKeys.listSshKeys(ownerOf(principal))) {
         const isPersons = record.expiresAt === undefined;
         await sshKeys.updateSshKey({

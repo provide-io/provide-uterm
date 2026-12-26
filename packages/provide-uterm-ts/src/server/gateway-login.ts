@@ -159,7 +159,7 @@ export class GatewayLogins {
   async admit(knock: Knock): Promise<GatewayLogin | null> {
     const said = this.#verified(knock);
     const { record, refused } = await this.keys.lookUp(said.fingerprint, said.door === "open");
-    if (record === undefined || refused !== undefined) {
+    if (refused !== undefined) {
       this.#write("gateway.refused", said, record, knock.peer, { reason: refused });
       if (said.door === "key") {
         return null;
@@ -246,11 +246,9 @@ export class GatewayLogins {
     }
   }
 
-  /** End what was opened with keys that would not open it now, or with this one of them. */
-  async recheck(fingerprint?: string): Promise<void> {
-    const logins = [...this.#open.keys()].filter(
-      ({ record }) => fingerprint === undefined || record.fingerprint === fingerprint,
-    );
+  /** End what was opened with keys that would not open it now. */
+  async recheck(): Promise<void> {
+    const logins = [...this.#open.keys()];
     if (logins.length === 0) {
       return;
     }

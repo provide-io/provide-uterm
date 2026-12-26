@@ -10,13 +10,16 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { type SshKeyRecord, transact } from "../controlplane/index.ts";
+import type { GatewayPass } from "../sshlogin/index.ts";
 import { FINGERPRINT, KEY_LINES, serveGateways, testGateway } from "../testing/gateway.ts";
 import { must } from "../testing/golden.ts";
 import { recording } from "../testing/recording-logger.ts";
 import { ask, converse, NOW } from "../testing/served.ts";
 import { as, built } from "../testing/sharing.ts";
 import { type FakeSocket, settled } from "../testing/socket-harness.ts";
-import { LOOKUPS_PER_S } from "./gateway-login.ts";
+import { gatewayPrincipal, KnockRefusedError, LOOKUPS_PER_S } from "./gateway-login.ts";
+import { gatewayLoginsOf } from "./gateways.ts";
 import { serveApp } from "./node-http.ts";
 
 const ALICE = as("alice", "operator");
@@ -56,6 +59,33 @@ describe("a gateway", () => {
     const refused = (await server.app.upgrade(upgrade)) as Response;
     expect([refused.status, refused.headers.get("www-authenticate")]).toEqual([401, "Bearer"]);
     expect(events("gateway_login_refused")).toEqual([{ status: 401, surface: "ws" }]);
+  });
+
+  it("is told of no challenge when it asks and does not connect", async () => {
+    const { logger, events } = recording();
+    const server = serveGateways([testGateway()], {}, { logger });
+    const url = "http://127.0.0.1/api/gateway/sessions";
+    const refused = await server.app.handle(new Request(url, { headers: testGateway().pass("sessions") }));
+    expect([refused.status, refused.headers.get("www-authenticate")]).toEqual([401, null]);
+    expect(events("gateway_login_refused")).toEqual([{ status: 401, surface: "http" }]);
+    expect(events("audit_event").map((event) => event.source_ip)).toEqual([""]);
+  });
+
+  it("is refused by an error that says how", () => {
+    expect(new KnockRefusedError(429)).toMatchObject({ status: 429, message: "refused with 429" });
+  });
+
+  it("brings a person with all that their role may do, and none of one session alone", () => {
+    const record = { fingerprint: FINGERPRINT, subjectId: "alice", tenantId: "red" } as SshKeyRecord;
+    expect(gatewayPrincipal({ said: { gateway: "office" } as GatewayPass, record, role: "viewer" })).toEqual({
+      subject_id: "alice",
+      tenant_id: "red",
+      roles: new Set(["viewer"]),
+      scopes: new Set(["*"]),
+      claims: { gateway: "office", ssh_key: FINGERPRINT },
+      admin_session_scope: null,
+      gateway: "office",
+    });
   });
 
   it("opens no other socket than a terminal", async () => {
@@ -134,8 +164,32 @@ describe("an open terminal", () => {
     await stays.leave();
     looked.mockClear();
     vi.advanceTimersByTime(5000);
+    await settled();
     expect(looked).not.toHaveBeenCalled();
     await stop();
+  });
+
+  it("ends when its key has become another one's, whatever they have in common", async () => {
+    const office = testGateway();
+    const { logger, events } = recording();
+    const { server, app } = built(() => serveGateways([office], {}, { logger }));
+    for (const change of [{ subjectId: "bob" }, { tenantId: "blue" }, { createdAt: NOW - 1 }]) {
+      await ask(server, "POST", "/api/ssh-keys", KEY, ALICE);
+      const pass = office.pass("open", { sessionId: "s1" });
+      const socket = (await converse(server, "/ws/browser/s1/term", pass)) as FakeSocket;
+      await settled();
+      await transact(app.controlPlane, async ({ sshKeys }) => {
+        const record = must(await sshKeys.getSshKey(FINGERPRINT), "the key");
+        await sshKeys.deleteSshKey(FINGERPRINT);
+        await sshKeys.addSshKey({ ...record, ...change });
+      });
+      await gatewayLoginsOf(app)?.recheck();
+      expect(socket.closed).toEqual({ code: 4403, reason: "this SSH key was removed" });
+      await socket.leave();
+      await transact(app.controlPlane, ({ sshKeys }) => sshKeys.deleteSshKey(FINGERPRINT));
+    }
+    const closed = events("audit_event").filter(({ action }) => action === "gateway.closed");
+    expect(closed.map(({ source_ip }) => source_ip)).toEqual(["", "", ""]);
   });
 
   it("stays while its key cannot be looked up, but not for ever", async () => {
@@ -195,6 +249,19 @@ describe("the keys", () => {
     await expect(ask(server, "POST", "/api/ssh-keys", KEY, ALICE)).rejects.toThrow("disk full");
   });
 
+  it("are looked after by nobody where there is no gateway", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const { logger, lines } = recording();
+    const server = serveGateways([], {}, { logger });
+    const stop = await server.app.start();
+    lines.length = 0;
+    vi.advanceTimersByTime(5000);
+    await settled();
+    expect((await ask(server, "GET", "/api/sessions", undefined, ALICE)).status).toBe(200);
+    expect(lines.filter(({ level }) => level === "error" || level === "warn")).toEqual([]);
+    await stop();
+  });
+
   it("are listed for one question that can be answered with yes or no", async () => {
     const server = serveGateways([testGateway()]);
     await ask(server, "POST", "/api/ssh-keys", KEY, ALICE);
@@ -216,7 +283,8 @@ describe("the keys", () => {
 
   it("are added by an object, and removed by a fingerprint however its slashes are written", async () => {
     const server = serveGateways([testGateway()]);
-    expect((await ask(server, "POST", "/api/ssh-keys", "[]", ALICE)).status).toBe(422);
+    const { status, body } = await ask(server, "POST", "/api/ssh-keys", "[]", ALICE);
+    expect([status, body]).toEqual([422, { detail: "request body must be a JSON object" }]);
     for (const path of [FINGERPRINT, encodeURIComponent(FINGERPRINT)]) {
       await ask(server, "POST", "/api/ssh-keys", KEY, ALICE);
       const { status, body } = await ask(server, "DELETE", `/api/ssh-keys/${path}`, undefined, ALICE);

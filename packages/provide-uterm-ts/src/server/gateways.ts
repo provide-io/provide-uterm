@@ -85,9 +85,13 @@ export async function admitThroughGateway(
   nobody: ServerPrincipal,
 ): Promise<Admitted | Response | undefined> {
   const logins = gatewayLoginsOf(app);
+  const sent = headers.get("authorization");
+  if (logins === undefined || sent === null) {
+    return undefined;
+  }
   // Two headers of the name are joined by now. No credentials hold a comma.
-  const authorization = headers.get("authorization")?.split(", ") ?? [];
-  if (logins === undefined || !carriesPass(authorization)) {
+  const authorization = sent.split(", ");
+  if (!carriesPass(authorization)) {
     return undefined;
   }
   try {

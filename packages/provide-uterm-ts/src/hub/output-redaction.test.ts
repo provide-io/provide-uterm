@@ -20,6 +20,7 @@ import {
   MessageRouter,
   type OutputRules,
   type RouterHubCallbacks,
+  redactEventsForRecipient,
   redactForRecipient,
   redactFrameFields,
   redactTextsForRecipient,
@@ -337,7 +338,47 @@ describe("texts from outside a frame", () => {
 
   it("are as they were without a policy, or rules of it", async () => {
     const texts = ["SECRET-1"];
-    expect(await redactTextsForRecipient(undefined, texts, recipient)).toEqual(texts);
-    expect(await redactTextsForRecipient(async () => [], texts, recipient)).toEqual(texts);
+    expect(await redactTextsForRecipient(undefined, texts, recipient)).toBe(texts);
+    expect(await redactTextsForRecipient(async () => [], texts, recipient)).toBe(texts);
   });
+});
+
+describe("stored events", () => {
+  const recipient = (onlyWatches: boolean) => ({ workerId: "w1", ws: { onlyWatches }, role: "viewer" }) as never;
+  const HOLD = { type: "terminal.fanout.hold", data: { command: "SECRET-1" } };
+  const LEASE = { type: "lease", data: { owner: "ann", principal: "ann", screen: "SECRET-1" } };
+  const TERM = { type: "term", data: { data: "SECRET-1", note: "SECRET-1" } };
+  const NOTE = { type: "annotation", data: { deep: ["SECRET-1"] } };
+  const events = [HOLD, LEASE, TERM, NOTE];
+
+  it("are redacted where they hold what was shown, and where somebody writes about it", async () => {
+    const seen = await redactEventsForRecipient(async () => RULES, events, recipient(false));
+    expect(seen).toEqual([
+      HOLD,
+      LEASE,
+      { type: "term", data: { data: "[hidden]", note: "SECRET-1" } },
+      { type: "annotation", data: { deep: ["[hidden]"] } },
+    ]);
+    expect(seen[0]).toBe(HOLD);
+  });
+
+  it("are as they were without a policy, or rules of it", async () => {
+    expect(await redactEventsForRecipient(undefined, events, recipient(false))).toBe(events);
+    expect(await redactEventsForRecipient(async () => [], events, recipient(false))).toBe(events);
+  });
+
+  it("say nothing of the people to whoever only watches", async () => {
+    expect(await redactEventsForRecipient(undefined, events, recipient(true))).toEqual([
+      { type: "lease", data: { screen: "SECRET-1" } },
+      TERM,
+      NOTE,
+    ]);
+  });
+});
+
+it("a frame is as it was without rules", async () => {
+  const frame = { type: "term", data: "SECRET-1" };
+  const recipient = { workerId: "w1", ws: {}, role: "viewer" } as never;
+  expect(await redactForRecipient(undefined, frame, recipient)).toBe(frame);
+  expect(await redactForRecipient(async () => [], frame, recipient)).toBe(frame);
 });
