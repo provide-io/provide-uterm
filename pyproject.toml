@@ -1229,6 +1229,7 @@ also_copy = [
     "packages/provide-uterm-server/tests/conftest.py",
     "packages/provide-uterm-server/tests/conftest_part1.py",
     "packages/provide-uterm-server/tests/conftest_part2.py",
+    "packages/provide-uterm-server/tests/helpers",
     "packages/provide-uterm-platform/tests/manager",
     "docker",
     # The emulator's snapshot-resume fixture, read from the repo root by
