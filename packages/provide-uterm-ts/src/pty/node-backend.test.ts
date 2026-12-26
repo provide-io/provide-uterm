@@ -3,19 +3,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Logger } from "../telemetry/index.ts";
 import { appendCapped, INPUT_CAP, PtyConnector, QUEUE_CAP, spawnNodePty } from "./index.ts";
 
-/** Poll until `predicate` holds, or give up. A real child takes real time. */
-async function until(predicate: () => boolean, attempts = 200): Promise<boolean> {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    if (predicate()) {
-      return true;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  return predicate();
+// A machine at its limit takes seconds to start a program.
+vi.setConfig({ testTimeout: 30_000 });
+
+/** Poll until `predicate` holds. A real child takes real time. */
+async function until(predicate: () => boolean): Promise<void> {
+  await expect.poll(predicate, { interval: 10, timeout: 20_000 }).toBe(true);
 }
 
 describe("a real pseudo-terminal", () => {
@@ -26,7 +23,7 @@ describe("a real pseudo-terminal", () => {
     const backend = await spawnNodePty({ command: "/bin/sh", args: ["-c", "sleep 0.3; echo late"] });
     expect(backend.read()).toBeUndefined();
     expect(backend.isAlive()).toBe(true);
-    await until(() => !backend.isAlive(), 100);
+    await until(() => !backend.isAlive());
     await backend.close();
   });
 
@@ -125,7 +122,7 @@ describe("a real pseudo-terminal", () => {
 
   it("notices the child exiting", async () => {
     const backend = await spawnNodePty({ command: "/bin/sh", args: ["-c", "exit 0"] });
-    expect(await until(() => !backend.isAlive())).toBe(true);
+    await until(() => !backend.isAlive());
     await backend.close();
   });
 
@@ -181,7 +178,7 @@ describe("a real pseudo-terminal", () => {
     const { backend, shows } = await raw("sleep 0.2; head -c 100000 | wc -c");
     backend.write(new TextEncoder().encode("p".repeat(99_999)));
     backend.write(new TextEncoder().encode("q"));
-    expect(await shows("100000")).toBe(true);
+    await shows("100000");
     await backend.close();
   });
 
@@ -220,15 +217,23 @@ describe("a real pseudo-terminal", () => {
       // binary_padding_via_dd EDR signature. This only needs 2MB so the cap discards.
       args: ["-c", "yes a | head -c 2097152"],
     });
+    // The end is told only when all the output is there, so one read has it.
     await until(() => !backend.isAlive());
-    // node-pty can report the exit before it has delivered every chunk, so how
-    // much has arrived by now is timing, not behaviour. What this proves is the
-    // bound on a real child; the discard itself is pinned by the cases below.
     const kept = backend.read() ?? new Uint8Array();
     await backend.close();
     expect(kept.length).toBeLessThanOrEqual(QUEUE_CAP);
-    expect(kept.length).toBeGreaterThan(0);
+    expect(new TextDecoder().decode(kept.slice(-6))).toBe("a\r\na\r\n");
   });
+});
+
+it("shows what a program said last to whoever types when it has ended", async () => {
+  const connector = new PtyConnector("s", "d", { command: "/bin/sh" });
+  const backend = await spawnNodePty({ command: "/bin/sh", args: ["-c", "echo last words"] });
+  connector.attach(backend);
+  await until(() => !backend.isAlive());
+  const [shown] = await connector.handleInput("x");
+  expect(shown?.screen).toBe("last words\r\n");
+  expect(connector.isConnected()).toBe(false);
 });
 
 describe("the output queue's cap", () => {
