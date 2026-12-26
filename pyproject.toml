@@ -549,6 +549,8 @@ source_paths = [
     "src/provide/uterm/server/bridge/browser_outbox.py",
     # What is held for a browser that is still being greeted, and its release.
     "src/provide/uterm/server/bridge/hub/startup_backlog.py",
+    # What a connection held is given back though its handler is cancelled.
+    "src/provide/uterm/server/bridge/routes/departure.py",
     # How deep JSON from outside may nest, checked before it is parsed: the count,
     #   and the bodies of requests. Bound, as the file above, by OWN_SUITES.
     "src/provide/uterm/json_nesting.py",
@@ -972,8 +974,9 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/gateway/test_key_files.py",
     "packages/provide-uterm-server/tests/gateway/test_server_client.py",
     "packages/provide-uterm-server/tests/gateway/test_ssh_login.py",
-    # browser_outbox.py, json_nesting.py and server/json_bodies.py.
+    # browser_outbox.py, routes/departure.py, json_nesting.py and server/json_bodies.py.
     "packages/provide-uterm-server/tests/bridge/test_browser_outbox.py",
+    "packages/provide-uterm-server/tests/bridge/test_departure.py",
     "packages/provide-uterm/tests/test_json_nesting.py",
     "packages/provide-uterm-server/tests/server/test_json_nesting_doors.py",
     # app/factory_impl.py — the authentication dependency, the browser-role

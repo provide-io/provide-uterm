@@ -176,6 +176,9 @@ class _EagerAsyncioProxy:
         self._tasks.append(task)
         return task
 
+    async def wait(self, tasks: set[_FakeTask]) -> None:
+        """They are done from the start."""
+
     def __getattr__(self, name: str) -> Any:
         return getattr(asyncio, name)
 
@@ -675,7 +678,7 @@ async def test_disconnect_and_hijack_background_tasks_warn_only_on_real_failure(
     await _run(hub, ws)
 
     _cleanup_task, broadcast_task, hijack_task = eager_tasks
-    assert hub._background_tasks.added == [broadcast_task, hijack_task]
+    assert hub._background_tasks.added[1:] == [broadcast_task, hijack_task]  # after the departure itself
     assert hub._background_tasks == set()
     assert hub.hijack_notify_calls == [(WID, {"enabled": False, "owner": None})]
     assert fake_logger.warnings == [

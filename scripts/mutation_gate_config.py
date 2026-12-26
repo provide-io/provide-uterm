@@ -170,6 +170,9 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
         "packages/provide-uterm-server/tests/bridge/hub/test_startup_window_redaction.py",
         "packages/provide-uterm-server/tests/bridge/hub/test_router_broadcast_startup_kill.py",
     ),
+    "src/provide/uterm/server/bridge/routes/departure.py": (
+        "packages/provide-uterm-server/tests/bridge/test_departure.py",
+    ),
     "src/provide/uterm/json_nesting.py": ("packages/provide-uterm/tests/test_json_nesting.py",),
     "src/provide/uterm/server/json_bodies.py": (
         "packages/provide-uterm-server/tests/server/test_json_nesting_doors.py",

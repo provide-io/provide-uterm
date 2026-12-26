@@ -119,6 +119,7 @@ class _FakeHub:
         self.browser_control_rate_limit_per_sec = 100
         self.resume_store: Any = None
         self.approval_store = InMemoryApprovalStore()
+        self._background_tasks: set[Any] = set()
         self.metric_calls: list[str] = []
         self.cleanup_browser_disconnect_calls: list[tuple[Any, Any, Any]] = []
         self.cleanup_browser_disconnect_result: dict[str, Any] = {
