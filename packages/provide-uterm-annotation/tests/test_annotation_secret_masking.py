@@ -24,8 +24,11 @@ unchanged: the key still hashes the full raw match.
 from __future__ import annotations
 
 import re
+import time
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from provide.uterm.annotation import (
     BUILTIN_RULES,
@@ -187,3 +190,68 @@ def test_masking_is_idempotent() -> None:
     text = f"curl -u a:{PASSWORD} -H 'Authorization: Bearer {BEARER}' -d token={AWS_KEY} https://"
     once = mask_secrets(text)
     assert mask_secrets(once) == once
+
+
+# ---------------------------------------------------------------------------
+# However often a credential seems to begin, the text is read a few times only.
+# ---------------------------------------------------------------------------
+
+
+@given(st.lists(st.sampled_from(["eyJ", "-", ".", "a", " "]), max_size=32).map("".join))
+def test_a_token_is_masked_as_if_every_start_were_tried(text: str) -> None:
+    every_start = r"eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"
+    assert mask_secrets(text) == re.sub(every_start, SECRET_MARKER, text)
+
+
+@given(st.lists(st.sampled_from(["-----BEGIN", "-----", " ", "\t", "RSA", "PRIVATE KEY", "a", "\n"]), max_size=16))
+def test_a_key_is_masked_as_if_every_space_were_tried(parts: list[str]) -> None:
+    text = "".join(parts)
+    every_space = r"(-----BEGIN[ \t]+[A-Z ]*PRIVATE KEY-----)[^-]+"
+    assert mask_secrets(text) == re.sub(every_space, rf"\1{SECRET_MARKER}", text)
+
+
+def _takes_s(detector: PatternDetector, text: str) -> float:
+    def once() -> float:
+        began = time.thread_time()
+        detector.detect("read", text, 1)
+        mask_secrets(text)
+        return time.thread_time() - began
+
+    return min(once() for _ in range(3))
+
+
+@pytest.mark.parametrize(
+    ("begin", "again"),
+    [
+        ("", "eyJ"),
+        ("", "eyJ-"),
+        ("", "eyJa.eyJ"),
+        ("-----BEGIN", " "),
+        ("-----BEGIN ", "PRIVATE KEY"),
+        ("", "-----BEGIN RSA PRIVATE KEY-----"),
+        ("", "curl "),
+        ("", "wget "),
+        ("", "://a:"),
+        ("", "ssh a"),
+        ("", "gh"),
+        ("", "Bearer "),
+        ("", " --user"),
+        ("", "authorization "),
+    ],
+)
+def test_the_time_grows_with_the_text_and_not_faster(begin: str, again: str) -> None:
+    detector = PatternDetector()
+    short, long = (begin + again * (chars // len(again)) for chars in (50_000, 200_000))
+    took_s = _takes_s(detector, long)
+    assert took_s < 2
+    # Four times the text: sixteen times as long, if every start read all the rest.
+    assert took_s < 8 * _takes_s(detector, short)
+
+
+@pytest.mark.parametrize("program", ["curl", "wget"])
+def test_a_line_without_an_address_says_nothing_of_the_next(program: str) -> None:
+    [annotation] = PatternDetector().detect(
+        "send", f"man {program} {program}\n{program} -s http://a.example https://b.example/x", 1
+    )
+    assert annotation.description == f"{program} HTTP request detected: {program} -s http://a.example https://"
+    assert PatternDetector().detect("send", f"https://a.example {program} x\nhttps://b.example", 1) == []
