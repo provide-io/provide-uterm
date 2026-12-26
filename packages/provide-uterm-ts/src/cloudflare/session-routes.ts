@@ -178,7 +178,7 @@ const clear: SessionHandler = async (asked) => {
     await session.shell.clear();
   } else {
     session.state.snapshot = undefined;
-    session.requestSnapshot();
+    session.questions.screen();
   }
   return jsonResponse(statusOf(session));
 };
@@ -189,7 +189,7 @@ const analyze: SessionHandler = async (asked) => {
   const { session } = asked;
   const { state } = session;
   state.analysis = undefined;
-  if (!session.requestAnalysis()) {
+  if (!session.questions.analysis()) {
     throw new Refusal(409, "no_worker");
   }
   await pollUntil(() => state.analysis !== undefined, ANALYSIS_TIMEOUT_MS, ANALYSIS_POLL_MS);

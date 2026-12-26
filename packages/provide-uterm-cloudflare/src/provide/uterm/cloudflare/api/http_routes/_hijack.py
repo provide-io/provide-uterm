@@ -59,6 +59,27 @@ async def _may_release(runtime: RuntimeProtocol, request: object, session: Hijac
     )
 
 
+async def set_input_mode(runtime: RuntimeProtocol, request: object) -> object:
+    """Change who types: whoever drives, or everybody.
+
+    That is for the session's owner and for whoever may make a hijack, the
+    holder of a control link among them.
+    """
+    if await runtime.browser_role_for_request(request) != "admin" and not await runtime.may_manage_session(request):
+        return json_response({"error": "owner or admin role required"}, status=403)
+    payload = await runtime.request_json(request)
+    mode = str(payload.get("input_mode") or "")
+    if mode not in {"hijack", "open"}:
+        return json_response({"error": "input_mode must be 'hijack' or 'open'"}, status=400)
+    async with runtime.input_delivery_guard():
+        if mode == "open" and runtime.hijack.session is not None:
+            return json_response({"error": "Cannot switch to open while hijack is active."}, status=409)
+        runtime.input_mode = mode
+        runtime.store.save_input_mode(runtime.worker_id, mode)
+    await runtime.broadcast_hijack_state()
+    return json_response({"ok": True, "input_mode": mode, "worker_id": runtime.worker_id})
+
+
 async def route_hijack(
     runtime: RuntimeProtocol,
     request: object,
@@ -133,13 +154,15 @@ async def route_hijack(
             session = runtime.hijack.session
             if session is not None and session.acquired_by is not None and session.acquired_by != acquired_by:
                 return json_response({"error": "owner_mismatch"}, status=409)
-            await runtime.end_expired_lease()
+            has_ended = await runtime.end_expired_lease()
             result = runtime.hijack.heartbeat(hijack_id, lease_s)
-            if not result.ok:
-                return json_response({"error": result.error}, status=409)
-            runtime.persist_lease(result.session)
-            runtime.carry_over(visitor)
-        await runtime.broadcast_hijack_state()
+            if result.ok:
+                runtime.persist_lease(result.session)
+                runtime.carry_over(visitor)
+        if result.ok or has_ended:
+            await runtime.broadcast_hijack_state()
+        if not result.ok:
+            return json_response({"error": result.error}, status=409)
         return json_response(
             {
                 "ok": True,
@@ -249,19 +272,7 @@ async def route_hijack(
         )
 
     if path.endswith("/input_mode") and method == "POST":
-        if await runtime.browser_role_for_request(request) != "admin":
-            return json_response({"error": "admin role required"}, status=403)
-        payload = await runtime.request_json(request)
-        mode = str(payload.get("input_mode") or "")
-        if mode not in {"hijack", "open"}:
-            return json_response({"error": "input_mode must be 'hijack' or 'open'"}, status=400)
-        async with runtime.input_delivery_guard():
-            if mode == "open" and runtime.hijack.session is not None:
-                return json_response({"error": "Cannot switch to open while hijack is active."}, status=409)
-            runtime.input_mode = mode
-            runtime.store.save_input_mode(runtime.worker_id, mode)
-        await runtime.broadcast_hijack_state()
-        return json_response({"ok": True, "input_mode": mode, "worker_id": runtime.worker_id})
+        return await set_input_mode(runtime, request)
 
     if path.endswith("/disconnect_worker") and method == "POST":
         # Not for the holder of a control link: that is for the terminal.

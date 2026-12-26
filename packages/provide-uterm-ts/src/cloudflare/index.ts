@@ -43,6 +43,7 @@ export * from "./session-internal.ts";
 export * from "./session-io.ts";
 export * from "./session-lifecycle.ts";
 export * from "./session-messages.ts";
+export * from "./session-questions.ts";
 export * from "./session-routes.ts";
 export * from "./session-runtime.ts";
 export * from "./session-shell.ts";

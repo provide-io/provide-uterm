@@ -104,4 +104,4 @@ async function runTunnel(argv: readonly string[], { env, print, until }: Surroun
   return 0;
 }
 
-export const TUNNEL: Command = { usage: TUNNEL_COMMAND_USAGE, run: runTunnel };
+export const TUNNEL: Command = { usage: TUNNEL_COMMAND_USAGE, options: TUNNEL_OPTIONS, run: runTunnel };

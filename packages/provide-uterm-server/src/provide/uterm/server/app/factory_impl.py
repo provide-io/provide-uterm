@@ -12,7 +12,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, cast
 
-from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, status
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, status
 from starlette.requests import HTTPConnection  # noqa: TC002
 
 from provide.telemetry import get_logger
@@ -93,7 +93,6 @@ if TYPE_CHECKING:
     from typing import Protocol
 
     from provide.uterm.server.audit_chain import AuditChain
-    from provide.uterm.server.bridge.hub.resume import _ControlPlaneResumeBackend
     from provide.uterm.server.bridge.identity import IdentityProvider
     from provide.uterm.server.models import ServerConfig, SessionDefinition
 
@@ -247,12 +246,13 @@ def create_server_app(
         async def _ask_identity_provider(connection: HTTPConnection) -> Principal:
             # Keep the existing local-auth resolver path (including API-key
             # store lookups) and route webhook mode through the configured IDP.
+            request_or_socket: Any = connection
             if isinstance(idp, LocalIdentityProvider):
                 if connection.scope.get("type") == "websocket":
-                    return await resolve_ws_principal(cast("WebSocket", connection), config.auth)
-                return await resolve_http_principal(cast("Request", connection), config.auth)
+                    return await resolve_ws_principal(request_or_socket, config.auth)
+                return await resolve_http_principal(request_or_socket, config.auth)
 
-            resolved = await idp.resolve_principal(cast("Request | WebSocket", connection))
+            resolved = await idp.resolve_principal(request_or_socket)
             if resolved is None:
                 return Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())
             return resolved
@@ -294,7 +294,7 @@ def create_server_app(
         if (
             config.auth.worker_bearer_token
             and connection.scope.get("type") == "websocket"
-            and str(connection.scope.get("path", "")).startswith("/ws/worker/")
+            and connection.scope["path"].startswith("/ws/worker/")
         ):
             token = extract_bearer_token(connection.headers)
             if same_secret(token or "", config.auth.worker_bearer_token):
@@ -378,8 +378,9 @@ def create_server_app(
     # The shared ``ControlPlane`` Protocol intentionally omits the resume-only
     # ``token_store`` method (kept out of the public Protocol so embedders can
     # ship plane backends without resume support).  Concrete plane engines we
-    # build here (memory + sqlite) implement it; cast for the resume backend.
-    resume_store = ControlPlaneResumeStore(cast("_ControlPlaneResumeBackend", control_plane))
+    # build here (memory + sqlite) implement it.
+    keeps_tokens: Any = control_plane
+    resume_store = ControlPlaneResumeStore(keeps_tokens)
 
     # Default production hub includes DeckMux collaborative presence (mixin).
     # Callers may still pass hub_class=TermHub to opt out, or a custom subclass.
@@ -420,7 +421,7 @@ def create_server_app(
         telemetry_sink=telemetry_sink,
     )
     # Attach the fan-out controller so routes and WS dispatch can find it.
-    from provide.uterm.server.bridge.fanout import FanOutController, InMemoryFanOutStore
+    from provide.uterm.server.bridge.fanout import FanOutController
 
     async def _resolve_fanout_session(worker_id: str) -> SessionDefinition | None:
         return await registry.get_definition(worker_id) if registry is not None else None
@@ -437,7 +438,6 @@ def create_server_app(
         "fan_out_controller",
         FanOutController(
             hub=hub,
-            store=InMemoryFanOutStore(),
             fanout_policy_gate=fanout_policy_gate,
             is_global_admin=_authorize_fanout_admin,
             resolve_session=_resolve_fanout_session,

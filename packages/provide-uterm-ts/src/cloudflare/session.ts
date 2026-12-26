@@ -47,6 +47,7 @@ import {
   onSocketError,
   onSocketOpen,
 } from "./session-lifecycle.ts";
+import { SessionQuestions } from "./session-questions.ts";
 import { SessionShell, SHELL_GENERATION } from "./session-shell.ts";
 import { randomId, SessionState } from "./session-state.ts";
 import { SocketRegistry, wsKey } from "./socket-registry.ts";
@@ -95,6 +96,7 @@ export class Session {
   /** Sockets that left, which the runtime may go on listing. */
   readonly #gone = new WeakSet<RuntimeSocket>();
   readonly #limits = new WeakMap<RuntimeSocket, BrowserLimits>();
+  readonly questions = new SessionQuestions(this);
   /** What stands in the place of a worker in a session that is a shell. */
   shell: SessionShell | undefined;
   /** Whether somebody looks after a worker that waits. */
@@ -264,6 +266,7 @@ export class Session {
       inputMode: this.state.inputMode,
       presence: this.meets(socket),
       workerOnline: this.online || starts,
+      isTunnel: as.tunnel,
       alreadyInitialized: false,
       resumeEnabled,
       resumeTtlS,
@@ -396,6 +399,12 @@ export class Session {
         case "send_hijack_state":
           this.send(socket, { ...this.hijackState(socket) });
           break;
+        case "request_snapshot":
+          this.questions.screen();
+          break;
+        case "request_own_screen":
+          this.questions.screenFor([wsKey(socket)]);
+          break;
         case "tell_worker_flow":
           // What it was told before may hold no longer.
           this.#tellFlow(this.flow.paused ? PAUSE : RESUME);
@@ -463,6 +472,7 @@ export class Session {
     const before = this.worker;
     this.registry.register(socket, "worker");
     this.state.workerGeneration = generation;
+    this.questions.forget();
     if (before !== undefined) {
       this.refuseWorker(before);
     }
@@ -547,8 +557,8 @@ export class Session {
     this.#ctx.waitUntil(work);
   }
 
-  /** Send every browser a frame, as far as they keep up. */
-  broadcast(frame: Record<string, unknown>, except?: RuntimeSocket): void {
+  /** Send every browser that is meant a frame, as far as they keep up. */
+  broadcast(frame: Record<string, unknown>, isMeant: (socket: RuntimeSocket) => boolean = () => true): void {
     // Who gets output again needs the screen first, to which this is added.
     this.applyFlow();
     const message = frameForWire(frame);
@@ -562,7 +572,7 @@ export class Session {
     }
     for (const socket of browsers) {
       const its = isOutsider(socket) ? fromOutside : message;
-      if (its !== undefined && socket !== except && this.#hasRoomFor(socket, frame.type)) {
+      if (its !== undefined && isMeant(socket) && this.#hasRoomFor(socket, frame.type)) {
         this.#sendBrowser(socket, its);
       }
     }
@@ -612,9 +622,7 @@ export class Session {
         this.send(socket, snapshot as Record<string, unknown>);
       }
     }
-    if (this.shell === undefined) {
-      this.requestSnapshot();
-    }
+    this.questions.screenFor(recovered);
   }
 
   /** Tell the worker whether to wait. */
@@ -630,16 +638,6 @@ export class Session {
       this.applyFlow();
     }
     this.#watching = false;
-  }
-
-  /** Ask the worker for the whole screen. */
-  requestSnapshot(): void {
-    this.sendWorker({ type: "snapshot_req", req_id: crypto.randomUUID(), ts: wallNow() });
-  }
-
-  /** Ask the worker what it makes of the screen. @returns Whether there is one that was asked. */
-  requestAnalysis(): boolean {
-    return this.sendWorker({ type: "analyze_req", req_id: crypto.randomUUID(), ts: wallNow() });
   }
 
   /** Record what the worker said, and pass it on to whoever is watching or asked for it. */

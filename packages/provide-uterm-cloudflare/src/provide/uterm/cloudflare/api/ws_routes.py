@@ -59,8 +59,8 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
             # branch below can hold runtime-only control types like "ack".
             frame_type: str | None = frame.get("type")
             if frame_type == "snapshot":
-                runtime.last_snapshot = dict(frame)
-                runtime.store.save_snapshot(runtime.worker_id, runtime.last_snapshot)
+                if not await runtime.take_screen(cast("dict[str, Any]", frame)):
+                    continue
             elif frame_type == "worker_hello":
                 mode = frame.get("mode")
                 # Protocol range negotiation. Accept the new {min,max,preferred}
@@ -294,8 +294,10 @@ async def _handle_presence_message(runtime: RuntimeProtocol, ws: CFWebSocket, fr
     The DO acts as a message router only — browser-side coordinators own state.
     Presence messages are silently dropped when the session has not been
     configured with ``presence: true`` in its KV metadata, and those of whoever
-    only watches a session of another tenant always are.
+    only watches a session of another tenant always are. After a sleep nobody
+    but the registry knows whether it was.
     """
+    await runtime._ensure_entry()
     if not runtime._meets_people(ws):
         return
     frame_type = frame.get("type")
@@ -437,8 +439,6 @@ async def _handle_resume(runtime: RuntimeProtocol, ws: CFWebSocket, frame: dict[
         ws, hello_frame(runtime, effective_role, new_token, presence=runtime._meets_people(ws), resumed=True)
     )
     await runtime.send_hijack_state(ws)
-    if runtime.last_snapshot is not None:
-        await runtime.send_ws(ws, runtime.last_snapshot)
     logger.info(
         "ws_browser_resumed worker_id=%s role=%s hijack_owner=%s reclaimed=%s",
         runtime.worker_id,

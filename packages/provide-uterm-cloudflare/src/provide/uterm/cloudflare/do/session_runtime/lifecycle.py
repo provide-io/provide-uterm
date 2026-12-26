@@ -83,6 +83,7 @@ class _LifecycleMixin:
         send_ws: Any
         _maybe_send_presence_sync: Any
         _meets_people: Any
+        _ensure_entry: Any
         send_hijack_state: Any
         _ushell: Any
         catch_up_shell: Any
@@ -108,6 +109,8 @@ class _LifecycleMixin:
         remove_browser_socket: Any
         broadcast_hijack_state: Any
         tell_worker_flow: Any
+        request_snapshot: Any
+        request_screen_for: Any
 
     async def join(
         self,
@@ -153,6 +156,8 @@ class _LifecycleMixin:
             await self.send_hijack_state(ws)
             if self.last_snapshot is not None:
                 await self.send_ws(ws, self.last_snapshot)
+            # That one may be old, and there may be none.
+            await self.request_screen_for({self.ws_key(ws)})
         except Exception as exc:
             # It left again already. The socket's close is what lets it go.
             logger.warning("browser not greeted worker_id=%s: %s", self.worker_id, exc)
@@ -167,6 +172,8 @@ class _LifecycleMixin:
         self.lifecycle_state = "running"
         await self.tell_worker_flow()
         await self.broadcast_worker_frame({"type": "worker_connected", "worker_id": self.worker_id, "ts": time.time()})
+        if not is_tunnel:
+            await self.request_snapshot()
         await self.report_to_registry(connected=True)
         return True
 
@@ -296,10 +303,11 @@ class _LifecycleMixin:
         # the socket arrive does not have it as its worker_ws.
         role = self._socket_role(ws)
         if role == "browser":
-            if self._meets_people(ws) and not deleted:
-                await self.broadcast_to_browsers(
-                    {"type": "presence_leave", "user_id": self.ws_key(ws), "ts": time.time()}
-                )
+            if not deleted:
+                await self._ensure_entry()
+                if self._meets_people(ws):
+                    gone = {"type": "presence_leave", "user_id": self.ws_key(ws), "ts": time.time()}
+                    await self.broadcast_to_browsers(gone)
             if await self.remove_browser_socket(ws):
                 await self.broadcast_hijack_state()
             return

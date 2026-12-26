@@ -46,7 +46,8 @@ public static class ServerFactory
         IClock? clock = null,
         TextWriter? logWriter = null,
         IHostResolver? hostResolver = null,
-        ControlPlane.IEngine? controlPlane = null)
+        ControlPlane.IEngine? controlPlane = null,
+        string? frontendDir = null)
     {
         var log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server");
         SettingSupport.Require(cfg.Unserved, (message, fields) => log.Warn(message, fields));
@@ -139,7 +140,6 @@ public static class ServerFactory
         // no. The reference defaults the key to False (config_schema.py:72), so
         // honouring it as written also removes a divergence.
 
-        var frontendDir = Environment.GetEnvironmentVariable("UTERM_FRONTEND_DIR");
         var server = new UtermServer(new ServerDeps
         {
             Hub = hub,
@@ -158,7 +158,7 @@ public static class ServerFactory
             ApiKeys = apiKeys,
             Audit = audit,
             ControlPlane = controlPlane ?? new ControlPlane.MemoryEngine(),
-            FrontendDir = string.IsNullOrWhiteSpace(frontendDir) ? null : frontendDir,
+            FrontendDir = frontendDir,
         });
         return (server, devToken);
     }
@@ -188,7 +188,7 @@ public static class ServerFactory
     /// </summary>
     public static async Task<(UtermServer Server, string? DevToken, ControlPlane.IEngine Engine)>
         CreateFromConfigAsync(
-            UtermServerConfig cfg, string version = "0.0.0-dev", CancellationToken ct = default)
+            UtermServerConfig cfg, string version = "0.0.0-dev", string? frontendDir = null, CancellationToken ct = default)
     {
         var engine = await ControlPlane.Bootstrap
             .OpenAsync(cfg.ControlPlane.Backend, cfg.ControlPlane.DatabaseUrl, ct)
@@ -197,7 +197,7 @@ public static class ServerFactory
         {
             var graphicalTargets = await NewControlPlaneGraphicalTargetsAsync(cfg, engine, ct)
                 .ConfigureAwait(false);
-            var (server, devToken) = CreateFromConfig(cfg, version, graphicalTargets, controlPlane: engine);
+            var (server, devToken) = CreateFromConfig(cfg, version, graphicalTargets, controlPlane: engine, frontendDir: frontendDir);
             return (server, devToken, engine);
         }
         catch

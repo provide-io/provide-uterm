@@ -8,6 +8,8 @@ using System.Text;
 using System.Text.Json;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Hub;
+using Provide.Uterm.ServerAuth;
+using Provide.Uterm.Server;
 using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Tests.Coverage100;
 using Provide.Uterm.Tests.Hub;
@@ -171,16 +173,30 @@ public sealed class TenantAccessGoldenTests
 
     private static async Task<object> HelloAsync(C100Server server, string sessionId, string name)
     {
-        using var socket = await OpenAsync(server, sessionId, name);
-        return await UntilAsync(socket, "hello") is { } hello
-            ? new { presence = hello.GetValueOrDefault("presence_enabled") is true, role = hello["role"] }
-            : new { code = (int)socket.CloseStatus!, reason = socket.CloseStatusDescription };
+        try
+        {
+            using var socket = await OpenAsync(server, sessionId, name);
+            var hello = Assert.IsType<Dictionary<string, object?>>(await UntilAsync(socket, "hello"));
+            return new { presence = hello.GetValueOrDefault("presence_enabled") is true, role = hello["role"] };
+        }
+        catch (WebSocketException)
+        {
+            return await UnopenedAsync(server, $"/ws/browser/{sessionId}/term", name);
+        }
+    }
+
+    private static async Task<object> UnopenedAsync(C100Server server, string path, string name)
+    {
+        using var http = Client(server, name);
+        var (status, body, challenge) = await RefusedAsync(http, path);
+        Assert.Equal(status == 401 ? "Bearer" : "", challenge);
+        return new { body, status };
     }
 
     [Fact]
-    public async Task Both_sockets_of_a_session()
+    public async Task Every_socket_of_a_session()
     {
-        var sockets = Rows(Corpus, "sockets", 2);
+        var sockets = Rows(Corpus, "sockets", 4);
         await using var server = await StartAsync();
         foreach (var id in (string[])[.. Ids, Nowhere])
         {
@@ -190,7 +206,56 @@ public sealed class TenantAccessGoldenTests
                 AssertSame($"{name} at {id}", sockets[0].GetProperty("answers").GetProperty(id).GetProperty(name), await HelloAsync(server, id, name));
                 var (code, reason) = await VncDoorTests.KnockAsync(server.BaseUrl, Of(Text(sockets[1], "path")!, id), Headers(name));
                 AssertSame($"{name} at the console of {id}", sockets[1].GetProperty("answers").GetProperty(id).GetProperty(name), new { code, reason });
+                foreach (var socket in sockets[2..])
+                {
+                    var path = Of(Text(socket, "path")!, id);
+                    AssertSame($"{name} at {path}", socket.GetProperty("answers").GetProperty(id).GetProperty(name), await UnopenedAsync(server, path, name));
+                }
             }
+        }
+    }
+
+    /// <summary>A policy service that is asked and does not answer.</summary>
+    private sealed class Undecided(Task answered) : IAuthorizationProvider
+    {
+        private readonly LocalAuthorizationProvider _local = new();
+
+        public StringSet CapabilitiesFor(Principal p) => _local.CapabilitiesFor(p);
+        public bool HasCapability(Principal p, string capability) => _local.HasCapability(p, capability);
+        public bool IsAdmin(Principal p) => _local.IsAdmin(p);
+        public bool IsOwner(Principal p, SessionDefinition session) => _local.IsOwner(p, session);
+        public bool CanReadSession(Principal p, SessionDefinition session) => answered.Wait(TimeSpan.FromSeconds(30));
+        public bool CanReadRecording(Principal p, SessionDefinition session) => _local.CanReadRecording(p, session);
+        public bool CanCreateSession(Principal p) => _local.CanCreateSession(p);
+        public bool CanMutateSession(Principal p, SessionDefinition session, string action) => _local.CanMutateSession(p, session, action);
+        public bool CanReadProfile(Principal p, ConnectionProfile profile) => _local.CanReadProfile(p, profile);
+        public bool CanMutateProfile(Principal p, ConnectionProfile profile) => _local.CanMutateProfile(p, profile);
+        public string ResolveBrowserRole(Principal p, SessionDefinition session) => _local.ResolveBrowserRole(p, session);
+    }
+
+    /// <summary>
+    /// It may be somebody else's by the next time, so it is no 403, after which nobody would
+    /// ask again.
+    /// </summary>
+    [Fact]
+    public async Task A_terminal_of_which_nobody_can_say_who_may_open_it()
+    {
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var server = await C100Server.StartAsync(new()
+        {
+            Deps = (cfg, hub) => C100Server.Default(cfg, hub, authz: new AuthorizationService(new Undecided(answered.Task))),
+        });
+        using var http = server.Http(server.AdminToken);
+        server.Server.RoleLimit = TimeSpan.FromMilliseconds(20);
+        try
+        {
+            Assert.Equal(
+                (503, """{"detail":"browser role resolution failed"}""", ""), await RefusedAsync(http, $"/ws/browser/{C100Server.Session}/term"));
+            Assert.Equal(1, server.Deps.Metrics.GetSnapshot()["browser_role_resolution_timeout"]);
+        }
+        finally
+        {
+            answered.SetResult();
         }
     }
 
@@ -467,8 +532,15 @@ public sealed class TenantAccessGoldenTests
             Assert.True(server.Hub.Conn.RegisterWorker("adhoc", new RecordingWorker()));
             foreach (var name in Asking)
             {
+                if (Text(row.Value, name) is not { } role)
+                {
+                    using var http = Client(server, name);
+                    Assert.Equal((row.Name, name, 403), (row.Name, name, (await RefusedAsync(http, "/ws/browser/adhoc/term")).Status));
+                    continue;
+                }
+
                 using var socket = await OpenAsync(server, "adhoc", name);
-                Assert.Equal((row.Name, name, Text(row.Value, name)), (row.Name, name, (string?)(await UntilAsync(socket, "hello"))?["role"]));
+                Assert.Equal((row.Name, name, role), (row.Name, name, (string?)(await UntilAsync(socket, "hello"))?["role"]));
             }
         }
     }

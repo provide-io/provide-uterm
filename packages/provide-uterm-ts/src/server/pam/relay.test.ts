@@ -205,9 +205,10 @@ describe("a relay that is slow", () => {
 
   it("has the screen drawn before there is output, and once some was dropped", async () => {
     const hub = new SessionHub();
-    const asked = vi.spyOn(hub.presence, "requestSnapshot").mockResolvedValue(undefined);
+    const asked = vi.spyOn(hub.presence, "requestScreenFor").mockResolvedValue(undefined);
     const { client, sent, hold, go } = slowTunnel();
     const bridge = await Bridge.over(client, hub, "one", false);
+    const relay = () => [...(hub.registry.get("one")?.browsers.keys() ?? [])][0];
     const screen = { type: "snapshot", screen: "a\nb", cols: 80, rows: 24 };
     await hub.router.broadcast("one", screen);
     await print(hub, "first");
@@ -219,7 +220,12 @@ describe("a relay that is slow", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     await print(hub, "x".repeat(MAX_WAITING_CHARS + 1));
     go();
-    await vi.waitFor(() => expect(asked.mock.calls).toEqual([["one"], ["one"]]));
+    await vi.waitFor(() =>
+      expect(asked.mock.calls).toEqual([
+        ["one", relay()],
+        ["one", relay()],
+      ]),
+    );
     await hub.router.broadcast("one", { ...screen, screen: "c" });
     await hub.router.broadcast("one", { ...screen, screen: "d" });
     await print(hub, "after");

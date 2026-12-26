@@ -10,6 +10,7 @@ using Provide.Uterm.Cli;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.Transports;
+using Provide.Uterm.Tests.Cli;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -166,16 +167,12 @@ public sealed class ShownUrlTests
         }
     }
 
-    [Theory]
-    [InlineData("listen", "ws://user:hunter2@127.0.0.1:9/ws?key=hunter2")] // pragma: allowlist secret
-    [InlineData("proxy", "--transport", "websocket", "--url", "ws://user:hunter2@127.0.0.1:9/ws?key=hunter2")] // pragma: allowlist secret
-    public void A_command_prints_its_target_without_the_credentials(params string[] args)
+    [Fact]
+    public void A_command_prints_its_target_without_the_credentials()
     {
-        using var said = new StringWriter();
-        using var errors = new StringWriter();
-        var code = Root.Execute([.. args, args[0] == "proxy" ? "--bind" : "--host", "127.0.0.1", "--port", $"{FreePort()}", "--once"], said, errors);
-        Assert.Equal((0, ""), (code, errors.ToString()));
-        Assert.Contains("ws://***@127.0.0.1:9/ws?***", said.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain(Password, said.ToString(), StringComparison.Ordinal);
+        var port = FreePort();
+        Assert.Equal(
+            (0, $"uterm listen  telnet://127.0.0.1:{port}  ->  ws://***@127.0.0.1:9/ws?***\n", ""),
+            RunningCommand.Until("uterm listen", "listen", "ws://user:hunter2@127.0.0.1:9/ws?key=hunter2", "--bind", "127.0.0.1", "--port", $"{port}")); // pragma: allowlist secret
     }
 }

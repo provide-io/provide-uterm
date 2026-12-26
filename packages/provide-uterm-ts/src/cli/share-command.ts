@@ -28,17 +28,15 @@ export const SHARE_USAGE = [
   "    [--] [CMD ...]",
 ].join("\n");
 
+const OPTIONS = { ...TUNNEL_OPTIONS, attach: { type: "boolean", default: false } } as const;
+
 /** How long the last output has to be sent once sharing is stopped: the server may take nothing any more. */
 const LAST_OUTPUT_MS = 1000;
 
 /** What `argv` asks for. */
 function optionsOf(argv: readonly string[]) {
   const { values, positionals } = parsed(() =>
-    parseArgs({
-      args: [...argv],
-      allowPositionals: true,
-      options: { ...TUNNEL_OPTIONS, attach: { type: "boolean", default: false } },
-    }),
+    parseArgs({ args: [...argv], allowPositionals: true, options: OPTIONS }),
   );
   if (values.attach && positionals.length > 0) {
     throw new UsageError("--attach shares this terminal and takes no command");
@@ -129,4 +127,4 @@ async function runShare(argv: readonly string[], { env, print, terminal, until }
   return 0;
 }
 
-export const SHARE: Command = { usage: SHARE_USAGE, run: runShare };
+export const SHARE: Command = { usage: SHARE_USAGE, options: OPTIONS, run: runShare };

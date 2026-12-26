@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.Data.Sqlite;
 using Provide.Uterm.Cli;
+using Provide.Uterm.Tests.Cli;
 
 namespace Provide.Uterm.Tests;
 
@@ -46,11 +47,7 @@ public sealed class CliServerControlPlaneTests
         var db = Path.Combine(dir, "cp.db");
         var cfg = WriteConfig(dir, "sqlite", db);
 
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        var code = Root.Execute(
-            ["server", "--once", "--config", cfg, "--host", "127.0.0.1", "--port", FreePort().ToString()],
-            o, e);
+        var code = RunningCommand.Until("listening on", "server", "--config", cfg, "--host", "127.0.0.1", "--port", "0").Status;
 
         Assert.Equal(0, code);
         Assert.True(File.Exists(db), "the sqlite backend should have created a database");
@@ -84,11 +81,7 @@ public sealed class CliServerControlPlaneTests
         Directory.CreateDirectory(dir);
         var cfg = WriteConfig(dir, "memory", null);
 
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        var code = Root.Execute(
-            ["server", "--once", "--config", cfg, "--host", "127.0.0.1", "--port", FreePort().ToString()],
-            o, e);
+        var code = RunningCommand.Until("listening on", "server", "--config", cfg, "--host", "127.0.0.1", "--port", "0").Status;
 
         Assert.Equal(0, code);
         Assert.Empty(Directory.GetFiles(dir, "*.db"));
@@ -131,13 +124,9 @@ public sealed class CliServerControlPlaneTests
         var db = Path.Combine(dir, "cp.db");
         var cfg = WriteConfig(dir, "sqlite", db);
 
-        using var o = new StringWriter();
-        using var e = new StringWriter();
         for (var run = 0; run < 2; run++)
         {
-            Assert.Equal(0, Root.Execute(
-                ["server", "--once", "--config", cfg, "--host", "127.0.0.1", "--port", FreePort().ToString()],
-                o, e));
+            Assert.Equal(0, RunningCommand.Until("listening on", "server", "--config", cfg, "--host", "127.0.0.1", "--port", "0").Status);
         }
 
         // Re-migrating an existing database is a no-op, so the version list is

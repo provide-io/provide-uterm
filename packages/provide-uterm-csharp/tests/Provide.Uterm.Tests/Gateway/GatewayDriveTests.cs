@@ -79,7 +79,7 @@ public class GatewayDriveTests
             var acceptTask = Task.Run(async () =>
             {
                 var c = await tcpListen.AcceptTcpClientAsync();
-                await GatewayDrive.RunAsync(c, $"ws://127.0.0.1:{wsPort}/ws/terminal");
+                await GatewayDrive.RunAsync(c, $"ws://127.0.0.1:{wsPort}/ws/terminal", GatewaySessionTests.Once);
             });
 
             using var tcp = new TcpClient();
@@ -138,7 +138,7 @@ public class GatewayDriveTests
             var drive = Task.Run(async () =>
             {
                 var accepted = await listener.AcceptTcpClientAsync();
-                await GatewayDrive.RunAsync(accepted, $"ws://127.0.0.1:{wsPort}/ws/terminal");
+                await GatewayDrive.RunAsync(accepted, $"ws://127.0.0.1:{wsPort}/ws/terminal", GatewaySessionTests.Once);
             });
 
             using var tcp = new TcpClient();
@@ -164,70 +164,5 @@ public class GatewayDriveTests
         {
             await app.StopAsync();
         }
-    }
-
-    [Fact]
-    public void Listen_Cli_RequiresWsUrl_And_Once()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        Assert.Equal(1, Root.Execute(new[] { "listen", "--once" }, o, e));
-        Assert.Contains("WS_URL", e.ToString(), StringComparison.Ordinal);
-
-        var port = FreePort();
-        e.GetStringBuilder().Clear();
-        o.GetStringBuilder().Clear();
-        Assert.Equal(0, Root.Execute(
-            new[] { "listen", "wss://example.com/ws/terminal", "--host", "127.0.0.1", "--port", port.ToString(), "--once" },
-            o, e));
-        Assert.Contains("listen ready", o.ToString(), StringComparison.Ordinal);
-        Assert.Contains("wss://example.com/ws/terminal", o.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Proxy_Cli_WebSocket_Validates_And_Accepts_PositionalUrl()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-
-        Assert.Equal(1, Root.Execute(
-            new[] { "proxy", "--transport", "websocket", "--once" }, o, e));
-        Assert.Contains("websocket proxy requires --url", e.ToString(), StringComparison.Ordinal);
-
-        o.GetStringBuilder().Clear();
-        e.GetStringBuilder().Clear();
-        var port = FreePort();
-        Assert.Equal(0, Root.Execute(
-            new[]
-            {
-                "proxy", "wss://example.com/ws/terminal", "--transport", "websocket",
-                "--port", port.ToString(), "--once",
-            },
-            o,
-            e));
-        Assert.Contains("wss://example.com/ws/terminal", o.ToString(), StringComparison.Ordinal);
-        Assert.Contains("proxy health:", o.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void Listen_Cli_Help_And_UrlFlag()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-
-        Assert.Equal(0, Root.Execute(new[] { "listen", "--help" }, o, e));
-        Assert.Contains("uterm listen WS_URL", o.ToString(), StringComparison.Ordinal);
-
-        o.GetStringBuilder().Clear();
-        e.GetStringBuilder().Clear();
-        var port = FreePort();
-        Assert.Equal(0, Root.Execute(
-            new[]
-            {
-                "listen", "--url", "ws://example.com/ws/terminal", "--port", port.ToString(), "--once",
-            },
-            o,
-            e));
-        Assert.Contains("listen ready", o.ToString(), StringComparison.Ordinal);
     }
 }

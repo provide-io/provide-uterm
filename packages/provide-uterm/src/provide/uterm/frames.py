@@ -52,7 +52,7 @@ def make_snapshot_frame(
         bytes_read=bytes_read,
         ts=time.time() if ts is None else ts,
         event_seq=event_seq,
-    ).model_dump(exclude_none=False)
+    ).model_dump(exclude_none=False, exclude={"req_id"})
     if event_seq is None:
         frame.pop("event_seq")
     return frame

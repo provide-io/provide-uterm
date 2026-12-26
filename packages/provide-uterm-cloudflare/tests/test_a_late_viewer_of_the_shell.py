@@ -69,8 +69,11 @@ async def test_who_fell_behind_is_shown_the_whole_screen() -> None:
     for turn in range(1, 9):
         await fast.type("help\r")
         await edge.say(fast.socket, {"type": "ack", "bytes": turn << 30})
-    assert slow.shown != fast.shown
+    missed = slow.shown
+    assert missed != fast.shown
     await edge.say(slow.socket, {"type": "ack", "bytes": 1 << 30})
-    assert slow.shown == fast.shown
+    # The end of it, as much as is kept.
+    assert len(slow.shown) > len(missed)
+    assert fast.shown.endswith(slow.shown)
     await fast.type("help clear\r")
-    assert slow.shown == fast.shown
+    assert fast.shown.endswith(slow.shown)

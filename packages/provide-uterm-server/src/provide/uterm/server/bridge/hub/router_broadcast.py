@@ -122,8 +122,9 @@ async def broadcast(
     *,
     expected_worker: WebSocket | None = None,
     expected_event_seq: int | None = None,
+    only: frozenset[WebSocket] | None = None,
 ) -> None:
-    """Send *msg* to all browser WebSockets registered for *worker_id*.
+    """Send *msg* to all browser WebSockets registered for *worker_id*, or to those of them in *only*.
 
     Registered browsers are authenticated, authorized live viewers. The
     default payload is therefore the exact terminal frame; deployments that
@@ -169,7 +170,7 @@ async def broadcast(
             )
         return
 
-    await _broadcast_to_current_browsers(router, worker_id, msg)
+    await _broadcast_to_current_browsers(router, worker_id, msg, only=only)
 
 
 async def _broadcast_to_current_browsers(
@@ -179,6 +180,7 @@ async def _broadcast_to_current_browsers(
     *,
     expected_worker: WebSocket | None = None,
     expected_event_seq: int | None = None,
+    only: frozenset[WebSocket] | None = None,
 ) -> None:
     """Broadcast after validating an optional snapshot ownership contract."""
     from provide.uterm.server.bridge.hub import router_impl
@@ -203,9 +205,9 @@ async def _broadcast_to_current_browsers(
         browsers_with_roles = [
             (ws, role)
             for ws, role in st.browsers.items()
-            if ws not in hub._startup_pending_browsers and is_for(ws, msg)
+            if ws not in hub._startup_pending_browsers and is_for(ws, msg) and (only is None or ws in only)
         ]
-        hold_for_starting_browsers(hub, st, msg)
+        hold_for_starting_browsers(hub, st, msg, only)
 
     # A committed snapshot that reaches nobody is the failure this names. The
     # commit succeeds, the fan-out below sends to an empty set and returns

@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from ipaddress import IPv6Address, ip_address
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import asyncssh
 
@@ -250,9 +250,8 @@ class Shell(asyncssh.SSHServerSession[bytes]):
         return True
 
     def session_started(self) -> None:
-        color_term = self._chan.get_environment_bytes().get(b"COLORTERM", b"").decode("ascii", "replace")
-        mode = cast("ColorMode | None", derive_colormode(self._chan.get_terminal_type(), {"COLORTERM": color_term}))
-        self.color_mode = mode or "passthrough"
+        color_term = self._chan.get_environment_bytes().get(b"COLORTERM", b"").decode(errors="replace")
+        self.color_mode = derive_colormode(self._chan.get_terminal_type(), {"COLORTERM": color_term}) or "passthrough"
         self._visit = asyncio.create_task(self._run())
 
     def data_received(self, data: bytes, datatype: Any) -> None:

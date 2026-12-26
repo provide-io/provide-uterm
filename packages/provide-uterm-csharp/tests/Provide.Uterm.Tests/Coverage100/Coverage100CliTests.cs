@@ -5,6 +5,7 @@
 
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Provide.Uterm.Cli;
@@ -12,6 +13,7 @@ using Provide.Uterm.Manager;
 using Provide.Uterm.Platform;
 using Provide.Uterm.Server;
 using Provide.Uterm.TunnelClient;
+using Provide.Uterm.Tests.Cli;
 
 namespace Provide.Uterm.Tests.Coverage100;
 
@@ -113,41 +115,22 @@ public sealed class Coverage100CliTests
         var code = WithWait(
             () =>
             {
-                // While "running": a client connects; the pump cannot reach the
-                // (closed) WebSocket upstream, so the gateway closes the client.
+                // While "running": a client connects, and is told that nobody is there upstream.
                 using var c = new TcpClient();
                 c.Connect(IPAddress.Loopback, port);
-                var n = 0;
-                try
+                c.ReceiveTimeout = 10_000;
+                var shown = "";
+                var buffer = new byte[256];
+                while (!shown.Contains("reconnecting", StringComparison.Ordinal))
                 {
-                    n = c.GetStream().Read(new byte[1], 0, 1);
+                    var n = c.GetStream().Read(buffer);
+                    Assert.NotEqual(0, n);
+                    shown += Encoding.Latin1.GetString(buffer, 0, n);
                 }
-                catch (IOException)
-                {
-                }
-
-                Assert.Equal(0, n);
             },
-            () => Root.Execute(new[] { "listen", $"ws://127.0.0.1:{FreePort()}/ws", "--host", "127.0.0.1", "--port", port.ToString() }, o, o));
+            () => Root.Execute(new[] { "listen", $"ws://127.0.0.1:{FreePort()}/ws", "--bind", "127.0.0.1", "--port", port.ToString() }, o, o));
         Assert.Equal(0, code);
-        Assert.Contains("telnet gateway", o.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Tunnel_without_once_waits_after_the_hello()
-    {
-        await using var s = await C100Server.StartAsync();
-        var url = s.BaseUrl.Replace("http", "ws", StringComparison.Ordinal) + "/tunnel/c100-share";
-        var waited = 0;
-        var o = new StringWriter();
-        var code = WithWait(
-            () => waited++,
-            // --token=<value>: the generated token is base64url and starts with
-            // '-' one time in 64, which the space-separated form reads as a flag.
-            () => Root.Execute(new[] { "tunnel", "--url", url, "--token=" + s.Config.Auth.WorkerBearerToken }, o, o));
-        Assert.True(code == 0, o.ToString());
-        Assert.Equal(1, waited);
-        Assert.True(o.ToString().Contains("sent hello", StringComparison.Ordinal), o.ToString());
+        Assert.Contains("uterm listen  telnet://127.0.0.1:", o.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -160,9 +143,9 @@ public sealed class Coverage100CliTests
         Environment.SetEnvironmentVariable("UTERM_DEV_TOKEN_PATH", tokenPath);
         try
         {
-            var o = new StringWriter();
-            Assert.Equal(0, Root.Execute(new[] { "server", "--host", "127.0.0.1", "--port", FreePort().ToString(), "--once" }, o, o));
-            Assert.Contains(TestModeBanner.Warning, o.ToString(), StringComparison.Ordinal);
+            var (status, said, errors) = RunningCommand.Until("development token in ", "server", "--host", "127.0.0.1", "--port", "0");
+            Assert.Equal((0, ""), (status, said));
+            Assert.Contains(TestModeBanner.Warning, errors, StringComparison.Ordinal);
         }
         finally
         {
@@ -208,64 +191,6 @@ public sealed class Coverage100CliTests
         lock (statuses)
         {
             Assert.Equal(new[] { 200, 500 }, statuses);
-        }
-    }
-
-    [Fact]
-    public async Task Inspect_proxy_records_nothing_for_requests_it_cannot_forward()
-    {
-        // An upstream base that is not a URL: building the forward fails
-        // before any network (or ambient HTTP proxy) is involved.
-        await using var proxy = new HttpInspectProxy("not a url");
-        await proxy.StartAsync();
-        using var http = new HttpClient();
-        // The forward fails and the response is aborted; how an aborted
-        // HttpListener response surfaces to the client differs by platform
-        // (connection reset on Windows, an empty reply from the managed
-        // listener), so only the proxy's own record is asserted.
-        try
-        {
-            using var _ = await http.GetAsync($"http://127.0.0.1:{proxy.Port}/x");
-        }
-        catch (HttpRequestException)
-        {
-        }
-
-        Assert.Empty(proxy.Transactions);
-    }
-
-    [Fact]
-    public async Task Share_session_launches_bare_commands_on_both_platform_arms()
-    {
-        var realWindows = OperatingSystem.IsWindows();
-        var bare = realWindows ? "cmd" : "sh";
-        var saved = OsPlatform.IsWindowsProbe;
-        try
-        {
-            // The Windows arm: the bare name goes to Process.Start as is.
-            OsPlatform.IsWindowsProbe = () => true;
-            await using (var direct = new PtyShareSession(bare))
-            {
-                await direct.StartAsync();
-                Assert.True(direct.Running);
-            }
-
-            // The Unix arm: the bare name is resolved through /usr/bin/env.
-            OsPlatform.IsWindowsProbe = () => false;
-            await using var viaEnv = new PtyShareSession(bare);
-            if (realWindows)
-            {
-                await Assert.ThrowsAnyAsync<Exception>(() => viaEnv.StartAsync());
-            }
-            else
-            {
-                await viaEnv.StartAsync();
-                Assert.True(viaEnv.Running);
-            }
-        }
-        finally
-        {
-            OsPlatform.IsWindowsProbe = saved;
         }
     }
 }

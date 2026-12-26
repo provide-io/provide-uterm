@@ -9,7 +9,6 @@ using Provide.Uterm.Hub;
 using Provide.Uterm.Screen;
 using Provide.Uterm.Session;
 using Provide.Uterm.Shell;
-using Provide.Uterm.TermSession;
 
 namespace Provide.Uterm.Connectors;
 
@@ -18,7 +17,7 @@ namespace Provide.Uterm.Connectors;
 /// conversation in memory that starts no program and reaches nothing. The commands of
 /// <c>ushell</c> are not among its own. Port of the reference's <c>ShellSessionConnector</c>.
 /// </summary>
-public sealed class ReferenceShellConnector : IHostedConnector, IConnector
+public sealed class ReferenceShellConnector : IHostedConnector
 {
     private const int Cols = 80;
     private const int Rows = 25;
@@ -29,7 +28,6 @@ public sealed class ReferenceShellConnector : IHostedConnector, IConnector
     private readonly string _sessionId;
     private readonly string _displayName;
     private readonly Queue<(string Speaker, string Text)> _transcript = [];
-    private readonly List<Dictionary<string, object?>> _said = [];
     private bool _connected;
     private string _inputMode;
     private bool _paused;
@@ -261,49 +259,5 @@ public sealed class ReferenceShellConnector : IHostedConnector, IConnector
                 $"last_command: {_lastCommand ?? "(none)"}",
                 "prompt_visible: True");
         }
-    }
-
-    // As an IConnector it keeps its answers until they are asked for.
-
-    Task IConnector.StartAsync(CancellationToken cancellationToken)
-    {
-        Keep(Open());
-        return Task.CompletedTask;
-    }
-
-    Task IConnector.StopAsync(CancellationToken cancellationToken)
-    {
-        Stop();
-        return Task.CompletedTask;
-    }
-
-    async Task IConnector.HandleInputAsync(string data, CancellationToken cancellationToken) =>
-        Keep(await AnswerInputAsync(data, cancellationToken).ConfigureAwait(false));
-
-    void IConnector.HandleControl(string action) => Keep(HandleControl(action));
-
-    void IConnector.SetMode(string mode) => Keep(SetMode(mode));
-
-    void IConnector.Clear() => Keep(ClearScreen());
-
-    Session.Snapshot IConnector.Snapshot() => new() { Screen = GetSnapshot()["screen"]!.ToString()!, Cols = Cols, Rows = Rows };
-
-    string IConnector.Analysis() => GetAnalysis();
-
-    IReadOnlyList<Dictionary<string, object?>> IConnector.Events()
-    {
-        lock (_gate)
-        {
-            var said = _said.ToList();
-            _said.Clear();
-            return said;
-        }
-    }
-
-    TransportSession? IConnector.Session() => null;
-
-    private void Keep(IReadOnlyList<Dictionary<string, object?>> frames)
-    {
-        lock (_gate) _said.AddRange(frames);
     }
 }

@@ -26,11 +26,12 @@ public sealed class TelnetGateway : IAsyncDisposable
 
     public int Port { get; private set; }
 
-    public Task StartAsync(string host = TerminalDefaults.BindAll, int port = 0, CancellationToken cancellationToken = default)
+    /// <summary>Listen; at a free port if <paramref name="port"/> is 0.</summary>
+    public Task StartAsync(
+        string host = TerminalDefaults.BindAll, int port = TerminalDefaults.GatewayTelnetPort, CancellationToken cancellationToken = default)
     {
         GatewayBindPolicy.RequireUnauthenticatedAllowed(host, AllowUnauthenticated);
-        var bindPort = port == 0 ? TerminalDefaults.GatewayTelnetPort : port;
-        Port = _loop.Start(host, bindPort, () => OnAccept, cancellationToken);
+        Port = _loop.Start(host, port, () => OnAccept, cancellationToken);
         return Task.CompletedTask;
     }
 
@@ -56,8 +57,7 @@ internal sealed class TcpAcceptLoop
         Func<Func<TcpClient, CancellationToken, Task>?> handler,
         CancellationToken cancellationToken)
     {
-        var ip = host is "0.0.0.0" or "" ? IPAddress.Any : IPAddress.Parse(host);
-        var listener = new TcpListener(ip, port);
+        var listener = new TcpListener(IPAddress.TryParse(host, out var ip) ? ip : Dns.GetHostAddresses(host)[0], port);
         listener.Start();
         _listener = listener;
         _cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

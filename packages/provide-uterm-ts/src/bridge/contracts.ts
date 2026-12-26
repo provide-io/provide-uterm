@@ -49,6 +49,16 @@ export const WORKER_REPLACED_CLOSE_CODE = 4409;
 /** What goes with {@link WORKER_REPLACED_CLOSE_CODE}. */
 export const WORKER_REPLACED_REASON = "another connection of this worker took over";
 
+/**
+ * What the id of a question for the screen begins with that a server asks a
+ * worker for those who have just joined. The answer, which has the same id, is
+ * for them alone.
+ */
+export const SCREEN_QUESTION_PREFIX = "join:";
+
+/** After so many seconds such a question counts as lost, and the next who joins asks again. */
+export const SCREEN_QUESTION_LOST_S = 5;
+
 /** Lifecycle states a session moves through. */
 export const SESSION_LIFECYCLES = ["stopped", "starting", "running", "error"] as const;
 

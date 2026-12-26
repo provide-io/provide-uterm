@@ -33,18 +33,30 @@ async def _entry(kv: Any, key: str) -> dict[str, Any]:
     return entry if isinstance(entry, dict) else {}
 
 
-async def _delete(request: object, env: Any, kv: Any, key: str) -> bool:
-    """Delete the session itself, and then its entry. Not the entry alone: the session would write it anew."""
+async def end_session(request: object, env: Any, session_id: str, *, listed: bool) -> bool:
+    """End a session for good. @returns whether there was one, which its object says if it is not *listed*.
+
+    The session itself, and then its entry. Not the entry alone: the session would write it anew.
+    """
+    response = await ask_the_session(request, env, session_id, "delete", {"listed": listed})
+    status = int(response.status)
+    if status == 404:
+        return False
+    if status != 200:
+        raise RuntimeError(f"{session_id} answered {status}")
+    kv = getattr(env, "SESSION_REGISTRY", None)
+    if kv is not None:
+        await kv.delete(f"{SESSION_KEY_PREFIX}{session_id}")
+    return True
+
+
+async def _delete(request: object, env: Any, key: str) -> bool:
     session_id = key.removeprefix(SESSION_KEY_PREFIX)
     try:
-        response = await ask_the_session(request, env, session_id, "delete", {})
-        if int(response.status) != 200:
-            return False
-        await kv.delete(key)
+        return await end_session(request, env, session_id, listed=True)
     except Exception as exc:
         logger.warning("session not deleted session_id=%s: %s", session_id, exc)
         return False
-    return True
 
 
 def _problem(body: object) -> str | None:
@@ -100,6 +112,6 @@ async def delete_sessions(request: object, env: Any, principal: Any = None) -> R
         )
 
     keys = [key for key in await kv_keys(kv, SESSION_KEY_PREFIX) if await is_meant(key)]
-    failed = [key.removeprefix(SESSION_KEY_PREFIX) for key in keys if not await _delete(request, env, kv, key)]
+    failed = [key.removeprefix(SESSION_KEY_PREFIX) for key in keys if not await _delete(request, env, key)]
     answer: dict[str, Any] = {"ok": not failed, "deleted": len(keys) - len(failed)}
     return json_response({**answer, "failed": failed} if failed else answer)

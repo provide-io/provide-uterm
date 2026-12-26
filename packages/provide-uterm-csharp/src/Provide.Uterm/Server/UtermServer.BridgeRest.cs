@@ -82,10 +82,10 @@ public sealed partial class UtermServer
             ha_safe = false,
             notes = new[]
             {
-                "SQLite mode persists only the resume-token store" + (keys.Length > 0 ? " and the registered SSH keys." : " wired into the factory."),
+                "SQLite mode persists only the resume-token store" + (keys.Length > 0 ? " and the registered SSH keys." : "."),
                 "Session records, approvals, and hijack leases are in-memory and are lost on restart.",
                 "Tunnel tokens, webhook registrations, and fan-out groups remain process-local.",
-                "Run one active FastAPI control-plane instance, or use the durable backend for HA deployments.",
+                "Run one active instance of this server.",
             },
         });
     }
