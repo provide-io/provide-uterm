@@ -295,6 +295,8 @@ def open_shell(runtime: Any) -> SessionShell | None:
         # What another shell showed is not its own.
         runtime.last_snapshot = None
         runtime._worker_generation = SHELL_GENERATION
+        # A new state row otherwise defaults to hijack when an ad-hoc shell wakes.
+        runtime.store.save_input_mode(runtime.worker_id, runtime.input_mode)
         runtime.store.save_worker_generation(runtime.worker_id, SHELL_GENERATION)
     return shell
 
