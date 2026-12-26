@@ -78,6 +78,7 @@ public sealed partial class UtermServer
             "shell" => new ReferenceShellConnector(sessionId, name, config),
             "ushell" => new Shell.UshellConnector(
                 sessionId, new Shell.UshellConnectorConfig { DisplayName = name, HttpClient = _ushellWeb }),
+            "ssh" => new SshSessionConnector(sessionId, name, config, log),
             "telnet" => new TelnetSessionConnector(sessionId, name, config, log),
             _ => throw new NotSupportedException($"unsupported connector_type: '{def.ConnectorType}'"),
         };

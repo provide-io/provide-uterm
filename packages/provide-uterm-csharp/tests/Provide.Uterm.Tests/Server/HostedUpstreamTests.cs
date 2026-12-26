@@ -101,9 +101,9 @@ public sealed class HostedUpstreamTests
 
     private static string State(JsonElement status) => status.GetProperty("lifecycle_state").GetString()!;
 
-    private static async Task<string> CreateAsync(HttpClient http, string type, object config, string id = "far")
+    private static async Task<string> CreateAsync(HttpClient http, string type, object config, string id = "far", bool isStarted = true)
     {
-        var body = JsonSerializer.Serialize(new { session_id = id, connector_type = type, connector_config = config, auto_start = true });
+        var body = JsonSerializer.Serialize(new { session_id = id, connector_type = type, connector_config = config, auto_start = isStarted });
         var (code, made) = await SecurityCorpus.SendAsync(http, "POST", "/api/sessions", body);
         Assert.True((int)code == 200, made.ToString());
         return id;
@@ -130,5 +130,76 @@ public sealed class HostedUpstreamTests
         Assert.Equal("the session's program or peer ended", ended.GetProperty("last_error").GetString());
         Assert.Equal(JsonValueKind.Number, ended.GetProperty("stopped_at").ValueKind);
         Assert.Equal(1, board.Calls);
+    }
+
+    /// <summary>A file of host keys with these lines, for as long as the test runs.</summary>
+    private sealed class HostKeys : IDisposable
+    {
+        public HostKeys(params string[] lines) => File.WriteAllLines(Name, lines);
+
+        public string Name { get; } = Path.GetTempFileName();
+
+        public void Dispose() => File.Delete(Name);
+    }
+
+    [Fact]
+    public async Task An_ssh_session_shows_the_other_side_and_types_to_it()
+    {
+        List<string> tried = [];
+        using var host = new LoopbackSshServer
+        {
+            Greeting = "welcome to the shell\r\n",
+            Admits = asks =>
+            {
+                tried.Add($"{asks.AuthMethod} {asks.Username} {asks.Password}");
+                return asks.Password == "open sesame"; // pragma: allowlist secret
+            },
+        };
+        using var keys = new HostKeys(host.Known($"[127.0.0.1]:{host.Port}"));
+        await using var server = await C100Server.StartAsync();
+        using var http = server.Http(server.AdminToken);
+        var id = await CreateAsync(http, "ssh", new { host = "127.0.0.1", port = host.Port, username = "ada", password = "open sesame", known_hosts = keys.Name }); // pragma: allowlist secret
+        await UntilAsync(http, id, status => State(status) == "running" && status.GetProperty("connected").GetBoolean());
+        Assert.Contains("password ada open sesame", tried);
+
+        var browser = await server.BrowserAsync(server.AdminToken, id);
+        await UntilShownAsync(browser, "welcome to the shell");
+        await browser.SendAsync("naïve words\r"u8.ToArray(), WebSocketMessageType.Text, true, default);
+        await UntilShownAsync(browser, "na├»ve words"); // UTF-8 there, code page 437 here, as in the reference
+        await browser.SendAsync("bye\r"u8.ToArray(), WebSocketMessageType.Text, true, default);
+        var ended = await UntilAsync(http, id, status => State(status) == "stopped");
+        Assert.Equal("the session's program or peer ended", ended.GetProperty("last_error").GetString());
+    }
+
+    /// <summary>A host that does not show the key it should have is not signed in to, and it is tried again.</summary>
+    [Theory]
+    [InlineData("@revoked {0}", "is revoked")]
+    [InlineData("nobody", "no key is known for 127.0.0.1 port")]
+    public async Task An_ssh_session_goes_to_no_host_that_is_not_known(string line, string why)
+    {
+        var tried = 0;
+        using var host = new LoopbackSshServer { Admits = _ => ++tried > 0 };
+        var names = $"[127.0.0.1]:{host.Port}";
+        using var keys = new HostKeys(host.Known(line == "nobody" ? "elsewhere" : names), line == "nobody" ? "# nobody" : string.Format(line, host.Known("*")));
+        await using var server = await C100Server.StartAsync();
+        using var http = server.Http(server.AdminToken);
+        var id = await CreateAsync(http, "ssh", new { host = "127.0.0.1", port = host.Port, known_hosts = keys.Name });
+        var failed = await UntilAsync(http, id, status => status.GetProperty("last_error").ValueKind == JsonValueKind.String);
+        Assert.StartsWith("host key verification failed: ", failed.GetProperty("last_error").GetString());
+        Assert.Contains(why, failed.GetProperty("last_error").GetString());
+        Assert.Contains(State(failed), new[] { "error", "starting" });
+        Assert.Equal(0, tried);
+    }
+
+    /// <summary>A file of host keys that cannot be read will not get better by trying again.</summary>
+    [Fact]
+    public async Task An_ssh_session_with_a_broken_file_of_host_keys_is_stopped()
+    {
+        using var keys = new HostKeys("box");
+        await using var server = await C100Server.StartAsync();
+        using var http = server.Http(server.AdminToken);
+        var id = await CreateAsync(http, "ssh", new { host = "127.0.0.1", port = 1, known_hosts = keys.Name });
+        var ended = await UntilAsync(http, id, status => State(status) == "stopped");
+        Assert.Equal($"{keys.Name}: line 1: not a host key", ended.GetProperty("last_error").GetString());
     }
 }

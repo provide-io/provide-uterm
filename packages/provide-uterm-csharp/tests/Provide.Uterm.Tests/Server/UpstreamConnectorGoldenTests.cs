@@ -4,11 +4,14 @@
 //
 
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Provide.Uterm.Connectors;
 using Provide.Uterm.Server;
+using Provide.Uterm.Transports;
+using Renci.SshNet.Security;
 using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests.Server;
@@ -20,6 +23,7 @@ namespace Provide.Uterm.Tests.Server;
 public sealed class UpstreamConnectorGoldenTests
 {
     private const string Telnet = "telnetconnector_golden.json";
+    private const string Ssh = "sshconnector_golden.json";
 
     /// <summary>The other side, from a list. With nothing left it is silent, or gone when it is to be.</summary>
     private sealed class ScriptedWire(IEnumerable<UpstreamData?> chunks, IPAddress? peer, bool isGone = false) : IUpstreamWire
@@ -62,6 +66,7 @@ public sealed class UpstreamConnectorGoldenTests
         var settings = config.EnumerateObject().ToDictionary(one => one.Name, one => ValueOf(one.Value));
         return corpus switch
         {
+            Ssh => new SshSessionConnector("sess-1", "Demo Session", settings, _ => { }, wire),
             _ => new TelnetSessionConnector("sess-1", "Demo Session", settings, _ => { }, wire),
         };
     }
@@ -78,10 +83,29 @@ public sealed class UpstreamConnectorGoldenTests
         _ => value.EnumerateObject().ToDictionary(one => one.Name, one => ValueOf(one.Value)),
     };
 
-    /// <summary>What the script has the other side say; the corpus writes bytes as Latin-1.</summary>
+    /// <summary>A connector that has all it needs besides what the row says.</summary>
+    private static UpstreamConnector Ready(string corpus, IUpstreamWire wire, JsonElement config = default)
+    {
+        var whole = config.ValueKind == JsonValueKind.Object ? JsonNode.Parse(config.GetRawText())!.AsObject() : [];
+        if (corpus == Ssh) whole["known_hosts"] = "/etc/ssh/known_hosts";
+        return Connector(corpus, JsonSerializer.SerializeToElement(whole), wire);
+    }
+
+    /// <summary>
+    /// What the script has the other side say; the corpus writes bytes as Latin-1. An SSH
+    /// channel carries bytes alone, so what the reference's library may hand over as text is
+    /// what it makes of that; and an empty read is its end.
+    /// </summary>
     private static List<UpstreamData?> Chunks(JsonElement written) => [.. written.EnumerateArray()
         .Where(one => one.ValueKind != JsonValueKind.String || one.GetString() != "")
-        .Select(one => new UpstreamData(Encoding.Latin1.GetBytes(one.GetString()!)))];
+        .Select(one => one.ValueKind == JsonValueKind.String ? one.GetString()! : Text(one, "data")!)
+        .Select(said => said.Length == 0 ? null : new UpstreamData(Encoding.Latin1.GetBytes(said)))];
+
+    private static string Fingerprint(SshKeyAuth key)
+    {
+        using var file = SshTransport.PrivateKey(key);
+        return "SHA256:" + Convert.ToBase64String(SHA256.HashData(((KeyHostAlgorithm)file.HostKeyAlgorithms.First()).Data)).TrimEnd('=');
+    }
 
     private static JsonNode Stable(object frames)
     {
@@ -128,6 +152,7 @@ public sealed class UpstreamConnectorGoldenTests
 
     [Theory]
     [InlineData(Telnet, 14)]
+    [InlineData(Ssh, 40)]
     public async Task Settings_are_read_as_the_reference_reads_them(string corpus, int count)
     {
         foreach (var row in Rows(corpus, "config_cases", count))
@@ -142,20 +167,22 @@ public sealed class UpstreamConnectorGoldenTests
             var connector = Connector(corpus, row.GetProperty("config"), new ScriptedWire([], null));
             Same(name, row.GetProperty("snapshot"), connector.GetSnapshot());
             Assert.Equal((name, Text(row, "analysis")), (name, connector.GetAnalysis()));
+            if (connector is SshSessionConnector ssh) Assert.Equal(row.GetProperty("client_keys").EnumerateArray().Select(one => one.GetString()), ssh.Options.Keys.Select(Fingerprint));
             await connector.EndAsync();
         }
     }
 
     [Theory]
-    [InlineData(Telnet, 20, "list\r\n")]
-    public async Task A_session_goes_as_the_references_does(string corpus, int count, string typed)
+    [InlineData(Telnet, 20, "list\r\n", "naïve\r\n")]
+    [InlineData(Ssh, 23, "ls -la\r\n", "echo naïve\r\n")]
+    public async Task A_session_goes_as_the_references_does(string corpus, int count, string typed, string unusual)
     {
         foreach (var row in Rows(corpus, "drive_cases", count))
         {
             var name = Text(row, "name")!;
             var chunks = Chunks(row.GetProperty("chunks"));
             var wire = new ScriptedWire(chunks, Public);
-            var connector = Connector(corpus, row.GetProperty("config"), wire);
+            var connector = Ready(corpus, wire, row.GetProperty("config"));
             Assert.Empty(await connector.OpenAsync(CancellationToken.None));
             List<Dictionary<string, object?>> said = [];
             foreach (var (action, argument) in Steps(name, chunks.Count))
@@ -163,7 +190,7 @@ public sealed class UpstreamConnectorGoldenTests
                 said.AddRange(action switch
                 {
                     "poll" => await PolledAsync(connector),
-                    "input" => await connector.AnswerInputAsync(name == "input sent upstream" ? typed : "naïve\r\n", CancellationToken.None),
+                    "input" => await connector.AnswerInputAsync(name == "input sent upstream" ? typed : unusual, CancellationToken.None),
                     "control" => connector.HandleControl(argument),
                     "mode" => connector.SetMode(argument),
                     _ => connector.ClearScreen(),
@@ -183,12 +210,13 @@ public sealed class UpstreamConnectorGoldenTests
     /// <summary>What the other side said last is still shown when a write finds it gone.</summary>
     [Theory]
     [InlineData(Telnet)]
+    [InlineData(Ssh)]
     public async Task A_write_that_finds_it_gone_shows_its_last_words(string corpus)
     {
         foreach (var row in Rows(corpus, "failed_writes", 3))
         {
             var name = Text(row, "name")!;
-            var connector = Connector(corpus, JsonDocument.Parse("{}").RootElement, new ScriptedWire(Chunks(row.GetProperty("left")), Public, isGone: true));
+            var connector = Ready(corpus, new ScriptedWire(Chunks(row.GetProperty("left")), Public, isGone: true));
             await connector.OpenAsync(CancellationToken.None);
 
             Same(name, row.GetProperty("messages"), await connector.AnswerInputAsync("x", CancellationToken.None));
@@ -203,7 +231,7 @@ public sealed class UpstreamConnectorGoldenTests
     public async Task Last_words_that_do_not_come_are_not_waited_for()
     {
         var wire = new FailingWire(new ScriptedWire([new UpstreamData("half a word"u8.ToArray())], Public));
-        var connector = Connector(Telnet, JsonDocument.Parse("{}").RootElement, wire);
+        var connector = Ready(Telnet, wire);
         await connector.OpenAsync(CancellationToken.None);
 
         var said = await connector.AnswerInputAsync("x", CancellationToken.None).WaitAsync(UpstreamConnector.LastOutput * 4);
@@ -219,7 +247,7 @@ public sealed class UpstreamConnectorGoldenTests
     public async Task What_it_says_is_read_while_something_is_typed()
     {
         var wire = new CrowdedWire();
-        var connector = Connector(Telnet, JsonDocument.Parse("{}").RootElement, wire);
+        var connector = Ready(Telnet, wire);
         await connector.OpenAsync(CancellationToken.None);
 
         var said = await connector.AnswerInputAsync("x", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
@@ -230,15 +258,18 @@ public sealed class UpstreamConnectorGoldenTests
 
     [Theory]
     [InlineData(Telnet)]
+    [InlineData(Ssh)]
     public void It_refuses_a_mode_that_it_does_not_have(string corpus)
     {
-        var connector = Connector(corpus, JsonDocument.Parse("{}").RootElement, new ScriptedWire([], null));
+        var connector = Ready(corpus, new ScriptedWire([], null));
         Assert.Equal(Text(Golden(corpus, "mode_refusal"), "error"), Assert.Throws<ArgumentException>(() => connector.SetMode("readonly")).Message);
     }
 
     /// <summary>The address that was reached counts, and not only those that its name had when the session was made.</summary>
     [Theory]
     [InlineData(Telnet, "169.254.169.254", false, true)]
+    [InlineData(Ssh, "169.254.169.254", false, true)]
+    [InlineData(Ssh, "10.0.0.5", true, true)]
     [InlineData(Telnet, null, false, false)]
     [InlineData(Telnet, "10.0.0.5", false, false)]
     [InlineData(Telnet, "10.0.0.5", true, true)]
@@ -246,7 +277,7 @@ public sealed class UpstreamConnectorGoldenTests
     {
         var wire = new ScriptedWire([], address is null ? null : IPAddress.Parse(address));
         var config = JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["block_private_connector_targets"] = blocksPrivate });
-        var connector = Connector(corpus, config, wire);
+        var connector = Ready(corpus, wire, config);
 
         var refusal = await Record.ExceptionAsync(() => connector.OpenAsync(CancellationToken.None));
 
