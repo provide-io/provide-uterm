@@ -5,7 +5,7 @@
 
 use super::{
     ApprovalRecord, AuditHead, EngineCapabilities, GraphicalTargetRecord, LeaseRecord, Result,
-    ResumeTokenRecord, SessionRecord, SessionTokenRecord,
+    ResumeTokenRecord, SessionRecord, SessionTokenRecord, SshKeyRecord,
 };
 
 /// Session lifecycle records. `None` means "absent".
@@ -164,6 +164,55 @@ pub trait GraphicalTargetStore {
     fn delete_graphical_target(&mut self, target_id: &str) -> Result<bool>;
 }
 
+/// The SSH keys that people log in with through a gateway.
+///
+/// A row layer: tenants, limits and roles are the caller's to enforce.
+pub trait SshKeyStore {
+    /// Stores a new key; `false`, and nothing is changed, if its fingerprint is
+    /// taken.
+    ///
+    /// # Errors
+    ///
+    /// As [`SessionStore::upsert`].
+    fn add_ssh_key(&mut self, record: &SshKeyRecord) -> Result<bool>;
+    /// Stores the role and the times of a key that exists; `false` if it does
+    /// not. What a key is and whom it stands for never changes.
+    ///
+    /// # Errors
+    ///
+    /// As [`SessionStore::upsert`].
+    fn update_ssh_key(&mut self, record: &SshKeyRecord) -> Result<bool>;
+    /// Reads a key.
+    ///
+    /// # Errors
+    ///
+    /// As [`SessionStore::get`].
+    fn get_ssh_key(&self, fingerprint: &str) -> Result<Option<SshKeyRecord>>;
+    /// The keys of a tenant, or of one subject in it, the oldest first. No
+    /// tenant is a tenant of its own here, never a wildcard.
+    ///
+    /// # Errors
+    ///
+    /// As [`SessionStore::get`].
+    fn list_ssh_keys(
+        &self,
+        tenant_id: Option<&str>,
+        subject_id: Option<&str>,
+    ) -> Result<Vec<SshKeyRecord>>;
+    /// How many keys there are.
+    ///
+    /// # Errors
+    ///
+    /// As [`SessionStore::get`].
+    fn count_ssh_keys(&self) -> Result<u64>;
+    /// Deletes a key, reporting whether there was one.
+    ///
+    /// # Errors
+    ///
+    /// As [`SessionStore::get`].
+    fn delete_ssh_key(&mut self, fingerprint: &str) -> Result<bool>;
+}
+
 /// An open control-plane transaction. Dropping it rolls it back.
 pub trait Transaction: Send {
     /// Persists the writes. A no-op once closed; the transaction is closed
@@ -192,6 +241,8 @@ pub trait Transaction: Send {
     fn lease_store(&mut self) -> &mut dyn LeaseStore;
     /// The graphical-target store.
     fn graphical_target_store(&mut self) -> &mut dyn GraphicalTargetStore;
+    /// The store of SSH keys.
+    fn ssh_key_store(&mut self) -> &mut dyn SshKeyStore;
 }
 
 /// A control-plane backend. Safe for concurrent use.
