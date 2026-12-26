@@ -32,6 +32,11 @@ After a missed pong, .NET aborts the socket. The C# transport reports code
 1011 and `keepalive ping timeout` locally. The peer can see a dropped
 connection without a close frame.
 
+On Linux and macOS, a server administrator can host a `pty` session with an
+absolute `command`, a list of `args`, and optional `env`, `cols`, and `rows`.
+Programs run under the server account with a restricted environment. C#
+refuses account switching, PAM credentials, and capture library injection.
+
 ## Package map (mirrors Go)
 
 Portable surfaces live as namespaces under `src/Provide.Uterm/`:
