@@ -18,32 +18,21 @@ const READ_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Reads until the connection ends, and records how it did.
 pub(super) async fn run(shared: Arc<Shared>) {
-    let mut frames = shared
+    let frames = shared
         .options
         .control_frames
         .then(|| FrameSplitter::new(shared.options.receive_encoding));
-    // For the whole connection: a read may end inside a character.
-    let mut utf8 = Utf8Decoder::default();
+    let mut stream = SessionStream {
+        shared: &shared,
+        frames,
+        utf8: Utf8Decoder::default(),
+    };
     loop {
         match shared.transport.receive(READ_BYTES, READ_TIMEOUT).await {
-            Ok(data) => {
-                let output = match &mut frames {
-                    Some(frames) => frames.split(&shared, &data),
-                    None => data,
-                };
-                if !output.is_empty() {
-                    let text = match shared.options.receive_encoding {
-                        Encoding::Cp437 => decode_cp437(&output),
-                        Encoding::Utf8 => utf8.decode(&output),
-                    };
-                    shared.take_output(&output, &text);
-                }
-            }
+            Ok(data) => stream.receive(data),
             Err(error) => {
-                let tail = utf8.finish();
-                if !tail.is_empty() {
-                    shared.take_output(&[], tail);
-                }
+                // Flush before reporting the disconnect to readers.
+                drop(stream);
                 shared.link.send_modify(|link| {
                     // Otherwise this side is closing, and has recorded so.
                     if std::mem::take(&mut link.connected) {
@@ -55,6 +44,44 @@ pub(super) async fn run(shared: Arc<Shared>) {
         }
         // A transport that always has something ready must not starve others.
         tokio::task::yield_now().await;
+    }
+}
+
+struct SessionStream<'a> {
+    shared: &'a Shared,
+    frames: Option<FrameSplitter>,
+    utf8: Utf8Decoder,
+}
+
+impl SessionStream<'_> {
+    fn receive(&mut self, data: Vec<u8>) {
+        let output = match &mut self.frames {
+            Some(frames) => frames.split(self.shared, &data),
+            None => data,
+        };
+        if !output.is_empty() {
+            let text = match self.shared.options.receive_encoding {
+                Encoding::Cp437 => decode_cp437(&output),
+                Encoding::Utf8 => self.utf8.decode(&output),
+            };
+            self.shared.take_output(&output, &text);
+        }
+    }
+}
+
+// Local close aborts the reader task, so both exit paths finish here.
+impl Drop for SessionStream<'_> {
+    fn drop(&mut self) {
+        if let Some(frames) = &mut self.frames {
+            let tail = frames.utf8.finish();
+            if !tail.is_empty() {
+                self.receive(tail.as_bytes().to_vec());
+            }
+        }
+        let tail = self.utf8.finish();
+        if !tail.is_empty() {
+            self.shared.take_output(&[], tail);
+        }
     }
 }
 
@@ -101,8 +128,7 @@ impl Shared {
 /// Takes the control frames out of one connection's output.
 struct FrameSplitter {
     encoding: Encoding,
-    /// For the whole connection, since a read can end inside a character. The
-    /// reference decodes each read alone and so breaks such a character.
+    /// A read can end inside a character, even inside a control frame.
     utf8: Utf8Decoder,
     decoder: Decoder,
 }

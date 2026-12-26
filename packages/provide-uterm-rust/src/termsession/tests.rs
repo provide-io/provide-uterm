@@ -422,6 +422,23 @@ async fn session_reads_preserve_characters_through_disconnect() {
 }
 
 #[tokio::test]
+async fn local_close_finishes_the_last_partial_character_once() {
+    for control_frames in [false, true] {
+        let (fake, session) = session(Options {
+            control_frames,
+            ..utf8()
+        })
+        .await;
+        let capture = session.capture_output(16);
+        fake.say([b'A', 0xf0, 0x9f]);
+        shows(&session, "A").await;
+        session.close().await.expect("close");
+        assert_eq!(capture.text(), "A�");
+        assert!(session.snapshot().screen.contains("A�"));
+    }
+}
+
+#[tokio::test]
 async fn a_resize_redraws_and_tells_the_watchers() {
     let session = over(
         &Arc::new(Fake::default()),
