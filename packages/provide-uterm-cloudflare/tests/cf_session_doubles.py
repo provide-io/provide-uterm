@@ -210,7 +210,7 @@ class Edge:
 class Fleet:
     """The Worker before real objects."""
 
-    def __init__(self) -> None:
+    def __init__(self, **settings: str) -> None:
         self.registry = Registry()
         self.objects: dict[str, Edge] = {}
         env = SimpleNamespace(
@@ -219,6 +219,7 @@ class Fleet:
             WORKER_BEARER_TOKEN=WORKER_BEARER,
             SESSION_REGISTRY=self.registry,
             SESSION_RUNTIME=SimpleNamespace(idFromName=lambda name: name, get=self._object),
+            **settings,
         )
         self.worker = Default(None, env)
 

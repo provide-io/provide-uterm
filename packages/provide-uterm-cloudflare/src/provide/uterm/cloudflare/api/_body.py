@@ -21,17 +21,30 @@ NOT_AN_OBJECT = "request body must be a JSON object"
 NAMES_A_TENANT = "tenant_id is server-assigned and cannot be supplied"
 
 
+def _is_no_json(constant: str) -> Any:
+    raise ValueError(f"{constant} is no JSON")
+
+
+def _parsed(text: str) -> Any:
+    # Python would read NaN and Infinity, which are not JSON.
+    return loads(text, parse_constant=_is_no_json)
+
+
 async def read_json(request: object) -> Any:
     """The parsed body of *request*. Raises ``ValueError`` when it is not JSON."""
-    return loads(str(await request.text()))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    return _parsed(str(await request.text()))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
 
 async def read_json_or_default(request: object) -> Any:
-    """The parsed body of *request*, or an empty object when there is none to parse."""
+    """The parsed body of *request*, an empty object when there is none, and ``None`` when it is not JSON.
+
+    One that is broken was to say something, so it is not taken for none.
+    """
     try:
-        return await read_json(request)
+        text = str(await request.text())  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        return _parsed(text) if text.strip() else {}
     except Exception:
-        return {}
+        return None
 
 
 def _is_port(value: object) -> bool:

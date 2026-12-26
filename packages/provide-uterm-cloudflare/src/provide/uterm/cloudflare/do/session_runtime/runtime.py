@@ -141,8 +141,9 @@ class SessionRuntime(
         # The registry could not be asked, so whether it knows the session is open.
         self._registry_unreadable = False
         # Durable Objects are single-addressed, but awaits in a fetch handler can
-        # otherwise allow a second redemption to observe the same invite state.
-        self._tunnel_invite_lock = asyncio.Lock()
+        # otherwise allow a second redemption to observe the same invite state, and
+        # the Worker to change the entry between a read and a write of the runtime's.
+        self._entry_lock = asyncio.Lock()
         # A Durable Object is single-threaded, but separate requests can interleave
         # whenever a handler awaits worker I/O.  Keep ownership validation, worker
         # delivery, and lease transitions in one serialized state-owner section.
