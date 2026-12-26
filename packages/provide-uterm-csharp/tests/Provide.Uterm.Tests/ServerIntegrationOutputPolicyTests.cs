@@ -183,7 +183,10 @@ public sealed class ServerIntegrationOutputPolicyTests
             Assert.Equal(Text(row, "prompt_id"), Text(body, "prompt_id"));
 
             var session = (await SendAsync(http, "GET", $"/api/sessions/{Worker}/snapshot")).Body;
-            Assert.True(JsonElement.DeepEquals(row.GetProperty("snapshot"), session), session.GetRawText());
+            // How old it is and where it is from is said beside it.
+            var screen = JsonSerializer.SerializeToElement(session.EnumerateObject()
+                .Where(field => !field.Name.StartsWith("snapshot_", StringComparison.Ordinal)).ToDictionary(field => field.Name, field => field.Value));
+            Assert.True(JsonElement.DeepEquals(row.GetProperty("snapshot"), screen), session.GetRawText());
         }
     }
 
