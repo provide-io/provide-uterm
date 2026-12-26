@@ -161,6 +161,12 @@ it.each(
   judge(said.method, said.path, Buffer.from(JSON.stringify(sent)), "application/json", said),
 );
 
+it("accepts optional whitespace between the JSON media type and its parameters", async () => {
+  const headers = { "content-type": "application/json \t; charset=utf-8" };
+  const body = '{"a": 1}';
+  expect(await sentJson(new Request("http://127.0.0.1/", { method: "POST", headers, body }))).toEqual({ a: 1 });
+});
+
 it("skips the mark that some programs put before a text", async () => {
   const headers = { "content-type": "application/json" };
   const body = '\ufeff{"a": 1}';
