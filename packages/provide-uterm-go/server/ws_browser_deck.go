@@ -98,7 +98,10 @@ func (s *Server) deckOnConnect(ctx context.Context, bc *browserConn, workerID, r
 	if !def.Presence {
 		return
 	}
-	config := map[string]any{"auto_transfer_idle_s": def.AutoTransferIdleS, "keystroke_queue": def.KeystrokeQueue, "keystroke_replay_confirm": def.KeystrokeReplayConfirm}
+	config := map[string]any{"auto_transfer_idle_s": def.AutoTransferIdleS, "keystroke_queue": def.KeystrokeQueue}
+	if _, known := s.definition(workerID); known {
+		config["keystroke_replay_confirm"] = def.KeystrokeReplayConfirm
+	}
 	sync, err := s.deck().ConnectConfigured(workerID, bc, role, s.deckPrincipal(bc), config)
 	user, _ := sync["your_id"].(string)
 	s.joinDeck(workerID, bc, user, def)
