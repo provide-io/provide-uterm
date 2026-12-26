@@ -112,29 +112,42 @@ def test_principal_role_name_ignores_non_improving_role() -> None:
 
 
 def test_authz_requires_principal() -> None:
-    assert check_vnc_relay_authz(principal=None, hijack_session=object(), hijack_id=HID) == "authentication required"
+    assert (
+        check_vnc_relay_authz(principal=None, hijack_session=object(), hijack_id=HID, may_attach=True)
+        == "authentication required"
+    )
 
 
 def test_authz_requires_operator() -> None:
     hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
-    err = check_vnc_relay_authz(principal=_principal(roles=frozenset({"viewer"})), hijack_session=hs, hijack_id=HID)
+    err = check_vnc_relay_authz(
+        principal=_principal(roles=frozenset({"viewer"})), hijack_session=hs, hijack_id=HID, may_attach=True
+    )
     assert err == "insufficient privileges"
 
 
 def test_authz_requires_session() -> None:
-    err = check_vnc_relay_authz(principal=_principal(), hijack_session=None, hijack_id=HID)
+    err = check_vnc_relay_authz(principal=_principal(), hijack_session=None, hijack_id=HID, may_attach=True)
     assert err == "invalid or expired hijack session"
 
 
 def test_authz_principal_bind() -> None:
     hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
-    err = check_vnc_relay_authz(principal=_principal(subject="bob"), hijack_session=hs, hijack_id=HID)
+    err = check_vnc_relay_authz(principal=_principal(subject="bob"), hijack_session=hs, hijack_id=HID, may_attach=True)
     assert err == "hijack lease not owned by caller"
+
+
+def test_authz_requires_the_right_to_attach() -> None:
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
+    err = check_vnc_relay_authz(principal=_principal(), hijack_session=hs, hijack_id=HID, may_attach=False)
+    assert err == "insufficient privileges"
 
 
 def test_authz_ok_owner() -> None:
     hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
-    got = check_vnc_relay_authz(principal=_principal(subject="alice"), hijack_session=hs, hijack_id=HID)
+    got = check_vnc_relay_authz(
+        principal=_principal(subject="alice"), hijack_session=hs, hijack_id=HID, may_attach=True
+    )
     assert not isinstance(got, str)
     assert got.principal_id == "alice"
     assert got.principal_role == "operator"
@@ -143,7 +156,9 @@ def test_authz_ok_owner() -> None:
 
 def test_authz_legacy_unbound_lease() -> None:
     hs = SimpleNamespace(hijack_id=HID, acquired_by=None)
-    got = check_vnc_relay_authz(principal=_principal(subject="anyone"), hijack_session=hs, hijack_id=HID)
+    got = check_vnc_relay_authz(
+        principal=_principal(subject="anyone"), hijack_session=hs, hijack_id=HID, may_attach=True
+    )
     assert not isinstance(got, str)
 
 
@@ -169,12 +184,21 @@ class _PrincipalASGI:
         await self.app(scope, receive, send)
 
 
+def _app() -> FastAPI:
+    """An application that lets everybody through to a console (``test_vnc_door.py`` has the others)."""
+    app = FastAPI()
+    yes = AsyncMock(return_value=True)
+    app.state.uterm_authz = SimpleNamespace(has_capability=yes, can_drive_session=yes)
+    app.state.uterm_registry = SimpleNamespace(get_definition=AsyncMock())
+    return app
+
+
 def _client(*, rest_session: Any, principal: Any | None) -> TestClient:
     hub = SimpleNamespace(registry=WorkerRegistry())
     hub.get_rest_session = AsyncMock(return_value=rest_session)
     hub.vnc_upstream_factory = None
 
-    app = FastAPI()
+    app = _app()
     router = APIRouter()
     register_gui_vnc_ws_routes(hub, router)
     app.include_router(router)
@@ -250,7 +274,7 @@ def test_ws_upstream_factory_relays_bytes() -> None:
     hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
     hub.vnc_upstream_factory = factory
 
-    app = FastAPI()
+    app = _app()
     router = APIRouter()
     register_gui_vnc_ws_routes(hub, router)
     app.include_router(router)
@@ -274,7 +298,7 @@ def _relay_hub(factory: Any) -> Any:
 
 
 def _relay_client(hub: Any) -> TestClient:
-    app = FastAPI()
+    app = _app()
     router = APIRouter()
     register_gui_vnc_ws_routes(hub, router)
     app.include_router(router)
@@ -463,7 +487,7 @@ def test_ws_relay_with_explicit_upstream_factory() -> None:
     hub = SimpleNamespace(registry=WorkerRegistry())
     hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
     hub.vnc_upstream_factory = None
-    app = FastAPI()
+    app = _app()
     router = APIRouter()
     register_gui_vnc_ws_routes(
         hub,

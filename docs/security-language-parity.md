@@ -209,6 +209,8 @@ WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc?target_id=<graphical_target>
 
 Null / missing inject callback drops KeyEvent, PointerEvent, and ClientCutText (fail closed). Non-input client messages always pass through after the None-security handshake. Inject requires operator/admin + owned hijack lease.
 
+The socket opens for an operator or admin with an owned, live hijack lease who also has the capability `graphical.session.attach` and may drive the session (`session.control.hijack`), by who they are or by a control link; an unknown session is refused. The lease alone is not enough, for it outlives the right it was taken by. Whoever is refused gets close code 1008 and nothing is dialled. The corpus is `vncdoor`.
+
 ## Verification
 
 Security regressions for these surfaces live in:
