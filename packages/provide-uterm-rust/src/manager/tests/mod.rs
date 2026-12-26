@@ -12,6 +12,8 @@ mod auth;
 mod children;
 #[cfg(unix)]
 mod core;
+#[cfg(unix)]
+mod corpus;
 mod gate;
 mod models;
 #[cfg(unix)]
