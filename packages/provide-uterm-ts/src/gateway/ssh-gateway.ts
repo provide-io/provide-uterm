@@ -59,6 +59,8 @@ export const GATEWAY_LIMITS: Readonly<GatewayLimits> = {
 const KEEPALIVE_COUNT = 3;
 /** What the gateway calls itself. */
 const SERVER_IDENT = "provide-uterm";
+/** The rows of the largest terminal there is, whatever a client says. An empty line is written for each. */
+const MAX_ROWS = 1000;
 /** The longest description of a terminal that is looked at. */
 const MAX_DESCRIPTION_LENGTH = 256;
 /** The only way to log in. */
@@ -276,7 +278,7 @@ class ChannelTerminal implements VisitorTerminal {
   }
 
   get rows(): number {
-    return this.#size.rows;
+    return Math.min(this.#size.rows, MAX_ROWS);
   }
 
   async read(): Promise<Uint8Array | undefined> {

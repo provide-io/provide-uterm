@@ -14,6 +14,7 @@ import ssh2 from "ssh2";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import type { BrowserPeer } from "../server/ws/browser-peer.ts";
+import { loadGolden } from "../testing/golden.ts";
 import { ALICE, call, type Key, live, newKey, ROOT, Shell, scratch } from "../testing/live-gateway.ts";
 import { ask } from "../testing/served.ts";
 import { NoAnswerError, type SocketEnd, type TerminalSocket, type Visitor } from "./server-client.ts";
@@ -262,6 +263,20 @@ describe("the terminal that somebody brings", () => {
       }
       shell.channel.write("1\r");
       expect(await shell.until("\x1b[Ha")).toBe(`1\r\n${"\r\n".repeat(rows)}\x1b[!p\x1b[2J\x1b[Ha`);
+    }
+  });
+
+  it("is no larger than the reference takes it to be", async () => {
+    const { terminals } = loadGolden<{ terminals: { columns: number; rows: number; scrolled: number }[] }>(
+      "gatewaylogin_golden.json",
+    );
+    const { gateway, key, client } = await withAlice();
+    const frame = encodeControlFrame({ type: "snapshot", screen: "a" });
+    vi.spyOn(client, "terminal").mockImplementation(async () => socketWith(frame));
+    for (const { columns, rows, scrolled } of terminals) {
+      const shell = await Shell.open((await call(gateway.port, with_(key))).client, { cols: columns, rows });
+      const shown = await shell.until("\x1b[Ha");
+      expect(shown.slice(GREETING.length).split("\r\n").length - 1, `${columns} x ${rows}`).toBe(scrolled);
     }
   });
 
