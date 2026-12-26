@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -195,8 +196,16 @@ func TestWebhookLivesCorpus(t *testing.T) {
 	for _, row := range corpus.Lives {
 		proof{ask: func(s *provenServer) any {
 			ctx, hook := t.Context(), newEndpoint(t, says{})
-			if answer := s.do(ask{path: sessionsPath + "/s1/webhooks", body: document{"url": hook.URL, "event_types": row.EventTypes}}); answer.status != http.StatusOK {
-				t.Fatalf("%s: %d %s", row.Name, answer.status, answer.body)
+			register := func() error {
+				if answer := s.do(ask{path: sessionsPath + "/s1/webhooks", body: document{"url": hook.URL, "event_types": row.EventTypes}}); answer.status != http.StatusOK {
+					return errors.New(answer.body)
+				}
+				return nil
+			}
+			if !slices.Contains(row.Steps, "register") {
+				if err := register(); err != nil {
+					t.Fatalf("%s: %v", row.Name, err)
+				}
 			}
 			var worker *idleWorker
 			for _, step := range row.Steps {
@@ -214,6 +223,8 @@ func TestWebhookLivesCorpus(t *testing.T) {
 					s.hub.DeregisterWorker(ctx, "s1", worker)
 					worker = &idleWorker{}
 					_, failed = s.hub.RegisterWorker(ctx, "s1", worker)
+				case step == "register": // it hears all that happens from the answer on
+					failed = register()
 				case step == "kick":
 					_, failed = s.hub.DisconnectWorker(ctx, "s1")
 				case step == "delete":

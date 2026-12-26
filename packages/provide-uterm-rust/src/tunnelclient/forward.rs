@@ -54,7 +54,9 @@ async fn hand_on(client: &Client, turn: &Turn) {
         let to = turn.lock().unwrap_or_else(PoisonError::into_inner).clone();
         if let Some(to) = to {
             // It may be over meanwhile: then this was the last for it.
-            let _ = to.send(frame).await;
+            if client.while_connected(to.send(frame)).await.is_none() {
+                return;
+            }
         }
     }
 }

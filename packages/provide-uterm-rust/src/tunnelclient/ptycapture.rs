@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use rustix::fs::OFlags;
-use rustix::process::{waitid, Pid, WaitId, WaitIdOptions};
+use rustix::process::{kill_process, waitid, Pid, Signal, WaitId, WaitIdOptions};
 use rustix::termios::{self, OptionalActions, Termios};
 
 use crate::pty::FarEnd;
@@ -61,6 +61,16 @@ pub trait PtySource: Send + Sync {
     ///
     /// [`PtyError`] if the terminal is closed.
     fn writer(&self) -> Result<Box<dyn Write + Send>, PtyError>;
+
+    /// Asks whoever shows something to end. What is shown until then can still
+    /// be read, and [`close`](Self::close) follows in any case.
+    fn hang_up(&self) {}
+
+    /// Whether it is somebody here who types, and wants to end the sharing by
+    /// ending that.
+    fn is_typed_here(&self) -> bool {
+        false
+    }
 
     /// Releases the terminal. Safe to repeat.
     ///
@@ -249,6 +259,16 @@ impl PtySource for SpawnedPty {
         Ok(Box::new(PtyWriter(Arc::clone(&self.writer))))
     }
 
+    fn hang_up(&self) {
+        let process = lock(&self.process);
+        let child = process.as_ref().and_then(|p| p.child.process_id());
+        let child = child.and_then(|pid| i32::try_from(pid).ok());
+        if let Some(child) = child.and_then(Pid::from_raw) {
+            // It may have ended by itself, and is still there to be reaped.
+            let _ = kill_process(child, Signal::HUP);
+        }
+    }
+
     /// Kills the child, reaps it and closes the PTY.
     fn close(&self) -> Result<(), PtyError> {
         let Some(mut process) = lock(&self.process).take() else {
@@ -386,6 +406,10 @@ impl PtySource for TtyProxy {
 
     fn writer(&self) -> Result<Box<dyn Write + Send>, PtyError> {
         Ok(Box::new(self.output.try_clone()?))
+    }
+
+    fn is_typed_here(&self) -> bool {
+        true
     }
 
     fn close(&self) -> Result<(), PtyError> {

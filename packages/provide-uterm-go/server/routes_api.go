@@ -15,6 +15,7 @@ import (
 func (s *Server) registerAPIRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/metrics", s.authenticated(s.handleMetrics))
 	mux.HandleFunc("GET /api/metrics/prometheus", s.authenticated(s.handleMetricsPrometheus))
+	mux.HandleFunc("POST /api/pam-events", s.authenticated(s.handlePamEvent))
 }
 
 // handleMetrics returns the JSON counter map.

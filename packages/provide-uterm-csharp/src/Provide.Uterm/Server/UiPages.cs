@@ -38,7 +38,7 @@ internal sealed class UiPages
         // The ones without a leading dot survive packaging.
         _vanilla = Manifest(frontendDir, ".vite/vanilla-manifest.json", "vanilla-manifest.json");
         var react = Manifest(frontendDir, "vite-manifest.json", ".vite/manifest.json");
-        _react = ScriptOf(react, "src/main.tsx") is null ? null : react!["src/main.tsx"] as JsonObject;
+        _react = react?["src/main.tsx"] as JsonObject;
     }
 
     /// <summary>
@@ -108,10 +108,10 @@ internal sealed class UiPages
     /// <paramref name="kind"/> and the rest from the page's data. Port of the
     /// <c>*_page_html</c> functions and <c>_shell</c>.
     /// </summary>
-    internal string Page(UiConfig ui, string kind, string title, PageSession? session = null)
+    internal string Page(UiConfig ui, string kind, string title, PageSession? session = null, bool leadsToSshKeys = false)
     {
         var assets = UiPaths.MountPrefix(ui.AssetsPath, "/ui");
-        var data = new Dictionary<string, string?>
+        var data = new Dictionary<string, object?>
         {
             ["page_kind"] = kind,
             ["title"] = title,
@@ -125,28 +125,26 @@ internal sealed class UiPages
             data["share_role"] = shown.ShareRole;
         }
 
+        if (leadsToSshKeys) data["ssh_keys"] = true;
+
         var app = "<div id='app-root'></div>";
-        string scripts;
-        if (_react is not null)
-        {
-            // It registers the terminal elements itself: loading the plain entry as
-            // well would define them twice and throw.
-            scripts = StyleTags(_react, assets) + ScriptTag(assets, _react["file"]!.ToString());
-        }
-        else if (kind is "session" or "operator")
+        var scripts = StyleTags(_react, assets);
+        if (_react?["file"]?.ToString() is { Length: > 0 } script) scripts += ScriptTag(assets, script);
+
+        // The React app registers the terminal elements itself: loading the plain entry as
+        // well would define them twice and throw.
+        if (scripts.Length == 0 && (kind is "session" or "operator"))
         {
             app = "<uterm-session id='app-root'></uterm-session>";
             scripts = ScriptTag(assets, ScriptOf(_vanilla, "src/hijack.ts") ?? "hijack.js");
-        }
-        else
-        {
-            scripts = "";
         }
 
         return "<!DOCTYPE html><html><head><meta charset='UTF-8'>"
             + "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
             + $"<title>{Escape(kind == "replay" ? title + " Replay" : title)}</title>"
-            + CdnTags(ui) + scripts
+            // What runs in the page for keys can open the server to somebody else for good, so it
+            // loads nothing from another host. It shows no terminal and needs none of it.
+            + (kind == "ssh-keys" ? "" : CdnTags(ui)) + scripts
             + $"<body>{app}"
             + "<noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript>"
             // The serializer writes < as \u003C, so the text cannot end the element it is in.

@@ -229,10 +229,16 @@ func TestActivityCorpus(t *testing.T) {
 			base, stop := wsServer(t, ts)
 			defer stop()
 			path, kind := "/ws/worker/w1/term", websocket.MessageText
-			last := []byte("\x10\x020000002b:" + `{"type":"worker_hello","input_mode":"open"}`)
+			hello := func(mode string) []byte {
+				text := `{"type":"worker_hello","input_mode":"` + mode + `"}`
+				return fmt.Appendf(nil, "\x10\x02%08x:%s", len(text), text)
+			}
 			if row.Door == "tunnel" {
 				path, kind = "/tunnel/w1", websocket.MessageBinary
-				last = tunnelclient.EncodeFrame(tunnelclient.ChannelControl, []byte(`{"type":"open","input_mode":"open"}`), tunnelclient.FlagData)
+				hello = func(mode string) []byte {
+					text := `{"type":"open","input_mode":"` + mode + `"}`
+					return tunnelclient.EncodeFrame(tunnelclient.ChannelControl, []byte(text), tunnelclient.FlagData)
+				}
 			}
 			if row.Sent == nil {
 				clock.ahead.Store(aWhile)
@@ -247,10 +253,17 @@ func TestActivityCorpus(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			mode := func() string { return *ts.hub.HijackStateMsgFor(t.Context(), "w1", nil).InputMode }
-			waitUntil(t, 5*time.Second, func() bool { return ts.hub.Registry.Contains("w1") })
+			// Whoever connects counts as active, and is so before it has wholly come. A mode
+			// is read after that, and is no activity.
+			setMode := func(mode string) {
+				send(hello(mode))
+				waitUntil(t, 5*time.Second, func() bool {
+					now := ts.hub.HijackStateMsgFor(t.Context(), "w1", nil).InputMode
+					return now != nil && *now == mode
+				})
+			}
+			setMode("open")
 			if row.Sent != nil {
-				waitUntil(t, 5*time.Second, func() bool { return len(ts.hub.GetIdleCandidates(t.Context(), aWhile/2)) == 0 })
 				clock.ahead.Store(aWhile)
 				message := []byte(*row.Sent)
 				if row.Door == "tunnel" {
@@ -258,8 +271,7 @@ func TestActivityCorpus(t *testing.T) {
 				}
 				send(message)
 			}
-			send(last) // which is no activity
-			waitUntil(t, 5*time.Second, func() bool { return mode() == "open" })
+			setMode("hijack") // so what was sent has been read
 			if silent := len(ts.hub.GetIdleCandidates(t.Context(), aWhile/2)) == 1; silent == row.Counts {
 				t.Errorf("silent %t, want it to count %t", silent, row.Counts)
 			}

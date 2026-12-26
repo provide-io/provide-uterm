@@ -133,9 +133,6 @@ func TestRequestBodiesCorpus(t *testing.T) {
 			len(corpus.Bodies), len(corpus.Routes), len(corpus.Needed), len(corpus.Limits), err)
 	}
 	for _, route := range corpus.Routes {
-		if route.Path == "/api/pam-events" {
-			continue // This server sends those to a relay, and is none.
-		}
 		for i, body := range corpus.Bodies {
 			var sent []byte
 			switch {

@@ -214,6 +214,12 @@ async fn every_route_asks_who_is_calling_unless_it_is_listed() {
     }
 }
 
+/// Whether it is a page about its own API, which the reference's framework adds.
+fn is_about_itself(route: &str) -> bool {
+    let pages = ["/docs", "/openapi.json", "/redoc"];
+    pages.iter().any(|page| route.starts_with(page))
+}
+
 /// Every route of the reference, called with nothing to say who calls.
 #[tokio::test]
 async fn a_stranger_is_answered_as_by_the_reference() {
@@ -226,11 +232,7 @@ async fn a_stranger_is_answered_as_by_the_reference() {
     let mut differ = Vec::new();
     for row in rows {
         let (method, route) = (&row["method"], row["path"].as_str().unwrap());
-        // The pages about its own API that the reference's framework adds.
-        if ["/docs", "/openapi.json", "/redoc"]
-            .iter()
-            .any(|page| route.starts_with(page))
-        {
+        if is_about_itself(route) {
             continue;
         }
         let path = concrete(route);
@@ -248,6 +250,86 @@ async fn a_stranger_is_answered_as_by_the_reference() {
         }
     }
     assert!(differ.is_empty(), "{}", differ.join("\n"));
+    server.stop().await;
+}
+
+/// A route without the names of its parameters, which are each server's own.
+fn shape(route: &str) -> String {
+    let segments = route.split('/').map(|segment| match segment {
+        "{*path}" | "{path}" => "*",
+        parameter if parameter.starts_with('{') => "{}",
+        other => other,
+    });
+    segments.collect::<Vec<_>>().join("/")
+}
+
+/// The reference's list of what it serves: no path of it is missing here, none
+/// is served that it does not have, and each path has its methods. A stranger
+/// is refused at a path that nobody serves, too, so that the test above does
+/// not notice.
+#[tokio::test]
+async fn every_route_of_the_reference_is_served_and_no_other() {
+    let rows = golden("routeaccess")["server"].clone();
+    let rows: Vec<(&str, &str)> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["method"].as_str().unwrap(),
+                row["path"].as_str().unwrap(),
+            )
+        })
+        .filter(|(_, path)| !is_about_itself(path))
+        .collect();
+    let frontend = tempfile::tempdir().unwrap();
+    let root = frontend.path().to_path_buf();
+    let server = TestServer::start_with(config(), |builder| builder.frontend_dir(root)).await;
+    let theirs: BTreeSet<_> = rows.iter().map(|(_, path)| shape(path)).collect();
+    let ours: BTreeSet<_> = server
+        .server
+        .paths()
+        .iter()
+        .map(|path| shape(path))
+        .collect();
+    let missing: Vec<_> = theirs.difference(&ours).collect();
+    let more: Vec<_> = ours.difference(&theirs).collect();
+    assert_eq!((missing, more), (vec![], vec![]));
+    let admin = &server.tokens.admin;
+    let mut without = Vec::new();
+    for (method, path) in rows {
+        if method != "WS" {
+            let (at, body) = (concrete(path), json!({}));
+            let answer = server.send(method, &at, admin, Some(&body)).await;
+            if answer.status == 405 {
+                without.push(format!("{method} {path}"));
+            }
+        }
+    }
+    // Five paths have every method in the list, some only to say that there is
+    // none; which, is recorded by itself.
+    let allowed = golden("apiroutes")["allowed"].clone();
+    let mut says_no = Vec::new();
+    for path in [
+        "/api/profiles",
+        "/api/profiles/{profile_id}",
+        "/api/sessions",
+        "/api/sessions/{session_id}",
+        "/api/sessions/{session_id}/webhooks",
+    ] {
+        let named = path.replace("{profile_id}", "p1");
+        let named = named.replace("{session_id}", "w1");
+        let mut recorded = allowed.as_array().unwrap().iter();
+        let recorded = recorded.find(|row| row["path"] == *named).unwrap();
+        let has = recorded["methods"].as_array().unwrap();
+        let none = METHODS
+            .iter()
+            .filter(|method| !has.contains(&json!(method)));
+        says_no.extend(none.map(|method| format!("{method} {path}")));
+    }
+    without.sort();
+    says_no.sort();
+    assert_eq!(without, says_no);
     server.stop().await;
 }
 

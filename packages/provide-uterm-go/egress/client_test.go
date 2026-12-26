@@ -182,9 +182,12 @@ func TestClientIgnoresTheProxyEnvironment(t *testing.T) {
 		return
 	}
 	child := exec.Command(os.Args[0], "-test.run=^TestClientIgnoresTheProxyEnvironment$") //nolint:gosec // this binary
-	child.Env = append(os.Environ(), throughTheProxyEnvironment+"=1",
+	child.Env = append(slices.DeleteFunc(os.Environ(), func(variable string) bool {
+		name, _, _ := strings.Cut(variable, "=") // of whoever runs this, in either spelling
+		return strings.HasSuffix(strings.ToUpper(name), "_PROXY")
+	}), throughTheProxyEnvironment+"=1",
 		"HTTP_PROXY=http://proxy.example:3128", "HTTPS_PROXY=http://proxy.example:3128",
-		"ALL_PROXY=http://proxy.example:3128", "NO_PROXY=")
+		"ALL_PROXY=http://proxy.example:3128")
 	if output, err := child.CombinedOutput(); err != nil {
 		t.Errorf("%v\n%s", err, output)
 	}

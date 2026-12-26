@@ -54,6 +54,8 @@ internal static class AuthLoader
         Take<List<object>>(t, "webhook_idp_forward_cookies", v => a.WebhookIdpForwardCookies = Texts(v));
         Take<string>(t, "jwt_default_role", v => a.JwtDefaultRole = v);
         Take<string>(t, "cf_access_team_domain", v => a.CfAccessTeamDomain = v);
+        Take<List<object>>(t, "gateways", v => a.Gateways = v.Cast<TomlTable>().Select(GatewayRules.Build).ToList());
+        Take<long>(t, "ssh_key_max_idle_days", v => a.SshKeyMaxIdleDays = (int)v);
         ApplyCfAccessTeamDomain(a);
     }
 

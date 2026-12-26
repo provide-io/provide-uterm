@@ -37,9 +37,6 @@ func TestSharedRoutesCorpus(t *testing.T) {
 	const refusal = `{"detail":"invalid route path parameters"}`
 	shapes := map[string][]*regexp.Regexp{}
 	for _, route := range corpus.Routes {
-		if route.Template == "/api/pam-events" {
-			continue // This server sends those to a relay, and is none.
-		}
 		request, _ := http.NewRequest(route.Method, regexp.MustCompile(`\{\w+\}`).ReplaceAllString(route.Template, "x1"), nil)
 		if _, pattern := ts.srv.routes.Handler(request); pattern != route.Method+" "+route.Template {
 			t.Errorf("%s %s is served by %q", route.Method, route.Template, pattern)
