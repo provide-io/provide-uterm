@@ -1837,22 +1837,22 @@ reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast ret
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_168"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_172"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
 mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_173"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_174"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_177"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_178"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_179"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
@@ -1862,9 +1862,19 @@ reason = """`break` -> `return` at a `while True:` loop exit. The loop is the la
 both paths run the same `finally` and then return None."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_132"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_137"
 reason = """`break` -> `return` at a `while True:` loop exit. The loop is the last of the `try` body, so
 both paths run the same `finally` and then return None."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_167"
+reason = """`break` -> `return` at a `while True:` loop exit. The loop is the last of the `try` body, so
+both paths run the same `finally` and then return None."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_71"
+reason = """`owner=None` keyword dropped from `hub.notify_hijack_changed(worker_id, enabled=False,
+owner=None)`; the parameter defaults to None, so the call is identical."""
 
 [[equivalent]]
 mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_221"
