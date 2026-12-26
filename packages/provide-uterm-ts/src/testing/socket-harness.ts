@@ -5,7 +5,12 @@
 
 /** A WebSocket without a network, held at the peer's end. */
 
-import { type ControlFrameChunk, ControlFrameDecoder, encodeControlFrame } from "../control-channel/index.ts";
+import {
+  type ControlFrameChunk,
+  ControlFrameDecoder,
+  encodeControlFrame,
+  wsFrameToChannelStr,
+} from "../control-channel/index.ts";
 import type { BrowserRole } from "../hub/index.ts";
 import type { SessionHub } from "../server/session-hub.ts";
 import { type Dismissal, serveBrowser } from "../server/ws/browser-socket.ts";
@@ -25,7 +30,7 @@ export class FakeSocket implements SocketConnection {
   closed: { code: number; reason: string } | undefined;
   /** Whether what is sent to the peer still arrives. */
   broken = false;
-  readonly #said: string[] = [];
+  readonly #said: (string | Uint8Array)[] = [];
   readonly #decoder = new ControlFrameDecoder();
   #over = false;
   #wake: () => void = () => undefined;
@@ -40,6 +45,11 @@ export class FakeSocket implements SocketConnection {
   }
 
   async receive(): Promise<string | undefined> {
+    const message = await this.receiveMessage();
+    return message === undefined ? undefined : wsFrameToChannelStr(message);
+  }
+
+  async receiveMessage(): Promise<string | Uint8Array | undefined> {
     while (this.#said.length === 0 && !this.#over) {
       await new Promise<void>((resolve) => {
         this.#wake = resolve;
@@ -68,9 +78,9 @@ export class FakeSocket implements SocketConnection {
     this.#wake();
   }
 
-  /** Send raw text, as a peer does. */
-  type(text: string): Promise<void> {
-    this.#said.push(text);
+  /** Send raw text or bytes, as a peer does. */
+  type(message: string | Uint8Array): Promise<void> {
+    this.#said.push(message);
     this.#wake();
     return settled();
   }

@@ -110,6 +110,7 @@ const GUARDED = [
 
 /** The paths that are upgraded, for somebody the server knows. */
 const SOCKETS = [
+  "WS /tunnel/{worker_id}",
   "WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc",
   "WS /ws/browser/{worker_id}/term",
   "WS /ws/worker/{worker_id}/term",
