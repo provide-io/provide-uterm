@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from fastapi import HTTPException
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
 
 class OutputPolicyUnavailableError(Exception):
@@ -24,7 +24,7 @@ class TooManyWatchersError(RuntimeError):
 
 
 @contextmanager
-def refusals_answered() -> Iterator[None]:
+def refusals_answered() -> Generator[None]:
     """Answer a caller over HTTP with the status that fits, for neither is a fault of the server's code."""
     try:
         yield
