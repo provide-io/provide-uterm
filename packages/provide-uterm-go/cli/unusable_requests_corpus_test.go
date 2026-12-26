@@ -50,6 +50,7 @@ store_type = "null"
 
 	do := func(method, target, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
 		req.RemoteAddr = "127.0.0.1:1"
 		req.Header.Set("X-Uterm-Principal", "alice")
 		req.Header.Set("X-Uterm-Role", "admin")

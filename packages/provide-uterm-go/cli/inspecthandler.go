@@ -196,13 +196,14 @@ func (s *inspectSession) writeBadGateway(w http.ResponseWriter, err error) {
 
 // receiveActions reads http_action / toggle messages from the tunnel and drives
 // the intercept gate. It is the Go port of inspect.py's _ws_action_receiver:
-// binary frames carry ChannelHTTP JSON, text frames carry bare JSON.
-func (s *inspectSession) receiveActions(ctx context.Context) {
+// binary frames carry ChannelHTTP JSON, text frames carry bare JSON. It returns the error
+// that ended the tunnel.
+func (s *inspectSession) receiveActions(ctx context.Context) error {
 	for {
 		isText, data, err := s.client.RecvMessage(ctx)
 		if err != nil {
 			s.gate.CancelAll("forward")
-			return
+			return err
 		}
 		msg, ok := decodeActionMessage(isText, data)
 		if !ok {
