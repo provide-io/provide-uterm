@@ -114,7 +114,7 @@ describe("what the service is asked", () => {
     }
     const [one, two] = wire.arrived.map(({ body }) => JSON.parse(body));
     expect(one.nonce).not.toBe(two.nonce);
-    expect(one).toMatchObject({ headers: {}, cookies: {} });
+    expect([one.headers, one.cookies]).toEqual([{}, {}]);
     expect(wire.arrived[0]?.headers).not.toHaveProperty("x-uterm-signature");
   });
 
@@ -170,6 +170,24 @@ describe("whose answer it is", () => {
       wire.answer = () => ({ body: step.body, headers: headers as Record<string, string> });
       expect((await from()).subject_id).toBe(step.subject ?? "anonymous");
     }
+  });
+
+  it("is nobody's when it is not signed, or was given before, and the log says so", async () => {
+    const { from, failures } = asking();
+    const answer = signing('{"subject_id": "ada"}');
+    const unsigned: Answer = () => ({ body: '{"subject_id": "ada"}' });
+    for (const [given, subject] of [
+      [unsigned, "anonymous"],
+      [answer, "ada"],
+      [answer, "anonymous"],
+    ] as const) {
+      wire.answer = given;
+      expect((await from()).subject_id).toBe(subject);
+    }
+    expect(failures()).toEqual([
+      ...refusedFor("webhook IdP response signature verification failed"),
+      ...refusedFor("webhook IdP response replay detected"),
+    ]);
   });
 
   const rows = limits.filter(({ webhook }) => webhook === "identity_provider");
@@ -254,6 +272,14 @@ describe("what an answer makes of a caller", () => {
     expect((await from()).subject_id).toBe("anonymous");
     expect(failures()).toEqual(refusedFor(error));
     expect(log.events("webhook_auth_failed")).toEqual([{ url: "https://idp.example/who?***", error }]);
+  });
+
+  it("makes nobody of him when it is no text", async () => {
+    const body = Buffer.from('{"subject_id": "ada\xff"}', "latin1");
+    wire.answer = () => ({ body });
+    const { from, failures } = asking({ requireSignedResponse: false });
+    expect((await from()).subject_id).toBe("anonymous");
+    expect(failures()).toEqual(refusedFor("The encoded data was not valid for encoding utf-8"));
   });
 
   it("is nobody when there is none", async () => {
