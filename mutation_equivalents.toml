@@ -1946,3 +1946,9 @@ so a body that ends there is passed on either way."""
 mutant = "provide.uterm.server.json_bodies.xǁ_Bodyǁchecked__mutmut_6"
 reason = """\
 The same as __mutmut_5, written `< 5`."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.capture_record.x_read_file__mutmut_38"
+reason = """`os.fdopen(fd, "rb", closefd=False)` -> `closefd=None`. The C implementation of
+open() reads the argument as a truth value once, so None leaves the descriptor open as
+False does, and the handle even says `closefd` is False."""
