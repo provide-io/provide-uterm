@@ -9,6 +9,7 @@ import { CHANNEL_DATA, encodeFrame } from "../tunnel/index.ts";
 import {
   type BridgeSource,
   bridgeLoop,
+  howLong,
   planShare,
   READ_SIZE,
   resolveDisplayName,
@@ -354,4 +355,30 @@ describe("carrying bytes both ways", () => {
     await expect(bridgeLoop({ ...source, read: failing }, send, receive)).rejects.toBe(fault);
     await expect(bridgeLoop(source, send, failing)).rejects.toBe(fault);
   });
+});
+
+describe("until when the links are good", () => {
+  const LINE = "  Whoever opens a link may stay until ";
+
+  it.each([
+    [1_800_000_000.5, "America/New_York", "2027-01-15 03:00 EST."],
+    [1_815_000_000, "America/New_York", "2027-07-07 18:40 EDT."],
+    [1_800_057_600, "UTC", "2027-01-16 00:00 UTC."],
+    [0, "UTC", "1970-01-01 00:00 UTC."],
+    [253_402_300_799, "UTC", "9999-12-31 23:59 UTC."],
+  ])("is told for whoever reads it: %d in %s", (expires_at, zone, told) => {
+    expect(howLong({ expires_at }, zone)).toEqual([LINE + told]);
+  });
+
+  it("is told by the clock of this machine unless a zone is named", () => {
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    expect(howLong({ expires_at: 1_800_000_000 })).toEqual(howLong({ expires_at: 1_800_000_000 }, timeZone));
+  });
+
+  it.each([undefined, null, "soon", true, Number.NaN, Number.POSITIVE_INFINITY, 1e300, -1, 253_402_300_800])(
+    "is not told when it is no time: %s",
+    (expires_at) => {
+      expect(howLong({ expires_at })).toEqual([]);
+    },
+  );
 });
