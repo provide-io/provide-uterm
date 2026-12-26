@@ -155,6 +155,11 @@ func TestDialRFBEndsWithItsContext(t *testing.T) {
 		t.Error("a console was attached after the time was over")
 	}
 
+	// The answer and the end of the time may come together.
+	if _, err := DialRFB(ctx, "host", 5900, dialTo(slowToClose{newScriptedConn(t, handshakeBytes(4, 2))})); err == nil {
+		t.Error("a console was attached although the time was over when it answered")
+	}
+
 	ctx, cancel = context.WithCancel(context.Background())
 	client, err := DialRFB(ctx, "host", 5900, dialTo(newScriptedConn(t, handshakeBytes(4, 2))))
 	if err != nil {
@@ -166,3 +171,8 @@ func TestDialRFBEndsWithItsContext(t *testing.T) {
 		t.Errorf("it was closed before: %v", err)
 	}
 }
+
+// slowToClose is a connection that goes on for a while after it was closed.
+type slowToClose struct{ net.Conn }
+
+func (slowToClose) Close() error { return nil }
