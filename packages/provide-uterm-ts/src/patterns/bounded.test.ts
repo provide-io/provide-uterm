@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { compileBounded, IGNORECASE, MAX_SEARCHED_CHARS, MULTILINE, PatternError } from "./index.ts";
+import { BoundedPattern, compileBounded, IGNORECASE, MAX_SEARCHED_CHARS, MULTILINE, PatternError } from "./index.ts";
 
 interface Row {
   name?: string;
@@ -109,7 +109,10 @@ describe("a search", () => {
     expect(pattern.isAtTheEndOf(`a${text}`)).toBe(false);
     expect(pattern.isAtTheEndOf(`a${"\u{1f600}".repeat(MAX_SEARCHED_CHARS - 1)}`)).toBe(true);
     expect(pattern.isAtTheEndOf(`a${"\u{1f600}".repeat(MAX_SEARCHED_CHARS)}`)).toBe(false);
+    expect(pattern.isAtTheEndOf(`a${"\uffff".repeat(MAX_SEARCHED_CHARS)}`)).toBe(false);
+    expect(pattern.isAtTheEndOf(`a${"\uffff".repeat(MAX_SEARCHED_CHARS - 1)}`)).toBe(true);
     expect(pattern.isAtTheEndOf("")).toBe(false);
+    expect(pattern.isAtTheEndOf("a")).toBe(true);
   });
 
   it("looks at the first part of a screen only", () => {
@@ -117,7 +120,9 @@ describe("a search", () => {
     expect(pattern.isAtTheBeginningOf(`${text.slice(1)}ax`)).toBe(true);
     expect(pattern.isAtTheBeginningOf(`${text}a`)).toBe(false);
     expect(pattern.isAtTheBeginningOf(`${"\u{1f600}".repeat(MAX_SEARCHED_CHARS - 1)}ax`)).toBe(true);
+    expect(pattern.isAtTheBeginningOf(`${"\uffff".repeat(MAX_SEARCHED_CHARS)}a`)).toBe(false);
     expect(pattern.isAtTheBeginningOf("")).toBe(false);
+    expect(pattern.isAtTheBeginningOf("a")).toBe(true);
   });
 
   it("goes through all of an output, one piece after the other", async () => {
@@ -129,6 +134,19 @@ describe("a search", () => {
     }
     await expect(pattern.isInOutput(text + text + text)).resolves.toBe(false);
     await expect(pattern.isInOutput("")).resolves.toBe(false);
+  });
+
+  it("never looks at more than one piece at once", async () => {
+    const sizes: number[] = [];
+    const expression = {
+      lastIndex: 0,
+      test(piece: string) {
+        sizes.push(piece.length - this.lastIndex);
+        return false;
+      },
+    };
+    await new BoundedPattern(expression as RegExp).isInOutput(text + text);
+    expect(sizes).toEqual([MAX_SEARCHED_CHARS, MAX_SEARCHED_CHARS, MAX_SEARCHED_CHARS]);
   });
 
   it("does not take the end of a piece for the end of the output", async () => {
