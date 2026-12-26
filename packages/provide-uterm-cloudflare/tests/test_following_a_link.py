@@ -1,0 +1,46 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""A link to a tunnel lets one person in, once."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+from cf_session_doubles import ORIGIN, Fleet, signed_in
+
+LINKS = [("share_url", "session"), ("control_url", "operator")]
+
+
+async def _tunnel(fleet: Fleet) -> dict[str, Any]:
+    response = await fleet.ask("/api/tunnels", signed_in("operator"), "POST", {})
+    assert response.status == 200
+    return json.loads(response.body)
+
+
+@pytest.mark.parametrize("rotated", [False, True])
+@pytest.mark.parametrize(("link", "page"), LINKS)
+async def test_whoever_follows_it_is_let_in_once(link: str, page: str, rotated: bool) -> None:
+    fleet = Fleet()
+    tunnel = await _tunnel(fleet)
+    if rotated:
+        path = f"/api/tunnels/{tunnel['tunnel_id']}/tokens/rotate"
+        tunnel = json.loads((await fleet.ask(path, signed_in("operator"), "POST")).body)
+    path = tunnel[link].removeprefix(ORIGIN)
+    first = await fleet.ask(path, {})
+    assert (first.status, first.headers["location"]) == (302, f"/app/{page}/{tunnel['tunnel_id']}")
+    cookie = {"cookie": first.headers["Set-Cookie"].partition(";")[0]}
+    assert (await fleet.ask(f"/app/{page}/{tunnel['tunnel_id']}", cookie)).status == 200
+    assert (await fleet.ask(path, {})).status == 404
+
+
+@pytest.mark.parametrize("method", ["HEAD", "POST"])
+@pytest.mark.parametrize(("link", "page"), LINKS)
+async def test_who_only_looks_whether_it_is_there_does_not_use_it_up(link: str, page: str, method: str) -> None:
+    fleet = Fleet()
+    path = (await _tunnel(fleet))[link].removeprefix(ORIGIN)
+    assert (await fleet.ask(path, {}, method)).status == 404
+    assert (await fleet.ask(path, {})).status == 302
