@@ -10,7 +10,7 @@ using Provide.Uterm.Platform;
 
 namespace Provide.Uterm.Server;
 
-internal sealed record PamEvent(string Event, string Username, string Tty, int Pid, string Mode, string? CaptureSocket, long? StartTicks)
+internal sealed record PamEvent(string Event, string Username, string Tty, int Pid, string Mode, string? CaptureSocket, long? StartTicks, string[]? SshAuthInfo = null)
 {
     internal const int MaxBytes = 16384;
 
@@ -30,7 +30,10 @@ internal sealed record PamEvent(string Event, string Username, string Tty, int P
             _ = int.TryParse(Field("pid"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid);
             _ = long.TryParse(Field("start_ticks"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var ticks);
             return new(kind, name, Field("tty"), pid, Field("mode") == "capture" ? "capture" : "notify",
-                Field("capture_socket") is { Length: > 0 } path ? path : null, ticks > 0 ? ticks : null);
+                Field("capture_socket") is { Length: > 0 } path ? path : null, ticks > 0 ? ticks : null,
+                obj.TryGetProperty("ssh_auth_info", out var info) && info.ValueKind == JsonValueKind.Array
+                    ? info.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!)
+                        .Where(x => x.Length > 0).Take(4).ToArray() : null);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return null; }
     }

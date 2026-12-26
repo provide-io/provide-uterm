@@ -109,9 +109,15 @@ account, without world write access. Logout removes that login's session.
 
 On Linux, the server also adopts root-owned login records on startup and
 checks process start times to retire sessions after exit or PID reuse.
-`capture_owner` accepts `pam_user` or `none`. The server accepts inbound
-relay events on `POST /api/pam-events`. Outbound forwarding, account
-switching, owner hooks, and persistent capture restore remain unimplemented.
+`capture_owner` accepts `pam_user`, `none` or `hook`. For `hook`, set
+`capture_owner_hook_url` and `capture_owner_hook_secret`. The signed request
+includes SSH key fingerprints. Only a signed reply with the same nonce can
+set the owner or restrict visibility to private. A failed request leaves
+the capture ownerless with operator visibility.
+
+The server accepts inbound relay events on `POST /api/pam-events`.
+Outbound forwarding, account switching, and persistent capture restore
+remain unimplemented.
 
 ### LiteVirt consoles
 

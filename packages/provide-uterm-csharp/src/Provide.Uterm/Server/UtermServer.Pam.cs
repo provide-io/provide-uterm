@@ -95,20 +95,20 @@ public sealed partial class UtermServer
         foreach (var (pid, login) in records)
         {
             if (login is not null && CaptureDirectory is { } dir && CaptureAdopt.Matches(login, dir, pid, ticks(pid))
-                && await OpenCaptureAsync(login).ConfigureAwait(false)) adopted++;
+                && await OpenCaptureAsync(login, adopted: true).ConfigureAwait(false)) adopted++;
             else skipped++;
         }
 
         return (adopted, skipped);
     }
 
-    private async Task<bool> OpenCaptureAsync(PamEvent login)
+    private async Task<bool> OpenCaptureAsync(PamEvent login, bool adopted = false)
     {
         var pam = _deps.Config.Pam;
         var tag = login.StartTicks?.ToString(System.Globalization.CultureInfo.InvariantCulture)
             ?? "r" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
         var id = $"pam-{login.Username}-capture-{login.Pid}-{tag}";
-        if (pam.CaptureOwner is not ("pam_user" or "none") || SessionIdError(id) is not null) return false;
+        if (pam.CaptureOwner is not ("pam_user" or "none" or "hook") || SessionIdError(id) is not null) return false;
         var def = new SessionDefinition
         {
             SessionId = id,
@@ -130,9 +130,34 @@ public sealed partial class UtermServer
         finally { ReleaseId(id); }
 
         var status = await ActivateSessionAsync(id, def).ConfigureAwait(false);
-        if (status?.Connected == true && _logins.TryAdd((login.Username, login.Pid), def)) return true;
+        if (status?.Connected == true && _logins.TryAdd((login.Username, login.Pid), def))
+        {
+            if (pam.CaptureOwner == "hook") _ = ResolveOwnerAsync(def, login, adopted);
+            return true;
+        }
         await DeleteSessionAsync(id, def).ConfigureAwait(false);
         return false;
+    }
+
+    private async Task ResolveOwnerAsync(SessionDefinition def, PamEvent login, bool adopted)
+    {
+        var reply = await CaptureOwner.AskAsync(_deps.Config.Pam, _deps.Config.Security.EgressProxyUrl,
+            login, def.SessionId, adopted, stopping: _sweeping.Token).ConfigureAwait(false);
+        if (_sweeping.IsCancellationRequested || reply is { Owner: null, Visibility: null }) return;
+        var changed = false;
+        if (reply is not null)
+        {
+            _deps.Registry.PatchSession(def.SessionId, current =>
+            {
+                if (!ReferenceEquals(def, current) || current.Owner is not null || current.Visibility != "operator") return;
+                current.Owner = reply.Owner;
+                current.Visibility = reply.Visibility ?? current.Visibility;
+                changed = true;
+            });
+        }
+
+        if (!changed) _deps.Hub.Log("warning", "pam_capture_owner_hook_failed");
+        _deps.Metrics.Increment(changed ? "pam_capture_owner_hook_success_total" : "pam_capture_owner_hook_failed_total", 1);
     }
 
     internal async Task ReapLoginsAsync(Func<int, long?> ticks)
