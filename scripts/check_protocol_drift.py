@@ -21,7 +21,7 @@ Four independent drifts, none of which any existing check could see:
    covers the two ``conformance/fuzz`` corpora and does not reach these.
 
 3. **Capture-channel disagreement.** The capture wire's channel bytes are
-   declared in Python, Go, TypeScript, Rust and the C shim. An unknown channel is
+   declared in Python, Go, TypeScript, Rust, C# and the C shim. An unknown channel is
    ignored by design, so a port missing one fails nothing -- it just quietly
    does less (Go lacked ``stats`` for as long as it existed). Every site must
    name the same channels with the same bytes.
@@ -138,6 +138,11 @@ CAPTURE_CHANNEL_SITES: tuple[tuple[str, str, str], ...] = (
         "rust/pty.captureframe",
         "packages/provide-uterm-rust/src/pty/captureframe.rs",
         r"^pub const CHANNEL_([A-Z][A-Z0-9_]*): u8 = (0x[0-9A-Fa-f]+);",
+    ),
+    (
+        "csharp/pty.capture",
+        "packages/provide-uterm-csharp/src/Provide.Uterm/Pty/CaptureConnector.cs",
+        r"^\s*internal const byte Channel([A-Z][A-Za-z0-9]*) = (0x[0-9A-Fa-f]+);",
     ),
     (
         "c/native.capture",

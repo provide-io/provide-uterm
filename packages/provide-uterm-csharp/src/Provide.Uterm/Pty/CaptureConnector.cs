@@ -21,6 +21,13 @@ namespace Provide.Uterm.Pty;
 /// <summary>A terminal observed over a Unix socket. The session outlives individual producers.</summary>
 internal sealed class CaptureConnector : IPolledConnector
 {
+    internal const byte ChannelStdout = 0x01;
+    internal const byte ChannelStdin = 0x02;
+    internal const byte ChannelConnect = 0x03;
+    internal const byte ChannelStats = 0x04;
+    internal const byte ChannelGeometry = 0x05;
+    internal const byte ChannelInput = 0x06;
+
     private const int ReplayLimit = 512 * 1024;
     private readonly string _id;
     private readonly object _gate = new();
@@ -172,25 +179,24 @@ internal sealed class CaptureConnector : IPolledConnector
                 var data = frame.Data;
                 switch (frame.Channel)
                 {
-                    case 1:
+                    case ChannelStdout:
                         var chars = new char[_decoder.GetCharCount(data, false)];
                         _decoder.GetChars(data, chars, false);
                         text.Append(new string(chars).Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "\r\n", StringComparison.Ordinal));
                         break;
-                    case 2: _typed++; break;
-                    case 3:
+                    case ChannelStdin: _typed++; break;
+                    case ChannelConnect:
                         _connections = Math.Min(100, _connections + 1);
                         _latest = CodePoints.First(Encoding.UTF8.GetString(data), 4096);
                         break;
-                    case 4: _stats = CodePoints.First(Encoding.UTF8.GetString(data), 200); break;
-                    case 5 when data.Length == 4:
-                        var width = BinaryPrimitives.ReadUInt16BigEndian(data);
-                        var height = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(2));
-                        if (ValidSize(width, height)) (cols, rows) = (width, height);
+                    case ChannelStats: _stats = CodePoints.First(Encoding.UTF8.GetString(data), 200); break;
+                    case ChannelGeometry:
+                        if (ParseGeometry(data) is { } size) (cols, rows) = size;
                         break;
-                    case 6 when _configuredInput is null && data.Length <= 4096:
-                        if (data.Length == 0) ChangeInput(null);
-                        else if (frame.Peer is { } pid && IsLogin(pid)) Announce(Encoding.UTF8.GetString(data));
+                    case ChannelInput when _configuredInput is null:
+                        if (ParseInputPath(data) is not { } path) break;
+                        if (path.Length == 0) ChangeInput(null);
+                        else if (frame.Peer is { } pid && IsLogin(pid)) Announce(path);
                         break;
                 }
             }
@@ -212,6 +218,22 @@ internal sealed class CaptureConnector : IPolledConnector
             _dirty |= result.Count != 0;
             return result;
         }
+    }
+
+    internal static (int Cols, int Rows)? ParseGeometry(ReadOnlySpan<byte> data)
+    {
+        if (data.Length != 4) return null;
+        var width = BinaryPrimitives.ReadUInt16BigEndian(data);
+        var height = BinaryPrimitives.ReadUInt16BigEndian(data[2..]);
+        return ValidSize(width, height) ? (width, height) : null;
+    }
+
+    // An empty payload withdraws the path. Malformed input leaves it unchanged.
+    internal static string? ParseInputPath(ReadOnlySpan<byte> data)
+    {
+        if (data.IsEmpty) return string.Empty;
+        if (data.Length > 4096 || data[0] != '/' || !System.Text.Unicode.Utf8.IsValid(data)) return null;
+        return Encoding.UTF8.GetString(data);
     }
 
     private bool Resize(int cols, int rows)
