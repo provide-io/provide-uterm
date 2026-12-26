@@ -133,6 +133,8 @@ def startup() -> list[dict[str, Any]]:
 
 
 NOW = 1_800_000_000
+#: No pass is good in the first seconds after a start.
+STARTED_AT = NOW - 60
 DAY = 86_400
 BRANCH = {"id": "branch", "public_key": KEYS["branch"]["public_pem"], "allow_admin": True}
 SESSIONS = [
@@ -168,14 +170,14 @@ class Scenario:
     """One server, and what was asked of it."""
 
     def __init__(self, name: str, *, gateways: list[dict[str, Any]] | None = None, idle_days: int = 30) -> None:
-        self.now = NOW
+        self.now = STARTED_AT
         self.steps: list[dict[str, Any]] = []
         self._audit: list[dict[str, Any]] = []
         self._opened: list[tuple[gateway_login.GatewayLogin, Visit]] = []
         self._kept: dict[str, tuple[Any, tuple[gateway_login.GatewayLogin, Visit]]] = {}
         self._passes = 0
         auth = {"gateways": [OFFICE, BRANCH] if gateways is None else gateways, "ssh_key_max_idle_days": idle_days}
-        self.said = {"name": name, "started_at": NOW, "auth": auth, "sessions": SESSIONS, "steps": self.steps}
+        self.said = {"name": name, "started_at": STARTED_AT, "auth": auth, "sessions": SESSIONS, "steps": self.steps}
         config = config_from_mapping(
             {
                 "server": {"public_base_url": PUBLIC},
@@ -195,6 +197,7 @@ class Scenario:
         )
         with build:
             app = create_server_app(config, api_only=True)
+        self.now = NOW
         self._logins = app.state.uterm_gateway_logins
         self._client = TestClient(app)
 

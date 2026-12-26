@@ -32,6 +32,7 @@ from .gateway_helpers import (
     KEYS,
     NOW,
     PERSON_ADDRESS,
+    STARTED_AT,
     Server,
     fingerprint,
     person,
@@ -298,7 +299,7 @@ SPOILED: dict[str, tuple[str, Callable[[Server], Any]]] = {
         lambda server: {"authorization": "Bearer whatever, " + _with(server)["authorization"]},
     ),
     "expired": ("expired", lambda server: server.make_pass("sessions", now=NOW - 3600)),
-    "from the time before the start": ("before_start", lambda server: server.make_pass("sessions", now=NOW - 1)),
+    "from the time before the start": ("before_start", lambda server: server.make_pass("sessions", now=STARTED_AT + 2)),
     "nothing": ("malformed", lambda _server: {"authorization": "UtermGateway"}),
 }
 
