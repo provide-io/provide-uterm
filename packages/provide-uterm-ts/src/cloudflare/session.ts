@@ -80,12 +80,6 @@ const TAKEN_OVER = 4409;
 /** What is put away in the place of a worker's generation while a shell runs. No worker has it. */
 const SHELL_GENERATION = "ushell";
 
-/** A frame as an outsider is sent it, if it is for one. */
-function wireFromOutside(frame: Record<string, unknown>): string | undefined {
-  const seen = seenFromOutside(String(frame.type), frame);
-  return seen && frameForWire(seen);
-}
-
 /** What a browser is counted against. */
 interface BrowserLimits {
   input: TokenBucket;
@@ -553,14 +547,16 @@ export class Session {
     // Who gets output again needs the screen first, to which this is added.
     this.applyFlow();
     const message = frameForWire(frame);
-    let fromOutside: string | undefined;
+    const { browsers } = this;
+    const seen = browsers.some(isOutsider) ? seenFromOutside(String(frame.type), frame) : undefined;
+    const fromOutside = seen && frameForWire(seen);
     const size = Buffer.byteLength(message);
     if (size > this.config.limits.max_buffer_bytes) {
       console.warn(`frame of ${size} bytes is over the buffer limit worker_id=${this.state.workerId}`);
       return;
     }
-    for (const socket of this.browsers) {
-      const its = isOutsider(socket) ? (fromOutside ??= wireFromOutside(frame)) : message;
+    for (const socket of browsers) {
+      const its = isOutsider(socket) ? fromOutside : message;
       if (its !== undefined && socket !== except && this.#hasRoomFor(socket, frame.type)) {
         this.#sendBrowser(socket, its);
       }
