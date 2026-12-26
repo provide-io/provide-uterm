@@ -17,6 +17,8 @@ import { join } from "node:path";
 
 /** Default telnet host. */
 export const TELNET_HOST = "127.0.0.1";
+/** This machine, as nobody else reaches it. */
+export const LOOPBACK = "127.0.0.1";
 /** Default telnet port. */
 export const TELNET_PORT = 2102;
 /** Default SSH port. */
