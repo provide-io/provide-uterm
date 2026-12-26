@@ -23,6 +23,15 @@ public sealed class ServerConfigSettingTableTests
     public void Capture_is_hosted_without_an_external_worker() =>
         Assert.Empty(Load("[[sessions]]\nsession_id = \"s1\"\nconnector_type = \"pty_capture\"").Unserved);
 
+    [Fact]
+    public void Join_timeouts_choose_one_response()
+    {
+        Assert.Equal("keep", Load("").JoinScreenTimeout);
+        foreach (var action in new[] { "keep", "retry", "warn" })
+            Assert.Equal(action, Load($"join_screen_timeout = \"{action}\"").JoinScreenTimeout);
+        Assert.Throws<ArgumentException>(() => Load("join_screen_timeout = \"always\""));
+    }
+
     private const string Secret = "hunter2-kept-quiet"; // pragma: allowlist secret
 
     private static readonly JsonElement Schema = Golden("configschema_golden.json");

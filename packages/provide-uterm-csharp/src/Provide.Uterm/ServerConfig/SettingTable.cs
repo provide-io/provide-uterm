@@ -260,6 +260,7 @@ internal static class SettingTable
         ["browser_rate_limit_per_sec"] = Applied(Number),
         ["rest_acquire_rate_limit_per_sec"] = Applied(Number),
         ["rest_send_rate_limit_per_sec"] = Applied(Number),
+        ["join_screen_timeout"] = Applied(Choice("keep", "retry", "warn")),
         ["worker_frame_on_invalid"] = Applied(Choice("drop", "reject")),
         ["max_connections_per_principal"] = Applied(Whole),
         ["allow_stale_owner_role_resume"] = Applied(Flag),

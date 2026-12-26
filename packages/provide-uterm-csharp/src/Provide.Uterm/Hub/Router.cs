@@ -82,6 +82,7 @@ public sealed class MessageRouter
             prepared.Data["event_seq"] = seq;
             prepared.Stored["event_seq"] = seq;
             Append(workerId, prepared);
+            ScreenForOne.StopDeadline(st);
             st.LastSnapshot = new Dictionary<string, object?>(snapshot) { ["event_seq"] = seq };
             return new Dictionary<string, object?>(st.LastSnapshot);
         }

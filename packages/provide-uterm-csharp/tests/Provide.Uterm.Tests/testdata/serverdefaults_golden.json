@@ -78,6 +78,7 @@
       "telemetry_webhook_url": null
     },
     "graphical_targets": [],
+    "join_screen_timeout": "keep",
     "max_connections_per_principal": 25,
     "max_workers": 10000,
     "pam": {
@@ -210,6 +211,7 @@
     "browser_rate_limit_per_sec",
     "environment",
     "fanout_allow_unknown_members",
+    "join_screen_timeout",
     "max_connections_per_principal",
     "max_workers",
     "rest_acquire_rate_limit_per_sec",

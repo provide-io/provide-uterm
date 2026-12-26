@@ -498,6 +498,7 @@ public sealed class UtermServerConfig
 
     /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
     public string WorkerFrameOnInvalid { get; set; } = "drop";
+    public string JoinScreenTimeout { get; set; } = "keep";
 
     public static UtermServerConfig Default()
     {
