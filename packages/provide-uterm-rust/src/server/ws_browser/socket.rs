@@ -18,6 +18,7 @@ use crate::bridge::{
 use crate::deckmux::AnonConn;
 use crate::frames::{make_error_frame, Frame};
 use crate::hub::{BrowserConn, BrowserRegistration, BrowserStateSnapshot, Event, HubError, Role};
+use crate::server::audit::SourceIp;
 use crate::server::state::AppState;
 use crate::server::ws_worker::{finish, housekeeping, Activity, Ending};
 use crate::server::{
@@ -42,9 +43,10 @@ pub(super) async fn term(
     State(state): State<AppState>,
     principal: AuthPrincipal,
     WorkerId(worker_id): WorkerId,
+    source: SourceIp,
     upgrade: WsUpgrade,
 ) -> Response {
-    upgrade.accept(move |sender, reader| serve(state, worker_id, principal, sender, reader))
+    upgrade.accept(move |sender, reader| serve(state, worker_id, principal, source, sender, reader))
 }
 
 /// An open, registered connection. Dropped without [`Browser::leave`], which
@@ -53,6 +55,7 @@ pub(super) struct Browser {
     pub(super) state: AppState,
     pub(super) worker_id: String,
     pub(super) principal: AuthPrincipal,
+    pub(super) source: SourceIp,
     admitted: AdmittedBrowser,
     sender: WsSender,
     pub(super) role: Role,
@@ -89,6 +92,7 @@ async fn serve(
     state: AppState,
     worker_id: String,
     principal: AuthPrincipal,
+    source: SourceIp,
     sender: WsSender,
     mut reader: WsReader,
 ) {
@@ -108,6 +112,7 @@ async fn serve(
         state,
         worker_id,
         principal,
+        source,
         admitted,
         sender,
         role,

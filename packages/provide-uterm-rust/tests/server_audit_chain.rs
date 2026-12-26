@@ -7,6 +7,7 @@
 #![cfg(test)]
 
 mod server_support;
+mod server_ws_kit;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -251,6 +252,37 @@ async fn a_command_is_audited_without_its_credentials() {
         assert_eq!(record["action"], "fanout.send");
         assert_eq!(record["detail"]["command"], row["command"]);
     }
+    server.stop().await;
+}
+
+/// The way it is sent makes no difference to what is written down.
+#[tokio::test]
+async fn a_command_over_a_socket_is_audited_like_one_over_rest() {
+    let row = &golden("fanout_routes")["audit_over_socket"];
+    let wanted = row["records"].as_array().unwrap();
+    assert_eq!(wanted.len(), 1);
+    let audited = Audited::new();
+    let server = audited.start().await;
+    server.add_session("w1", None, "public");
+    let who = wanted[0]["principal"].as_str().unwrap();
+    let caller = token(who, "admin", json!({}));
+    let group = json!({"worker_ids": ["w1"], "quiesce_ms": 1, "max_response_ms": 1});
+    let made = server.send("POST", "/api/fanout/groups", &caller, Some(&group));
+    let id = made.await.json()["group_id"].clone();
+    let before = audited.records().len();
+    let (mut browser, _) = server_ws_kit::browser(&server, "w1", &caller).await;
+    let send = json!({"type": "fanout_send", "group_id": id, "data": row["data"]});
+    browser.send(send).await;
+    let result = browser.until("fanout_result").await;
+    let records = audited.records().split_off(before);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0]["action"], wanted[0]["event"]);
+    assert_eq!(records[0]["principal"], who);
+    let detail = json!({
+        "command": wanted[0]["detail"]["command"], "group_id": id, "send_id": result["send_id"],
+    });
+    assert_eq!(records[0]["detail"], detail);
+    assert_eq!(records[0]["source_ip"], "127.0.0.1");
     server.stop().await;
 }
 
