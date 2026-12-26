@@ -181,6 +181,512 @@
       "webhook": "session_webhook"
     }
   ],
+  "idp_principal": [
+    {
+      "answer": {
+        "subject_id": "alice"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [],
+        "subject_id": "alice"
+      }
+    },
+    {
+      "answer": {
+        "claims": {
+          "team": {
+            "id": 7
+          }
+        },
+        "display_name": "Alice",
+        "roles": [
+          "operator",
+          "viewer"
+        ],
+        "scopes": [
+          "a",
+          "b"
+        ],
+        "something_else": 1,
+        "subject_id": "alice"
+      },
+      "principal": {
+        "claims": {
+          "team": {
+            "id": 7
+          }
+        },
+        "display_name": "Alice",
+        "roles": [
+          "operator",
+          "viewer"
+        ],
+        "scopes": [
+          "a",
+          "b"
+        ],
+        "subject_id": "alice"
+      }
+    },
+    {
+      "answer": {
+        "subject_id": " alice "
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [],
+        "subject_id": " alice "
+      }
+    },
+    {
+      "answer": {
+        "subject_id": ""
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "subject_id": "  "
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "subject_id": null
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "subject_id": 7
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "subject_id": true
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "subject_id": [
+          "alice"
+        ]
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "subject_id": {
+          "id": "alice"
+        }
+      },
+      "principal": null
+    },
+    {
+      "answer": {},
+      "principal": null
+    },
+    {
+      "answer": {
+        "roles": [
+          "admin"
+        ]
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "roles": [],
+        "subject_id": "alice"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [],
+        "subject_id": "alice"
+      }
+    },
+    {
+      "answer": {
+        "roles": [
+          "superuser"
+        ],
+        "subject_id": "alice"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [],
+        "subject_id": "alice"
+      }
+    },
+    {
+      "answer": {
+        "roles": [
+          "admin",
+          "superuser"
+        ],
+        "subject_id": "alice"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "admin"
+        ],
+        "scopes": [],
+        "subject_id": "alice"
+      }
+    },
+    {
+      "answer": {
+        "roles": [
+          " Admin "
+        ],
+        "subject_id": "alice"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "admin"
+        ],
+        "scopes": [],
+        "subject_id": "alice"
+      }
+    },
+    {
+      "answer": {
+        "roles": [
+          ""
+        ],
+        "subject_id": "alice"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [],
+        "subject_id": "alice"
+      }
+    },
+    {
+      "answer": {
+        "roles": null,
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "roles": "admin",
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "roles": 7,
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "roles": true,
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "roles": {
+          "admin": true
+        },
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "roles": [
+          "admin",
+          7
+        ],
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "roles": [
+          "admin",
+          null
+        ],
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "roles": [
+          [
+            "admin"
+          ]
+        ],
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "scopes": [],
+        "subject_id": "alice"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [],
+        "subject_id": "alice"
+      }
+    },
+    {
+      "answer": {
+        "scopes": [
+          "*"
+        ],
+        "subject_id": "alice"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [
+          "*"
+        ],
+        "subject_id": "alice"
+      }
+    },
+    {
+      "answer": {
+        "scopes": null,
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "scopes": "read",
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "scopes": 7,
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "scopes": {
+          "read": true
+        },
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "scopes": [
+          "read",
+          7
+        ],
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "scopes": [
+          "read",
+          null
+        ],
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "scopes": [
+          [
+            "read"
+          ]
+        ],
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "claims": {},
+        "subject_id": "alice"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [],
+        "subject_id": "alice"
+      }
+    },
+    {
+      "answer": {
+        "claims": null,
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "claims": [],
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "claims": [
+          [
+            "a",
+            1
+          ]
+        ],
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "claims": "a",
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "claims": 7,
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "display_name": "",
+        "subject_id": "alice"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": "",
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [],
+        "subject_id": "alice"
+      }
+    },
+    {
+      "answer": {
+        "display_name": null,
+        "subject_id": "alice"
+      },
+      "principal": {
+        "claims": {},
+        "display_name": null,
+        "roles": [
+          "viewer"
+        ],
+        "scopes": [],
+        "subject_id": "alice"
+      }
+    },
+    {
+      "answer": {
+        "display_name": 7,
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "display_name": [
+          "Alice"
+        ],
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": {
+        "display_name": {
+          "en": "Alice"
+        },
+        "subject_id": "alice"
+      },
+      "principal": null
+    },
+    {
+      "answer": [],
+      "principal": null
+    },
+    {
+      "answer": [
+        {
+          "subject_id": "alice"
+        }
+      ],
+      "principal": null
+    },
+    {
+      "answer": "alice",
+      "principal": null
+    },
+    {
+      "answer": null,
+      "principal": null
+    },
+    {
+      "answer": 7,
+      "principal": null
+    }
+  ],
   "idp_replay": [
     {
       "name": "answered again: as it was",

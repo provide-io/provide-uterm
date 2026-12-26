@@ -41,11 +41,12 @@ _DRIVE_FBUR = struct.pack(">BBHHHH", 3, 1, 0, 0, 0xFFFF, 0xFFFF)
 _DRIVE_HANDSHAKE_WAIT_S = 10.0
 
 
-def _unblock_fd_stream(stream: BinaryIO) -> None:
-    """Close *stream* only when it has a real FD (socket/pipe), not BytesIO.
+def hang_up(stream: BinaryIO) -> None:
+    """End the connection behind *stream* and wake whoever is reading from it.
 
-    A socket is shut down first: closing one does not wake a thread that is
-    reading from it, and a console with a picture that stands still sends nothing.
+    Closing a socket does not wake a thread that reads from it, and a console
+    with a picture that stands still sends nothing. A stream without a
+    descriptor, such as a ``BytesIO``, is left alone.
     """
     try:
         fd = stream.fileno()
@@ -58,10 +59,8 @@ def _unblock_fd_stream(stream: BinaryIO) -> None:
             same.shutdown(socket.SHUT_RDWR)
         finally:
             same.detach()
-    close = getattr(stream, "close", None)
-    if callable(close):
-        with contextlib.suppress(OSError):
-            close()
+    with contextlib.suppress(OSError):
+        stream.close()
 
 
 def run_human_relay_streams(
@@ -198,8 +197,8 @@ def run_human_relay_streams(
         if on_client_gone is not None:
             on_client_gone()
         # Unblock a stuck FD-backed pump without clobbering BytesIO fixtures.
-        _unblock_fd_stream(upstream_r)
-        _unblock_fd_stream(browser_w)
+        hang_up(upstream_r)
+        hang_up(browser_w)
         pump.join(timeout=_JOIN_TIMEOUT_S)
 
     # Upstream pump errors are almost always shutdown races (closed pipe).

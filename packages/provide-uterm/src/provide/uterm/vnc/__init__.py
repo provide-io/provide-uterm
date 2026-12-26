@@ -6,6 +6,7 @@
 
 from provide.uterm.vnc.human_relay import (
     DEFAULT_UPDATE_DRIVE_INTERVAL_S,
+    hang_up,
     run_human_relay_streams,
 )
 from provide.uterm.vnc.rfb_filter import (
@@ -19,5 +20,6 @@ __all__ = [
     "MAX_CUT_TEXT",
     "CanInjectFn",
     "filter_rfb_client_input",
+    "hang_up",
     "run_human_relay_streams",
 ]
