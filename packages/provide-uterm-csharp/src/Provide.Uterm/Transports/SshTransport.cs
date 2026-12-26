@@ -242,8 +242,10 @@ public sealed class SshTransport : IConnectionTransport, IDisposable
         await Task.Run(
             () =>
             {
-                shell!.Dispose();
-                client.Dispose();
+                // Stop the listener first. During a remote close it disposes the
+                // stream under the channel lock, inverting a local stream close.
+                try { client.Dispose(); }
+                finally { shell!.Dispose(); }
             },
             CancellationToken.None).WaitAsync(Goodbye, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
