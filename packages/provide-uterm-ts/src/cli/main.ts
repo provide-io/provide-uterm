@@ -7,15 +7,21 @@
 
 import { AUDIT } from "./audit.ts";
 import { type Command, type Surroundings, UsageError } from "./command.ts";
+import { INSPECT } from "./inspect-command.ts";
 import { LISTEN } from "./listen.ts";
 import { PROXY } from "./proxy.ts";
 import { SERVER } from "./server.ts";
+import { SHARE } from "./share-command.ts";
+import { TUNNEL } from "./tunnel-command.ts";
 
 const COMMANDS: ReadonlyMap<string | undefined, Command> = new Map([
   ["server", SERVER],
   ["audit", AUDIT],
   ["proxy", PROXY],
   ["listen", LISTEN],
+  ["share", SHARE],
+  ["tunnel", TUNNEL],
+  ["inspect", INSPECT],
 ]);
 
 /** Whether `argv` asks how to call something, before the command of somebody else begins in it. */

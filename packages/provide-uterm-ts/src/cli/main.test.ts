@@ -7,14 +7,18 @@
 
 import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
+import { noTerminal } from "../testing/command.ts";
 import { AUDIT_USAGE } from "./audit.ts";
+import { INSPECT_USAGE } from "./inspect-command.ts";
 import { LISTEN_USAGE } from "./listen.ts";
 import { runUterm } from "./main.ts";
 import { PROXY_USAGE } from "./proxy.ts";
 import { SERVER_USAGE } from "./server.ts";
+import { SHARE_USAGE } from "./share-command.ts";
 import { shutdownSignal } from "./shutdown.ts";
+import { TUNNEL_COMMAND_USAGE } from "./tunnel-command.ts";
 
-const USAGES = [SERVER_USAGE, AUDIT_USAGE, PROXY_USAGE, LISTEN_USAGE];
+const USAGES = [SERVER_USAGE, AUDIT_USAGE, PROXY_USAGE, LISTEN_USAGE, SHARE_USAGE, TUNNEL_COMMAND_USAGE, INSPECT_USAGE];
 
 describe("uterm-ts", () => {
   const run = async (...argv: string[]) => {
@@ -24,6 +28,7 @@ describe("uterm-ts", () => {
       env: {},
       say: (line) => said.push(line),
       print: (line) => printed.push(line),
+      terminal: noTerminal,
       until: async () => undefined,
     });
     return { code, said, printed };

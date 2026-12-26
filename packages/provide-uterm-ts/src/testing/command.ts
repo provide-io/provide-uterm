@@ -6,6 +6,7 @@
 /** A command of `uterm-ts` while it runs, and what it says. */
 
 import { onTestFinished } from "vitest";
+import type { Console } from "../cli/command.ts";
 import { runUterm } from "../cli/main.ts";
 
 /** One that was started. */
@@ -21,8 +22,17 @@ export interface StartedCommand {
   stop(): Promise<number>;
 }
 
-/** Start `argv`. It is stopped when the test ends, if it still runs. */
-export function startCommand(argv: readonly string[], env: Record<string, string> = {}): StartedCommand {
+/** For a command that has no use for a terminal. */
+export function noTerminal(): never {
+  throw new Error("this test has no terminal");
+}
+
+/** Start `argv`, on `terminal` when it uses one. It is stopped when the test ends, if it still runs. */
+export function startCommand(
+  argv: readonly string[],
+  env: Record<string, string> = {},
+  terminal?: Console,
+): StartedCommand {
   const said: string[] = [];
   const printed: string[] = [];
   let release!: () => void;
@@ -37,6 +47,7 @@ export function startCommand(argv: readonly string[], env: Record<string, string
     env,
     say: (line) => said.push(line),
     print: (line) => printed.push(line),
+    terminal: terminal === undefined ? noTerminal : () => terminal,
     until: () => {
       settle.up();
       return stopped;

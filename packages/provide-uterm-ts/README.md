@@ -99,6 +99,15 @@ in three ways: it has no SSH listener, whose login
 while it is being asked for its terminal is kept; and connections, idle sessions
 and writes have limits.
 
+`uterm-ts share`, `uterm-ts tunnel PORT` and `uterm-ts inspect PORT` go through a
+tunnel server named with `--server`: a terminal of its own for a program or,
+with `--attach`, this one; a local TCP port, for one connection at a time; and a
+reverse proxy whose HTTP traffic is seen, and with `--intercept` held, by whoever
+has the link. They differ from the reference in this: Ctrl-C ends `share --attach`,
+where the reference shows it to the viewers like any other key; each says when the
+server ends the tunnel, and ends with it; and what a program cannot run, or a port
+somebody has, is noticed before there is a tunnel.
+
 `uterm-ts audit verify PATH` checks an audit log against its hash chain, and with
 `--expected-seq` and `--expected-hash` that it ends where it should.
 

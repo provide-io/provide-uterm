@@ -6,23 +6,15 @@
 /** A terminal server for those who have telnet: who gets in, and what the server is told. */
 
 import { once } from "node:events";
-import { type AddressInfo, connect, createServer, type Socket } from "node:net";
+import { type AddressInfo, connect, type Socket } from "node:net";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { type WebSocket, WebSocketServer } from "ws";
 import { ControlFrameDecoder, encodeTerminalData } from "../control-channel/index.ts";
 import { startCommand } from "../testing/command.ts";
+import { freePort } from "../testing/free-port.ts";
 import { LISTEN_USAGE } from "./listen.ts";
 
 const IAC = 255;
-
-/** A port nobody has: the command wants one named. */
-async function freePort(): Promise<number> {
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const { port } = probe.address() as AddressInfo;
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
-}
 
 /** A terminal server, and what it was told on each WebSocket. */
 async function terminal() {
