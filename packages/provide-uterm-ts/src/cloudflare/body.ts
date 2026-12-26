@@ -83,11 +83,13 @@ export async function readBody(request: Request, fields: BodyFields, said = "err
 
 /** What a text says, or nothing if it is not JSON, and so no object either. */
 export function parsed(text: string): unknown {
+  let said: unknown;
   try {
-    return parseJson(text);
+    said = parseJson(text);
   } catch {
-    return undefined;
+    // It says nothing then.
   }
+  return said;
 }
 
 /** A body's text, or nothing of one that is too long. */

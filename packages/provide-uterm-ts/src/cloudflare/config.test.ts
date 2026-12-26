@@ -269,6 +269,11 @@ describe("falling back", () => {
     expect(configFromEnv(envWith({})).security_csp).toBeNull();
   });
 
+  it("takes the name of the claim that says the tenant", () => {
+    expect(configFromEnv(envWith({ JWT_TENANT_CLAIM: "custom.org" })).jwt.jwt_tenant_claim).toBe("custom.org");
+    expect(configFromEnv(envWith({ JWT_TENANT_CLAIM: "" })).jwt.jwt_tenant_claim).toBe("tenant_id");
+  });
+
   it("falls back on empty names rather than using an empty one", () => {
     const config = configFromEnv(envWith({ JWT_ROLES_CLAIM: "", JWT_SCOPES_CLAIM: "", JWT_DEFAULT_ROLE: "" }));
     expect(config.jwt.jwt_roles_claim).toBe("roles");
