@@ -482,6 +482,7 @@ async def _hijack_step(
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
     if not ok:
         return JSONResponse({"error": "No worker connected for this session."}, status_code=409)
+    carry_over(http_request, worker_id, hijack_id)
     logger.info("rest_step_ok worker_id=%s hijack_id=%s client=%s", worker_id, hijack_id, _client_id)
     await hub.append_event(worker_id, "hijack_step", {"hijack_id": hijack_id})
     hub.metric("hijack_steps_total")

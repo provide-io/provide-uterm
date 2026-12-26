@@ -156,10 +156,16 @@ def leases() -> list[dict[str, Any]]:
         for name, *steps in (
             ("a heartbeat with a newer sign-in", ("", alice), ("heartbeat", longer)),
             ("a send with a newer sign-in", ("", alice), ("send", longer)),
-            ("a step is no use of it", ("", alice), ("step", longer)),
+            ("a step with a newer sign-in", ("", alice), ("step", longer)),
             ("an older sign-in does not shorten it", ("", alice), ("heartbeat", longer), ("send", alice)),
             ("the same person, who may no more", ("", alice), ("heartbeat", longer | {"role": "operator"})),
-            ("another person", ("", alice), ("heartbeat", _by("bob", 2000)), ("send", _by("bob", 2000))),
+            (
+                "another person",
+                ("", alice),
+                ("heartbeat", _by("bob", 2000)),
+                ("send", _by("bob", 2000)),
+                ("step", _by("bob", 2000)),
+            ),
             (
                 "somebody of the same name in another tenant",
                 ("", alice),
@@ -170,6 +176,18 @@ def leases() -> list[dict[str, Any]]:
                 "what was held with a link is held without it",
                 ("", alice | {"link": "drive"}),
                 ("heartbeat", longer),
+                revoke,
+            ),
+            (
+                "it is judged by the roles of the newer sign-in",
+                ("", alice),
+                ("heartbeat", longer | {"role": "operator", "link": "drive"}),
+                revoke,
+            ),
+            (
+                "it is not judged by those of an older one",
+                ("", longer),
+                ("heartbeat", alice | {"role": "operator", "link": "drive"}),
                 revoke,
             ),
             (

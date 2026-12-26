@@ -179,7 +179,7 @@ def test_a_lease_lasts_as_long_as_the_newest_sign_in_of_whoever_took_it() -> Non
         for step in steps:
             who = step["by"] or {}
             same = all(who.get(name) == took["by"][name] for name in ("subject", "tenant"))
-            if same and step["how"] in ("heartbeat", "send") and step["status"] == 200:
+            if same and step["how"] in ("heartbeat", "send", "step") and step["status"] == 200:
                 lasts = max(lasts, who["ends_in_s"])
             assert step["lasts_s"] in (lasts, None), lease["name"]
             assert step["lasts_s"] is not None or step["by"] is None, lease["name"]
