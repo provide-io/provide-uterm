@@ -153,6 +153,9 @@ func (c *ConnectionManager) RegisterWorkerWithTransport(
 			st.LifecyclePending = nil
 		}
 		replaced := st.WorkerWS
+		if st.IsTunnelWorker || isTunnel {
+			st.LastSnapshot = nil
+		}
 		st.WorkerWS = ws
 		st.WorkerArrival = arrival
 		st.IsTunnelWorker = isTunnel
@@ -283,7 +286,7 @@ func (c *ConnectionManager) DeregisterWorker(ctx context.Context, workerID strin
 			continue
 		}
 		wasHijacked := st.HijackSession != nil || st.HijackOwner != nil
-		st.WorkerWS = nil
+		st.clearWorker()
 		st.WorkerGeneration++
 		st.HijackSession = nil
 		st.clearDashboardOwner()

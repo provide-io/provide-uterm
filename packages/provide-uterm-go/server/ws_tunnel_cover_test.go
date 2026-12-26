@@ -170,3 +170,30 @@ func TestTunnelRecvLoopStopsWhenSupersededByAnotherWorker(t *testing.T) {
 		t.Fatal("a superseded tunnel socket still injected terminal output")
 	}
 }
+
+func TestShareScreenFromTerminalChannel(t *testing.T) {
+	h := newTunnelHarness(t)
+	const id = "late-view"
+	h.ts.reg.add(id, "admin1", "public")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	conn := h.dial(t, ctx, id)
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
+	send := func(ch byte, text string) {
+		if err := conn.Write(ctx, websocket.MessageBinary, tunnelclient.EncodeFrame(ch, []byte(text), tunnelclient.FlagData)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(tunnelclient.ChannelData, "hi \xc3")
+	send(tunnelclient.ChannelTCP, "TCP")
+	send(tunnelclient.ChannelData, "\xa9!")
+	waitUntil(t, 5*time.Second, func() bool { return sawTermEvent(h.ts, id, "é!") })
+	start, err := h.ts.hub.RegisterBrowser(ctx, id, newFakeBrowserConn(), "viewer", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, _ := start["initial_snapshot"].(map[string]any)
+	if frame["type"] != "snapshot" || frame["screen"] != "hi é!" {
+		t.Fatal("missing terminal output or retained a different channel")
+	}
+}

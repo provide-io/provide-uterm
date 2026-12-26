@@ -112,7 +112,7 @@ func (s *Server) handleTunnelWS(w http.ResponseWriter, r *http.Request) {
 			s.deps.Hub.NotifyHijackChanged(workerID, false, nil)
 			_ = s.deps.Hub.BroadcastHijackState(bg, workerID)
 		}
-		s.showTunnelOutput(bg, workerID, output.endAll())
+		s.showTunnelOutput(bg, workerID, nil, output.endAll())
 		_ = s.deps.Hub.Broadcast(bg, workerID, workerPresenceFrame("worker_disconnected", workerID, s.clock.Wall()))
 	}
 	_ = s.deps.Hub.PruneIfIdle(bg, workerID)
@@ -122,6 +122,14 @@ func (s *Server) handleTunnelWS(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tunnelRecvLoop(ctx context.Context, workerID string, wc *tunnelWorkerConn, output terminalText) {
 	bg := context.Background()
 	max := s.deps.Hub.MaxWSMessageBytes()
+	entry, has := s.deps.TunnelStore.GetToken(workerID)
+	show := func(channel byte, text string) {
+		var share hub.WorkerWS
+		if channel == tunnelclient.ChannelData && (!has || entry.TunnelType == "terminal" || entry.TunnelType == "") {
+			share = wc
+		}
+		s.showTunnelOutput(bg, workerID, share, text)
+	}
 	for {
 		// Read only ever yields text or binary data messages (control frames
 		// are handled inside the library), and both carry tunnel frames.
@@ -143,7 +151,7 @@ func (s *Server) tunnelRecvLoop(ctx context.Context, workerID string, wc *tunnel
 			continue
 		}
 		if frame.IsEOF() {
-			s.showTunnelOutput(bg, workerID, output.end(frame.Channel))
+			show(frame.Channel, output.end(frame.Channel))
 			continue
 		}
 		if frame.Channel == tunnelclient.ChannelHTTP {
@@ -161,17 +169,21 @@ func (s *Server) tunnelRecvLoop(ctx context.Context, workerID string, wc *tunnel
 			s.deps.Hub.State.TouchActivity(workerID)
 			continue
 		}
-		s.showTunnelOutput(bg, workerID, output.more(frame.Channel, frame.Payload))
+		show(frame.Channel, output.more(frame.Channel, frame.Payload))
 	}
 }
 
 // showTunnelOutput shows the browsers what a tunnel's terminal printed.
-func (s *Server) showTunnelOutput(ctx context.Context, workerID, text string) {
+func (s *Server) showTunnelOutput(ctx context.Context, workerID string, share hub.WorkerWS, text string) {
 	if text == "" {
 		return
 	}
 	s.deps.Hub.State.TouchActivity(workerID)
-	_ = s.deps.Hub.Broadcast(ctx, workerID, map[string]any{"type": "term", "data": text, "ts": s.clock.Wall()})
+	if share != nil {
+		_ = s.deps.Hub.BroadcastShare(ctx, workerID, share, text, s.clock.Wall())
+	} else {
+		_ = s.deps.Hub.Broadcast(ctx, workerID, map[string]any{"type": "term", "data": text, "ts": s.clock.Wall()})
+	}
 	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "term", map[string]any{"data": text})
 }
 
