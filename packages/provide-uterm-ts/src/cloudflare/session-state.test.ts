@@ -28,6 +28,11 @@ beforeEach(() => vi.useFakeTimers({ now: START * 1000 }));
 afterEach(() => vi.useRealTimers());
 
 describe("whose session it is", () => {
+  it.each(["ushell-ushell-123456abcdef", "ushell-123456abcdef0"])(
+    "leaves the ad hoc shell %s open before the registry describes it",
+    (id) => expect(state(new FakeContext(id)).inputMode).toBe("open"),
+  );
+
   it("is what the object is called", () => {
     const subject = state(new FakeContext("s1"));
     expect(subject.workerId).toBe("s1");
@@ -147,6 +152,13 @@ describe("what a session says about itself", () => {
 });
 
 describe("being woken", () => {
+  it("sets an alarm when a tunnel first gets a deadline", async () => {
+    const ctx = new FakeContext("s1");
+    state(ctx).tunnelDue = START + 30;
+    await ctx.settle();
+    expect(ctx.alarmAt).toBe((START + 30) * 1000);
+  });
+
   it("is at the earliest of the times asked for", async () => {
     const ctx = new FakeContext("s1");
     const subject = state(ctx);
