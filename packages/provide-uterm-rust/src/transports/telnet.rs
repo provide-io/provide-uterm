@@ -13,7 +13,7 @@ use tokio::sync::Mutex as AsyncMutex;
 
 use super::close::{close_from_io_error, CloseInitiator, TransportClose, TransportClosedError};
 use super::error::TransportError;
-use super::net::{dial, join_host_port, lock, within, CloseSignal, Deadline};
+use super::net::{dial, join_host_port, lock, within, CloseSignal, Deadline, SendFailure};
 use super::options::{validate_max_bytes, validate_size, validate_target, ConnectOptions};
 use super::telnet_negotiate::TelnetNegotiator;
 use super::telnet_parse::{awaits_subnegotiation_end, escape_outgoing, parse_telnet_buffer};
@@ -52,6 +52,7 @@ struct Connection {
     outbox: Mutex<Outbox>,
     /// Raised when the connection ends; aborts whatever is in flight.
     over: CloseSignal,
+    failed: SendFailure,
     peer_ip: Option<IpAddr>,
     write_timeout: Duration,
 }
@@ -120,6 +121,13 @@ enum Read {
     Over(TransportClose),
 }
 
+fn backlog_exceeded() -> TransportClosedError {
+    TransportClosedError::new(
+        format!("telnet send backlog exceeded {MAX_TX_BACKLOG_BYTES} bytes"),
+        TransportClose::new(CloseInitiator::Local).with_reason("send backlog exceeded"),
+    )
+}
+
 impl TelnetTransport {
     /// An unconnected transport.
     #[must_use]
@@ -162,6 +170,7 @@ impl TelnetTransport {
                 pending,
             }),
             over: CloseSignal::default(),
+            failed: SendFailure::default(),
             peer_ip,
             write_timeout: options.write_timeout,
         });
@@ -191,7 +200,7 @@ impl TelnetTransport {
     /// A zero size, no connection, or a connection that has ended.
     pub async fn set_size(&self, cols: u16, rows: u16) -> Result<(), TransportError> {
         validate_size(cols, rows)?;
-        let connection = self.current()?;
+        let connection = self.writable()?;
         self.transmit(&connection, |outbox| {
             outbox.negotiator.resize(cols, rows, &mut outbox.pending);
         })
@@ -202,6 +211,15 @@ impl TelnetTransport {
         lock(&self.connection)
             .clone()
             .ok_or(TransportError::NotConnected)
+    }
+
+    /// The connection, unless a send has already failed on it.
+    fn writable(&self) -> Result<Arc<Connection>, TransportError> {
+        let connection = self.current()?;
+        if connection.failed.is_noted() {
+            return Err(TransportError::NotConnected);
+        }
+        Ok(connection)
     }
 
     /// Ends `connection`, leaving alone any newer one that replaced it.
@@ -223,23 +241,21 @@ impl TelnetTransport {
         TransportClosedError::new(message, close)
     }
 
-    fn backlog_exceeded(&self, connection: &Arc<Connection>) -> TransportError {
-        self.fail(
-            connection,
-            format!("telnet send backlog exceeded {MAX_TX_BACKLOG_BYTES} bytes"),
-            TransportClose::new(CloseInitiator::Local).with_reason("send backlog exceeded"),
-        )
-        .into()
-    }
-
-    /// Queues bytes and waits for them to be written.
+    /// Queues bytes and waits for them to be written. After a failure what the
+    /// peer said last can still be received.
     async fn transmit(
         &self,
         connection: &Arc<Connection>,
         add: impl FnOnce(&mut Outbox) + Send,
     ) -> Result<(), TransportError> {
+        let failed = |close: TransportClose| {
+            connection.failed.note(close.clone());
+            TransportClosedError::new("Send failed", close)
+        };
         if !connection.queue(add) {
-            return Err(self.backlog_exceeded(connection));
+            let error = backlog_exceeded();
+            connection.failed.note(error.close.clone());
+            return Err(error.into());
         }
         let written = tokio::select! {
             biased;
@@ -252,14 +268,11 @@ impl TelnetTransport {
             Some(Ok(())) => Ok(()),
             Some(Err(error)) => {
                 let close = close_from_io_error(&error);
-                Err(self
-                    .fail(connection, "Send failed", close)
-                    .with_source(error)
-                    .into())
+                Err(failed(close).with_source(error).into())
             }
             None => {
                 let close = TransportClose::new(CloseInitiator::Local).with_reason("write timeout");
-                Err(self.fail(connection, "Send failed", close).into())
+                Err(failed(close).into())
             }
         }
     }
@@ -285,6 +298,7 @@ impl TelnetTransport {
             tokio::select! {
                 biased;
                 close = connection.over.wait() => Read::Over(close),
+                close = connection.failed.given_up() => Read::Over(close),
                 read = rx.reader.read(&mut chunk) => match read {
                     Ok(0) => Read::Eof,
                     Ok(n) => {
@@ -299,7 +313,7 @@ impl TelnetTransport {
             None => return Ok(Vec::new()),
             Some(Read::Data) => {}
             Some(Read::Over(close)) => {
-                return Err(TransportClosedError::new("Connection closed", close).into());
+                return Err(self.fail(&connection, "Connection closed", close).into());
             }
             Some(Read::Eof) => return self.ended(&connection, &mut rx, None),
             Some(Read::Failed(error)) => return self.ended(&connection, &mut rx, Some(error)),
@@ -310,14 +324,17 @@ impl TelnetTransport {
             let parsed = parse_telnet_buffer(&rx.buf, false);
             rx.buf.drain(..parsed.consumed);
             rx.ready = parsed.payload;
-            replies = !parsed.events.is_empty();
-            let queued = connection.queue(|outbox| {
-                for event in &parsed.events {
-                    outbox.negotiator.answer(event, &mut outbox.pending);
-                }
-            });
+            // Nobody takes an answer after a failed send.
+            replies = !parsed.events.is_empty() && !connection.failed.is_noted();
+            let queued = !replies
+                || connection.queue(|outbox| {
+                    for event in &parsed.events {
+                        outbox.negotiator.answer(event, &mut outbox.pending);
+                    }
+                });
             if !queued {
-                return Err(self.backlog_exceeded(&connection));
+                let TransportClosedError { message, close, .. } = backlog_exceeded();
+                return Err(self.fail(&connection, message, close).into());
             }
         }
         if rx.buf.len() > MAX_RX_BUF_BYTES {
@@ -405,7 +422,7 @@ impl ConnectionTransport for TelnetTransport {
 
     fn send<'a>(&'a self, data: &'a [u8]) -> TransportFuture<'a, ()> {
         Box::pin(async move {
-            let connection = self.current()?;
+            let connection = self.writable()?;
             self.transmit(&connection, |outbox| {
                 outbox.pending.extend_from_slice(&escape_outgoing(data));
             })
@@ -418,6 +435,6 @@ impl ConnectionTransport for TelnetTransport {
     }
 
     fn is_connected(&self) -> bool {
-        lock(&self.connection).is_some()
+        self.writable().is_ok()
     }
 }
