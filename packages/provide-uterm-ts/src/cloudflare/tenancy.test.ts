@@ -275,6 +275,8 @@ describe("a login's session", () => {
     for (const table of ["session_events", "resume_tokens", "session_state", "webhooks"]) {
       expect([table, app.ctx.rows(table)]).toEqual([table, 0]);
     }
+    const how = await app.ask(`/api/sessions/${ID}`, { token: await tokenOf("alice of globex") });
+    expect(await how.json()).toMatchObject({ lifecycle_state: "stopped", connected: false });
     for (const after of [() => undefined, () => app.evict()]) {
       after();
       expect([await seenBy(app, "alice of acme"), await seenBy(app, "alice of globex")]).toEqual([404, "globex"]);
