@@ -7,6 +7,11 @@
     PYTHONPATH=conformance/live python conformance/live/harness --list-drivers
     PYTHONPATH=conformance/live python conformance/live/harness
     PYTHONPATH=conformance/live python conformance/live/harness --scenario 002_session_authz --servers python
+    PYTHONPATH=conformance/live python conformance/live/harness --scenario hosting_telnet
+
+Every scenario runs with every client against every server, and then a session
+of every connector type is used on every server (``hosting.json``), with the
+harness as its browser.
 
 Exits non-zero when any cell failed or errored. A cell that reported an
 unsupported capability does not fail the run, but it is always printed: a
@@ -24,7 +29,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-from harness.matrix import run_matrix
+from harness.hosting import load_contract, run_hosting
+from harness.matrix import MatrixReport, run_matrix
 from harness.registry import LANGUAGES, REPO_ROOT, available
 from harness.report import render
 from harness.scenario import SCENARIO_DIR, load_scenarios
@@ -51,7 +57,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         for scenario in load_scenarios(SCENARIO_DIR)
         if args.scenario is None or scenario.id in set(args.scenario)
     ]
-    if not scenarios:
+    contract = [hosting for hosting in load_contract() if args.scenario is None or hosting.id in set(args.scenario)]
+    if not scenarios and not contract:
         print("no scenarios matched", file=sys.stderr)
         return 2
     if not servers.servers or not clients.clients:
@@ -59,6 +66,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
 
     report = run_matrix(scenarios, servers=servers.servers, clients=clients.clients)
+    report = MatrixReport((*report.cells, *run_hosting(contract, servers.servers)))
     if args.json:
         print(json.dumps([_as_json(cell) for cell in report.cells], indent=2))
     else:

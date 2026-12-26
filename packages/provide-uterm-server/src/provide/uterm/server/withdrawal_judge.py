@@ -22,6 +22,7 @@ from enum import Enum
 from typing import TYPE_CHECKING
 
 from provide.uterm.server.authorization_webhook import unanswered
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes.rest_gui import CAP_ATTACH, CAP_DRIVE
 from provide.uterm.server.withdrawal import (
     CHANGED,
@@ -38,7 +39,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     from provide.uterm.server.api_keys import ApiKeyStore
-    from provide.uterm.server.bridge.identity import Principal
     from provide.uterm.server.models import SessionDefinition
     from provide.uterm.server.policy import SessionPolicyResolver
     from provide.uterm.server.withdrawal import Visit
@@ -172,8 +172,7 @@ class SessionJudge:
         link_gone, key_gone = self._link_expiry(visit) <= now, self._key_expiry(visit) <= now
         link = None if link_gone else principal.link
         if key_gone:
-            # Somebody who only has a link, as one is who never signed in.
-            left = None if link is None else replace(link, link=link)
+            left = None if link is None else Principal.with_only(link)
         elif link_gone and principal.is_only_a_link:
             left = None
         else:

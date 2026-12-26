@@ -8,6 +8,8 @@ package screen
 import (
 	"strings"
 	"unicode"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
 )
 
 // What \w is, for a character class of a Go pattern, where \w itself knows ASCII
@@ -55,15 +57,6 @@ func PyStrRepr(s string) string {
 	return b.String()
 }
 
-// isPySpace reports whether r matches Python's re \s (equivalently
-// str.isspace) for str patterns. That set is Go's unicode.IsSpace plus the
-// information separators U+001C-U+001F (bidirectional classes B/S), which
-// lack the Unicode White_Space property and are therefore missed by
-// unicode.IsSpace.
-func isPySpace(r rune) bool {
-	return unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f)
-}
-
 // isPyDigit reports whether r matches Python's re \d for str patterns:
 // Unicode decimal digits (category Nd), which is exactly Go's
 // unicode.IsDigit.
@@ -74,7 +67,7 @@ func isPyDigit(r rune) bool {
 // PyStrip mirrors Python's str.strip() with no arguments (trims the
 // str.isspace character set from both ends).
 func PyStrip(s string) string {
-	return strings.TrimFunc(s, isPySpace)
+	return strings.TrimFunc(s, pynumber.IsSpace)
 }
 
 // isPyLineTerminator reports whether r is one of the line boundaries

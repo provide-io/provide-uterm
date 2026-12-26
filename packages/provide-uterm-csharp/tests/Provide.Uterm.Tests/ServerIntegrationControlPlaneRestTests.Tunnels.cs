@@ -521,9 +521,8 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
         // Registry missing status
         var reg = new InMemorySessionRegistry();
         Assert.False(reg.TryGetStatus("nope", out _));
-        Assert.Null(reg.StartSession("nope"));
+        Assert.Null(reg.Report("nope", _ => throw new InvalidOperationException("there is none")));
         Assert.Null(reg.StopSession("nope"));
-        Assert.Null(reg.RestartSession("nope"));
         Assert.Null(reg.ClearSession("nope"));
         Assert.Null(reg.SetMode("nope", "open"));
 

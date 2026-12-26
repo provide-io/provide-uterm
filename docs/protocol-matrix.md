@@ -52,6 +52,11 @@ in the jobs `live-matrix` and `multi-backend-playwright`.
 `uterm-ts` has every command of `uterm`: `server`, `proxy`, `listen`, `share`,
 `tunnel`, `inspect`, `watch`, `audit`, `gateway` and `ssh-key`.
 
+Which connector types each server hosts is checked, not only said: the live matrix
+uses a session of every type on every server, and
+[`hosting.json`](../conformance/live/hosting.json) names the servers that do not
+host one, each with the reason.
+
 ## Multi-session fan-out
 
 Fan-out has a stricter security contract than ordinary group access: access to

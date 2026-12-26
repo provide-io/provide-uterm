@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Provide.Uterm.Filters;
@@ -25,7 +26,9 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
         var client = new TcpClient();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(options.Timeout);
-        await client.ConnectAsync(host, port, cts.Token);
+        await (options.Addresses is { } judged
+            ? client.ConnectAsync([.. judged], port, cts.Token)
+            : client.ConnectAsync(host, port, cts.Token));
         var stream = client.GetStream();
         // Minimal WILL/DO negotiation for NAWS + TTYPE
         await stream.WriteAsync(new byte[]
@@ -56,6 +59,15 @@ public sealed class TelnetTransport : IConnectionTransport, IAsyncDisposable
         {
             _client = client;
             _stream = stream;
+        }
+    }
+
+    /// <summary>The address that was reached.</summary>
+    internal IPAddress? Peer
+    {
+        get
+        {
+            lock (_lock) return (_client?.Client.RemoteEndPoint as IPEndPoint)?.Address;
         }
     }
 

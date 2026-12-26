@@ -89,6 +89,7 @@ describe("graphical targets", () => {
     expect([shown(second), second.limit, second.offset, second.total]).toEqual([[ids[1]], 1, 1, 3]);
     expect(shown(await page("limit=&offset=9"))).toEqual([]);
     expect(shown(await page("limit=9&limit=2"))).toEqual(ids.slice(0, 2));
+    expect(shown(await page("limit=200"))).toEqual(ids);
   });
 
   it.each([

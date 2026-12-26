@@ -15,6 +15,7 @@ mod context;
 mod dispatcher;
 mod download;
 mod help;
+mod kept;
 mod linebuffer;
 mod media;
 mod output;

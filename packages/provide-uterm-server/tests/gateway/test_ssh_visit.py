@@ -15,8 +15,16 @@ from websockets.exceptions import ConnectionClosedError
 
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
 from provide.uterm.gateway import ssh_visit
-from provide.uterm.gateway.server_client import NoAnswerError, NotLetInError, NotOpenedError, Person, Session, Visitor
-from provide.uterm.gateway.ssh_visit import CANNOT_ASK, LOST, NO_SESSIONS, NOT_LET_IN, NOT_OPENED, visit
+from provide.uterm.gateway.server_client import (
+    NoAnswerError,
+    NoSshLoginError,
+    NotLetInError,
+    NotOpenedError,
+    Person,
+    Session,
+    Visitor,
+)
+from provide.uterm.gateway.ssh_visit import CANNOT_ASK, LOST, NO_SESSIONS, NO_SSH_LOGIN, NOT_LET_IN, NOT_OPENED, visit
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -117,6 +125,7 @@ def _no_delay(monkeypatch: pytest.MonkeyPatch) -> None:
     ("answer", "said"),
     [
         (NoAnswerError(), CANNOT_ASK),
+        (NoSshLoginError(), NO_SSH_LOGIN),
         (NotLetInError(), NOT_LET_IN),
         (Person("alice", "operator", ()), f"{GREETING}{NO_SESSIONS}"),
         (Person("al\x1b[31mice\u202e", "op\x07erator", ()), f"Signed in as al[31mice (operator)\r\n{NO_SESSIONS}"),

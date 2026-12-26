@@ -98,7 +98,7 @@ public sealed partial class UtermServer
     {
         var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.connect").ConfigureAwait(false);
         if (err is not null) return err;
-        await StopLiveConnectorAsync(sessionId).ConfigureAwait(false);
+        await StopHostedAsync(sessionId).ConfigureAwait(false);
         return StatusOrNotFound(sessionId, _deps.Registry.StopSession(sessionId));
     }
 
@@ -107,20 +107,15 @@ public sealed partial class UtermServer
     {
         var (_, def, err) = await TryGatedSession(ctx, sessionId, "session.control.connect").ConfigureAwait(false);
         if (err is not null) return err;
-        await StopLiveConnectorAsync(sessionId).ConfigureAwait(false);
-        var st = _deps.Registry.RestartSession(sessionId);
-        if (st is not null && def is not null)
-        {
-            st = await ActivateSessionAsync(sessionId, def, ctx.RequestAborted).ConfigureAwait(false) ?? st;
-        }
-
-        return StatusOrNotFound(sessionId, st);
+        await StopHostedAsync(sessionId).ConfigureAwait(false);
+        return StatusOrNotFound(sessionId, await ActivateSessionAsync(sessionId, def!, ctx.RequestAborted).ConfigureAwait(false));
     }
 
     private async Task<IResult> HandleClearSession(HttpContext ctx, string sessionId)
     {
         var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.clear").ConfigureAwait(false);
         if (err is not null) return err;
+        if (_hosted.TryGetValue(sessionId, out var hosted)) await hosted.TellAsync(connector => connector.ClearScreen()).ConfigureAwait(false);
         return StatusOrNotFound(sessionId, _deps.Registry.ClearSession(sessionId));
     }
 
@@ -159,6 +154,7 @@ public sealed partial class UtermServer
         }
 
         var st = change();
+        if (_hosted.TryGetValue(sessionId, out var hosted)) await hosted.TellAsync(connector => connector.SetMode(mode)).ConfigureAwait(false);
         await _deps.Hub.Router.SetInputModeAsync(sessionId, mode, ct).ConfigureAwait(false);
         return st;
     }
@@ -181,9 +177,7 @@ public sealed partial class UtermServer
         if (err is not null) return err;
         if (!_deps.Registry.TryGetStatus(sessionId, out _)) return UnknownSession(sessionId);
 
-        var analysis = _liveConnectors.TryGetValue(sessionId, out var connector)
-            ? connector.GetAnalysis()
-            : ConnectorOffline;
+        var analysis = _hosted.TryGetValue(sessionId, out var hosted) ? hosted.Analysis() ?? ConnectorOffline : ConnectorOffline;
         return Results.Json(new { session_id = sessionId, analysis }, JsonOpts);
     }
 

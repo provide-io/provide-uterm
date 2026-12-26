@@ -34,7 +34,7 @@ from provide.uterm.server.gateway_pass import (
     make_pass,
     pass_audience,
 )
-from provide.uterm.transports.ws_dial import NoRedirectConnection, unquoted
+from provide.uterm.transports.ws_dial import NoRedirectConnection
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable
@@ -52,10 +52,15 @@ MAX_ANSWER_BYTES = 4 * 1024 * 1024
 MAX_FRAME_BYTES = 16 * 1024 * 1024
 
 _ENCODING = "Content-Encoding"
+_NOT_FOUND = 404
 
 
 class NoAnswerError(Exception):
     """The server could not be asked, or what it said is no answer."""
+
+
+class NoSshLoginError(NoAnswerError):
+    """The server knows no such doors: a Worker at the edge, or nothing of ours."""
 
 
 class NotLetInError(Exception):
@@ -111,7 +116,10 @@ def http_client(tls: ssl.SSLContext) -> AsyncClient:
 
 
 async def ask(http: AsyncClient, method: str, url: str, authorization: str, **body: Any) -> tuple[int, Any]:
-    """The status and the JSON of an answer; :class:`NoAnswerError` if there is none."""
+    """The status and the JSON of an answer; :class:`NoAnswerError` if there is none.
+
+    A page that is not there need not be said to be so in JSON.
+    """
     # What is compressed could be short and still fill the memory.
     headers = {"Authorization": authorization, "Accept-Encoding": "identity"}
     content = bytearray()
@@ -126,10 +134,19 @@ async def ask(http: AsyncClient, method: str, url: str, authorization: str, **bo
                 content += chunk
                 if len(content) > MAX_ANSWER_BYTES:
                     raise ValueError
+        if response.status_code == _NOT_FOUND:
+            return _NOT_FOUND, _json_or_none(content)
         return response.status_code, json.loads(bytes(content))
     except (HTTPError, OSError, ValueError, RecursionError) as exc:
         logger.warning("gateway_no_answer error=%s", type(exc).__name__)
         raise NoAnswerError from None
+
+
+def _json_or_none(content: bytearray) -> Any:
+    try:
+        return json.loads(bytes(content))
+    except (ValueError, RecursionError):
+        return None
 
 
 class ServerClient:
@@ -179,7 +196,10 @@ class ServerClient:
         )
 
     async def is_known(self, visitor: Visitor) -> bool:
-        """Whether the key opens anything; :class:`NoAnswerError` if the server does not say."""
+        """Whether the key opens anything.
+
+        :class:`NoAnswerError` if the server does not say, :class:`NoSshLoginError` if it has no such door.
+        """
         status, answer = await self._ask("POST", "/api/gateway/key", self._pass(ACT_KEY, visitor))
         known = answer.get("known") if status == 200 else None
         if not isinstance(known, bool):
@@ -189,7 +209,7 @@ class ServerClient:
         return known
 
     async def person(self, visitor: Visitor) -> Person:
-        """Who the holder of the key is, and what they may open."""
+        """Who the holder of the key is, and what they may open; it raises what :meth:`is_known` does."""
         status, answer = await self._ask("GET", "/api/gateway/sessions", self._pass(ACT_SESSIONS, visitor))
         if status == 401:
             raise NotLetInError
@@ -201,6 +221,9 @@ class ServerClient:
 
     async def _ask(self, method: str, path: str, authorization: str) -> tuple[int, dict[str, Any]]:
         status, answer = await ask(self._http, method, self._base + path, authorization)
+        if status == _NOT_FOUND:
+            logger.warning("gateway_no_ssh_login")
+            raise NoSshLoginError
         return status, answer if isinstance(answer, dict) else {}
 
     @asynccontextmanager
@@ -225,8 +248,7 @@ class ServerClient:
             max_size=MAX_FRAME_BYTES,
         )
         try:
-            async with unquoted(url):
-                return await dial
+            return await dial
         except InvalidStatus as exc:
             if exc.response.status_code == 401:
                 raise NotLetInError from None

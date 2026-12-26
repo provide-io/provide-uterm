@@ -30,12 +30,7 @@ import type { SessionRuntimes } from "../server/session-runtime.ts";
 import { LANGUAGE } from "./client-driver.ts";
 import { parseFlags } from "./flags.ts";
 
-/**
- * What this server offers, in the vocabulary scenarios require things in.
- *
- * Without `fanout.rest.strict`: the fan-out routes are not mounted, and a
- * scenario that requires them is to be reported as unsupported, not failed.
- */
+/** What this server offers, in the vocabulary scenarios require things in. */
 export const SERVER_CAPABILITIES: readonly string[] = [
   "hijack.rest",
   "hijack.ws",

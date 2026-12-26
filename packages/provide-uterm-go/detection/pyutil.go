@@ -15,21 +15,14 @@
 package detection
 
 import (
-	"strconv"
 	"strings"
-	"unicode"
-)
 
-// isPySpace reports whether r matches Python's str.isspace character set:
-// Go's unicode.IsSpace plus the information separators U+001C-U+001F. Kept
-// in sync with the identical helper in the screen package.
-func isPySpace(r rune) bool {
-	return unicode.IsSpace(r) || (r >= 0x1c && r <= 0x1f)
-}
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pynumber"
+)
 
 // pyStrip mirrors Python's str.strip() with no arguments.
 func pyStrip(s string) string {
-	return strings.TrimFunc(s, isPySpace)
+	return strings.TrimFunc(s, pynumber.IsSpace)
 }
 
 // pyTruthy mirrors Python's bool(x) truthiness for the value kinds that can
@@ -77,7 +70,7 @@ func pyIntOr0(v any) int {
 		return int(x) // Python int(float) truncates toward zero
 	case string:
 		// Python int("5") parses base-10 integers; int("5.0") raises -> 0.
-		n, err := strconv.Atoi(strings.TrimSpace(x))
+		n, err := pynumber.Int(x)
 		if err != nil {
 			return 0
 		}
@@ -88,17 +81,15 @@ func pyIntOr0(v any) int {
 }
 
 // asString returns the string form of a pattern/snapshot field, treating a
-// missing (nil) value as the empty string. Non-string values are coerced via
-// their Go default formatting only when necessary; pattern ids and regexes
-// are always strings in practice.
+// missing (nil) value as the empty string.
 func asString(v any) string {
-	if v == nil {
+	switch v := v.(type) {
+	case nil:
 		return ""
+	case string:
+		return v
 	}
-	if s, ok := v.(string); ok {
-		return s
-	}
-	return ""
+	return pyNum(v)
 }
 
 // patternString reads key from a pattern map, returning def when the key is
@@ -121,4 +112,12 @@ func patternBoolDefaultTrue(pattern map[string]any, key string) bool {
 		return true
 	}
 	return pyTruthy(v)
+}
+
+// orNil is name, and nil for none, as null stands for none in what is told of an engine.
+func orNil(name string) any {
+	if name == "" {
+		return nil
+	}
+	return name
 }

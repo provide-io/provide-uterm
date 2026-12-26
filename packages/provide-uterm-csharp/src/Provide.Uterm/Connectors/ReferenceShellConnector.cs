@@ -81,6 +81,14 @@ public sealed class ReferenceShellConnector : IHostedConnector, IConnector
         return [];
     }
 
+    Task<IReadOnlyList<Dictionary<string, object?>>> IHostedConnector.OpenAsync(CancellationToken ct) => Task.FromResult(Open());
+
+    Task IHostedConnector.EndAsync()
+    {
+        Stop();
+        return Task.CompletedTask;
+    }
+
     public void Stop()
     {
         lock (_gate) _connected = false;

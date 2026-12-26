@@ -5,6 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
+import type { AnimatedResult } from "./dispatcher.ts";
 import { BANNER, CLEAR_SCREEN, MAX_PENDING, PROMPT, type Send, UshellConnector, type UshellOptions } from "./index.ts";
 
 const NOW = 1_700_000_000;
@@ -121,10 +122,11 @@ describe("a session of the shell", () => {
   });
 });
 
-describe("an animation", () => {
-  const playing = (loop = false, fps = 10, frames = ["one", "two"]) =>
-    started({ commands: { play: () => ({ frames, fps, loop }), other: () => ({ frames: ["other"], fps: 10, loop }) } });
+/** A shell with two commands that play something. */
+const playing = (loop = false, fps = 10, frames = ["one", "two"]) =>
+  started({ commands: { play: () => ({ frames, fps, loop }), other: () => ({ frames: ["other"], fps: 10, loop }) } });
 
+describe("an animation", () => {
   it("comes a frame at a time, and the prompt after it", async () => {
     const shell = await playing();
     await shell.handleInput("play\r");
@@ -200,15 +202,92 @@ describe("an animation", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("stands still while nobody can follow, and goes on from there", async () => {
+    const shell = await playing(false, 10, ["one", "two", "three"]);
+    await shell.handleInput("play\r");
+    expect(await polled(shell, 100)).toEqual(["one"]);
+    await shell.handleControl("flow_pause");
+    await vi.advanceTimersByTimeAsync(1000);
+    await shell.handleControl("flow_resume");
+    expect(await polled(shell, 0)).toEqual([]);
+    expect(await polled(shell, 300)).toEqual(["two", "three", PROMPT]);
+  });
+
+  it("does not begin once the session ended", async () => {
+    let answer: (result: AnimatedResult) => void = () => undefined;
+    const answered = new Promise<AnimatedResult>((resolve) => {
+      answer = resolve;
+    });
+    const shell = await started({ commands: { play: () => answered } });
+    await shell.handleInput("play\r");
+    await vi.advanceTimersByTimeAsync(0);
+    await shell.stop();
+    answer({ frames: ["one"], fps: 10, loop: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("a shell that ends without notice", () => {
+  it("knows what is typed of a line, unless something goes on", async () => {
+    const shell = await playing(false, 10, ["one"]);
+    expect(shell.typed).toBe("");
+    const told: unknown[] = [];
+    const telling: UshellConnector = new UshellConnector("s1", {
+      ready: () => void telling.pollMessages().then(() => told.push(telling.typed)),
+    });
+    await telling.start();
+    await telling.handleInput("clear\r");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(told.at(-1)).toBe("");
+    await shell.handleInput("pla");
+    expect(shell.typed).toBe("pla");
+    await shell.handleInput("y\r");
+    // It runs, then it moves, then the prompt waits to be seen.
+    expect(shell.typed).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(shell.typed).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(shell.typed).toBeUndefined();
+    await shell.pollMessages();
+    expect(shell.typed).toBe("");
+    await shell.handleInput("play\r");
+    await vi.advanceTimersByTimeAsync(50);
+    await shell.handleInput("\x03");
+    expect(await polled(shell)).toEqual([PROMPT]);
+    expect(shell.typed).toBe("");
+  });
+
+  it("is followed by one that goes on with the line", async () => {
+    const first = await started();
+    await first.handleInput("help cle");
+    const { screen } = first.snapshot();
+    const second = new UshellConnector("");
+    second.goOn(String(screen), first.typed);
+    expect(second.isConnected()).toBe(true);
+    expect(await second.pollMessages()).toEqual([]);
+    expect(second.snapshot()).toMatchObject({ screen, cursor: { x: [...PROMPT].length + 8 } });
+    expect((await second.handleInput("\x7fear\r")).map(({ data }) => data)).toEqual(["\b \bear\r\n"]);
+    expect(await polled(second)).toEqual([expect.stringContaining("terminal screen")]);
+  });
+
+  it("is followed by one that begins a line where something went on", async () => {
+    const shell = new UshellConnector("");
+    shell.goOn("a picture", undefined);
+    expect(shell.snapshot().screen).toBe("a picture");
+    expect((await shell.pollMessages()).map(({ data }) => data)).toEqual([`\r\n${PROMPT}`]);
+    expect(shell.snapshot().screen).toBe(`a picture\r\n${PROMPT}`);
+  });
 });
 
 describe("what is asked of the session", () => {
-  it("shows the line being typed until there is something to see", async () => {
+  it("shows the screen that the others have", async () => {
     const shell = await started();
     const snapshot = await shell.getSnapshot();
     expect(snapshot).toEqual({
       type: "snapshot",
-      screen: `ushell s1\r\n${PROMPT}`,
+      screen: BANNER + PROMPT,
       cursor: { x: [...PROMPT].length, y: 1 },
       cols: 80,
       rows: 24,
@@ -220,10 +299,10 @@ describe("what is asked of the session", () => {
     });
     await shell.handleInput("ab");
     const later = await shell.getSnapshot();
-    expect([later.screen, later.cursor]).toEqual(["ab", { x: [...PROMPT].length + 2, y: 1 }]);
+    expect([later.screen, later.cursor]).toEqual([`${BANNER}${PROMPT}ab`, { x: [...PROMPT].length + 2, y: 1 }]);
     expect(later.screen_hash).not.toBe(snapshot.screen_hash);
     await shell.handleInput("\x7f\x7fclear\r");
-    await vi.advanceTimersByTimeAsync(0);
+    await polled(shell);
     expect((await shell.getSnapshot()).screen).toBe(CLEAR_SCREEN + PROMPT);
   });
 
