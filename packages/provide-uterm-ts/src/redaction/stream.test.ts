@@ -32,15 +32,66 @@ interface StreamRedactionGolden {
 
 const golden = loadGolden<StreamRedactionGolden>("stream_redaction_golden.json");
 
+/** The rule for private keys that every implementation gets, which the corpus may not have yet. */
+const PRIVATE_KEY = [
+  "-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----",
+  String.raw`(?:[\s\S]*?`,
+  "-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----",
+  String.raw`|[\s\S]*)`,
+].join("");
+
 describe("defaultRedactionRules", () => {
   it("is the reference's rule set, pattern for pattern and marker for marker", () => {
-    expect(defaultRedactionRules()).toStrictEqual(golden.default_rules);
+    const theirs = golden.default_rules.map((rule) =>
+      rule.replacement === "[PRIVATE_KEY_REDACTED]" ? { ...rule, pattern: PRIVATE_KEY } : rule,
+    );
+    expect(defaultRedactionRules()).toStrictEqual(theirs);
   });
 
   it("hands out a fresh list, so one caller extending it cannot change another's", () => {
     const first = defaultRedactionRules();
     first.push({ pattern: "x", replacement: "y" });
     expect(defaultRedactionRules()).toHaveLength(golden.default_rules.length);
+  });
+});
+
+describe("the rule for private keys", () => {
+  const { redact } = new StreamRedactor(defaultRedactionRules());
+  const BEGIN = "-----BEGIN EC PRIVATE KEY-----"; // pragma: allowlist secret
+  const END = "-----END EC PRIVATE KEY-----";
+  const MARKER = "[PRIVATE_KEY_REDACTED]";
+
+  it.each([
+    ["one that is cut off", `a ${BEGIN}\nMIIB\nAAAB`, `a ${MARKER}`],
+    ["one with a line end last", `a ${BEGIN}\nMIIB\n`, `a ${MARKER}`],
+    ["only its beginning", BEGIN, MARKER],
+    ["one with nothing in it", `${BEGIN}${END}.`, `${MARKER}.`],
+    [
+      "two, and what is between and after them",
+      `${BEGIN}\nA\n${END}\nb\n${BEGIN}\nC\n${END}\nd`,
+      `${MARKER}\nb\n${MARKER}\nd`,
+    ],
+    ["one, and one that is cut off", `${BEGIN}\nA\n${END}\nb\n${BEGIN}\nC`, `${MARKER}\nb\n${MARKER}`],
+    ["the end of one alone", `A\n${END}`, `A\n${END}`],
+  ])("takes out %s", (_name, text, output) => {
+    expect(redact(text)).toBe(output);
+  });
+
+  it("takes time by the length of the text, and no more", () => {
+    /** The least of a few, which is the one that nothing else got in the way of. */
+    const taken = (length: number): number => {
+      const text = BEGIN.repeat(length / BEGIN.length);
+      const times = Array.from({ length: 5 }, () => {
+        const before = performance.now();
+        redact(text);
+        return performance.now() - before;
+      });
+      return Math.min(...times);
+    };
+    taken(8_000_000);
+    const once = taken(8_000_000);
+    expect(taken(16_000_000)).toBeLessThan(3 * once + 5);
+    expect(once).toBeLessThan(1_000);
   });
 });
 

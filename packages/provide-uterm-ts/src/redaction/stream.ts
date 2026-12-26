@@ -42,11 +42,14 @@ const DEFAULT_RULES: readonly Required<RedactionRule>[] = [
   { pattern: String.raw`\bgh[opusr]_[A-Za-z0-9_]{36,251}\b`, replacement: "[GITHUB_TOKEN_REDACTED]" },
   { pattern: String.raw`\bxox[abeprs]-(?:[0-9]+-){2,}[A-Za-z0-9-]{20,}\b`, replacement: "[SLACK_TOKEN_REDACTED]" },
   { pattern: String.raw`\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b`, replacement: "[JWT_REDACTED]" },
+  // Up to its end, or all the rest of the text if it is cut off. The rest is
+  // taken at once, so many beginnings without an end take no longer than one.
   {
     pattern:
       "-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----" +
-      String.raw`[\s\S]+?` +
-      "-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----",
+      String.raw`(?:[\s\S]*?` +
+      "-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----" +
+      String.raw`|[\s\S]*)`,
     replacement: "[PRIVATE_KEY_REDACTED]",
   },
   // Generic shapes, after the specific ones.
