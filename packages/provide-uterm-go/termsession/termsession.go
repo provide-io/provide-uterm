@@ -344,6 +344,16 @@ func (s *TransportSession) Paint(data []byte) {
 	s.emu.Process(data)
 }
 
+// Decoder returns what makes text of the output that a watcher is given, read after
+// read, as the screen does. Bytes of a character that is not complete yet wait for the
+// next read.
+func (s *TransportSession) Decoder() func(raw []byte) string {
+	if s.receiveEncoding == emulator.UTF8 {
+		return new(screen.UTF8Decoder).Decode
+	}
+	return screen.DecodeCP437
+}
+
 // Resize puts the screen at cols x rows, redrawn from redraw: the output that
 // drew the current screen (for a capture session, everything since the last
 // full clear). Not emulator.Resize: what a program drew for the real size and

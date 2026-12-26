@@ -405,7 +405,7 @@ func TestAnUnreadCaptureSessionRecordsWhatItPainted(t *testing.T) {
 	rec, store := newTestRecorder(t, cfg)
 	sink, hubURL := newWorkerSink(t)
 	br := bridge.New(bridge.Config{
-		Worker: &sessionWorker{conn: conn}, WorkerID: "cap", ManagerURL: hubURL, Encoding: "latin-1",
+		Worker: &sessionWorker{conn: conn}, WorkerID: "cap", ManagerURL: hubURL, Encoding: "utf-8",
 		Observer: rec, RecordScreens: rec.recordsScreens(), ScreensOnRequest: true,
 	})
 	br.Start(ctx)

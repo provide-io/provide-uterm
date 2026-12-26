@@ -117,8 +117,9 @@ type Config struct {
 	ResumeToken string
 	// Encoding selects how raw terminal bytes become the term-frame string:
 	// "cp437" (default — matches the Python worker_link, which decodes BBS
-	// output to Unicode box-drawing before framing) or "latin-1" (the
-	// byte-faithful shim).
+	// output to Unicode box-drawing before framing), "latin-1" (the
+	// byte-faithful shim) or "utf-8" (the session's watchers are given whole
+	// characters of it).
 	Encoding string
 	// DialTimeout bounds a single connection attempt (default 30s).
 	DialTimeout time.Duration
@@ -272,12 +273,17 @@ func New(cfg Config) *TermBridge {
 // encodeTermBytes converts raw terminal bytes to the term-frame string using
 // the configured encoding. The Python worker_link decodes with
 // encoding="cp437" (errors="replace") by default, so downstream consumers see
-// Unicode box-drawing; "latin-1" keeps the byte-faithful shim.
+// Unicode box-drawing; "latin-1" keeps the byte-faithful shim, and "utf-8" is text
+// already.
 func (b *TermBridge) encodeTermBytes(raw []byte) string {
-	if b.encoding == "latin-1" {
+	switch b.encoding {
+	case "utf-8":
+		return screen.DecodeUTF8(raw)
+	case "latin-1":
 		return controlchannel.WSBytesToChannelStr(raw)
+	default:
+		return screen.DecodeCP437(raw)
 	}
-	return screen.DecodeCP437(raw)
 }
 
 // RegisterMessageHandler registers an app-specific control-message handler.
