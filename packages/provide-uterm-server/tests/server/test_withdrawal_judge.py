@@ -211,6 +211,18 @@ async def test_an_api_key_that_is_gone_ends_what_it_opened(door: str, how: str) 
     assert refusal(await world.judge.judge(linked)) == (4410, 401, SIGN_IN)
 
 
+async def test_a_link_without_its_key_is_that_of_somebody_who_never_signed_in() -> None:
+    """What they may in general is known here then, and no engine is asked."""
+    engine = Engine()
+    world = World(engine)
+    who = world.key()
+    visit = await world.visit(CONSOLE, who, DRIVES)
+    engine.says = {"graphical.session.attach": {"allow": False}}
+    assert await world.judge.judge(visit) == CHANGED
+    assert world.keys.revoke(who.subject_id.removeprefix("apikey:"))
+    assert await world.judge.judge(visit) is None
+
+
 async def test_a_name_that_looks_like_an_api_key_is_a_name() -> None:
     world = World(visibility="public")
     visit = await world.visit(TERMINAL, person("apikey:0123"))
@@ -309,6 +321,25 @@ async def test_a_worker_without_a_session() -> None:
     world.auth.allow_adhoc_browser_observers = False
     assert await world.judge.judge(root) is None
     assert await world.judge.judge(bob) == CHANGED
+
+
+@pytest.mark.parametrize("door", [READER, CONSOLE, LEASE])
+async def test_nothing_but_a_terminal_stays_without_a_session(door: str) -> None:
+    world = World()
+    visit = await world.visit(door, BOSS)
+    world.session = None
+    assert await world.judge.judge(visit) is None
+    # Nobody says that of one of these, and it would open nothing.
+    visit.state["uterm_admitted_adhoc"] = True
+    assert await world.judge.judge(visit) == CHANGED
+
+
+async def test_a_terminal_of_which_nobody_said_that_it_had_no_session() -> None:
+    world = World()
+    visit = await world.visit(TERMINAL, STRANGER, WATCHES)
+    del visit.state["uterm_admitted_adhoc"]
+    world.session = None
+    assert await world.judge.judge(visit) is None
 
 
 # --- viewers whose tokens are revoked -----------------------------------------------------

@@ -70,6 +70,14 @@ describe("DashboardPage", () => {
     expect(screen.getByText("Provide Terminal")).toBeInTheDocument();
   });
 
+  it("leads to the SSH keys only where they are good for something", () => {
+    const { rerender } = render(<DashboardPage bootstrap={{ ...BOOTSTRAP, app_path: "/ui", ssh_keys: true }} />);
+    expect(screen.getByRole("link", { name: "SSH keys" })).toHaveAttribute("href", "/ui/ssh-keys");
+    rerender(<DashboardPage bootstrap={BOOTSTRAP} />);
+    expect(screen.queryByRole("link", { name: "SSH keys" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Quick connect" })).toBeInTheDocument();
+  });
+
   it("renders Dashboard crumb via AppHeader", () => {
     render(<DashboardPage bootstrap={BOOTSTRAP} />);
     expect(screen.getByText("Dashboard")).toBeInTheDocument();

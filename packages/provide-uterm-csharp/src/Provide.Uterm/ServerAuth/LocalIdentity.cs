@@ -298,6 +298,8 @@ public sealed class LocalIdentityProvider : IAuthenticator
             claims["iat"] = (double)new DateTimeOffset(DateTime.SpecifyKind(issued.IssuedAt, DateTimeKind.Utc)).ToUnixTimeSeconds();
         }
 
+        claims["iss"] = issued.Issuer;
+
         return new Principal
         {
             SubjectId = subject,
@@ -306,8 +308,18 @@ public sealed class LocalIdentityProvider : IAuthenticator
             TenantId = tenant,
             Claims = claims,
             AdminSessionScope = AdminSessionScope(issued),
+            SignedInUntil = SignInEnd(issued, skew),
         };
     }
+
+    /// <summary>When the token is taken no more, to the second. What is further off than a double counts seconds is never.</summary>
+    private static double SignInEnd(JwtSecurityToken token, TimeSpan skew)
+    {
+        using var payload = JsonDocument.Parse(Base64UrlEncoder.DecodeBytes(token.RawPayload));
+        return Math.Min(Math.Truncate(payload.RootElement.GetProperty("exp").GetDouble()) + skew.TotalSeconds, NoEndInSight);
+    }
+
+    private const double NoEndInSight = 1L << 53;
 
     /// <summary>
     /// The one session the token's admin role is confined to, or null for a token

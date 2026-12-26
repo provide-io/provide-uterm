@@ -33,6 +33,11 @@ put recordings somewhere neither of them chose.
 ``field_values`` gives one ``field`` of a ``section`` (of a single ``[[sessions]]``
 table, for ``sessions``) a ``value`` and says what it ``becomes``.
 
+**The server's own address follows where it listens.** Where nobody wrote out
+``public_base_url``, it is put together from ``host`` and ``port``, whichever of
+them the document names. ``addresses`` has the ``public_base_url`` of a ``server``
+table, and whether it was ``written_out``: the logins of an SSH gateway need that.
+
 Usage (from the repository root)::
 
     uv run --package provide-uterm-server python \\
@@ -239,9 +244,31 @@ def _build() -> dict[str, Any]:
         "field_values": [
             _field_outcome(section, field, value) for section, field, values in FIELD_VALUES for value in values
         ],
+        "addresses": [{"name": name, "server": server, **_address(server)} for name, server in ADDRESSES],
         # The merge does not touch what it was given.
         "merge_is_pure": _merge_purity(),
     }
+
+
+#: (name, the table [server])
+ADDRESSES: list[tuple[str, dict[str, Any]]] = [
+    ("nothing said", {}),
+    ("a port", {"port": 9000}),
+    ("a port as text", {"port": "9000"}),
+    ("a host", {"host": "uterm.internal"}),
+    ("every address", {"host": "0.0.0.0", "port": 9000}),
+    ("an IPv6 address", {"host": "::1", "port": 9000}),
+    ("every IPv6 address", {"host": "::"}),
+    ("written out as nothing", {"host": "uterm.internal", "public_base_url": ""}),
+    ("written out", {"host": "0.0.0.0", "port": 9000, "public_base_url": "https://uterm.example"}),
+    ("written out as what it would be", {"port": 9000, "public_base_url": "http://127.0.0.1:9000"}),
+    ("written out as what it is without a port", {"port": 9000, "public_base_url": "http://127.0.0.1:8780"}),
+]
+
+
+def _address(server: dict[str, Any]) -> dict[str, Any]:
+    read = config_from_mapping({"server": server}).server
+    return {"public_base_url": read.public_base_url, "written_out": read.names_public_address}
 
 
 def _merge_purity() -> dict[str, Any]:
