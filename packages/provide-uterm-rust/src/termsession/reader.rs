@@ -40,6 +40,10 @@ pub(super) async fn run(shared: Arc<Shared>) {
                 }
             }
             Err(error) => {
+                let tail = utf8.finish();
+                if !tail.is_empty() {
+                    shared.take_output(&[], tail);
+                }
                 shared.link.send_modify(|link| {
                     // Otherwise this side is closing, and has recorded so.
                     if std::mem::take(&mut link.connected) {
@@ -72,7 +76,11 @@ impl Shared {
     fn take_output(&self, data: &[u8], text: &str) {
         lock(&self.captures).append(text);
         self.tell(WatchEvent::Output { data, text });
-        lock(&self.screen).emulator.process(data);
+        if data.is_empty() {
+            lock(&self.screen).emulator.finish();
+        } else {
+            lock(&self.screen).emulator.process(data);
+        }
         self.changed();
     }
 
