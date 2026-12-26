@@ -27,6 +27,7 @@ import {
   strField,
 } from "./index.ts";
 import { RfbGraphicalSession } from "./rfb.ts";
+import { RefusedBody } from "./routes.ts";
 
 interface Case {
   name: string;
@@ -154,6 +155,10 @@ function requestFor(record: Case): { principal: { tenantId: unknown; subjectId: 
 }
 
 describe("what a body may say", () => {
+  it("is answered as it was refused, when it could not be read", () => {
+    expect(new RefusedBody(413, "too much").answer).toEqual({ status: 413, body: { detail: "too much" } });
+  });
+
   it.each(golden.int_fields)("an integer field holding $raw", (record) => {
     expect(intField({ k: record.raw }, "k")).toBe(record.value);
   });
