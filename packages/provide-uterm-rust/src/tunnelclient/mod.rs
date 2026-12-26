@@ -25,6 +25,7 @@ mod pystr;
 mod register;
 #[cfg(unix)]
 mod share;
+mod unread;
 
 pub use client::{
     Client, ClientError, ClientOptions, TunnelEnded, BACKOFF_SCHEDULE, MAX_MESSAGE_BYTES,
