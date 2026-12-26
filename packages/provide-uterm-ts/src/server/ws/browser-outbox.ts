@@ -69,11 +69,11 @@ async function within(work: Promise<unknown>, ms: number): Promise<boolean> {
 
 /** Something to wait for until somebody ends it. */
 function held(): { over: Promise<void>; end: () => void } {
-  let end = () => {};
+  let end: () => void;
   const over = new Promise<void>((resolve) => {
     end = resolve;
   });
-  return { over, end };
+  return { over, end: () => end() };
 }
 
 /** The outboxes of one session, and whether to print more for them. */
