@@ -316,6 +316,28 @@ class EventBus:
             A ``None`` item signals worker disconnect, or with *beyond_worker*
             the end of the bus.
         """
+        sub = self.subscribe(
+            worker_id,
+            event_types=event_types,
+            pattern=pattern,
+            max_queue_bytes=max_queue_bytes,
+            beyond_worker=beyond_worker,
+        )
+        try:
+            yield sub
+        finally:
+            self.unsubscribe(sub)
+
+    def subscribe(
+        self,
+        worker_id: str,
+        *,
+        event_types: list[str] | None = None,
+        pattern: str | None = None,
+        max_queue_bytes: int | None = None,
+        beyond_worker: bool = False,
+    ) -> _Subscription:
+        """Watch *worker_id* from now on, as :meth:`watch` does, until :meth:`unsubscribe`."""
         self.require_room(worker_id)
         compiled = None if pattern is None else compile_bounded(pattern, self._max_pattern_length)
         sub = _Subscription(
@@ -334,12 +356,9 @@ class EventBus:
             self._put_sentinel(sub)
         else:
             self._subs.setdefault(worker_id, []).append(sub)
-        try:
-            yield sub
-        finally:
-            self._remove(sub)
+        return sub
 
-    def _remove(self, sub: _Subscription) -> None:
+    def unsubscribe(self, sub: _Subscription) -> None:
         """Remove *sub* from the registry (idempotent)."""
         worker_subs = self._subs.get(sub.worker_id)
         if worker_subs is None:

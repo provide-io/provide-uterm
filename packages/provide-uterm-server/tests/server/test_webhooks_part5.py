@@ -160,7 +160,6 @@ async def test_deliver_posts_to_url() -> None:
 
     with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         await manager.register("s1", "https://example.com/hook", event_bus=bus)
-        await asyncio.sleep(0.05)
         await hub.append_event("s1", "snapshot", {"screen": "$ hello"})
         # Deterministic wait for the background delivery — replaces a fixed sleep
         # that races the delivery task under CI load.
@@ -198,7 +197,6 @@ async def test_deliver_adds_hmac_signature() -> None:
     secret = "uterm-test-secret-32-byte-minimum-key"
     with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         await manager.register("s1", "https://example.com/hook", secret=secret, event_bus=bus)
-        await asyncio.sleep(0.05)
         await hub.append_event("s1", "snapshot", {"screen": "$ signed"})
         # Deterministic wait for the background delivery — replaces a fixed sleep
         # that races the delivery task under CI load.
@@ -229,7 +227,6 @@ async def test_deliver_no_signature_when_no_secret() -> None:
 
     with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         await manager.register("s1", "https://example.com/hook", event_bus=bus)
-        await asyncio.sleep(0.05)
         await hub.append_event("s1", "snapshot", {"screen": "$ unsigned"})
         # Deterministic wait for the background delivery — replaces a fixed sleep
         # that races the delivery task under CI load.
@@ -265,7 +262,6 @@ async def test_hmac_signature_is_correct() -> None:
     secret = "uterm-test-secret-32-byte-minimum-key"
     with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         await manager.register("s1", "https://example.com/hook", secret=secret, event_bus=bus)
-        await asyncio.sleep(0.05)
         await hub.append_event("s1", "snapshot", {"screen": "$ check"})
         # Deterministic wait for the background delivery — replaces a fixed sleep
         # that races the delivery task under CI load.
@@ -310,7 +306,6 @@ async def test_deliver_retries_on_5xx() -> None:
         patch("provide.uterm.server.webhooks._RETRY_DELAYS", (0.001, 0.001, 0.001)),
     ):
         await manager.register("s1", "https://example.com/hook", event_bus=bus)
-        await asyncio.sleep(0.05)
         await hub.append_event("s1", "snapshot", {"screen": "$ retry"})
         # Deterministic wait for the background delivery — replaces a fixed sleep
         # that races the delivery task under CI load.
@@ -342,7 +337,6 @@ async def test_deliver_gives_up_after_max_retries() -> None:
         patch("provide.uterm.server.webhooks._RETRY_DELAYS", (0.001, 0.001, 0.001)),
     ):
         await manager.register("s1", "https://example.com/hook", event_bus=bus)
-        await asyncio.sleep(0.05)
         await hub.append_event("s1", "snapshot", {"screen": "$ fail"})
         # Deterministic wait for the background delivery — replaces a fixed sleep
         # that races the delivery task under CI load.
@@ -376,7 +370,6 @@ async def test_deliver_retries_on_network_error() -> None:
         patch("provide.uterm.server.webhooks._RETRY_DELAYS", (0.001, 0.001, 0.001)),
     ):
         await manager.register("s1", "https://example.com/hook", event_bus=bus)
-        await asyncio.sleep(0.05)
         await hub.append_event("s1", "snapshot", {"screen": "$ error"})
         # Deterministic wait for the background delivery — replaces a fixed sleep
         # that races the delivery task under CI load.
@@ -466,10 +459,8 @@ async def test_event_types_filter_drops_unmatched() -> None:
 
     with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         await manager.register("s1", "https://example.com/hook", event_types=["hijack_acquired"], event_bus=bus)
-        await asyncio.sleep(0.05)
         # snapshot should be filtered
         await hub.append_event("s1", "snapshot", {"screen": "$ x"})
-        await asyncio.sleep(0.1)
         # hijack_acquired should pass
         await hub.append_event("s1", "hijack_acquired", {"hijack_id": "abc"})
         # Deterministic wait for the background delivery — replaces a fixed sleep
@@ -511,10 +502,8 @@ async def test_pattern_filter_drops_non_matching() -> None:
             pattern=r"\$ ",
             event_bus=bus,
         )
-        await asyncio.sleep(0.05)
         # non-matching — filtered by EventBus.watch pattern
         await hub.append_event("s1", "snapshot", {"screen": "loading..."})
-        await asyncio.sleep(0.1)
         # matching
         await hub.append_event("s1", "snapshot", {"screen": "root@host:~$ "})
         # Deterministic wait for the background delivery — replaces a fixed sleep
@@ -548,7 +537,6 @@ async def test_delivery_loop_stops_on_worker_disconnect() -> None:
 
     with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         cfg = await manager.register("s1", "https://example.com/hook", event_bus=bus)
-        await asyncio.sleep(0.05)
         bus.close_worker("s1")
         # Wait for task to finish
         task = manager._tasks[cfg.webhook_id]
@@ -606,7 +594,6 @@ async def test_multiple_webhooks_both_receive_events() -> None:
     with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         await manager.register("s1", "https://example.com/a", event_bus=bus)
         await manager.register("s1", "https://example.com/b", event_bus=bus)
-        await asyncio.sleep(0.05)
         await hub.append_event("s1", "snapshot", {"screen": "$ both"})
         # Deterministic wait for the background delivery — replaces a fixed sleep
         # that races the delivery task under CI load.

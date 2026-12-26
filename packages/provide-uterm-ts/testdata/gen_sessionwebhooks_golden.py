@@ -14,6 +14,9 @@
   ``listed`` whether the webhook is still there. **It belongs to the session and
   not to the worker**, so it goes on with the session's next one, and what the
   next one shows while the last one's events are still being sent is not lost.
+  Where ``register`` is a step the webhook is registered there, and what follows
+  does so as soon as the answer has come: **it hears all that happens from its
+  answer on**.
 
 # uv-package: provide-uterm-server
 
@@ -67,6 +70,7 @@ LIVES: list[tuple[str, list[str] | None, list[str]]] = [
     ("no worker yet", ["snapshot"], ["wait"]),
     ("the second one shows something at once", ["snapshot"], ["connect", "show a", "disconnect at once", "show b"]),
     ("another type of event", ["term"], ["connect", "show a", "disconnect", "connect", "show b"]),
+    ("registered while the worker shows something", ["snapshot"], ["connect", "show a", "register", "show b"]),
     ("the session is deleted", ["snapshot"], ["connect", "show a", "disconnect", "delete"]),
 ]
 
@@ -119,9 +123,13 @@ async def _life(home: str, name: str, event_types: list[str] | None, steps: list
     async with _client(app) as client:
         with mock.patch.object(WebhookManager, "_deliver", deliver):
             body = HOOK if event_types is None else {**HOOK, "event_types": event_types}
-            (await client.post(HOOKS, json=body)).raise_for_status()
-            await _settle()
+            if "register" not in steps:
+                (await client.post(HOOKS, json=body)).raise_for_status()
+                await _settle()
             for step in steps:
+                if step == "register":
+                    (await client.post(HOOKS, json=body)).raise_for_status()
+                    continue
                 if step == "connect":
                     worker = mock.AsyncMock()
                     await hub.register_worker("s1", worker)

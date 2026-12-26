@@ -89,11 +89,9 @@ public sealed partial class UtermServer
         var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
         if (unreadable is not null) return unreadable;
         var name = Str(body, "name").Trim();
-        if (string.IsNullOrEmpty(name)) return DetailError(422, "name is required");
-        if (!body.TryGetValue("scopes", out var scopesEl) || scopesEl.ValueKind != JsonValueKind.Array)
-        {
-            return DetailError(422, "scopes is required");
-        }
+        if (string.IsNullOrEmpty(name)) return Missing("name");
+        if (!body.TryGetValue("scopes", out var scopesEl)) return Missing("scopes");
+        if (scopesEl.ValueKind != JsonValueKind.Array) return DetailError(422, "scopes must be a list of role scopes");
 
         var scopes = new StringSet();
         var invalid = new List<string>();
@@ -336,17 +334,11 @@ public sealed partial class UtermServer
 
     private async Task HandleEventStream(HttpContext ctx, string sessionId)
     {
-        var (p, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
+        var (eventTypes, pattern, unusable) = EventsAskedFor(ctx);
+        var (p, err) = unusable is null ? await TryReadableSession(ctx, sessionId).ConfigureAwait(false) : (null, unusable);
         if (err is not null)
         {
             await err.ExecuteAsync(ctx).ConfigureAwait(false);
-            return;
-        }
-
-        string? pattern = NullIfEmpty(ctx.Request.Query["pattern"].ToString());
-        if (PatternRefusal(pattern) is { } badPattern)
-        {
-            await badPattern.ExecuteAsync(ctx).ConfigureAwait(false);
             return;
         }
 
@@ -362,13 +354,6 @@ public sealed partial class UtermServer
         ctx.Response.Headers.CacheControl = "no-cache";
         ctx.Response.Headers["X-Accel-Buffering"] = "no";
         await ctx.Response.StartAsync().ConfigureAwait(false);
-
-        IReadOnlyCollection<string>? eventTypes = null;
-        var et = ctx.Request.Query["event_types"].ToString();
-        if (!string.IsNullOrWhiteSpace(et))
-        {
-            eventTypes = et.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        }
 
         var view = _deps.Hub.EventViewFor(ReadsOutput(sessionId, p!), pattern, OnlyWatches(sessionId, p!));
         var (sub, unsub) = _deps.Hub.EventBus.Watch(sessionId, eventTypes, view is null ? pattern : null);
@@ -442,29 +427,12 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleWatchSessionEvents(HttpContext ctx, string sessionId)
     {
+        var (timeoutMs, badTimeout) = QueryWithin(ctx, "timeout_ms", 5000, 100, 30_000);
+        var (maxEvents, badMax) = QueryWithin(ctx, "max_events", 50, 1, 200);
+        var (eventTypes, pattern, unusable) = EventsAskedFor(ctx);
+        if ((badTimeout ?? badMax ?? unusable) is { } refusal) return refusal;
         var (p, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
         if (err is not null) return err;
-        var timeoutMs = 5000;
-        if (int.TryParse(ctx.Request.Query["timeout_ms"], out var tms))
-        {
-            timeoutMs = Math.Clamp(tms, 100, 30000);
-        }
-
-        var maxEvents = 50;
-        if (int.TryParse(ctx.Request.Query["max_events"], out var me))
-        {
-            maxEvents = Math.Clamp(me, 1, 200);
-        }
-
-        IReadOnlyCollection<string>? eventTypes = null;
-        var et = ctx.Request.Query["event_types"].ToString();
-        if (!string.IsNullOrWhiteSpace(et))
-        {
-            eventTypes = et.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        }
-
-        string? pattern = NullIfEmpty(ctx.Request.Query["pattern"].ToString());
-        if (PatternRefusal(pattern) is { } badPattern) return badPattern;
 
         // Real long-poll on EventBus (Python watch_session_events / Go shape).
         var result = await _deps.Hub.EventBus.WatchAsync(
@@ -490,21 +458,19 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         var (body, unreadable) = await ReadBody(ctx).ConfigureAwait(false);
         if (unreadable is not null) return unreadable;
-        if (!_deps.Authz.CanCreateSession(p) || !_deps.Authz.CanUseConnector(p, Str(body, "connector_type")))
+        var connectorType = Str(body, "connector_type", "ssh").Trim();
+        if (!_deps.Authz.CanCreateSession(p) || !_deps.Authz.CanUseConnector(p, connectorType))
         {
             return DetailError(403, "insufficient privileges");
         }
 
-        if (HostProgramRefusal(p, Str(body, "connector_type")) is { } noProgram) return noProgram;
+        if (HostProgramRefusal(p, connectorType) is { } noProgram) return noProgram;
         if (TenantRefusal(body) is { } namesTenant) return namesTenant;
-        var connectorType = string.IsNullOrWhiteSpace(Str(body, "connector_type"))
-            ? "ssh"
-            : Str(body, "connector_type").Trim();
         if (ConnectorTypeRefusal(connectorType) is { } unknown) return unknown;
         var displayName = string.IsNullOrWhiteSpace(Str(body, "display_name"))
             ? connectorType
-            : Str(body, "display_name");
-        var inputMode = Str(body, "input_mode", "open").Trim();
+            : Str(body, "display_name").Trim();
+        var inputMode = Str(body, "input_mode", "open");
         if (ChoiceRefusal(inputMode, "open", "hijack") is { } refusal) return refusal;
         var answer = await ConnectNewSessionAsync(ctx, p, new SessionDefinition
         {

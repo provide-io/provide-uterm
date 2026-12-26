@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import ipaddress
 import json
 import socket
@@ -64,6 +65,7 @@ from provide.uterm.server.tracing import inject_trace_context
 
 if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub import EventBus
+    from provide.uterm.server.bridge.hub.event_bus import _Subscription
     from provide.uterm.server.bridge.hub.event_view import EventView
 
 from provide.uterm.server._patterns import compile_bounded
@@ -319,10 +321,22 @@ class WebhookManager:
         )
         if still_wanted is not None and not await still_wanted():
             return None
+        # Not in the task: it begins later, and an event until then would be lost.
+        sub: _Subscription | None = None
+        leave: Callable[[], None] | None = None
         if event_bus is not None:
-            event_bus.require_room(session_id)
+            sub = event_bus.subscribe(
+                session_id,
+                event_types=event_types,
+                pattern=pattern if view is None else None,
+                beyond_worker=True,
+            )
+            leave = functools.partial(event_bus.unsubscribe, sub)
         self._webhooks[cfg.webhook_id] = cfg
-        task = asyncio.create_task(self._delivery_loop(cfg, event_bus, view))
+        task = asyncio.create_task(self._delivery_loop(cfg, sub, view))
+        if leave is not None:
+            # Whoever cancels the task before it begins ends it without a step of its own.
+            task.add_done_callback(lambda _task: leave())
         task.add_done_callback(
             lambda t: (
                 logger.error(
@@ -385,36 +399,29 @@ class WebhookManager:
     # ------------------------------------------------------------------
 
     async def _delivery_loop(
-        self, cfg: WebhookConfig, event_bus: EventBus | None, view: EventView | None = None
+        self, cfg: WebhookConfig, sub: _Subscription | None, view: EventView | None = None
     ) -> None:
-        """Background task: subscribe to EventBus and POST each event, of whichever worker."""
-        if event_bus is None:
+        """Background task: POST each event that *sub* hears, of whichever worker."""
+        if sub is None:
             return
 
-        event_types = list(cfg.event_types) if cfg.event_types is not None else None
-        async with event_bus.watch(
-            cfg.session_id,
-            event_types=event_types,
-            pattern=cfg.pattern if view is None else None,
-            beyond_worker=True,
-        ) as sub:
-            while True:
+        while True:
+            try:
+                item = await sub.queue.get()
+            except asyncio.CancelledError:
+                return
+            if item is None:  # the bus is closed
+                return
+            if view is not None:
                 try:
-                    item = await sub.queue.get()
-                except asyncio.CancelledError:
-                    return
-                if item is None:  # the bus is closed
-                    return
-                if view is not None:
-                    try:
-                        item = await view.show(item)
-                    except Exception as exc:
-                        # What must be hidden is not known, so nothing is sent.
-                        logger.warning("webhook_output_policy_failed webhook_id=%s error=%s", cfg.webhook_id, exc)
-                        continue
-                    if item is None:
-                        continue
-                await self._deliver(cfg, item)
+                    item = await view.show(item)
+                except Exception as exc:
+                    # What must be hidden is not known, so nothing is sent.
+                    logger.warning("webhook_output_policy_failed webhook_id=%s error=%s", cfg.webhook_id, exc)
+                    continue
+                if item is None:
+                    continue
+            await self._deliver(cfg, item)
 
     def _refuse_loopback_while_tunnel_shared(self, cfg: WebhookConfig, addresses: tuple[str, ...]) -> bool:
         """Refuse (and count) a loopback delivery while this session is shared.

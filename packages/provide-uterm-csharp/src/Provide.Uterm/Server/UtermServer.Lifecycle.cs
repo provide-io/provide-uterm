@@ -89,6 +89,7 @@ public sealed partial class UtermServer
             await _deps.Audit.ResumeAsync(chain, _deps.ControlPlane, cancellationToken).ConfigureAwait(false);
         }
 
+        StartCaptureState();
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
         BaseAddress = app.Urls.FirstOrDefault();
         MarkReady();

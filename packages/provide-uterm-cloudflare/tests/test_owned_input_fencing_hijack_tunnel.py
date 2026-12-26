@@ -25,8 +25,11 @@ from provide.uterm.cloudflare.api._tunnel_api import consume_tunnel_invite
 from provide.uterm.cloudflare.api.http_routes._hijack import route_hijack
 from provide.uterm.cloudflare.api.http_routes._shared import compile_expect_regex
 from provide.uterm.cloudflare.api.ws_routes import handle_socket_message
+from provide.uterm.cloudflare.auth.visitor import Visitor
 from provide.uterm.cloudflare.contracts import frame_json
 
+from provide.uterm.identity import identity_in
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.tunnel.token_hash import hash_token
 
 
@@ -37,7 +40,7 @@ async def test_rest_heartbeat_uses_authenticated_acquirer_not_display_owner() ->
     runtime.worker_ws = worker
     subject = "authenticated-subject"
 
-    runtime.identity_for_request = AsyncMock(return_value=subject)
+    runtime.visitor_of = AsyncMock(return_value=Visitor(Principal(subject)))
     acquired_response = await route_hijack(
         runtime,
         _Request({"owner": "display-label", "lease_s": 30}),
@@ -49,7 +52,7 @@ async def test_rest_heartbeat_uses_authenticated_acquirer_not_display_owner() ->
     active = runtime.hijack.session
     assert active is not None
     assert active.owner == "display-label"
-    assert active.acquired_by == subject
+    assert active.acquired_by == identity_in(None, subject)
 
     heartbeat = await route_hijack(
         runtime,
@@ -60,7 +63,7 @@ async def test_rest_heartbeat_uses_authenticated_acquirer_not_display_owner() ->
     )
     assert getattr(heartbeat, "status", None) == 200
 
-    runtime.identity_for_request = AsyncMock(return_value="different-subject")
+    runtime.visitor_of = AsyncMock(return_value=Visitor(Principal("different-subject")))
     refused = await route_hijack(
         runtime,
         _Request({"lease_s": 45}),
@@ -197,7 +200,7 @@ async def test_rest_acquire_rejects_identity_change_and_competing_owner() -> Non
     worker = _BlockingWorkerWs()
     worker.release.set()
     runtime.worker_ws = worker
-    runtime.identity_for_request = AsyncMock(return_value="first")
+    runtime.visitor_of = AsyncMock(return_value=Visitor(Principal("first")))
     first = await route_hijack(
         runtime,
         _Request({"owner": "same"}),
@@ -207,7 +210,7 @@ async def test_rest_acquire_rejects_identity_change_and_competing_owner() -> Non
     )
     assert getattr(first, "status", None) == 200
 
-    runtime.identity_for_request = AsyncMock(return_value="second")
+    runtime.visitor_of = AsyncMock(return_value=Visitor(Principal("second")))
     mismatch = await route_hijack(
         runtime,
         _Request({"owner": "same"}),
@@ -217,7 +220,7 @@ async def test_rest_acquire_rejects_identity_change_and_competing_owner() -> Non
     )
     assert getattr(mismatch, "status", None) == 409
 
-    runtime.identity_for_request = AsyncMock(return_value="first")
+    runtime.visitor_of = AsyncMock(return_value=Visitor(Principal("first")))
     busy = await route_hijack(
         runtime,
         _Request({"owner": "different"}),

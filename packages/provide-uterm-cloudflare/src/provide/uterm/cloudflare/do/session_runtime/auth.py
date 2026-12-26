@@ -19,12 +19,11 @@ from typing import TYPE_CHECKING, Any
 
 from provide.uterm.cloudflare._session_ids import is_a_shell
 from provide.uterm.cloudflare.auth import access
+from provide.uterm.cloudflare.auth.visitor import Link, Rights, Visitor
 
 from provide.uterm.identity import identity_of
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from provide.uterm.cloudflare.auth.jwt import (
         JwtValidationError,
         decode_jwt,
@@ -54,6 +53,11 @@ class _AuthMixin:
     """Mixin providing JWT/share-token authentication helpers for SessionRuntime."""
 
     def _share_role_for_request(self, request: object) -> str | None:
+        link = self._link_on(request)
+        return None if link is None else link.role
+
+    def _link_on(self, request: object) -> Link | None:
+        """The link to this session that a request carries as a cookie, if it is good."""
         if is_a_shell(self.worker_id):  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
             return None
         token = None
@@ -74,13 +78,25 @@ class _AuthMixin:
         # Constant-time hash compare; the DO holds digests, not plain tokens.
         from provide.uterm.tunnel.token_hash import verify_token
 
-        role: str | None = None
-        if self._control_token_hash and verify_token(token, self._control_token_hash):  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-            role = "admin"
-        elif self._share_token_hash and verify_token(token, self._share_token_hash):  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-            role = "viewer"
+        for role in ("admin", "viewer"):
+            digest = self._digest_of_link(role)
+            if digest and verify_token(token, digest):
+                return Link(role, digest, self._session_expires_at) if self._takes_tokens_from(request) else None  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        return None
 
-        return role if role is not None and self._takes_tokens_from(request) else None
+    def _digest_of_link(self, role: str) -> str | None:
+        """The digest of the token that a link with this role is for now."""
+        digest: str | None = self._control_token_hash if role == "admin" else self._share_token_hash  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        return digest
+
+    def is_link_good(self, link: Link) -> bool:
+        """Whether the session has the token still that *link* was exchanged for, and that lasts.
+
+        That the registry does not answer says nothing against it.
+        """
+        if link.expires_at is not None and time.time() > link.expires_at:
+            return False
+        return bool(self._registry_unreadable or link.digest == self._digest_of_link(link.role))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
     def is_the_agent(self, token: str, request: object) -> bool:
         """Whether whoever comes with *token* is the agent of this tunnel."""
@@ -168,45 +184,39 @@ class _AuthMixin:
         Who holds a tunnel's link besides has the higher role of the two, as on the
         hosted server. Whoever is not of the session's tenant is a viewer.
         """
-        if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-            return "admin"
-        by_link = self._share_role_for_request(request)
-        if by_link == "admin":
-            return by_link
+        return self.rights_of(await self.visitor_of(request)).role
+
+    async def visitor_of(self, request: object) -> Visitor:
+        """What a request was sent with. Whoever has a link besides loses nothing by a sign-in that nobody can check."""
+        link = self._link_on(request)
         try:
-            by_sign_in = self._role_of(await self._who_signed_in(request))
+            return Visitor(await self._who_signed_in(request), link)
         except Exception as exc:
-            if by_link is None:
+            if link is None:
                 raise
-            # The link was good before he signed in, and is no worse now.
             logger.warning("sign-in beside a link not verified worker_id=%s: %s", self.worker_id, exc)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-            return by_link
+            return Visitor(None, link)
+
+    def rights_of(self, visitor: Visitor) -> Rights:
+        """What somebody may have of the session as it is now, with what they came with."""
+        if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+            return Rights("admin", there=True, reads=True, only_watches=False)
+        session, name = self.meta, self.worker_id  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        who = visitor.principal
+        link = visitor.link if visitor.link is not None and self.is_link_good(visitor.link) else None
         # What is left is the link of a viewer, and everybody is one at least.
-        return by_sign_in
-
-    def _role_of(self, principal: Any) -> str:
-        """The role on this session of whoever signed in, or of nobody."""
-        if principal is None:
-            return "viewer"
-        return access.role_on(principal, self.meta, self.worker_id)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-
-    async def is_there_for(self, request: object) -> bool:
-        """Whether to answer the caller as somebody whom the session is there for.
-
-        Everybody else gets the answer for an id that there is not: people of
-        another tenant, and whoever asks for one that nobody described.
-        """
-        return await self._may_by_link_or(access.is_there_for, request)
+        own = "viewer" if who is None else access.role_on(who, session, name)
+        role = "admin" if link is not None and link.role == "admin" else own
+        return Rights(
+            role,
+            there=link is not None or (who is not None and access.is_there_for(who, session, name)),
+            reads=link is not None or session.get("visibility") == "public" or role != "viewer",
+            only_watches=link is None and (who is None or not access.belongs(who, session, name)),
+        )
 
     async def is_of_the_tenant(self, request: object) -> bool:
         """Whether the caller is of the session's tenant or holds a link to it, and does not only watch a public one."""
-        return await self._may_by_link_or(access.belongs, request)
-
-    async def _may_by_link_or(self, may: Callable[[Any, access.Thing, str], bool], request: object) -> bool:
-        if self.config.jwt.mode in {"none", "dev"} or self._share_role_for_request(request) is not None:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-            return True
-        principal = await self._who_signed_in(request)
-        return principal is not None and may(principal, self.meta, self.worker_id)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        return not self.rights_of(await self.visitor_of(request)).only_watches
 
     async def may_read_session(self, request: object, role: str) -> bool:
         """Whether somebody with this role on the session may watch it.

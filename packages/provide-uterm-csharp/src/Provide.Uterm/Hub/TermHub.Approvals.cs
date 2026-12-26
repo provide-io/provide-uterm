@@ -101,7 +101,7 @@ public sealed partial class TermHub
     private bool AppendHoldLocked(object ws, string data)
     {
         var held = HoldBuffers.GetValueOrDefault(ws, string.Empty) + data;
-        if (held.Length > MaxBufferChars) return false;
+        if (CodePoints.Count(held) > MaxBufferChars) return false;
         HoldBuffers[ws] = held;
         return true;
     }

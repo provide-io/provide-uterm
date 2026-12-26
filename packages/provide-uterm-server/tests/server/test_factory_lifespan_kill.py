@@ -310,54 +310,64 @@ def test_a_failed_registry_shutdown_still_closes_the_control_plane(monkeypatch: 
     plane_close.assert_awaited_once()
 
 
-async def test_a_failed_close_does_not_replace_the_shutdown_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_failed_close_does_not_replace_what_ended_the_server(monkeypatch: pytest.MonkeyPatch) -> None:
     recorder = MagicMock()
     monkeypatch.setattr(factory_impl, "logger", recorder)
-    registry = AsyncMock()
-    registry.shutdown.side_effect = OSError("disk full")
     plane = AsyncMock()
     close_failure = RuntimeError("pool gone")
     plane.close.side_effect = close_failure
 
     with pytest.raises(OSError, match="disk full"):
-        await factory_impl._shutdown_registry_then_close(registry, plane)
+        async with factory_impl._ClosedAtTheEnd(plane):
+            raise OSError("disk full")
 
     plane.close.assert_awaited_once()
     recorder.warning.assert_called_once_with("server_control_plane_close_failed error=%s", close_failure)
 
 
-async def test_a_failed_shutdown_with_a_clean_close_logs_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_failed_server_with_a_clean_close_logs_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     recorder = MagicMock()
     monkeypatch.setattr(factory_impl, "logger", recorder)
-    registry = AsyncMock()
-    registry.shutdown.side_effect = OSError("disk full")
     plane = AsyncMock()
 
     with pytest.raises(OSError, match="disk full"):
-        await factory_impl._shutdown_registry_then_close(registry, plane)
+        async with factory_impl._ClosedAtTheEnd(plane):
+            raise OSError("disk full")
 
     plane.close.assert_awaited_once()
     recorder.warning.assert_not_called()
 
 
-async def test_after_a_clean_shutdown_a_close_failure_propagates_as_itself() -> None:
-    registry = AsyncMock()
+async def test_after_a_clean_end_a_close_failure_propagates_as_itself() -> None:
     plane = AsyncMock()
     plane.close.side_effect = RuntimeError("pool gone")
 
     with pytest.raises(RuntimeError, match="pool gone"):
-        await factory_impl._shutdown_registry_then_close(registry, plane)
+        async with factory_impl._ClosedAtTheEnd(plane):
+            pass
 
-    registry.shutdown.assert_awaited_once()
 
-
-async def test_a_clean_shutdown_closes_the_control_plane_once() -> None:
-    registry = AsyncMock()
+async def test_a_clean_end_closes_the_control_plane_once() -> None:
     plane = AsyncMock()
 
-    await factory_impl._shutdown_registry_then_close(registry, plane)
+    async with factory_impl._ClosedAtTheEnd(plane):
+        plane.close.assert_not_awaited()
 
-    registry.shutdown.assert_awaited_once()
+    plane.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize("fails", ["start", "shutdown"])
+def test_the_control_plane_is_closed_whatever_fails(monkeypatch: pytest.MonkeyPatch, fails: str) -> None:
+    plane = AsyncMock()
+    monkeypatch.setattr(factory_impl, "_build_control_plane", lambda _config: plane)
+    if fails == "start":
+        plane.migrate.side_effect = OSError("disk full")
+    else:
+        monkeypatch.setattr(factory_impl.SessionRegistry, "shutdown", AsyncMock(side_effect=OSError("disk full")))
+
+    with pytest.raises(OSError, match="disk full"), TestClient(_app()):
+        pass
+
     plane.close.assert_awaited_once()
 
 

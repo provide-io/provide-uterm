@@ -17,6 +17,9 @@ namespace Provide.Uterm.ServerConfig;
 /// </summary>
 internal static partial class LaxValue
 {
+    /// <summary>A longer one would take its time to read.</summary>
+    private const int LongestNumber = 4300;
+
     public static string? Text(object? value, out string text)
     {
         text = value as string ?? "";
@@ -61,6 +64,8 @@ internal static partial class LaxValue
                 if (number != Math.Truncate(number)) return type + ", got a number with a fractional part";
                 whole = (long)number;
                 return null;
+            case string { Length: > LongestNumber }:
+                return "Unable to parse input string as an integer, exceeded maximum size";
             case string text:
                 if (!WholeText().IsMatch(text.Trim())) return type + ", unable to parse string as an integer";
                 var digits = text.Trim().Replace("_", "", StringComparison.Ordinal).Split('.')[0];

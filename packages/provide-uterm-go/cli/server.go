@@ -304,7 +304,7 @@ func buildServerFromConfig(
 	webhooks := webhookManagerFor(cfg, bus, tunnelStore, clock, metrics, logger, guard)
 	registry.SetWebhooks(webhooks)
 
-	pam := server.NewPamIntegration(cfg.Pam, registry, guard, logger)
+	pam := server.NewPamIntegration(cfg.Pam, registry, h, guard, logger)
 	pam.OnMetric = metrics.Inc
 
 	srv, err := newServer(server.Deps{

@@ -34,7 +34,6 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.do._webhooks import fire_webhooks
     from provide.uterm.cloudflare.do.persistence import clear_lease as _clear_lease
     from provide.uterm.cloudflare.do.persistence import persist_lease as _persist_lease
-    from provide.uterm.cloudflare.do.persistence import schedule_alarm
     from provide.uterm.cloudflare.state.registry import KV_REFRESH_S, is_described, update_kv_session
     from provide.uterm.cloudflare.state.store import LeaseRecord
 else:
@@ -44,7 +43,6 @@ else:
         from provide.uterm.cloudflare.do._webhooks import fire_webhooks
         from provide.uterm.cloudflare.do.persistence import clear_lease as _clear_lease
         from provide.uterm.cloudflare.do.persistence import persist_lease as _persist_lease
-        from provide.uterm.cloudflare.do.persistence import schedule_alarm
         from provide.uterm.cloudflare.state.registry import KV_REFRESH_S, is_described, update_kv_session
         from provide.uterm.cloudflare.state.store import LeaseRecord
     except Exception:  # pragma: no cover
@@ -53,7 +51,6 @@ else:
         from do._webhooks import fire_webhooks
         from do.persistence import clear_lease as _clear_lease
         from do.persistence import persist_lease as _persist_lease
-        from do.persistence import schedule_alarm
         from state.registry import KV_REFRESH_S, is_described, update_kv_session
         from state.store import LeaseRecord
 
@@ -140,6 +137,7 @@ class _SessionRuntimeIoMixin:
         browser_resume_tokens: dict[str, str]
         worker_ws: Any
         _credentials_at: float
+        _alarm_at: float | None
         _entry_lock: Any
         _ushell: Any
         _ushell_started: bool
@@ -171,6 +169,8 @@ class _SessionRuntimeIoMixin:
         async def _send_text(self, ws: CFWebSocket, payload: str) -> None: ...
         async def send_ws(self, ws: CFWebSocket, payload: dict[str, Any]) -> None: ...
         def _is_tunnel(self, ws: CFWebSocket) -> bool: ...
+        def _attachment_data(self, ws: CFWebSocket) -> dict[str, str]: ...
+        def wake_at(self, at: float) -> None: ...
 
     @contextlib.asynccontextmanager
     async def input_delivery_guard(self) -> AsyncGenerator[None]:
@@ -215,6 +215,7 @@ class _SessionRuntimeIoMixin:
                     socket_id=f"worker-{generation}",
                     worker_generation=generation,
                     is_tunnel=self._is_tunnel(ws),
+                    visitor=self._attachment_data(ws).get("visitor"),
                 )
             except Exception:
                 with contextlib.suppress(Exception):
@@ -296,6 +297,7 @@ class _SessionRuntimeIoMixin:
             self.meta["display_name"] = self.worker_id
         invites = self.store.load_tunnel_invite_state(self.worker_id) or {}
         self._credentials_at = float(invites.get("_credentials_at") or 0.0)
+        self._alarm_at = invites.get("_alarm_at")
         row = self.store.load_session(self.worker_id)
         if row is None:
             return
@@ -367,7 +369,7 @@ class _SessionRuntimeIoMixin:
     def persist_lease(self, session: HijackSession | None) -> None:
         _persist_lease(self.store, self.worker_id, session, LeaseRecord)
         if session is not None:
-            schedule_alarm(self.ctx, cast("float", _mono_to_wall(session.lease_expires_at)))
+            self.wake_at(cast("float", _mono_to_wall(session.lease_expires_at)))
 
     def clear_lease(self) -> None:
         _clear_lease(self.store, self.worker_id)
@@ -391,7 +393,7 @@ class _SessionRuntimeIoMixin:
     async def report_to_registry(self, *, connected: bool | None) -> bool:
         """Write to the registry where the session stands. @returns whether that is done.
 
-        If not, the alarm does it: the one that is set for a lease, or another.
+        If not, the alarm does it.
         """
         async with self._entry_lock:
             if self._deleted_at is not None:
@@ -411,9 +413,8 @@ class _SessionRuntimeIoMixin:
         return done
 
     def report_later(self) -> None:
-        """Have the alarm write to the registry. One that is set for a lease does so, too."""
-        if self.hijack.session is None:
-            schedule_alarm(self.ctx, time.time() + KV_REFRESH_S)
+        """Have the alarm write to the registry."""
+        self.wake_at(time.time() + KV_REFRESH_S)
 
     # ------------------------------------------------------------------
     # Hijack state broadcast
@@ -694,19 +695,3 @@ class _SessionRuntimeIoMixin:
                 await self._send_text(ws, text_payload)
             except Exception:
                 self.raw_sockets.pop(ws_id, None)
-
-    async def alarm(self) -> None:
-        if self._deleted_at is not None:
-            return
-        async with self.input_delivery_guard():
-            expired = await self.end_expired_lease()
-        if expired:
-            await self.broadcast_hijack_state()
-        # There is one alarm for everything, and it is set for what comes first.
-        lease = self.hijack.session
-        due = [] if lease is None else [cast("float", _mono_to_wall(lease.lease_expires_at))]
-        connected = self.worker_ws is not None or self._ushell_started
-        if not await self.report_to_registry(connected=connected) or connected:
-            due.append(time.time() + KV_REFRESH_S)
-        if due:
-            schedule_alarm(self.ctx, min(due))

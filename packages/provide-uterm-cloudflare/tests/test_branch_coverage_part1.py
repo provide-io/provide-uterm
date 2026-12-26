@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from cf_reader_double import Comer
 from cf_tokens import JWKS_URL
 
 # ---------------------------------------------------------------------------
@@ -82,7 +83,7 @@ async def test_acquire_renewal_skips_pause() -> None:
 
     pause_calls: list[str] = []
 
-    class _RT:
+    class _RT(Comer):
         worker_id = "w"
         worker_ws = object()
         hijack = HijackCoordinator()

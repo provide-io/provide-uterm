@@ -265,3 +265,12 @@ async def test_another_lease_is_not_carried_over(hub: Any, visits: Visits) -> No
 )
 async def test_nothing_is_carried_over_where_nobody_signs_in(scope: Any) -> None:
     lease_end.carry_over(SimpleNamespace(scope=scope), "w1", "h1")  # type: ignore[arg-type]
+
+
+async def test_a_request_without_a_name_carries_nothing_over(hub: Any, visits: Visits) -> None:
+    hub.take("h1")
+    await lease_end.end_with_the_right(hub, _request(visits, uterm_principal=FIRST), "w1", "h1")
+    [lease] = visits.of("w1")
+    lease_end.carry_over(_request(visits), "w1", "h1")
+    lease_end.carry_over(_request(None, uterm_principal=_signed_in(11.0, iss="one")), "w1", "h1")
+    assert lease.state["uterm_principal"] is FIRST
