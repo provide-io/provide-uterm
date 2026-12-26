@@ -82,6 +82,14 @@ It does **not** serve:
 
 Some of these exist here as tested libraries.
 
+`uterm-ts proxy HOST PORT` puts a telnet host in a browser, and
+`uterm-ts listen WS_URL` a terminal of a server within reach of telnet and SSH
+clients. Both say with `--help` what else they take. `listen` differs from the
+reference in four ways: `--color-mode` and `--text-encoding` hold for SSH clients
+too, whose bytes otherwise go through as they are; what a telnet client types
+while it is being asked for its terminal is kept; a host key file must be
+private to its owner; and connections, idle sessions and writes have limits.
+
 `uterm-ts audit verify PATH` checks an audit log against its hash chain, and with
 `--expected-seq` and `--expected-hash` that it ends where it should.
 

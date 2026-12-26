@@ -8,25 +8,36 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import { AUDIT_USAGE } from "./audit.ts";
+import { LISTEN_USAGE } from "./listen.ts";
 import { runUterm } from "./main.ts";
 import { PROXY_USAGE } from "./proxy.ts";
 import { SERVER_USAGE } from "./server.ts";
 import { shutdownSignal } from "./shutdown.ts";
 
+const USAGES = [SERVER_USAGE, AUDIT_USAGE, PROXY_USAGE, LISTEN_USAGE];
+
 describe("uterm-ts", () => {
   const run = async (...argv: string[]) => {
     const said: string[] = [];
+    const printed: string[] = [];
     const code = await runUterm(argv, {
       env: {},
       say: (line) => said.push(line),
-      print: () => undefined,
+      print: (line) => printed.push(line),
       until: async () => undefined,
     });
-    return { code, said };
+    return { code, said, printed };
   };
 
   it.each([[[]], [["serve"]]])("has no command %j", async (argv) => {
-    expect(await run(...argv)).toEqual({ code: 2, said: [SERVER_USAGE, AUDIT_USAGE, PROXY_USAGE] });
+    expect(await run(...argv)).toEqual({ code: 2, said: USAGES, printed: [] });
+  });
+
+  it.each(["--help", "-h"])("says how it is called when asked with %s", async (flag) => {
+    expect(await run(flag)).toEqual({ code: 0, said: [], printed: USAGES });
+    expect(await run("listen", "ws://h/", flag)).toEqual({ code: 0, said: [], printed: [LISTEN_USAGE] });
+    // Behind the marker it is an argument like any other.
+    expect((await run("listen", "--", "ws://h/", flag)).code).toBe(2);
   });
 
   it("hands a command what comes after it", async () => {

@@ -18,9 +18,12 @@
  */
 
 import { createServer, type Server, type Socket } from "node:net";
+import { getLogger } from "../telemetry/index.ts";
 import { portOf } from "../transports/telnet-server.ts";
 import { IacNegotiator } from "./iac.ts";
-import { isLoopbackBind } from "./ssh-policy.ts";
+import type { GatewayClient } from "./session.ts";
+import { ConnectionLimiter, isLoopbackBind, peerFrom } from "./ssh-policy.ts";
+import { telnetLineEnds } from "./upstream.ts";
 
 /** The address a telnet gateway binds to unless told otherwise. */
 export const DEFAULT_TELNET_HOST = "127.0.0.1";
@@ -28,24 +31,23 @@ export const DEFAULT_TELNET_HOST = "127.0.0.1";
 /** The port it listens on unless told otherwise. */
 export const DEFAULT_TELNET_PORT = 2112;
 
+/** How many clients of a gateway one address may be. */
+export const DEFAULT_GATEWAY_CONNECTIONS_PER_IP = 32;
+
 /** How long a client is given to answer the opening questions. */
 export const DEFAULT_NEGOTIATE_TIMEOUT_S = 0.4;
 
-/** A session upstream, once a client has been identified. */
-export interface UpstreamSession {
-  /** Send what the client typed. */
-  send(data: Uint8Array): Promise<void>;
-  /** Stop. */
-  close(): Promise<void>;
+/** What a client said about its terminal. */
+export interface TelnetDetails {
+  /** The colours it shows, when they are known. */
+  colormode: string | undefined;
+  term: string;
+  env: Record<string, string>;
 }
 
 /** What a gateway is configured with. */
 export interface TelnetGatewayOptions {
-  /** Where the sessions live. */
-  wsUrl: string;
-  /** The colour mode used when a client says nothing about its terminal. */
-  colorMode?: string;
-  /** Whether to ask the client what it is before forwarding anything. */
+  /** Whether to ask the client what it is before anything else. */
   iacNegotiate?: boolean;
   /** How long to wait for an answer. */
   iacNegotiateTimeoutS?: number;
@@ -58,21 +60,11 @@ export interface TelnetGatewayOptions {
    * it.
    */
   allowUnauthenticated?: boolean;
-  /** Opens a session upstream once the client has been identified. */
-  connect(details: {
-    colormode: string | undefined;
-    term: string;
-    env: Record<string, string>;
-  }): Promise<UpstreamSession>;
-  /** How the wait for negotiation is taken. Injected so a test need not spend it. */
-  sleep?: (seconds: number) => Promise<void>;
-}
-
-/** Wait for `seconds`. */
-function realSleep(seconds: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, seconds * 1000);
-  });
+  /** How many clients there may be, from one address and in all. */
+  maxConnectionsPerIp?: number;
+  maxConnections?: number;
+  /** Has the session of one client, who is dropped when it is over. */
+  serve(client: GatewayClient, details: TelnetDetails): Promise<void>;
 }
 
 /**
@@ -100,6 +92,93 @@ export interface RunningTelnetGateway {
   close(): Promise<void>;
 }
 
+/** Nothing, shared. */
+const NOTHING = new Uint8Array(0);
+
+/** What a client typed before it was served, at most. More ends the questions. */
+const MAX_EARLY_BYTES = 64 * 1024;
+
+/** A client on the other end of `socket`, with the protocol taken out of what it types. */
+class TelnetClient implements GatewayClient {
+  readonly negotiator = new IacNegotiator();
+  readonly #socket: Socket;
+  readonly #chunks: AsyncIterator<Buffer>;
+  #next: Promise<IteratorResult<Buffer>> | undefined;
+  #early: Uint8Array = NOTHING;
+
+  constructor(socket: Socket) {
+    this.#socket = socket;
+    this.#chunks = socket.iterator({ destroyOnReturn: false });
+  }
+
+  /** What has come next, cleaned; nothing at the end. A read that is given up is carried on by the next. */
+  async #feed(): Promise<Uint8Array | undefined> {
+    this.#next ??= this.#chunks.next();
+    const { done, value } = await this.#next;
+    this.#next = undefined;
+    if (done === true) {
+      return undefined;
+    }
+    const { reply, cleaned } = this.negotiator.feed(value);
+    if (reply.length > 0) {
+      await this.#send(reply);
+    }
+    return cleaned;
+  }
+
+  /**
+   * Ask it what it is, for `timeoutS` at most.
+   *
+   * What it types meanwhile is kept: a client that types before it is asked has
+   * still typed.
+   *
+   * @returns Whether it is still there.
+   */
+  async negotiate(timeoutS: number): Promise<boolean> {
+    await this.#send(this.negotiator.startBytes());
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => resolve("late"), timeoutS * 1000);
+    });
+    try {
+      while (!this.negotiator.done() && this.#early.length < MAX_EARLY_BYTES) {
+        this.#next ??= this.#chunks.next();
+        // Only the waiting is given up: what comes later is not read twice.
+        if ((await Promise.race([this.#next, late])) === "late") {
+          return true;
+        }
+        const typed = await this.#feed();
+        if (typed === undefined) {
+          return false;
+        }
+        this.#early = Buffer.concat([this.#early, typed]);
+      }
+      return true;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async read(): Promise<Uint8Array | undefined> {
+    let typed: Uint8Array | undefined = this.#early;
+    this.#early = NOTHING;
+    while (typed?.length === 0) {
+      typed = await this.#feed();
+    }
+    return typed;
+  }
+
+  write(data: Uint8Array): Promise<void> {
+    return this.#send(telnetLineEnds(data));
+  }
+
+  #send(data: Uint8Array): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.#socket.write(data, (error) => (error ? reject(error) : resolve()));
+    });
+  }
+}
+
 /** A telnet listener in front of a session server. */
 export class TelnetGateway {
   readonly #options: TelnetGatewayOptions;
@@ -119,13 +198,29 @@ export class TelnetGateway {
     // holds a port even briefly.
     assertBindAllowed(host, this.#options.allowUnauthenticated === true);
 
-    const sockets = new Set<Socket>();
+    const limiter = new ConnectionLimiter(
+      this.#options.maxConnectionsPerIp ?? DEFAULT_GATEWAY_CONNECTIONS_PER_IP,
+      this.#options.maxConnections,
+    );
+    const sessions = new Map<Socket, Promise<void>>();
     const server: Server = createServer((socket) => {
-      sockets.add(socket);
-      socket.on("close", () => sockets.delete(socket));
       // A connection that fails is one client's problem, not the listener's.
       socket.on("error", () => socket.destroy());
-      void this.#serve(socket).catch(() => socket.destroy());
+      const { remoteAddress, remotePort } = socket;
+      const slot = limiter.admit(peerFrom({ ip: remoteAddress, port: remotePort }));
+      if (slot === undefined) {
+        getLogger("provide.uterm.gateway").warn({ peer: remoteAddress }, "gateway_connection_refused");
+        socket.destroy();
+        return;
+      }
+      // Keystrokes must not wait for more.
+      socket.setNoDelay(true);
+      const over = this.#serve(socket).finally(() => {
+        socket.destroySoon();
+        slot.release();
+        sessions.delete(socket);
+      });
+      sessions.set(socket, over);
     });
 
     await new Promise<void>((resolve, reject) => {
@@ -141,92 +236,33 @@ export class TelnetGateway {
       // zero needs the one it actually got.
       port: portOf(server.address()),
       get connections(): number {
-        return sockets.size;
+        return sessions.size;
       },
       close: async () => {
-        for (const socket of [...sockets]) {
+        const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+        const open = [...sessions];
+        for (const [socket] of open) {
           socket.destroy();
         }
-        await new Promise<void>((resolve) => server.close(() => resolve()));
+        await Promise.all(open.map(([, over]) => over));
+        await closed;
       },
     };
   }
 
-  /** Negotiate with one client, then join it to a session. */
+  /** Learn what one client is, then have its session. */
   async #serve(socket: Socket): Promise<void> {
-    const negotiator = new IacNegotiator();
-    const sleep = this.#options.sleep ?? realSleep;
-    const pending: Uint8Array[] = [];
-
-    if (this.#options.iacNegotiate !== false) {
-      socket.write(Buffer.from(negotiator.startBytes()));
-      // Bounded: a client that never answers is still a client, and it gets
-      // the default colour mode rather than a connection that hangs.
-      const deadline = sleep(this.#options.iacNegotiateTimeoutS ?? DEFAULT_NEGOTIATE_TIMEOUT_S);
-      await this.#negotiate(socket, negotiator, pending, deadline);
+    const { iacNegotiate = true, iacNegotiateTimeoutS = DEFAULT_NEGOTIATE_TIMEOUT_S, serve } = this.#options;
+    const client = new TelnetClient(socket);
+    const { negotiator } = client;
+    try {
+      if (iacNegotiate && !(await client.negotiate(iacNegotiateTimeoutS))) {
+        return;
+      }
+      const colormode = negotiator.derivedColormode();
+      await serve(client, { colormode, term: negotiator.term, env: { ...negotiator.env } });
+    } catch (error) {
+      getLogger("provide.uterm.gateway").warn({ error }, "gateway_session_failed");
     }
-
-    const session = await this.#options.connect({
-      colormode: negotiator.derivedColormode() ?? this.#options.colorMode,
-      term: negotiator.term,
-      env: { ...negotiator.env },
-    });
-
-    // Anything the client sent while it was being asked still belongs to it.
-    for (const chunk of pending) {
-      await session.send(chunk);
-    }
-
-    socket.on("data", (chunk: Buffer) => {
-      const { reply, cleaned } = negotiator.feed(new Uint8Array(chunk));
-      if (reply.length > 0) {
-        socket.write(Buffer.from(reply));
-      }
-      if (cleaned.length > 0) {
-        void session.send(cleaned);
-      }
-    });
-    socket.on("close", () => {
-      void session.close();
-    });
-    socket.resume();
-  }
-
-  /**
-   * Read until the client has answered both questions or `deadline` passes.
-   *
-   * The socket is left paused with nobody reading it, so what the client types
-   * before the session is open waits there, and the negotiator is only ever
-   * fed by one reader.
-   */
-  async #negotiate(
-    socket: Socket,
-    negotiator: IacNegotiator,
-    pending: Uint8Array[],
-    deadline: Promise<void>,
-  ): Promise<void> {
-    let answer!: () => void;
-    const answered = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    const onData = (chunk: Buffer): void => {
-      const { reply, cleaned } = negotiator.feed(new Uint8Array(chunk));
-      if (reply.length > 0) {
-        socket.write(Buffer.from(reply));
-      }
-      if (cleaned.length > 0) {
-        // Held rather than dropped: a client that types before it is asked
-        // has still typed.
-        pending.push(cleaned);
-      }
-      if (negotiator.done()) {
-        socket.pause();
-        answer();
-      }
-    };
-    socket.on("data", onData);
-    await Promise.race([deadline, answered]);
-    socket.pause();
-    socket.removeListener("data", onData);
   }
 }
