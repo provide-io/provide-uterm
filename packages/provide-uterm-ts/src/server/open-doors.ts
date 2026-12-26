@@ -14,7 +14,7 @@
 
 import { type AppServices, perApp, type RouteCall, refusal, type ServerFeature } from "./feature.ts";
 import { tunnelsOf } from "./tunnels.ts";
-import { type Door, type End, LINK_ENDED, Visit, Visits } from "./withdrawal.ts";
+import { CHANGED, type Door, type End, LINK_ENDED, SIGNED_OUT, Visit, Visits } from "./withdrawal.ts";
 import { SessionJudge } from "./withdrawal-judge.ts";
 import type { SocketHandler } from "./ws/connection.ts";
 
@@ -25,6 +25,7 @@ export const visitsOf = perApp((app) => {
     authorization: hub.authorization,
     definition: (sessionId) => registry.definition(sessionId),
     linkGoodUntil: (...link) => tunnelsOf(app).goodUntil(...link),
+    isAgents: (...agent) => tunnelsOf(app).isAgents(...agent),
     keyGoodUntil: (keyId) => apiKeys.goodUntil(keyId),
     allowAdhocObservers: allowAdhocBrowserObservers === true,
     now: () => app.clock(),
@@ -57,9 +58,16 @@ export function guardedSocket(app: AppServices, visit: Visit, handler: SocketHan
   };
 }
 
+/** What an event stream says that ends, by the code that a socket is closed with. */
+const LAST_EVENTS: Readonly<Record<number, string>> = {
+  [LINK_ENDED.code]: "viewer_access_revoked",
+  [CHANGED.code]: "access_changed",
+  [SIGNED_OUT.code]: "sign_in_ended",
+};
+
 /** What an event stream says before it stops. */
 function lastEvent({ code, reason }: End): Uint8Array {
-  const type = code === LINK_ENDED.code ? "viewer_access_revoked" : "access_changed";
+  const type = LAST_EVENTS[code];
   return new TextEncoder().encode(`data: ${JSON.stringify({ type, reason })}\n\n`);
 }
 
@@ -110,6 +118,7 @@ export async function guardedAnswer(
   const left = new AbortController();
   const ended = new Promise<void>((resolve) => visit.whenEnded.push(() => resolve()));
   visits.open(visit);
+  visits.lookAgainInTime(visit);
   let goesOn = false;
   try {
     const signal = AbortSignal.any([request.signal, left.signal]);
@@ -141,8 +150,9 @@ export const OPEN_DOORS: ServerFeature = {
     const changed = (sessionId: string) => visits.sessionChanged(sessionId);
     app.sessions.onCreated.push((sessionId) => visits.sessionCreated(sessionId));
     app.sessions.onChanged.push(changed);
-    app.sessions.onRemoved.push(changed);
-    tunnelsOf(app).onChanged.push(changed);
+    const tunnels = tunnelsOf(app);
+    tunnels.onChanged.push(changed);
+    tunnels.hasAgent = (sessionId) => visits.of(sessionId).some(({ door }) => door === "agent");
   },
   services: [
     (app) => async () => {

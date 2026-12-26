@@ -4,8 +4,7 @@ Prioritized by novelty and competitive differentiation.
 
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
 are defined once in [`docs/parity-labels.md`](./parity-labels.md). The served
-server backends are Python (FastAPI), Go, C#, Rust, and Cloudflare; TypeScript is a
-`partial` port.
+server backends are Python (FastAPI), Go, C#, Rust, TypeScript, and Cloudflare.
 
 ## Tier 1 — Novel (no competitor does this well for terminals)
 

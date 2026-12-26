@@ -76,3 +76,11 @@ def test_no_terminal_is_taken_to_be_larger_than_one_can_be() -> None:
     for row in CORPUS["terminals"]:
         assert row["taken"] == {side: min(row[side], 1000) for side in ("columns", "rows")}
         assert row["scrolled"] == row["taken"]["rows"]
+
+
+def test_a_connection_ends_with_the_variable_that_is_too_much() -> None:
+    assert {row["ends"] for row in CORPUS["environments"]} == {True, False}
+    for row in CORPUS["environments"]:
+        sizes = [len(sent["name"]) + sent["value_bytes"] for sent in row["variables"]]
+        fits = [number for number in range(len(sizes) + 1) if number <= 32 and sum(sizes[:number]) <= 1024]
+        assert (row["taken"], row["ends"]) == (max(fits), max(fits) < len(sizes)), row["name"]

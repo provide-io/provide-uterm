@@ -153,6 +153,8 @@ export interface Joining {
   workerId?: string;
   role?: BrowserRole;
   principal?: ServerPrincipal;
+  /** The link they hold. */
+  share?: { token: string };
   onlyWatches?: boolean;
   broken?: boolean;
 }
@@ -165,8 +167,10 @@ export async function joinBrowser(hub: SessionHub, joining: Joining = {}): Promi
   const { workerId = "w1", role = "admin", principal = known("alice", [role]) } = joining;
   const socket = new FakeSocket();
   socket.broken = joining.broken ?? false;
-  const { onlyWatches } = joining;
-  socket.serve((connection) => serveBrowser(hub, workerId, connection, principal, role, BROWSER_ADDRESS, onlyWatches));
+  const { onlyWatches, share } = joining;
+  socket.serve((connection) =>
+    serveBrowser(hub, workerId, connection, { principal, share }, role, BROWSER_ADDRESS, onlyWatches),
+  );
   await settled();
   return socket;
 }

@@ -7,12 +7,31 @@
 
 import { encodeControlFrame } from "../../control-channel/index.ts";
 import { makeErrorFrame } from "../../frames/index.ts";
-import type { ServerPrincipal } from "../../serverauth/index.ts";
+import { pyJsonDumps } from "../../pycompat/index.ts";
+import { hashToken, type ServerPrincipal } from "../../serverauth/index.ts";
+import { isOnlyALink } from "../authorization-service.ts";
+import type { Visitor } from "../withdrawal.ts";
 import type { BrowserConnection } from "./browser-outbox.ts";
+
+/**
+ * Whom a resume token is given to, or shown by: the person or, of somebody who did not sign in, their link.
+ *
+ * Written as the reference writes it, for both read one database.
+ */
+export function holderOf({ principal, share }: Visitor): string {
+  const { claims, tenant_id, subject_id } = principal;
+  const holder = isOnlyALink(principal)
+    ? // Present with the principal of a link.
+      ["link", hashToken((share as { token: string }).token)]
+    : [claims.iss ?? null, tenant_id, subject_id];
+  return pyJsonDumps(holder, { separators: [", ", ": "] });
+}
 
 /** One browser of one session. The object itself is its identity in the hub. */
 export class BrowserPeer {
   readonly principal: ServerPrincipal;
+  /** Whom its resume tokens are given to. */
+  readonly holder: string;
   /** Where it connected from, when the runtime can tell. */
   readonly clientAddress: string | undefined;
   /** Where the hub reads whose connections it counts. */
@@ -21,8 +40,10 @@ export class BrowserPeer {
   readonly onlyWatches: boolean;
   readonly #connection: BrowserConnection;
 
-  constructor(connection: BrowserConnection, principal: ServerPrincipal, clientAddress?: string, onlyWatches = false) {
+  constructor(connection: BrowserConnection, visitor: Visitor, clientAddress?: string, onlyWatches = false) {
+    const { principal } = visitor;
     this.#connection = connection;
+    this.holder = holderOf(visitor);
     this.principal = principal;
     this.clientAddress = clientAddress;
     this.state = { utermPrincipal: { subjectId: principal.subject_id, tenantId: principal.tenant_id } };

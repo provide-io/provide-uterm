@@ -4,10 +4,10 @@
 #
 """What is open with a right, and ends with it.
 
-A terminal, a console, an event stream, a request that waits and a lease were
-each let in once. Every one of them is a :class:`Visit`, and :class:`Visits` has
+A terminal, a console, an event stream, a request that waits, a lease and the
+agent of a tunnel were each let in once. Every one of them is a :class:`Visit`, and :class:`Visits` has
 it judged again when something about its session, its link or its key changes,
-and every :data:`RECHECK_EVERY_S` for what changes elsewhere: in a policy engine,
+when a sign-in runs out, and every :data:`RECHECK_EVERY_S` for what changes elsewhere: in a policy engine,
 or by the clock. Whoever has less left than they were let in with is ended, and
 comes back with what they may.
 
@@ -16,7 +16,7 @@ and longer pauses, and only when there was no answer at all for
 :data:`GIVE_UP_AFTER_S` does what it should have judged end (:class:`Patience`).
 
 Nothing here knows how a visit is ended: ``server.app.open_doors`` does that for
-sockets and requests, ``server.withdrawn_leases`` for leases.
+sockets and requests, ``server.bridge.routes.lease_end`` for leases.
 """
 
 from __future__ import annotations
@@ -34,6 +34,9 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+#: Where a connection's state has the visit that it is.
+VISIT = "uterm_visit"
+
 #: How long whatever is open goes unjudged at most.
 RECHECK_EVERY_S = 60.0
 #: How long nobody answers before everything ends that depends on the answer.
@@ -45,11 +48,17 @@ FIRST_RETRY_S = 1.0
 LINK_ENDED_CLOSE_CODE = 4410
 # Generic on purpose: whoever embeds this knows why and can say so.
 LINK_ENDED_REASON = "viewer access revoked"
+#: The token that an agent runs its tunnel with is good no more.
+TUNNEL_ENDED_REASON = "the token of this tunnel is no longer valid"
 #: They may do less than what this was opened for. 4403 echoes HTTP 403; to
 #: connect again gives them what is left.
 CHANGED_CLOSE_CODE = 4403
 CHANGED_REASON = "your access to this session has changed"
 UNANSWERED_REASON = "your access to this session cannot be checked"
+#: The sign-in has run out that this was opened with. 4401 echoes HTTP 401: come
+#: back, and sign in anew.
+SIGNED_OUT_CLOSE_CODE = 4401
+SIGNED_OUT_REASON = "your sign-in has ended"
 
 
 class NoAnswerError(Exception):
@@ -69,6 +78,8 @@ class End:
 LINK_ENDED = End(LINK_ENDED_CLOSE_CODE, LINK_ENDED_REASON)
 CHANGED = End(CHANGED_CLOSE_CODE, CHANGED_REASON)
 UNANSWERED = End(CHANGED_CLOSE_CODE, UNANSWERED_REASON)
+TUNNEL_ENDED = End(LINK_ENDED_CLOSE_CODE, TUNNEL_ENDED_REASON)
+SIGNED_OUT = End(SIGNED_OUT_CLOSE_CODE, SIGNED_OUT_REASON, 401, "authentication required")
 
 
 class Patience:
@@ -134,13 +145,13 @@ class Judge(Protocol):
         """Whether it has been decided that *visit* may be."""
 
     def lost(self, visit: Visit) -> bool:
-        """Whether the link or the key that opened *visit* is good no more; nobody has to be asked."""
+        """Whether the link, the key or the sign-in that opened *visit* is good no more; nobody has to be asked."""
 
     def cut_off(self, visit: Visit) -> bool:
         """Whether *visit* is a viewer's of the session whose tokens were revoked."""
 
     def good_for_s(self, visit: Visit) -> float:
-        """In how many seconds a link or key of *visit* expires; infinity if none does."""
+        """In how many seconds a link, key or sign-in of *visit* expires; infinity if none does."""
 
     async def judge(self, visit: Visit) -> End | None:
         """How *visit* ends, if it does.
@@ -186,6 +197,11 @@ class Visits:
                 wait_s = await self._look(visit, patience)
             if visit.end is None:
                 visit.watch = asyncio.create_task(self._keep_watching(visit, patience, wait_s))
+
+    def look_again_in_time(self, visit: Visit) -> None:
+        """It is known who is there, and they may wait for long before anything is said to them."""
+        wait_s = self._until_next(visit, RECHECK_EVERY_S)
+        visit.when_over.append(asyncio.get_running_loop().call_later(wait_s, visit.changed.set).cancel)
 
     def close(self, visit: Visit) -> None:
         """It is over."""

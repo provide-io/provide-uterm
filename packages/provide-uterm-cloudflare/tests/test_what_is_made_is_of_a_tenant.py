@@ -179,6 +179,46 @@ async def test_the_next_login_with_an_id_has_nothing_of_the_one_before() -> None
     assert (now["tenant_id"], now["connected"]) == ("globex", True)
 
 
+@pytest.mark.parametrize("evicted", [None, "before the login", "after the login"])
+@pytest.mark.parametrize("tenant", ["acme", "globex"])
+async def test_a_login_begins_anew_after_somebody_deleted_its_session(tenant: str, evicted: str | None) -> None:
+    fleet, session = Fleet(), f"/api/sessions/{LOGIN_ID}"
+    alice, admin = WHO[f"alice of {tenant}"], WHO["root"]
+    await fleet.ask("/api/pam-events", WHO["alice of acme"], "POST", LOGIN)
+    edge = fleet.objects[LOGIN_ID]
+    worker = await edge.arriving_worker()
+    await edge.say(worker, {"type": "worker_hello", "input_mode": "open"})
+    await edge.say(worker, {"type": "snapshot", "screen": "of before", "cols": 80, "rows": 25})
+    assert (await fleet.ask(session, admin, "DELETE")).status == 200
+    if evicted == "before the login":
+        edge.wake()
+    # Neither a worker nor whoever asks brings it back.
+    assert (await edge.knock(f"/ws/worker/{LOGIN_ID}/term", bearer(WORKER_BEARER)))[0] == 404
+    assert (await fleet.ask(session, admin)).status == 404
+
+    answer = await fleet.ask("/api/pam-events", alice, "POST", LOGIN)
+    assert (answer.status, _read(answer)) == (200, {"ok": True, "session_id": LOGIN_ID, "action": "created"})
+    # What is left of the worker of before says that it is gone.
+    await edge.runtime.webSocketClose(worker, 1001, "")
+    if evicted == "after the login":
+        edge.wake()
+    said = _read(await fleet.ask(session, alice))
+    assert (said["owner"], said["tenant_id"], said["connected"]) == ("alice", tenant, False)
+    assert (said["lifecycle_state"], said["input_mode"]) == ("stopped", "hijack")
+    for path in ("snapshot", "events"):
+        assert "of before" not in str(await edge.ask(f"{session}/{path}", headers=alice))
+    assert _read(await fleet.ask(f"{session}/events", alice))["events"] == []
+    stranger = WHO["alice of globex" if tenant == "acme" else "alice of acme"]
+    assert (await fleet.ask(session, stranger)).status == 404
+
+    await edge.arriving_worker()
+    assert (fleet.registry.entry(LOGIN_ID) or {})["connected"] is True
+    edge.wake()
+    assert _read(await fleet.ask(session, alice))["connected"] is True
+    assert (await fleet.ask(session, admin, "DELETE")).status == 200
+    assert (await fleet.ask(session, alice)).status == 404
+
+
 async def test_the_same_login_again_is_the_same_session() -> None:
     fleet = Fleet()
     await fleet.ask("/api/pam-events", WHO["alice of acme"], "POST", LOGIN)

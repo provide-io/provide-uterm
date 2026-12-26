@@ -9,6 +9,8 @@ import (
 	"context"
 	"fmt"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 )
 
 // Whoever is let in is audited, and whoever presents credentials that are
@@ -33,12 +35,12 @@ func TestCallersAreAudited(t *testing.T) {
 		source, want        string
 	}{
 		{"nobody", "", "", "", ""},
-		{"a token", "authorization", "Bearer " + makeToken(t, "ada", []string{"admin"}, 600), "", "[auth.success ada map[]]"},
-		{"a key", "x-api-key", good, "", "[auth.success " + record.KeyID + " map[method:api_key]]"},
-		{"no key at all", "x-api-key", "nonsense", "", "[auth.failure  map[method:api_key]]"},
-		{"a key without a tenant", "x-api-key", flat, "", "[auth.failure  map[key_id:" + noTenant.KeyID + " method:api_key reason:missing_or_invalid_tenant]]"},
-		{"a key without a role", "x-api-key", unscoped, "", "[auth.failure  map[key_id:" + noScope.KeyID + " method:api_key reason:unrecognized_or_empty_scope]]"},
-		{"another proxy", "x-uterm-principal", "ada", "10.0.0.2", "[auth.failure  map[method:header reason:untrusted_source source_ip:10.0.0.2]]"},
+		{"a token", "authorization", "Bearer " + makeToken(t, "ada", []string{"admin"}, 600), "", "[auth.success ada  map[]]"},
+		{"a key", "x-api-key", good, "", "[auth.success " + record.KeyID + " acme map[method:api_key]]"},
+		{"no key at all", "x-api-key", "nonsense", "", "[auth.failure   map[method:api_key]]"},
+		{"a key without a tenant", "x-api-key", flat, "", "[auth.failure   map[key_id:" + noTenant.KeyID + " method:api_key reason:missing_or_invalid_tenant]]"},
+		{"a key without a role", "x-api-key", unscoped, "", "[auth.failure   map[key_id:" + noScope.KeyID + " method:api_key reason:unrecognized_or_empty_scope]]"},
+		{"another proxy", "x-uterm-principal", "ada", "10.0.0.2", "[auth.failure   map[method:header reason:untrusted_source source_ip:10.0.0.2]]"},
 		{"the proxy", "x-uterm-principal", "ada", "10.0.0.1", ""},
 	} {
 		auth := jwtMode
@@ -51,8 +53,8 @@ func TestCallersAreAudited(t *testing.T) {
 		if _, err := idp.Authenticate(context.Background(), request); err != nil { // Audit is optional
 			t.Fatal(err)
 		}
-		idp.Audit = func(action, principal string, detail map[string]any) {
-			got += fmt.Sprint([]any{action, principal, detail})
+		idp.Audit = func(action, principal string, tenant *string, detail map[string]any) {
+			got += fmt.Sprint([]any{action, principal, identity.Text(tenant), detail})
 		}
 		if _, err := idp.Authenticate(context.Background(), request); err != nil {
 			t.Fatal(err)
@@ -63,7 +65,7 @@ func TestCallersAreAudited(t *testing.T) {
 	}
 	idp := NewLocalIdentityProvider(jwtMode, nil, nil)
 	var reason any
-	idp.Audit = func(action, _ string, detail map[string]any) { reason = action + fmt.Sprint(len(detail)) }
+	idp.Audit = func(action, _ string, _ *string, detail map[string]any) { reason = action + fmt.Sprint(len(detail)) }
 	if _, err := idp.Authenticate(context.Background(), &Request{Headers: map[string]string{"authorization": "Bearer x"}}); err != nil {
 		t.Fatal(err)
 	}

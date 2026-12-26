@@ -117,7 +117,7 @@ class _Store:
         assert token == OLD_TOKEN, f"store.get got token={token!r}"
         return self._session
 
-    async def create(self, worker_id: str, role: str, ttl_s: float) -> str:
+    async def create(self, worker_id: str, role: str, ttl_s: float, *, holder: str | None) -> str:
         assert worker_id == WID, f"store.create got worker_id={worker_id!r}"
         return self._new_token
 

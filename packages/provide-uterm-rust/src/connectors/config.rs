@@ -106,25 +106,6 @@ impl<'a> Config<'a> {
                 ))
             })
     }
-
-    /// An argv: a list of strings, or one string that is all of it.
-    #[cfg(unix)]
-    pub(super) fn argv(&self, key: &str) -> Result<Vec<String>> {
-        let not_argv = || {
-            invalid(format!(
-                "connector_config.{key} must be a string or a list of strings"
-            ))
-        };
-        match self.get(key) {
-            Some(Value::Array(items)) => items
-                .iter()
-                .map(|item| item.as_str().map(str::to_owned).ok_or_else(not_argv))
-                .collect(),
-            Some(Value::String(_)) => Ok(self.text(key)?.map(str::to_owned).into_iter().collect()),
-            Some(_) => Err(not_argv()),
-            None => Ok(Vec::new()),
-        }
-    }
 }
 
 /// `number` if it is whole and small enough to be anything configured here.

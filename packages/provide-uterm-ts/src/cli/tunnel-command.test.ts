@@ -12,6 +12,7 @@ import { startCommand } from "../testing/command.ts";
 import { freePort } from "../testing/free-port.ts";
 import { ANSWER, type Answer, tunnelServer } from "../testing/tunnel-server.ts";
 import { CHANNEL_DATA, CHANNEL_TCP, FLAG_EOF } from "../tunnel/index.ts";
+import { howLong } from "./share.ts";
 import { TUNNEL_COMMAND_USAGE } from "./tunnel-command.ts";
 
 const NO_TOKEN = "--token-file=/nowhere";
@@ -47,7 +48,11 @@ describe("uterm-ts tunnel", () => {
     await vi.waitFor(() =>
       expect(far.controls()).toEqual([{ type: "open", channel: CHANNEL_TCP, tunnel_type: "tcp", local_port: port }]),
     );
-    expect(command.printed.slice(0, 2)).toEqual([`Tunneling localhost:${port}...`, `  Share: ${ANSWER.share_url}`]);
+    expect(command.printed.slice(0, -1)).toEqual([
+      `Tunneling localhost:${port}...`,
+      `  Share: ${ANSWER.share_url}`,
+      ...howLong(ANSWER),
+    ]);
 
     const { socket, seen } = await client(port);
     socket.end("question");
@@ -74,9 +79,9 @@ describe("uterm-ts tunnel", () => {
     const { port, command, far } = await tunnelled();
     const { socket } = await client(port);
     const closed = once(socket, "close");
-    far.ws.close();
+    far.ws.close(4410, "revoked");
     expect(await command.code).toBe(1);
-    expect(command.said).toEqual(["uterm-ts tunnel: the server has ended the tunnel"]);
+    expect(command.said).toEqual(["uterm-ts tunnel: the server has ended the tunnel: revoked"]);
     socket.end();
     await closed;
   });

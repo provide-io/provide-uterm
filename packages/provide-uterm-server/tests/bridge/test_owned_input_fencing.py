@@ -275,7 +275,11 @@ async def test_worker_replacement_waits_for_reserved_delivery() -> None:
     worker.release.set()
     assert await asyncio.wait_for(send_task, timeout=1.0) == (True, None)
     await asyncio.wait_for(replace_task, timeout=1.0)
-    replacement.send_text.assert_not_awaited()
+    # It was told of the lease, and none of what was typed before it stood.
+    ((told,), _) = replacement.send_text.await_args
+    assert '"action":"pause"' in told
+    assert "reserved-before-replacement" not in told
+    replacement.send_text.assert_awaited_once()
     assert len(worker.payloads) == 1
 
 

@@ -124,6 +124,24 @@ def test_a_change_is_audited(client: TestClient) -> None:
     )
 
 
+@pytest.mark.parametrize(("admins", "claims"), [(None, {}), ("acme", {"tenant_id": "acme"})])
+def test_the_audit_says_whose_admin_changed_whose_session(
+    tmp_path: Path, admins: str | None, claims: dict[str, str]
+) -> None:
+    store = CaptureStateStore(tmp_path / "capture-sessions", persist=False, keep_days=7, scrollback_lines=100)
+    definition = capture_definition(PRIVATE, "alice", "private").model_copy(update={"tenant_id": "acme"})
+    asyncio.run(end_session(store, definition, "alice's screen", time.time()))
+    audit = MagicMock()
+    with (
+        TestClient(make_app(tmp_path)) as client,
+        patch("provide.uterm.server.routes.previous_sessions.audit_event", audit),
+    ):
+        answer = _patch(client, PRIVATE, {"owner": "bob"}, bearer(mint_token("root", ["admin"], **claims)))
+    assert answer.status_code == 200, answer.text
+    said = audit.call_args.kwargs
+    assert (said["tenant_id"], said["session_tenant_id"]) == (admins, "acme")
+
+
 # As (subject, roles), minted in the test.
 @pytest.mark.parametrize(
     "caller",

@@ -55,7 +55,7 @@ func ExtractMenuOptions(screen string, pattern string) []MenuOption {
 		if len(m) < 3 {
 			continue // fewer than two capture groups; Python would raise
 		}
-		if description := pyStrip(m[2]); description != "" {
+		if description := PyStrip(m[2]); description != "" {
 			options = append(options, MenuOption{Key: m[1], Description: description})
 		}
 	}
@@ -101,7 +101,7 @@ func extractMenuOptionsDefault(screen string) []MenuOption {
 			if !ok {
 				continue
 			}
-			if description := pyStrip(string(rs[descStart:end])); description != "" {
+			if description := PyStrip(string(rs[descStart:end])); description != "" {
 				options = append(options, MenuOption{Key: string(rs[i+1]), Description: description})
 			}
 			next = end
@@ -177,12 +177,12 @@ func isMenuKey(r rune) bool {
 func ExtractNumberedList(screen string, pattern string) []NumberedItem {
 	items := []NumberedItem{}
 	if pattern == "" {
-		for _, line := range pySplitLines(screen) {
+		for _, line := range PySplitLines(screen) {
 			number, rawDesc, ok := matchNumberedLine(line)
 			if !ok {
 				continue
 			}
-			if description := pyStrip(rawDesc); description != "" {
+			if description := PyStrip(rawDesc); description != "" {
 				items = append(items, NumberedItem{Number: number, Description: description})
 			}
 		}
@@ -192,12 +192,12 @@ func ExtractNumberedList(screen string, pattern string) []NumberedItem {
 	if err != nil {
 		return items
 	}
-	for _, line := range pySplitLines(screen) {
+	for _, line := range PySplitLines(screen) {
 		m := re.FindStringSubmatch(line)
 		if len(m) < 3 {
 			continue // no match, or fewer than two capture groups
 		}
-		if description := pyStrip(m[2]); description != "" {
+		if description := PyStrip(m[2]); description != "" {
 			items = append(items, NumberedItem{Number: m[1], Description: description})
 		}
 	}

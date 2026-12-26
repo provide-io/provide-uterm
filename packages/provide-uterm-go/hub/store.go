@@ -109,6 +109,10 @@ type StateStore struct {
 	roleResolveTimeout time.Duration
 	tasks              *BackgroundTasks
 
+	// TenantOf says which tenant a session is of; nil knows of none. Set it
+	// before the hub serves. It runs outside the lock.
+	TenantOf func(workerID string) *string
+
 	inputBuffersMu sync.Mutex
 	inputBuffers   map[BrowserConn]string
 }

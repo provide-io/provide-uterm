@@ -45,10 +45,26 @@ class Principal:
     # a request carries is the gateway's pass, which was judged when it came and
     # is nothing to ask an identity provider about.
     gateway: str | None = None
+    # When the sign-in runs out that this came with, in seconds since 1970, and
+    # opens nothing more; ``None`` where the server does not know of an end.
+    signed_in_until: float | None = None
 
     @property
     def name(self) -> str:
         return self.display_name or self.subject_id
+
+    @property
+    def person(self) -> tuple[str | None, str | None, str]:
+        """Who this is, whichever sign-in they came with: who vouches for the name, the tenant and the name."""
+        return self.claims.get("iss"), self.tenant_id, self.subject_id
+
+    def outlasts(self, other: Principal) -> bool:
+        """Whether this is a sign-in of the same person that ends later than *other*.
+
+        One whose end is not known is not compared: it is of another kind.
+        """
+        ends, before = self.signed_in_until, other.signed_in_until
+        return self.person == other.person and ends is not None and before is not None and ends > before
 
     @property
     def is_only_a_link(self) -> bool:

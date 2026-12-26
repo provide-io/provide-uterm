@@ -102,16 +102,19 @@ describe("a session's doors", () => {
 });
 
 describe("what a list and a bulk delete reach", () => {
-  it.each(Object.entries(lists))("%s", async (who, { listed, owners, bulk_delete, deleted }) => {
+  it.each(Object.entries(lists))("%s", async (who, { listed, owners, tenants, bulk_delete, deleted }) => {
     const { server } = served();
-    const records = async (headers: Record<string, string>): Promise<{ session_id: string; owner: string | null }[]> =>
+    const records = async (
+      headers: Record<string, string>,
+    ): Promise<{ session_id: string; owner: string | null; tenant_id: string | null }[]> =>
       (await ask(server, "GET", "/api/sessions", undefined, headers)).body;
     const seen = await records(asPerson(who));
     expect(seen.map(({ session_id }) => session_id).sort()).toEqual(listed);
     expect(Object.fromEntries(seen.map(({ session_id, owner }) => [session_id, owner]))).toEqual(owners);
-    for (const { session_id, owner } of seen) {
+    expect(Object.fromEntries(seen.map(({ session_id, tenant_id }) => [session_id, tenant_id]))).toEqual(tenants);
+    for (const { session_id, owner, tenant_id } of seen) {
       const { body } = await ask(server, "GET", `/api/sessions/${session_id}`, undefined, asPerson(who));
-      expect([session_id, body.owner]).toEqual([session_id, owner]);
+      expect([session_id, body.owner, body.tenant_id]).toEqual([session_id, owner, tenant_id]);
     }
     const { status } = await ask(server, "DELETE", "/api/sessions", { filter: {} }, asPerson(who));
     expect(status).toBe(bulk_delete);

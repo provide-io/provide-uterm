@@ -24,6 +24,11 @@ import { CANNOT_ASK, LOST, NOT_LET_IN, VISIT_TIMES } from "./ssh-visit.ts";
 
 vi.mock("../telemetry/index.ts", { spy: true });
 
+const { terminals: TERMINALS, environments: ENVIRONMENTS } = loadGolden<{
+  terminals: { columns: number; rows: number; scrolled: number }[];
+  environments: { name: string; variables: { name: string; value_bytes: number }[]; taken: number; ends: boolean }[];
+}>("gatewaylogin_golden.json");
+
 const GREETING = "Signed in as alice (operator)\r\n";
 const PROMPT = "user> ";
 
@@ -84,6 +89,24 @@ describe("a connection", () => {
     const isClosed = once(client, "close").then(() => "closed");
     const shell = Shell.open(client, {}, variables(count, bytes)).then((one) => one.until(PROMPT));
     expect(await Promise.race([shell.then(() => "open"), isClosed])).toBe(stays ? "open" : "closed");
+  });
+
+  it.each(ENVIRONMENTS)("says of its environment at any time: $name", async ({ variables: said, ends }) => {
+    const { gateway, key } = await withAlice();
+    const { client } = await call(gateway.port, with_(key));
+    const isClosed = once(client, "close").then(() => "closed");
+    const shell = await Shell.open(client);
+    await shell.until(PROMPT);
+    // What a client may send, though this one offers no way to do it once the shell is there.
+    const { outgoing, _client: sender } = shell.channel as unknown as {
+      outgoing: { id: number };
+      _client: { _protocol: { env(channel: number, name: string, value: string, wantReply: boolean): void } };
+    };
+    for (const { name, value_bytes: length } of said) {
+      sender._protocol.env(outgoing.id, name, "x".repeat(length), false);
+    }
+    shell.channel.write("echo there\r");
+    expect(await Promise.race([shell.until("there").then(() => "open"), isClosed])).toBe(ends ? "closed" : "open");
   });
 
   it("may say no more in several shells than in one", async () => {
@@ -323,13 +346,10 @@ describe("the terminal that somebody brings", () => {
   });
 
   it("is no larger than the reference takes it to be", async () => {
-    const { terminals } = loadGolden<{ terminals: { columns: number; rows: number; scrolled: number }[] }>(
-      "gatewaylogin_golden.json",
-    );
     const { gateway, key, client } = await withAlice();
     const frame = encodeControlFrame({ type: "snapshot", screen: "a" });
     vi.spyOn(client, "terminal").mockImplementation(async () => socketWith(frame));
-    for (const { columns, rows, scrolled } of terminals) {
+    for (const { columns, rows, scrolled } of TERMINALS) {
       const shell = await Shell.open((await call(gateway.port, with_(key))).client, { cols: columns, rows });
       const shown = await shell.until("\x1b[Ha");
       expect(shown.slice(GREETING.length).split("\r\n").length - 1, `${columns} x ${rows}`).toBe(scrolled);

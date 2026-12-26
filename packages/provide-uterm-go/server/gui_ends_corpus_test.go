@@ -44,6 +44,7 @@ func TestConsolesEndCorpus(t *testing.T) {
 	for _, row := range rows {
 		ts := attachTestServer(t, memoryTarget("gt-mem", "acme"))
 		ts.reg.add("w1", "admin1", "public")
+		ts.reg.inTenant("w1", new("acme"))
 		ctx, consoles := t.Context(), ts.hub.Registry
 		worker, browser := &fakeWorkerWS{}, &silentApprovalBrowser{}
 		there := func(who string) bool { return slices.Contains(row.There, who) }
@@ -122,6 +123,7 @@ func TestASessionDeletedWhileItsConsoleIsDialledDoesNotGetIt(t *testing.T) {
 	decodeCorpus(t, "guiroutes", "deleted_while_dialled", &want)
 	ts := attachTestServer(t, litevirtTarget("lab", "acme", "127.0.0.1:1"))
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	console := &deletedMeanwhile{session: ts.hub.Registry}
 	orig := newLitevirtSession
 	newLitevirtSession = func(ctx context.Context, _ grpc.ClientConnInterface, _ string) (litevirtSession, error) {

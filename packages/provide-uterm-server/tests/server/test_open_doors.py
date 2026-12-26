@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 
-from provide.uterm.server.app.open_doors import VISIT, OpenDoors, _door, route_path
-from provide.uterm.server.withdrawal import CHANGED, LINK_ENDED, End, Visit, Visits
+from provide.uterm.server.app.open_doors import OpenDoors, _door, route_path
+from provide.uterm.server.withdrawal import CHANGED, LINK_ENDED, VISIT, End, Visit, Visits
 
 
 class Judge:
@@ -81,6 +81,9 @@ async def _through(visits: Visits, app: Any, scope: Any, wire: Wire) -> None:
     [
         (_socket(), ("s1", "terminal")),
         (_socket("/worker/s-1/hijack/0a-ff/gui/vnc"), ("s-1", "console")),
+        (_socket("/tunnel/t-1"), ("t-1", "agent")),
+        (_socket("/tunnel/t-1/more"), None),
+        (_get("/tunnel/t-1"), None),
         (_socket("/ws/worker/s1/term"), None),
         (_socket("/ws/browser/s1/term/more"), None),
         (_socket("/api/sessions/s1/events/watch"), None),

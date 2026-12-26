@@ -164,6 +164,7 @@ export class SqliteTokenStore implements TokenStore {
       expiresAt: "number",
       wasHijackOwner: "flag",
       revokedAt: "number",
+      holder: "string",
     });
   }
 

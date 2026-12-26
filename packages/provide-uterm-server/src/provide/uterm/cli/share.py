@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from provide.uterm.tunnel.pty_capture import SpawnedPty
 
 from provide.uterm.cli._opener import open_named
-from provide.uterm.cli._tunnel_socket import tunnel_socket
+from provide.uterm.cli._tunnel_socket import say_ended, say_how_long, tunnel_socket
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
@@ -226,6 +226,7 @@ def _cmd_share(args: argparse.Namespace) -> None:
     print("Sharing terminal session...")
     print(f"  View:    {share_url}")
     print(f"  Control: {control_url}")
+    say_how_long(tunnel_info)
     print()
     print("Connected. Press Ctrl+C to stop sharing.")
 
@@ -241,7 +242,7 @@ def _cmd_share(args: argparse.Namespace) -> None:
             sys.exit(1)
 
     # 4. Run the bridge
-    lost = False
+    lost: str | None = None
     try:
         lost = asyncio.run(
             _run_share(pty_source, ws_endpoint, worker_token, attach=attach),
@@ -251,9 +252,8 @@ def _cmd_share(args: argparse.Namespace) -> None:
         pass
     finally:
         pty_source.close()
-    if lost:
-        print("error: the server has ended the tunnel", file=sys.stderr)
-        sys.exit(1)
+    if lost is not None:
+        say_ended(lost)
 
 
 async def _run_share(
@@ -262,8 +262,8 @@ async def _run_share(
     worker_token: str,
     *,
     attach: bool = False,
-) -> bool:
-    """Connect to the tunnel WebSocket and run the bridge loop. True when the server has ended it.
+) -> str | None:
+    """Connect to the tunnel WebSocket and run the bridge loop. When the server has ended it, why.
 
     Args:
         pty_source: SpawnedPty or TtyProxy instance.
@@ -273,7 +273,8 @@ async def _run_share(
     """
     async with tunnel_socket(ws_endpoint, worker_token) as tunnel:
         try:
-            return await _bridge_loop(pty_source, tunnel.send, tunnel.recv, is_attach=attach)
+            ended = await _bridge_loop(pty_source, tunnel.send, tunnel.recv, is_attach=attach)
+            return tunnel.why if ended else None
         finally:
             # However it ends, the viewers' side is told, if it is still there.
             with suppress(ConnectionError):

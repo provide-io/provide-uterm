@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -51,6 +52,9 @@ func sourceIP(r *http.Request) string {
 	}
 	return host
 }
+
+// identityOf is who p is among the people of every tenant.
+func identityOf(p *serverauth.Principal) string { return identity.In(p.TenantID, p.SubjectID) }
 
 // isAnonymous reports whether the principal is the anonymous fallback (or nil).
 func isAnonymous(p *serverauth.Principal) bool {

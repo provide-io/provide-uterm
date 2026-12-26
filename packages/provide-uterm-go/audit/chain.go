@@ -22,10 +22,13 @@ import (
 type Event struct {
 	// Action is what was done, dot-delimited: "session.create".
 	Action string
-	// Principal is who did it, by subject.
+	// Principal is who did it, by subject, which is a name within TenantID.
 	Principal string
-	// SessionID is the session or tunnel it was done to, if any.
-	SessionID string
+	TenantID  *string
+	// SessionID is the session or tunnel it was done to, if any, and SessionTenantID the
+	// tenant that is of.
+	SessionID       string
+	SessionTenantID *string
 	// SourceIP is where the request came from.
 	SourceIP string
 	Detail   map[string]any
@@ -88,15 +91,17 @@ func (c *Chain) Append(e Event) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	record := map[string]any{
-		"seq":        json.Number(strconv.FormatInt(c.head.Seq+1, 10)),
-		"ts":         json.Number(floatRepr(c.clock.Wall())),
-		"mono_ns":    json.Number(strconv.FormatInt(int64(c.clock.Monotonic()*1e9), 10)),
-		"action":     e.Action,
-		"principal":  e.Principal,
-		"session_id": e.SessionID,
-		"source_ip":  e.SourceIP,
-		"detail":     recordable(e.Detail),
-		"prev_hash":  c.head.Hash,
+		"seq":               json.Number(strconv.FormatInt(c.head.Seq+1, 10)),
+		"ts":                json.Number(floatRepr(c.clock.Wall())),
+		"mono_ns":           json.Number(strconv.FormatInt(int64(c.clock.Monotonic()*1e9), 10)),
+		"action":            e.Action,
+		"principal":         e.Principal,
+		"tenant_id":         orNull(e.TenantID),
+		"session_id":        e.SessionID,
+		"session_tenant_id": orNull(e.SessionTenantID),
+		"source_ip":         e.SourceIP,
+		"detail":            recordable(e.Detail),
+		"prev_hash":         c.head.Hash,
 	}
 	payload, _ := canonicalPayload(record) // recordable has seen to it that there is one
 	hash := computeRecordHash(payload)
@@ -106,6 +111,14 @@ func (c *Chain) Append(e Event) error {
 	}
 	c.head = Head{Seq: c.head.Seq + 1, Hash: hash}
 	return nil
+}
+
+// orNull is a text that may be missing, as a record holds it.
+func orNull(text *string) any {
+	if text == nil {
+		return nil
+	}
+	return *text
 }
 
 // write appends text to the file. It is opened for each record: the append then

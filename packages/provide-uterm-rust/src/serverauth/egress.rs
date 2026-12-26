@@ -369,7 +369,7 @@ pub(crate) async fn connector_addresses(
 }
 
 /// Checks the target in a session's connector settings. Connectors without a
-/// target, such as a local shell, pass.
+/// target, such as the demonstration, pass.
 ///
 /// # Errors
 ///

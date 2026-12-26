@@ -16,6 +16,7 @@ func guiOpsServer(t *testing.T) (*testServer, string) {
 	t.Helper()
 	ts := attachTestServer(t, memoryTarget("gt-mem", "acme"))
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	hdr := tenantHeaders("admin", "acme")
 	if rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-mem"}`, hdr); rec.Code != http.StatusOK {
 		t.Fatalf("attach: %d %s", rec.Code, rec.Body.String())
@@ -115,6 +116,7 @@ func TestHijackGUIOpsNoSession404(t *testing.T) {
 func TestHijackGUIOpsInvalidHijack404(t *testing.T) {
 	ts := attachTestServer(t, memoryTarget("gt-mem", "acme"))
 	ts.setupWorker(t, "w1")
+	ts.reg.inTenant("w1", new("acme"))
 	hdr := tenantHeaders("admin", "acme")
 	_ = ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-mem"}`, hdr)
 	ghost := "00000000-0000-4000-8000-000000000000"

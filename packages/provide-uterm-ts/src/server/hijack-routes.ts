@@ -81,7 +81,7 @@
 
 import { identityOf } from "../auth/tenancy.ts";
 import { parseJson } from "../control-channel/index.ts";
-import { extractPromptId, type HijackSession, type InputMode } from "../hub/index.ts";
+import { extractPromptId, type HijackSession, type InputMode, TUNNEL_NOT_STEPPED } from "../hub/index.ts";
 import type { AuthorizableSession } from "./authorization.ts";
 import { inputContext } from "./browser-input.ts";
 import { typedKeys } from "./event-log.ts";
@@ -177,6 +177,8 @@ export interface HijackRouteOptions {
   clientAddress?: string | undefined;
   /** Told of a lease that the caller has just been given, before they are. */
   taken?: ((workerId: string, hijackId: string) => Promise<void>) | undefined;
+  /** Told that the caller has done something with a lease that is there. */
+  used?: (() => void) | undefined;
 }
 
 /** One refusal, in the shape the framework — and so the gate — emits. */
@@ -585,16 +587,33 @@ async function throughLease(
   if (held === undefined) {
     return leaseError(404, INVALID_LEASE_ERROR);
   }
-  if (verb === "heartbeat") {
-    return await heartbeat(request, workerId, hijackId, held.owner, hub);
+  if (verb === "release") {
+    return await release(workerId, hijackId, held, options);
   }
-  if (verb === "send") {
-    return await send(request, workerId, hijackId, held.leaseExpiresAt, options);
+  const answer = await use(request, workerId, held, verb, options);
+  // Not when it was refused, or waits for somebody's decision.
+  if (answer.status === 200) {
+    options.used?.();
   }
-  if (verb === "step") {
-    return await step(workerId, hijackId, held.owner, held.leaseExpiresAt, hub);
+  return answer;
+}
+
+/** Do what `verb` says through a lease that is `held`. */
+function use(
+  request: Request,
+  workerId: string,
+  { hijackId, owner, leaseExpiresAt }: HijackSession,
+  verb: string,
+  options: HijackRouteOptions,
+): Promise<Response> {
+  switch (verb) {
+    case "heartbeat":
+      return heartbeat(request, workerId, hijackId, owner, options.hub);
+    case "send":
+      return send(request, workerId, hijackId, leaseExpiresAt, options);
+    default:
+      return step(workerId, hijackId, owner, leaseExpiresAt, options.hub);
   }
-  return await release(workerId, hijackId, held, options);
 }
 
 /** Keep the lease alive. */
@@ -690,6 +709,9 @@ async function step(
 ): Promise<Response> {
   if (!(await hub.lease.checkValid(workerId, hijackId))) {
     return leaseError(404, INVALID_LEASE_ERROR);
+  }
+  if (hub.registry.get(workerId)?.isTunnelWorker) {
+    return leaseError(409, TUNNEL_NOT_STEPPED);
   }
   const sent = await hub.sendWorker(workerId, {
     type: "control",

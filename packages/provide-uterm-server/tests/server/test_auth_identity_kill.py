@@ -154,11 +154,12 @@ def test_everything_the_config_says_of_a_token_is_checked(monkeypatch: pytest.Mo
 
     def _decode(*args: Any, **kwargs: Any) -> dict[str, Any]:
         asked.append(call(*args, **kwargs))
-        return {"sub": "ann", "org": " acme "}
+        return {"sub": "ann", "org": " acme ", "exp": 1_700_000_000}
 
     monkeypatch.setattr(provider, "_resolve_jwt_key", _key)
     monkeypatch.setattr(jwt, "decode", _decode)
-    assert provider._principal_from_jwt_token("tok").tenant_id == "acme"
+    principal = provider._principal_from_jwt_token("tok")
+    assert (principal.tenant_id, principal.signed_in_until) == ("acme", 1_700_000_000.0)
     assert asked == [
         "tok",
         call(
@@ -190,7 +191,7 @@ def test_a_token_that_names_nobody_is_refused(
 
 
 def test_a_token_without_a_tenant_has_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(jwt, "decode", lambda *_a, **_k: {"sub": "ann"})
+    monkeypatch.setattr(jwt, "decode", lambda *_a, **_k: {"sub": "ann", "exp": 1_700_000_000})
     assert LocalIdentityProvider(_jwt_auth())._principal_from_jwt_token("tok").tenant_id is None
 
 

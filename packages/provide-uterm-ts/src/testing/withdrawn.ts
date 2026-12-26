@@ -9,7 +9,7 @@ import type { BrowserRole } from "../hub/index.ts";
 import type { Door } from "../server/withdrawal.ts";
 import { loadGolden } from "./golden.ts";
 
-type EndName = "link" | "changed" | "unanswered";
+type EndName = "link" | "changed" | "unanswered" | "signed out" | "tunnel";
 type LinkName = "watch" | "drive";
 
 /** One of the people, as a proxy names them. */
@@ -42,11 +42,37 @@ export interface Change {
   links?: "revoked" | "rotated" | "expired";
   api_key?: "revoked" | "expired";
   viewers?: "revoked";
+  sign_in?: "expired";
   deleted?: true;
 }
 
 /** What the policy engine answers. Null is no answer. */
 export type EngineAnswer = Record<string, unknown> | null;
+
+/** What becomes of a tunnel's agent. */
+interface AgentRow {
+  came_with: "tunnel" | "every worker";
+  change: string;
+  tokens: { worker: string; expires_in_s?: number; issued_to?: string } | null;
+  let_in: boolean;
+  as: EndName | null;
+}
+
+/** A sign-in, by who vouches for whom and until when. */
+export interface SignIn {
+  issuer: string | null;
+  tenant: string | null;
+  subject: string;
+  good_until: number | null;
+}
+
+/** What somebody does with a lease, and how long it lasts by then: null once it has ended. */
+export interface LeaseStep {
+  how: string;
+  by: { subject: string; role: string; tenant: string; ends_in_s: number; link: LinkName | null } | null;
+  status?: number;
+  lasts_s: number | null;
+}
 
 /** What a socket, a request, a stream or a lease ended with. */
 export interface Ended {
@@ -74,12 +100,17 @@ interface Step {
 export const WITHDRAWN = loadGolden<{
   every_s: number;
   patience: { name: string; steps: ({ at: number; again_in_s: number | null } | { answered: true })[] }[];
-  ends: Record<EndName, { code: number; reason: string; event: Record<string, unknown> }>;
+  ends: Record<EndName, { code: number; reason: string; event?: Record<string, unknown> }>;
   people: Record<string, Person>;
   sessions: Record<string, { owner: string; tenant_id: string | null; visibility: string }>;
   changes: Record<string, Change>;
   opened: (Opened & { id: number; session: string })[];
   judged: { session: string; change: string; ended: (Verdict & { id: number })[] }[];
+  sign_ins: { exp: number; clock_skew_seconds: number; good_until: number | null }[];
+  agents: AgentRow[];
+  forgotten: { expires_in_s: number | null; agent: "tunnel" | "every worker" | null; forgotten: boolean }[];
+  newer_sign_ins: { before: SignIn; newer: SignIn; carries: boolean }[];
+  leases: { name: string; steps: LeaseStep[] }[];
   engine: {
     change: string;
     answers: Record<string, EngineAnswer>;

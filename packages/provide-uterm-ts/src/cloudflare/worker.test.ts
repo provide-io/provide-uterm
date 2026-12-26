@@ -582,3 +582,24 @@ describe("a session's own routes", () => {
     expect(app.ctx.sockets).toHaveLength(1);
   });
 });
+
+describe("the login with ssh through a gateway", () => {
+  it.each([
+    ["POST", "/api/gateway/key"],
+    ["GET", "/api/gateway/sessions"],
+    ["GET", "/api/ssh-keys"],
+    ["POST", "/api/ssh-keys"],
+    ["DELETE", "/api/ssh-keys/SHA256:abc"],
+    ["GET", "/app/ssh-keys"],
+  ])("is not at the edge, whose %s %s is like a path that there is not", async (method, path) => {
+    const edge = new Edge();
+    const nowhere = path.startsWith("/app/") ? "/app/no-such-page" : "/api/no-such-thing";
+    const body = method === "POST" ? { body: {} } : {};
+    for (const who of [{}, await as("admin"), { headers: { Authorization: "UtermGateway x.y.z" } }]) {
+      const [status, said] = (await edge.told(path, { method, ...body, ...who })) as [number, object];
+      expect([status, said]).toEqual([404, { error: "not_found", path }]);
+      expect(await edge.told(nowhere, { method, ...body, ...who })).toEqual([404, { ...said, path: nowhere }]);
+    }
+    expect(edge.asked).toEqual([]);
+  });
+});

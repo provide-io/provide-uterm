@@ -22,6 +22,19 @@ type BrowserSender interface {
 	SendText(ctx context.Context, payload string) error
 }
 
+// Watcher is the optional surface of a browser that may be there only to watch: a public
+// session of a tenant that its person is not of. It gets the terminal, and neither meets
+// the people in the session nor hears what they are about to do.
+type Watcher interface {
+	OnlyWatches() bool
+}
+
+// OnlyWatches reports whether ws is such a browser.
+func OnlyWatches(ws BrowserConn) bool {
+	watcher, ok := ws.(Watcher)
+	return ok && watcher.OnlyWatches()
+}
+
 // BrowserCloser is the optional close surface of a browser WebSocket, used by
 // the behavioral-audit deny path (which closes the connection with a policy
 // code). A browser conn that does not implement it is not closed.

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/identity"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -98,7 +99,7 @@ func isAdminForSession(p *Principal, session *serverconfig.SessionDefinition) bo
 
 // IsOwner ports is_owner.
 func (LocalAuthorizationProvider) IsOwner(p *Principal, session *serverconfig.SessionDefinition) bool {
-	return session.Owner != nil && *session.Owner == p.SubjectID
+	return session.Owner != nil && *session.Owner == p.SubjectID && identity.Same(session.TenantID, p.TenantID)
 }
 
 // CanReadSession ports can_read_session.
@@ -243,16 +244,66 @@ func (s *AuthorizationService) CanUseConnector(p *Principal, connectorType strin
 	return !adminsOnly || !p.IsOnlyALink() && s.IsAdmin(p)
 }
 
+// CanSetUpConnector reports whether p may make a session of this kind or change what it
+// connects to. Those that reach the machine of the server are for an admin of the whole
+// server, who is of no tenant: by their own role, since no policy engine can let anybody
+// else in, and not by a link.
+func (s *AuthorizationService) CanSetUpConnector(p *Principal, connectorType string) bool {
+	_, host := serverconfig.HostConnectorTypes[strings.TrimSpace(connectorType)]
+	return !host || p.TenantID == nil && !p.IsOnlyALink() && LocalAuthorizationProvider{}.IsAdmin(p)
+}
+
+// isOf reports whether what belongs to tenant is of the tenant of p, who reaches
+// nothing of another. It is asked ahead of the provider, so none can let anybody else
+// in. Without a tenant, an admin is one of the whole server, and a grant that names one
+// session is good for it, whichever tenant that is of; session is the one it is about,
+// if it is one.
+func (s *AuthorizationService) isOf(p *Principal, tenant *string, session *serverconfig.SessionDefinition) bool {
+	if p.TenantID != nil || tenant == nil {
+		return identity.Same(p.TenantID, tenant)
+	}
+	return session != nil && p.NamesSession(session.SessionID) || s.IsAdmin(p)
+}
+
+// Belongs reports whether the session is of the tenant of p, by who they are.
+func (s *AuthorizationService) Belongs(p *Principal, session *serverconfig.SessionDefinition) bool {
+	return s.isOf(p, session.TenantID, session)
+}
+
+// ProfileBelongs is Belongs for a connection profile.
+func (s *AuthorizationService) ProfileBelongs(p *Principal, profile *serverconfig.ConnectionProfile) bool {
+	return s.isOf(p, profile.TenantID, nil)
+}
+
+// Reaches reports whether p is in the session's tenant, or holds a link to the session.
+func (s *AuthorizationService) Reaches(p *Principal, session *serverconfig.SessionDefinition) bool {
+	return slices.ContainsFunc(identities(p), func(one *Principal) bool { return s.Belongs(one, session) })
+}
+
+// CanKnowOf reports whether the session is there for p, who is told otherwise that
+// there is none of that id.
+func (s *AuthorizationService) CanKnowOf(p *Principal, session *serverconfig.SessionDefinition) bool {
+	return session.Visibility == "public" || s.Reaches(p, session)
+}
+
+// mayDealWith reports whether p may have to do with the session other than by watching
+// it.
+func (s *AuthorizationService) mayDealWith(p *Principal, session *serverconfig.SessionDefinition) bool {
+	return s.CanUseConnector(p, session.ConnectorType) && s.Belongs(p, session)
+}
+
 // IsOwner delegates.
 func (s *AuthorizationService) IsOwner(p *Principal, session *serverconfig.SessionDefinition) bool {
-	return s.CanUseConnector(p, session.ConnectorType) && s.judgeOf(p).IsOwner(p, session)
+	return s.mayDealWith(p, session) && s.judgeOf(p).IsOwner(p, session)
 }
 
 // CanReadSession reports whether p may see the session, by who they are or by a
-// tunnel link; never a revoked share viewer.
+// tunnel link; never a revoked share viewer. Whoever is not of its tenant may watch a
+// public one.
 func (s *AuthorizationService) CanReadSession(p *Principal, session *serverconfig.SessionDefinition) bool {
 	return s.CanUseConnector(p, session.ConnectorType) && slices.ContainsFunc(identities(p), func(one *Principal) bool {
-		return !s.ShareViewerRevoked(one, session.SessionID) && s.provider.CanReadSession(one, session)
+		return !s.ShareViewerRevoked(one, session.SessionID) &&
+			(session.Visibility == "public" || s.Belongs(one, session)) && s.provider.CanReadSession(one, session)
 	})
 }
 
@@ -262,10 +313,11 @@ func (s *AuthorizationService) CanReadSessionWithoutLink(p *Principal, session *
 	return !p.IsOnlyALink() && s.CanReadSession(signedIn(p), session)
 }
 
-// CanReadRecording is CanReadSession for what the session's recording holds.
+// CanReadRecording is CanReadSession for what the session's recording holds, in which
+// nobody of another tenant has a part.
 func (s *AuthorizationService) CanReadRecording(p *Principal, session *serverconfig.SessionDefinition) bool {
 	return s.CanUseConnector(p, session.ConnectorType) && slices.ContainsFunc(identities(p), func(one *Principal) bool {
-		return !s.ShareViewerRevoked(one, session.SessionID) && s.provider.CanReadRecording(one, session)
+		return !s.ShareViewerRevoked(one, session.SessionID) && s.Belongs(one, session) && s.provider.CanReadRecording(one, session)
 	})
 }
 
@@ -277,7 +329,7 @@ func (s *AuthorizationService) CanCreateSession(p *Principal) bool {
 // CanMutateSession reports whether p may do action to the session, by who they
 // are. A tunnel link counts for nothing here; see CanDriveSession.
 func (s *AuthorizationService) CanMutateSession(p *Principal, session *serverconfig.SessionDefinition, action string) bool {
-	return s.CanUseConnector(p, session.ConnectorType) && s.judgeOf(p).CanMutateSession(p, session, action)
+	return s.mayDealWith(p, session) && s.judgeOf(p).CanMutateSession(p, session, action)
 }
 
 // CanDriveSession reports whether p may do action at the session's terminal, by
@@ -286,18 +338,18 @@ func (s *AuthorizationService) CanMutateSession(p *Principal, session *servercon
 // CanMutateSession.
 func (s *AuthorizationService) CanDriveSession(p *Principal, session *serverconfig.SessionDefinition, action string) bool {
 	return s.CanUseConnector(p, session.ConnectorType) && slices.ContainsFunc(identities(p), func(one *Principal) bool {
-		return s.provider.CanMutateSession(one, session, action)
+		return s.Belongs(one, session) && s.provider.CanMutateSession(one, session, action)
 	})
 }
 
 // CanReadProfile delegates.
 func (s *AuthorizationService) CanReadProfile(p *Principal, profile *serverconfig.ConnectionProfile) bool {
-	return s.CanUseConnector(p, profile.ConnectorType) && s.judgeOf(p).CanReadProfile(p, profile)
+	return s.CanUseConnector(p, profile.ConnectorType) && s.ProfileBelongs(p, profile) && s.judgeOf(p).CanReadProfile(p, profile)
 }
 
 // CanMutateProfile delegates.
 func (s *AuthorizationService) CanMutateProfile(p *Principal, profile *serverconfig.ConnectionProfile) bool {
-	return s.CanUseConnector(p, profile.ConnectorType) && s.judgeOf(p).CanMutateProfile(p, profile)
+	return s.CanUseConnector(p, profile.ConnectorType) && s.ProfileBelongs(p, profile) && s.judgeOf(p).CanMutateProfile(p, profile)
 }
 
 // browserRoles are the roles of a browser, the least privileged first.
@@ -312,7 +364,9 @@ func (s *AuthorizationService) ResolveBrowserRole(p *Principal, session *serverc
 		return browserRoles[highest]
 	}
 	for _, one := range identities(p) {
-		highest = max(highest, slices.Index(browserRoles, s.provider.ResolveBrowserRole(one, session)))
+		if s.Belongs(one, session) {
+			highest = max(highest, slices.Index(browserRoles, s.provider.ResolveBrowserRole(one, session)))
+		}
 	}
 	return browserRoles[highest]
 }

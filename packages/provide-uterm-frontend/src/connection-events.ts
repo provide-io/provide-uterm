@@ -42,6 +42,16 @@ export const UTERM_CLOSE_EVENT = "uterm:close";
 export const VIEWER_REVOKED_CLOSE_CODE = 4410;
 
 /**
+ * The sign-in has run out that this socket was opened with. Echoes HTTP 401: the
+ * element comes back by itself, with the cookies there are then. When it is not
+ * let in that is the end, until somebody signs in and connects again.
+ */
+export const SIGN_IN_ENDED_CLOSE_CODE = 4401;
+export const SIGN_IN_ENDED_TEXT = "Your sign-in has ended. Sign in again.";
+/** How often it tries, for a page may take a moment to renew the sign-in. */
+const TRIES_TO_SIGN_IN = 3;
+
+/**
  * Close codes after which the element does not reconnect by itself, listener or
  * not. Kept deliberately small: only codes that say the element's credential is
  * refused for good. Other policy closes (e.g. 4403 cross-origin, 1008) keep the
@@ -91,6 +101,8 @@ export function closeInfo(event: CloseEvent | undefined): SocketCloseInfo {
  */
 export class ConnectionEvents {
   private _connected = false;
+  /** How often to try yet, after the end of a sign-in; null when it is good. */
+  private _triesToSignIn: number | null = null;
 
   constructor(private readonly target: EventTarget) {}
 
@@ -98,7 +110,13 @@ export class ConnectionEvents {
     return this._connected;
   }
 
+  /** Whether the last that is known of the sign-in is that it has ended. */
+  get signInEnded(): boolean {
+    return this._triesToSignIn !== null;
+  }
+
   opened(): void {
+    this._triesToSignIn = null;
     this._set(true);
   }
 
@@ -113,7 +131,9 @@ export class ConnectionEvents {
    */
   closed(info: SocketCloseInfo, reconnecting = true): boolean {
     this._set(false);
-    const willReconnect = reconnecting && !isFinalCloseCode(info.code);
+    if (info.code === SIGN_IN_ENDED_CLOSE_CODE) this._triesToSignIn = TRIES_TO_SIGN_IN;
+    else if (this._triesToSignIn !== null) this._triesToSignIn = Math.max(0, this._triesToSignIn - 1);
+    const willReconnect = reconnecting && !isFinalCloseCode(info.code) && this._triesToSignIn !== 0;
     const event = new CustomEvent<UtermCloseEventDetail>(UTERM_CLOSE_EVENT, {
       bubbles: true,
       composed: true,

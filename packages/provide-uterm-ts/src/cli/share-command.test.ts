@@ -16,6 +16,7 @@ import { startCommand } from "../testing/command.ts";
 import { ANSWER, tunnelServer } from "../testing/tunnel-server.ts";
 import { CHANNEL_CONTROL, CHANNEL_DATA, CHANNEL_HTTP, CHANNEL_TCP, FLAG_EOF } from "../tunnel/index.ts";
 import type { Console } from "./command.ts";
+import { howLong } from "./share.ts";
 import { SHARE_USAGE } from "./share-command.ts";
 
 const ENV = { PATH: "/usr/bin:/bin", LOGNAME: "alice" };
@@ -61,6 +62,7 @@ describe("uterm-ts share", () => {
       "Sharing terminal session...",
       `  View:    ${ANSWER.share_url}`,
       `  Control: ${ANSWER.control_url}`,
+      ...howLong(ANSWER),
       "",
       "Connected. Press Ctrl+C to stop sharing.",
     ]);
@@ -81,7 +83,7 @@ describe("uterm-ts share", () => {
   it("ends the program when it is stopped", async () => {
     const { server, command } = await share(["cat"]);
     const tunnel = await server.tunnel();
-    await vi.waitFor(() => expect(command.printed).toHaveLength(5));
+    await vi.waitFor(() => expect(command.printed).toHaveLength(6));
     expect(await command.stop()).toBe(0);
     await vi.waitFor(() => expect(tunnel.frames.at(-1)?.flags).toBe(FLAG_EOF));
     expect(command.said).toEqual([]);
@@ -92,6 +94,13 @@ describe("uterm-ts share", () => {
     (await server.tunnel()).ws.close(1000);
     expect(await command.code).toBe(1);
     expect(command.said).toEqual(["uterm-ts share: the server has ended the tunnel"]);
+  });
+
+  it("passes on why the server has ended it, without what a terminal would act on", async () => {
+    const { server, command } = await share(["cat"]);
+    (await server.tunnel()).ws.close(4410, " the token\x1b[2J is no good ");
+    expect(await command.code).toBe(1);
+    expect(command.said).toEqual(["uterm-ts share: the server has ended the tunnel: the token[2J is no good"]);
   });
 
   it("shares this terminal, until Ctrl-C", async () => {

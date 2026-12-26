@@ -79,6 +79,20 @@ def test_an_api_key_ends_only_what_it_opened(session: str, change: str) -> None:
     assert {OPENED[number]["who"] for number in ended} <= {"an API key"}
 
 
+@pytest.mark.parametrize("session", CORPUS["sessions"])
+@pytest.mark.parametrize("change", [name for name, change in CORPUS["changes"].items() if "sign_in" in change])
+def test_nothing_outlives_the_sign_in_that_opened_it(session: str, change: str) -> None:
+    ended = _ended(session, change)
+    for row in OPENED.values():
+        if row["session"] != session or row["who"] in ("nobody", "an API key"):
+            continue
+        # Whoever was revoked as well does not come back with another sign-in. That is of the
+        # guests who have nothing but their token.
+        guest = row["who"] == "a guest whose token is old" and row["link"] is None
+        revoked = guest and "viewers" in CORPUS["changes"][change]
+        assert ended[row["id"]]["as"] == ("link" if revoked else "signed out"), row
+
+
 def test_who_is_left_after_a_session_moves_is_let_in_there() -> None:
     """Of another tenant nobody stays by their name but whoever administers everything."""
     for session, about in CORPUS["sessions"].items():
@@ -100,6 +114,10 @@ def test_who_is_left_after_a_session_moves_is_let_in_there() -> None:
 
 def test_silence_ends_nothing_that_is_not_gone() -> None:
     for row in CORPUS["engine"]:
+        if row["change"] == "the sign-in ends" and row["open"]["who"] == "bob":
+            # Whatever the engine says.
+            assert row["end"]["as"] == "signed out", row
+            continue
         silent = row["otherwise"] is None and not row["answers"]
         if silent and row["change"] == "nothing":
             assert row["end"] == "no answer", row
@@ -118,7 +136,7 @@ def test_it_is_borne_for_five_minutes_and_no_longer() -> None:
 
 def test_whoever_is_closed_is_told_a_reason_of_the_corpus() -> None:
     ends = {(end["code"], end["reason"]) for end in CORPUS["ends"].values()}
-    events = [end["event"] for end in CORPUS["ends"].values()]
+    events = [end["event"] for end in CORPUS["ends"].values() if "event" in end]
     seen = [end for scenario in CORPUS["scenarios"] for step in scenario["steps"] for end in step["ended"].values()]
     assert len(seen) > 20
     for end in seen:
@@ -128,3 +146,44 @@ def test_whoever_is_closed_is_told_a_reason_of_the_corpus() -> None:
             assert end["event"] in events
         elif end:
             assert end["status"] in (401, 403, 404)
+
+
+def test_an_agent_ends_only_when_its_token_is_taken_back() -> None:
+    rows = CORPUS["agents"]
+    assert {row["as"] for row in rows} == {None, "tunnel"}
+    for row in rows:
+        gone = row["tokens"] is None or row["tokens"]["worker"] != "run"
+        if row["came_with"] == "every worker":
+            assert (row["let_in"], row["as"]) == (True, None), row
+        else:
+            assert row["as"] == ("tunnel" if gone else None), row
+            assert not (gone and row["let_in"]), row
+    [ended] = [row for row in rows if (row["came_with"], row["change"]) == ("tunnel", "it ends")]
+    assert not ended["let_in"]
+
+
+def test_no_token_is_forgotten_that_could_still_be_taken_back_from_an_agent() -> None:
+    assert not any(row["forgotten"] for row in CORPUS["forgotten"] if row["agent"] == "tunnel")
+    assert any(row["forgotten"] for row in CORPUS["forgotten"])
+
+
+USES = ("heartbeat", "send", "step", "gui/click", "gui/type", "gui/key", "gui/drag")
+
+
+def test_a_lease_lasts_as_long_as_the_newest_sign_in_of_whoever_took_it() -> None:
+    for row in CORPUS["newer_sign_ins"]:
+        old, new = row["before"], row["newer"]
+        if row["carries"]:
+            assert old | {"good_until": 0} == new | {"good_until": 0}, row
+            assert new["good_until"] > old["good_until"], row
+    assert {step["how"] for lease in CORPUS["leases"] for step in lease["steps"]} > {*USES, "events"}
+    for lease in CORPUS["leases"]:
+        [took, *steps] = lease["steps"]
+        lasts = took["by"]["ends_in_s"]
+        for step in steps:
+            who = step["by"] or {}
+            same = all(who.get(name) == took["by"][name] for name in ("subject", "tenant"))
+            if same and step["how"] in USES and step["status"] == 200:
+                lasts = max(lasts, who["ends_in_s"])
+            assert step["lasts_s"] in (lasts, None), lease["name"]
+            assert step["lasts_s"] is not None or step["by"] is None, lease["name"]

@@ -111,7 +111,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	s.audit(r, "api_key.create", "", map[string]any{"key_id": record.KeyID, "name": name, "tenant_id": record.TenantID})
+	s.audit(r, "api_key.create", "", nil, map[string]any{"key_id": record.KeyID, "name": name, "tenant_id": record.TenantID})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"key":        rawKey,
 		"key_id":     record.KeyID,
@@ -180,7 +180,7 @@ func (s *Server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusNotFound, "unknown key: "+keyID)
 		return
 	}
-	s.audit(r, "api_key.revoke", "", map[string]any{"key_id": keyID})
+	s.audit(r, "api_key.revoke", "", nil, map[string]any{"key_id": keyID, "tenant_id": s.deps.APIKeys.TenantOf(keyID)})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "key_id": keyID})
 }
 

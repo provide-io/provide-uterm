@@ -8,7 +8,7 @@
  *
  * Port of the Python module `provide.uterm.server.withdrawal`. Whatever stays
  * open is a {@link Visit}, whichever kind it is: a terminal, a console, an event
- * stream, a request that waits, a lease. All of them are judged again when
+ * stream, a request that waits, a lease, the agent of a tunnel. All of them are judged again when
  * something changes that they rest on, when that expires, and by the clock. Who
  * may stay is for a {@link Judge} to say, and what an end looks like for whoever
  * opened it: `open-doors.ts` for sockets and requests, `lease-end.ts` for leases.
@@ -57,6 +57,21 @@ export const CHANGED: End = { code: 4403, reason: "your access to this session h
 /** Nobody has said for too long whether they may stay. */
 export const UNANSWERED: End = { ...CHANGED, reason: "your access to this session cannot be checked" };
 
+/**
+ * The sign-in has run out that this was opened with.
+ *
+ * 4401 echoes HTTP 401: come back, and sign in anew.
+ */
+export const SIGNED_OUT: End = {
+  code: 4401,
+  reason: "your sign-in has ended",
+  status: 401,
+  detail: "authentication required",
+};
+
+/** The token that an agent runs its tunnel with was taken back. */
+export const TUNNEL_ENDED: End = { ...LINK_ENDED, reason: "the token of this tunnel is no longer valid" };
+
 /** How long to go on without an answer. */
 export class Patience {
   readonly #now: () => number;
@@ -90,8 +105,8 @@ export class Patience {
   }
 }
 
-/** What somebody has open: the terminal, a console, something they read, or a lease. */
-export type Door = "terminal" | "console" | "reader" | "lease";
+/** What somebody has open: the terminal, a console, something they read, a lease, or the tunnel they are the agent of. */
+export type Door = "terminal" | "console" | "reader" | "lease" | "agent";
 
 /** Who somebody is, and the token of the link that they came by. */
 export interface Visitor {
@@ -103,7 +118,9 @@ export interface Visitor {
 export class Visit {
   readonly sessionId: string;
   readonly door: Door;
-  readonly visitor: Visitor;
+  visitor: Visitor;
+  /** The tunnel's own token, that its agent came with. It has no other right to the tunnel, whoever it is. */
+  agentToken: string | undefined;
   /** What they were let in as at a terminal. */
   role: BrowserRole | undefined;
   /** Whether they were at a terminal without a session behind it. */
@@ -181,7 +198,7 @@ export class Visit {
 export interface Judge {
   /** Whether it has been decided that `visit` may be. */
   letIn(visit: Visit): boolean;
-  /** Whether something that opened `visit` is good no more, and nobody has to be asked. */
+  /** Whether the link, the key, the sign-in or the token that opened `visit` is good no more. Nobody has to be asked. */
   lost(visit: Visit): boolean;
   /** Whether `visit` is a viewer's of the session whose tokens were revoked. */
   cutOff(visit: Visit): boolean;
@@ -246,6 +263,13 @@ export class Visits {
       waitS = await this.#look(visit, patience);
     }
     void this.#watch(visit, patience, waitS);
+  }
+
+  /** Have `visit` looked at again in time, though nothing was decided about it: it may wait for long before. */
+  lookAgainInTime(visit: Visit): void {
+    const timer = setTimeout(() => this.changed(visit), Math.ceil(this.#untilNext(visit, RECHECK_EVERY_S) * 1000));
+    timer.unref();
+    visit.whenOver.push(() => clearTimeout(timer));
   }
 
   /** It is over. */

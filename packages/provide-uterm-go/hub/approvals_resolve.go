@@ -100,8 +100,8 @@ func (h *TermHub) ParkBrowserForApproval(
 ) (string, error) {
 	request := h.newApprovalRequest(workerID, command, decision)
 	request.SubmitterID = "anonymous"
-	if s := browserPrincipalSubjectID(ws); s != nil {
-		request.SubmitterID = *s
+	if pr := browserPrincipal(ws); pr != nil {
+		request.SubmitterID, request.SubmitterTenantID = pr.SubjectID, pr.TenantID
 	}
 	h.lock.Lock()
 	st := h.registry.Get(workerID)
@@ -186,7 +186,7 @@ func (h *TermHub) ResolveApproval(
 				"request_id", requestID, "worker_id", workerID,
 				"delivered", batch.Delivered, "total", batch.Total, "reason", batch.Reason)
 		}
-	} else if err := h.Router.Broadcast(ctx, workerID, map[string]any{
+	} else if err := h.Router.broadcastToThePeople(ctx, workerID, map[string]any{
 		"type": "term", "data": rejectMessage(WithoutSecrets(strings.TrimSpace(command)), reason),
 	}); err != nil {
 		return true, err

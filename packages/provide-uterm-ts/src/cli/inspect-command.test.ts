@@ -14,6 +14,7 @@ import { freePort } from "../testing/free-port.ts";
 import { ANSWER, tunnelServer } from "../testing/tunnel-server.ts";
 import { CHANNEL_HTTP } from "../tunnel/index.ts";
 import { INSPECT_USAGE } from "./inspect-command.ts";
+import { howLong } from "./share.ts";
 
 const NO_TOKEN = "--token-file=/nowhere";
 
@@ -42,6 +43,7 @@ describe("uterm-ts inspect", () => {
       `Creating tunnel... done (${ANSWER.tunnel_id})`,
       `Inspecting HTTP traffic on localhost:${port}`,
       `  Share: ${ANSWER.share_url}`,
+      ...howLong(ANSWER),
       "Press Ctrl+C to stop.\n",
     ]);
     expect(await (await fetch(`${url}/x`)).text()).toBe("ok");
@@ -66,9 +68,9 @@ describe("uterm-ts inspect", () => {
 
   it("ends when the tunnel does, and says so", async () => {
     const { command, far } = await inspecting();
-    far.ws.close();
+    far.ws.close(4410, "revoked");
     expect(await command.code).toBe(1);
-    expect(command.said.at(-1)).toBe("uterm-ts inspect: the server has ended the tunnel");
+    expect(command.said.at(-1)).toBe("uterm-ts inspect: the server has ended the tunnel: revoked");
   });
 
   it.each([

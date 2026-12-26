@@ -78,6 +78,8 @@ export class Tunnels {
   readonly #invites: InviteStore = new Map();
   /** Told of a session whose tokens are not what they were. */
   readonly onChanged: ((sessionId: string) => void)[] = [];
+  /** Whether the agent of a session is there that came with its token. Set by the doors, which every server has. */
+  hasAgent!: (sessionId: string) => boolean;
 
   constructor(app: AppServices) {
     this.#app = app;
@@ -141,6 +143,19 @@ export class Tunnels {
       : Number.NEGATIVE_INFINITY;
   }
 
+  /** Whether an agent may come with `token` now. */
+  admitsAgent(sessionId: string, token: string, clientAddress: string | undefined): boolean {
+    return (
+      this.holderOf(sessionId, token, clientAddress) === "worker" &&
+      this.goodUntil(sessionId, "worker", token) > this.#app.clock()
+    );
+  }
+
+  /** Whether `token` is still what the agent of a session runs its tunnel with. Not whether it has run out. */
+  isAgents(sessionId: string, token: string): boolean {
+    return this.goodUntil(sessionId, "worker", token) !== Number.NEGATIVE_INFINITY;
+  }
+
   /** Which of a session's tokens `token` is, for one that comes from `clientAddress` now. */
   holderOf(sessionId: string, token: string, clientAddress: string | undefined): TokenHolder | undefined {
     const tunnel = this.#tunnels.get(sessionId);
@@ -171,12 +186,16 @@ export class Tunnels {
     return consumeTunnelInvite(this.#invites, invite, sessionId, this.#app.clock());
   }
 
-  /** Forget what has expired. */
+  /**
+   * Forget what has expired, but not the tokens of a tunnel whose agent is there.
+   *
+   * It stays until its token is taken back, and that is seen by the token being gone.
+   */
   sweep(): void {
     const now = this.#app.clock();
     sweepExpiredTunnelInvites(this.#invites, now);
     for (const [sessionId, { expiresAt }] of this.#tunnels) {
-      if (now > expiresAt) {
+      if (now > expiresAt && !this.hasAgent(sessionId)) {
         this.#tunnels.delete(sessionId);
         this.#app.hub.logger.info({ session_id: sessionId, swept: true }, "tunnel_token_expired");
       }

@@ -72,7 +72,7 @@ except ImportError as _e:  # pragma: no cover
 from provide.telemetry import get_logger
 from provide.uterm.identity import identity_of
 from provide.uterm.server.bridge.hub.ext import without_secrets
-from provide.uterm.server.bridge.hub.refusals import refusals_answered
+from provide.uterm.server.bridge.hub.refusals import TUNNEL_NOT_STEPPED, refusals_answered
 from provide.uterm.server.bridge.models import (
     HijackAcquireRequest,
     HijackHeartbeatRequest,
@@ -83,7 +83,7 @@ from provide.uterm.server.bridge.rest_helpers import (
     build_hijack_snapshot_response,
     extract_prompt_id,
 )
-from provide.uterm.server.bridge.routes.lease_end import end_lease, end_with_the_right
+from provide.uterm.server.bridge.routes.lease_end import carry_over, end_lease, end_with_the_right
 from provide.uterm.server.bridge.routes.rest_gui import register_gui_routes
 from provide.uterm.server.bridge.routes.rest_input import admit_rest_input
 from provide.uterm.server.bridge.routes.rest_workerctl import register_workerctl_routes
@@ -275,6 +275,7 @@ async def _hijack_acquire(
 
 async def _hijack_heartbeat(
     hub: TermHub,
+    http_request: Request,
     worker_id: str,
     hijack_id: str,
     request: HijackHeartbeatRequest | None,
@@ -290,6 +291,7 @@ async def _hijack_heartbeat(
     new_expires = await hub.extend_hijack_lease(worker_id, hijack_id, hs.owner, lease_s, now)
     if new_expires is None:
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
+    carry_over(http_request, worker_id, hijack_id)
     await hub.append_event(worker_id, "hijack_heartbeat", {"hijack_id": hijack_id, "lease_s": lease_s})
     await hub.broadcast_hijack_state(worker_id)
     return {
@@ -420,6 +422,7 @@ async def _hijack_send(
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
     if not ok:
         return JSONResponse({"error": "No worker connected for this session."}, status_code=409)
+    carry_over(http_request, worker_id, hijack_id)
     logger.info(
         "rest_send_ok worker_id=%s hijack_id=%s client=%s keys_len=%d",
         worker_id,
@@ -478,7 +481,9 @@ async def _hijack_step(
     if error == "invalid_owner":
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
     if not ok:
-        return JSONResponse({"error": "No worker connected for this session."}, status_code=409)
+        why = error if error == TUNNEL_NOT_STEPPED else "No worker connected for this session."
+        return JSONResponse({"error": why}, status_code=409)
+    carry_over(http_request, worker_id, hijack_id)
     logger.info("rest_step_ok worker_id=%s hijack_id=%s client=%s", worker_id, hijack_id, _client_id)
     await hub.append_event(worker_id, "hijack_step", {"hijack_id": hijack_id})
     hub.metric("hijack_steps_total")
@@ -530,11 +535,12 @@ def register_rest_routes(hub: TermHub, router: APIRouter) -> None:
 
     @router.post("/worker/{worker_id}/hijack/{hijack_id}/heartbeat")
     async def hijack_heartbeat(
+        http_request: Request,
         worker_id: str = Path(pattern=r"^[\w\-]+$"),
         hijack_id: str = Path(pattern=r"^[0-9a-f\-]{1,64}$"),
         request: HijackHeartbeatRequest | None = None,
     ) -> Any:
-        return await _hijack_heartbeat(hub, worker_id, hijack_id, request)
+        return await _hijack_heartbeat(hub, http_request, worker_id, hijack_id, request)
 
     @router.get("/worker/{worker_id}/hijack/{hijack_id}/snapshot")
     async def hijack_snapshot(
