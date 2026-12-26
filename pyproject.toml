@@ -530,6 +530,18 @@ source_paths = [
     #   found by tests/scripts/test_mutation_perimeter_shims.py. 545 mutants; cold it
     #   killed 132. Bound by the five tests/server/test_factory_*_kill.py suites.
     "src/provide/uterm/server/app/factory_impl.py",
+    # Logging in through an SSH gateway (docs/ard-ssh-gateway-login.md): the pass
+    #   and its verifier, the reading of a public key, whom a key stands for and
+    #   for how long, the three doors, and what a server needs before it has them.
+    #   Every line of them decides who gets in. Bound by the suites of
+    #   GATEWAY_LOGIN_MUTATION_TESTS in scripts/mutation_gate_config.py; the
+    #   routes are on the perimeter with routes/ above.
+    "src/provide/uterm/server/config_schema_gateway.py",
+    "src/provide/uterm/server/gateway_pass.py",
+    "src/provide/uterm/server/gateway_login.py",
+    "src/provide/uterm/server/ssh_key_text.py",
+    "src/provide/uterm/server/ssh_keys.py",
+    "src/provide/uterm/server/app/gateways.py",
     # connection.py — ConnectionManager (register/deregister worker + browser,
     # disconnect, cleanup). Kill-suites wired in pytest selection below (the dedicated
     # test_connections_* suites + test_connection_kill_*.py behaviour-pinning
@@ -939,6 +951,15 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_reads_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_lifecycle_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_router_impl_ownership_kill.py",
+    # Logging in through an SSH gateway: gateway_pass.py, gateway_login.py,
+    # ssh_key_text.py, ssh_keys.py, config_schema_gateway.py, app/gateways.py and
+    # the routes of both. In-memory servers and a clock that only the test moves.
+    "packages/provide-uterm-server/tests/server/test_gateway_pass.py",
+    "packages/provide-uterm-server/tests/server/test_ssh_key_text.py",
+    "packages/provide-uterm-server/tests/server/test_ssh_keys.py",
+    "packages/provide-uterm-server/tests/server/test_gateway_config.py",
+    "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
+    "packages/provide-uterm-server/tests/server/test_gateway_login.py",
     # app/factory_impl.py — the authentication dependency, the browser-role
     # resolver, the hub/fan-out/webhook wiring, and the lifespan.
     "packages/provide-uterm-server/tests/server/test_factory_auth_kill.py",
@@ -1172,6 +1193,9 @@ also_copy = [
     # The capture-record corpus both ports read, which test_capture_record.py
     # (in the selection above) reads from the Go package's testdata.
     "packages/provide-uterm-go/capturestate/testdata",
+    # The corpora of the SSH gateway login, which its suites replay. All of the
+    # directory: a single file needs its parent directory to exist already.
+    "packages/provide-uterm-ts/testdata",
     "conftest.py",
 ]
 pytest_add_cli_args = [

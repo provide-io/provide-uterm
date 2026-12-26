@@ -33,7 +33,7 @@ if str(REPOSITORY_ROOT / "scripts") not in sys.path:
 
 import mutation_gate_config
 
-_SCOPED_LISTS = ("BRIDGE_HUB_MUTATION_TESTS", "PROCESS_MANAGER_MUTATION_TESTS")
+_SCOPED_LISTS = ("BRIDGE_HUB_MUTATION_TESTS", "GATEWAY_LOGIN_MUTATION_TESTS", "PROCESS_MANAGER_MUTATION_TESTS")
 
 
 def _root_selection() -> set[str]:

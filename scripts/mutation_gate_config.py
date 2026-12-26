@@ -125,6 +125,28 @@ PROCESS_MANAGER_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_gaps.py",
 )
 
+GATEWAY_LOGIN_SOURCE_PATHS: Final[frozenset[str]] = frozenset(
+    {
+        "src/provide/uterm/server/config_schema_gateway.py",
+        "src/provide/uterm/server/gateway_pass.py",
+        "src/provide/uterm/server/gateway_login.py",
+        "src/provide/uterm/server/ssh_key_text.py",
+        "src/provide/uterm/server/ssh_keys.py",
+        "src/provide/uterm/server/app/gateways.py",
+        "src/provide/uterm/server/routes/gateway.py",
+        "src/provide/uterm/server/routes/ssh_keys.py",
+    }
+)
+
+GATEWAY_LOGIN_MUTATION_TESTS: Final[tuple[str, ...]] = (
+    "packages/provide-uterm-server/tests/server/test_gateway_pass.py",
+    "packages/provide-uterm-server/tests/server/test_ssh_key_text.py",
+    "packages/provide-uterm-server/tests/server/test_ssh_keys.py",
+    "packages/provide-uterm-server/tests/server/test_gateway_config.py",
+    "packages/provide-uterm-server/tests/server/test_ssh_keys_routes.py",
+    "packages/provide-uterm-server/tests/server/test_gateway_login.py",
+)
+
 BRIDGE_COORDINATOR_SOURCE_PATHS: Final[frozenset[str]] = frozenset(
     {
         "src/provide/uterm/bridge/coordinator.py",
@@ -379,6 +401,8 @@ def scoped_test_selection(source_paths: list[str] | None) -> tuple[str, ...] | N
     selected = set(source_paths)
     if selected and selected <= PROCESS_MANAGER_SOURCE_PATHS:
         return PROCESS_MANAGER_MUTATION_TESTS
+    if selected and selected <= GATEWAY_LOGIN_SOURCE_PATHS:
+        return GATEWAY_LOGIN_MUTATION_TESTS
     if selected and selected <= BRIDGE_HUB_SOURCE_PATHS:
         return BRIDGE_HUB_MUTATION_TESTS
     return None
