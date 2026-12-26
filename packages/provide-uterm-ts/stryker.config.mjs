@@ -36,12 +36,18 @@ export default {
   // validators + posture/security-headers resolution, and the rate
   // limiter's boundary arithmetic, the audit chain, the patterns of callers, what the Cloudflare
   // Worker lets in, up to where it sends webhooks, who a request to the server is from, the built-in
-  // shell, and the pictures it reads. Excludes anything needing a real
+  // shell, the pictures it reads, and the masking and annotation rules that
+  // protect secrets in recorded output. Excludes anything needing a real
   // WebSocket/PTY/child-process (transports, connectors, the actual hub
   // wiring beyond the store) --- matching why Python/Go exclude live-I/O
   // code from their perimeters; that code is exercised by integration/e2e
   // tests, not unit-level mutation testing.
   mutate: [
+    "src/annotation/detector.ts",
+    "src/annotation/masking.ts",
+    "src/annotation/models.ts",
+    "src/annotation/rules.ts",
+    "src/annotation/streaming.ts",
     "src/audit/chain.ts",
     "src/audit/startup.ts",
     "src/audit/writer.ts",
@@ -103,6 +109,8 @@ export default {
     "src/patterns/source.ts",
     "src/patterns/steps.ts",
     "src/ratelimit/ratelimit.ts",
+    "src/redaction/redaction.ts",
+    "src/redaction/stream.ts",
     "src/render/bmp.ts",
     "src/render/codecs.ts",
     "src/render/jpeg.ts",
