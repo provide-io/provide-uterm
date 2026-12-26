@@ -32,7 +32,7 @@ port's `MIN`/`MAX`/`PREFERRED_PROTOCOL_VERSION` declaration.
 - [ ] **Frame schemas regenerated.** `uv run python scripts/codegen_frames.py`,
       then commit `schemas.py`, `frames.schema.json`, and `frames.ts` together.
 - [ ] **Corpora regenerated where the change is observable**, and the twinned
-      copies of `signature_corpus.json` (Go and C# test trees) stay identical.
+      copies of `builder_golden.json` (Go and C# test trees) stay identical.
 - [ ] **Behaviour contracts updated.** New capability cells in
       `spec/session_lifecycle_security_scenarios.json` or
       `spec/fanout_security_scenarios.json` carry an executable adapter in every

@@ -11,7 +11,6 @@ from typing import Any
 
 from provide.uterm.bridge.schemas import SnapshotFrame
 from provide.uterm.control_channel_builders import (
-    make_identity,
     make_link_patterns,
     make_presence_update,
     make_resume,
@@ -60,7 +59,6 @@ def make_snapshot_frame(
 
 
 __all__ = [
-    "make_identity",
     "make_link_patterns",
     "make_presence_update",
     "make_resume",

@@ -50,36 +50,6 @@ async def test_worker_hello_logs_warning_for_legacy_protocol(caplog: pytest.LogC
 
 
 # ---------------------------------------------------------------------------
-# bridge/hub/semantics.py:16 — CommandSplitter.split("") -> []
-# ---------------------------------------------------------------------------
-
-
-def test_fingerprint_for_key_handles_none_missing_and_exception() -> None:
-    from provide.uterm.gateway._ssh_handler import _fingerprint_for_key
-
-    assert _fingerprint_for_key(None) is None  # line 188
-    assert _fingerprint_for_key(object()) is None  # no get_fingerprint
-
-    # get_fingerprint exists but isn't callable
-    class _NonCallable:
-        get_fingerprint = "not-callable"
-
-    assert _fingerprint_for_key(_NonCallable()) is None  # line 191
-
-    class _Raises:
-        def get_fingerprint(self, _algo: str) -> str:
-            raise RuntimeError("nope")
-
-    assert _fingerprint_for_key(_Raises()) is None  # lines 195-196
-
-    class _Returns:
-        def get_fingerprint(self, _algo: str) -> str:
-            return "SHA256:abc"
-
-    assert _fingerprint_for_key(_Returns()) == "SHA256:abc"
-
-
-# ---------------------------------------------------------------------------
 # bridge/hub/messaging.py:317-346 — _audit_all_browsers calls the behavioral
 # gate per browser and closes the ws when the decision is 'deny'.
 # ---------------------------------------------------------------------------

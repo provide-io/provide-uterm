@@ -185,6 +185,20 @@ Pluggable connectors behind a unified session model:
 
 The **gateway** converts between protocols: browser WebSocket ↔ telnet/SSH backends with ANSI color mode negotiation.
 
+### Logging in over SSH
+
+`uterm gateway` lets people open sessions with a plain `ssh`, by public key alone.
+The server decides who may do what; the gateway only proves which key signed in.
+
+```bash
+uterm gateway init ./keys            # makes the keys, prints the [[auth.gateways]] lines for the server
+uterm gateway run --server https://uterm.example.com --id office --keys ./keys
+uterm ssh-key add ~/.ssh/id_ed25519.pub   # each person once; or on the page /app/ssh-keys
+ssh -p 2222 build@gateway.example.com     # the session "build"; without a name, a list to choose from
+```
+
+How it works and what it refuses: [`docs/ard-ssh-gateway-login.md`](docs/ard-ssh-gateway-login.md).
+
 ### Tunnel Sharing & HTTP Inspection
 
 Share terminals and inspect HTTP traffic through multiplexed binary tunnels.
@@ -257,7 +271,9 @@ Process lifecycle, heartbeat monitoring, auto-respawn, fleet pause/resume, times
 | Command | Description |
 |---------|-------------|
 | `proxy HOST PORT` | Browser WS → telnet/SSH proxy |
-| `listen WS_URL` | Telnet/SSH client → WebSocket |
+| `listen WS_URL` | Telnet client → WebSocket |
+| `gateway init DIR`, `gateway run` | SSH login: `ssh SESSION@host` opens a session for whoever's key is registered |
+| `ssh-key add\|list\|remove` | Your SSH keys at a server; an admin's own and everybody's |
 | `share [CMD]` | Share local terminal via tunnel |
 | `tunnel PORT` | Forward TCP port via tunnel |
 | `inspect PORT` | HTTP traffic inspection (add `--intercept` for pause/edit) |

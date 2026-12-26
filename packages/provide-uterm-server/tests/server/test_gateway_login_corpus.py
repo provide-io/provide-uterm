@@ -1,0 +1,73 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""What the corpus ``gatewaylogin`` promises, whoever generates it next.
+
+It is made by the server itself, so agreeing with it says little here. These are
+the promises that no new version of it may break unnoticed.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+SCENARIOS: dict[str, dict[str, Any]] = {
+    scenario["name"]: scenario
+    for scenario in json.loads(
+        (Path(__file__).parents[3] / "provide-uterm-ts" / "testdata" / "gatewaylogin_golden.json").read_text("utf-8")
+    )["scenarios"]
+}
+STEPS = [step for scenario in SCENARIOS.values() for step in scenario["steps"] if "answer" in step and "path" in step]
+
+
+def _passed(step: dict[str, Any]) -> bool:
+    return any(value.startswith("UtermGateway ") for value in step.get("authorization", []))
+
+
+def test_a_pass_opens_the_three_doors_and_nothing_else() -> None:
+    good = [step for step in STEPS if _passed(step) and step["answer"].get("status") == 200]
+    assert {(step["method"], step["path"]) for step in good} == {
+        ("POST", "/api/gateway/key"),
+        ("GET", "/api/gateway/sessions"),
+    }
+    for step in STEPS:
+        if step["path"].startswith("/api/gateway/") and not _passed(step):
+            assert step["answer"]["status"] == 401, step["what"]
+
+
+def test_every_refused_pass_gets_the_same_answer_and_the_audit_trail_says_why() -> None:
+    refused = [step for step in STEPS if _passed(step) and step["answer"].get("status", 200) not in (200, 404)]
+    assert {json.dumps(step["answer"]) for step in refused} == {
+        '{"status": 401, "body": {"detail": "authentication required"}}'
+    }
+    for step in refused:
+        assert [event["action"] for event in step["audit"]] == ["gateway.refused"], step["what"]
+        assert step["audit"][0]["detail"]["reason"]
+
+
+def test_only_the_gateway_that_may_brings_admins() -> None:
+    steps = SCENARIOS["every role through every gateway"]["steps"]
+    roles = {step["what"]: step["answer"]["role"] for step in steps if step["answer"].get("role")}
+    assert {what for what, role in roles.items() if role == "admin"} == {
+        f"admin opens {session} through branch" for session in ("public", "operators", "nobodys")
+    }
+
+
+@pytest.mark.parametrize("name", ["a person who stays away", "a key that an admin gave a program"])
+def test_a_key_that_sleeps_or_has_expired_opens_nothing(name: str) -> None:
+    reasons = [event["detail"].get("reason") for step in SCENARIOS[name]["steps"] for event in step["audit"]]
+    assert len([reason for reason in reasons if reason in ("idle_key", "expired_key")]) >= 3
+
+
+def test_every_connection_ends_once_and_is_not_to_come_back() -> None:
+    steps = SCENARIOS["connections end with what let them in"]["steps"]
+    kept = [step["keep"] for step in steps if "keep" in step]
+    closed = [entry for step in steps for entry in step["closed"]]
+    assert sorted(entry["socket"] for entry in closed) == sorted(kept)
+    assert {entry["code"] for entry in closed} == {4403}
+    assert sum(event["action"] == "gateway.closed" for step in steps for event in step["audit"]) == len(kept)

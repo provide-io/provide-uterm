@@ -48,6 +48,7 @@ from provide.uterm.control_channel import DataChunk, encode_control_frame
 from provide.uterm.server.bridge.fanout import _routes as fanout_routes
 from provide.uterm.server.bridge.fanout._models import FanOutResult, SessionFanOutResult
 from provide.uterm.server.bridge.frames import make_error_frame
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes import browser_handlers, websockets_browser
 from provide.uterm.server.bridge.routes.websockets_browser import dispatch_browser_event
 
@@ -649,7 +650,7 @@ async def test_fanout_send_reaches_the_controller_and_sends_the_exact_result_fra
     arguments/signature), and 242-262 (every key of the ``fanout_result``
     frame, via an exact-string comparison built from the same field values in
     a different dict literal)."""
-    principal = SimpleNamespace(subject_id="admin-1")
+    principal = Principal(subject_id="admin-1")
     authz = _Authz(admin_of=principal, ret=True)
     result_obj = _fanout_result()
     ctrl = _FanOutCtrl(group_id="group-in", subj="admin-1", data="data-in", group=object(), result=result_obj)
@@ -670,7 +671,7 @@ async def test_fanout_send_is_in_the_audit_log(monkeypatch: pytest.MonkeyPatch) 
     """With the record of the same send over HTTP: who, where to, and what without its secrets."""
     audited: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
     monkeypatch.setattr(fanout_routes, "audit_event", lambda *args, **kwargs: audited.append((args, kwargs)))
-    principal = SimpleNamespace(subject_id="admin-1")
+    principal = Principal(subject_id="admin-1")
     command = "mysql --password=hunter2 prod\r"
     ctrl = _FanOutCtrl(group_id="g", subj="admin-1", data=command, group=object(), result=_fanout_result())
     hub = _Hub()
@@ -690,7 +691,7 @@ async def test_fanout_send_defaults_missing_group_id_and_data_to_empty_strings(
     (the same for ``"data"``) via ``send``'s -- ``group`` must be non-``None``
     here so ``send`` is actually reached and ``_fo_data`` gets observed;
     a ``None`` group returns before ``send`` and never exercises those ids."""
-    principal = SimpleNamespace(subject_id="admin-2")
+    principal = Principal(subject_id="admin-2")
     authz = _Authz(admin_of=principal, ret=True)
     result_obj = _fanout_result()
     ctrl = _FanOutCtrl(group_id="", subj="admin-2", data="", group=object(), result=result_obj)
@@ -709,7 +710,7 @@ async def test_fanout_send_defaults_missing_group_id_and_data_to_empty_strings(
 @pytest.mark.parametrize("sent", [None, 5, True, ["x"], {"a": "x"}])
 @pytest.mark.parametrize("key", ["group_id", "data"])
 async def test_fanout_send_refuses_what_is_no_text(monkeypatch: pytest.MonkeyPatch, key: str, sent: Any) -> None:
-    principal = SimpleNamespace(subject_id="admin-3")
+    principal = Principal(subject_id="admin-3")
     ctrl = _FanOutCtrl(group_id="g", subj="admin-3", data="d", group=object(), result=_fanout_result())
     hub = _Hub()
     hub.fan_out_controller = ctrl
@@ -721,15 +722,17 @@ async def test_fanout_send_refuses_what_is_no_text(monkeypatch: pytest.MonkeyPat
     assert ws.sent == [_error(f"{key} must be a string")]
 
 
+@pytest.mark.parametrize("who", [{"subject_id": "anonymous"}, {"subject_id": "admin-3", "gateway": "office"}])
 async def test_fanout_send_rejects_the_anonymous_principal_without_touching_the_controller(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, who: dict[str, str]
 ) -> None:
     """Kills mutmut_184/185 (the ``"anonymous"`` literal mangled): with
     ``subject_id`` genuinely ``"anonymous"``, the real ``!=`` check
     short-circuits the admin gate to ``False`` without calling ``is_admin``;
     a mangled literal would wrongly call it. Also kills mutmut_194 (the
-    ``"global admin role required"`` literal) via the exact sent frame."""
-    principal = SimpleNamespace(subject_id="anonymous")
+    ``"global admin role required"`` literal) via the exact sent frame. An admin
+    who came through an SSH gateway may use the one session of their pass."""
+    principal = Principal(**who)  # type: ignore[arg-type]
     authz = _Authz(admin_of=principal, ret=True)
     ctrl = _FanOutCtrl(group_id="g", subj="admin-3", data="d", group=object(), result=object())
     hub = _Hub()

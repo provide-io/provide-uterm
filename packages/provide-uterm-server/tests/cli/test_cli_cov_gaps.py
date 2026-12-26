@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import contextlib
 import io
 import sys
@@ -16,7 +15,7 @@ from unittest.mock import patch
 
 import pytest
 
-from provide.uterm.cli import _cmd_proxy, _run_listen
+from provide.uterm.cli import _cmd_proxy
 from provide.uterm.cli._watch_app import parse_http_frames
 from provide.uterm.cli.watch import extract_tunnel_id
 
@@ -61,88 +60,6 @@ def test_cmd_proxy_ssh_transport_missing_attr_exits() -> None:
         _cmd_proxy(args)
     assert exc.value.code == 1
     assert "asyncssh" in err.getvalue() or "SSH" in err.getvalue()
-
-
-@pytest.mark.asyncio
-async def test_run_listen_authorized_keys_suffix_optional_and_required() -> None:
-    """authorized_keys path constructs resolver + prints pubkey suffix (227-242)."""
-    started: list[object] = []
-
-    class _Srv:
-        async def serve_forever(self) -> None:
-            await asyncio.Event().wait()
-
-        def close(self) -> None:
-            return
-
-    class _FakeSsh:
-        def __init__(self, *a: object, **kw: object) -> None:
-            self.kw = kw
-            started.append(self)
-
-        async def start(self, bind: str, port: int) -> _Srv:
-            return _Srv()
-
-    class _FakeTelnet:
-        def __init__(self, *a: object, **kw: object) -> None:
-            pass
-
-        async def start(self, bind: str, port: int) -> _Srv:
-            return _Srv()
-
-    with (
-        patch("provide.uterm.auth.AuthorizedKeysFileResolver") as res_cls,
-        contextlib.redirect_stdout(io.StringIO()) as out,
-    ):
-        res_cls.return_value = object()
-        task = asyncio.create_task(
-            _run_listen(
-                "ws://127.0.0.1/ws",
-                "127.0.0.1",
-                0,
-                2222,
-                None,
-                "passthrough",
-                _FakeTelnet,
-                _FakeSsh,
-                authorized_keys="/tmp/keys",
-                require_resolver=False,
-            )
-        )
-        await asyncio.sleep(0.05)
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
-        assert "pubkey" in out.getvalue()
-        assert started and started[0].kw.get("key_resolver") is not None
-        assert started[0].kw.get("require_resolver") is False
-
-    started.clear()
-    with (
-        patch("provide.uterm.auth.AuthorizedKeysFileResolver") as res_cls,
-        contextlib.redirect_stdout(io.StringIO()) as out2,
-    ):
-        res_cls.return_value = object()
-        task2 = asyncio.create_task(
-            _run_listen(
-                "ws://127.0.0.1/ws",
-                "127.0.0.1",
-                0,
-                2223,
-                None,
-                "passthrough",
-                _FakeTelnet,
-                _FakeSsh,
-                authorized_keys="/tmp/keys",
-                require_resolver=True,
-            )
-        )
-        await asyncio.sleep(0.05)
-        task2.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task2
-        assert "required" in out2.getvalue()
-        assert started[0].kw.get("require_resolver") is True
 
 
 def test_watch_app_handle_http_res_unknown_id() -> None:
