@@ -213,16 +213,19 @@ def _shell(channel: _Channel) -> tuple[ssh_server.Shell, list[str]]:
 
 
 @pytest.mark.parametrize(
-    ("channel", "color_mode"),
+    ("term", "environment", "color_mode"),
     [
-        (_Channel(), "16"),
-        (_Channel("xterm-256color"), "256"),
-        (_Channel("xterm-256color", COLORTERM="truecolor"), "passthrough"),
-        (_Channel("xterm", COLORTERM="tr\u00fccolor"), "16"),
-        (_Channel(None), "passthrough"),
+        ("xterm", {}, "16"),
+        ("xterm-256color", {}, "256"),
+        ("xterm-256color", {"COLORTERM": "truecolor"}, "passthrough"),
+        ("xterm", {"COLORTERM": "tr\u00fccolor"}, "16"),
+        (None, {}, "passthrough"),
     ],
 )
-async def test_the_terminal_says_which_colours_it_has(channel: _Channel, color_mode: str) -> None:
+async def test_the_terminal_says_which_colours_it_has(
+    term: str | None, environment: dict[str, str], color_mode: str
+) -> None:
+    channel = _Channel(term, **environment)
     shell, _ended = _shell(channel)
     with mock.patch.object(ssh_server, "visit", mock.AsyncMock(return_value=7)):
         shell.session_started()
