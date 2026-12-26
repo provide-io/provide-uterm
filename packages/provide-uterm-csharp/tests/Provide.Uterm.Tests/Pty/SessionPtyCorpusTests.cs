@@ -70,6 +70,7 @@ public sealed class SessionPtyCorpusTests
         internal Queue<byte[]?> Output { get; } = new();
         internal List<string> Written { get; } = [];
         internal bool Fails { get; init; }
+        internal bool ReadFails { get; init; }
         internal bool Blocked { get; set; }
 
         internal void Say(JsonElement chunks)
@@ -78,7 +79,7 @@ public sealed class SessionPtyCorpusTests
                 Output.Enqueue(piece.GetString() is { Length: > 0 } data ? Encoding.Latin1.GetBytes(data) : null);
         }
 
-        public byte[]? Read() => Output.Count == 0 ? null : Output.Dequeue();
+        public byte[]? Read() => ReadFails ? throw new IOException() : Output.Count == 0 ? null : Output.Dequeue();
         public int Write(ReadOnlySpan<byte> bytes)
         {
             if (Fails) throw new IOException();
@@ -187,5 +188,25 @@ public sealed class SessionPtyCorpusTests
         terminal.Poll();
         Assert.Equal(["first", "second"], child.Written);
         await terminal.EndAsync();
+    }
+
+    [Fact]
+    public async Task An_unreadable_terminal_has_ended()
+    {
+        var terminal = new PtyConnector(new Dictionary<string, object?> { ["command"] = "/unused" }, () => new Child { ReadFails = true });
+        await terminal.OpenAsync(CancellationToken.None);
+        Assert.Empty(terminal.Poll());
+        Assert.False(terminal.IsConnected());
+        await terminal.EndAsync();
+    }
+
+    [Fact]
+    public void Program_arguments_and_environment_values_must_be_strings()
+    {
+        var config = new Dictionary<string, object?> { ["command"] = "/unused", ["args"] = 1 };
+        Assert.Throws<ArgumentException>(() => new ProgramConfig(config));
+        config.Remove("args");
+        config["env"] = new Dictionary<string, int> { ["NUM"] = 1 };
+        Assert.Throws<ArgumentException>(() => new ProgramConfig(config));
     }
 }
