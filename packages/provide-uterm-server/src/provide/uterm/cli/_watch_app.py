@@ -13,6 +13,7 @@ from typing import Any, ClassVar
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.containers import Vertical
 from textual.coordinate import Coordinate
 from textual.screen import ModalScreen
 from textual.widgets import DataTable, Footer, Header, Static
@@ -168,8 +169,12 @@ class WatchApp(App[None]):
         Binding("f", "cycle_method", "Method"),
     ]
 
+    # The requests above their details, beside them, or alone.
     CSS = """
-    #request-table { height: 1fr; }
+    #exchanges { height: 1fr; }
+    #exchanges.vertical { layout: horizontal; }
+    #exchanges.modal #detail-pane { display: none; }
+    #request-table { height: 1fr; width: 1fr; }
     #detail-pane { height: 1fr; width: 1fr; overflow-y: auto; padding: 0 1; }
     #status-bar { height: 1; background: $primary-background; padding: 0 1; }
     """
@@ -193,8 +198,9 @@ class WatchApp(App[None]):
 
     def compose(self) -> ComposeResult:
         yield Header()
-        yield DataTable(id="request-table")
-        yield Static("", id="detail-pane")
+        with Vertical(id="exchanges", classes=self._layout_mode):
+            yield DataTable(id="request-table")
+            yield Static("", id="detail-pane")
         yield Static("", id="status-bar")
         yield Footer()
 
@@ -300,6 +306,7 @@ class WatchApp(App[None]):
         modes = ["horizontal", "vertical", "modal"]
         idx = modes.index(self._layout_mode)
         self._layout_mode = modes[(idx + 1) % len(modes)]
+        self.query_one("#exchanges").set_classes(self._layout_mode)
         self._update_status()
 
     def action_cycle_method(self) -> None:
