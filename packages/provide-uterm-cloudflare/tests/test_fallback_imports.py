@@ -242,7 +242,7 @@ def test_session_runtime_module_level_fallback() -> None:
     from provide.uterm.cloudflare.do.persistence import clear_lease as _clear_lease
     from provide.uterm.cloudflare.do.persistence import persist_lease as _persist_lease
     from provide.uterm.cloudflare.do.session_runtime.ws_helpers import _WsHelperMixin
-    from provide.uterm.cloudflare.do.ushell import init_ushell, on_browser_connected
+    from provide.uterm.cloudflare.do.ushell import end_shell, open_shell, recall_shell
     from provide.uterm.cloudflare.state.registry import KV_REFRESH_S, update_kv_session
     from provide.uterm.cloudflare.state.store import LeaseRecord, SqliteStateStore
 
@@ -276,8 +276,9 @@ def test_session_runtime_module_level_fallback() -> None:
     do_persistence.persist_lease = _persist_lease  # type: ignore[attr-defined]
 
     do_ushell = ModuleType("do.ushell")
-    do_ushell.init_ushell = init_ushell  # type: ignore[attr-defined]
-    do_ushell.on_browser_connected = on_browser_connected  # type: ignore[attr-defined]
+    do_ushell.end_shell = end_shell  # type: ignore[attr-defined]
+    do_ushell.open_shell = open_shell  # type: ignore[attr-defined]
+    do_ushell.recall_shell = recall_shell  # type: ignore[attr-defined]
 
     state_reg = ModuleType("state.registry")
     state_reg.KV_REFRESH_S = KV_REFRESH_S  # type: ignore[attr-defined]

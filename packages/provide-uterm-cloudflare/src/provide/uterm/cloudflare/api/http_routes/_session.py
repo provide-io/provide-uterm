@@ -31,9 +31,11 @@ from ._shared import (
 try:
     from provide.uterm.cloudflare.do._sse import route_sse
     from provide.uterm.cloudflare.do._webhooks import route_webhooks
+    from provide.uterm.cloudflare.do.ushell import end_shell, open_shell
 except ImportError:  # pragma: no cover — CF flat-path fallback
     from do._sse import route_sse  # type: ignore[import-not-found,no-redef]  # ty:ignore[unresolved-import]
     from do._webhooks import route_webhooks  # type: ignore[import-not-found,no-redef]  # ty:ignore[unresolved-import]
+    from do.ushell import end_shell, open_shell  # type: ignore[import-not-found,no-redef]  # ty:ignore[unresolved-import]
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import json_response
@@ -156,7 +158,9 @@ async def _clear(
 ) -> object:
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    if not await runtime.clear_shell():
+    if runtime._ushell is not None:
+        await runtime._ushell.clear()
+    else:
         _forget_screen(runtime)
         await runtime.request_snapshot()
     return json_response(_session_status_item(runtime))
@@ -236,11 +240,9 @@ async def _end(runtime: RuntimeProtocol, forget: Callable[[], None]) -> None:
         if sock is not None:
             with contextlib.suppress(Exception):
                 sock.close(1001, "session deleted")
-    ushell = getattr(runtime, "_ushell", None)
-    if ushell is not None and bool(getattr(runtime, "_ushell_started", False)):
-        with contextlib.suppress(Exception):
-            await ushell.stop()
-    runtime._ushell_started = False
+    shell, runtime._ushell = runtime._ushell, None
+    if shell is not None:
+        await shell.stop()
     # What is on its way to the registry arrives before the Worker deletes or replaces the entry.
     async with runtime._entry_lock:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
         pass
@@ -258,7 +260,16 @@ async def _restart(
     if worker_ws is not None:
         with contextlib.suppress(Exception):
             worker_ws.close(1001, "restart requested")
+    await end_shell(runtime)
+    await _start_shell(runtime)
     return json_response({**_session_status_item(runtime), "restarted": True})
+
+
+async def _start_shell(runtime: RuntimeProtocol) -> None:
+    """Start the shell of a session that is one, if somebody is there and it does not run."""
+    shell = open_shell(runtime)
+    if shell is not None:
+        await shell.start()
 
 
 async def _connect(
@@ -266,12 +277,10 @@ async def _connect(
 ) -> object:
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    # A Durable Object cannot start an external connector process. Its ushell
-    # connector starts only on browser attachment, so neither case is a
-    # successful replacement for FastAPI's start_session().
-    if runtime.worker_ws is None and not (
-        getattr(runtime, "_ushell", None) is not None and bool(getattr(runtime, "_ushell_started", False))
-    ):
+    # A Durable Object cannot start an external connector process, but it can
+    # its own shell.
+    await _start_shell(runtime)
+    if runtime.worker_ws is None and runtime._ushell is None:
         return json_response({"error": "no_worker"}, status=409)
     runtime.lifecycle_state = "running"
     return json_response(_session_status_item(runtime))
@@ -288,13 +297,9 @@ async def _disconnect(
     if worker_ws is not None:
         with contextlib.suppress(Exception):
             worker_ws.close(1001, "disconnect requested")
-    ushell = getattr(runtime, "_ushell", None)
-    if ushell is not None and bool(getattr(runtime, "_ushell_started", False)):
-        with contextlib.suppress(Exception):
-            await ushell.stop()
-        runtime._ushell_started = False
-    runtime.lifecycle_state = "stopped"
-    await runtime.report_to_registry(connected=False)
+    if not await end_shell(runtime):
+        runtime.lifecycle_state = "stopped"
+        await runtime.report_to_registry(connected=False)
     return json_response(_session_status_item(runtime))
 
 

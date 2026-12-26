@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.do._webhooks import fire_webhooks
     from provide.uterm.cloudflare.do.persistence import clear_lease as _clear_lease
     from provide.uterm.cloudflare.do.persistence import persist_lease as _persist_lease
+    from provide.uterm.cloudflare.do.ushell import SessionShell, end_shell
     from provide.uterm.cloudflare.state.registry import KV_REFRESH_S, is_described, update_kv_session
     from provide.uterm.cloudflare.state.store import LeaseRecord
 else:
@@ -43,6 +44,7 @@ else:
         from provide.uterm.cloudflare.do._webhooks import fire_webhooks
         from provide.uterm.cloudflare.do.persistence import clear_lease as _clear_lease
         from provide.uterm.cloudflare.do.persistence import persist_lease as _persist_lease
+        from provide.uterm.cloudflare.do.ushell import end_shell
         from provide.uterm.cloudflare.state.registry import KV_REFRESH_S, is_described, update_kv_session
         from provide.uterm.cloudflare.state.store import LeaseRecord
     except Exception:  # pragma: no cover
@@ -51,6 +53,7 @@ else:
         from do._webhooks import fire_webhooks
         from do.persistence import clear_lease as _clear_lease
         from do.persistence import persist_lease as _persist_lease
+        from do.ushell import end_shell
         from state.registry import KV_REFRESH_S, is_described, update_kv_session
         from state.store import LeaseRecord
 
@@ -139,8 +142,8 @@ class _SessionRuntimeIoMixin:
         _credentials_at: float
         _alarm_at: float | None
         _entry_lock: Any
-        _ushell: Any
-        _ushell_started: bool
+        _ushell: SessionShell | None
+        _typed_before: str | None
         raw_sockets: Any
         env: Any
         last_snapshot: Any
@@ -282,6 +285,9 @@ class _SessionRuntimeIoMixin:
             self._remove_ws(ws)
         # It may have been the one that the worker was waiting for.
         await self._apply_flow_control()
+        if not self.browser_sockets:
+            # Something that repeats would keep the object awake for nobody.
+            await end_shell(self)
         return released
 
     # ------------------------------------------------------------------
@@ -328,6 +334,7 @@ class _SessionRuntimeIoMixin:
             self._worker_generation = worker_generation
         snapshot = row.get("last_snapshot")
         if isinstance(snapshot, dict):
+            self._typed_before = snapshot.pop("typed", None)
             self.last_snapshot = snapshot
         stored_mode = row.get("input_mode")
         if stored_mode in {"hijack", "open"}:
@@ -474,15 +481,8 @@ class _SessionRuntimeIoMixin:
         return True
 
     async def push_worker_control(self, action: str, *, owner: str, lease_s: int) -> bool:
-        # ushell acknowledges control frames as no-ops (always returns True).
         if self._ushell is not None:
-            try:
-                await asyncio.wait_for(self._ushell.handle_control(action), timeout=_WORKER_SEND_TIMEOUT_S)
-            except Exception as exc:
-                logger.warning("ushell control failed worker_id=%s: %s", self.worker_id, exc)
-                return False
-            else:
-                return True
+            return await self._ushell.control(action)
         return await self._send_worker_frame(
             {
                 "type": "control",
@@ -494,31 +494,14 @@ class _SessionRuntimeIoMixin:
         )
 
     async def push_worker_input(self, data: str) -> bool:
-        # Route input to ushell when active; fall back to external worker WS.
         if self._ushell is not None:
-            try:
-                frames = await asyncio.wait_for(self._ushell.handle_input(data), timeout=_WORKER_SEND_TIMEOUT_S)
-            except (TimeoutError, Exception) as exc:
-                logger.warning("ushell input failed worker_id=%s: %s", self.worker_id, exc)
-                return False
-            await self.show_shell_output(frames)
-            return True
+            return await self._ushell.type(data)
         return await self._send_worker_frame({"type": "input", "data": data, "ts": time.time()})
 
-    async def show_shell_output(self, frames: list[dict[str, Any]]) -> None:
-        """Tell the browsers what the shell says, and keep its screen for whoever comes late."""
-        # A viewer who can follow again gets the screen from before these frames.
-        await self._apply_flow_control()
-        self.last_snapshot = await self._ushell.get_snapshot()
-        for frame in frames:
-            await self.broadcast_to_browsers(frame)
-
-    async def clear_shell(self) -> bool:
-        """Clear the screen of the shell and the line that is typed there. @returns whether one runs."""
-        if self._ushell is None or not self._ushell_started:
-            return False
-        await self.show_shell_output(await self._ushell.clear())
-        return True
+    async def catch_up_shell(self) -> None:
+        """Have the shell say what it has to after another runtime ended."""
+        if self._ushell is not None:
+            await self._ushell.catch_up()
 
     def _all_live_sockets(self) -> list[Any]:
         """Enumerate all live WebSockets, resilient to CF hibernation.
@@ -620,25 +603,20 @@ class _SessionRuntimeIoMixin:
     async def request_snapshot(self) -> None:
         """Ask the producer for a fresh full-screen snapshot.
 
-        The screen of an in-DO ushell is known here, and is broadcast (idempotent
-        repaint): that of the last output that was broadcast, since the shell
-        itself may have more already. An external worker replies asynchronously
-        over its WS → broadcast_worker_frame.
+        The screen of the object's own shell is known here, and is broadcast
+        (idempotent repaint). An external worker replies asynchronously over its
+        WS → broadcast_worker_frame.
         """
         if self._ushell is not None:
-            for frame in (
-                [self.last_snapshot]
-                if self.last_snapshot is not None
-                else await self._ushell.handle_control("snapshot_request")
-            ):
-                await self.broadcast_to_browsers(frame)
+            await self._ushell.repaint()
             return
         await self._send_worker_frame({"type": "snapshot_req", "req_id": str(uuid.uuid4()), "ts": time.time()})
 
     async def request_analysis(self) -> bool:
         """Ask the producer what it makes of the screen. @returns whether there is one that was asked."""
         if self._ushell is not None:
-            return await self.push_worker_control("analyze", owner="", lease_s=0)
+            await self._ushell.analyze()
+            return True
         return await self._send_worker_frame({"type": "analyze_req", "req_id": str(uuid.uuid4()), "ts": time.time()})
 
     async def tell_worker_flow(self) -> None:
@@ -649,12 +627,12 @@ class _SessionRuntimeIoMixin:
         """Send a Tier-A flow-control hint to the producer.
 
         Uses ``flow_pause``/``flow_resume`` — distinct from hijack pause/resume so
-        the two never interfere. Routed to the in-DO ushell connector when present,
+        the two never interfere. Told to the object's own shell if one runs,
         otherwise to the external worker WS.
         """
         control = "flow_pause" if action == _FLOW_PAUSE else "flow_resume"
         if self._ushell is not None:
-            await self._ushell.handle_control(control)
+            await self._ushell.control(control)
             return
         await self._send_worker_frame({"type": "control", "action": control, "ts": time.time()})
 

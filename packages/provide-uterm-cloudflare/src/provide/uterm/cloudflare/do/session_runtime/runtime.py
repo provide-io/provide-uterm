@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
     from provide.uterm.cloudflare.cf_types import CFWebSocket, DurableObject
     from provide.uterm.cloudflare.config import CloudflareConfig
+    from provide.uterm.cloudflare.do.ushell import SessionShell
     from provide.uterm.cloudflare.state.registry import is_described, is_outdated, kv_text
     from provide.uterm.cloudflare.state.store import SqliteStateStore
 else:
@@ -155,9 +156,10 @@ class SessionRuntime(
         # delivery, and lease transitions in one serialized state-owner section.
         self._input_delivery_lock = asyncio.Lock()
 
-        # ushell — set for sessions whose worker_id starts with "ushell-".
-        self._ushell: Any = None  # UshellConnector | None
-        self._ushell_started: bool = False
+        # What stands in the place of a worker in a session that is a shell.
+        self._ushell: SessionShell | None = None
+        # What was typed of a line there when it was last put away.
+        self._typed_before: str | None = None
 
         self._restore_state()
         self.recall_sockets()
