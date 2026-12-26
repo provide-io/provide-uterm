@@ -144,7 +144,9 @@ public sealed class ServerIntegrationSecurityGoldenTests
             clock.SetWall(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 3600);
             var (_, group) = await SendAsync(http, "POST", "/api/fanout/groups", """{"worker_ids": ["s1"]}""");
             var path = Text(row, "path")!.Replace("{group}", group.GetProperty("group_id").GetString());
-            var (status, body) = await SendAsync(http, Text(row, "method")!, path, Text(row, "body"));
+            // A key belongs to its creator's tenant, and there is none for an admin without one.
+            using var ofTenant = s.Http(s.TokenFor("admin", "acme", "admin"));
+            var (status, body) = await SendAsync(path == "/api/keys" ? ofTenant : http, Text(row, "method")!, path, Text(row, "body"));
             Assert.Equal((name, row.GetProperty("status").GetInt32(), Text(row, "detail")), (name, status, Detail(body)));
             Assert.Equal(
                 (name, string.Join(',', row.GetProperty("sessions").EnumerateArray())),
