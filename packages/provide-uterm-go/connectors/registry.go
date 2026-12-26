@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
 // Factory constructs a Connector from a session id, display name and connector
@@ -69,8 +70,8 @@ func Register(name string, factory Factory) {
 }
 
 // Build instantiates a connector by type name, preferring a custom-registered
-// factory over the builtin one. It returns an error for unknown types, mirroring
-// build_connector's ValueError.
+// factory over the builtin one. Whatever it refuses, an unknown type or a config, it
+// refuses for good, as build_connector does with a ValueError: a [transports.SettingsError].
 func Build(sessionID, displayName, connectorType string, config map[string]any) (Connector, error) {
 	registryMu.RLock()
 	factory, ok := registry[connectorType]
@@ -79,9 +80,13 @@ func Build(sessionID, displayName, connectorType string, config map[string]any) 
 		factory, ok = builtin[connectorType]
 	}
 	if !ok {
-		return nil, fmt.Errorf("unsupported connector_type: %s", screen.PyStrRepr(connectorType))
+		return nil, &transports.SettingsError{Err: fmt.Errorf("unsupported connector_type: %s", screen.PyStrRepr(connectorType))}
 	}
-	return factory(sessionID, displayName, config)
+	conn, err := factory(sessionID, displayName, config)
+	if err != nil {
+		return nil, &transports.SettingsError{Err: err}
+	}
+	return conn, nil
 }
 
 // RegisteredTypes returns the sorted set of connector type names Build accepts

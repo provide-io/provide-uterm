@@ -17,7 +17,7 @@ func TestRegistryLiveConnBranches(t *testing.T) {
 	r := newTestRegistry(t)
 	ctx := context.Background()
 
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("start: %v", err)
 	}
 

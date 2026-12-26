@@ -110,7 +110,7 @@ func TestPamCaptureSessionStartsThroughRegistry(t *testing.T) {
 		return false
 	})
 
-	st, err := reg.StartSession(ctx, id)
+	st, err := startSession(ctx, reg, id)
 	if err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}

@@ -33,7 +33,7 @@ import (
 func TestOperatorAnnotationsAreRecorded(t *testing.T) {
 	ctx := context.Background()
 	r, store := recordingRegistry(t)
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -72,7 +72,7 @@ func TestOperatorAnnotationWriteFailureIsAnError(t *testing.T) {
 	r := newTestRegistry(t)
 	r.SetRecording(failingWriteStore{}, nil)
 	r.recCfg.FlushBatchSize = 1
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -623,7 +623,7 @@ func unclosedRegistry(t *testing.T) (*SessionRegistryImpl, *failAfter, *sessionR
 	store := &failAfter{InMemoryStore: recording.NewInMemoryStore()}
 	r := newTestRegistry(t)
 	r.SetRecording(store, nil)
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatal(err)
 	}
 	r.mu.Lock()
@@ -687,7 +687,7 @@ func TestShutdownStopsEverySession(t *testing.T) {
 	ids := append([]string(nil), r.order...)
 	r.mu.Unlock()
 	for _, id := range ids {
-		if _, err := r.StartSession(ctx, id); err != nil {
+		if _, err := startSession(ctx, r, id); err != nil {
 			t.Fatal(err)
 		}
 	}
