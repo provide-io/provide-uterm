@@ -69,7 +69,7 @@ async def disconnect_worker(mgr: ConnectionManager, worker_id: str) -> bool:
             if st is not state or st.worker_ws is None:
                 return False
             ws = st.worker_ws
-            st.worker_ws = None
+            st.detach_worker()
             was_hijacked = st.hijack_session is not None or st.hijack_owner is not None
             st.hijack_session = None
             st.hijack_owner = None
