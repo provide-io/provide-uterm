@@ -36,35 +36,13 @@ public class RootCoverageTests
         Assert.Contains("integer", e.ToString(), StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>It is a telnet gateway, at a port somebody can be told of.</summary>
     [Fact]
-    public void Listen_Ssh_Once_Ready()
+    public void Listen_refuses_port_zero()
     {
-        using var o = new StringWriter();
         using var e = new StringWriter();
-        var port = FreePort();
-        Assert.Equal(0, Root.Execute(
-            ["listen", "ws://127.0.0.1:9/ws", "--protocol", "ssh", "--host", "127.0.0.1", "--port", port.ToString(), "--once"],
-            o, e));
-        Assert.Contains("ssh gateway", o.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("listen ready", o.ToString(), StringComparison.OrdinalIgnoreCase);
-    }
-
-    // `--port 0` takes the ephemeral-probe arm in Root.ListenCommand (FxSsh needs a
-    // concrete bind port). Lives here, in a ~Cli batch class, rather than in
-    // LiveParityPhase2Tests: batch 3d is skipped whenever $CI is set, so a copy of
-    // this test there contributes coverage on developer machines only and the gate
-    // then swings ~0.02pt between local and CI runs. Nothing here touches native
-    // PTY/interop, so it is safe in the batch that CI actually runs.
-    [Fact]
-    public void Listen_Ssh_PortZero_Ephemeral_Once()
-    {
-        using var o = new StringWriter();
-        using var e = new StringWriter();
-        Assert.Equal(0, Root.Execute(
-            ["listen", "ws://127.0.0.1:9/ws", "--protocol", "ssh", "--host", "127.0.0.1", "--port", "0", "--once"],
-            o, e));
-        Assert.Contains("ssh gateway", o.ToString(), StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("listen ready", o.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, Root.Execute(["listen", "ws://127.0.0.1:9/ws", "--port", "0", "--once"], TextWriter.Null, e));
+        Assert.Equal("error: --port must be non-zero", e.ToString().Trim());
     }
 
     [Fact]

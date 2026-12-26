@@ -283,11 +283,11 @@ public sealed partial class ResumeLifecycleIntegrationTests
             },
         });
         Assert.Throws<InvalidOperationException>(() =>
-            hub.Conn.RegisterBrowser("w", new RecordingBrowser(), "viewer", principalSubjectId: "alice"));
+            hub.Conn.RegisterBrowser("w", new RecordingBrowser(), "viewer", principal: "alice"));
 
         // The failed attempt did not keep alice's one allowed connection.
         failTelemetry = false;
-        hub.Conn.RegisterBrowser("w", new RecordingBrowser(), "viewer", principalSubjectId: "alice");
+        hub.Conn.RegisterBrowser("w", new RecordingBrowser(), "viewer", principal: "alice");
     }
 
     [Fact]

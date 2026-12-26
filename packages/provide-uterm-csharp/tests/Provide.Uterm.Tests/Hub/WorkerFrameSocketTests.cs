@@ -26,7 +26,7 @@ public sealed class WorkerFrameSocketTests
     [Theory]
     [InlineData("worker", 19)]
     [InlineData("tunnel_http", 21)]
-    [InlineData("tunnel_control", 8)]
+    [InlineData("tunnel_control", 12)]
     public async Task One_bad_frame_ends_nothing(string section, int count)
     {
         var said = Golden(Corpus, "still_here").GetString()!;
@@ -86,6 +86,50 @@ public sealed class WorkerFrameSocketTests
         }
     }
 
+    /// <summary>The bytes of a character may come in two frames of their channel, and wait until they do.</summary>
+    [Fact]
+    public async Task A_tunnel_shows_the_characters_that_it_was_sent()
+    {
+        await using var s = await C100Server.StartAsync();
+        var number = 0;
+        foreach (var row in Rows(Corpus, "tunnel_data", 23))
+        {
+            var id = $"d{number++}";
+            using var agent = await WorkerAsync(s, $"/tunnel/{id}");
+            while (s.Hub.Registry.Get(id)?.WorkerWs is null) await Task.Delay(5);
+            using var viewer = await s.BrowserAsync(s.AdminToken, id);
+            while (await C100Server.NextMessageAsync(viewer) is { } greeting && !greeting.Contains("\"hijack_state\"", StringComparison.Ordinal)) { }
+            await s.Hub.BrowsersStartedAsync();
+            foreach (var frame in row.GetProperty("frames").EnumerateArray())
+            {
+                var bytes = TunnelCodec.EncodeFrame(
+                    frame.GetProperty("channel").GetByte(), Convert.FromHexString(Text(frame, "hex")!), frame.GetProperty("flags").GetByte());
+                await agent.SendAsync(bytes, WebSocketMessageType.Binary, true, default);
+            }
+
+            var last = "\"worker_disconnected\"";
+            if (row.GetProperty("ends").GetBoolean())
+            {
+                await agent.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, default);
+            }
+            else
+            {
+                last = "\"hijack_state\"";
+                await agent.SendAsync(
+                    TunnelCodec.EncodeFrame(TunnelProtocol.ChannelControl, """{"type":"open","input_mode":"open"}"""u8.ToArray()),
+                    WebSocketMessageType.Binary, true, default);
+            }
+
+            var shown = "";
+            while (await C100Server.NextMessageAsync(viewer) is { } message && !message.Contains(last, StringComparison.Ordinal))
+            {
+                shown += string.Concat(new ControlFrameDecoder().Feed(message).OfType<DataChunk>().Select(chunk => chunk.Data));
+            }
+
+            Assert.Equal((Text(row, "name"), Text(row, "shown")), (Text(row, "name"), shown));
+        }
+    }
+
     private static async Task<ClientWebSocket> WorkerAsync(C100Server s, string path)
     {
         var worker = new ClientWebSocket();
@@ -95,5 +139,7 @@ public sealed class WorkerFrameSocketTests
     }
 
     private static async Task<List<Dictionary<string, object?>>> FramesAsync(ClientWebSocket viewer) =>
-        [.. new ControlFrameDecoder().Feed((await C100Server.NextMessageAsync(viewer))!).OfType<ControlChunk>().Select(one => one.Control)];
+        [.. new ControlFrameDecoder().Feed((await C100Server.NextMessageAsync(viewer))!).Select(chunk => chunk is ControlChunk control
+            ? control.Control
+            : new Dictionary<string, object?> { ["type"] = "term", ["data"] = ((DataChunk)chunk).Data })];
 }

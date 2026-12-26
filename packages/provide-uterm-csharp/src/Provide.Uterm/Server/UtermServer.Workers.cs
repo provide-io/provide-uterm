@@ -83,12 +83,12 @@ public sealed partial class UtermServer
 
     /// <summary>
     /// The connector a session of this kind runs, or null and a session that says why when
-    /// its configuration is none. <c>shell</c> starts no program and reaches nothing; the
-    /// commands are <c>ushell</c>'s, and a <c>pty</c>'s as long as it starts no program either.
+    /// its configuration is none. <c>shell</c> starts no program and reaches nothing. A
+    /// <c>pty</c> is not hosted yet, and says so: it is no other kind of session instead.
     /// </summary>
     private IHostedConnector? HostedConnectorFor(string sessionId, SessionDefinition def)
     {
-        if (!def.ConnectorType.Trim().Equals("shell", StringComparison.OrdinalIgnoreCase))
+        if (def.ConnectorType.Trim().Equals("ushell", StringComparison.OrdinalIgnoreCase))
         {
             return new Shell.UshellConnector(sessionId, new Shell.UshellConnectorConfig
             {
@@ -99,6 +99,11 @@ public sealed partial class UtermServer
 
         try
         {
+            if (!def.ConnectorType.Trim().Equals("shell", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException("this server starts no program for a session: connector_type pty");
+            }
+
             return new ReferenceShellConnector(sessionId, def.DisplayName, def.ConnectorConfig);
         }
         catch (ArgumentException refused)

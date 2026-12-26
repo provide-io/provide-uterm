@@ -8,6 +8,7 @@ using System.Text.Json;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Tests.Coverage100;
 using Provide.Uterm.TunnelClient;
+using Provide.Uterm.Tunnel;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -39,7 +40,7 @@ public sealed class TunnelHttpFrameTests
         var before = server.Hub.Registry.Get("tw")!.Events.Count;
 
         var frame = new TunnelFrame { Channel = TunnelProtocol.ChannelHttp, Payload = Encoding.UTF8.GetBytes(payload) };
-        Assert.True(await server.Server.ProcessTunnelFrameAsync("tw", worker, frame));
+        Assert.True(await server.Server.ProcessTunnelFrameAsync("tw", worker, frame, new TunnelText()));
 
         var events = server.Hub.Registry.Get("tw")!.Events.Skip(before).ToList();
         Assert.Equal(passes ? 1 : 0, events.Count);

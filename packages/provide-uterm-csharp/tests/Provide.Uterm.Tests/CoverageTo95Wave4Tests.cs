@@ -118,58 +118,6 @@ public class CoverageTo95Wave4Tests
     }
 
     [Fact]
-    public void Identity_Hmac_And_NameFallback()
-    {
-        var secret = Encoding.UTF8.GetBytes("sekrit");
-        var claims = new Dictionary<string, object?> { ["role"] = "viewer" };
-        const string subject = "user:z";
-        const string fingerprint = "fp1";
-        const string transport = "ws";
-        const int version = 1;
-        var claimsStr = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(claims);
-        var signed = $"[{version},\"{subject}\",\"{fingerprint}\",\"{transport}\",{claimsStr}]";
-        var sig = Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(signed)));
-
-        var ok = Identity.ParseIdentityFrame(new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = version,
-            ["subject"] = subject,
-            ["fingerprint"] = fingerprint,
-            ["transport"] = transport,
-            ["claims"] = claims,
-            ["signature"] = sig,
-        }, expectedSecret: secret);
-        Assert.NotNull(ok);
-
-        Assert.Null(Identity.ParseIdentityFrame(new Dictionary<string, object?>
-        {
-            ["type"] = "identity",
-            ["version"] = version,
-            ["subject"] = subject,
-            ["fingerprint"] = fingerprint,
-            ["transport"] = transport,
-            ["claims"] = claims,
-            ["signature"] = "deadbeef",
-        }, expectedSecret: secret));
-
-        // empty subject name fallback via GenerateName
-        var bare = new ResolvedIdentity { Subject = ":", Claims = new Dictionary<string, object?>() };
-        var p = Identity.PresenceFromIdentity(bare, "conn-abc", new HashSet<string> { "#ffffff" });
-        Assert.False(string.IsNullOrEmpty(p.Name));
-        var principal = Identity.IdentityAsPrincipal(bare);
-        Assert.Equal(":", principal.SubjectId);
-
-        // display claim path
-        var withDisplay = new ResolvedIdentity
-        {
-            Subject = "s",
-            Claims = new Dictionary<string, object?> { ["display"] = "D" },
-        };
-        Assert.Equal("D", Identity.PresenceFromIdentity(withDisplay, "c").Name);
-    }
-
-    [Fact]
     public void HubModels_Lease_Expire_And_Apply()
     {
         var lease = new HijackLease

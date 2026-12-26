@@ -59,6 +59,8 @@ internal static class GovernanceAnswers
     {
         ["worker_id"] = context.WorkerId,
         ["client_id"] = context.ClientId,
+        ["tenant_id"] = context.TenantId,
+        ["session_tenant_id"] = context.SessionTenantId,
         ["role"] = context.Role,
         ["metadata"] = context.Metadata,
     };

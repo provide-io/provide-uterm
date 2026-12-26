@@ -54,6 +54,7 @@ internal static class SessionLoader
 
         Take<string>(table, "visibility", v => def.Visibility = v);
         Take<string>(table, "owner", v => def.Owner = v);
+        Take<string>(table, "tenant_id", v => def.TenantId = ServerAuth.TenantIds.Configured(v));
         Take<string>(table, "input_mode", v => def.InputMode = v);
         Take<bool>(table, "auto_start", v => def.AutoStart = v);
         Take<bool>(table, "recording_enabled", v => def.RecordingEnabled = v);

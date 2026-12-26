@@ -18,7 +18,15 @@ public interface IPolicySubject
 {
     string SubjectId { get; }
 
+    string? TenantId { get; }
+
     IReadOnlyList<string> Roles { get; }
+
+    /// <summary>
+    /// Whether he has no part in the session, which is public: he sees its terminal, and is
+    /// not told of the people in it.
+    /// </summary>
+    bool OnlyWatches { get; }
 }
 
 // How a policy judges what is typed: line by line, and every command of a line.

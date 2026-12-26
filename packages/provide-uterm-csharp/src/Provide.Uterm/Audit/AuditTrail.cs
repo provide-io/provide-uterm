@@ -39,20 +39,25 @@ public sealed class AuditTrail
     /// <param name="sessionId">The session or tunnel it was done to, if any.</param>
     /// <param name="sourceIp">Where the request came from.</param>
     /// <param name="detail">What else there is to say.</param>
+    /// <param name="tenantId">The tenant of who did it, if any.</param>
+    /// <param name="sessionTenantId">The tenant of the session, if any.</param>
     public void Record(
-        string action, string principal = "", string sessionId = "", string sourceIp = "", IReadOnlyDictionary<string, object?>? detail = null)
+        string action, string principal = "", string sessionId = "", string sourceIp = "", IReadOnlyDictionary<string, object?>? detail = null,
+        string? tenantId = null, string? sessionTenantId = null)
     {
         OnAction(new Dictionary<string, object?>
         {
             ["action"] = action,
             ["principal"] = principal,
+            ["tenant_id"] = tenantId,
             ["session_id"] = sessionId,
+            ["session_tenant_id"] = sessionTenantId,
             ["source_ip"] = sourceIp,
             ["detail"] = detail ?? new Dictionary<string, object?>(),
         });
         try
         {
-            _chain?.Append(action, principal, sessionId, sourceIp, detail);
+            _chain?.Append(action, principal, sessionId, sourceIp, detail, tenantId, sessionTenantId);
         }
         catch (Exception error)
         {
