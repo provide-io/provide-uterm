@@ -115,9 +115,6 @@ func TestDecodeJSONReadsNonFiniteNumbers(t *testing.T) {
 		t.Errorf("%v, %v", body, ok)
 	}
 	r, _ := http.NewRequest("POST", "/", iotest.ErrReader(errors.New("gone"))) //nolint:noctx // never sent
-	if body, ok := anyObject(r); ok || body != nil {
-		t.Errorf("a body cut short: %v, %v", body, ok)
-	}
 	if body, err := typedObject(r); err == nil || body != nil {
 		t.Errorf("a typed body cut short: %v, %v", body, err)
 	}
@@ -125,7 +122,9 @@ func TestDecodeJSONReadsNonFiniteNumbers(t *testing.T) {
 
 func decodeJSONText(text string) (map[string]any, bool) {
 	r, _ := http.NewRequest("POST", "/", strings.NewReader(text)) //nolint:noctx // never sent
-	return anyObject(r)
+	r.Header.Set("Content-Type", "application/json")
+	body, err := typedObject(r)
+	return body, err == nil
 }
 
 func profileServer(t *testing.T) *testServer {
@@ -152,7 +151,7 @@ func TestUnusableRequestsCorpus(t *testing.T) {
 		ts := profileServer(t)
 		ts.reg.add("s1", "alice", "public")
 		if group := "{group}"; strings.Contains(row.Path, group) {
-			created := ts.do("POST", "/api/fanout/groups", `{"worker_ids": ["s1"]}`, adminHeaders())
+			created := ts.do("POST", "/api/fanout/groups", `{"name": "g", "worker_ids": ["s1"]}`, adminHeaders())
 			id, _ := decode(t, created.Body.Bytes())["group_id"].(string)
 			row.Path = strings.Replace(row.Path, group, id, 1)
 		}
@@ -216,7 +215,8 @@ func TestFanoutMalformedBodyCorpus(t *testing.T) {
 	}
 	decodeCorpus(t, "fanout_routes", "malformed_body", &answers)
 	ts := newTestServer(t, nil)
-	created := decode(t, ts.do("POST", "/api/fanout/groups", `{"name": "g"}`, adminHeaders()).Body.Bytes())
+	ts.reg.add("future", "alice", "public")
+	created := decode(t, ts.do("POST", "/api/fanout/groups", `{"name": "g", "worker_ids": ["future"]}`, adminHeaders()).Body.Bytes())
 	group := "/api/fanout/groups/" + created["group_id"].(string)
 	paths := map[string]string{"create": "/api/fanout/groups", "send": group + "/send", "grant": group + "/grants"}
 	if len(answers) != len(paths) {
@@ -240,11 +240,11 @@ func TestFanoutGroupKeepsItsFields(t *testing.T) {
 			Name: "x", WorkerIDs: []string{"s1"}, Mode: "sequential", StopOnFirstError: true, ErrorPattern: "E",
 			QuiesceMS: 1, MaxResponseMS: 2, DivergenceThreshold: 0.5,
 		},
-		`{"error_pattern": null, "quiesce_ms": null, "max_response_ms": null, "divergence_threshold": null}`: {
-			WorkerIDs: []string{}, Mode: "parallel", QuiesceMS: 500, MaxResponseMS: 10_000, DivergenceThreshold: 0.8,
+		`{"name": "g", "worker_ids": ["s1"], "error_pattern": null, "quiesce_ms": null, "max_response_ms": null, "divergence_threshold": null}`: {
+			Name: "g", WorkerIDs: []string{"s1"}, Mode: "parallel", QuiesceMS: 500, MaxResponseMS: 10_000, DivergenceThreshold: 0.8,
 		},
-		`{"quiesce_ms": 0, "max_response_ms": 0, "divergence_threshold": 0}`: {
-			WorkerIDs: []string{}, Mode: "parallel",
+		`{"name": "g", "worker_ids": ["s1"], "quiesce_ms": 0, "max_response_ms": 0, "divergence_threshold": 0}`: {
+			Name: "g", WorkerIDs: []string{"s1"}, Mode: "parallel",
 		},
 	} {
 		fields, ok := decodeJSONText(body)

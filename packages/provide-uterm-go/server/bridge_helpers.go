@@ -8,9 +8,10 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"math"
 	"net/http"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // newHijackID returns a UUIDv4-format id (matching the ^[0-9a-f\-]{1,64}$
@@ -24,9 +25,6 @@ func newHijackID() string {
 	s := hex.EncodeToString(b[:])
 	return s[0:8] + "-" + s[8:12] + "-" + s[12:16] + "-" + s[16:20] + "-" + s[20:32]
 }
-
-// hubClampLease clamps a lease to the hub's accepted range.
-func hubClampLease(leaseS int) int { return hub.ClampLease(leaseS) }
 
 // controlMsg builds a worker control frame ({"type":"control","action":...}).
 func controlMsg(action, owner string, leaseS int, ts float64, hijackID string) map[string]any {
@@ -57,19 +55,21 @@ func acquireErrorMessage(kind string) string {
 	}
 }
 
-// intField reads an int-ish JSON field with a default.
-func intField(m map[string]any, k string, def int) int {
-	if m == nil {
-		return def
-	}
-	switch v := m[k].(type) {
+// readCoordinate reads a place on a console: a whole number, which may be spelled as
+// text, and 0 for anything else. Port of routes/rest_gui._int_field.
+func readCoordinate(body map[string]any, key string) int {
+	switch v := body[key].(type) {
 	case float64:
-		return int(v)
-	case int:
-		return v
-	default:
-		return def
+		if v == math.Trunc(v) {
+			return int(v)
+		}
+	case string:
+		number, pointed, _ := serverconfig.ReadInt(v)
+		if !pointed {
+			return number
+		}
 	}
+	return 0
 }
 
 // outputPolicyUnavailable answers a read whose output policy could not be

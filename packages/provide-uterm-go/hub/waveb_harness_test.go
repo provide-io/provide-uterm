@@ -125,11 +125,17 @@ func (w *fakeWorkerWS) last() string {
 // fakeTunnelWS is a worker socket that speaks the binary tunnel protocol.
 type fakeTunnelWS struct {
 	mu          sync.Mutex
+	texts       []string
 	inputs      []string
 	httpControl []map[string]any
 }
 
-func (t *fakeTunnelWS) SendText(context.Context, string) error { return nil }
+func (t *fakeTunnelWS) SendText(_ context.Context, text string) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.texts = append(t.texts, text)
+	return nil
+}
 
 func (t *fakeTunnelWS) SendInput(_ context.Context, data string) error {
 	t.mu.Lock()

@@ -142,7 +142,7 @@ public sealed class ServerIntegrationSecurityGoldenTests
             // The recorder's session stopped long ago, and is in a group.
             await SendAsync(http, "POST", "/api/sessions/s1/disconnect");
             clock.SetWall(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 3600);
-            var (_, group) = await SendAsync(http, "POST", "/api/fanout/groups", """{"worker_ids": ["s1"]}""");
+            var (_, group) = await SendAsync(http, "POST", "/api/fanout/groups", """{"worker_ids": ["s1"], "name": "g"}""");
             var path = Text(row, "path")!.Replace("{group}", group.GetProperty("group_id").GetString());
             // A key belongs to its creator's tenant, and there is none for an admin without one.
             using var ofTenant = s.Http(s.TokenFor("admin", "acme", "admin"));

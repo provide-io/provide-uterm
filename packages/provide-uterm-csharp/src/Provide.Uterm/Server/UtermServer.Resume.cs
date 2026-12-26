@@ -46,8 +46,8 @@ public sealed partial class UtermServer
 
     /// <summary>
     /// Restore what the token of a lost connection stood for. A refusal is for the log: the
-    /// peer is not told, as it may be guessing tokens, and whoever may not use a token does
-    /// not spoil it for its owner.
+    /// peer is not told, as it may be guessing tokens. Whoever the token was given to keeps it
+    /// when it is refused, and loses it when anybody else shows it.
     /// </summary>
     private async Task ResumeBrowserAsync(
         string workerId, BrowserWsConn conn, Dictionary<string, object?> frame, CancellationToken ct)
@@ -57,14 +57,14 @@ public sealed partial class UtermServer
         if (refusal is null)
         {
             // The new token comes first, and of several browsers with the same old one a single one wins.
-            var renewed = _resumeTokens.Mint(workerId, role);
-            if (_resumeTokens.Consume(token) is not null)
+            var renewed = await _resumeTokens.MintAsync(workerId, role, conn.Holder).ConfigureAwait(false);
+            if (await _resumeTokens.ConsumeAsync(token).ConfigureAwait(false) is not null)
             {
                 await WelcomeBackAsync(workerId, conn, role, renewed, reclaimed, ct).ConfigureAwait(false);
                 return;
             }
 
-            _resumeTokens.Revoke(renewed);
+            await _resumeTokens.RevokeAsync(renewed).ConfigureAwait(false);
             refusal = "token_invalid";
             if (reclaimed)
             {
@@ -81,12 +81,20 @@ public sealed partial class UtermServer
         string workerId, BrowserWsConn conn, string token, CancellationToken ct)
     {
         if (token.Length == 0) return ("", false, "token_malformed");
-        if (_resumeTokens.Find(token) is { } waited && waited.WorkerId == workerId && CurrentResumeToken(conn) != token)
+        var shown = await _resumeTokens.FindAsync(token).ConfigureAwait(false);
+        if (shown is not null && shown.Holder != conn.Holder)
+        {
+            // They have seen it: from now on it is good for nobody.
+            await _resumeTokens.RevokeAsync(token).ConfigureAwait(false);
+            return ("", false, "another_holder");
+        }
+
+        if (shown is not null && shown.WorkerId == workerId && CurrentResumeToken(conn) != token)
         {
             try
             {
                 // The old connection's clean-up writes down whether it held the hijack.
-                await waited.Detached.Task.WaitAsync(ResumeDetachTimeout, ct).ConfigureAwait(false);
+                await shown.Detached.Task.WaitAsync(ResumeDetachTimeout, ct).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
@@ -94,11 +102,13 @@ public sealed partial class UtermServer
             }
         }
 
-        if (_resumeTokens.Find(token) is not { } session || session.WorkerId != workerId) return ("", false, "token_invalid");
+        if (await _resumeTokens.FindAsync(token).ConfigureAwait(false) is not { } session || session.WorkerId != workerId) return ("", false, "token_invalid");
 
-        // A session made since under the same id is not the one the token is of.
+        // A session made since under the same id is not the one the token is of. One of the
+        // configuration is the same as before a restart, though it was made anew with this server.
         if (!_deps.Registry.TryGetStatus(workerId, out var status)
-            || DateTimeOffset.Parse(status.CreatedAt, CultureInfo.InvariantCulture) > session.IssuedAt)
+            || (status.CreatedAt != _configuredAt.GetValueOrDefault(workerId)
+                && DateTimeOffset.Parse(status.CreatedAt, CultureInfo.InvariantCulture) > session.IssuedAt))
         {
             return ("", false, "session_gone");
         }
@@ -134,7 +144,7 @@ public sealed partial class UtermServer
     {
         conn.Role = role;
         _deps.Hub.Conn.SetBrowserRole(workerId, conn, role);
-        BindResumeToken(conn, token);
+        await BindResumeTokenAsync(conn, token).ConfigureAwait(false);
         var hello = BrowserHello(workerId, role, _deps.Hub.Conn.GetBrowserState(workerId, conn), token);
         hello["resumed"] = true;
         await conn.SendTextAsync(ControlChannelCodec.EncodeControlFrame(hello), ct).ConfigureAwait(false);

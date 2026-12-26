@@ -10,6 +10,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
@@ -45,8 +46,8 @@ func TestMigrateBootstrapsSchema(t *testing.T) {
 			t.Fatalf("missing table %q", want)
 		}
 	}
-	if got := schemaVersions(t, path); len(got) != 3 || got[0] != 1 || got[1] != 2 || got[2] != 3 {
-		t.Fatalf("versions = %v, want [1 2 3]", got)
+	if got := schemaVersions(t, path); !slices.Equal(got, []int{1, 2, 3, 4, 5}) {
+		t.Fatalf("versions = %v, want [1 2 3 4 5]", got)
 	}
 }
 
@@ -57,8 +58,8 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	if err := e.Migrate(context.Background()); err != nil {
 		t.Fatalf("second migrate: %v", err)
 	}
-	if got := schemaVersions(t, path); len(got) != 3 {
-		t.Fatalf("versions after re-migrate = %v, want [1 2 3]", got)
+	if got := schemaVersions(t, path); len(got) != 5 {
+		t.Fatalf("versions after re-migrate = %v, want [1 2 3 4 5]", got)
 	}
 }
 
@@ -122,8 +123,8 @@ func TestMigrateV1ForwardToV2(t *testing.T) {
 		t.Fatalf("audit head after forward-migrate = %+v", head)
 	}
 	_ = e.Close(context.Background())
-	if got := schemaVersions(t, path); len(got) != 3 || got[0] != 1 || got[1] != 2 || got[2] != 3 {
-		t.Fatalf("versions = %v, want [1 2 3]", got)
+	if got := schemaVersions(t, path); !slices.Equal(got, []int{1, 2, 3, 4, 5}) {
+		t.Fatalf("versions = %v, want [1 2 3 4 5]", got)
 	}
 	names := tableNames(t, path)
 	if !names["cp_audit_head"] {

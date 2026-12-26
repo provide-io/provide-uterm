@@ -90,7 +90,7 @@ func cleanPath(value, fallback string) string {
 // deriveServerURL ports ServerBindConfig._derive_public_base_url.
 func deriveServerURL(s *ServerBindConfig) {
 	if s.PublicBaseURL == "" {
-		s.PublicBaseURL = fmt.Sprintf("http://%s:%d", s.Host, s.Port)
+		s.AssumePublicBaseURL(s.ListensAt("http"))
 	}
 }
 
@@ -151,9 +151,8 @@ func validateAuth(a *AuthConfig) error {
 	if !inSet(a.IdentityProvider, "local", "webhook") {
 		return literalError("auth.identity_provider", "local", "webhook")
 	}
-	if a.RequireUpstreamProxySecret && strings.TrimSpace(ptrOr(a.UpstreamProxySecret)) == "" {
-		return fmt.Errorf(
-			"auth.upstream_proxy_secret is required when auth.require_upstream_proxy_secret=True") // pragma: allowlist secret
+	if err := validateGateways(a); err != nil {
+		return err
 	}
 	if err := requireSecureURL(a.WebhookIDPURL, "auth.webhook_idp_url"); err != nil {
 		return err

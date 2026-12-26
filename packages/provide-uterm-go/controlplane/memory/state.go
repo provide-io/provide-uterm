@@ -5,7 +5,11 @@
 
 package memory
 
-import cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
+import (
+	"maps"
+
+	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
+)
 
 // SessionTokenKey is the composite (session_id, token_kind) key. Comparable, so
 // it is usable as a map key — mirrors the Python tuple key.
@@ -15,7 +19,7 @@ type SessionTokenKey struct {
 }
 
 // State is the shared mutable control-plane state. Port of
-// control.plane.memory.transaction.MemoryState. The six tables are keyed
+// control.plane.memory.transaction.MemoryState. The tables are keyed
 // exactly as the Python dicts; audit_head is tracked separately (non-durable)
 // and is not part of transaction snapshots.
 type State struct {
@@ -25,6 +29,7 @@ type State struct {
 	Approvals        map[string]cp.ApprovalRecord
 	Leases           map[string]cp.LeaseRecord
 	GraphicalTargets map[string]cp.GraphicalTargetRecord
+	SSHKeys          map[string]cp.SSHKeyRecord
 	// AuditHead is the latest audit-chain head; nil until first set. Non-durable.
 	AuditHead *cp.AuditHead
 }
@@ -38,40 +43,23 @@ func newState() *State {
 		Approvals:        map[string]cp.ApprovalRecord{},
 		Leases:           map[string]cp.LeaseRecord{},
 		GraphicalTargets: map[string]cp.GraphicalTargetRecord{},
+		SSHKeys:          map[string]cp.SSHKeyRecord{},
 	}
 }
 
-// copyTables returns a copy of the five tables (not audit_head). Port of
+// copyTables returns a copy of the tables (not audit_head). Port of
 // control.plane.memory.transaction._copy_state, which likewise omits
 // audit_head from transaction snapshots.
 func (s *State) copyTables() *State {
-	out := &State{
-		SessionTokens:    make(map[SessionTokenKey]cp.SessionTokenRecord, len(s.SessionTokens)),
-		ResumeTokens:     make(map[string]cp.ResumeTokenRecord, len(s.ResumeTokens)),
-		Sessions:         make(map[string]cp.SessionRecord, len(s.Sessions)),
-		Approvals:        make(map[string]cp.ApprovalRecord, len(s.Approvals)),
-		Leases:           make(map[string]cp.LeaseRecord, len(s.Leases)),
-		GraphicalTargets: make(map[string]cp.GraphicalTargetRecord, len(s.GraphicalTargets)),
+	return &State{
+		SessionTokens:    maps.Clone(s.SessionTokens),
+		ResumeTokens:     maps.Clone(s.ResumeTokens),
+		Sessions:         maps.Clone(s.Sessions),
+		Approvals:        maps.Clone(s.Approvals),
+		Leases:           maps.Clone(s.Leases),
+		GraphicalTargets: maps.Clone(s.GraphicalTargets),
+		SSHKeys:          maps.Clone(s.SSHKeys),
 	}
-	for k, v := range s.SessionTokens {
-		out.SessionTokens[k] = v
-	}
-	for k, v := range s.ResumeTokens {
-		out.ResumeTokens[k] = v
-	}
-	for k, v := range s.Sessions {
-		out.Sessions[k] = v
-	}
-	for k, v := range s.Approvals {
-		out.Approvals[k] = v
-	}
-	for k, v := range s.Leases {
-		out.Leases[k] = v
-	}
-	for k, v := range s.GraphicalTargets {
-		out.GraphicalTargets[k] = v
-	}
-	return out
 }
 
 // equalOpt reports whether two optional map values are value-equal, treating

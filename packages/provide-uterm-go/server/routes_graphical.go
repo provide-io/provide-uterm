@@ -39,7 +39,7 @@ func (s *Server) registerGraphicalTargetRoutes(mux *routetable.Table) {
 func (s *Server) resolveGraphicalScope(
 	w http.ResponseWriter, r *http.Request, capability string,
 ) (graphical.Scope, *serverauth.Principal, bool) {
-	p := s.resolvePrincipal(r)
+	p := principalOf(r)
 	if !s.deps.Authz.HasCapability(p, capability) {
 		detailError(w, http.StatusForbidden, "graphical target access denied")
 		return graphical.Scope{}, nil, false
@@ -123,15 +123,20 @@ func (s *Server) handleGetGraphicalTarget(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, target.PublicCopy())
 }
 
+func graphicalBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	return objectBody(w, r, func() {
+		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, bodyInvalid)
+	})
+}
+
 func (s *Server) handleCreateGraphicalTarget(w http.ResponseWriter, r *http.Request) {
 	scope, p, ok := s.resolveGraphicalScope(w, r, "graphical.target.manage")
 	if !ok {
 		return
 	}
 
-	body, valid := anyObject(r)
-	if !valid {
-		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, "invalid request body")
+	body, ok := graphicalBody(w, r)
+	if !ok {
 		return
 	}
 	if !graphicalKeysAllowed(body) {
@@ -181,9 +186,8 @@ func (s *Server) handleUpdateGraphicalTarget(w http.ResponseWriter, r *http.Requ
 	}
 	targetID := r.PathValue("target_id")
 
-	body, valid := anyObject(r)
-	if !valid {
-		graphicalError(w, http.StatusUnprocessableEntity, graphical.ErrInvalidPayload, "invalid request body")
+	body, ok := graphicalBody(w, r)
+	if !ok {
 		return
 	}
 	if !graphicalKeysAllowed(body) {

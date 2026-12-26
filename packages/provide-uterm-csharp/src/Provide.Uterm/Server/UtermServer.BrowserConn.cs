@@ -16,9 +16,9 @@ public sealed partial class UtermServer
     // The browsers of each session that has some, under a lock of its own.
     private readonly Dictionary<string, SessionPace> _paces = new(StringComparer.Ordinal);
 
-    private BrowserConn OpenBrowserConn(string workerId, WebSocket ws, Principal principal, string role, bool onlyWatches)
+    private BrowserConn OpenBrowserConn(string workerId, WebSocket ws, Principal principal, string role, bool onlyWatches, string linkToken)
     {
-        var conn = new BrowserConn(ws, principal) { Role = role, OnlyWatches = onlyWatches };
+        var conn = new BrowserConn(ws, principal) { Role = role, OnlyWatches = onlyWatches, Holder = ResumeTokenStore.HolderOf(principal, linkToken) };
         lock (_paces)
         {
             if (!_paces.TryGetValue(workerId, out var pace)) _paces[workerId] = pace = new SessionPace();

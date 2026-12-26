@@ -9,10 +9,13 @@
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use serde_json::Value;
 use tokio::task::JoinHandle;
 
-use super::lock;
-use crate::capturestate::{CaptureStateStore, LoginIdentity, RestoredScreen};
+use super::{info, lock, warn, Inner};
+use crate::capturestate::{
+    login_identity, CaptureRecord, CaptureStateStore, LoginIdentity, RestoredScreen,
+};
 use crate::connectors::Connector;
 use crate::defaults::RECORDED_SCREEN_SETTLE_S;
 use crate::hub::SharedClock;
@@ -43,6 +46,61 @@ impl State {
         let rested = |at: f64| now - at >= SCREEN_SAVE_INTERVAL_S;
         let quiet = now - self.last_output_at >= RECORDED_SCREEN_SETTLE_S;
         self.last_saved_at.is_none_or(rested) && (quiet || rested(since))
+    }
+}
+
+impl Inner {
+    /// Has a session go on whose login outlived the server.
+    pub(super) fn restore(
+        &self,
+        store: &CaptureStateStore,
+        pam: &PamConfig,
+        record: CaptureRecord,
+    ) {
+        let id = record.session_id().to_owned();
+        let socket = record.definition.connector_config.get("socket_path");
+        let socket = socket.and_then(Value::as_str).unwrap_or_default();
+        if !socket_confined(pam, socket) {
+            warn(&format!(
+                "capture_state_restore_refused session_id={id} reason=socket_not_confined"
+            ));
+            store.end_record(&record);
+        } else if !login_identity(&id).is_some_and(login_alive) {
+            info(&format!("capture_state_login_gone session_id={id}"));
+            store.end_record(&record);
+        } else if self.adopt(store, record) {
+            info(&format!("capture_state_restored session_id={id}"));
+        }
+    }
+
+    /// Puts a restored session among the others. `false` leaves its record for
+    /// the next start: its id is taken, or there is no more room.
+    pub(super) fn adopt(&self, store: &CaptureStateStore, record: CaptureRecord) -> bool {
+        let id = record.session_id().to_owned();
+        let mut sessions = lock(&self.sessions);
+        if sessions.entries.contains_key(&id) || sessions.reserved.contains_key(&id) {
+            return false;
+        }
+        if sessions.entries.len() >= self.max_sessions {
+            warn(&format!(
+                "capture_state_restore_skipped session_id={id} reason=session_limit"
+            ));
+            return false;
+        }
+        let definition = record.definition.clone();
+        store.adopt(record);
+        match self.entry(definition) {
+            Ok(entry) => {
+                sessions.entries.insert(id, Arc::new(entry));
+                true
+            }
+            Err(error) => {
+                warn(&format!(
+                    "capture_state_restore_skipped session_id={id} reason={error}"
+                ));
+                false
+            }
+        }
     }
 }
 

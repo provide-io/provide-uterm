@@ -260,9 +260,9 @@ func TestReplaceBrowserResumeTokenRevokesTheSupersededToken(t *testing.T) {
 	store := NewInMemoryResumeStore(nil, nil)
 	h, _ := newTestHub(t, func(cfg *TermHubConfig) { cfg.ResumeStore = store })
 	ws := newBrowserWS("b")
-	first, err := store.Create(bg(), "w", "admin", 300)
+	first, err := store.Create(bg(), "w", "admin", 300, "")
 	mustTrue(t, err == nil, "create first token")
-	second, err := store.Create(bg(), "w", "admin", 300)
+	second, err := store.Create(bg(), "w", "admin", 300, "")
 	mustTrue(t, err == nil, "create second token")
 
 	mustTrue(t, h.ReplaceBrowserResumeToken(bg(), ws, first) == nil, "bind first token")
@@ -396,7 +396,7 @@ func TestRemoveDeadBrowsersDetachesResumeToken(t *testing.T) {
 	registerWorkerState(h, "w", &fakeWorkerWS{})
 	ws := newBrowserWS("b")
 	registerActiveBrowser(t, h, "w", ws, "admin")
-	token, err := store.Create(bg(), "w", "admin", 300)
+	token, err := store.Create(bg(), "w", "admin", 300, "")
 	mustTrue(t, err == nil, "create token")
 	mustTrue(t, h.ReplaceBrowserResumeToken(bg(), ws, token) == nil, "bind token")
 
@@ -432,17 +432,4 @@ func TestTryAcquireRestHijackCancelledWhileWaiting(t *testing.T) {
 	ok, _, err := h.TryAcquireRestHijack(cancelledCtx(), "w", "op", 60, "hj", clk.Monotonic(), nil)
 	mustFalse(t, ok, "acquired on a cancelled context")
 	mustTrue(t, errors.Is(err, context.Canceled), "expected context.Canceled")
-}
-
-func TestTryAcquireRestHijackRefusesTunnelWorker(t *testing.T) {
-	h, clk := newTestHub(t, nil)
-	st := registerWorkerState(h, "w", &fakeTunnelWS{})
-	h.lock.Lock()
-	st.IsTunnelWorker = true
-	h.lock.Unlock()
-
-	ok, reason, err := h.TryAcquireRestHijack(bg(), "w", "op", 60, "hj", clk.Monotonic(), nil)
-	mustTrue(t, err == nil, "unexpected error")
-	mustFalse(t, ok, "tunnel worker accepted a REST hijack")
-	mustEqual(t, reason, OwnedInputUnsupported, "reason")
 }

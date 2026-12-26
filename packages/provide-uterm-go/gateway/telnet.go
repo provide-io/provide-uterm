@@ -15,6 +15,17 @@ import (
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/colors"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
+)
+
+// What a text of the upstream can be turned into for the client. An upstream that is
+// transparent for bytes sends each as the character of its number: that is Latin1. One
+// that sends real text wants what the terminals of its clients decode: CP437. What
+// neither has is a question mark.
+const (
+	Latin1 = "latin-1"
+	CP437  = "cp437"
 )
 
 // TelnetWsGateway is a raw-TCP (telnet) listener that proxies each inbound
@@ -24,6 +35,8 @@ type TelnetWsGateway struct {
 	WSURL string
 	// ColorMode is the ANSI color downgrade applied to upstream output.
 	ColorMode colors.ColorMode
+	// TextEncoding is CP437, or else Latin1.
+	TextEncoding string
 	// IacNegotiate enables RFC 1091 TTYPE / RFC 1572 NEW-ENVIRON negotiation to
 	// derive a color palette forwarded upstream as ?colormode=.
 	IacNegotiate bool
@@ -92,11 +105,16 @@ func (g *TelnetWsGateway) handleConn(ctx context.Context, conn net.Conn) {
 		return stripIAC(data), nil
 	}
 
+	encode := controlchannel.ChannelStrToBytes
+	if g.TextEncoding == CP437 {
+		encode = screen.EncodeCP437
+	}
 	drive(ctx, driveParams{
 		wsURL:          wsURL,
 		tlsConfig:      g.TLSConfig,
 		client:         conn,
 		readTransform:  readTransform,
+		encode:         encode,
 		writeTransform: telnetWriteTransform(g.ColorMode),
 		showReconnect: func() {
 			_, _ = conn.Write([]byte("\x1b7\x1b[999;1H\x1b[2;36m* reconnecting...\x1b[0m\x1b8"))

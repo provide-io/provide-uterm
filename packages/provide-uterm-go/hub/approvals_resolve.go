@@ -64,7 +64,7 @@ func (h *TermHub) HoldBrowserInput(ws BrowserConn, data string) (tooLong bool) {
 	h.lock.Lock()
 	defer h.lock.Unlock()
 	newHold := h.holdBuffers[ws] + data
-	if len(newHold) > h.maxBufferChars {
+	if runeLen(newHold) > h.maxBufferChars {
 		return true
 	}
 	h.holdBuffers[ws] = newHold
@@ -82,7 +82,7 @@ func (h *TermHub) TryHoldBrowserInput(ws BrowserConn, data string) (held, tooLon
 		return false, false
 	}
 	newHold := h.holdBuffers[ws] + data
-	if len(newHold) > h.maxBufferChars {
+	if runeLen(newHold) > h.maxBufferChars {
 		return true, true
 	}
 	h.holdBuffers[ws] = newHold

@@ -72,6 +72,22 @@ type GraphicalTargetStore interface {
 	DeleteGraphicalTarget(ctx context.Context, targetID string) (bool, error)
 }
 
+// SSHKeyStore persists the SSH keys that people log in with through a gateway. Port of
+// control.plane.ssh_key.store.SshKeyStore. Whose keys somebody may see is not asked here.
+type SSHKeyStore interface {
+	// AddSSHKey reports false for a key that is there already.
+	AddSSHKey(ctx context.Context, rec SSHKeyRecord) (bool, error)
+	// UpdateSSHKey writes the role and the two times, which are all that changes.
+	UpdateSSHKey(ctx context.Context, rec SSHKeyRecord) (bool, error)
+	GetSSHKey(ctx context.Context, fingerprint string) (*SSHKeyRecord, error)
+	// ListSSHKeys are the keys of one tenant, or of those without one; only those of
+	// subjectID unless that is empty. The oldest first, as everywhere here.
+	ListSSHKeys(ctx context.Context, tenantID NullString, subjectID string) ([]SSHKeyRecord, error)
+	ListEverySSHKey(ctx context.Context) ([]SSHKeyRecord, error)
+	CountSSHKeys(ctx context.Context) (int, error)
+	DeleteSSHKey(ctx context.Context, fingerprint string) (bool, error)
+}
+
 // Engine is a control-plane backend. Port of the control.plane.bootstrap.
 // ControlPlane protocol plus the store-factory methods the concrete engines
 // expose. The store-factory methods take a Tx obtained from Begin; passing a Tx
@@ -100,4 +116,5 @@ type Engine interface {
 	ApprovalStore(tx Tx) ApprovalStore
 	LeaseStore(tx Tx) LeaseStore
 	GraphicalTargetStore(tx Tx) GraphicalTargetStore
+	SSHKeyStore(tx Tx) SSHKeyStore
 }

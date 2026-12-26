@@ -31,9 +31,16 @@ func settingError(at string, why InputError) error { return fmt.Errorf("%s: %w",
 func setFields(dst reflect.Value, values map[string]any, at string) error {
 	unknown := maps.Clone(values)
 	for i := range dst.NumField() {
-		name := dst.Type().Field(i).Tag.Get("json")
+		field := dst.Type().Field(i)
+		if !field.IsExported() {
+			continue
+		}
+		name := field.Tag.Get("json")
 		value, given := values[name]
 		if !given {
+			if field.Tag.Get("required") != "" {
+				return settingError(at+name, "Field required")
+			}
 			continue
 		}
 		delete(unknown, name)
@@ -95,7 +102,7 @@ func setValue(dst reflect.Value, value any, at string) error {
 		}
 		dst.SetFloat(number)
 	default: // The integers. There is no setting of another kind.
-		number, why := laxInt(value)
+		number, why := LaxInt(value)
 		if why != "" {
 			return settingError(at, why)
 		}
@@ -131,8 +138,8 @@ func ReadInt(text string) (number int, pointed, ok bool) {
 	return number, parts[2] != "", err == nil
 }
 
-// laxInt reads a whole number: also from a text, and 1 and 0 from a boolean.
-func laxInt(value any) (int64, InputError) {
+// LaxInt reads a whole number: also from a text, and 1 and 0 from a boolean.
+func LaxInt(value any) (int64, InputError) {
 	switch v := value.(type) {
 	case int:
 		return int64(v), ""
@@ -160,7 +167,7 @@ func laxInt(value any) (int64, InputError) {
 	return 0, "Input should be a valid integer"
 }
 
-// laxFloat reads a number as laxInt does. One that is not finite is refused:
+// laxFloat reads a number as LaxInt does. One that is not finite is refused:
 // what these are is seconds and rates.
 func laxFloat(value any) (float64, InputError) {
 	number := 0.0
@@ -174,7 +181,7 @@ func laxFloat(value any) (float64, InputError) {
 		}
 		number = parsed
 	default:
-		whole, why := laxInt(value)
+		whole, why := LaxInt(value)
 		if why != "" {
 			return 0, "Input should be a valid number"
 		}

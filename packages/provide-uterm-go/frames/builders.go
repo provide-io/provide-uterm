@@ -144,18 +144,6 @@ func MakeHelloFrameWithDefaults() HelloFrame {
 	return h
 }
 
-// NewIdentityFrame builds an IdentityFrame for subject with the Pydantic
-// field defaults applied: version=1, fingerprint="", transport="ssh".
-func NewIdentityFrame(subject string) IdentityFrame {
-	return IdentityFrame{
-		Type:        TypeIdentity,
-		Version:     IdentityDefaultVersion,
-		Subject:     subject,
-		Fingerprint: IdentityDefaultFingerprint,
-		Transport:   IdentityDefaultTransport,
-	}
-}
-
 // CoerceWorkerStatusFrame mirrors coerce_worker_status_frame(payload): it
 // copies the payload into a StatusFrame, defaulting "type" to "status" and
 // "ts" to time.Now() when absent. A string "type" and a numeric "ts"

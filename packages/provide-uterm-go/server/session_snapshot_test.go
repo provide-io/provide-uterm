@@ -140,6 +140,65 @@ func TestQueryIntCorpus(t *testing.T) {
 	}
 }
 
+// A text is measured in characters, and in the words of the same corpus.
+func TestQueryTextCorpus(t *testing.T) {
+	var rows []struct {
+		Input string
+		Error map[string]any
+	}
+	decodeCorpus(t, "query_params", "str_max_100", &rows)
+	if len(rows) == 0 {
+		t.Fatal("there are no rows")
+	}
+	for _, row := range rows {
+		if fault := throughJSON(t, queryTextFault(row.Input, 100)); !reflect.DeepEqual(fault, row.Error) {
+			t.Errorf("%q: %v, want %v", row.Input, fault, row.Error)
+		}
+	}
+}
+
+// What a query names is refused out of its range, on every route that takes it.
+func TestAQueryOutOfRangeIsRefused(t *testing.T) {
+	ts := newTestServer(t, nil)
+	ts.setupWorker(t, "w1")
+	lease := "/worker/w1/hijack/" + acquireLease(t, ts, "w1", adminHeaders())
+	const session = "/api/sessions/w1/"
+	tooLong := func(count int) string { return strings.Repeat("%C3%A9", count) }
+	for query, wanted := range map[string]int{
+		lease + "/snapshot?wait_ms=49":                       422,
+		lease + "/snapshot?wait_ms=10001":                    422,
+		lease + "/snapshot?wait_ms=50":                       200,
+		lease + "/events?after_seq=-1":                       422,
+		lease + "/events?limit=0":                            422,
+		lease + "/events?limit=2001":                         422,
+		lease + "/events?after_seq=0&limit=2000":             200,
+		"/api/sessions?limit=0":                              422,
+		"/api/sessions?limit=201":                            422,
+		"/api/sessions?offset=-1":                            422,
+		"/api/sessions?offset=99999999999999999999":          200,
+		"/api/sessions?limit=200&q=" + tooLong(200):          200,
+		"/api/sessions?q=" + tooLong(201):                    422,
+		session + "events?limit=0":                           422,
+		session + "events?limit=501":                         422,
+		session + "events?limit=ten":                         422,
+		session + "events?limit=500":                         200,
+		session + "events/watch?timeout_ms=99":               422,
+		session + "events/watch?timeout_ms=30001":            422,
+		session + "events/watch?max_events=0":                422,
+		session + "events/watch?max_events=201":              422,
+		session + "events/watch?event_types=" + tooLong(501): 422,
+		session + "events/watch?pattern=" + tooLong(201):     422,
+		session + "events/watch?timeout_ms=100&max_events=1": 200,
+		session + "recording/entries?limit=501":              422,
+		session + "recording/entries?offset=-1":              422,
+		session + "recording/entries?event=" + tooLong(101):  422,
+	} {
+		if rec := ts.do("GET", query, "", adminHeaders()); rec.Code != wanted {
+			t.Errorf("%.80s: %d %.200s, want %d", query, rec.Code, rec.Body, wanted)
+		}
+	}
+}
+
 func throughJSON(t *testing.T, value any) (out map[string]any) {
 	t.Helper()
 	raw, err := json.Marshal(value)

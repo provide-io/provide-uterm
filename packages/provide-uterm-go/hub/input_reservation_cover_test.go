@@ -234,7 +234,7 @@ func TestSendRESTOwnedInputRejectsUnsupportedTunnelMessage(t *testing.T) {
 	result, err := h.SendRESTOwnedInput(bg(), "w", "hj", map[string]any{"type": "resize", "cols": 80})
 	mustTrue(t, err == nil, "an unsupported message is not an error")
 	mustFalse(t, result.Sent, "resize accepted by a tunnel worker")
-	mustEqual(t, result.Reason, OwnedInputUnsupported, "reason")
+	mustEqual(t, result.Reason, TunnelNotStepped, "reason")
 
 	// The supported types still route over the tunnel side channels.
 	result, err = h.SendRESTOwnedInput(bg(), "w", "hj", inputMsg("ls\n"))

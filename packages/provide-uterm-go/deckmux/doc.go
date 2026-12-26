@@ -32,6 +32,5 @@
 //	protocol.go  ← _protocol.py  message constants + wire builders
 //	presence.go  ← _presence.py  UserPresence + PresenceStore
 //	transfer.go  ← _transfer.py  TransferManager (control transfer + queue)
-//	identity.go  ← _identity.py  identity-frame parsing + principal adapter
 //	service.go   ← _service.py   DeckMuxPresence routing service
 package deckmux

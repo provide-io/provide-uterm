@@ -35,7 +35,7 @@ public sealed partial class UtermServer
         var label = Str(body, "label").Trim();
         if (string.IsNullOrEmpty(label))
         {
-            return DetailError(400, "label is required");
+            return Missing("label");
         }
 
         var severity = Str(body, "severity", "info");
@@ -134,48 +134,29 @@ public sealed partial class UtermServer
         if (gate is not null) return gate;
 
         var meta = await _recording.RecordingMetaAsync(sessionId).ConfigureAwait(false);
-        return Results.Json(new
+        return Results.Json(new Dictionary<string, object?>
         {
-            session_id = meta.SessionId,
-            exists = meta.Exists,
-            size_bytes = meta.SizeBytes,
-            path = string.IsNullOrEmpty(meta.Path) ? null : meta.Path,
+            ["session_id"] = meta.SessionId,
+            ["exists"] = meta.Exists,
+            ["size_bytes"] = meta.SizeBytes,
+            ["path"] = string.IsNullOrEmpty(meta.Path) ? null : meta.Path,
+            ["enabled"] = IsRecorded(sessionId),
         }, JsonOpts);
     }
 
     private async Task<IResult> HandleRecordingEntries(HttpContext ctx, string sessionId)
     {
+        var (limit, badLimit) = QueryWithin(ctx, "limit", 200, 1, 500);
+        var (offset, badOffset) = QueryWithin(ctx, "offset", 0, 0);
+        var (eventFilter, badEvent) = QueryText(ctx, "event", max: 100);
+        if ((badLimit ?? badOffset ?? badEvent) is { } refusal) return refusal;
         var gate = await RecordingGate(ctx, sessionId).ConfigureAwait(false);
         if (gate is not null) return gate;
 
-        var limit = 200;
-        if (int.TryParse(ctx.Request.Query["limit"], out var lim))
-        {
-            // Match Go queryInt clamp 1..500 (default 200); Python FastAPI rejects 0.
-            if (lim < 1 || lim > 500)
-            {
-                return DetailError(422, "limit must be between 1 and 500");
-            }
-
-            limit = lim;
-        }
-
-        int? offset = null;
-        if (ctx.Request.Query.ContainsKey("offset"))
-        {
-            if (!int.TryParse(ctx.Request.Query["offset"], out var off) || off < 0)
-            {
-                return DetailError(422, "offset must be a non-negative integer");
-            }
-
-            offset = off;
-        }
-
-        var eventFilter = ctx.Request.Query["event"].ToString();
         var entries = await _recording.GetEntriesAsync(sessionId, new Query
         {
             Limit = limit,
-            Offset = offset,
+            Offset = ctx.Request.Query.ContainsKey("offset") ? offset : null,
             Event = eventFilter ?? "",
         }).ConfigureAwait(false);
 

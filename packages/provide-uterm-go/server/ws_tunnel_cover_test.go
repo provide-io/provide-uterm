@@ -119,24 +119,6 @@ func TestTunnelRecvLoopSkipsUndecodableFrames(t *testing.T) {
 	}
 }
 
-// TestTunnelWSClearsPriorDashboardHijack covers the reconnect path where the
-// worker was hijacked before it dropped: registering the new tunnel socket must
-// clear the stale dashboard lease and announce it.
-func TestTunnelWSClearsPriorDashboardHijack(t *testing.T) {
-	h := newTunnelHarness(t)
-	h.ts.reg.add("tun-prev", "admin1", "public")
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	h.ts.setupWorker(t, "tun-prev")
-	if ok, reason := h.ts.hub.TryAcquireWsHijack(ctx, "tun-prev", newFakeBrowserConn()); !ok {
-		t.Fatalf("seed dashboard hijack: %s", reason)
-	}
-
-	conn := h.dial(t, ctx, "tun-prev")
-	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "") }()
-	waitUntil(t, 5*time.Second, func() bool { return !h.ts.hub.CheckStillHijacked("tun-prev") })
-}
-
 // TestTunnelWSReleasesHijackOnDisconnect covers the mirror case: a worker that is
 // hijacked when its tunnel socket drops must have the lease released and the new
 // state broadcast.

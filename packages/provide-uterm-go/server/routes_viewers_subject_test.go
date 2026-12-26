@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 
@@ -104,7 +105,7 @@ func TestNoBodyAnEmptyOneOrNoSubjectStillRevokesTheWholeSession(t *testing.T) {
 	}
 }
 
-func TestAMalformedRevokeBodyIsA422ThatRevokesNothing(t *testing.T) {
+func TestAMalformedRevokeBodyIsRefusedAndRevokesNothing(t *testing.T) {
 	for _, raw := range []string{
 		"not json", `{"subject": `, "[]", strings.Repeat("[", 2000) + strings.Repeat("]", 2000), `"share:bb:x"`, `{"subject": null}`, `{"subject": 7}`,
 		`{"subject": "share:bb:x", "extra": 1}`, `{"subjects": "share:bb:x"}`, "\xff", `{"subject": "share:bb:` + "\xff" + `"}`,
@@ -113,7 +114,11 @@ func TestAMalformedRevokeBodyIsA422ThatRevokesNothing(t *testing.T) {
 		ts := newTestServer(t, nil)
 		ts.reg.add("bb", "owner1", "public")
 		rec := ts.do("POST", subjectRevokePath, raw, adminHeaders())
-		if rec.Code != http.StatusUnprocessableEntity || rec.Body.String() != `{"detail":"invalid request body"}`+"\n" {
+		status, said := http.StatusUnprocessableEntity, `{"detail":"invalid request body"}`+"\n"
+		if !utf8.ValidString(raw) {
+			status, said = http.StatusBadRequest, `{"detail":"There was an error parsing the body"}`+"\n"
+		}
+		if rec.Code != status || rec.Body.String() != said {
 			t.Errorf("%q: %d %q", raw, rec.Code, rec.Body.String())
 		}
 		if _, ok := ts.srv.deps.Authz.ShareViewerRevocation("bb"); ok {

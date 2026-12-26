@@ -33,17 +33,8 @@ public sealed class MessageRouter
     internal PreparedEvent Prepare(string type, Dictionary<string, object?> data)
     {
         var stored = OutputRedaction.Stored(type, data);
-        if (type == "term" && stored.GetValueOrDefault("data") is string text) stored["data"] = FirstChars(text, _hub.MaxEventDataChars);
+        if (type == "term" && stored.GetValueOrDefault("data") is string text) stored["data"] = CodePoints.First(text, _hub.MaxEventDataChars);
         return new PreparedEvent(type, data, stored);
-    }
-
-    /// <summary>At most the first <paramref name="count"/> characters, of which one may take two of .NET's.</summary>
-    private static string FirstChars(string text, int count)
-    {
-        if (text.Length <= count) return text;
-        var end = 0;
-        for (; count > 0 && end < text.Length; count--) end += char.IsSurrogatePair(text, end) ? 2 : 1;
-        return text[..end];
     }
 
     internal Dictionary<string, object?> Append(string workerId, PreparedEvent prepared)

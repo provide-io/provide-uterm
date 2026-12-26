@@ -188,11 +188,12 @@ internal sealed class C100Server : IAsyncDisposable
     /// A browser. One with <paramref name="smallWindow"/> has little sent to it that it does not read:
     /// by itself the system takes many megabytes for it, and more on one machine than on another.
     /// </summary>
-    public async Task<ClientWebSocket> BrowserAsync(string token, string worker = Session, bool smallWindow = false)
+    public async Task<ClientWebSocket> BrowserAsync(string? token, string worker = Session, bool smallWindow = false, string? cookie = null)
     {
         var ws = new ClientWebSocket();
         _browsers.Add(ws);
-        ws.Options.SetRequestHeader("Authorization", "Bearer " + token);
+        if (token is not null) ws.Options.SetRequestHeader("Authorization", "Bearer " + token);
+        if (cookie is not null) ws.Options.SetRequestHeader("Cookie", cookie);
         var uri = new Uri($"ws{BaseUrl[4..]}/ws/browser/{worker}/term");
         await ws.ConnectAsync(uri, smallWindow ? SmallWindow : null, CancellationToken.None);
         return ws;

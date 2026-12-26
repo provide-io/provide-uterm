@@ -57,11 +57,23 @@ public sealed partial class UtermServer
         });
     }
 
+    private const int LongestOwner = 200;
+
+    /// <summary>How long a lease is asked for, in seconds.</summary>
+    private static (int Value, IResult? Refusal) LeaseSeconds(Dictionary<string, JsonElement> body) =>
+        WholeNumberWithin(body, "lease_s", 90, 1, 14_400);
+
     private async Task<IResult> HandleHijackAcquire(HttpContext ctx, string workerId)
     {
         if (!SafeId.IsMatch(workerId)) return DetailError(422, "invalid worker_id");
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.hijack").ConfigureAwait(false);
         if (authError is not null) return authError;
+        var (body, unreadable) = await ReadBody(ctx, mayBeMissing: true).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        if (body.ContainsKey("owner") && NameRefusal(body, "owner", LongestOwner) is { } badOwner) return badOwner;
+        var owner = Str(body, "owner", "operator");
+        var (leaseS, badLease) = LeaseSeconds(body);
+        if (badLease is not null) return badLease;
 
         var clientId = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         if (!_deps.Hub.AllowRestAcquireFor(clientId))
@@ -75,11 +87,6 @@ public sealed partial class UtermServer
             return BridgeError(429, "rate_limited");
         }
 
-        var (body, unreadable) = await ReadBody(ctx, mayBeMissing: true).ConfigureAwait(false);
-        if (unreadable is not null) return unreadable;
-        var owner = Str(body, "owner", "operator");
-        if (string.IsNullOrWhiteSpace(owner)) owner = "operator";
-        var leaseS = StateStore.ClampLease(Int(body, "lease_s", 90));
         await _deps.Hub.CleanupExpiredHijackAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
 
         var hijackId = NewHijackId();
@@ -119,12 +126,13 @@ public sealed partial class UtermServer
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.hijack").ConfigureAwait(false);
         if (authError is not null) return authError;
 
+        var (body, unreadable) = await ReadBody(ctx, mayBeMissing: true).ConfigureAwait(false);
+        if (unreadable is not null) return unreadable;
+        var (leaseS, badLease) = LeaseSeconds(body);
+        if (badLease is not null) return badLease;
         var hs = _deps.Hub.GetRestSession(workerId, hijackId);
         if (hs is null) return BridgeError(404, "Invalid or expired hijack session.");
 
-        var (body, unreadable) = await ReadBody(ctx, mayBeMissing: true).ConfigureAwait(false);
-        if (unreadable is not null) return unreadable;
-        var leaseS = StateStore.ClampLease(Int(body, "lease_s", 90));
         var newExpires = _deps.Hub.ExtendHijackLease(workerId, hijackId, hs.Owner, leaseS, _clock.Monotonic());
         if (newExpires is null) return BridgeError(404, "Invalid or expired hijack session.");
         CarryOver(ctx, workerId, hijackId);
@@ -159,9 +167,9 @@ public sealed partial class UtermServer
                 return (null, DetailError(422, "keys must be a string"));
             }
 
-            if (keys.GetString()!.EnumerateRunes().Count() > MaxKeysLength)
+            if (CodePoints.Count(keys.GetString()!) > MaxKeysLength)
             {
-                return (null, DetailError(422, $"keys should have at most {MaxKeysLength} characters"));
+                return (null, TooLong("keys", MaxKeysLength));
             }
 
             var (promptId, badPrompt) = OptionalText(body, "expect_prompt_id", MaxPromptIdLength);
@@ -196,9 +204,10 @@ public sealed partial class UtermServer
 
         var given = request.Keys;
         if (given.Length == 0) return BridgeError(400, "keys must not be empty.");
-        if (given.Length > _deps.Hub.MaxInputChars)
+        var length = CodePoints.Count(given);
+        if (length > _deps.Hub.MaxInputChars)
         {
-            return BridgeError(400, $"keys too long: {given.Length} > {_deps.Hub.MaxInputChars}");
+            return BridgeError(400, $"keys too long: {length} > {_deps.Hub.MaxInputChars}");
         }
 
         var (reason, snapshot) = await _deps.Hub.Polling.WaitForGuardAsync(
@@ -374,13 +383,14 @@ public sealed partial class UtermServer
         if (!ValidateIds(workerId, hijackId, out var err)) return err!;
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.read").ConfigureAwait(false);
         if (authError is not null) return authError;
+        var (after, badAfter) = QueryWithin(ctx, "after_seq", 0, 0);
+        var (limit, badLimit) = QueryWithin(ctx, "limit", 200, 1, 2000);
+        if ((badAfter ?? badLimit) is { } refusal) return refusal;
         if (_deps.Hub.GetRestSession(workerId, hijackId) is null)
         {
             return BridgeError(404, "Invalid or expired hijack session.");
         }
 
-        var after = int.TryParse(ctx.Request.Query["after_seq"], out var a) ? a : 0;
-        var limit = int.TryParse(ctx.Request.Query["limit"], out var l) ? l : 200;
         var events = await _deps.Hub.GetRecentEventsForAsync(
             ReadsOutput(workerId, p), limit, after, OnlyWatches(workerId, p), ctx.RequestAborted).ConfigureAwait(false);
         return Results.Json(new { ok = true, events }, JsonOpts);

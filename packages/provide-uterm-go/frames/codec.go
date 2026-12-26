@@ -56,7 +56,6 @@ var decoders = map[string]func([]byte) (any, error){
 	TypePong:               decodeForbid[PongFrame],
 	TypeHello:              decodeLoose[HelloFrame], // extra="ignore"
 	TypeResume:             decodeForbid[ResumeFrame],
-	TypeIdentity:           decodeLoose[IdentityFrame], // extra="allow"
 	TypeSessionToken:       decodeForbid[SessionTokenFrame],
 	TypeResumeOk:           decodeForbid[ResumeOkFrame],
 	TypeResumeFailed:       decodeForbid[ResumeFailedFrame],

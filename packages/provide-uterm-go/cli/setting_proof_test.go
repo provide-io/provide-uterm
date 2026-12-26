@@ -365,6 +365,7 @@ func anyCall(received) bool { return true }
 // or a restart to be seen, with the test that shows what each does.
 var provenByOthers = map[string]string{
 	"allow_stale_owner_role_resume":                 "server/ws_browser_resume_rights_test.go:TestAnOwnerWhoComesBackTooLate",
+	"auth.ssh_key_max_idle_days":                    "server/gateway_login_corpus_test.go:TestGatewayLoginCorpus",
 	"graphical_targets.config":                      "server/bridge_rest_gui_attach_test.go:TestSeedGraphicalTargetsLitevirt",
 	"graphical_targets.vm_name":                     "server/bridge_rest_gui_attach_test.go:TestSeedGraphicalTargetsLitevirt",
 	"recording.retention_s":                         "server/sweeps_retention_test.go:TestRecordingsAreDeletedPastTheirRetention",
