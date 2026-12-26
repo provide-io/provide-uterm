@@ -9,6 +9,7 @@ using System.Net.WebSockets;
 using System.Text;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Gateway;
+using Provide.Uterm.Tests.Gateway;
 
 namespace Provide.Uterm.Tests.Coverage100;
 
@@ -40,7 +41,7 @@ public sealed class Coverage100GatewayTests
         local.EnqueueRead("hi"u8.ToArray());
         await WithSocketAsync(ws, async () =>
         {
-            var run = GatewayDrive.RunAsync(local, "ws://scripted/ws");
+            var run = GatewayDrive.RunAsync(local, "ws://scripted/ws", GatewaySessionTests.Once);
             // The terminal bytes reach the socket before EOF ends the session.
             await WaitForAsync(() => ws.Sent.Count >= 2);
             local.EnqueueEof();
@@ -60,7 +61,7 @@ public sealed class Coverage100GatewayTests
         var ws = new ScriptedWebSocket { CloseError = new WebSocketException("gone") };
         var local = new ScriptedDuplexStream();
         local.EnqueueEof();
-        await WithSocketAsync(ws, () => GatewayDrive.RunAsync(local, "ws://scripted/ws").WaitAsync(TimeSpan.FromSeconds(10)));
+        await WithSocketAsync(ws, () => GatewayDrive.RunAsync(local, "ws://scripted/ws", GatewaySessionTests.Once).WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(1, ws.CloseCalls);
     }
 
@@ -81,7 +82,7 @@ public sealed class Coverage100GatewayTests
         ws.EnqueueText(bad[..^2] + "!}");
         ws.EnqueueClose();
 
-        await WithSocketAsync(ws, () => GatewayDrive.RunAsync(local, "ws://scripted/ws").WaitAsync(TimeSpan.FromSeconds(10)));
+        await WithSocketAsync(ws, () => GatewayDrive.RunAsync(local, "ws://scripted/ws", GatewaySessionTests.Once).WaitAsync(TimeSpan.FromSeconds(10)));
 
         var written = Encoding.Latin1.GetString(local.Written);
         Assert.Equal("B\x7fx\r\n", written);
@@ -93,16 +94,8 @@ public sealed class Coverage100GatewayTests
         var ws = new ScriptedWebSocket();
         var local = new ScriptedDuplexStream { WriteError = new IOException("local gone") };
         ws.Enqueue(WebSocketMessageType.Binary, "B"u8.ToArray());
-        await WithSocketAsync(ws, () => GatewayDrive.RunAsync(local, "ws://scripted/ws").WaitAsync(TimeSpan.FromSeconds(10)));
+        await WithSocketAsync(ws, () => GatewayDrive.RunAsync(local, "ws://scripted/ws", GatewaySessionTests.Once).WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Empty(local.Written);
-    }
-
-    [Fact]
-    public async Task Connect_failure_to_a_closed_port_propagates()
-    {
-        var port = FreePort();
-        await Assert.ThrowsAnyAsync<Exception>(() =>
-            GatewayDrive.RunAsync(new ScriptedDuplexStream(), $"ws://127.0.0.1:{port}/ws"));
     }
 
     [Fact]

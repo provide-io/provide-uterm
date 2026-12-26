@@ -209,14 +209,13 @@ public class ControlInterceptTests
     {
         await using var gw = new TelnetGateway();
         await Assert.ThrowsAsync<InvalidOperationException>(() => gw.StartAsync("0.0.0.0", 0));
+        await gw.StartAsync("127.0.0.1", 0);
+        await gw.StopAsync();
+        // A name is looked up, and a loopback one needs no permission.
+        await gw.StartAsync("localhost", 0);
+        await gw.StopAsync();
         gw.AllowUnauthenticated = true;
-        // may fail if port 2112 busy — use FreePort via StartAsync with explicit port after allow
-        // port 0 maps to fixed default; pick free port
-        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        await gw.StartAsync("127.0.0.1", p);
+        await gw.StartAsync("0.0.0.0", 0);
         await gw.StopAsync();
     }
 }

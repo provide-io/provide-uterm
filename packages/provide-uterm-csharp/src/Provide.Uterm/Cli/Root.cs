@@ -391,7 +391,7 @@ public static class Root
         var telnet = new TelnetGateway
         {
             AllowUnauthenticated = f.ContainsKey("allow-unauthenticated"),
-            OnAccept = (client, ct) => GatewayDrive.RunAsync(client, wsUrl, ct),
+            OnAccept = (client, ct) => GatewayDrive.RunAsync(client, wsUrl, new GatewayOptions(), ct),
         };
         try
         {

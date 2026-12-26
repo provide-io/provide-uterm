@@ -265,9 +265,9 @@ public class CoverageTo97Wave5Tests
     [Fact]
     public async Task Gateway_OnAccept_Throw_And_NoHandler()
     {
-        // Telnet: no handler disposes client. Use FreePort — port 0 maps to fixed default.
+        // Telnet: no handler disposes client.
         await using var telnet = new TelnetGateway();
-        await telnet.StartAsync("127.0.0.1", FreePort());
+        await telnet.StartAsync("127.0.0.1", 0);
         using (var c = new TcpClient())
         {
             await c.ConnectAsync(IPAddress.Loopback, telnet.Port);

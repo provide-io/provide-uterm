@@ -5,6 +5,7 @@
 
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Provide.Uterm.Cli;
@@ -113,20 +114,18 @@ public sealed class Coverage100CliTests
         var code = WithWait(
             () =>
             {
-                // While "running": a client connects; the pump cannot reach the
-                // (closed) WebSocket upstream, so the gateway closes the client.
+                // While "running": a client connects, and is told that nobody is there upstream.
                 using var c = new TcpClient();
                 c.Connect(IPAddress.Loopback, port);
-                var n = 0;
-                try
+                c.ReceiveTimeout = 10_000;
+                var shown = "";
+                var buffer = new byte[256];
+                while (!shown.Contains("reconnecting", StringComparison.Ordinal))
                 {
-                    n = c.GetStream().Read(new byte[1], 0, 1);
+                    var n = c.GetStream().Read(buffer);
+                    Assert.NotEqual(0, n);
+                    shown += Encoding.Latin1.GetString(buffer, 0, n);
                 }
-                catch (IOException)
-                {
-                }
-
-                Assert.Equal(0, n);
             },
             () => Root.Execute(new[] { "listen", $"ws://127.0.0.1:{FreePort()}/ws", "--host", "127.0.0.1", "--port", port.ToString() }, o, o));
         Assert.Equal(0, code);

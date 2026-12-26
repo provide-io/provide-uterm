@@ -79,7 +79,7 @@ public class GatewayDriveTests
             var acceptTask = Task.Run(async () =>
             {
                 var c = await tcpListen.AcceptTcpClientAsync();
-                await GatewayDrive.RunAsync(c, $"ws://127.0.0.1:{wsPort}/ws/terminal");
+                await GatewayDrive.RunAsync(c, $"ws://127.0.0.1:{wsPort}/ws/terminal", GatewaySessionTests.Once);
             });
 
             using var tcp = new TcpClient();
@@ -138,7 +138,7 @@ public class GatewayDriveTests
             var drive = Task.Run(async () =>
             {
                 var accepted = await listener.AcceptTcpClientAsync();
-                await GatewayDrive.RunAsync(accepted, $"ws://127.0.0.1:{wsPort}/ws/terminal");
+                await GatewayDrive.RunAsync(accepted, $"ws://127.0.0.1:{wsPort}/ws/terminal", GatewaySessionTests.Once);
             });
 
             using var tcp = new TcpClient();

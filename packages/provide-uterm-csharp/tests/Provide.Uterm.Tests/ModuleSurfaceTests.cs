@@ -316,10 +316,7 @@ public class ModuleSurfaceTests
             accepted.TrySetResult();
             return Task.CompletedTask;
         };
-        // Bind OS-ephemeral ports explicitly — StartAsync(port:0) maps to the
-        // fixed default, which collides under parallel CI hosts.
-
-        await telnet.StartAsync("127.0.0.1", FreePort());
+        await telnet.StartAsync("127.0.0.1", 0);
         Assert.True(telnet.Port > 0);
         using (var c = new TcpClient())
         {
