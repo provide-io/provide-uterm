@@ -226,7 +226,8 @@ async def test_the_terminal_says_which_colours_it_has(channel: _Channel, color_m
     shell, _ended = _shell(channel)
     with mock.patch.object(ssh_server, "visit", mock.AsyncMock(return_value=7)):
         shell.session_started()
-        await asyncio.sleep(0.01)
+        assert shell._visit is not None
+        await shell._visit
     assert shell.color_mode == color_mode
     assert channel.done == [("exit", 7)]
 
