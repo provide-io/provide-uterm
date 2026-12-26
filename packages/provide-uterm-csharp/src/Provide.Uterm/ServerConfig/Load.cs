@@ -84,6 +84,8 @@ public static class ConfigLoader
         Take<TomlTable>(root, "pam", t =>
         {
             Take<string>(t, "mode", v => cfg.Pam.Mode = v);
+            Take<string>(t, "notify_socket", v => cfg.Pam.NotifySocket = v);
+            Take<List<object>>(t, "require_peer_uids", v => cfg.Pam.RequirePeerUids = v.Cast<long>().ToList());
             Take<string>(t, "capture_socket_dir", v => cfg.Pam.CaptureSocketDir = v);
             Take<long>(t, "capture_socket_mode", v => cfg.Pam.CaptureSocketMode = Clamped(v));
             Take<string>(t, "capture_owner", v => cfg.Pam.CaptureOwner = v);

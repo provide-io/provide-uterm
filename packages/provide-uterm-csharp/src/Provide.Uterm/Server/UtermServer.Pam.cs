@@ -4,7 +4,10 @@
 //
 
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using Provide.Uterm.CaptureState;
+using Provide.Uterm.Platform;
+using Provide.Uterm.Pty;
 using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
@@ -13,13 +16,68 @@ public sealed partial class UtermServer
 {
     private readonly ConcurrentDictionary<(string User, int Pid), SessionDefinition> _logins = new();
 
+    private string? CaptureDirectory => !string.IsNullOrEmpty(_deps.Config.Pam.CaptureSocketDir)
+        ? _deps.Config.Pam.CaptureSocketDir : Path.GetDirectoryName(_deps.Config.Pam.NotifySocket);
+
+    private async Task StartPamAsync(CancellationToken stopping)
+    {
+        var pam = _deps.Config.Pam;
+        if (string.IsNullOrEmpty(pam.NotifySocket))
+        {
+            await AdoptAtStartupAsync().ConfigureAwait(false);
+            return;
+        }
+
+        // Bind before scanning so that logins arriving during the scan wait in the backlog.
+        var listener = await CaptureSocket.BindAsync(pam.NotifySocket, 384, stopping).ConfigureAwait(false);
+        try
+        {
+            await AdoptAtStartupAsync().ConfigureAwait(false);
+            var notify = new PamNotify(pam.RequirePeerUids, OnPamEventAsync, message => _deps.Hub.Log("warning", message));
+            _sweeps.Add(RunAsync());
+
+            async Task RunAsync()
+            {
+                using var ended = CancellationTokenSource.CreateLinkedTokenSource(stopping, _sweeping.Token);
+                await notify.ListenAsync(listener, ended.Token).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            listener.Dispose();
+            throw;
+        }
+    }
+
+    private async Task OnPamEventAsync(PamEvent login)
+    {
+        _deps.Hub.Log("info", $"pam_event event={login.Event} pid={login.Pid} mode={login.Mode}");
+        var key = (login.Username, login.Pid);
+        if (login.Event == "close")
+        {
+            if (_logins.TryRemove(key, out var def)) await DeleteSessionAsync(def.SessionId, def).ConfigureAwait(false);
+            return;
+        }
+
+        if (_deps.Config.Pam.Mode != "capture" || login.Pid <= 0 || login.CaptureSocket is not { } path
+            || CaptureDirectory is not { } dir || !Path.IsPathFullyQualified(path) || path.Contains('\0')
+            || Path.GetDirectoryName(path) != Path.TrimEndingDirectorySeparator(dir)
+            || !CaptureAdopt.TrustedDirectory(UnixFiles.Look(dir).Found, UnixFiles.User)
+            || _logins.ContainsKey(key) || _logins.Count >= 8192) return;
+
+        // Trust the kernel's process identity, never ticks supplied by a notifying peer.
+        var ticks = CaptureAdopt.StartTicks(login.Pid);
+        if (!await OpenCaptureAsync(login with { StartTicks = ticks }).ConfigureAwait(false))
+            _deps.Hub.Log("warning", "pam_capture_open_failed");
+    }
+
     private async Task AdoptAtStartupAsync()
     {
         var pam = _deps.Config.Pam;
-        if (pam.Mode != "capture" || string.IsNullOrEmpty(pam.CaptureSocketDir)) return;
+        if (pam.Mode != "capture" || CaptureDirectory is not { Length: > 0 } directory) return;
         try
         {
-            var (adopted, skipped) = await AdoptAsync(CaptureAdopt.Records(pam.CaptureSocketDir), CaptureAdopt.StartTicks).ConfigureAwait(false);
+            var (adopted, skipped) = await AdoptAsync(CaptureAdopt.Records(directory), CaptureAdopt.StartTicks).ConfigureAwait(false);
             _deps.Hub.Log("info", $"pam_capture_adopt adopted={adopted} skipped={skipped}");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -34,10 +92,9 @@ public sealed partial class UtermServer
     {
         var adopted = 0;
         var skipped = 0;
-        var pam = _deps.Config.Pam;
         foreach (var (pid, login) in records)
         {
-            if (login is not null && pam.CaptureSocketDir is { } dir && CaptureAdopt.Matches(login, dir, pid, ticks(pid))
+            if (login is not null && CaptureDirectory is { } dir && CaptureAdopt.Matches(login, dir, pid, ticks(pid))
                 && await OpenCaptureAsync(login).ConfigureAwait(false)) adopted++;
             else skipped++;
         }
@@ -48,8 +105,10 @@ public sealed partial class UtermServer
     private async Task<bool> OpenCaptureAsync(PamEvent login)
     {
         var pam = _deps.Config.Pam;
-        var id = $"pam-{login.Username}-capture-{login.Pid}-{login.StartTicks}";
-        if (pam.CaptureOwner is not ("pam_user" or "none") || CaptureRecord.LoginOf(id) is null) return false;
+        var tag = login.StartTicks?.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            ?? "r" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
+        var id = $"pam-{login.Username}-capture-{login.Pid}-{tag}";
+        if (pam.CaptureOwner is not ("pam_user" or "none") || SessionIdError(id) is not null) return false;
         var def = new SessionDefinition
         {
             SessionId = id,

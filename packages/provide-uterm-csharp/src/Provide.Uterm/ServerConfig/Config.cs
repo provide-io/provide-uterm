@@ -534,6 +534,8 @@ public sealed class UtermServerConfig
 public sealed class PamConfig
 {
     public string Mode { get; set; } = "notify";
+    public string? NotifySocket { get; set; }
+    public List<long>? RequirePeerUids { get; set; }
     public string? CaptureSocketDir { get; set; }
     public int CaptureSocketMode { get; set; } = 384;
     public string CaptureOwner { get; set; } = "pam_user";
