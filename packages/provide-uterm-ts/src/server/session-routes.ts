@@ -233,10 +233,10 @@ async function setMode(app: AppServices, call: RouteCall): Promise<Response> {
     return body;
   }
   const { input_mode: mode } = body;
-  if (typeof mode !== "string" || !INPUT_MODES.has(pyStrip(mode))) {
+  if (typeof mode !== "string" || !INPUT_MODES.has(mode)) {
     return refusal(422, INPUT_MODE_DETAIL);
   }
-  return answered(() => app.sessions.setMode(session.session_id, pyStrip(mode) as InputMode));
+  return answered(() => app.sessions.setMode(session.session_id, mode as InputMode));
 }
 
 /** A route that does one thing to a session, takes `capability`, and answers with how the session is then. */

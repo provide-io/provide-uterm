@@ -742,21 +742,21 @@
       "value": "Open"
     },
     {
-      "detail": null,
+      "detail": "input_mode must be 'open' or 'hijack'",
       "field": "input_mode",
       "method": "POST",
       "others": {},
       "path": "/api/sessions/s1/mode",
-      "status": 200,
+      "status": 422,
       "value": "open\n"
     },
     {
-      "detail": null,
+      "detail": "input_mode must be 'open' or 'hijack'",
       "field": "input_mode",
       "method": "POST",
       "others": {},
       "path": "/api/sessions/s1/mode",
-      "status": 200,
+      "status": 422,
       "value": " open"
     },
     {
