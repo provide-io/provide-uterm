@@ -203,6 +203,38 @@ async fn a_link_is_for_the_terminal_and_stands_beside_the_sign_in() {
     assert!(differ.is_empty(), "{}: {differ:#?}", differ.len());
 }
 
+/// Who may attach a console may look at it: whoever has the capability, and may
+/// drive this session by himself or by a control link.
+#[tokio::test]
+async fn a_console_shows_itself_to_whoever_drives_the_session() {
+    let corpus = golden("security_requests");
+    for (kind, section) in [("shell", "tunnel_links"), ("ushell", "ushell")] {
+        for case in corpus[section]["cases"].as_array().unwrap() {
+            let (who, link) = (&case["who"], &case["link"]);
+            let tunnelled = tunnelled(kind).await;
+            let headers = headers(who, link);
+            let path = "/worker/s1/hijack/abc123/gui/vnc?target_id=t";
+            let socket = tunnelled
+                .server
+                .websocket_with(path, &borrowed(&headers))
+                .await;
+            let answer = match socket {
+                Ok(socket) => Peer::new(socket).end().await.unwrap().1,
+                Err((status, _)) => status.to_string(),
+            };
+            let role = who["x-uterm-role"].as_str().unwrap_or_default();
+            let driven = kind == "shell" && link == "control" && role == "operator";
+            let want = match role {
+                "" if link.is_null() => "401",
+                // Of the lease he is only told once he may drive the session.
+                _ if driven || role == "admin" => "invalid or expired hijack session",
+                _ => "insufficient privileges",
+            };
+            assert_eq!(answer, want, "{kind}: {who}, {link}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn only_admins_have_to_do_with_a_ushell() {
     let section = &golden("security_requests")["ushell"];

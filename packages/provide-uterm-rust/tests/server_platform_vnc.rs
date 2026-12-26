@@ -63,9 +63,9 @@ fn target(id: &str, protocol: &str, address: &str, settings: Value) -> Graphical
     }
 }
 
-/// `oper1` of the tenant `acme`, who owns the session.
+/// `oper1` of the tenant `acme`, an admin, for only one takes a session over.
 fn owner() -> String {
-    token("oper1", "operator", json!({"tenant_id": "acme"}))
+    token("oper1", "admin", json!({"tenant_id": "acme"}))
 }
 
 /// A server with a session that `holder` has the lease of.
@@ -156,17 +156,20 @@ async fn only_the_holder_of_the_lease_gets_near() {
     let viewer = token("oper1", "viewer", json!({"tenant_id": "acme"}));
     let denied = refusal(&server, &path("x"), &viewer).await;
     assert_eq!(denied, policy("insufficient privileges"));
-    for wrong in [
-        "/worker/vm/hijack/ffff/gui/vnc",
-        "/worker/else/hijack/abc123/gui/vnc",
+    for (wrong, why) in [
+        ("vm/hijack/ffff", "invalid or expired hijack session"),
+        ("else/hijack/abc123", "insufficient privileges"),
     ] {
-        let denied = refusal(&server, wrong, &owner()).await;
-        assert_eq!(denied, policy("invalid or expired hijack session"));
+        let denied = refusal(&server, &format!("/worker/{wrong}/gui/vnc"), &owner()).await;
+        assert_eq!(denied, policy(why));
     }
-    for role in ["operator", "admin"] {
+    for (role, why) in [
+        ("operator", "insufficient privileges"),
+        ("admin", "hijack lease not owned by caller"),
+    ] {
         let other = token("oper2", role, json!({"tenant_id": "acme"}));
         let denied = refusal(&server, &path("x"), &other).await;
-        assert_eq!(denied, policy("hijack lease not owned by caller"));
+        assert_eq!(denied, policy(why));
     }
     for bad in [
         "/worker/a%20b/hijack/abc/gui/vnc",
@@ -236,7 +239,7 @@ async fn consoles_out_of_reach_all_look_alike() {
         assert_eq!(refused, unavailable(), "{id}");
     }
     // A caller without a tenant has no targets.
-    let alone = token("oper1", "operator", json!({}));
+    let alone = token("oper1", "admin", json!({}));
     assert_eq!(refusal(&server, &path("dead"), &alone).await, unavailable());
     let none = tokio::time::timeout(Duration::from_millis(50), listener.accept()).await;
     assert!(none.is_err(), "another tenant's console was dialled");
