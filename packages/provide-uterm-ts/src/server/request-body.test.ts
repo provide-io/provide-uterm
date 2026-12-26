@@ -10,8 +10,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { ask, serve } from "../testing/served.ts";
+import { ask, badlySent, bearer, REFUSED_BODIES, serve } from "../testing/served.ts";
 import { built, HEADER_AUTH } from "../testing/sharing.ts";
+import { readableJson, sentJson } from "./request-body.ts";
 import { SessionLifecycle } from "./session-lifecycle.ts";
 
 interface Sent {
@@ -106,4 +107,32 @@ describe.each(DOORS)("$method $path", (door) => {
       expect(audit.mock.calls.filter(([{ action }]) => !action.startsWith("auth."))).toEqual([]);
     }
   });
+});
+
+/** Doors that the corpus does not have, judged like all others. */
+it.each<[string, Record<string, unknown>]>([
+  ["/api/pam-events", { event: "open", username: "alice", tty: "pts/1" }],
+  ["/worker/s1/gui/attach", { target_id: "console" }],
+  ["/api/sessions/s1/viewers/revoke", {}],
+])("%s takes for JSON only what is called that", async (path, good) => {
+  const root = bearer("root", ["admin"], "acme");
+  const target = { target_id: "console", tenant_id: "acme", protocol: "memory", width: 8, height: 4 };
+  const { server, app } = built(() =>
+    serve([{ session_id: "s1", connector_type: "shell", auto_start: false, tenant_id: "acme" }], {
+      graphical_targets: [target],
+    }),
+  );
+  onTestFinished(() => server.runtimes.stopAll());
+  const audit = vi.spyOn(app.audit, "record");
+  expect(await badlySent(server, "POST", path, good, root)).toEqual(REFUSED_BODIES);
+  expect(audit.mock.calls.filter(([{ action }]) => !action.startsWith("auth."))).toEqual([]);
+  expect((await ask(server, "GET", "/api/sessions", undefined, root)).body).toHaveLength(1);
+  expect((await ask(server, "POST", path, good, root)).status).toBe(200);
+});
+
+it("skips the mark that some programs put before a text", async () => {
+  const headers = { "content-type": "application/json" };
+  const sent = (body: string) => new Request("http://127.0.0.1/", { method: "POST", headers, body });
+  expect(await sentJson(sent('\ufeff{"a": 1}'))).toEqual({ a: 1 });
+  expect(await readableJson(sent("\ufeff{"))).toBeUndefined();
 });

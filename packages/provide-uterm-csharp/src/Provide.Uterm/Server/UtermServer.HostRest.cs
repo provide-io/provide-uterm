@@ -38,8 +38,10 @@ public sealed partial class UtermServer
         // Session extras
         app.MapPatch("/api/sessions/{sessionId}", (Delegate)HandlePatchSession);
         app.MapDelete("/api/sessions", (Delegate)HandleBulkDeleteSessions);
-        app.MapGet("/api/sessions/{sessionId}/events/stream", (Delegate)HandleEventStream);
-        app.MapGet("/api/sessions/{sessionId}/events/watch", (Delegate)HandleWatchSessionEvents);
+        app.MapGet("/api/sessions/{sessionId}/events/stream", (Delegate)HandleEventStream)
+            .WithMetadata(new OpenDoor(Door.Reader));
+        app.MapGet("/api/sessions/{sessionId}/events/watch", (Delegate)HandleWatchSessionEvents)
+            .WithMetadata(new OpenDoor(Door.Reader)).AddEndpointFilter(WhileLetInAsync);
         app.MapPost("/api/connect", (Delegate)HandleQuickConnect);
     }
 
@@ -179,6 +181,7 @@ public sealed partial class UtermServer
             ? EnsureApiKeys().Revoke(keyId)
             : EnsureApiKeys().RevokeForTenant(keyId, p.TenantId!);
         if (!ok) return DetailError(404, "unknown key: " + keyId);
+        _visits.RightWithdrawn();
         Audit(ctx, "api_key.revoke", p, detail: new() { ["key_id"] = keyId, ["tenant_id"] = tenant });
         return Results.Json(new { ok = true, key_id = keyId }, JsonOpts);
     }
@@ -347,21 +350,18 @@ public sealed partial class UtermServer
             return;
         }
 
+        var visit = VisitOf(ctx)!;
+        await _visits.SettleAsync(visit).ConfigureAwait(false);
+        if (visit.End is { } early)
+        {
+            await DetailError(early.Status, early.Detail).ExecuteAsync(ctx).ConfigureAwait(false);
+            return;
+        }
+
         ctx.Response.Headers.ContentType = "text/event-stream";
         ctx.Response.Headers.CacheControl = "no-cache";
         ctx.Response.Headers["X-Accel-Buffering"] = "no";
         await ctx.Response.StartAsync().ConfigureAwait(false);
-
-        // A share viewer's stream is registered so a revoke can end it, then
-        // checked once registered: a revoke between the read check and here
-        // would otherwise miss it.
-        using var viewerStream = _viewerStreams.Register(sessionId, p!);
-        SseOpenHook(sessionId);
-        if (_deps.Authz.ShareViewerRevoked(p!, sessionId))
-        {
-            await WriteViewerRevokedAsync(ctx).ConfigureAwait(false);
-            return;
-        }
 
         IReadOnlyCollection<string>? eventTypes = null;
         var et = ctx.Request.Query["event_types"].ToString();
@@ -390,14 +390,14 @@ public sealed partial class UtermServer
             while (true)
             {
                 using var beatCts = CancellationTokenSource.CreateLinkedTokenSource(
-                    ctx.RequestAborted, viewerStream.Token);
+                    ctx.RequestAborted, visit.EndedToken);
                 beatCts.CancelAfter(beat);
                 try
                 {
                     // Only this handler's own finally completes the channel, so
                     // the wait never reports "completed" while the loop runs.
                     _ = await sub.Channel.Reader.WaitToReadAsync(beatCts.Token).ConfigureAwait(false);
-                    while (sub.Channel.Reader.TryRead(out var item))
+                    while (visit.End is null && sub.Channel.Reader.TryRead(out var item))
                     {
                         if (item is null)
                         {
@@ -409,7 +409,7 @@ public sealed partial class UtermServer
                         }
 
                         var shown = view is null ? item : await view.ShowAsync(item, ctx.RequestAborted).ConfigureAwait(false);
-                        if (shown is null) continue;
+                        if (shown is null || visit.End is not null) continue;
                         var json = JsonSerializer.Serialize(shown, JsonOpts);
                         await ctx.Response.WriteAsync("data: " + json + "\n\n", ctx.RequestAborted)
                             .ConfigureAwait(false);
@@ -418,9 +418,9 @@ public sealed partial class UtermServer
                 }
                 catch (OperationCanceledException) when (!ctx.RequestAborted.IsCancellationRequested)
                 {
-                    if (viewerStream.Token.IsCancellationRequested)
+                    if (visit.End is { } end)
                     {
-                        await WriteViewerRevokedAsync(ctx).ConfigureAwait(false);
+                        await ctx.Response.WriteAsync(end.EventLine, ctx.RequestAborted).ConfigureAwait(false);
                         return;
                     }
 
@@ -438,13 +438,6 @@ public sealed partial class UtermServer
         {
             unsub();
         }
-    }
-
-    private static async Task WriteViewerRevokedAsync(HttpContext ctx)
-    {
-        await ctx.Response.WriteAsync("data: " + ShareViewerStreams.RevokedEvent + "\n\n", ctx.RequestAborted)
-            .ConfigureAwait(false);
-        await ctx.Response.Body.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
     }
 
     private async Task<IResult> HandleWatchSessionEvents(HttpContext ctx, string sessionId)
@@ -482,13 +475,6 @@ public sealed partial class UtermServer
             pattern,
             _deps.Hub.EventViewFor(ReadsOutput(sessionId, p!), pattern, OnlyWatches(sessionId, p!)),
             ctx.RequestAborted).ConfigureAwait(false);
-
-        // The cutoff was checked when the poll started; a revoke during the wait
-        // must not still get one batch of events out.
-        if (_deps.Authz.ShareViewerRevoked(p!, sessionId))
-        {
-            return DetailError(403, "insufficient privileges");
-        }
 
         return Results.Json(new
         {

@@ -24,7 +24,8 @@ public sealed partial class UtermServer
         app.MapPost("/api/sessions/{sessionId}/mode", (Delegate)HandleSessionMode);
         app.MapPost("/api/sessions/{sessionId}/clear", (Delegate)HandleClearSession);
         app.MapPost("/api/sessions/{sessionId}/analyze", (Delegate)HandleAnalyzeSession);
-        app.MapGet("/api/sessions/{sessionId}/snapshot", (Delegate)HandleSessionSnapshot);
+        app.MapGet("/api/sessions/{sessionId}/snapshot", (Delegate)HandleSessionSnapshot)
+            .WithMetadata(new OpenDoor(Door.Reader)).AddEndpointFilter(WhileLetInAsync);
         app.MapGet("/api/sessions/{sessionId}/events", (Delegate)HandleSessionEvents);
     }
 
@@ -69,6 +70,7 @@ public sealed partial class UtermServer
             return (null, DetailError(403, "insufficient privileges"));
         }
 
+        LetIn(ctx, grounds => grounds with { OnlyWatches = !_deps.Authz.Reaches(p, def) });
         return (p, null);
     }
 
@@ -198,14 +200,39 @@ public sealed partial class UtermServer
     private bool OnlyWatches(string sessionId, Principal p) =>
         _deps.Registry.TryGetDefinition(sessionId, out var def) && !_deps.Authz.Reaches(p, def);
 
+    /// <summary>
+    /// The last screen, and how old it is. With <c>wait_ms</c> the worker is asked for a new
+    /// one, for which that long is waited. The age and the source tell an idle terminal from
+    /// a worker that is gone, whose last screen looks the same.
+    /// </summary>
     private async Task<IResult> HandleSessionSnapshot(HttpContext ctx, string sessionId)
     {
+        var (waitMs, badWait) = QueryWithin(ctx, "wait_ms", 0, 0, 10_000);
+        if (badWait is not null) return badWait;
         var (p, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
         if (err is not null) return err;
+        var isFresh = false;
+        if (waitMs > 0)
+        {
+            var before = _deps.Hub.Router.GetLastSnapshot(sessionId)?["event_seq"] as int? ?? 0;
+            isFresh = await _deps.Hub.Polling.WaitForSnapshotAsync(sessionId, waitMs, before, ctx.RequestAborted)
+                .ConfigureAwait(false) is not null;
+        }
+
         var snap = await _deps.Hub.GetLastSnapshotForAsync(ReadsOutput(sessionId, p!), ctx.RequestAborted)
             .ConfigureAwait(false);
         // Results.Json sends an empty body for null, which no JSON client can read.
-        return snap is null ? Results.Text("null", "application/json") : Results.Json(snap, JsonOpts);
+        if (snap is null) return Results.Text("null", "application/json");
+        return Results.Json(
+            new Dictionary<string, object?>(snap)
+            {
+                ["snapshot_age_ms"] = snap.GetValueOrDefault("ts") is double shown and > 0
+                    ? (long)Math.Max(0, (_clock.Wall() - shown) * 1000)
+                    : null,
+                ["snapshot_source"] = isFresh ? "fresh" : "cache",
+                ["snapshot_requested"] = waitMs > 0,
+            },
+            JsonOpts);
     }
 
     private async Task<IResult> HandleSessionEvents(HttpContext ctx, string sessionId)

@@ -447,7 +447,7 @@ public static class Root
             if (!f.ContainsKey("once"))
             {
                 // Nothing is shared any more once the program has ended.
-                Task.WaitAny(Task.Run(WaitCancel), share.Ended);
+                if (Task.WaitAny(Task.Run(WaitCancel), share.Ended, share.TunnelEnded) == 2) return SayEnded(tunnel!, e);
             }
         }
         finally
@@ -457,6 +457,13 @@ public static class Root
         }
 
         return 0;
+    }
+
+    /// <summary>Say that it was the server that ended the tunnel.</summary>
+    private static int SayEnded(TunnelCli.Client tunnel, TextWriter e)
+    {
+        e.WriteLine("error: the server has ended the tunnel" + (tunnel.WhyEnded is { Length: > 0 } why ? ": " + why : ""));
+        return 1;
     }
 
     private static int RunTunnel(string[] args, TextWriter o, TextWriter e)
@@ -499,7 +506,7 @@ public static class Root
             o.WriteLine("tunnel: sent hello control frame");
             if (!f.ContainsKey("once"))
             {
-                WaitCancel();
+                if (Task.WaitAny(Task.Run(WaitCancel), client.EndedAsync()) == 1) return SayEnded(client, e);
             }
         }
         finally

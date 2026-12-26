@@ -76,7 +76,7 @@ public static class TunnelTokens
     /// Constant-time compare of HashToken(plain) against stored hash.
     /// Empty plain or empty stored hash never authenticates (Python/Go parity).
     /// </summary>
-    public static bool VerifyToken(string token, string tokenHash)
+    public static bool VerifyToken(string? token, string? tokenHash)
     {
         if (string.IsNullOrEmpty(token) || string.IsNullOrEmpty(tokenHash))
         {
@@ -180,6 +180,26 @@ public sealed class MemoryTunnelStore
         lock (_lock)
         {
             _tokens.Remove(tunnelId);
+        }
+    }
+
+    /// <summary>
+    /// Forget the tokens and the invites that have ended by <paramref name="now"/>, but not the
+    /// tokens of a tunnel that is <paramref name="stillUsed"/>.
+    /// </summary>
+    internal void ForgetEnded(double now, Func<string, bool> stillUsed)
+    {
+        lock (_lock)
+        {
+            foreach (var id in _tokens.Where(held => now > held.Value.ExpiresAt && !stillUsed(held.Key)).Select(held => held.Key).ToList())
+            {
+                _tokens.Remove(id);
+            }
+
+            foreach (var hash in _invites.Where(held => now > held.Value.ExpiresAt).Select(held => held.Key).ToList())
+            {
+                _invites.Remove(hash);
+            }
         }
     }
 

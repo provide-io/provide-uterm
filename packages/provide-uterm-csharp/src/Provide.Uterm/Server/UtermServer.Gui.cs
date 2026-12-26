@@ -190,7 +190,7 @@ public sealed partial class UtermServer
 
         sess!.InjectPointer(x, y, mask);
         sess.InjectPointer(x, y, 0);
-        return Results.Json(new { ok = true }, JsonOpts);
+        return Used(ctx, workerId, hijackId);
     }
 
     private async Task<IResult> HandleGuiType(HttpContext ctx, string workerId, string hijackId)
@@ -205,7 +205,7 @@ public sealed partial class UtermServer
             sess.InjectKey((uint)ch, false);
         }
 
-        return Results.Json(new { ok = true }, JsonOpts);
+        return Used(ctx, workerId, hijackId);
     }
 
     private async Task<IResult> HandleGuiKey(HttpContext ctx, string workerId, string hijackId)
@@ -228,7 +228,7 @@ public sealed partial class UtermServer
         };
         sess!.InjectKey(sym, true);
         sess.InjectKey(sym, false);
-        return Results.Json(new { ok = true }, JsonOpts);
+        return Used(ctx, workerId, hijackId);
     }
 
     private async Task<IResult> HandleGuiDrag(HttpContext ctx, string workerId, string hijackId)
@@ -243,6 +243,13 @@ public sealed partial class UtermServer
         sess!.InjectPointer(startX, startY, 1);
         sess.InjectPointer(endX, endY, 1);
         sess.InjectPointer(endX, endY, 0);
+        return Used(ctx, workerId, hijackId);
+    }
+
+    /// <summary>The answer to whoever drove the console, whose lease lasts as long as the sign-in he came with.</summary>
+    private IResult Used(HttpContext ctx, string workerId, string hijackId)
+    {
+        CarryOver(ctx, workerId, hijackId);
         return Results.Json(new { ok = true }, JsonOpts);
     }
 

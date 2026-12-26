@@ -461,6 +461,7 @@ class TestServerFeaturesCaptureSocketMode:
 
 def _pages_auth_cfg(mode: str = "jwt") -> SimpleNamespace:
     return SimpleNamespace(
+        gateways=[],
         mode=mode,
         principal_cookie="uterm_principal",
         surface_cookie="uterm_surface",

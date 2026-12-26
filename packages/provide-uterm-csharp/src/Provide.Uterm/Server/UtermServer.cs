@@ -104,6 +104,7 @@ public sealed partial class UtermServer : IAsyncDisposable
         _resumeTokens = new ResumeTokenStore(_clock);
         _deckMux = new DeckMuxPresence(new HubDeckMuxBroadcaster(_deps.Hub));
         _ushellWeb = UshellWebGuard.ClientFor(deps.Config.Security);
+        _visits = WatchOver();
 
         deps.Hub.DecidesApproval = DecidesApproval;
         deps.Hub.TenantOf = TenantOf;
@@ -273,7 +274,8 @@ public sealed partial class UtermServer : IAsyncDisposable
         app.MapPost("/worker/{workerId}/hijack/{hijackId}/send", HandleHijackSend);
         app.MapPost("/worker/{workerId}/hijack/{hijackId}/step", HandleHijackStep);
         app.MapPost("/worker/{workerId}/hijack/{hijackId}/release", HandleHijackRelease);
-        app.MapGet("/worker/{workerId}/hijack/{hijackId}/snapshot", HandleHijackSnapshot);
+        app.MapGet("/worker/{workerId}/hijack/{hijackId}/snapshot", HandleHijackSnapshot)
+            .WithMetadata(new OpenDoor(Door.Reader)).AddEndpointFilter(WhileLetInAsync);
         app.MapGet("/worker/{workerId}/hijack/{hijackId}/events", HandleHijackEvents);
         app.MapPost("/worker/{workerId}/input_mode", HandleInputMode);
         app.MapPost("/worker/{workerId}/disconnect_worker", HandleDisconnectWorker);
@@ -298,7 +300,7 @@ public sealed partial class UtermServer : IAsyncDisposable
 
         // Browser / worker WebSockets with DLE/STX control channel
         // Path shape matches Python/Go: terminal channel is /term on the worker id.
-        app.Map("/ws/browser/{workerId}/term", HandleBrowserWs).AllowAnonymous();
+        app.Map("/ws/browser/{workerId}/term", HandleBrowserWs).AllowAnonymous().WithMetadata(new OpenDoor(Door.Terminal));
         app.Map("/ws/worker/{workerId}/term", HandleWorkerWs).AllowAnonymous();
         // Binary tunnel + inspect page (Python register_tunnel_routes + inspect_page_html).
         MapTunnelRoutes(app);

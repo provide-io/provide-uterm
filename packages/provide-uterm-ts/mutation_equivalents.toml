@@ -678,17 +678,6 @@ itself.\
 
 [[equivalent]]
 file = "src/server/gateways.ts"
-mutator = "StringLiteral"
-code = '(app.logger ?? getLogger("provide.uterm.server.auth")).info({ status, surface }, "gateway_login_refused");'
-original = '"provide.uterm.server.auth"'
-replacement = '""'
-reason = """\
-The name only labels the lines of the log, and no line says which logger wrote \
-it to whoever is served.\
-"""
-
-[[equivalent]]
-file = "src/server/gateways.ts"
 mutator = "EqualityOperator"
 code = "sessions: open.sort((left, right) => (left.session_id < right.session_id ? -1 : 1)),"
 original = "left.session_id < right.session_id"

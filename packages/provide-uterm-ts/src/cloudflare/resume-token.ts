@@ -34,6 +34,6 @@ export function resumeTokenFor(visitor: string | undefined): string {
 
 /** Whether a token was given to whoever opened a terminal now. */
 export function isResumeTokenOf(token: string, visitor: string | undefined): boolean {
-  const [random = "", mark] = token.split(".");
-  return mark === markOf(random, visitor);
+  const random = token.slice(0, token.indexOf("."));
+  return token === `${random}.${markOf(random, visitor)}`;
 }

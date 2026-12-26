@@ -360,7 +360,7 @@ async def test_prepare_context_string_principal_branch() -> None:
     assert ctx.metadata == {"principal": "anon-token"}
 
 
-async def test_prepare_context_uses_identity_provider_when_present() -> None:
+async def test_prepare_context_asks_the_identity_provider_only_about_somebody_unknown() -> None:
     captured: list[Any] = []
 
     class _IdP:
@@ -369,8 +369,12 @@ async def test_prepare_context_uses_identity_provider_when_present() -> None:
             return Principal(subject_id="idp-user", roles=frozenset({"admin"}))
 
     store, _ = _store(identity_provider=_IdP())
-    ws = _ws_with_principal(Principal(subject_id="ignored", roles=frozenset({"viewer"})))
+    known = _ws_with_principal(Principal(subject_id="known", roles=frozenset({"viewer"})))
+    assert (await store.prepare_policy_context(known, "w")).client_id == "known"
+    assert captured == []
+
+    ws = _FakeWS(state=SimpleNamespace())
     ctx = await store.prepare_policy_context(ws, "w")
-    assert captured == [ws]  # IdP path taken, not ws.state
+    assert captured == [ws]
     assert ctx.role == "admin"
     assert ctx.client_id == "idp-user"

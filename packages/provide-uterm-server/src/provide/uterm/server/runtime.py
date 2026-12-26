@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import re
 import time
 import uuid
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -37,6 +36,7 @@ from provide.uterm.server.runtime_helpers import (
     _classify_run_error,
     _encode_runtime_frame,
     _read_annotation_key,
+    asks_for_password,
     settled_screen_due,
 )
 from provide.uterm.session_logger import SessionLogger
@@ -550,7 +550,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         # with a reset, which hides a trailing "Password:" from the prompt check
         # and splits a styled match from the read-path rules.
         text = strip_ansi(screen)
-        self._at_password_prompt = bool(re.search(r"(?i)(?:password|passphrase)[^\n]*:\s*$", text.rstrip()))
+        self._at_password_prompt = asks_for_password(text)
         if self._logger is None:
             return
         await self._logger.log_screen(msg, screen.encode("cp437", errors="replace"))

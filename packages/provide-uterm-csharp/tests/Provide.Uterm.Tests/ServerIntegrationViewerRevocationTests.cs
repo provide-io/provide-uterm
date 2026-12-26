@@ -51,7 +51,8 @@ public sealed class ServerIntegrationViewerRevocationTests
     internal static Task<(UtermServer Server, int Port)> BootAsync(AuthorizationService authz, params IEnumerable<string> others) =>
         BootAsync(authz, new AuditTrail(), others);
 
-    private static async Task<(UtermServer Server, int Port)> BootAsync(AuthorizationService authz, AuditTrail audit, IEnumerable<string> others)
+    private static async Task<(UtermServer Server, int Port)> BootAsync(
+        AuthorizationService authz, AuditTrail audit, IEnumerable<string> others, Func<Task>? browserSetup = null)
     {
         var port = FreePort();
         var cfg = UtermServerConfig.Default();
@@ -80,6 +81,7 @@ public sealed class ServerIntegrationViewerRevocationTests
             Clock = clock,
             Version = "revoke",
             Audit = audit,
+            BrowserSetupHook = browserSetup,
         });
         server.Build(new[] { $"http://127.0.0.1:{port}" });
         await server.StartAsync();
@@ -205,11 +207,14 @@ public sealed class ServerIntegrationViewerRevocationTests
     }
 
     [Fact]
-    public async Task A_socket_registered_after_the_revoke_scan_is_closed_on_registration()
+    public async Task A_viewer_who_is_revoked_while_let_in_is_told_nothing_of_the_session()
     {
         var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
-        UtermServer.BrowserPreRegisterHook = id => authz.RevokeShareViewers(id, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
+        var (server, port) = await BootAsync(authz, new AuditTrail(), [], () =>
+        {
+            authz.RevokeShareViewers("bb", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
+            return Task.CompletedTask;
+        });
         try
         {
             using var watcher = await ConnectAsync(port, "share:bb:blackbetty:7", "viewer", 100);
@@ -223,7 +228,6 @@ public sealed class ServerIntegrationViewerRevocationTests
         }
         finally
         {
-            UtermServer.BrowserPreRegisterHook = static _ => { };
             await server.StopAsync();
         }
     }
@@ -249,9 +253,7 @@ public sealed class ServerIntegrationViewerRevocationTests
             var (plainResponse, _) = await OpenStreamAsync(http, port, "alice", "viewer");
             using var _p = plainResponse;
             Assert.Equal(HttpStatusCode.OK, watcherResponse.StatusCode);
-            var deadline = DateTime.UtcNow.AddSeconds(5);
-            while (server.ViewerStreamCount("bb") != 1 && DateTime.UtcNow < deadline) await Task.Delay(20);
-            Assert.Equal(1, server.ViewerStreamCount("bb"));
+            Assert.Equal(2, server.OpenVisits.Of("bb").Count);
 
             var response = await PostRevokeAsync(port, "admin1", "admin");
             using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -261,33 +263,10 @@ public sealed class ServerIntegrationViewerRevocationTests
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var all = await reader.ReadToEndAsync(cts.Token);
             Assert.EndsWith("data: {\"type\":\"viewer_access_revoked\",\"reason\":\"viewer access revoked\"}\n\n", all);
-            Assert.Equal(0, server.ViewerStreamCount("bb"));
+            Assert.Single(server.OpenVisits.Of("bb"));
         }
         finally
         {
-            await server.StopAsync();
-        }
-    }
-
-    [Fact]
-    public async Task A_share_viewer_stream_opened_after_the_cutoff_ends_at_once()
-    {
-        var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
-        UtermServer.SseOpenHook = id => authz.RevokeShareViewers(id, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
-        try
-        {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            var (response, stream) = await OpenStreamAsync(http, port, "share:bb:blackbetty:7", "viewer");
-            using var _r = response;
-            using var reader = new StreamReader(stream);
-            Assert.Equal(
-                "data: {\"type\":\"viewer_access_revoked\",\"reason\":\"viewer access revoked\"}\n\n",
-                await reader.ReadToEndAsync());
-        }
-        finally
-        {
-            UtermServer.SseOpenHook = static _ => { };
             await server.StopAsync();
         }
     }

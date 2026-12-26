@@ -425,13 +425,15 @@ public sealed partial class ConnectionManager
         Dictionary<string, object?> snapshot) => _hub.Router.CommitSnapshot(workerId, worker, snapshot);
 
     /// <summary>
-    /// Append an event and touch activity in the same worker-identity critical section.
+    /// Append an event of the worker that stands here, false if another one does. Output keeps
+    /// the session from being idle; that a worker says how it is does not.
     /// </summary>
     public bool TryAppendWorkerEvent(
         string workerId,
         IWorkerWs worker,
         string eventType,
-        Dictionary<string, object?> data)
+        Dictionary<string, object?> data,
+        bool isActivity = true)
     {
         var prepared = _hub.Router.Prepare(eventType, data);
         lock (_hub.SharedLock)
@@ -439,7 +441,7 @@ public sealed partial class ConnectionManager
             var st = _hub.Registry.Get(workerId);
             if (st is null || !ReferenceEquals(st.WorkerWs, worker)) return false;
             _hub.Router.Append(workerId, prepared);
-            st.LastActivityAt = _hub.Clock.Monotonic();
+            if (isActivity) st.LastActivityAt = _hub.Clock.Monotonic();
             return true;
         }
     }

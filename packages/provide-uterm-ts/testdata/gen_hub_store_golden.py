@@ -5,7 +5,7 @@
 #
 """Generate the differential golden corpus for the TypeScript hub-store port.
 
-Three things are recorded rather than remembered.
+Four things are recorded rather than remembered.
 
 The input buffer, because its overflow rule is not the obvious one: a buffer
 that would exceed the cap is *discarded entirely* rather than truncated or
@@ -17,6 +17,11 @@ disagrees with ``HijackLease.is_dashboard_active`` on the same state: an owner
 with **no** expiry reads as *active* here and *inactive* there. Both are in
 the reference, and a port that quietly unified them would change who is
 allowed to send input. The table records both answers side by side.
+
+Whom a policy is asked about (``policy_principals``): the ``principal`` that a
+connection was let in as and, only where nobody is known, whoever the identity
+``provider`` names, which is absent where there is none; ``asked`` says whether it
+was. This runs for every key that is typed. ``context`` is what the policy gets.
 
 ``clamp_lease``, because its bounds are a policy decision (matched to the WS
 idle-reader timeout) rather than an arithmetic one.
@@ -30,12 +35,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
 from provide.uterm.bridge.coordinator import HijackSession
+from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.hub.store import StateStore
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.models import WorkerTermState
 
 OUT = Path(__file__).with_name("hub_store_golden.json")
@@ -233,6 +242,42 @@ def _notify_record() -> dict[str, Any]:
     }
 
 
+_ALICE = {"subject_id": "alice", "tenant_id": "acme", "roles": ["operator"]}
+_LINK = {"subject_id": "share:w1:operator", "tenant_id": None, "roles": []}
+_BOB = {"subject_id": "bob", "tenant_id": None, "roles": ["admin"]}
+
+# (name, the connection's principal, the provider's answer, "none" without a provider)
+POLICY_PRINCIPAL_CASES: list[tuple[str, dict[str, Any] | None, dict[str, Any] | str | None]] = [
+    ("somebody known", _ALICE, "none"),
+    ("somebody known, though there is a provider", _ALICE, _BOB),
+    ("the holder of a tunnel link", _LINK, None),
+    ("somebody the provider knows", None, _BOB),
+    ("somebody the provider does not know", None, None),
+    ("nobody", None, "none"),
+]
+
+
+def _principal(said: Any) -> Principal | None:
+    return None if said is None else Principal(**{**said, "roles": frozenset(said["roles"])})
+
+
+async def _policy_principal_record() -> list[dict[str, Any]]:
+    """Whom the policy is asked about, for an operator in the session ``w1`` of the tenant ``acme``."""
+    records = []
+    for name, known, answer in POLICY_PRINCIPAL_CASES:
+        provider = mock.AsyncMock()
+        provider.resolve_principal.return_value = None if answer == "none" else _principal(answer)
+        hub = TermHub(
+            identity_provider=None if answer == "none" else provider, session_tenant=lambda _session_id: "acme"
+        )
+        ws: Any = mock.Mock(state=SimpleNamespace(uterm_principal=_principal(known)))
+        (await hub.state.get_or_create("w1")).browsers[ws] = "operator"
+        context = await hub.prepare_policy_context(ws, "w1", "input")
+        record = {"name": name, "principal": known} | ({} if answer == "none" else {"provider": answer})
+        records.append(record | {"asked": provider.resolve_principal.await_count > 0, "context": asdict(context)})
+    return records
+
+
 def main() -> int:
     """Write the golden corpus and report the case count."""
     payload = {
@@ -248,6 +293,7 @@ def main() -> int:
         "hijack": _hijack_record(),
         "metric": _metric_record(),
         "notify": _notify_record(),
+        "policy_principals": asyncio.run(_policy_principal_record()),
     }
     OUT.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {OUT} ({len(BUFFER_CASES)} buffer cases, {len(HIJACK_CASES)} hijack cases)")

@@ -24,6 +24,7 @@ import { type Annotation, annotationToWire, type PatternDetector, StreamingDetec
 import type { WorkerMessage } from "../connectors/index.ts";
 import { encodeControlFrame, encodeTerminalData } from "../control-channel/index.ts";
 import type { OutboundWay } from "../egress/index.ts";
+import { pyRstrip } from "../pycompat/index.ts";
 import {
   InMemoryRecordingStore,
   LocalFileRecordingStore,
@@ -106,11 +107,8 @@ export function recordingRedactor(enabled: boolean): Redactor | undefined {
   return enabled ? new StreamRedactor(defaultRedactionRules()).redact : undefined;
 }
 
-/** What CPython's `str.isspace` counts as whitespace, for a faithful `rstrip`. */
-const PY_TRAILING_SPACE = /[\t-\r\x1c-\x20\x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/u;
-
-/** The reference's prompt test, applied to the right-stripped screen. */
-const PASSWORD_PROMPT = /(?:password|passphrase)[^\n]*:\s*$/i;
+/** With `u`, for the case folding of the reference, which has a long s among the letters. */
+const PASSWORD = /password|passphrase/iu;
 
 /**
  * Whether a screen ends at a password or passphrase prompt.
@@ -120,7 +118,9 @@ const PASSWORD_PROMPT = /(?:password|passphrase)[^\n]*:\s*$/i;
  * that would otherwise sit after the colon and hide the prompt.
  */
 export function atPasswordPrompt(screen: string): boolean {
-  return PASSWORD_PROMPT.test(screen.replace(PY_TRAILING_SPACE, ""));
+  const trimmed = pyRstrip(screen);
+  // One pattern for all of it would read the rest of the line from every "password" in it.
+  return trimmed.endsWith(":") && PASSWORD.test(trimmed.slice(trimmed.lastIndexOf("\n") + 1));
 }
 
 /**

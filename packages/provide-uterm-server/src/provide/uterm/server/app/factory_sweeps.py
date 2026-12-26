@@ -95,8 +95,8 @@ async def sweep_idle_sessions(*, config: ServerConfig, hub: TermHub) -> None:
         await asyncio.sleep(60)
         if timeout_s <= 0:
             continue
-        now = time.time()
         candidates = await hub.get_idle_candidates(timeout_s)
+        now = time.monotonic()
         for worker_id, last_at in candidates:
             try:
                 logger.info(

@@ -58,8 +58,8 @@ export const ATTACH_RFB_FAILED = "rfb connect failed: the console did not accept
 export const ATTACH_LITEVIRT_FAILED = "litevirt connect failed: the console did not accept a session";
 export const ATTACH_HANDSHAKE_FAILED = "gui handshake failed: the console did not complete the handshake";
 
-/** How long a console may take over its handshake, once it is connected to. */
-export const HANDSHAKE_TIMEOUT_S = 15;
+/** How long attaching may take, from looking up the console's host until it is ready. */
+export const ATTACH_TIMEOUT_S = 15;
 
 /** Key name to X11 keysym, as the C# and Go ports spell it. */
 export const GUI_KEY_SYMS: Readonly<Record<string, number>> = {
@@ -179,8 +179,31 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The console `target` describes, or the refusal. */
-async function openConsole(deps: GuiDeps, target: GraphicalTarget): Promise<GraphicalSession | RouteResponse> {
+/** The console `target` describes, or the refusal, which it is too when that takes too long. */
+async function consoleInTime(deps: GuiDeps, target: GraphicalTarget): Promise<GraphicalSession | RouteResponse> {
+  const limit = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  // Whoever asked is answered now, and not when all that was begun has ended.
+  const late = new Promise<RouteResponse>((resolve) => {
+    timer = setTimeout(() => {
+      attachLogger(deps).info({ target: target.targetId }, "gui_attach_timed_out");
+      resolve({ status: 502, body: { error: ATTACH_HANDSHAKE_FAILED } });
+      limit.abort(new Error("the console was not ready in time"));
+    }, ATTACH_TIMEOUT_S * 1000);
+  });
+  try {
+    return await Promise.race([openConsole(deps, target, limit.signal), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The console `target` describes, or the refusal. Nothing stays connected when it is `over` before that. */
+async function openConsole(
+  deps: GuiDeps,
+  target: GraphicalTarget,
+  over: AbortSignal,
+): Promise<GraphicalSession | RouteResponse> {
   const protocol = target.protocol.trim().toLowerCase();
   if (protocol === PROTOCOL_MEMORY) {
     // Floored at one pixel: a size the framebuffer would refuse can only come
@@ -222,27 +245,14 @@ async function openConsole(deps: GuiDeps, target: GraphicalTarget): Promise<Grap
     ? { status: 500, body: { error: ATTACH_LITEVIRT_FAILED } }
     : { status: 502, body: { error: ATTACH_RFB_FAILED } };
   try {
-    const stream = await dial.open(addresses, { connect: deps.connect, ca: deps.ca });
+    const stream = await dial.open(addresses, { connect: deps.connect, ca: deps.ca, over });
     if (isLitevirt) {
       failure = { status: 502, body: { error: ATTACH_HANDSHAKE_FAILED } };
     }
-    return await shakeHands(stream);
+    return await RfbGraphicalSession.over(stream);
   } catch (error) {
     attachLogger(deps).info({ target: target.targetId, error: errorText(error) }, `gui_attach_${protocol}_failed`);
     return failure;
-  }
-}
-
-/** The console at the other end of `stream`, which may not take forever to say what it is. */
-async function shakeHands(stream: Duplex): Promise<GraphicalSession> {
-  const timer = setTimeout(
-    () => stream.destroy(new Error("the console did not complete the handshake in time")),
-    HANDSHAKE_TIMEOUT_S * 1000,
-  );
-  try {
-    return await RfbGraphicalSession.over(stream);
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -272,7 +282,7 @@ export async function guiAttach(deps: GuiDeps, request: GuiRequest, workerId: st
     return { status: 404, body: { error: "target not found" } };
   }
 
-  const session = await openConsole(deps, target);
+  const session = await consoleInTime(deps, target);
   if (isRefusal(session)) {
     return session;
   }

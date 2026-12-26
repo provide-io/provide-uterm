@@ -139,7 +139,7 @@ A JWT made for one request, in `Authorization: UtermGateway TOKEN`.
 | header `typ` | `uterm-gateway+jwt`, compared exactly |
 | `iss` | the gateway's `id`; selects the public key |
 | `aud` | the origin of `server.public_base_url`, one string |
-| `iat`, `exp` | whole seconds; `exp - iat` at most 60; `auth.clock_skew_seconds` applies, at most 15 here |
+| `iat`, `exp` | whole seconds; `exp - iat` at most 60; `auth.clock_skew_seconds` applies, at most 15 here and at most 3 for a clock that is ahead |
 | `jti` | 128 random bits as 32 lowercase hex digits; accepted once |
 | `act` | `key`, `sessions` or `open`: the one door it opens |
 | `fp` | the key's fingerprint, `SHA256:` and 43 characters |
@@ -169,12 +169,13 @@ What the corpus `gatewaypass` holds every port to, in this order:
   address in its one short form without a zone; an IPv4 address is never written
   as the IPv6 address it maps to.
 - The signature is 64 bytes, the two numbers one after the other.
-- A pass is good while `iat - skew <= now < exp + skew` and `exp - iat` is
-  between 1 and 60. The table of used passes begins empty, so one with an `iat`
-  before the second the server started is refused. What is left is a pass from a
-  gateway whose clock is ahead, used just before a restart, and good for the
-  rest of its seconds after it: closing that too would refuse every gateway for
-  15 seconds after each start.
+- A pass is good while `iat - ahead <= now < exp + skew` and `exp - iat` is
+  between 1 and 60. `ahead` is the skew, but at most 3 seconds. The table of used
+  passes begins empty, so nothing is good that may have been used before the
+  server started: one with an `iat` before that moment plus `ahead` is refused.
+  A server therefore takes no pass in its first 3 seconds, or a little longer
+  from a gateway whose clock is behind, and a gateway whose clock is more than 3
+  seconds ahead is refused always; the log says `before_start` and `not_yet`.
 - The limit of 100 a second counts all three doors. It is asked once the pass has
   proved good and before its `jti` is stored, so that one gateway cannot fill the
   table for the others.
