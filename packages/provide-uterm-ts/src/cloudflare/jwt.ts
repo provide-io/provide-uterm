@@ -19,6 +19,7 @@
 
 import { parseJson } from "../control-channel/index.ts";
 import { pyB64UrlDecode } from "../pycompat/base64.ts";
+import { pyStrip } from "../pycompat/str.ts";
 import type { JwtConfig } from "./config.ts";
 import { readCookie } from "./http.ts";
 
@@ -28,7 +29,39 @@ export class JwtValidationError extends Error {}
 /** Who a verified token says it is. */
 export interface Principal {
   subjectId: string;
+  /** What they are everywhere. An admin of one session only is none here. */
   roles: readonly string[];
+  /** The one session that they are an admin of, if their issuer confined them to it. */
+  adminOf?: string | undefined;
+}
+
+/** Whether somebody is an admin of the whole deployment. */
+export const isAdmin = ({ roles }: Principal): boolean => roles.includes("admin");
+
+/** Whether somebody is an admin of a session. */
+export const isAdminOf = (principal: Principal, sessionId: string): boolean =>
+  isAdmin(principal) || principal.adminOf === sessionId;
+
+/** The claim by which an issuer confines an admin to one session. */
+const ADMIN_SESSION_SCOPE_CLAIM = "admin_session_scope";
+const ADMIN_SESSION_SCOPE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * The only session that a token's admin role is for, or nothing if it is for all.
+ *
+ * @throws {JwtValidationError} For a claim that is there, null included, and
+ *   names no session: it was meant to confine too.
+ */
+export function adminSessionScope(claims: unknown): string | undefined {
+  const raw = claim(claims, ADMIN_SESSION_SCOPE_CLAIM);
+  if (raw === undefined) {
+    return undefined;
+  }
+  const scope = typeof raw === "string" ? pyStrip(raw) : "";
+  if (!ADMIN_SESSION_SCOPE.test(scope)) {
+    throw new JwtValidationError(`invalid ${ADMIN_SESSION_SCOPE_CLAIM} claim`);
+  }
+  return scope;
 }
 
 /** A token split into the parts a verifier needs. */

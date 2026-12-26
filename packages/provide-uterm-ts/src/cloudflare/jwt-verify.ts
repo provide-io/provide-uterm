@@ -19,7 +19,15 @@
 
 import { parseJson } from "../control-channel/index.ts";
 import type { JwtConfig } from "./config.ts";
-import { extractRoles, findJwk, JwtValidationError, type Principal, parseJwtParts, validateClaims } from "./jwt.ts";
+import {
+  adminSessionScope,
+  extractRoles,
+  findJwk,
+  JwtValidationError,
+  type Principal,
+  parseJwtParts,
+  validateClaims,
+} from "./jwt.ts";
 
 /** How long a fetched JWKS is served without asking again. */
 export const JWKS_CACHE_TTL_S = 60;
@@ -323,5 +331,9 @@ export async function decodeJwt(token: string, config: JwtConfig, deps: DecodeJw
   // Admin only where the deployment opted in: a bare common name is too weak
   // a signal to grant it automatically.
   const roles = isServiceToken && config.jwt_service_token_admin ? ["admin"] : extractRoles(claims, config);
-  return { subjectId: subject, roles };
+  const scope = adminSessionScope(claims);
+  if (scope === undefined || !roles.includes("admin")) {
+    return { subjectId: subject, roles };
+  }
+  return { subjectId: subject, roles: roles.filter((role) => role !== "admin"), adminOf: scope };
 }

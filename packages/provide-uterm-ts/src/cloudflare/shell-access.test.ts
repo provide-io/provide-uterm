@@ -31,7 +31,7 @@ interface Row {
 
 const GOLDEN = loadGolden<{
   session_id: string;
-  people: Record<string, { subject: string; role: string }>;
+  people: Record<string, { subject: string; role: string; admin_session_scope?: string }>;
   object: Row[];
   worker: Row[];
   listed: Record<string, string[]>;
@@ -59,8 +59,8 @@ const entry = (visibility: string) => ({
 });
 
 const tokenOf = async (who: string): Promise<string> => {
-  const { subject, role } = GOLDEN.people[who] as { subject: string; role: string };
-  return await tokenFor(subject, [role]);
+  const { subject, role, ...confined } = GOLDEN.people[who] as (typeof GOLDEN.people)[string];
+  return await tokenFor(subject, [role], confined);
 };
 
 async function asked({ who, link, bearer, method, body }: Row): Promise<Asked> {

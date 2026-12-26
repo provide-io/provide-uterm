@@ -17,11 +17,18 @@
 import { type BrowserRole, isTunnel, type SocketKind, socketKind } from "./attachment.ts";
 import { type CloudflareConfig, configFromEnv } from "./config.ts";
 import { isCrossSite, isStateChanging, isUpgrade, jsonResponse, notFound } from "./http.ts";
+import { decodeJwt } from "./jwt-verify.ts";
 import { requirePrincipal } from "./principal.ts";
 import { KV_REFRESH_S } from "./registry.ts";
 import { Session, tryClose } from "./session.ts";
 import { type Caller, callerOf, mayRead } from "./session-access.ts";
-import { hasWorkerToken, type SessionAuthContext, sessionAuthContext, shareRoleForRequest } from "./session-auth.ts";
+import {
+  hasWorkerToken,
+  mayUseAShell,
+  type SessionAuthContext,
+  sessionAuthContext,
+  shareRoleForRequest,
+} from "./session-auth.ts";
 import { INVITE_REDEEM_PREFIX, lazyWorkerId } from "./session-fetch.ts";
 import { isAShell, pathOf } from "./session-id.ts";
 import { handleInternalRequest } from "./session-internal.ts";
@@ -96,7 +103,7 @@ export class SessionRuntime {
     state.describe(entry);
     const caller = kind === "worker" || kind === "raw" ? AGENT : await callerOf(request, this.#auth());
     // Whoever connects as a worker did not say who they are.
-    if (isAShell(state.workerId) && (caller === AGENT || caller.role !== "admin")) {
+    if (isAShell(state.workerId) && (caller === AGENT || !(await mayUseAShell(request, this.#auth(), decodeJwt)))) {
       return jsonResponse({ error: "forbidden" }, 403);
     }
     // Last, for until here somebody may still have deleted it.

@@ -21,6 +21,7 @@ import { hashToken } from "../tunnel/token-hash.ts";
 import { readBody } from "./body.ts";
 import { type GlobalHandler, type GlobalRequest, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
+import { isAdminOf } from "./jwt.ts";
 import { readKvSession, type SessionRegistryKV, sessionKey } from "./registry.ts";
 import { isAShell } from "./session-id.ts";
 import { tellSession } from "./session-stub.ts";
@@ -177,7 +178,7 @@ const changing =
         ? jsonResponse({ error: "corrupt entry" }, 500)
         : jsonResponse({ error: "registry_unavailable" }, 503);
     }
-    if (entry !== undefined && entry.owner !== principal.subjectId && !principal.roles.includes("admin")) {
+    if (entry !== undefined && entry.owner !== principal.subjectId && !isAdminOf(principal, id)) {
       return jsonResponse({ error: "forbidden" }, 403);
     }
     // A session that is no tunnel has no tokens, and gets none here.

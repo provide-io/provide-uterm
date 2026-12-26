@@ -12,7 +12,7 @@
 import { randomBytes } from "node:crypto";
 import type { CloudflareConfig } from "./config.ts";
 import { jsonResponse } from "./http.ts";
-import type { Principal } from "./jwt.ts";
+import { isAdmin, type Principal } from "./jwt.ts";
 import type { SessionRegistryKV } from "./registry.ts";
 import { SHELL_PREFIX } from "./session-id.ts";
 import { type WorkerEnv, wallNow } from "./workerd.ts";
@@ -39,8 +39,8 @@ export const noRegistry = (): Response => jsonResponse({ error: "SESSION_REGISTR
 const SHELL = "ushell";
 
 /** Whether somebody may have a session made that connects in this way. */
-export const mayConnectBy = (connectorType: unknown, { roles }: Principal): boolean =>
-  connectorType !== SHELL || roles.includes("admin");
+export const mayConnectBy = (connectorType: unknown, principal: Principal): boolean =>
+  connectorType !== SHELL || isAdmin(principal);
 
 /** Make a session for a worker to come to. It is the caller's, and private. */
 export async function createSession(

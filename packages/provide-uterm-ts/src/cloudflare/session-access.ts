@@ -34,7 +34,7 @@ export interface Caller {
   subject: string | undefined;
   /** Whether the role is that of a link to this session, and not their own. */
   guest: boolean;
-  /** Whether they signed in as an admin of the deployment, whatever link they hold. */
+  /** Whether they signed in as an admin of the session, whatever link they hold. */
   admin: boolean;
 }
 
@@ -87,7 +87,7 @@ export function mayRead(caller: Caller, meta: SessionMeta): boolean {
 /**
  * Whether somebody may say what becomes of a session and its output.
  *
- * Its owner may and an admin of the deployment, by who they are. A link counts
+ * Its owner may and an admin of it, by who they are. A link counts
  * for nothing here, neither for its holder nor against them: a control link is
  * for typing in the session, not for giving it away.
  */

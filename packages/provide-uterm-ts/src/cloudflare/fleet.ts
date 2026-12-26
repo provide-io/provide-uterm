@@ -15,7 +15,7 @@ import { validateGlobalCapabilities } from "./api-dispatch.ts";
 import { bodyProblem, readBody, readText } from "./body.ts";
 import { createSession, type GlobalHandler, mayConnectBy, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
-import type { Principal } from "./jwt.ts";
+import { isAdmin, isAdminOf, type Principal } from "./jwt.ts";
 import { ingestPamEvent } from "./pam-events.ts";
 import { PROFILE_CAPABILITIES } from "./profiles.ts";
 import { listKeys, listKvSessions, readKvSession, SESSION_KEY_PREFIX, type SessionRegistryKV } from "./registry.ts";
@@ -25,14 +25,16 @@ import { TUNNEL_CAPABILITIES } from "./tunnel-routes.ts";
 import type { WorkerEnv } from "./workerd.ts";
 
 /** Whether somebody may see that a session is there. */
-function maySee(session: Record<string, unknown>, { subjectId, roles }: Principal): boolean {
+function maySee(session: Record<string, unknown>, principal: Principal): boolean {
   const { visibility } = session;
+  const id = String(session.session_id);
   return (
-    roles.includes("admin") ||
-    (!isAShell(String(session.session_id)) &&
-      (session.owner === subjectId ||
+    isAdmin(principal) ||
+    (!isAShell(id) &&
+      (isAdminOf(principal, id) ||
+        session.owner === principal.subjectId ||
         visibility === "public" ||
-        (visibility === "operator" && roles.includes("operator"))))
+        (visibility === "operator" && principal.roles.includes("operator"))))
   );
 }
 
