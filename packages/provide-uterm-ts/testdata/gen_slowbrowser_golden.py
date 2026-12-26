@@ -16,6 +16,9 @@ A row is one session with ``browsers``, and what happens to it, in order
   ``[kind, characters]``: ``term`` is terminal output, ``snapshot`` a screen,
   and ``other`` any other control frame. ``held_up`` says whether the sender
   still waited when each browser had taken what it would.
+* ``at_once``: the same, but as many senders send one each at the same moment, and
+  ``then_reads`` is the browser that reads all there are before any of them has
+  waited long enough to leave its frame to the outbox.
 * ``reads``: a ``browser`` reads so many ``frames``, or null for all there are,
   and any that come from here on.
 * ``silent``: the browsers that do not read go on so until a sender gives up
@@ -85,6 +88,10 @@ def reads(browser: str, frames: int | None = None) -> dict[str, Any]:
     return {"reads": browser, "frames": frames}
 
 
+def at_once(browser: str, *frames: list[Any]) -> dict[str, Any]:
+    return {"at_once": list(frames), "then_reads": browser}
+
+
 SILENT = {"silent": True}
 IDLE = {"idle": True}
 
@@ -124,6 +131,10 @@ ROWS: list[tuple[str, list[str], list[dict[str, Any]]]] = [
         ["a", "b"],
         [reads("b"), send(*[LINE] * 20), reads("a", 3), send(*[LINE] * 20), reads("a")],
     ),
+    ("behind for a moment", ["a"], [at_once("a", LINE, LINE, OTHER), send(LINE)]),
+    ("dropped output within a moment", ["a"], [at_once("a", *[LINE] * 18), send(LINE)]),
+    ("dropped output within a moment, but for the rest", ["a"], [at_once("a", OTHER, OTHER, *[LINE] * 16), send(LINE)]),
+    ("too much that is kept within a moment", ["a"], [at_once("a", *[OTHER] * 18), send(LINE)]),
     ("too much that is kept", ["a", "b"], [reads("b"), send(*[OTHER] * 18), reads("a"), send(LINE)]),
     ("one that reads nothing", ["a"], [send(*[LINE] * 7), SILENT, send(*[LINE] * 20), reads("a"), send(LINE)]),
     ("reads nothing until it is idle", ["a", "b"], [reads("b"), send(LINE, LINE), IDLE, send(LINE)]),
@@ -377,7 +388,16 @@ async def _row(name: str, names: list[str], steps: list[dict[str, Any]]) -> dict
     said = []
     for step in steps:
         more: dict[str, Any] = {}
-        if "send" in step:
+        if "at_once" in step:
+            frames = [_frame(count + at, *frame) for at, frame in enumerate(step["at_once"])]
+            count += len(frames)
+            senders = [asyncio.create_task(to_all([frame])) for frame in frames]
+            for _ in range(10):
+                await asyncio.sleep(0)
+            browsers[step["then_reads"]].reads(None)
+            await asyncio.gather(*senders)
+            await _settled()
+        elif "send" in step:
             if sender is not None:
                 await sender
             frames = [_frame(count + at, *frame) for at, frame in enumerate(step["send"])]

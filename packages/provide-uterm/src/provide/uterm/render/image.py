@@ -128,8 +128,7 @@ def image_to_ansi_frames(
     screen = (
         (int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")) if img.format == "GIF" else None
     )
-    duration_ms = img.info.get("duration", 0) or 0
-    fps = 1000.0 / duration_ms if duration_ms > 0 else 0.0
+    fps = 0.0
 
     px_w = cols
     px_h = rows * 2
@@ -144,6 +143,10 @@ def image_to_ansi_frames(
         if seen > MAX_PIXELS or screen not in (None, img.size):
             raise ValueError("image is too large")
         frame = img.convert("RGBA").resize((px_w, px_h), Image.LANCZOS)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        if frame_idx == 0:
+            # Pillow knows how long a picture of a WebP is shown only once it is decoded.
+            duration_ms = img.info.get("duration", 0)
+            fps = 1000.0 / duration_ms if duration_ms > 0 else 0.0
         pixels = frame.load()
         frames.append(render_frame(pixels, px_w, px_h, sgr_fn))
         written += len(frames[-1])

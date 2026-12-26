@@ -17,6 +17,7 @@ import argparse
 import os
 
 from provide.telemetry import get_logger
+from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server import load_server_config
 from provide.uterm.server.app import create_server_app
 
@@ -69,7 +70,13 @@ def _cmd_server(args: argparse.Namespace) -> None:
         logger.warning(TEST_MODE_WARNING)
 
     app = create_server_app(config)
-    uvicorn.run(app, host=config.server.host, port=config.server.port, log_level="info")
+    uvicorn.run(
+        app,
+        host=config.server.host,
+        port=config.server.port,
+        log_level="info",
+        timeout_graceful_shutdown=TerminalDefaults.SHUTDOWN_LIMIT_S,
+    )
 
 
 def add_server_subcommand(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:

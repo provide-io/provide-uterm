@@ -46,3 +46,21 @@ async def test_no_gate_asks_nothing() -> None:
     texts = ["a secret"]
     assert await router.redact_texts_for_recipient("w1", texts, object()) is texts
     hub.prepare_policy_context.assert_not_awaited()
+
+
+async def test_the_policy_is_asked_about_somebody_who_has_no_connection() -> None:
+    router, hub = _router([RedactionRule(pattern="secret", replacement="[R]")])
+    hub.state.policy_context_for.return_value = "the context"
+    principal = object()
+    assert await router.redact_text_for_principal("w1", "a secret", principal) == "a [R]"
+    hub.state.policy_context_for.assert_called_once_with(principal, "w1", "output")
+    hub._output_policy_gate.get_redaction_rules.assert_awaited_once_with("the context")
+
+
+async def test_their_text_stays_as_it_is_without_rules_or_a_gate() -> None:
+    router, hub = _router([])
+    assert await router.redact_text_for_principal("w1", "a secret", object()) == "a secret"
+    hub._output_policy_gate = None
+    hub.state.policy_context_for.reset_mock()
+    assert await router.redact_text_for_principal("w1", "a secret", object()) == "a secret"
+    hub.state.policy_context_for.assert_not_called()

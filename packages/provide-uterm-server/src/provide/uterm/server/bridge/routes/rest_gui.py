@@ -138,7 +138,7 @@ def _block_private(request: Request) -> bool:
 
 async def has_attach_capability(connection: HTTPConnection, principal: Any) -> bool:
     """Whether *principal* may have the screen of a console at all, whichever session it is for."""
-    authz = cast("AuthorizationService", connection.app.state.uterm_authz)
+    authz: AuthorizationService = connection.app.state.uterm_authz
     return await authz.has_capability(principal, CAP_ATTACH)
 
 

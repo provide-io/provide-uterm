@@ -386,7 +386,13 @@ async def _run_inspect(
     _receiver = asyncio.create_task(_ws_action_receiver())  # noqa: RUF006
 
     bind_port = listen_port or 0
-    config = uvicorn.Config(_proxy_app, host="127.0.0.1", port=bind_port, log_level="warning")
+    config = uvicorn.Config(
+        _proxy_app,
+        host="127.0.0.1",
+        port=bind_port,
+        log_level="warning",
+        timeout_graceful_shutdown=TerminalDefaults.SHUTDOWN_LIMIT_S,
+    )
     server = uvicorn.Server(config)
     await server.serve()
 

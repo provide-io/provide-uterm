@@ -11,6 +11,7 @@ and bridges it to TermHub (the same hub used by the legacy text protocol).
 from __future__ import annotations
 
 import asyncio
+import codecs
 import time
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
@@ -28,11 +29,15 @@ from provide.uterm.server.bridge.frames import (
     make_worker_connected_frame,
     make_worker_disconnected_frame,
 )
-from provide.uterm.server.bridge.hub.connection import WorkerReplacedError, close_replaced, worker_arrivals
+from provide.uterm.server.bridge.hub.connection import (
+    WorkerReplacedError,
+    close_inactive,
+    close_replaced,
+    worker_arrivals,
+)
 from provide.uterm.server.bridge.routes.departure import see_through
 from provide.uterm.server.bridge.routes.websockets_worker import _build_worker_frame
 from provide.uterm.tunnel.protocol import (
-    CHANNEL_DATA,
     CHANNEL_HTTP,
     decode_control,
     decode_frame,
@@ -42,6 +47,7 @@ if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub import TermHub
 
 logger = get_logger(__name__)
+_new_decoder = codecs.getincrementaldecoder("utf-8")
 _HIJACK_CLEANUP_INTERVAL_S = 1.0
 
 
@@ -93,6 +99,7 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
             await close_replaced(websocket)
             return
         registry = getattr(getattr(app, "state", object()), "uterm_registry", None)
+        output = _TerminalText()
         cleanup_task: asyncio.Task[None] | None = None
         try:
             if registry is not None:
@@ -111,8 +118,8 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
                     continue
                 if len(raw) < 2:
                     continue
-                if not await hub.is_active_worker(worker_id, websocket):  # pragma: no cover
-                    await close_replaced(websocket)
+                if not await hub.is_active_worker(worker_id, websocket):
+                    await close_inactive(hub, worker_id, websocket)
                     break
 
                 frame = decode_frame(raw)
@@ -121,6 +128,7 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
                     await _handle_control(hub, websocket, worker_id, frame.payload)
                 elif frame.is_eof:
                     logger.info("tunnel_eof worker_id=%s channel=%d", worker_id, frame.channel)
+                    await _show(hub, worker_id, output.end(frame.channel))
                 elif frame.channel == CHANNEL_HTTP:
                     # HTTP inspection: broadcast structured JSON as control frame
                     try:
@@ -130,23 +138,29 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
                         continue
                     await hub.broadcast(worker_id, http_msg)
                     await hub.append_event(worker_id, http_msg.get("type", "http"), http_msg)
-                elif frame.channel >= CHANNEL_DATA and frame.payload:
-                    text = frame.payload.decode("utf-8", errors="replace")
-                    await hub.broadcast(
-                        worker_id,
-                        cast("dict[str, Any]", make_term_frame(text, ts=time.time())),
-                    )
+                else:
+                    await _show(hub, worker_id, output.more(frame.channel, frame.payload))
         except WebSocketDisconnect:
             # Normal tunnel worker disconnect; the finally block below performs cleanup.
             pass
         except Exception as exc:  # pragma: no cover
             logger.warning("tunnel_ws_error worker_id=%s error=%s", worker_id, exc)
         finally:
-            await see_through(hub, _agent_left(hub, websocket, worker_id, registry, cleanup_task))
+            await see_through(hub, _agent_left(hub, websocket, worker_id, registry, cleanup_task, output))
+
+
+async def _show(hub: TermHub, worker_id: str, text: str) -> None:
+    if text:
+        await hub.broadcast(worker_id, cast("dict[str, Any]", make_term_frame(text, ts=time.time())))
 
 
 async def _agent_left(
-    hub: TermHub, websocket: WebSocket, worker_id: str, registry: Any, cleanup_task: asyncio.Task[None] | None
+    hub: TermHub,
+    websocket: WebSocket,
+    worker_id: str,
+    registry: Any,
+    cleanup_task: asyncio.Task[None] | None,
+    output: _TerminalText,
 ) -> None:
     """Take a tunnel's agent off the hub, and tell the browsers."""
     # There is none if the agent left while the browsers were told that it came.
@@ -164,6 +178,7 @@ async def _agent_left(
         if was_hijacked:
             hub.notify_hijack_changed(worker_id, enabled=False, owner=None)
             await hub.broadcast_hijack_state(worker_id)
+        await _show(hub, worker_id, output.end_all())
         await hub.broadcast(
             worker_id,
             cast("dict[str, Any]", make_worker_disconnected_frame(worker_id)),
@@ -174,6 +189,29 @@ async def _agent_left(
     # (websockets_impl.py). prune_if_idle is idempotent and only removes
     # the entry when worker_ws is cleared and no browsers/leases remain.
     await hub.prune_if_idle(worker_id)
+
+
+class _TerminalText:
+    """The text of a tunnel's channels, whose bytes are cut into frames anywhere.
+
+    The bytes of a character that is not whole yet wait for the next frame of
+    their channel. What is no UTF-8 becomes a replacement character.
+    """
+
+    def __init__(self) -> None:
+        self._decoders: dict[int, codecs.IncrementalDecoder] = {}
+
+    def more(self, channel: int, payload: bytes) -> str:
+        decoder = self._decoders.setdefault(channel, _new_decoder("replace"))
+        return decoder.decode(payload)
+
+    def end(self, channel: int) -> str:
+        """What is left of *channel*, which begins anew if it goes on."""
+        decoder = self._decoders.pop(channel, None)
+        return "" if decoder is None else decoder.decode(b"", final=True)
+
+    def end_all(self) -> str:
+        return "".join([self.end(channel) for channel in list(self._decoders)])
 
 
 def _http_message(payload: bytes) -> dict[str, Any]:
