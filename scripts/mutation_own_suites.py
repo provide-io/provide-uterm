@@ -180,6 +180,7 @@ OWN_SUITES: Final[dict[str, tuple[str, ...]]] = {
     "src/provide/uterm/server/registry.py": (
         "packages/provide-uterm-server/tests/server/test_registry_mutation_killing.py",
         "packages/provide-uterm-server/tests/server/test_registry_recording_retire.py",
+        "packages/provide-uterm-server/tests/server/test_registry_tells.py",
         "packages/provide-uterm-server/tests/server/test_capture_restore.py",
         "packages/provide-uterm-server/tests/server/test_bulk_delete_filter.py",
         "packages/provide-uterm-server/tests/server/test_hostile_request_bodies.py",
