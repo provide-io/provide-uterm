@@ -706,3 +706,21 @@ func TestWebhookDeliveryRejectsAnUnbuildableRequest(t *testing.T) {
 		t.Error("an unbuildable request must not report success")
 	}
 }
+
+// A webhook may deliver a viewer's copy only when the output policy answers.
+func TestWebhookViewRequiresAPolicyAnswer(t *testing.T) {
+	for _, failure := range []error{nil, context.DeadlineExceeded} {
+		ts := eventServer(t, roleGate{err: failure})
+		viewer := &browserConn{principal: &serverauth.Principal{SubjectID: "v", Roles: serverauth.NewSet("viewer")}}
+		view, err := ts.hub.Router.EventView(t.Context(), eventSession, viewer, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manager := ts.srv.deps.Webhooks.(*WebhookRegistry)
+		entry := &webhookEntry{view: view}
+		shown := manager.shown(entry, map[string]any{"type": "term", "data": "visible"})
+		if failure == nil && shown["data"] != "visible" || failure != nil && shown != nil {
+			t.Fatalf("policy error %v: shown %v", failure, shown)
+		}
+	}
+}

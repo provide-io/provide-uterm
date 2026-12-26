@@ -231,3 +231,70 @@ class TestBudgetIsBelowTheJobTimeout:
         assert configured_minutes * 60 > gate.DEFAULT_BUDGET_S, (
             "the gate budget must expire first, or the job kills the run without a diagnostic"
         )
+
+
+class TestMutationSelection:
+    def test_only_dedicated_tests_match(self, gate: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        package = tmp_path / "server"
+        package.mkdir()
+        monkeypatch.setattr(gate, "MODULE_ROOT", tmp_path)
+        (package / "server_egress_test.go").write_text(
+            "func TestURL(t *testing.T) {}\nfunc helper() {}\nfunc TestDNS(t *testing.T) {}\n"
+        )
+        (package / "other_test.go").write_text("func TestURLExtras(t *testing.T) {}\n")
+        assert gate.test_pattern("server", ("server_egress.go",)) == "^(TestDNS|TestURL)$"
+        assert gate.test_pattern("server", ()) is None
+        assert gate.test_pattern("server", ("new_file.go",)) is None
+
+    def test_no_matching_tests_fails(self, gate: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        monkeypatch.setattr(gate, "MODULE_ROOT", tmp_path)
+        with pytest.raises(RuntimeError, match="no tests"):
+            gate.test_pattern("cli", ("registry.go",))
+
+    @pytest.mark.parametrize("candidate", ["", "x/one.go:1.2,3.4 2 0", "x/one.go:3.4,5.6 2 1"])
+    def test_an_omitted_or_uncovered_block_fails(self, gate: Any, candidate: str) -> None:
+        full = "mode: set\nx/one.go:1.2,3.4 2 1\n"
+        with pytest.raises(RuntimeError, match="coverage"):
+            gate.compare_coverage(("one.go",), full, "mode: set\n" + candidate)
+
+    def test_empty_full_baseline_fails(self, gate: Any) -> None:
+        with pytest.raises(RuntimeError, match="coverage"):
+            gate.compare_coverage(("one.go",), "mode: set\n", "mode: set\n")
+
+    def test_only_scoped_files_must_match(self, gate: Any) -> None:
+        full = "mode: set\nx/one.go:1.2,3.4 2 1\nx/other.go:2.1,3.5 1 1\n"
+        gate.compare_coverage(("one.go",), full, "mode: set\nx/one.go:1.2,3.4 2 1\n")
+
+    def test_gremlins_gets_selection_after_both_baselines(
+        self, gate: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        source = tmp_path / "cli"
+        source.mkdir()
+        (source / "registry_test.go").write_text("func TestKeep(t *testing.T) {}\n")
+        monkeypatch.setattr(gate, "MODULE_ROOT", tmp_path)
+        calls: list[str] = []
+
+        def capture(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+            if cmd[1] == "test":
+                calls.append(cmd[cmd.index("-run") + 1])
+                output = next(arg.split("=", 1)[1] for arg in cmd if arg.startswith("-coverprofile="))
+                Path(output).write_text("mode: set\nx/registry.go:1.2,3.4 2 1\n")
+            else:
+                calls.append(kwargs["env"]["GOFLAGS"].split()[-1])
+                Path(cmd[cmd.index("-o") + 1]).write_text("{}")
+            return subprocess.CompletedProcess(cmd, 0)
+
+        monkeypatch.setattr(gate.subprocess, "run", capture)
+        gate.run_gremlins("cli", 100, ("registry.go",))
+        assert calls[0] == "."
+        assert "TestKeep" in calls[1]
+        assert calls[2] == f"-run={calls[1]}"
+
+    def test_failure_before_mutation_is_fatal(self, gate: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+        source = tmp_path / "cli"
+        source.mkdir()
+        (source / "registry_test.go").write_text("func TestKeep(t *testing.T) {}\n")
+        monkeypatch.setattr(gate, "MODULE_ROOT", tmp_path)
+        monkeypatch.setattr(gate.subprocess, "run", lambda cmd, **_: subprocess.CompletedProcess(cmd, 1))
+        with pytest.raises(RuntimeError, match="full baseline failed"):
+            gate.run_gremlins("cli", 100, ("registry.go",))
