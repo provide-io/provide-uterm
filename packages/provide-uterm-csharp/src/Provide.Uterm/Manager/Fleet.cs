@@ -203,8 +203,9 @@ public sealed partial class AgentManager
                 foreach (var a in changed) a.Paused = _paused;
                 return _paused ? Reply.Ok(new { paused = true, affected = changed.Count }) : Reply.Ok(new { paused = false, resumed = changed.Count });
             case ("POST", "/swarm/bust-respawn"):
-                if (body["enabled"]?.GetValueKind() is not (JsonValueKind.False or JsonValueKind.True)) return Reply.Error(422, "enabled must be a boolean");
-                _bust = (bool)body["enabled"]!;
+                if (!body.ContainsKey("enabled")) _bust = !_bust;
+                else if (body["enabled"]?.GetValueKind() is not (JsonValueKind.False or JsonValueKind.True)) return Reply.Error(422, "enabled must be a boolean");
+                else _bust = (bool)body["enabled"]!;
                 return Reply.Ok(new { bust_respawn = _bust });
             case ("POST", "/swarm/spawn"):
                 if (query["config_path"].LastOrDefault() is not { } config) return Missing("config_path");
