@@ -142,13 +142,13 @@ UNFIT = {
     "an infinite number": '{"type":"http_req","a":[{"ms":1e999}]}',
     "half a character": '{"type":"http_req","url":"\\ud800"}',
     "too deep for a browser": '{"type":"http_req","a":' + "[" * 32 + "]" * 32 + "}",
-    "too deep for anybody": "[" * 100_000,
+    "far too deep": "[" * 100_000,
 }
 
 
 @pytest.mark.parametrize("channel", [0, 3])
 @pytest.mark.parametrize("payload", UNFIT.values(), ids=UNFIT)
-async def test_what_a_browser_could_not_read_ends_no_tunnel(channel: int, payload: str) -> None:
+async def test_what_a_browser_could_not_read_goes_to_none(channel: int, payload: str) -> None:
     edge = Edge()
     worker, browser = await edge.worker(), await edge.browser()
     browser.take()

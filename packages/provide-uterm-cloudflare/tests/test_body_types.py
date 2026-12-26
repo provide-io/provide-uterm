@@ -26,7 +26,7 @@ PROFILE = {"profile_id": "p1", "owner": "alice", "name": "kept", "connector_type
 
 
 def _request(body: Any) -> Any:
-    return SimpleNamespace(method="POST", headers={}, json=AsyncMock(return_value=body))
+    return SimpleNamespace(method="POST", headers={}, text=AsyncMock(return_value=json.dumps(body)))
 
 
 def _kv() -> Any:
@@ -95,10 +95,3 @@ async def test_a_null_field_is_as_good_as_none(route: str) -> None:
     fields = [*STRINGS[route], "tags", "port", "recording_enabled"]
     response = await _answer(route, dict.fromkeys(fields), _kv())
     assert response.status == 200
-
-
-async def test_a_body_that_is_converted_is_judged_after_that() -> None:
-    kv = _kv()
-    proxy = SimpleNamespace(to_py=lambda: {"display_name": "box", "tags": ["a"]})
-    entry = json.loads((await _answer("connect", proxy, kv)).body)
-    assert (entry["display_name"], entry["tags"], entry["connector_type"]) == ("box", ["a"], "shell")

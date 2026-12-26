@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import json
 import math
 import re
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
+
+from provide.uterm.cloudflare._json_nesting import loads
 
 # Module-level JWKS cache: url → (fetched_at, jwks_dict).
 # Avoids a network round-trip on every authenticated request within the same
@@ -86,8 +87,8 @@ def _parse_jwt_parts(token: str) -> tuple[dict[str, Any], dict[str, Any], bytes,
     parts = token.split(".")
     if len(parts) != 3:
         raise JwtValidationError("malformed JWT: expected 3 parts")
-    header = json.loads(_b64url_decode(parts[0]))
-    payload = json.loads(_b64url_decode(parts[1]))
+    header = loads(_b64url_decode(parts[0]))
+    payload = loads(_b64url_decode(parts[1]))
     signature = _b64url_decode(parts[2])
     signing_input = f"{parts[0]}.{parts[1]}".encode()
     return header, payload, signature, signing_input
@@ -110,7 +111,7 @@ async def _request_jwks(url: str) -> dict[str, Any]:
         answer = await asyncio.wait_for(asyncio.to_thread(_read_with_urllib, url), _JWKS_FETCH_TIMEOUT_S)
     else:
         answer = await _read_with_js(js, url)
-    result = json.loads(answer)
+    result = loads(answer)
     if not isinstance(result, dict):
         raise ConnectionError("the JWKS endpoint answered no key set")
     return result
@@ -320,6 +321,8 @@ async def _resolve_signing_key(token: str, config: JwtConfig) -> Any:
 
 async def _verify_pyjwt(token: str, config: JwtConfig) -> dict[str, Any]:
     """Verify and decode a JWT using PyJWT (tests / local dev)."""
+    # PyJWT parses the parts itself, so their nesting is checked first.
+    _parse_jwt_parts(token)
     import jwt
     from jwt import InvalidTokenError
 

@@ -18,6 +18,7 @@ import time
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
+from provide.uterm.cloudflare._json_nesting import loads
 from provide.uterm.cloudflare._session_ids import is_a_shell, path_of
 from provide.uterm.same_secret import same_secret
 
@@ -82,7 +83,7 @@ class _FetchMixin:
         """Atomically consume an invite from this session's Durable Object."""
         try:
             raw_body = await request.text()
-            invite = json.loads(str(raw_body)).get("invite")
+            invite = loads(str(raw_body)).get("invite")
         except Exception:
             invite = None
         if not isinstance(invite, str) or not invite:
@@ -163,7 +164,7 @@ class _FetchMixin:
         this runtime nor to one that is started later.
         """
         try:
-            credentials_at = float(json.loads(str(await request.text()))["credentials_at"])
+            credentials_at = float(loads(str(await request.text()))["credentials_at"])
         except (KeyError, TypeError, ValueError):
             return Response.json({"error": "not_found"}, status=404)
         async with self._tunnel_invite_lock:

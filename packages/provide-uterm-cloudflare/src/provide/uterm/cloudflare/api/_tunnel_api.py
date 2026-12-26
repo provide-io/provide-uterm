@@ -14,8 +14,10 @@ import uuid
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
+from provide.uterm.cloudflare._json_nesting import loads
 from provide.uterm.cloudflare._session_ids import is_a_shell
 from provide.uterm.cloudflare.api._ask_session import ask_the_session
+from provide.uterm.cloudflare.api._body import read_json_or_default
 
 from provide.uterm.tunnel.token_hash import hash_token, verify_token
 
@@ -103,11 +105,7 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
     method = str(getattr(request, "method", "GET")).upper()
     if method != "POST":
         return json_response({"error": "method not allowed"}, status=405)
-    try:
-        raw = await request.json()  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-        body = raw.to_py() if hasattr(raw, "to_py") else raw
-    except Exception:
-        body = {}
+    body = await read_json_or_default(request)
     if not isinstance(body, dict):
         return json_response({"error": "request body must be a JSON object"}, status=422)
     tags = body.get("tags", [])
@@ -241,7 +239,7 @@ async def handle_tunnel_revoke_tokens(
     if raw is None or is_a_shell(tunnel_id):
         return json_response({"error": "not found"}, status=404)
     try:
-        entry = json.loads(raw)
+        entry = loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
     if not _principal_can_manage_tunnel(principal, tunnel_id, entry):
@@ -277,7 +275,7 @@ async def handle_tunnel_rotate_tokens(
     if raw is None or is_a_shell(tunnel_id):
         return json_response({"error": "not found"}, status=404)
     try:
-        entry = json.loads(raw)
+        entry = loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
     if not _principal_can_manage_tunnel(principal, tunnel_id, entry):
@@ -332,7 +330,7 @@ async def resolve_share_context(
     if raw is None or is_a_shell(tunnel_id):
         return None
     try:
-        session = json.loads(raw)
+        session = loads(raw)
     except (json.JSONDecodeError, TypeError):
         return None
 
@@ -416,7 +414,7 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
         if int(getattr(response, "status", 500)) != 200:
             return None
         raw = await response.text() if hasattr(response, "text") else getattr(response, "body", "")
-        data = json.loads(str(raw))
+        data = loads(str(raw))
         page, role, token = data.get("page"), data.get("role"), data.get("token")
         if isinstance(page, str) and isinstance(role, str) and isinstance(token, str):
             return page, role, token

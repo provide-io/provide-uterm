@@ -63,6 +63,13 @@ On its HTTP channel an agent sends the messages of HTTP inspection. One whose
 session's own word, so it goes to no browser. Neither does one that a browser
 could not read.
 
+## How deep JSON may nest
+
+The Worker counts the levels of JSON from outside before it parses it, brackets
+in strings aside: at most 32 in a control frame or a message of a tunnel, as on
+the hosted server, and at most 64 in a token, a request's body, a key set, or an
+entry of the registry. Deeper JSON gets the answer that malformed JSON gets.
+
 ## The shell of the edge is for admins
 
 A session with the connector type `ushell` runs its commands in the Durable

@@ -18,6 +18,7 @@ import secrets
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.uterm.cloudflare._json_nesting import loads
 from provide.uterm.cloudflare.api.tunnel_routes import encode_for_agent
 
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
@@ -54,7 +55,7 @@ class _WsHelperMixin:
             if hasattr(attachment, "to_py"):
                 attachment = attachment.to_py()
             if isinstance(attachment, str) and attachment.startswith(_ATTACHMENT_PREFIX):
-                value = json.loads(attachment.removeprefix(_ATTACHMENT_PREFIX))
+                value = loads(attachment.removeprefix(_ATTACHMENT_PREFIX))
                 if isinstance(value, dict):
                     return {str(key): str(item) for key, item in value.items() if item is not None}
         except Exception as exc:

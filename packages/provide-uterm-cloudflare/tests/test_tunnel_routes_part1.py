@@ -148,7 +148,7 @@ class TestTunnelApi:
         request = MagicMock()
         request.method = "POST"
         request.url = "https://example.com/api/tunnels"
-        request.json = AsyncMock(return_value={"tunnel_type": "terminal", "display_name": "operator@host"})
+        request.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal", "display_name": "operator@host"}))
 
         resp = await handle_tunnels(request, env)
         body = json.loads(resp.body)

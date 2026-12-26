@@ -45,7 +45,7 @@ class TestTunnelAuthz:
         request = MagicMock()
         request.method = "POST"
         request.url = "https://example.com/api/tunnels"
-        request.json = AsyncMock(return_value={"tunnel_type": "terminal"})
+        request.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal"}))
 
         principal = Principal(subject_id="alice", roles=("viewer",))
         resp = await handle_tunnels(request, env, principal)
@@ -66,7 +66,7 @@ class TestTunnelAuthz:
         request = MagicMock()
         request.method = "POST"
         request.url = "https://example.com/api/tunnels"
-        request.json = AsyncMock(return_value={"tunnel_type": "terminal"})
+        request.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal"}))
 
         resp = await handle_tunnels(request, env, None)
         assert resp.status == 200
@@ -198,7 +198,7 @@ class TestTunnelSharePageKind:
         request = MagicMock()
         request.method = "POST"
         request.url = "https://example.com/api/tunnels"
-        request.json = AsyncMock(return_value={"tunnel_type": "http"})
+        request.text = AsyncMock(return_value=json.dumps({"tunnel_type": "http"}))
 
         resp = await handle_tunnels(request, env)
         body = json.loads(resp.body)
@@ -218,7 +218,7 @@ class TestTunnelSharePageKind:
         request = MagicMock()
         request.method = "POST"
         request.url = "https://example.com/api/tunnels"
-        request.json = AsyncMock(return_value={"tunnel_type": "terminal"})
+        request.text = AsyncMock(return_value=json.dumps({"tunnel_type": "terminal"}))
 
         resp = await handle_tunnels(request, env)
         body = json.loads(resp.body)

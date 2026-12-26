@@ -15,6 +15,8 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.uterm.cloudflare._json_nesting import MAX_FRAME_NESTING, loads
+
 from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
 
 if TYPE_CHECKING:
@@ -117,7 +119,7 @@ def _http_message(payload: bytes) -> dict[str, Any] | None:
 def _object(payload: bytes) -> dict[str, Any] | None:
     """What a tunnel agent says in JSON, or ``None`` if that is not an object."""
     try:
-        value = json.loads(payload)
+        value = loads(payload, MAX_FRAME_NESTING)
     except (ValueError, RecursionError):
         return None
     return value if isinstance(value, dict) else None

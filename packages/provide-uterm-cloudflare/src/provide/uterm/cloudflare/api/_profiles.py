@@ -20,6 +20,7 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from provide.uterm.cloudflare._json_nesting import loads
 from provide.uterm.cloudflare.api._body import body_problem, read_json_or_default
 
 if TYPE_CHECKING:
@@ -101,7 +102,7 @@ async def route_profiles(
 async def _load(kv: object, key: str) -> dict[str, Any] | None:
     """The profile under *key*. One that cannot be read is one that is not there."""
     try:
-        decoded = json.loads(await kv_text(kv, key) or "null")
+        decoded = loads(await kv_text(kv, key) or "null")
     except ValueError:
         return None
     return decoded if isinstance(decoded, dict) else None
