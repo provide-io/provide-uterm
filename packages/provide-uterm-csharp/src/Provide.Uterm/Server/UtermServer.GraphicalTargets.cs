@@ -168,6 +168,21 @@ public sealed partial class UtermServer
             return GraphicalError(404, GraphicalTargetConstants.ErrorNotFound, "graphical target not found");
         }
 
+        // Whoever sends back what they were shown leaves these out without knowing.
+        // Dropped, they would lock everybody out of the console; kept, they would
+        // go to the address in the update, which may be another.
+        (string Name, string? Held)[] neverShown =
+        [
+            ("secret", existing.Secret), ("ca_secret_ref", existing.CaSecretRef),
+            ("client_cert_secret_ref", existing.ClientCertSecretRef), ("client_key_secret_ref", existing.ClientKeySecretRef),
+        ];
+        var leftOut = neverShown.Where(field => field.Held is not null && !body.ContainsKey(field.Name)).Select(field => field.Name).ToList();
+        if (leftOut.Count > 0)
+        {
+            return GraphicalError(422, GraphicalTargetConstants.ErrorInvalidPayload,
+                $"{string.Join(", ", leftOut)} is set and not in the update: send it again, or null to remove it");
+        }
+
         payload.TargetId = targetId;
         payload.TenantId = existing.TenantId;
         payload.IsSystem = existing.IsSystem;
