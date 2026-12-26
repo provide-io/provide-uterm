@@ -5,7 +5,7 @@
 
 /** How long whatever is open stays so, whoever judges it. */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { recording } from "../testing/recording-logger.ts";
 import { known } from "../testing/socket-harness.ts";
 import { WITHDRAWN } from "../testing/withdrawn.ts";
@@ -158,6 +158,61 @@ describe("whatever is open", () => {
     await pass(every_s - 1);
     expect(verdict).toHaveBeenCalledTimes(2);
     expect(visit.end).toBe(CHANGED);
+    // Only the other one is still watched.
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it("is watched no more once it has ended, or was closed", async () => {
+    const { visits, judge, come, pass } = guard();
+    const [ended, closed, endedFirst, closedFirst] = [come(), come(), come(), come()];
+    await visits.settle(ended);
+    await visits.settle(closed);
+    expect(vi.getTimerCount()).toBe(2);
+    ended.finish(CHANGED);
+    visits.close(closed);
+    await pass(0);
+    expect(vi.getTimerCount()).toBe(0);
+    endedFirst.finish(CHANGED);
+    visits.close(closedFirst);
+    await visits.settle(endedFirst);
+    await visits.settle(closedFirst);
+    expect([endedFirst.settled, closedFirst.settled]).toEqual([undefined, undefined]);
+    // Whether they had been let in is not asked any more.
+    expect(judge.letIn).toHaveBeenCalledTimes(2);
+  });
+
+  it("rests no longer when it has ended already", async () => {
+    const { visits, verdict, judge, come, pass } = guard();
+    judge.lost.mockReturnValue(true);
+    verdict.mockResolvedValue(CHANGED);
+    const visit = come();
+    await visits.settle(visit);
+    await pass(0);
+    expect([visit.end, vi.getTimerCount()]).toEqual([CHANGED, 0]);
+  });
+
+  it("keeps no server up that has nothing else to do", async () => {
+    const { visits, come } = guard();
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    onTestFinished(() => timers.mockRestore());
+    const visit = come();
+    await visits.settle(visit);
+    visits.lookAgainInTime(visit);
+    expect(timers.mock.results.map(({ value }) => value.hasRef())).toEqual([false, false]);
+  });
+
+  it("is looked at in time while nothing is decided, unless it is over by then", async () => {
+    const { visits, verdict, judge, come, pass } = guard();
+    judge.goodForS.mockReturnValue(5);
+    const [visit, over] = [come(), come()];
+    visits.lookAgainInTime(visit);
+    visits.lookAgainInTime(over);
+    visits.close(over);
+    expect(vi.getTimerCount()).toBe(1);
+    await pass(4.999);
+    expect(verdict).not.toHaveBeenCalled();
+    await pass(0.001);
+    expect(verdict.mock.calls).toEqual([[visit]]);
   });
 
   it("is judged once more before it goes on, when something changed while it was let in", async () => {
@@ -330,6 +385,24 @@ describe("whatever nobody judges", () => {
     expect(verdict).toHaveBeenCalledTimes(2);
     await pass(1);
     expect(verdict).toHaveBeenCalledTimes(3);
+    expect(visit.end).toBeUndefined();
+  });
+
+  it("has five minutes again after an answer", async () => {
+    const { visits, verdict, come, pass } = guard();
+    const visit = come();
+    await visits.settle(visit);
+    verdict.mockRejectedValue(new Error("away"));
+    await pass(every_s);
+    for (let second = 0; second < 299; second += 1) {
+      await pass(1);
+    }
+    verdict.mockResolvedValueOnce(undefined);
+    visits.changed(visit);
+    await pass(0);
+    for (let second = 0; second < 299; second += 1) {
+      await pass(1);
+    }
     expect(visit.end).toBeUndefined();
   });
 

@@ -150,7 +150,6 @@ export const OPEN_DOORS: ServerFeature = {
     const changed = (sessionId: string) => visits.sessionChanged(sessionId);
     app.sessions.onCreated.push((sessionId) => visits.sessionCreated(sessionId));
     app.sessions.onChanged.push(changed);
-    app.sessions.onRemoved.push(changed);
     tunnelsOf(app).onChanged.push(changed);
   },
   services: [
