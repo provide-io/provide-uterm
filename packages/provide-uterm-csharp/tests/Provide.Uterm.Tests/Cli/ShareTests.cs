@@ -328,6 +328,8 @@ public sealed class CliShareTests : IDisposable
         await FailsAsync("the server does not open the tunnel: HTTP 403");
         desk.SocketRefusal = (403, """{"detail":"this tunnel\u001b[2J has expired"}""");
         await FailsAsync("the server does not open the tunnel: this tunnel[2J has expired");
+        desk.Withheld = 1;
+        await FailsAsync("the server does not open the tunnel: HTTP 403");
         desk.SocketRefusal = null;
         desk.Tunnel["ws_endpoint"] = "ws://user:hunter2@127.0.0.1:1/x"; // pragma: allowlist secret
         await FailsAsync("the server does not open the tunnel");
