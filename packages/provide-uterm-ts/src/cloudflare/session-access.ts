@@ -87,11 +87,13 @@ export async function callerOf(request: Request, context: () => SessionAuthConte
   return rightsOf(visitor, context(), wallNow());
 }
 
-/** Whether somebody may see what is in a session, over a socket or by asking. An outsider has no role in it. */
-export function mayRead({ guest, role, owner }: Caller, { visibility }: { visibility?: string | undefined }): boolean {
-  return (
-    visibility === "public" || guest || role === "admin" || (visibility === "operator" && role === "operator") || owner
-  );
+/**
+ * Whether somebody may see what is in a session, over a socket or by asking.
+ *
+ * Nobody has a role in it whom it is not shown to, see `roleOf`.
+ */
+export function mayRead({ guest, role }: Caller, { visibility }: { visibility?: string | undefined }): boolean {
+  return visibility === "public" || guest || role !== "viewer";
 }
 
 /**

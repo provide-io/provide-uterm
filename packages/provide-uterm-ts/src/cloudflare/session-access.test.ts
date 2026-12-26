@@ -12,6 +12,7 @@ import {
   configFromEnv,
   mayChange,
   mayRead,
+  requirePart,
   type SessionAuthContext,
   SessionEntry,
   sessionAuthContext,
@@ -57,6 +58,36 @@ describe("a session's owner", () => {
     ]) {
       expect([mayRead(caller, { visibility: "private" }), mayChange(caller)]).toEqual([false, false]);
     }
+  });
+
+  it("is not alone when it is open to operators", async () => {
+    await stubWorkerd();
+    const seen = [];
+    for (const visibility of ["public", "operator", "private", undefined]) {
+      for (const role of ["viewer", "operator", "admin"]) {
+        const caller = await callerWith({ ...contextOf("ann"), visibility }, "bob", [role]);
+        seen.push([visibility, role, caller.role, mayRead(caller, { visibility })]);
+      }
+    }
+    expect(seen).toEqual([
+      ["public", "viewer", "viewer", true],
+      ["public", "operator", "operator", true],
+      ["public", "admin", "admin", true],
+      ["operator", "viewer", "viewer", false],
+      ["operator", "operator", "operator", true],
+      ["operator", "admin", "admin", true],
+      ["private", "viewer", "viewer", false],
+      ["private", "operator", "viewer", false],
+      ["private", "admin", "admin", true],
+      [undefined, "viewer", "viewer", false],
+      [undefined, "operator", "viewer", false],
+      [undefined, "admin", "admin", true],
+    ]);
+  });
+
+  it("has a part in it, and an outsider has none", () => {
+    expect(() => requirePart(NOBODY)).not.toThrow();
+    expect(() => requirePart({ ...NOBODY, outsider: true })).toThrow(expect.objectContaining({ message: "forbidden" }));
   });
 
   it("is one of its tenant, whose namesakes are outsiders", async () => {
