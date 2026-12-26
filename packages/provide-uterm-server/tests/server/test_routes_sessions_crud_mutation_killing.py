@@ -278,6 +278,15 @@ class TestGetSession:
 
         assert await _call("sessions.get", req, _SID) == {"id": _SID}
 
+    async def test_whose_it_is_stays_within_its_tenant(self) -> None:
+        for within, owner in ((True, "alice"), (False, None)):
+            az = _authz()
+            az.reaches = AsyncMock(return_value=within)
+            reg = _registry(get_session=AsyncMock(return_value={"id": _SID, "owner": "alice"}))
+            req = _request(registry=reg, authz_obj=az)
+
+            assert await _call("sessions.get", req, _SID) == {"id": _SID, "owner": owner}
+
     async def test_an_unreadable_session_is_a_403(self) -> None:
         req = _request(registry=_registry(), authz_obj=_authz(can_read=False))
 

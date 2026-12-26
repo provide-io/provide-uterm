@@ -118,6 +118,17 @@ class TestListAuthorizationFilter:
 
         assert az.can_read_session.await_args.args[0] is principal
 
+    async def test_whose_a_session_is_stays_within_its_tenant(self) -> None:
+        az, principal = _authz(), _principal("bob")
+        az.reaches = AsyncMock(side_effect=lambda p, d: p is principal and d.session_id == "ours")
+        reg = _registry_listing(_row("ours", owner="alice"), _row("theirs", owner="alice"))
+        req = _request(registry=reg, authz_obj=az, principal=principal)
+
+        with patch(f"{MODULE}.model_dump", side_effect=lambda status: status):
+            rows = await _handler("sessions.list")(req)
+
+        assert {row["session_id"]: row["owner"] for row in rows} == {"ours": "alice", "theirs": None}
+
     async def test_an_unreadable_listing_is_empty_not_an_error(self) -> None:
         rows = await _list([_row("a"), _row("b")], authz_obj=_authz(can_read=False))
 

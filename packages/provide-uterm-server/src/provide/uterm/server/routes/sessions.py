@@ -64,6 +64,7 @@ from provide.telemetry import get_tracer
 from provide.uterm.api_routes import API_ROUTES, RouteDef
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.bridge.hub.refusals import refusals_answered
+from provide.uterm.server.bridge.identity import only_watches
 from provide.uterm.server.models import model_dump
 from provide.uterm.server.registry import SessionValidationError
 from provide.uterm.server.routes._helpers import (
@@ -75,6 +76,7 @@ from provide.uterm.server.routes._helpers import (
     refuse_tenant,
     registry,
     session_definition,
+    session_record,
     set_span_attrs,
     sid_not_found,
     source_ip,
@@ -104,7 +106,11 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         p = principal(request)
         az = authz(request)
         pairs = await registry(request).list_sessions_with_definitions()
-        results = [model_dump(status) for status, definition in pairs if await az.can_read_session(p, definition)]
+        results = [
+            session_record(model_dump(status), within=await az.reaches(p, definition))
+            for status, definition in pairs
+            if await az.can_read_session(p, definition)
+        ]
         if tag:
             results = [s for s in results if set(tag) & set(s.get("tags", []))]
         if connector_type:
@@ -212,7 +218,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
             session = await registry(request).get_session(session_id)
         except KeyError:
             raise sid_not_found(session_id) from None
-        return model_dump(session)
+        return session_record(model_dump(session), within=not only_watches(request))
 
     async def patch_session(
         request: Request,

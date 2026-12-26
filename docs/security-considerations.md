@@ -92,6 +92,12 @@ identity webhook); a request that names one is refused with 422.
   its pages and its terminal, as a viewer. Whoever is not of its tenant gets no
   recording of it, starts nothing in it, and is not among those who are present:
   neither side sees the other.
+- Whoever watches it from outside its tenant is not told of the people in it.
+  Its record says no owner. Its events come without who did it (`owner` and
+  `principal` in their `data`), wherever they are read, and those about a
+  command that waits for a decision do not come at all; nor do such frames, or
+  that a command was rejected. Words that somebody typed or wrote stay as they
+  are. A webhook is registered from within the tenant and gets everything.
 - A share or control link, and a token made for a share of one session
   (`share:{session}:...`), are good for that session in any tenant.
 - What somebody does not reach is answered like an id that there is not (404,

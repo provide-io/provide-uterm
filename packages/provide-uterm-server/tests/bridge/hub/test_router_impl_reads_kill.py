@@ -29,6 +29,7 @@ reaping one somebody is watching.
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -309,3 +310,46 @@ async def test_the_candidate_carries_the_activity_time_it_was_judged_on() -> Non
     hub.registry.get(_WORKER).last_activity_at = idle_since
 
     assert await hub.router.get_idle_candidates(30.0) == [(_WORKER, idle_since)]
+
+
+# ---------------------------------------------------------------------------
+# Events for somebody who only watches
+# ---------------------------------------------------------------------------
+
+
+def _reader(*, only_watches: bool) -> Any:
+    return AsyncMock(state=SimpleNamespace(uterm_only_watches=only_watches))
+
+
+@pytest.mark.parametrize("policy", [True, False])
+async def test_the_events_of_somebody_who_only_watches_do_not_say_who(policy: bool) -> None:
+    hub = await _hub(gate=_RecordingGate() if policy else None)
+    held = {"seq": 1, "type": "approval_resolved", "data": {"request_id": "r"}}
+    note = {"seq": 2, "type": "annotation", "data": {"label": _PLANTED, "principal": "alice"}}
+    label = _REDACTED if policy else _PLANTED
+
+    watching, within = _reader(only_watches=True), _reader(only_watches=False)
+    read = hub.router.redact_events_for_recipient
+    assert await read(_WORKER, [held, note], watching) == [{**note, "data": {"label": label}}]
+    told = {**note, "data": {"label": label, "principal": "alice"}}
+    assert await read(_WORKER, [held, note], within) == [held, told]
+
+    view = await hub.router.event_view(_WORKER, watching)
+    assert view is not None
+    assert await view.show(held) is None
+    assert await view.show(note) == {**note, "data": {"label": label}}
+    view = await hub.router.event_view(_WORKER, within)
+    assert (view is not None) == policy
+    if view is not None:
+        assert await view.show(held) == held
+        assert await view.show(note) == told
+
+
+@pytest.mark.parametrize("policy", [True, False])
+async def test_the_pattern_of_somebody_who_only_watches_filters(policy: bool) -> None:
+    hub = await _hub(gate=_RecordingGate() if policy else None)
+    view = await hub.router.event_view(_WORKER, _reader(only_watches=True), "ready")
+    assert view is not None
+    for screen, shown in (("it is ready", True), ("not yet", False)):
+        event = {"seq": 1, "type": "snapshot", "data": {"screen": screen}}
+        assert (await view.show(event) == event) == shown

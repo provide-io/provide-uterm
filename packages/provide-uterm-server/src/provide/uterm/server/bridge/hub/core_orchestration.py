@@ -25,6 +25,7 @@ from provide.uterm.control_channel import encode_terminal_data
 from provide.uterm.server.bridge.hub.approval_announcements import announce_fanout_outcome
 from provide.uterm.server.bridge.hub.core_helpers import _encode_browser_frame
 from provide.uterm.server.bridge.hub.ext import TelemetryEvent, without_secrets
+from provide.uterm.server.bridge.identity import only_watches
 
 if TYPE_CHECKING:
     from fastapi import APIRouter, WebSocket
@@ -222,6 +223,8 @@ async def resolve_approval(
             msg += f" \x1b[33mReason: {decision.reason}\x1b[0m"
         msg += "\r"
         for ws in list(st.browsers.keys()):
+            if only_watches(ws):
+                continue
             try:
                 await ws.send_text(encode_terminal_data(msg))
             except Exception as exc:
@@ -237,6 +240,8 @@ async def resolve_approval(
             if decision.action != "allow" or not delivered:
                 hub._hold_buffers.pop(ws, None)
 
+        if only_watches(ws):
+            continue
         try:
             await ws.send_text(
                 _encode_browser_frame(
@@ -295,7 +300,7 @@ async def handle_expired_approval(hub: TermHub, request: Any) -> None:
     await _release_rest_input(hub, request)
     async with hub._lock:
         state = hub.registry.get(request.worker_id)
-        browsers = [] if state is None else list(state.browsers)
+        browsers = [] if state is None else [ws for ws in state.browsers if not only_watches(ws)]
 
     dead: set[WebSocket] = set()
     frame = _encode_browser_frame(

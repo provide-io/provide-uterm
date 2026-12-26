@@ -174,11 +174,38 @@ class TestHelperAccessors:
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=sess)
         az, who = authz_in_tenant(), object()
+        az.can_know_of = AsyncMock(return_value=True)
         request = _request(app_state={"uterm_registry": reg, "uterm_authz": az}, state={"uterm_principal": who})
         result = await session_definition(request, "s1")
         assert result is sess
         reg.get_definition.assert_awaited_once_with("s1")
-        az.can_know_of.assert_awaited_once_with(who, sess)
+        az.reaches.assert_awaited_once_with(who, sess)
+        az.can_know_of.assert_not_awaited()
+        assert request.state.uterm_only_watches is False
+
+    async def test_session_definition_of_another_tenant(self) -> None:
+        from provide.uterm.server.routes._helpers import session_definition
+
+        sess, who = object(), object()
+        reg = MagicMock(get_definition=AsyncMock(return_value=sess))
+        for public in (True, False):
+            az = MagicMock(reaches=AsyncMock(return_value=False), can_know_of=AsyncMock(return_value=public))
+            request = _request(app_state={"uterm_registry": reg, "uterm_authz": az}, state={"uterm_principal": who})
+            if public:
+                assert await session_definition(request, "s1") is sess
+                assert request.state.uterm_only_watches is True
+            else:
+                with pytest.raises(HTTPException) as exc:
+                    await session_definition(request, "s1")
+                assert (exc.value.status_code, exc.value.detail) == (404, "unknown session: s1")
+            az.can_know_of.assert_awaited_once_with(who, sess)
+
+    def test_session_record_says_whose_it_is_within_the_tenant(self) -> None:
+        from provide.uterm.server.routes._helpers import session_record
+
+        record = {"session_id": "s1", "owner": "alice"}
+        assert session_record(record, within=True) == {"session_id": "s1", "owner": "alice"}
+        assert session_record(record, within=False) == {"session_id": "s1", "owner": None}
 
     async def test_session_definition_missing_raises_404(self) -> None:
         from provide.uterm.server.routes._helpers import session_definition
