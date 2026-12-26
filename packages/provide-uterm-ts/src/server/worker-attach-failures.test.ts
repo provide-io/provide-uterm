@@ -15,6 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WORKER_REPLACED_CLOSE_CODE } from "../bridge/index.ts";
 import type { SessionConnector, WorkerMessage } from "../connectors/index.ts";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import type { WorkerSocket } from "../hub/index.ts";
@@ -661,4 +662,110 @@ describe("waiting on work until a signal aborts", () => {
     await untilAborted(Promise.reject(new Error("x")), abort.signal).catch(() => undefined);
     expect(remove.mock.calls.map(([event]) => event)).toStrictEqual(["abort", "abort"]);
   });
+});
+
+describe("an attachment that has gone away", () => {
+  it.each([
+    [1000, "closed"],
+    [WORKER_REPLACED_CLOSE_CODE, "replaced"],
+  ] as const)("reports close code %i as %s and stops serving the socket", async (code, reason) => {
+    const hub = new SessionHub();
+    const connector = new EmittingConnector();
+    const snapshot = vi.spyOn(connector, "getSnapshot");
+    const step = vi.spyOn(connector, "handleControl");
+    const input = vi.spyOn(connector, "handleInput");
+    const recording = await openRecording(new InMemoryRecordingStore());
+    const wire = vi.spyOn(recording, "logWireRecv");
+    const attachment = await attachConnector(hub, "w1", connector, "open", { recording });
+    const socket = hub.registry.get("w1")?.workerWs;
+    await socket?.sendText(encodeControlFrame({ type: "control", action: "step" }));
+    socket?.close?.(code, reason);
+    await socket?.sendText(encodeControlFrame({ type: "snapshot_req" }));
+    await socket?.sendText(encodeControlFrame({ type: "control", action: "step" }));
+    await socket?.sendText("late");
+    await attachment.detach();
+    await recording.stop();
+    await expect(attachment.dropped).resolves.toBe(reason);
+    expect(wire).toHaveBeenCalledTimes(1);
+    expect(snapshot).toHaveBeenCalledTimes(1);
+    expect(step).toHaveBeenCalledTimes(1);
+    expect(input).not.toHaveBeenCalled();
+  });
+
+  it.each(["logWireRecv", "logSend", "logControlRecv"] as const)(
+    "stops forwarding input if the socket closes during %s",
+    async (method) => {
+      const hub = new SessionHub();
+      const connector = new EmittingConnector();
+      const input = vi.spyOn(connector, "handleInput");
+      const control = vi.spyOn(connector, "handleControl");
+      const recording = await openRecording(new InMemoryRecordingStore());
+      const attachment = await attachConnector(hub, "w1", connector, "open", { recording });
+      const socket = hub.registry.get("w1")?.workerWs;
+      const close = async () => socket?.close?.(1000, "ended");
+      const sent = vi.spyOn(recording, "logSend");
+      if (method === "logSend") {
+        sent.mockImplementationOnce(close);
+      } else {
+        vi.spyOn(recording, method).mockImplementationOnce(close);
+      }
+      const frame = method === "logControlRecv" ? encodeControlFrame({ type: "control", action: "step" }) : "a";
+      await socket?.sendText(frame);
+      await attachment.detach();
+      await recording.stop();
+      expect(sent).toHaveBeenCalledTimes(method === "logSend" ? 1 : 0);
+      expect(input).not.toHaveBeenCalled();
+      expect(control).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not publish a screen that finished after the socket closed", async () => {
+    const hub = new SessionHub();
+    const connector = new EmittingConnector();
+    const recording = await openRecording(new InMemoryRecordingStore());
+    const attachment = await attachConnector(hub, "w1", connector, "open", { recording });
+    const socket = hub.registry.get("w1")?.workerWs;
+    const outbound = vi.spyOn(recording, "logOutbound");
+    connector.getSnapshot = async () => {
+      socket?.close?.(1000, "ended");
+      return { type: "snapshot", screen: "stale", ts: 2 };
+    };
+    await socket?.sendText(encodeControlFrame({ type: "snapshot_req" }));
+    await new Promise((resolve) => setImmediate(resolve));
+    await attachment.detach();
+    await recording.stop();
+    expect(outbound).not.toHaveBeenCalled();
+  });
+
+  it("drops a delivery after removal without recording the stray frame", async () => {
+    const hub = new SessionHub();
+    const store = new InMemoryRecordingStore();
+    const recording = await openRecording(store);
+    const attachment = await attachConnector(hub, "w1", new EmittingConnector(), "open", { recording });
+    await attachment.detach();
+    const before = await store.getEntries("w1");
+    await attachment.deliver([{ type: "term", data: "stale output" }]);
+    expect(await store.getEntries("w1")).toEqual(before);
+    await expect(attachment.dropped).resolves.toBe("closed");
+    await recording.stop();
+  });
+});
+
+it("gives a due recording the current screen and saves after a poll", async () => {
+  const connector = new EmittingConnector();
+  connector.pending.push([{ type: "term", data: "answer" }]);
+  const recording = await openRecording(new InMemoryRecordingStore());
+  const keeper = { saveIfDue: vi.fn(), noteOutput: vi.fn() };
+  const screens: WorkerMessage[] = [];
+  vi.spyOn(recording, "logSettledScreen").mockImplementation(async (take) => {
+    screens.push(await take());
+    connector.isConnected = () => false;
+  });
+  const attachment = await attachConnector(new SessionHub(), "w1", connector, "open", { recording, keeper });
+  await expect(attachment.dropped).resolves.toBe("ended");
+  await attachment.detach();
+  await recording.stop();
+  expect(keeper.noteOutput).toHaveBeenCalledTimes(1);
+  expect(keeper.saveIfDue).toHaveBeenCalledTimes(1);
+  expect(screens).toEqual([{ type: "snapshot", screen: "seed", ts: 1 }]);
 });

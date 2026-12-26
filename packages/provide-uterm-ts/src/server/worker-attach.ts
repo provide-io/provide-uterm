@@ -301,7 +301,8 @@ export async function attachConnector(
     }
   }
 
-  const link = new WorkerLink({ workerId: sessionId, managerUrl: "http://in-process", worker: target, now });
+  // This link stays in process. It never connects to a manager.
+  const link = new WorkerLink({ workerId: sessionId, managerUrl: "", worker: target, now });
   // What the link decides to send back travels the same path a worker's own
   // socket write would: straight into the hub's inbound handling. Nothing
   // awaits it, so a failure on the way is reported here rather than left to
@@ -324,15 +325,30 @@ export async function attachConnector(
       // order: the raw chunk, then each thing it decoded to. A recording that
       // fails is reported and the input still reaches the connector: a full
       // disk must not swallow what an operator types.
+      // Closing or replacing this socket can interrupt any recording write
+      // or screen read. Do not resume a stale command after that wait.
+      if (detached) {
+        return;
+      }
       await record(() => recording?.logWireRecv(payload));
       for (const chunk of decoder.feed(payload)) {
+        if (detached) {
+          return;
+        }
+        await record(() =>
+          chunk.kind === "data" ? recording?.logSend(chunk.data) : recording?.logControlRecv(chunk.control),
+        );
+        if (detached) {
+          return;
+        }
         if (chunk.kind === "data") {
-          await record(() => recording?.logSend(chunk.data));
           await link.handleData(chunk.data);
         } else {
-          await record(() => recording?.logControlRecv(chunk.control));
-          if (chunk.control.type === "snapshot_req" && !detached) {
+          if (chunk.control.type === "snapshot_req") {
             screen = await connector.getSnapshot();
+            if (detached) {
+              return;
+            }
           }
           await link.handleControl(chunk.control);
         }
