@@ -435,5 +435,89 @@
         "\u001b[2mkey not found: session:s2\u001b[0m\r\n\u001b[32m❯\u001b[0m "
       ]
     }
+  ],
+  "kills": [
+    {
+      "ended": true,
+      "asked": [
+        "s1"
+      ],
+      "name": "'sessions kill s1', True",
+      "line": "sessions kill s1",
+      "output": [
+        "\u001b[32mended s1\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": false,
+      "asked": [
+        "s1"
+      ],
+      "name": "'sessions kill s1', False",
+      "line": "sessions kill s1",
+      "output": [
+        "\u001b[31merror:\u001b[0m session not found: s1\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": "s1 answered 503",
+      "asked": [
+        "s1"
+      ],
+      "name": "'sessions kill s1', s1 answered 503",
+      "line": "sessions kill s1",
+      "output": [
+        "\u001b[31merror:\u001b[0m s1 answered 503\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": true,
+      "asked": [
+        "s1"
+      ],
+      "name": "'sessions kill   s1  ', True",
+      "line": "sessions kill   s1  ",
+      "output": [
+        "\u001b[32mended s1\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": true,
+      "asked": [],
+      "name": "'sessions kill', True",
+      "line": "sessions kill",
+      "output": [
+        "\u001b[31merror:\u001b[0m usage: sessions kill <session_id>\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": true,
+      "asked": [],
+      "name": "'sessions kill a/b', True",
+      "line": "sessions kill a/b",
+      "output": [
+        "\u001b[31merror:\u001b[0m usage: sessions kill <session_id>\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": true,
+      "asked": [],
+      "name": "'sessions kill s1 s2', True",
+      "line": "sessions kill s1 s2",
+      "output": [
+        "\u001b[31merror:\u001b[0m usage: sessions kill <session_id>\r\n\u001b[32m❯\u001b[0m "
+      ]
+    },
+    {
+      "ended": true,
+      "asked": [
+        "séance-1_b"
+      ],
+      "name": "'Sessions kill séance-1_b', True",
+      "line": "Sessions kill séance-1_b",
+      "output": [
+        "\u001b[32mended séance-1_b\u001b[0m\r\n\u001b[32m❯\u001b[0m "
+      ]
+    }
   ]
 }
