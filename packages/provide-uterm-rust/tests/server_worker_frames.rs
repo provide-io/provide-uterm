@@ -84,13 +84,20 @@ async fn one_bad_frame_ends_nothing() {
     for (section, channel, count) in [
         ("worker", None, 19),
         ("tunnel_http", Some(CHANNEL_HTTP), 21),
-        ("tunnel_control", Some(CHANNEL_CONTROL), 8),
+        ("tunnel_control", Some(CHANNEL_CONTROL), 12),
     ] {
         let rows = corpus[section].as_array().unwrap();
         assert_eq!(rows.len(), count, "{section}");
         for row in rows {
             let got = replay(&corpus, row, channel).await;
-            if got != *row {
+            let mut row = row.clone();
+            for frame in row["viewer"].as_array_mut().unwrap() {
+                if frame["type"] == "hijack_state" {
+                    // A field without a value is left out here.
+                    frame.as_object_mut().unwrap().retain(|_, v| !v.is_null());
+                }
+            }
+            if got != row {
                 let (closed, viewer) = (&got["closed"], &got["viewer"]);
                 differ.push(format!("{section}: {}: {closed} {viewer}", row["name"]));
             }

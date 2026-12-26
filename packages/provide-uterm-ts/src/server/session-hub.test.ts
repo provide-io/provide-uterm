@@ -595,6 +595,17 @@ describe("a browser that is being let in", () => {
     expect(late.sent).toMatchObject([{ type: "hijack_state", owner: "me" }]);
   });
 
+  it("gets a screen of the worker in place of output that was too much to keep", async () => {
+    const { hub } = hubWithClock();
+    const [source, late] = [worker(), worker()];
+    await hub.connections.registerWorker("w1", source);
+    await hub.connections.registerBrowser("w1", late, "viewer", { deferBroadcast: true });
+    await hub.router.broadcast("w1", { type: "term", data: "a".repeat(2 ** 20 + 1) });
+    source.sent.length = 0;
+    await hub.connections.activateBrowserBroadcasts("w1", late);
+    expect(source.sent).toMatchObject([{ type: "snapshot_req" }]);
+  });
+
   it("is told nothing of a worker that nobody knows any more", async () => {
     const { hub } = hubWithClock();
     const [driver, late] = [worker(), worker()];

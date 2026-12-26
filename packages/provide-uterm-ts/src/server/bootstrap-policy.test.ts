@@ -12,7 +12,15 @@ import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { bootstrapServer, ServerBootstrapError } from "./bootstrap.ts";
 import type { InputPolicyContext, InputPolicyGate } from "./input-policy.ts";
 
-const CONTEXT: InputPolicyContext = { workerId: "one", clientId: "a", role: "admin", action: "input", metadata: {} };
+const CONTEXT: InputPolicyContext = {
+  workerId: "one",
+  clientId: "a",
+  tenantId: null,
+  sessionTenantId: null,
+  role: "admin",
+  action: "input",
+  metadata: {},
+};
 
 let engine: Server;
 let port: number;

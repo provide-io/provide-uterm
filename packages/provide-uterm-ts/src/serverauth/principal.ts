@@ -17,8 +17,8 @@
  * free, whether a guessed token was well-formed.
  */
 
+import { canonicalTenantId } from "../auth/tenancy.ts";
 import { PY_SPACE_CLASS, pyStr, pyStrip } from "../pycompat/index.ts";
-import { canonicalTenantId } from "./api-keys.ts";
 import { decodeJwt, type JwtClaims, JwtError } from "./jwt.ts";
 import { HMAC_ALGORITHMS, isPublicKeyText } from "./public-key.ts";
 import { filterKnownRoles, KNOWN_ROLES } from "./roles.ts";
@@ -83,6 +83,8 @@ export interface ServerPrincipal {
   tunnel_share?: boolean | undefined;
   /** Who the tunnel link stands for that the caller holds besides, which is good for the terminal only. */
   link?: ServerPrincipal | undefined;
+  /** The SSH gateway this person came through, by its configured id. */
+  gateway?: string | undefined;
 }
 
 /**

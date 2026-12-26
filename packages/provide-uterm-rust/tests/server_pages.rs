@@ -11,7 +11,7 @@ use std::path::Path;
 
 use provide_uterm::serverconfig::UtermServerConfig;
 use serde_json::{json, Value};
-use server_support::{config, session, token, Reply, TestServer};
+use server_support::{config, golden, session, token, Reply, TestServer};
 use tempfile::TempDir;
 
 /// The four pages about one session.
@@ -286,8 +286,34 @@ async fn a_subject_cannot_add_to_its_cookie() {
         .get("/app/", &token(subject, "viewer", json!({})))
         .await;
     let (value, _) = cookie(&reply, "uterm_principal").unwrap();
-    assert_eq!(value, "\"a b\\073c\\015\\012Set-Cookie: x=1\"");
+    assert_eq!(value, "\"a b\\073c%0D%0ASet-Cookie: x=1\"");
     assert!(cookie(&reply, "x").is_none());
+    server.stop().await;
+}
+
+/// Whatever is in the name, the page is shown.
+#[tokio::test]
+async fn a_cookie_carries_any_name() {
+    let server = start(config(), None).await;
+    let golden = golden("serverlogins");
+    let rows = golden["principal_cookie"].as_array().unwrap();
+    assert_eq!(rows.len(), 19);
+    let mut judged = 0;
+    for row in rows {
+        let subject = row["subject"].as_str().unwrap();
+        // Half a surrogate pair, which no text can hold here.
+        if subject.contains('\u{fffd}') {
+            continue;
+        }
+        let reply = server
+            .get("/app/", &token(subject, "viewer", json!({})))
+            .await;
+        assert_eq!(reply.status, 200, "{row}");
+        let (value, _) = cookie(&reply, "uterm_principal").unwrap();
+        assert_eq!(value, row["set"], "{row}");
+        judged += 1;
+    }
+    assert_eq!(judged, 18);
     server.stop().await;
 }
 

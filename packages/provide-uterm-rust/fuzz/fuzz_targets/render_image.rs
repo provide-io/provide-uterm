@@ -10,7 +10,7 @@
 
 use libfuzzer_sys::fuzz_target;
 use provide_uterm::render::{
-    image_to_ansi_frames, ColorMode, MAX_IMAGE_FRAMES, MAX_IMAGE_OUTPUT_BYTES,
+    image_to_ansi_frames, ColorMode, MAX_IMAGE_FRAMES, MAX_IMAGE_OUTPUT_CHARS,
 };
 
 fuzz_target!(|data: &[u8]| {
@@ -24,8 +24,8 @@ fuzz_target!(|data: &[u8]| {
     };
     assert!((1..=MAX_IMAGE_FRAMES).contains(&got.frames.len()));
     assert!(got.fps.is_finite() && got.fps >= 0.0);
-    let total: usize = got.frames.iter().map(String::len).sum();
-    assert!(total <= MAX_IMAGE_OUTPUT_BYTES);
+    let total: usize = got.frames.iter().map(|frame| frame.chars().count()).sum();
+    assert!(total <= MAX_IMAGE_OUTPUT_CHARS);
     let blocks = usize::try_from(cols * rows).unwrap();
     for frame in &got.frames {
         assert_eq!(frame.matches('\u{2584}').count(), blocks);

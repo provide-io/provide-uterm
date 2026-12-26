@@ -67,6 +67,7 @@ describe("a profile", () => {
     expect(profile).toEqual({
       profile_id: expect.stringMatching(/^profile-[0-9a-f]{12}$/),
       owner: "olga",
+      tenant_id: null,
       name: "db",
       connector_type: "telnet",
       host: "h",

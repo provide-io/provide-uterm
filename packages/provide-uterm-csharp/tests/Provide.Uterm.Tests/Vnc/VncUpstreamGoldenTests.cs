@@ -84,14 +84,16 @@ public sealed class VncUpstreamGoldenTests
                 var name = row.GetRawText();
                 s.Config.Security.BlockPrivateConnectorTargets = row.GetProperty("block_private").GetBoolean();
                 var id = row.GetProperty("target_id").GetString();
-                using var http = s.Http(s.TokenFor("admin", row.GetProperty("tenant").GetString(), "admin"));
+                var token = s.TokenFor("admin", row.GetProperty("tenant").GetString(), "admin");
+                using var http = s.Http(token);
                 var expected = row.GetProperty("dialled").GetString() is { } address ? new[] { address } : [];
 
                 asked.Clear();
                 dialled.Clear();
-                using var relay = await http.GetAsync($"/worker/{C100Server.Session}/hijack/{hijackId}/gui/vnc?target_id={id}");
+                var end = await VncDoorTests.KnockAsync(
+                    s.BaseUrl, $"/worker/{C100Server.Session}/hijack/{hijackId}/gui/vnc?target_id={id}", ("Authorization", "Bearer " + token));
                 Assert.Equal((name, string.Join(',', expected)), (name, string.Join(',', dialled)));
-                Assert.Equal((name, expected.Length == 1), (name, relay.StatusCode == HttpStatusCode.BadGateway));
+                Assert.Equal((name, (1013, "upstream unavailable")), (name, end));
 
                 // Attaching for screenshots dials the same way; a memory target attaches without dialling.
                 asked.Clear();

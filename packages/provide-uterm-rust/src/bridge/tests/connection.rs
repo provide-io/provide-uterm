@@ -333,3 +333,64 @@ async fn a_stuck_worker_does_not_stop_the_stop() {
     assert!((10..=13).contains(&waited), "{waited}");
     assert!(!bridge.is_running().await);
 }
+
+/// Two workers of one id would displace each other for ever.
+#[tokio::test]
+async fn a_bridge_that_was_replaced_does_not_come_back() {
+    let hub = FakeHub::new().await;
+    let config = BridgeConfig::new(Arc::<FakeWorker>::default(), "w1", hub.url.as_str());
+    let bridge = TermBridge::with_backoff(config, vec![Duration::from_millis(1)]).unwrap();
+    bridge.start().await.unwrap();
+    let mut peer = hub.accept().await;
+    let replaced = CloseFrame {
+        code: 4409.into(),
+        reason: "another connection of this worker took over".into(),
+    };
+    peer.socket.close(Some(replaced)).await.unwrap();
+    while let Some(Ok(_)) = peer.socket.next().await {}
+    soon("the end", async {
+        while bridge.is_running().await {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await;
+    let again = tokio::time::timeout(Duration::from_millis(100), hub.accept_silently()).await;
+    assert!(again.is_err(), "it came back");
+}
+
+/// Nothing of what was said last is lost, and the screen is the last word.
+#[tokio::test]
+async fn a_bridge_that_finishes_sends_what_is_queued() {
+    let hub = FakeHub::new().await;
+    let (worker, session) = FakeWorker::with(FakeSession::showing(json!({"screen": "LAST"})));
+    let mut config = BridgeConfig::new(worker, "w1", hub.url.as_str());
+    // Its own snapshots would come too late.
+    config.snapshot_debounce = Duration::from_secs(3600);
+    let bridge = TermBridge::new(config).unwrap();
+    bridge.start().await.unwrap();
+    let mut peer = hub.accept().await;
+    peer.next_control("worker_hello").await;
+    for n in 0..50 {
+        session.fire(json!({}), format!("{n};").as_bytes());
+    }
+    let reading = async {
+        let mut said = String::new();
+        while !said.ends_with("49;") {
+            said.push_str(&peer.next_data().await);
+        }
+        assert_eq!(said.matches(';').count(), 50, "{said}");
+        assert_eq!(peer.next_control("snapshot").await["screen"], "LAST");
+        while let Some(Ok(_)) = peer.socket.next().await {}
+    };
+    let within = Duration::from_secs(10);
+    soon("the end", async {
+        tokio::join!(bridge.finish(within), reading);
+    })
+    .await;
+    assert!(!bridge.is_running().await);
+    // Without a hub there is nobody to tell, and with a silent one it gives up.
+    bridge.finish(within).await;
+    bridge.start().await.unwrap();
+    let _silent = hub.accept_silently().await;
+    soon("giving up", bridge.finish(within)).await;
+}

@@ -14,7 +14,7 @@ import { as, built, CAROL, follow, roleOf, sharing } from "../testing/sharing.ts
 import type { BootstrappedServer } from "./bootstrap.ts";
 import { upgradeCaller } from "./request-auth.ts";
 import { matchesShape } from "./route-binding.ts";
-import { sharedSession } from "./share-link.ts";
+import { type Known, sharedSession } from "./share-link.ts";
 import { tunnelsOf } from "./tunnels.ts";
 
 type Link = "share" | "control";
@@ -372,7 +372,7 @@ describe("the tokens of a tunnel", () => {
     tunnelsOf(app).open("s2", request);
     const knows = async (path: string, token = workerToken) => {
       const caller = { headers: new Headers({ authorization: `Bearer ${token}` }) };
-      return (await upgradeCaller(app, caller, path)).principal?.subject_id;
+      return ((await upgradeCaller(app, caller, path)) as Known).principal.subject_id;
     };
     expect(await knows("/tunnel/s1")).toBe("worker");
     expect(await knows("/tunnel/s1", "guess")).toBe("anonymous");

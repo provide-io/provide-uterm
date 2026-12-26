@@ -50,8 +50,9 @@ macro_rules! literal {
 }
 
 /// A table of settings: `field: Type = default`, with an optional
-/// `=> check` that runs on a value that was given, and an optional `rules`
-/// function that runs once every setting has been read.
+/// `=> check` that runs on a value that was given, an optional `rules` function
+/// that runs once every setting has been read, and optional `notes`: fields that
+/// are no settings, which begin empty.
 macro_rules! model {
     (
         $(#[$meta:meta])*
@@ -62,17 +63,22 @@ macro_rules! model {
             ),+ $(,)?
         }
         $( rules $rules:expr; )?
+        $( notes { $( $(#[$nmeta:meta])* $note:ident : $nty:ty ),+ $(,)? } )?
     ) => {
         $(#[$meta])*
         #[derive(Debug, Clone, PartialEq)]
         pub struct $name {
             $( $(#[$fmeta])* pub $field: $ty, )+
+            $( $( $(#[$nmeta])* pub $note: $nty, )+ )?
         }
 
         impl Default for $name {
             fn default() -> Self {
                 #[allow(unused_mut)] // only a model with rules changes it
-                let mut model = Self { $( $field: $default, )+ };
+                let mut model = Self {
+                    $( $field: $default, )+
+                    $( $( $note: <$nty>::default(), )+ )?
+                };
                 // The rules also derive settings; no default breaks one.
                 $( let _: Result<(), $crate::serverconfig::error::ErrorDetail> = $rules(&mut model); )?
                 model
@@ -101,7 +107,10 @@ macro_rules! model {
                     return Err(errors);
                 }
                 #[allow(unused_mut)] // only a model with rules changes it
-                let mut model = Self { $( $field, )+ };
+                let mut model = Self {
+                    $( $field, )+
+                    $( $( $note: <$nty>::default(), )+ )?
+                };
                 $( $rules(&mut model).map_err(|error| vec![error])?; )?
                 Ok(model)
             }

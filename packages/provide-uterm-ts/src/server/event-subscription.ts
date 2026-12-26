@@ -212,15 +212,12 @@ export class EventSubscription {
     });
   }
 
-  /** An event as its reader may see it, or nothing when its pattern is not in that. */
+  /** An event as its reader may see it, or nothing when it is not for it or its pattern is not in that. */
   async #shown(item: Item): Promise<Item | undefined> {
     const { outputRules } = this.#hub;
-    if (outputRules === undefined) {
-      return item;
-    }
     const recipient = { workerId: this.#workerId, ws: this.#reader, role: undefined };
-    const [event] = (await redactEventsForRecipient(outputRules, [item], recipient)) as [Item];
+    const [event] = (await redactEventsForRecipient(outputRules, [item], recipient)) as Item[];
     const { pattern } = this.#filter;
-    return pattern === undefined || screenMatches(event, pattern) ? event : undefined;
+    return event === undefined || pattern === undefined || screenMatches(event, pattern) ? event : undefined;
   }
 }

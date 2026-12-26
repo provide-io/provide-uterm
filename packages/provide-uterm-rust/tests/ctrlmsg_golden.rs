@@ -6,9 +6,8 @@
 #![cfg(test)]
 
 use provide_uterm::ctrlmsg::{
-    canonical_json, make_identity, make_link_patterns, make_presence_update, make_resume,
-    make_resume_failed, make_resume_ok, make_session_token, IdentityOptions, LinkPattern,
-    LinkPatternRegistry, Payload,
+    canonical_json, make_link_patterns, make_presence_update, make_resume, make_resume_failed,
+    make_resume_ok, make_session_token, LinkPattern, LinkPatternRegistry, Payload,
 };
 use provide_uterm::pycompat::loads;
 use serde_json::{json, Value};
@@ -45,96 +44,12 @@ fn assert_same(label: &str, got: Payload, want: &Value) {
     );
 }
 
-#[test]
-fn signature_corpus() {
-    let corpus = read(GO, "ctrlmsg/testdata/signature_corpus.json");
-    let rows = list(&corpus);
-    assert_eq!(rows.len(), 544);
-    for (i, row) in rows.iter().enumerate() {
-        let claims = row["has_claims"]
-            .as_bool()
-            .unwrap()
-            .then(|| obj(&loads(text(&row["claims_json"])).unwrap()));
-        let options = IdentityOptions {
-            claims,
-            fingerprint: text(&row["fingerprint"]).to_owned(),
-            transport: text(&row["transport"]).to_owned(),
-            secret: text(&row["secret"]).as_bytes().to_vec(),
-        };
-        let msg = make_identity(text(&row["subject"]), options).unwrap();
-        assert_eq!(
-            msg["signature"], row["signature"],
-            "row {i}: {}",
-            row["claims_json"]
-        );
-    }
-}
-
-fn identity(
-    subject: &str,
-    claims: &Value,
-    fingerprint: &str,
-    transport: &str,
-    secret: &str,
-) -> Payload {
-    let options = IdentityOptions {
-        claims: claims.as_object().cloned(),
-        fingerprint: fingerprint.to_owned(),
-        transport: transport.to_owned(),
-        secret: secret.as_bytes().to_vec(),
-    };
-    make_identity(subject, options).unwrap()
-}
-
 fn links(entries: &Value) -> Payload {
     make_link_patterns(&objs(entries)).unwrap()
 }
 
 fn builder_calls() -> Vec<(&'static str, Payload)> {
-    let none = &Value::Null;
     vec![
-        (
-            "identity_default",
-            make_identity("user:alice", IdentityOptions::default()).unwrap(),
-        ),
-        (
-            "identity_full",
-            identity(
-                "user:bob",
-                &json!({"role": "admin", "org": "acme"}),
-                "SHA256:abc123",
-                "ws",
-                "",
-            ),
-        ),
-        (
-            "identity_signed",
-            identity(
-                "user:alice",
-                &json!({"scope": ["write", "read"], "role": "admin"}),
-                "SHA256:abc",
-                "ws",
-                "proxy-secret",
-            ),
-        ),
-        (
-            "identity_signed_no_claims",
-            identity("user:alice", none, "fp", "ssh", "proxy-secret"),
-        ),
-        (
-            "identity_unicode_claims",
-            identity(
-                "üser",
-                &json!({"name": "José", "arrow": "→", "n": 3}),
-                "",
-                "ssh",
-                "s",
-            ),
-        ),
-        (
-            "identity_empty_claims_signed",
-            identity("user:x", &json!({}), "", "ssh", "k"),
-        ),
         (
             "session_token_min",
             make_session_token("tok-abc", None).unwrap(),
@@ -204,37 +119,8 @@ fn builder_golden() {
 }
 
 #[test]
-fn conformance_identity_signatures() {
-    let vectors = read(GO, "conformance/testdata/vectors.json");
-    let cases = list(&vectors["identity_signature"]);
-    assert_eq!(cases.len(), 3);
-    for case in cases {
-        let got = identity(
-            text(&case["subject"]),
-            &case["claims"],
-            "",
-            "ssh",
-            text(&case["secret"]),
-        );
-        assert_same(text(&case["subject"]), got, &case["frame"]);
-    }
-}
-
-#[test]
 fn typescript_corpus_builders() {
     let corpus = read(TS, "ctrlmsg_golden.json");
-    let identities = list(&corpus["identity"]);
-    assert_eq!(identities.len(), 29);
-    for case in identities {
-        let got = identity(
-            text(&case["subject"]),
-            &case["claims"],
-            case["fingerprint"].as_str().unwrap_or(""),
-            case["transport"].as_str().unwrap_or("ssh"),
-            case["secret"].as_str().unwrap_or(""),
-        );
-        assert_same(text(&case["name"]), got, &case["frame"]);
-    }
     for case in list(&corpus["session_token"]) {
         let got = make_session_token(text(&case["token"]), case["player_id"].as_i64()).unwrap();
         assert_same("session_token", got, &case["frame"]);

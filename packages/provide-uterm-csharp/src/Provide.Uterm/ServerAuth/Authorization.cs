@@ -189,19 +189,30 @@ public sealed partial class AuthorizationService
     /// <summary>Direct role-membership check (never delegated to webhook).</summary>
     public bool HasRole(Principal p, string role) => p.Roles.Has(role);
 
-    public bool IsOwner(Principal p, SessionDefinition session) => JudgeOf(p).IsOwner(p, session);
+    /// <summary>
+    /// Whether <paramref name="p"/> may have to do with sessions of this kind at all. Some
+    /// are for admins alone, whoever owns such a session and whatever its visibility, and no
+    /// link opens one. Asked ahead of the provider, like a revoked viewer's cutoff, so none
+    /// can let anybody else in.
+    /// </summary>
+    public bool CanUseConnector(Principal p, string connectorType) =>
+        !SessionDefinition.AdminOnlyConnectorTypes.Contains(connectorType.Trim(), StringComparer.OrdinalIgnoreCase)
+        || (!p.IsOnlyALink && IsAdmin(p));
+
+    public bool IsOwner(Principal p, SessionDefinition session) =>
+        CanUseConnector(p, session.ConnectorType) && JudgeOf(p).IsOwner(p, session);
 
     /// <summary>
     /// Whether <paramref name="p"/> may see the session, by who he is or, unless
     /// <paramref name="byLink"/> is off, by a tunnel link. A revoked share viewer is refused
     /// ahead of the provider.
     /// </summary>
-    public bool CanReadSession(Principal p, SessionDefinition session, bool byLink = true) => Identities(p, byLink)
-        .Any(one => !ShareViewerRevoked(one, session.SessionId) && _provider.CanReadSession(one, session));
+    public bool CanReadSession(Principal p, SessionDefinition session, bool byLink = true) =>
+        CanUseConnector(p, session.ConnectorType) && Identities(p, byLink).Any(one => !ShareViewerRevoked(one, session.SessionId) && _provider.CanReadSession(one, session));
 
     /// <summary>Read session recording meta/entries/download (capability + session read).</summary>
-    public bool CanReadRecording(Principal p, SessionDefinition session) => Identities(p)
-        .Any(one => !ShareViewerRevoked(one, session.SessionId) && _provider.CanReadRecording(one, session));
+    public bool CanReadRecording(Principal p, SessionDefinition session) =>
+        CanUseConnector(p, session.ConnectorType) && Identities(p).Any(one => !ShareViewerRevoked(one, session.SessionId) && _provider.CanReadRecording(one, session));
 
     public bool CanCreateSession(Principal p) => JudgeOf(p).CanCreateSession(p);
 
@@ -210,7 +221,7 @@ public sealed partial class AuthorizationService
     /// he is. A tunnel link counts for nothing here; see <see cref="CanDriveSession"/>.
     /// </summary>
     public bool CanMutateSession(Principal p, SessionDefinition session, string action) =>
-        JudgeOf(p).CanMutateSession(p, session, action);
+        CanUseConnector(p, session.ConnectorType) && JudgeOf(p).CanMutateSession(p, session, action);
 
     /// <summary>
     /// Whether <paramref name="p"/> may do <paramref name="action"/> at the session's
@@ -218,10 +229,13 @@ public sealed partial class AuthorizationService
     /// Whatever outlives the link or is about the session itself is for <see cref="CanMutateSession"/>.
     /// </summary>
     public bool CanDriveSession(Principal p, SessionDefinition session, string action) =>
-        Identities(p).Any(one => CanMutateSession(one, session, action));
+        CanUseConnector(p, session.ConnectorType) && Identities(p).Any(one => CanMutateSession(one, session, action));
 
     /// <summary>The role at the terminal: the higher one of his own and of his link's.</summary>
-    public string ResolveBrowserRole(Principal p, SessionDefinition session) => Identities(p)
-        .Select(one => _provider.ResolveBrowserRole(one, session))
-        .MaxBy(role => Array.IndexOf(BrowserRoles, role))!;
+    public string ResolveBrowserRole(Principal p, SessionDefinition session) =>
+        !CanUseConnector(p, session.ConnectorType)
+            ? "viewer"
+            : Identities(p)
+                .Select(one => _provider.ResolveBrowserRole(one, session))
+                .MaxBy(role => Array.IndexOf(BrowserRoles, role))!;
 }

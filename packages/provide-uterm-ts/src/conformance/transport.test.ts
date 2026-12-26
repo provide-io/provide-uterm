@@ -163,6 +163,13 @@ describe("the driver's transport", () => {
     expect(response.text).toBe('{"detail":"no"}');
   });
 
+  it("takes its token nowhere else than it was told", async () => {
+    const seen = recorder(302, "");
+    const transport = transportFor(seen);
+    expect((await transport.request("GET", "/api/health")).status).toBe(302);
+    expect(seen.seen.map(({ redirect }) => redirect)).toEqual(["manual"]);
+  });
+
   it("marks a body that is not JSON, and still throws for the client", async () => {
     // The client library reads a body by parsing it; the driver has to know
     // the parse failed, because the protocol records that as `<non-json>`

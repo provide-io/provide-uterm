@@ -293,6 +293,11 @@ async fn every_webhook_leaves_through_the_proxy() {
     let hooks = "/api/sessions/main/webhooks";
     let (status, answer) = call(&server.url, "POST", hooks, admin, Some(hook)).await;
     assert!((200..300).contains(&status), "{status} {answer}");
+    // Finding its address may have taken longer than the shell to start.
+    let note = json!({"label": "here"});
+    let path = "/api/sessions/main/annotate";
+    let (status, answer) = call(&server.url, "POST", path, admin, Some(note)).await;
+    assert!((200..300).contains(&status), "{status} {answer}");
     let browser = browse(&server, "main", admin, "none").await;
     for (pid, mode) in [(77, "capture"), (78, "notify")] {
         let login = json!({
@@ -342,9 +347,9 @@ async fn credentials_that_are_taken_are_not_written_down() {
         hook("recording"),
         secret("recording-key"),
     );
+    // The login has a tenant, for only one that has makes API keys.
     let config = format!(
-        "[auth]\nmode = \"dev_token\"\napi_keys_enabled = true\n\
-         upstream_proxy_secret = \"{}\"\n\
+        "[auth]\nmode = \"dev_token\"\njwt_tenant_claim = \"sub\"\napi_keys_enabled = true\n\
          [control_plane]\nbackend = \"sqlite\"\ndatabase_url = \"sqlite:///{}/{}.db\"\n\
          [pam]\nnotify_socket = \"{}/pam.sock\"\nrelay_url = \"http://{service}\"\n\
          relay_token = \"{}\"\nmode = \"capture\"\nrequire_peer_uids = [{}]\n\
@@ -354,8 +359,8 @@ async fn credentials_that_are_taken_are_not_written_down() {
          behavioral_audit_{}\nbehavioral_audit_secret = \"{}\"\n\
          telemetry_webhook_{}\ntelemetry_webhook_secret = \"{}\"\n\
          registry_webhook_{}\nregistry_webhook_secret = \"{}\"\n\
-         [[sessions]]\nsession_id = \"main\"\nconnector_type = \"shell\"\ninput_mode = \"open\"\n",
-        secret("proxy"),
+         [[sessions]]\nsession_id = \"main\"\nconnector_type = \"shell\"\ninput_mode = \"open\"\n\
+         tenant_id = \"dev-user\"\n",
         home.path().display(),
         secret("database"),
         home.path().display(),
@@ -395,6 +400,8 @@ async fn credentials_that_are_taken_are_not_written_down() {
         "secret": secret("hook-key"),
     });
     made(post("/api/sessions/main/webhooks", hooked).await);
+    // The shell may have said all it says by itself.
+    made(post("/api/sessions/main/annotate", json!({"label": "here"})).await);
     let mode = json!({"input_mode": "hijack"});
     made(post("/api/sessions/main/mode", mode).await);
     made(post("/api/sessions/main/mode", json!({"input_mode": "open"})).await);

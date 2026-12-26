@@ -5,6 +5,7 @@
 
 /** Groups of sessions, and one command for all of a group, over HTTP and over a browser's socket. */
 
+import { identityOf } from "../auth/tenancy.ts";
 import {
   createFanoutRoutes,
   type FanoutRequest,
@@ -17,6 +18,7 @@ import { auditEvent } from "./audit-event.ts";
 import { fanOutControllerOf, sessionReader } from "./fanout-controller.ts";
 import type { AppServices, FeatureRoute, ServerFeature } from "./feature.ts";
 import { jsonBody } from "./request-body.ts";
+import type { SessionDefinition } from "./session-status.ts";
 import type { BrowserMessageHook } from "./ws/browser-socket.ts";
 
 /** One route, answered by what `pick` takes of the handlers. */
@@ -35,6 +37,7 @@ function route(
         authz: {
           isAdmin: (principal) => app.hub.authorization.isAdmin(principal),
           canReadSession: sessionReader(app),
+          canKnowOf: (principal, session) => app.hub.authorization.canKnowOf(principal, session as SessionDefinition),
         },
         audit: (action, { detail }) => auditEvent(app, call, action, "", detail),
         now: app.clock,
@@ -59,7 +62,7 @@ const sendFromBrowser =
     const { group_id: groupId = "", data = "" } = message as { group_id?: string; data?: string };
     const controller = fanOutControllerOf(app);
     // A group that is not theirs is not mentioned, as one that is not there.
-    if ((await controller.getGroup(groupId, peer.principal.subject_id)) !== undefined) {
+    if ((await controller.getGroup(groupId, identityOf(peer.principal))) !== undefined) {
       const result = await controller.send(groupId, data, peer.principal);
       auditEvent(app, peer, "fanout.send", "", sentRecord(result, data));
       await peer.tell({ type: "fanout_result", ...resultFields(result) });

@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use super::ui::{base_data, Shell, Ui};
 use crate::server::routes_tunnels::ShareLink;
 use crate::server::{ApiError, AppState, AuthPrincipal, SessionId};
-use crate::serverauth::{extract_bearer_token, AuthRequest, Principal, ANONYMOUS};
+use crate::serverauth::{extract_bearer_token, name_in_cookie, AuthRequest, Principal, ANONYMOUS};
 
 /// Which page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +26,7 @@ pub(super) enum Page {
     Operator,
     Replay,
     Inspect,
+    SshKeys,
 }
 
 impl Page {
@@ -37,6 +38,7 @@ impl Page {
             Self::Operator => "operator",
             Self::Replay => "replay",
             Self::Inspect => "inspect",
+            Self::SshKeys => "ssh-keys",
         }
     }
 
@@ -50,7 +52,7 @@ impl Page {
     }
 
     fn has_session(self) -> bool {
-        !matches!(self, Self::Dashboard | Self::Connect)
+        !matches!(self, Self::Dashboard | Self::Connect | Self::SshKeys)
     }
 }
 
@@ -121,7 +123,8 @@ fn cookies(
     let request = AuthRequest::from_headers(headers, None);
     let mut cookies = Cookies(HeaderMap::new());
     let name = principal.name();
-    cookies.set(&auth.principal_cookie, name, "lax", secure);
+    let shown = name_in_cookie(name);
+    cookies.set(&auth.principal_cookie, &shown, "lax", secure);
     cookies.set(&auth.surface_cookie, page.surface(), "lax", secure);
     if auth.mode == "jwt" && name != ANONYMOUS {
         if let Some(token) = extract_bearer_token(&request) {
@@ -175,6 +178,9 @@ pub(super) async fn page(
         title: &title,
         data,
         terminal: matches!(page, Page::Session | Page::Operator),
+        // What runs in this page can open the server to somebody else for good.
+        // It shows no terminal, and needs none of it.
+        elsewhere: page != Page::SshKeys,
     });
     let mut response = (StatusCode::OK, html).into_response();
     let headers = response.headers_mut();

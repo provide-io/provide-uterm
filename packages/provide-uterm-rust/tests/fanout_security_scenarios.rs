@@ -22,6 +22,7 @@ use provide_uterm::hub::{
     InMemoryApprovalStore, PolicyAction, PolicyContext, PolicyDecision, PolicyGateError, TermHub,
     TermHubConfig,
 };
+use provide_uterm::people::identity_in;
 use provide_uterm::server::{MemoryRegistry, ServerBuilder, ServerCore};
 use provide_uterm::serverauth::{
     anonymous, AuthorizationProvider, AuthorizationService, Capability, LocalAuthorizationProvider,
@@ -46,6 +47,10 @@ struct Stage {
 
 #[async_trait]
 impl FanOutHub for Stage {
+    async fn session_tenant(&self, _: &str) -> Option<String> {
+        None
+    }
+
     async fn send_worker(&self, worker_id: &str, _: &Event) -> bool {
         if !strings(&self.workers["accepted_members"]).contains(&worker_id.to_owned()) {
             return false;
@@ -109,7 +114,7 @@ impl FanOutAuthorizer for Members {
         principal.roles.contains(&Role::Admin) && principal.admin_session_scope.is_none()
     }
 
-    async fn can_read_member(&self, _: &Principal, worker_id: &str) -> bool {
+    async fn can_type_in(&self, _: &Principal, worker_id: &str) -> bool {
         self.0.contains(worker_id)
     }
 }
@@ -208,9 +213,12 @@ fn readable(input: &Value, name: &str) -> HashSet<String> {
 
 fn group(input: &Value) -> FanOutGroup {
     let group = &input["group"];
+    // The scenarios know no tenants.
+    let person = |name: &str| identity_in(None, name);
+    let grants = strings(&group["grants"]);
     FanOutGroup {
-        created_by: string(&group["creator"]).to_owned(),
-        grants: strings(&group["grants"]),
+        created_by: person(string(&group["creator"])),
+        grants: grants.iter().map(|name| person(name)).collect(),
         quiesce_ms: 1,
         max_response_ms: MAX_RESPONSE_MS,
         ..FanOutGroup::new(
@@ -253,8 +261,9 @@ fn controller(input: &Value, hub: TermHub) -> (FanOutController, Arc<Stage>) {
         ..FanOutControllerConfig::default()
     };
     let controller = FanOutController::new(stage.clone(), config);
-    let creator = string(&input["group"]["creator"]);
-    controller.create_group(group(input), creator).unwrap();
+    let group = group(input);
+    let creator = group.created_by.clone();
+    controller.create_group(group, &creator).unwrap();
     (controller, stage)
 }
 

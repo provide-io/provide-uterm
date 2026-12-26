@@ -11,6 +11,7 @@
  * the Worker has no share-viewer grant to revoke.
  */
 
+import { identityOf } from "../auth/tenancy.ts";
 import { parseJson } from "../control-channel/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { auditEvent } from "./audit-event.ts";
@@ -165,8 +166,10 @@ async function revokeViewers(app: AppServices, call: RouteCall): Promise<Respons
     return revoked(app, call, revokedAt, subject);
   }
   // The embedder's service token is a global admin and revokes for
-  // everyone, so only other callers are held to a per-principal share.
-  const revoker = (await app.hub.authorization.isAdmin(principal)) ? undefined : principal.subject_id;
+  // everyone, so only other callers are held to a per-principal share. An admin
+  // of a tenant is one of them: the table is the whole server's.
+  const everyones = principal.tenant_id === null && (await app.hub.authorization.isAdmin(principal));
+  const revoker = everyones ? undefined : identityOf(principal);
   try {
     revokedAt = revocations.revoke(sessionId, now, revoker, (evicted) => {
       // The cap made room by dropping this principal's oldest cutoff, so

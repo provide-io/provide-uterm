@@ -105,7 +105,12 @@ impl Receiver {
 
     /// Whether everything that came was already taken.
     pub fn is_quiet(&mut self) -> bool {
-        self.requests.try_recv().is_err()
+        self.waiting().is_none()
+    }
+
+    /// The next request, if it has come already.
+    pub fn waiting(&mut self) -> Option<Received> {
+        self.requests.try_recv().ok()
     }
 }
 

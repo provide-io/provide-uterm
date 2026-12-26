@@ -170,6 +170,7 @@ fn describe(entry: &mut Entry) -> SessionStatus {
         recording_enabled: definition.recording_enabled.unwrap_or(false),
         recording_available: false,
         owner: definition.owner.clone(),
+        tenant_id: definition.tenant_id.clone(),
         visibility: definition.visibility.as_str().to_owned(),
         stopped_at: entry.stopped_at,
         last_error: None,

@@ -9,8 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -59,20 +57,6 @@ func TestWatchWSURL(t *testing.T) {
 	}
 	if got := watchWSURL("http://h:8080", "x"); got != "ws://h:8080/ws/browser/x/term" {
 		t.Errorf("http→ws = %q", got)
-	}
-}
-
-func TestReadWatchToken(t *testing.T) {
-	if got := readWatchToken("tok", ""); got != "tok" {
-		t.Errorf("explicit token = %q", got)
-	}
-	f := filepath.Join(t.TempDir(), "tok")
-	_ = os.WriteFile(f, []byte("  filetok\n"), 0o600)
-	if got := readWatchToken("", f); got != "filetok" {
-		t.Errorf("file token = %q", got)
-	}
-	if got := readWatchToken("", filepath.Join(t.TempDir(), "nope")); got != "" {
-		t.Errorf("missing file = %q", got)
 	}
 }
 

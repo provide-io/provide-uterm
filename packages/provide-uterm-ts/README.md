@@ -67,6 +67,8 @@ It serves:
 - the web interface below `ui.app_path`, for whoever the server knows, and the
   built frontend's files below `ui.assets_path`, for anybody, from the directory
   `--frontend-dir` names;
+- with `[[auth.gateways]]`, people who log in with `ssh` through such a gateway,
+  and their keys under `/api/ssh-keys` and on the page `/app/ssh-keys`;
 - `/api/health`, `/healthz` and `/readyz`.
 
 It knows its callers by every `auth.mode` of the reference: tokens it issued
@@ -76,9 +78,13 @@ What they may do its own rules decide, or the policy engine of
 `governance.authz_webhook_url`.
 
 With `audit.chain_enabled` it writes down who did what in `audit.chain_file`, each
-record chained to the one before, and checks that file at every start. It keeps
-its state in memory, so it cannot tell that the last records were cut off while
-it was not running.
+record chained to the one before, and checks that file at every start.
+
+With `control_plane.backend = "sqlite"` it keeps its resume tokens and how far that
+audit chain goes in the database of `control_plane.database_url`, so that it notices
+if the last records were cut off while it was not running. With the default,
+`memory`, neither is there after a restart. The rest of its state never is, and
+`GET /api/durability/capabilities` says so.
 
 A session runs on the `shell`, `telnet`, `ssh`, `websocket`, `pty` or `ushell`
 connector, and reaches only the hosts the egress rules of `[security]` allow.
@@ -116,10 +122,15 @@ server the reference runs on.
 `uterm-ts proxy HOST PORT` puts a telnet host in a browser, and
 `uterm-ts listen WS_URL` a terminal of a server within reach of telnet clients.
 `listen` differs from the reference
-in three ways: it has no SSH listener, whose login
-[is being rebuilt](../../docs/ard-ssh-gateway-login.md); what a client types
-while it is being asked for its terminal is kept; and connections, idle sessions
-and writes have limits.
+in two ways: what a client types while it is being asked for its terminal is
+kept; and connections, idle sessions and writes have limits.
+
+`uterm-ts gateway init DIR` and `uterm-ts gateway run` let people open sessions
+with a plain `ssh`, by public key alone, and `uterm-ts ssh-key` registers the
+keys, as [`docs/ard-ssh-gateway-login.md`](../../docs/ard-ssh-gateway-login.md)
+says. The gateway stands before any server of that contract, and this server
+behind any gateway. It takes from a key in hardware only what was signed with a
+touch.
 
 `uterm-ts share`, `uterm-ts tunnel PORT` and `uterm-ts inspect PORT` go through a
 tunnel server named with `--server`: a terminal of its own for a program or,
@@ -172,10 +183,6 @@ refused:
 
 | Setting | Because the server |
 |---|---|
-| `auth.gateways` | lets nobody in through an SSH gateway |
-| `control_plane.backend` | keeps its state in memory only |
-| `recording.store_type` other than `local`, `memory` and `null` | delivers no recording to a webhook |
-| `recording.screen_interval_s` | samples no screens between those a session sends |
 | `session_persistence.persist_capture`, `session_persistence.previous_keep_days` | keeps no captured sessions |
 | `pam.notify_socket` | listens for no logins |
 
@@ -194,7 +201,11 @@ Object for each session. It has the routes, the wire format, the bindings and
 the tables of the Python one in `packages/provide-uterm-cloudflare`, so it can
 take over a deployment of that. What it deliberately does otherwise is in
 [`docs/cloudflare-divergence-matrix.md`](../../docs/cloudflare-divergence-matrix.md#the-typescript-worker).
-A session with the `ushell` connector gets no shell.
+
+A session with the `ushell` connector is a small command shell in its object,
+for admins alone: `sessions`, `kv`, `storage`, `env`, `fetch`, `render`, `cast`.
+It evaluates no code and shows no secret. It runs as long as somebody is
+connected, and what it shows is recorded like the output of a worker.
 
 To deploy it:
 

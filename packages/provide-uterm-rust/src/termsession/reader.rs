@@ -34,11 +34,12 @@ pub(super) async fn run(shared: Arc<Shared>) {
                 }
             }
             Err(error) => {
-                let mut link = lock(&shared.link);
-                // Otherwise this side is closing, and has recorded so.
-                if std::mem::take(&mut link.connected) {
-                    link.close = Some(close_of(&error));
-                }
+                shared.link.send_modify(|link| {
+                    // Otherwise this side is closing, and has recorded so.
+                    if std::mem::take(&mut link.connected) {
+                        link.close = Some(close_of(&error));
+                    }
+                });
                 return;
             }
         }

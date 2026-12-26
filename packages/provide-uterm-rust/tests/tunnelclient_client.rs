@@ -356,6 +356,30 @@ async fn create_tunnel_failures() {
     ));
 }
 
+/// A redirect is an answer, and no success. The token is for the server that
+/// was named.
+#[tokio::test]
+async fn nobody_is_followed_to_another_server() {
+    let (elsewhere, port) = listener().await;
+    let there = format!("http://127.0.0.1:{port}/api/tunnels");
+    for status in ["301 Moved", "302 Found", "307 Temporary", "308 Permanent"] {
+        let answer = format!("{status}\r\nLocation: {there}");
+        let (server, _seen) = api(&answer, "").await;
+        let made = within(create_tunnel(&server, &Map::new(), "tok", "ua")).await;
+        let refused = made.expect_err("no tunnel").to_string();
+        let number = &status.split(' ').next().expect("a number");
+        assert_eq!(refused, format!("tunnel creation failed (HTTP {number}): "));
+
+        let (server, _seen) = api(&answer, "").await;
+        let url = server.replacen("http", "ws", 1) + "tunnel/t";
+        let refused = within(Client::new(&url, "tok").expect("a client").connect()).await;
+        let refused = refused.expect_err("no tunnel").to_string();
+        assert!(refused.contains(number), "{refused}");
+    }
+    let nobody = tokio::time::timeout(Duration::from_millis(100), elsewhere.accept()).await;
+    assert!(nobody.is_err(), "somebody came");
+}
+
 #[test]
 fn token_endpoint_and_name_resolution() {
     let dir = tempfile::tempdir().expect("tempdir");

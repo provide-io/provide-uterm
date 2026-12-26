@@ -14,6 +14,7 @@
 mod audit;
 mod auth;
 mod console;
+mod gateway;
 mod hosted;
 mod inspect;
 mod listen;
@@ -26,6 +27,7 @@ mod session_recording_settle;
 mod sessions;
 #[cfg(unix)]
 mod share;
+mod ssh_key;
 #[cfg(test)]
 mod testing;
 mod tunnel;

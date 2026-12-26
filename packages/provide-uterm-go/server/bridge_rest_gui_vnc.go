@@ -52,6 +52,8 @@ type humanVncRelay struct {
 // the production browser→litevirt human-relay path. All authz/lease/ownership/
 // target gates run before WebSocket upgrade so failures return JSON status codes.
 func (s *Server) handleHumanVnc(w http.ResponseWriter, r *http.Request) {
+	over, stop := s.deps.Hub.Registry.UntilSessionEnds(r.PathValue("worker_id"))
+	defer stop()
 	relay, ok := s.resolveHumanVnc(w, r)
 	if !ok {
 		return
@@ -80,7 +82,7 @@ func (s *Server) handleHumanVnc(w http.ResponseWriter, r *http.Request) {
 	}
 
 	humanVncServe(
-		w, r, cc, vmName,
+		w, r, over, cc, vmName,
 		&leasePolicy{hub: s.deps.Hub, workerID: relay.WorkerID},
 		relay.SessionID, relay.LeaseID,
 		relay.PrincipalID, relay.PrincipalRole,

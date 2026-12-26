@@ -6,8 +6,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -16,6 +14,7 @@ from fastapi import HTTPException
 from provide.telemetry import get_logger
 from provide.uterm.control.plane.sqlite.connection import resolve_database_path
 from provide.uterm.server.app.auth import _is_loopback_host
+from provide.uterm.server.app.open_doors import VISIT, route_path
 from provide.uterm.server.app.ws_denial import WebSocketAuthDenied
 
 if TYPE_CHECKING:
@@ -24,7 +23,7 @@ if TYPE_CHECKING:
     from starlette.requests import HTTPConnection
 
     from provide.uterm.server.bridge.identity import Principal
-    from provide.uterm.server.gateway_login import GatewayLogin, GatewayLogins
+    from provide.uterm.server.gateway_login import GatewayLogins
     from provide.uterm.server.models import ServerConfig
 
 logger = get_logger(__name__)
@@ -115,19 +114,18 @@ async def admit_through_gateway(
     if login is not None:
         connection.state.uterm_principal = login.principal
         if login.said.session_id is not None:
-            logins.opened(login)
+            logins.opened(login, getattr(connection.state, VISIT))
     return True
 
 
 def _knock(connection: HTTPConnection, authorization: list[str]) -> Any:
     from provide.uterm.server.gateway_login import Knock, door_of
-    from provide.uterm.server.viewer_revocation import _route_path
 
     scope = connection.scope
     return Knock(
         authorization=authorization,
         other_credentials="cookie" in connection.headers or "x-api-key" in connection.headers,
-        door=door_of(scope["type"], scope.get("method", ""), _route_path(scope)),
+        door=door_of(scope["type"], scope.get("method", ""), route_path(scope)),
         peer=connection.client.host if connection.client is not None else "",
     )
 
@@ -142,66 +140,3 @@ async def follow_sign_in(connection: HTTPConnection, principal: Principal, login
     except Exception:
         # Their request goes on. The next one tries again.
         logger.error("ssh_keys_sign_in_failed", exc_info=True)
-
-
-class GatewaySocketGuard:
-    """End a socket that was opened through a gateway as soon as its key ends.
-
-    ASGI middleware rather than a ``close`` from outside: a close waits for the
-    other end to agree, and until it does the socket goes on being read. Here
-    the route sees a disconnect at once, does what it does for any, the release
-    of a lease included, and only then is the other end told.
-    """
-
-    def __init__(self, app: Any, logins: GatewayLogins) -> None:
-        self.app = app
-        self._logins = logins
-
-    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
-        if scope["type"] != "websocket":
-            await self.app(scope, receive, send)
-            return
-        # The same mapping that ``connection.state`` writes to.
-        state: dict[str, Any] = scope.setdefault("state", {})
-        sent: set[str] = set()
-
-        def login() -> GatewayLogin | None:
-            found: GatewayLogin | None = state.get(_LOGIN)
-            return found
-
-        async def guarded_receive() -> Any:
-            opened = login()
-            if opened is None or "websocket.accept" not in sent:
-                return await receive()
-            message = asyncio.ensure_future(receive())
-            ended = asyncio.ensure_future(opened.ended.wait())
-            try:
-                await asyncio.wait({message, ended}, return_when=asyncio.FIRST_COMPLETED)
-                if not opened.ended.is_set():
-                    return message.result()
-            finally:
-                message.cancel()
-                ended.cancel()
-            return {"type": "websocket.disconnect", "code": 1005}
-
-        async def guarded_send(message: Any) -> None:
-            opened = login()
-            if opened is not None and opened.ended.is_set():
-                return
-            sent.add(message["type"])
-            await send(message)
-
-        try:
-            await self.app(scope, guarded_receive, guarded_send)
-        finally:
-            opened = login()
-            if opened is not None:
-                self._logins.closed(opened)
-                if opened.ended.is_set() and "websocket.close" not in sent:
-                    from provide.uterm.server.gateway_login import KEY_ENDED_CLOSE_CODE
-
-                    # Whoever has gone away already need not be told.
-                    with contextlib.suppress(Exception):
-                        await send(
-                            {"type": "websocket.close", "code": KEY_ENDED_CLOSE_CODE, "reason": opened.close_reason}
-                        )

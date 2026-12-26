@@ -161,6 +161,11 @@ impl TestServer {
     /// Starts an already built server.
     pub async fn run(server: Server, registry: Arc<MemoryRegistry>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        Self::on(listener, server, registry)
+    }
+
+    /// Starts an already built server at an address that is known already.
+    pub fn on(listener: TcpListener, server: Server, registry: Arc<MemoryRegistry>) -> Self {
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = oneshot::channel::<()>();
         let serving = server.clone().serve(listener, async move {
@@ -184,6 +189,13 @@ impl TestServer {
     /// Adds a session to the registry.
     pub fn add_session(&self, id: &str, owner: Option<&str>, visibility: &str) {
         self.registry.insert(session(id, owner, visibility));
+    }
+
+    /// A session of a tenant.
+    pub fn add_session_of(&self, tenant: &str, id: &str, owner: Option<&str>, visibility: &str) {
+        let mut session = session(id, owner, visibility);
+        session.tenant_id = Some(tenant.to_owned());
+        self.registry.insert(session);
     }
 
     /// GET as the holder of `token`; an empty one is nobody.
@@ -358,7 +370,8 @@ pub fn golden(name: &str) -> Value {
         "{}/../provide-uterm-ts/testdata/{name}_golden.json",
         env!("CARGO_MANIFEST_DIR")
     );
-    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    // Python writes half a surrogate pair where it has one.
+    provide_uterm::pycompat::loads(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
 /// The answer of a row of `webhookanswers` § `answer_limit`.

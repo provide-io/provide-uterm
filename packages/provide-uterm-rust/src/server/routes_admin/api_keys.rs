@@ -29,6 +29,11 @@ use crate::serverauth::{ApiKey, ApiKeyError, ApiKeyStore, Principal, Role};
 /// The shortest life a key can be given, in seconds.
 const MIN_LIFETIME_S: u64 = 60;
 
+/// Said to an admin whose login has no tenant, who may still see and withdraw
+/// every key.
+const NO_TENANT: &str =
+    "an API key belongs to the tenant of whoever creates it, and this login has no tenant";
+
 pub(super) fn routes(group: RouteGroup) -> RouteGroup {
     group
         .route("/api/keys", get(list).post(create))
@@ -146,10 +151,9 @@ async fn create(
     }
     let keys = store(&state)?;
     let new = NewKey::read(&body)?;
-    let made = match tenant(&principal) {
-        Some(tenant) => keys.create_for_tenant(tenant, &new.name, new.scopes, new.expires_in_s),
-        None => keys.create(&new.name, new.scopes, new.expires_in_s),
-    };
+    // One without a tenant would log in nowhere.
+    let tenant = tenant(&principal).ok_or_else(|| ApiError::forbidden(NO_TENANT))?;
+    let made = keys.create_for_tenant(tenant, &new.name, new.scopes, new.expires_in_s);
     let (raw, key) = made.map_err(|error| match error {
         ApiKeyError::InvalidTenant => ApiError::unprocessable(error.to_string()),
         ApiKeyError::Random(_) => ApiError::internal("create_api_key", &error, SERVER_FAILED),
@@ -157,7 +161,9 @@ async fn create(
     Audit {
         action: "api_key.create",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: "",
+        session_tenant_id: None,
         source: &source,
         detail: json!({"key_id": key.key_id, "name": key.name, "tenant_id": key.tenant_id}),
     }
@@ -220,9 +226,11 @@ async fn revoke(
     Audit {
         action: "api_key.revoke",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: "",
+        session_tenant_id: None,
         source: &source,
-        detail: json!({"key_id": key_id}),
+        detail: json!({"key_id": key_id, "tenant_id": keys.tenant_of(&key_id)}),
     }
     .record(&state)
     .await;

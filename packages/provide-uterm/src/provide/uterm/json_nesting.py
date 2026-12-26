@@ -23,8 +23,11 @@ MAX_FRAME_NESTING = 32
 MAX_NESTING = 64
 
 # A string, or as much of one as there is; the group is its end.
+_QUOTE = '"'
 _STRING = re.compile(r'"(?:[^"\\]++|\\.)*+("?)', re.DOTALL)
-_IN_STRING = re.compile(r'(?:[^"\\]++|\\.)*+', re.DOTALL)
+_ITS_END = r"\1"
+# As much as may be missing. What is too much of it, is passed over.
+_PADDING = b"=="
 # An opening bracket is one more, a closing one is one less (-1 as a byte).
 _BRACKETS = bytes.maketrans(b"[{]}", b"\x01\x01\xff\xff")
 _NO_BRACKETS = bytes(set(range(256)) - set(b"[]{}"))
@@ -38,28 +41,26 @@ class NestingCount:
     goes through the text in Python, so that a long one does not hold up others.
     """
 
+    # The piece before ended in a string, and with a backslash there.
+    _in_string = False
+    _escape = False
+
     def __init__(self, levels: int) -> None:
         self._levels = levels
         self._open = 0
-        self._in_string = False
-        # The piece before ended with a backslash in a string.
-        self._escape = False
 
     def exceeded_by(self, text: str) -> bool:
         """Whether the text goes deeper than that in this next piece of it."""
         if not text:
             return False
         if self._in_string:
-            # Begins again where the string ends.
-            rest = text[1:] if self._escape else text
-            inside = _IN_STRING.match(rest)
-            text = '"' + rest[inside.end() if inside else 0 :]
-        marks, strings = _STRING.subn(r"\1", text)
+            text = _QUOTE + (text[1:] if self._escape else text)
+        marks, strings = _STRING.subn(_ITS_END, text)
         # The last one may go on.
-        self._in_string = strings > marks.count('"')
+        self._in_string = strings > marks.count(_QUOTE)
         backslashes = len(text) - len(text.rstrip("\\"))
         self._escape = self._in_string and backslashes % 2 == 1
-        brackets = marks.encode("utf-8", "surrogatepass").translate(_BRACKETS, _NO_BRACKETS)
+        brackets = marks.encode(errors="surrogatepass").translate(_BRACKETS, _NO_BRACKETS)
         open_so_far = list(accumulate(memoryview(brackets).cast("b"), initial=self._open))
         self._open = open_so_far[-1]
         return max(open_so_far) > self._levels
@@ -96,9 +97,9 @@ def check_token(token: str) -> None:
     """
     header, _, rest = token.partition(".")
     for part in (header, rest.rpartition(".")[0]):
-        data = part.encode("utf-8", "surrogatepass")
+        data = part.encode(errors="surrogatepass")
         try:
-            text = _as_text(base64.urlsafe_b64decode(data + b"=" * (-len(data) % 4)))
+            text = _as_text(base64.urlsafe_b64decode(data + _PADDING))
         except (binascii.Error, UnicodeDecodeError):
             continue
         _checked(text, MAX_NESTING)

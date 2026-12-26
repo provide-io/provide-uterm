@@ -4,6 +4,7 @@
 //
 
 using Provide.Uterm.ControlChannel;
+using Provide.Uterm.Connectors;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Recording;
 using Provide.Uterm.Shell;
@@ -49,7 +50,7 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
 {
     private readonly TermHub _hub;
     private readonly string _workerId;
-    private readonly UshellConnector _connector;
+    private readonly IHostedConnector _connector;
     private readonly SessionRecorder? _recorder;
     private readonly ControlFrameDecoder _decoder = new();
 
@@ -68,13 +69,13 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
 
     internal Func<string, CancellationToken, Task>? SendOverride { get; set; }
 
-    public LocalWorkerLink(TermHub hub, string workerId, UshellConnector connector)
+    public LocalWorkerLink(TermHub hub, string workerId, IHostedConnector connector)
         : this(hub, workerId, connector, null)
     {
     }
 
     internal LocalWorkerLink(
-        TermHub hub, string workerId, UshellConnector connector, SessionRecorder? recorder)
+        TermHub hub, string workerId, IHostedConnector connector, SessionRecorder? recorder)
     {
         _hub = hub;
         _workerId = workerId;
@@ -184,31 +185,31 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     /// <summary>
     /// Answer one payload when those <paramref name="before"/> it are answered, record it, then
     /// publish the replies: the reference logs a send before the frames it produced go out.
+    /// The next one's <paramref name="turn"/> comes once they are out, or its replies could pass them.
     /// </summary>
     private async Task AnswerAndPublishAsync(Task before, TaskCompletionSource turn, string payload)
     {
-        List<Dictionary<string, object?>> responses;
         await before.ConfigureAwait(false);
         try
         {
             var entries = new List<Event>();
-            responses = await AnswerAsync(payload, entries).ConfigureAwait(false);
+            var responses = await AnswerAsync(payload, entries).ConfigureAwait(false);
             if (_recorder is not null)
             {
                 await _recorder.WriteAsync(entries).ConfigureAwait(false);
             }
+
+            await PublishAsync(responses, CancellationToken.None).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!_isActive)
         {
-            return; // The worker left in the middle of a command.
+            // The worker left in the middle of a command.
         }
         finally
         {
             Interlocked.Add(ref _waitingChars, -payload.Length);
             turn.SetResult();
         }
-
-        await PublishAsync(responses, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>

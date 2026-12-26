@@ -104,7 +104,7 @@ export interface TiffPage {
   /** Where each part begins in the file, and how many bytes it has. */
   places: readonly number[];
   lengths: readonly number[];
-  /** What decoding it takes, in pixels of four bytes: a tile may be larger than the page. */
+  /** What decoding it takes, in pixels of four bytes, and never less than it has: a tile may be larger than the page. */
   cost: number;
 }
 

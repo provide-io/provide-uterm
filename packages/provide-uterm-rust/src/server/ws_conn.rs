@@ -6,7 +6,7 @@
 
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -29,13 +29,19 @@ use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::WebSocketStream;
 
 use super::auth::AuthPrincipal;
-use super::core::Admitted;
+use super::core::{Admitted, Caller};
+use super::encode_message;
 use super::error::ApiError;
+use super::gateways::{GatewayLogin, Visit};
 use super::serve::Slot;
 use super::state::AppState;
+use super::ws_browser::{Attended, Outbox, Screens};
 use crate::controlchannel::ws_bytes_to_channel_str;
 use crate::deckmux::{self, AnonConn};
-use crate::hub::{BrowserConn, BrowserSocket, PrincipalRef, SocketError, WorkerConn, WorkerSocket};
+use crate::hub::{
+    BrowserConn, BrowserSocket, PrincipalRef, SocketError, TermHub, WorkerConn, WorkerSocket,
+};
+use crate::serverauth::gateway_pass::KEY_ENDED_CLOSE_CODE;
 use crate::serverauth::Principal;
 
 type Socket = WebSocketStream<TokioIo<Upgraded>>;
@@ -61,6 +67,8 @@ pub struct WsUpgrade {
     accept: HeaderValue,
     config: WebSocketConfig,
     slot: Option<Slot>,
+    /// What it counts as while the key of an SSH gateway holds it open.
+    visit: Option<Arc<Visit>>,
     stop: watch::Receiver<bool>,
 }
 
@@ -75,6 +83,7 @@ impl FromRequestParts<AppState> for WsUpgrade {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let slot = parts.extensions.get::<Slot>().cloned();
+        let visit = parts.extensions.remove::<Arc<Visit>>();
         let refuse = |message: &str| ApiError::detail(StatusCode::BAD_REQUEST, message);
         let connection = parts.headers.get_all(CONNECTION).iter();
         let upgrades = connection
@@ -111,6 +120,7 @@ impl FromRequestParts<AppState> for WsUpgrade {
             accept,
             config,
             slot,
+            visit,
             stop: state.stop_signal(),
         })
     }
@@ -129,6 +139,7 @@ impl WsUpgrade {
             accept,
             config,
             slot,
+            visit,
             stop,
         } = self;
         tokio::spawn(async move {
@@ -140,7 +151,8 @@ impl WsUpgrade {
             };
             let io = TokioIo::new(upgraded);
             let socket = Socket::from_raw_socket(io, Role::Server, Some(config)).await;
-            let (sender, reader) = split(socket, stop);
+            let login = visit.as_ref().map(|visit| Arc::clone(&visit.login));
+            let (sender, reader) = split(socket, stop, login);
             let end = EndOnDrop(sender.clone());
             run(sender, reader).await;
             drop(end);
@@ -179,9 +191,15 @@ struct Shared {
     ended: watch::Sender<bool>,
     /// Tells the reader to stop waiting for the peer.
     give_up: watch::Sender<bool>,
+    /// Who opened it through an SSH gateway.
+    login: Option<Arc<GatewayLogin>>,
 }
 
-fn split(socket: Socket, stop: watch::Receiver<bool>) -> (WsSender, WsReader) {
+fn split(
+    socket: Socket,
+    stop: watch::Receiver<bool>,
+    login: Option<Arc<GatewayLogin>>,
+) -> (WsSender, WsReader) {
     let (sink, stream) = socket.split();
     let shared = Arc::new(Shared {
         sink: Mutex::new(Some(sink)),
@@ -189,6 +207,7 @@ fn split(socket: Socket, stop: watch::Receiver<bool>) -> (WsSender, WsReader) {
         gone: AtomicBool::new(false),
         ended: watch::Sender::new(false),
         give_up: watch::Sender::new(false),
+        login,
     });
     let reader = WsReader {
         stream,
@@ -221,11 +240,26 @@ impl WsSender {
         let Some(sink) = guard.as_mut() else {
             return Err(SocketError("the connection is closed".to_owned()));
         };
+        // The key that opened it opens it no more: nothing but the close goes.
+        let login = self.0.login.as_ref();
+        let is_over = login.is_some_and(|login| login.ended().is_some());
+        if is_over && !matches!(message, Message::Close(_)) {
+            return Err(SocketError("the SSH key has ended".to_owned()));
+        }
         let sent = sink.send(message).await;
         if self.0.gone.load(Ordering::SeqCst) {
             guard.take();
         }
         sent.map_err(|error| SocketError(error.to_string()))
+    }
+
+    /// Waits until the SSH key that opened the connection opens it no more, and
+    /// says with what to close it then. For any other connection that is never.
+    pub(super) async fn key_ended(&self) -> (u16, &'static str) {
+        match &self.0.login {
+            Some(login) => (KEY_ENDED_CLOSE_CODE, login.end().await.close_reason()),
+            None => std::future::pending().await,
+        }
     }
 
     /// Sends a text message: an encoded frame.
@@ -425,6 +459,7 @@ impl WsReader {
 struct BrowserConnection {
     sender: WsSender,
     principal: PrincipalRef,
+    only_watches: Arc<AtomicBool>,
 }
 
 #[async_trait]
@@ -440,6 +475,34 @@ impl BrowserSocket for BrowserConnection {
     fn principal(&self) -> Option<PrincipalRef> {
         Some(self.principal.clone())
     }
+
+    fn only_watches(&self) -> bool {
+        self.only_watches.load(Ordering::SeqCst)
+    }
+}
+
+/// The screen of a session, as one of its browsers may see it.
+struct SessionScreens {
+    hub: TermHub,
+    worker_id: String,
+    browser: OnceLock<Weak<dyn BrowserSocket>>,
+}
+
+#[async_trait]
+impl Screens for SessionScreens {
+    async fn last(&self) -> Result<Option<String>, String> {
+        let Some(browser) = self.browser.get().and_then(Weak::upgrade) else {
+            return Ok(None);
+        };
+        let browser = BrowserConn::from_arc(browser);
+        let screen = self.hub.get_last_snapshot(&self.worker_id, Some(&browser));
+        let screen = screen.await.map_err(|error| error.to_string())?;
+        Ok(screen.as_ref().map(encode_message))
+    }
+
+    async fn ask(&self) {
+        self.hub.request_snapshot(&self.worker_id).await;
+    }
 }
 
 struct WorkerConnection(WsSender);
@@ -450,14 +513,18 @@ impl WorkerSocket for WorkerConnection {
         self.0.send_text(payload).await
     }
 
-    async fn close(&self) -> Result<(), SocketError> {
-        self.0.close(1000, "").await
+    async fn close(&self, code: u16, reason: &str) -> Result<(), SocketError> {
+        self.0.close(code, reason).await
     }
 }
 
 impl deckmux::Principal for Principal {
     fn subject_id(&self) -> &str {
         &self.subject_id
+    }
+
+    fn person(&self) -> String {
+        Self::person(self)
     }
 
     fn display_name(&self) -> Option<&str> {
@@ -469,7 +536,8 @@ impl deckmux::Principal for Principal {
 /// handler returns: the hub's role decision looks the caller up through it.
 pub struct AdmittedBrowser {
     admitted: Admitted,
-    anonymous: AnonConn,
+    anonymous: Arc<AnonConn>,
+    attended: Attended,
 }
 
 impl std::fmt::Debug for AdmittedBrowser {
@@ -487,25 +555,59 @@ impl AdmittedBrowser {
         &self.admitted.conn
     }
 
+    /// Through what it is sent everything.
+    pub(super) fn outbox(&self) -> &Outbox {
+        self.attended.outbox()
+    }
+
     /// The connection's presence identity, for a caller without a name.
     #[must_use]
-    pub fn anonymous(&self) -> &AnonConn {
+    pub fn anonymous(&self) -> &Arc<AnonConn> {
         &self.anonymous
     }
 }
 
 impl AppState {
-    /// Ties an open connection to its caller, ready for
+    /// Ties an open connection to its caller and to the session it is to
+    /// follow, ready for
     /// [`TermHub::register_browser`](crate::hub::TermHub::register_browser).
+    /// Send through its handle from here on, so that the order is kept.
     #[must_use]
-    pub fn admit_browser(&self, sender: WsSender, principal: &AuthPrincipal) -> AdmittedBrowser {
-        let conn = BrowserConn::new(BrowserConnection {
+    pub fn admit_browser(
+        &self,
+        worker_id: &str,
+        sender: WsSender,
+        principal: &AuthPrincipal,
+    ) -> AdmittedBrowser {
+        let caller = Caller {
+            principal: Arc::clone(&principal.0),
+            only_watches: Arc::default(),
+        };
+        let under = BrowserConnection {
             sender,
             principal: PrincipalRef::Principal((&**principal).into()),
+            only_watches: Arc::clone(&caller.only_watches),
+        };
+        let screens = Arc::new(SessionScreens {
+            hub: self.hub.clone(),
+            worker_id: worker_id.to_owned(),
+            browser: OnceLock::new(),
         });
+        let idle_limit = Duration::try_from_secs_f64(self.hub.config().ws_idle_timeout_s);
+        let attended = Outbox::open(
+            &self.paces,
+            worker_id,
+            Arc::new(under),
+            Arc::<SessionScreens>::clone(&screens),
+            idle_limit.unwrap_or(Duration::MAX),
+        );
+        let socket: Arc<dyn BrowserSocket> = Arc::new(attended.outbox().clone());
+        screens.browser.get_or_init(|| Arc::downgrade(&socket));
+        let conn = BrowserConn::from_arc(socket);
         AdmittedBrowser {
-            admitted: self.roles.admit(conn, Arc::clone(&principal.0)),
-            anonymous: AnonConn::default(),
+            admitted: self.roles.admit(conn, caller),
+            anonymous: Arc::default(),
+            attended,
         }
     }
 }

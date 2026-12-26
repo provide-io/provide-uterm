@@ -403,3 +403,21 @@ func TestJWTDefaultRoleUnknownFallsBackToViewer(t *testing.T) {
 		t.Errorf("unknown jwt_default_role should filter to viewer, got %v", r.Sorted())
 	}
 }
+
+// The name in the principal cookie is percent-encoded, and what is no code for a
+// character stays, or becomes the one for that.
+func TestTheNameInTheCookieIsDecoded(t *testing.T) {
+	idp := NewLocalIdentityProvider(headerAuthConfig(), nil, nil)
+	for cookie, want := range map[string]string{
+		"J%C3%BCrgen": "J\u00fcrgen", "50%25": "50%", "50%": "50%", "%zz%2": "%zz%2", "%FF": "\ufffd", "": "anonymous",
+	} {
+		principal := idp.PrincipalFromHeaderAuth(&Request{Cookies: map[string]string{"uterm_principal": cookie}})
+		if principal.SubjectID != want {
+			t.Errorf("%q: %q, want %q", cookie, principal.SubjectID, want)
+		}
+	}
+	principal := idp.PrincipalFromHeaderAuth(&Request{Headers: map[string]string{"x-uterm-principal": "50%25"}})
+	if principal.SubjectID != "50%25" {
+		t.Errorf("a proxy's name is not encoded: %q", principal.SubjectID)
+	}
+}

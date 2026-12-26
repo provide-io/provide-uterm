@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use hub_kit::*;
 use provide_uterm::hub::*;
+use provide_uterm::patterns::Flags;
 use serde_json::{json, Value};
 
 fn snapshot(screen: &str, ts: f64) -> Event {
@@ -34,8 +35,10 @@ fn rest_helpers_golden() {
             "{case}"
         );
     }
+    // As a guarded send does.
+    let flags = Flags::IGNORE_CASE | Flags::MULTI_LINE;
     for case in cases(&golden, "matches") {
-        let regex = compile_expect_regex(case["expect_regex"].as_str()).unwrap();
+        let regex = compile_expect_regex(case["expect_regex"].as_str(), flags).unwrap();
         let got = snapshot_matches(
             snapshot(case).as_ref(),
             case["expect_prompt_id"].as_str(),
@@ -44,7 +47,7 @@ fn rest_helpers_golden() {
         assert_eq!(got, case["matched"], "{case}");
     }
     for case in cases(&golden, "compiles") {
-        match compile_expect_regex(case["pattern"].as_str()) {
+        match compile_expect_regex(case["pattern"].as_str(), Flags::NONE) {
             Ok(regex) => assert_eq!(
                 json!([true, regex.is_none()]),
                 json!([case["ok"], case["is_none"]])
@@ -54,13 +57,7 @@ fn rest_helpers_golden() {
                     (&json!(false), error.kind.as_str()),
                     (&case["ok"], case["kind"].as_str().unwrap())
                 );
-                let expected = case["message"].as_str().unwrap();
-                if error.kind == PromptRegexErrorKind::Invalid {
-                    // The engine's own words follow the prefix.
-                    assert!(error.message.starts_with("invalid expect_regex: "));
-                } else {
-                    assert_eq!(error.to_string(), expected);
-                }
+                assert_eq!(error.to_string(), case["message"].as_str().unwrap());
             }
         }
     }
@@ -475,6 +472,7 @@ async fn policy_context() {
             subject_id: "carol".to_owned(),
             roles: std::iter::once("admin".to_owned()).collect(),
             claims: object(claims),
+            tenant_id: None,
         });
         let kit = kit_with(|c| {
             c.delegate_roles = false;

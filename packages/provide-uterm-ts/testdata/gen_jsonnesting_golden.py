@@ -238,7 +238,7 @@ def identity_webhook(text: str) -> Any:
 
 
 def policy_webhook(text: str) -> Any:
-    from provide.uterm.server.authorization import WebhookAuthorizationProvider
+    from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
     from provide.uterm.server.bridge.identity import Principal
 
     viewer = Principal(subject_id="alice", roles=frozenset({"viewer"}))

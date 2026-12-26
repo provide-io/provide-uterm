@@ -18,20 +18,33 @@ pub const ID_PATTERN: &str = r"^[\w\-]+$";
 pub const HIJACK_ID_PATTERN: &str = r"^[0-9a-f\-]{1,64}$";
 /// Longest id accepted, in UTF-8 bytes. The reference has no limit.
 pub const MAX_ID_BYTES: usize = 200;
-/// Longest id in the reference's shared route table (`api_routes.py`).
+/// Longest id that the server makes, in the reference's shared route table
+/// (`api_routes.py`).
 pub const MAX_ROUTE_ID_BYTES: usize = 64;
 
 /// Said of a bad id by the routes of the shared table.
 const INVALID_PATH: &str = "invalid route path parameters";
 
-// Both patterns are constants a test compiles; without one nothing matches.
+/// Python's `\w` and `-`, as the reference's table has it for a session. Unlike
+/// [`ID_PATTERN`] it takes no combining mark.
+const ROUTE_SESSION_ID_PATTERN: &str = r"\A[\p{L}\p{N}_\-]{1,200}\z";
+
+// The patterns are constants a test compiles; without one nothing matches.
+static SESSION_ID: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(ROUTE_SESSION_ID_PATTERN).ok());
 static ID: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(ID_PATTERN).ok());
 static HIJACK_ID: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(HIJACK_ID_PATTERN).ok());
 
-/// Whether `id` is what the shared route table takes: 1 to 64 of
+/// Whether `id` is what the shared route table takes for the parameter `name`.
+///
+/// A session is named by a person: 1 to 200 letters and digits of any script,
+/// `_` and `-`. Every other id is one the server makes: 1 to 64 of
 /// `[A-Za-z0-9_-]`.
 #[must_use]
-pub fn is_valid_route_id(id: &str) -> bool {
+pub fn is_valid_route_id(name: &str, id: &str) -> bool {
+    if name == "session_id" {
+        return SESSION_ID.as_ref().is_some_and(|regex| regex.is_match(id));
+    }
     let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
     (1..=MAX_ROUTE_ID_BYTES).contains(&id.len()) && id.bytes().all(plain)
 }
@@ -136,7 +149,7 @@ impl<S: Send + Sync> FromRequestParts<S> for PathIds {
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
         let params = path_params(parts, state).await?;
-        if params.iter().any(|(_, id)| !is_valid_route_id(id)) {
+        if params.iter().any(|(name, id)| !is_valid_route_id(name, id)) {
             return Err(ApiError::unprocessable(INVALID_PATH));
         }
         let ids = params.iter();

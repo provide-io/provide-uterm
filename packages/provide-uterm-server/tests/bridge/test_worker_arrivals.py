@@ -36,6 +36,7 @@ class _Worker:
         self.state = SimpleNamespace()
         self.answered = asyncio.Event()
         self.gone = asyncio.Event()
+        self.says: list[Any] = []
         self.closed: list[tuple[int, str | None]] = []
         self._close_raises = close_raises
 
@@ -44,10 +45,14 @@ class _Worker:
 
     async def receive_text(self) -> str:
         await self.gone.wait()
+        if self.says:
+            return self.says.pop()
         raise WebSocketDisconnect(1006)
 
     async def receive_bytes(self) -> bytes:
         await self.gone.wait()
+        if self.says:
+            return self.says.pop()
         raise WebSocketDisconnect(1006)
 
     async def send_text(self, _text: str) -> None:
@@ -129,6 +134,37 @@ async def test_a_newer_connection_displaces_the_older_one(kind: str, close_raise
     for worker, task in ((older, first), (newer, second)):
         worker.gone.set()
         await asyncio.wait_for(task, _TIMEOUT_S)
+
+
+@pytest.mark.parametrize("close_raises", [None, RuntimeError("it is gone")])
+@pytest.mark.parametrize(
+    ("since", "closed"),
+    [
+        ("another took its place", (4409, "another connection of this worker took over")),
+        ("it was disconnected", (1000, None)),
+        ("it was forgotten", (1000, None)),
+    ],
+)
+@pytest.mark.parametrize(("kind", "says"), [("worker", "a line"), ("tunnel", b"\x01\x00a line")])
+async def test_a_connection_that_no_longer_counts_is_told_why(
+    kind: str, says: Any, since: str, closed: tuple[int, str | None], close_raises: Exception | None
+) -> None:
+    """Only if another took its place, for a worker that is told so does not come back."""
+    hub = TermHub(allow_workers_without_token=True)
+    worker = _Worker(close_raises=close_raises)
+    worker.answered.set()
+    worker.says.append(says)
+    served = _serve(kind, hub, worker)
+    await _until_active(hub, worker)
+    state = hub.registry.get("w1")
+    assert state is not None
+    # None of these closes the connection, so that what is seen comes from its route.
+    state.worker_ws = _Worker() if since == "another took its place" else None  # type: ignore[assignment]
+    if since == "it was forgotten":
+        del hub.registry._workers["w1"]
+    worker.gone.set()
+    await asyncio.wait_for(served, _TIMEOUT_S)
+    assert worker.closed == [closed]
 
 
 async def test_a_tunnel_that_gave_way_leaves_its_session_connected() -> None:

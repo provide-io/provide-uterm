@@ -246,7 +246,8 @@ pub(super) async fn update(
     request: Request,
 ) -> Result<Response, ApiError> {
     let scope = authorize(&state, &principal, Capability::TargetManage).await?;
-    let mut target = read_target(request).await?.definition;
+    let body = read_target(request).await?;
+    let target = &body.definition;
     if !target.target_id.is_empty() && target.target_id != id {
         return Err(refuse(
             StatusCode::CONFLICT,
@@ -257,6 +258,14 @@ pub(super) async fn update(
     // Looked for in the caller's tenant first, so that a static target of
     // another one is not told apart from none.
     let current = existing(&state, &scope, &id).await?;
+    let forgotten = body.forgotten(&current);
+    if !forgotten.is_empty() {
+        return Err(invalid(&format!(
+            "{} is set and not in the update: send it again, or null to remove it",
+            forgotten.join(", ")
+        )));
+    }
+    let mut target = body.definition;
     target.target_id = id;
     target.tenant_id = current.tenant_id;
     target.is_system = current.is_system;

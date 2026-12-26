@@ -13,6 +13,7 @@
  */
 
 import { extractBearerToken, nameInCookie } from "../serverauth/index.ts";
+import { KEYS_PAGE } from "../sshlogin/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import {
   type AppServices,
@@ -24,6 +25,7 @@ import {
   settingsOf,
 } from "./feature.ts";
 import { frontendFile, readBuild } from "./frontend-files.ts";
+import { gatewayLoginsOf } from "./gateways.ts";
 import { mountPrefix, type PageKind, renderPage, surfaceOf, type UiSettings } from "./page-html.ts";
 import { readableSession } from "./session-access.ts";
 
@@ -116,13 +118,22 @@ function mounted(app: AppServices): FeatureRoute[] {
     return page;
   }
 
-  const pages = PAGES.map(
-    ([path, kind]): FeatureRoute => ({
-      method: "GET",
-      template: literal(ui.app_path) + path,
-      handle: (_app, call) => show(kind, call),
-    }),
-  );
+  const page = ([path, kind]: (typeof PAGES)[number]): FeatureRoute => ({
+    method: "GET",
+    template: literal(ui.app_path) + path,
+    handle: (_app, call) => show(kind, call),
+  });
+  const pages = PAGES.map(page);
+  if (gatewayLoginsOf(app) !== undefined) {
+    pages.push(page(["/ssh-keys", "ssh-keys"]));
+    const keysPage = `${mountPrefix(ui.app_path)}/ssh-keys`;
+    if (keysPage !== KEYS_PAGE) {
+      // Where every gateway says that the page is. Relative, so that it holds
+      // behind a proxy that serves this below a path.
+      const moved = { status: 307, headers: { location: `..${keysPage}` } };
+      pages.push({ method: "GET", template: KEYS_PAGE, handle: async () => new Response(null, moved) });
+    }
+  }
   if (frontendDir === undefined) {
     return pages;
   }

@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { loadGolden, loadSpec } from "../testing/golden.ts";
 import {
   CAPTURE_HEADER_SIZE,
+  CAPTURE_QUEUE_MAX_BYTES,
   CAPTURE_QUEUE_MAXSIZE,
   CAPTURE_SOCKET_MODE,
   CAPTURE_SOCKET_MODES,
@@ -252,6 +253,23 @@ describe("a reader that has fallen behind", () => {
     expect(queue.dropped).toBe(2);
     expect(queue.size).toBe(2);
     expect(latin1(queue.pop()?.data as Uint8Array)).toBe("c");
+  });
+
+  it("holds only so many bytes, and the newest frame whatever its size", () => {
+    const queue = new CaptureQueue(10, 4);
+    const push = (data: string) => queue.push({ channel: CHANNEL_STDOUT, data: bytes(data) });
+    push("ab");
+    push("cd");
+    expect(queue.dropped).toBe(0);
+    push("e");
+    expect(queue.dropped).toBe(1);
+    push("longer");
+    expect([queue.size, queue.dropped]).toEqual([1, 3]);
+    expect(latin1(queue.pop()?.data as Uint8Array)).toBe("longer");
+    // What was taken is not counted any more.
+    push("abcd");
+    expect([queue.size, queue.dropped]).toEqual([1, 3]);
+    expect(CAPTURE_QUEUE_MAX_BYTES).toBe(64 * 1024 * 1024);
   });
 
   it("says nothing when there is nothing waiting", () => {

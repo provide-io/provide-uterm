@@ -3,7 +3,6 @@
 
 //! Fan-out to browsers and sends to workers (Go `hub/router_broadcast.go`).
 
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,15 +19,14 @@ use super::router_events::is_current_snapshot;
 use super::router_redaction::is_content;
 use super::socket::{BrowserConn, SocketError, WorkerConn};
 use super::termhub::TermHub;
-use crate::deckmux::{MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC};
+use super::waiting::HIJACK_STATE;
+use crate::deckmux::{
+    MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC, MSG_PRESENCE_UPDATE,
+};
 use crate::frames::{make_hijack_state_frame, HijackStateFrame};
 
 /// Longest wait for one socket to take one frame.
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Most frames held for a browser that is still starting up. At the cap new
-/// ones are dropped: losing the oldest would renumber what the user has seen.
-const STARTUP_BUFFER_MAX_FRAMES: usize = 256;
 
 /// What became of a message for a worker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,25 +37,25 @@ pub(super) enum WorkerSend {
     Failed,
 }
 
-/// Whether `msg` must be kept for browsers still starting up, because nothing
-/// in the startup sequence or a later frame would make up for it.
-fn survives_startup(msg: &Event) -> bool {
-    msg.get("_channel").and_then(Value::as_str) == Some("http")
-        || matches!(
-            kind(msg),
-            "snapshot" | MSG_PRESENCE_SYNC | MSG_PRESENCE_LEAVE | MSG_CONTROL_TRANSFER
-        )
+/// Whether the browser is one that `msg` is for. All that says who is in the
+/// session, or who types in it from elsewhere, is for the people of its tenant,
+/// and not for whoever only watches it.
+fn is_for(ws: &BrowserConn, msg: &Event) -> bool {
+    let of_the_people = matches!(
+        kind(msg),
+        MSG_PRESENCE_SYNC
+            | MSG_PRESENCE_UPDATE
+            | MSG_PRESENCE_LEAVE
+            | MSG_CONTROL_TRANSFER
+            | "fanout_input"
+            | "approval_resolved"
+    );
+    !of_the_people || is_of_the_people(ws)
 }
 
-/// Queues `msg`, keeping only the newest snapshot. Returns whether it fit.
-fn hold_startup_frame(queue: &mut VecDeque<Arc<Event>>, msg: &Arc<Event>) -> bool {
-    if kind(msg) == "snapshot" {
-        queue.retain(|held| kind(held) != "snapshot");
-    } else if queue.len() >= STARTUP_BUFFER_MAX_FRAMES {
-        return false;
-    }
-    queue.push_back(Arc::clone(msg));
-    true
+/// Whether the browser does more than watch a session of another tenant.
+fn is_of_the_people(ws: &BrowserConn) -> bool {
+    !ws.socket().only_watches()
 }
 
 /// Sends to one browser, waiting no longer than the limit.
@@ -99,7 +97,21 @@ impl TermHub {
     /// # Errors
     /// When an output policy cannot be decided; nobody is sent anything then.
     pub async fn broadcast(&self, worker_id: &str, msg: &Event) -> Result<(), HubError> {
-        self.broadcast_while(worker_id, msg, |_| true).await
+        self.broadcast_while(worker_id, msg, |ws| is_for(ws, msg), |_| true)
+            .await
+    }
+
+    /// Broadcasts what is no output of the session but said to its people.
+    ///
+    /// # Errors
+    /// As [`broadcast`](Self::broadcast).
+    pub(super) async fn broadcast_to_the_people(
+        &self,
+        worker_id: &str,
+        msg: &Event,
+    ) -> Result<(), HubError> {
+        self.broadcast_while(worker_id, msg, is_of_the_people, |_| true)
+            .await
     }
 
     /// Broadcasts a snapshot returned by
@@ -115,19 +127,19 @@ impl TermHub {
         worker: &WorkerConn,
     ) -> Result<(), HubError> {
         let seq = snapshot.get("event_seq");
-        self.broadcast_while(worker_id, snapshot, |st| {
-            is_current_snapshot(st, worker, seq)
-        })
-        .await
+        let is_current = |st: &WorkerTermState| is_current_snapshot(st, worker, seq);
+        self.broadcast_while(worker_id, snapshot, |_| true, is_current)
+            .await
     }
 
     async fn broadcast_while(
         &self,
         worker_id: &str,
         msg: &Event,
+        is_told: impl Fn(&BrowserConn) -> bool + Send + Sync,
         is_current: impl Fn(&WorkerTermState) -> bool + Send + Sync,
     ) -> Result<(), HubError> {
-        let Some(browsers) = self.take_audience(worker_id, msg, &is_current) else {
+        let Some(browsers) = self.take_audience(worker_id, msg, &is_told, &is_current) else {
             return Ok(());
         };
         let gated = self.config().output_policy_gate.is_some() && is_content(kind(msg));
@@ -197,37 +209,34 @@ impl TermHub {
         live.map(|(ws, role)| (ws.clone(), *role)).collect()
     }
 
-    /// Who is to be sent `msg` now, or `None` when it is out of date. Browsers
-    /// still starting up get it queued if they need it.
+    /// Who is to be sent `msg` now, or `None` when it is out of date. It is held
+    /// for browsers that are still being greeted, unless it only says where a
+    /// cursor is.
     fn take_audience(
         &self,
         worker_id: &str,
         msg: &Event,
+        is_told: &impl Fn(&BrowserConn) -> bool,
         is_current: &impl Fn(&WorkerTermState) -> bool,
     ) -> Option<Vec<(BrowserConn, Role)>> {
-        let keep = survives_startup(msg).then(|| Arc::new(msg.clone()));
-        let mut dropped = 0_usize;
-        let live = {
-            let mut state = self.registry.lock();
-            let state = &mut *state;
-            let st = state.workers.get(worker_id).filter(|st| is_current(st))?;
-            let mut live = Vec::with_capacity(st.browsers.len());
-            for (ws, role) in &st.browsers {
-                match state.browsers.get_mut(ws).and_then(|r| r.startup.as_mut()) {
-                    None => live.push((ws.clone(), *role)),
-                    Some(queue) => {
-                        if let Some(msg) = &keep {
-                            dropped += usize::from(!hold_startup_frame(queue, msg));
-                        }
-                    }
+        let is_held = kind(msg) != MSG_PRESENCE_UPDATE;
+        let mut held = None;
+        let mut state = self.registry.lock();
+        let state = &mut *state;
+        let st = state.workers.get(worker_id).filter(|st| is_current(st))?;
+        let mut live = Vec::with_capacity(st.browsers.len());
+        for (ws, role) in st.browsers.iter().filter(|(ws, _)| is_told(ws)) {
+            match state.browsers.get_mut(ws).and_then(|r| r.startup.as_mut()) {
+                None => live.push((ws.clone(), *role)),
+                Some(backlog) if is_held => {
+                    let (frame, characters) = held.get_or_insert_with(|| {
+                        let characters = encode_browser_frame(msg).chars().count();
+                        (Arc::new(msg.clone()), characters)
+                    });
+                    backlog.hold(frame, *characters);
                 }
+                Some(_) => {}
             }
-            live
-        };
-        if dropped > 0 {
-            Self::log().warn(&format!(
-                "startup_frame_buffer_full worker_id={worker_id} cap={STARTUP_BUFFER_MAX_FRAMES}"
-            ));
         }
         Some(live)
     }
@@ -244,14 +253,24 @@ impl TermHub {
     }
 
     /// Sends every live browser its hijack state, returning the unreachable
-    /// ones.
+    /// ones. Those still starting up are told when they have.
     async fn send_hijack_state(&self, worker_id: &str) -> Vec<BrowserConn> {
         let now = self.monotonic();
+        let held = Event::from_iter([("type".to_owned(), HIJACK_STATE.into())]);
+        let characters = encode_browser_frame(&held).chars().count();
+        let held = Arc::new(held);
         let frames: Vec<(BrowserConn, String)> = {
-            let state = self.registry.lock();
+            let mut state = self.registry.lock();
+            let state = &mut *state;
             let Some(st) = state.workers.get(worker_id) else {
                 return Vec::new();
             };
+            for ws in st.browsers.keys() {
+                let record = state.browsers.get_mut(ws);
+                if let Some(backlog) = record.and_then(|record| record.startup.as_mut()) {
+                    backlog.hold(&held, characters);
+                }
+            }
             state
                 .live_browsers(worker_id)
                 .into_iter()

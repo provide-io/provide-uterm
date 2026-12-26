@@ -35,7 +35,7 @@ impl FanOutAuthorizer for Authorizer {
         principal.roles.contains(&Role::Admin) && principal.admin_session_scope.is_none()
     }
 
-    async fn can_read_member(&self, _: &Principal, worker_id: &str) -> bool {
+    async fn can_type_in(&self, _: &Principal, worker_id: &str) -> bool {
         self.checked.lock().unwrap().push(worker_id.to_owned());
         !self.denied.lock().unwrap().contains(worker_id)
     }
@@ -79,6 +79,10 @@ impl FakeHub {
 
 #[async_trait]
 impl FanOutHub for FakeHub {
+    async fn session_tenant(&self, _: &str) -> Option<String> {
+        None
+    }
+
     async fn send_worker(&self, worker_id: &str, frame: &Event) -> bool {
         let call = (worker_id.to_owned(), frame.clone());
         self.sends.lock().unwrap().push(call);
@@ -182,7 +186,7 @@ impl Rig {
         let rig = Self::new(hub);
         let mut group = group(members);
         change(&mut group);
-        rig.controller.create_group(group, "admin").unwrap();
+        rig.controller.create_group(group, "/admin").unwrap();
         rig
     }
 
@@ -315,7 +319,7 @@ async fn without_an_authorizer_nothing_is_sent() {
     let controller = FanOutController::new(hub.clone(), FanOutControllerConfig::default());
     assert!(!controller.authorization_ready());
     assert!(!controller.allow_unknown_members());
-    controller.create_group(group(&["w1"]), "admin").unwrap();
+    controller.create_group(group(&["w1"]), "/admin").unwrap();
     let caller = admin("admin");
     let result = controller.send("g1", "id\n", &caller, None, None);
     assert_eq!(

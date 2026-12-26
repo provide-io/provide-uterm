@@ -19,15 +19,15 @@ async def test_approvals_pruning():
     now = time.time()
 
     # 1. Pending request - should NOT be pruned (only status changed to TIMEOUT)
-    req_pending = ApprovalRequest("pending", "w1", "u1", "cmd", ApprovalStatus.PENDING, now - 100, now - 10)
+    req_pending = ApprovalRequest("pending", "w1", "u1", None, "cmd", ApprovalStatus.PENDING, now - 100, now - 10)
     store.add(req_pending)
 
     # 2. Approved request, not yet reached PRUNE_TTL - should NOT be pruned
-    req_approved = ApprovalRequest("approved", "w1", "u1", "cmd", ApprovalStatus.APPROVED, now - 100, now + 1000)
+    req_approved = ApprovalRequest("approved", "w1", "u1", None, "cmd", ApprovalStatus.APPROVED, now - 100, now + 1000)
     store.add(req_approved)
 
     # 3. Timeout request, reached PRUNE_TTL (let's assume 1 hour TTL)
-    req_prunable = ApprovalRequest("prunable", "w1", "u1", "cmd", ApprovalStatus.TIMEOUT, now - 5000, now - 4000)
+    req_prunable = ApprovalRequest("prunable", "w1", "u1", None, "cmd", ApprovalStatus.TIMEOUT, now - 5000, now - 4000)
     store.add(req_prunable)
 
     await store.cleanup_expired()

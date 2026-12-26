@@ -29,6 +29,7 @@ import {
   HIJACK_STATE_FRAME_TYPE,
   type HijackStanding,
   hijackStateFrame,
+  isFor,
 } from "./browser-frames.ts";
 import type { Connection, WorkerTermState } from "./models.ts";
 import { carriesOutput, type OutputRules, redactFrameFields } from "./output-redaction.ts";
@@ -75,7 +76,7 @@ export interface StartingBrowsers {
 
 /** Hold `frame` for every browser of `state` that is still being greeted. */
 export function holdForStarting(hub: StartingBrowsers, state: WorkerTermState, frame: Frame): void {
-  const starting = [...state.browsers.keys()].filter((ws) => hub.startupPendingBrowsers.has(ws));
+  const starting = [...state.browsers.keys()].filter((ws) => hub.startupPendingBrowsers.has(ws) && isFor(ws, frame));
   if (starting.length === 0 || frame.type === MSG_PRESENCE_UPDATE) {
     return;
   }

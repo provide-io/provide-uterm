@@ -80,8 +80,8 @@ class ApprovalEvent:
 > `reason`) over a `PolicyContext`, all in `server/bridge/hub/ext.py` — not by
 > per-policy regex `ApprovalPolicy` objects. The shipped `ApprovalRequest`
 > (`server/bridge/hub/approvals.py`) has fields
-> `id, worker_id, submitter_id, command, status, created_at, expires_at,
-> group_id, is_fanout` — not the
+> `id, worker_id, submitter_id, submitter_tenant_id, command, status,
+> created_at, expires_at, group_id, is_fanout` — not the
 > `request_id`/`policy_id`/`session_id`/`principal`/`role`/`submitted_at`/
 > `approver`/`decided_at` shown here. `status` is the `ApprovalStatus` enum.
 
@@ -154,9 +154,10 @@ These endpoints require admin role. `require_different_user` is enforced server-
 > single-resource `GET /api/approvals/{request_id}`. The `approve` handler
 > takes no request body / `approver` field; `reject` takes only an optional
 > `?reason` query param. `require_different_user` is enforced unconditionally on
-> both decisions: when the admin's `subject_id` equals the request's
-> `submitter_id` the answer is 403, "Cannot approve your own command" or
-> "Cannot reject your own command", and the request stays pending.
+> both decisions: when the admin is the person of the request, by
+> `submitter_id` and `submitter_tenant_id` together, the answer is 403,
+> "Cannot approve your own command" or "Cannot reject your own command", and the
+> request stays pending.
 
 ### Browser WS Protocol
 

@@ -146,10 +146,9 @@ impl ClientReader for Typed {
     }
 }
 
-fn output(sink: &Sink, telnet: bool, color_mode: ColorMode) -> Output<Sink> {
+fn output(sink: &Sink, color_mode: ColorMode) -> Output<Sink> {
     Output {
         writer: AsyncMutex::new(sink.clone()),
-        telnet,
         color_mode,
         timeout: Duration::from_secs(5),
     }
@@ -158,28 +157,21 @@ fn output(sink: &Sink, telnet: bool, color_mode: ColorMode) -> Output<Sink> {
 /// DEL is left alone: server art uses it, and terminals ignore it.
 #[tokio::test]
 async fn output_suits_the_client() {
-    for (telnet, mode, input, want) in [
+    for (mode, input, want) in [
         (
-            true,
             ColorMode::Passthrough,
             &b"a\nb\r\nc\x7f\r\n\n"[..],
             &b"a\r\nb\r\nc\x7f\r\n\r\n"[..],
         ),
+        (ColorMode::Passthrough, b"a\x7f\xff", b"a\x7f\xff"),
         (
-            false,
-            ColorMode::Passthrough,
-            b"a\x7f\n\xff",
-            b"a\x7f\n\xff",
-        ),
-        (
-            false,
             ColorMode::Mode256,
             b"\x1b[38;2;255;0;0mx",
             b"\x1b[38;5;196mx",
         ),
     ] {
         let sink = Sink::default();
-        let result = output(&sink, telnet, mode).write_terminal(input).await;
+        let result = output(&sink, mode).write_terminal(input).await;
         assert_eq!(result, Ok(()));
         assert_eq!(*sink.written.lock().unwrap(), want);
     }
@@ -197,7 +189,7 @@ async fn a_client_that_takes_no_output_is_gone() {
             ..Sink::default()
         },
     ] {
-        let output = output(&sink, true, ColorMode::Passthrough);
+        let output = output(&sink, ColorMode::Passthrough);
         assert_eq!(output.write(Vec::new()).await, Ok(()));
         assert_eq!(output.write(b"x".to_vec()).await, Err(End::ClientGone));
     }
@@ -226,7 +218,7 @@ fn session(
     let session = Session::new(
         Typed(reader),
         sink.clone(),
-        Protocol::Raw,
+        IacNegotiator::passive(),
         &UpstreamOptions::default(),
         &GatewayLimits::default(),
     );
@@ -255,14 +247,12 @@ async fn waiting_to_reconnect() {
 fn opening_frames_come_in_order() {
     let (_typed, _, mut session) = session(1);
     session.token = ResumeToken::new("tok", Some(7));
-    let session = session.with_identity(Some("identity".to_owned()));
     let frames = session.opening_frames();
-    assert_eq!(frames.len(), 3);
-    assert_eq!(frames[0], "identity");
+    assert_eq!(frames.len(), 2);
     for part in [r#""type":"resume""#, r#""token":"tok""#, r#""player_id":7"#] {
-        assert!(frames[1].contains(part), "{}", frames[1]);
+        assert!(frames[0].contains(part), "{}", frames[0]);
     }
-    assert!(frames[2].contains("supports_redirect"), "{}", frames[2]);
+    assert!(frames[1].contains("supports_redirect"), "{}", frames[1]);
 }
 
 #[test]

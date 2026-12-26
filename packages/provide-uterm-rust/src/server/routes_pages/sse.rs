@@ -10,7 +10,7 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
-use axum::http::{HeaderName, StatusCode};
+use axum::http::HeaderName;
 use axum::response::{IntoResponse as _, Response};
 use bytes::Bytes;
 use futures_util::stream;
@@ -19,9 +19,9 @@ use tokio::sync::mpsc;
 use tokio::time::{timeout, Instant};
 
 use super::streams::{admit, Slot, Watched};
-use crate::hub::{BrowserConn, Event, EventBusError, EventReader, WatchError};
+use crate::hub::{Event, EventBusError, EventReader, Until, WatchError};
 use crate::pycompat::{dumps_map_bounded, DumpsLimits, DumpsOptions};
-use crate::server::routes_sessions::{policy_unavailable, watch_filter};
+use crate::server::routes_sessions::watch_filter;
 use crate::server::{ApiError, AppState, AuthPrincipal, PathId, QueryParams};
 use crate::serverauth::Principal;
 
@@ -120,7 +120,8 @@ impl Relay {
                         }
                         Ok(None) => continue,
                         Err(error) => {
-                            policy_unavailable(&error);
+                            // Said in the log: the answer has begun.
+                            let _ = ApiError::policy_unavailable(&error);
                             return;
                         }
                     }
@@ -149,14 +150,11 @@ fn respond(body: Body) -> Response {
 
 fn not_watched(error: &WatchError) -> ApiError {
     match error {
-        WatchError::Policy(error) => policy_unavailable(error),
+        WatchError::Policy(error) => ApiError::policy_unavailable(error),
         WatchError::Bus(EventBusError::Pattern(error)) => {
             ApiError::unprocessable(error.to_string())
         }
-        WatchError::Bus(EventBusError::TooManySubscribers { .. }) => ApiError::detail(
-            StatusCode::TOO_MANY_REQUESTS,
-            "too many watchers of this session",
-        ),
+        WatchError::Bus(EventBusError::TooManySubscribers { .. }) => ApiError::too_many_watchers(),
     }
 }
 
@@ -167,7 +165,7 @@ pub(super) async fn stream(
     mut query: QueryParams,
 ) -> Result<Response, ApiError> {
     let (types, pattern) = watch_filter(&mut query)?;
-    state.readable_session(&principal, &id).await?;
+    let session = state.readable_session(&principal, &id).await?;
     let slot = admit(&state, &principal)?;
     let watched = Watched::register(&state, &principal, &id);
     if state.authz.share_viewer_revoked(&principal, &id) {
@@ -178,10 +176,15 @@ pub(super) async fn stream(
     };
     let types: Vec<&str> = types.iter().map(String::as_str).collect();
     let types = (!types.is_empty()).then_some(types.as_slice());
-    let reader = BrowserConn::recipient(Some(state.hub_principal(&principal)));
-    let events = state
-        .hub
-        .read_events(bus, &id, types, pattern.as_deref(), Some(&reader));
+    let reader = state.reader(&principal, &session).await;
+    let events = state.hub.read_events(
+        bus,
+        &id,
+        types,
+        pattern.as_deref(),
+        Some(&reader),
+        Until::WorkerGone,
+    );
     let events = events.await.map_err(|error| not_watched(&error))?;
     let (out, items) = mpsc::channel(1);
     let relay = Relay {

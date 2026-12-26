@@ -21,6 +21,7 @@ use tokio::sync::watch;
 
 use crate::hub::{ApprovalRequest, ApprovalStatus};
 use crate::server::audit::{Audit, SourceIp};
+use crate::server::core::is_for_admin;
 use crate::server::pathvalidate::path_params;
 use crate::server::{json_response, ApiError, AppState, AuthPrincipal, QueryParams, RouteGroup};
 
@@ -92,9 +93,13 @@ async fn list(
     principal: AuthPrincipal,
 ) -> Result<Response, ApiError> {
     require_admin(&state, &principal).await?;
-    let pending = state.hub.approvals().pending_approvals();
-    let pending: Vec<Value> = pending.iter().map(document).collect();
-    Ok(json_response(StatusCode::OK, &pending.into()))
+    let mut shown = Vec::new();
+    for request in state.hub.approvals().pending_approvals() {
+        if is_for_admin(&state.authz, &*state.registry, &principal, &request).await {
+            shown.push(document(&request));
+        }
+    }
+    Ok(json_response(StatusCode::OK, &shown.into()))
 }
 
 async fn approve(
@@ -125,12 +130,15 @@ async fn decide(
     reason: Option<&str>,
 ) -> Result<Response, ApiError> {
     require_admin(state, principal).await?;
-    let request = state
-        .hub
-        .approvals()
-        .get(id)
-        .ok_or_else(|| ApiError::not_found("Approval request not found"))?;
-    if request.submitter_id == principal.subject_id {
+    let unknown = || ApiError::not_found("Approval request not found");
+    let request = state.hub.approvals().get(id).ok_or_else(unknown)?;
+    if !is_for_admin(&state.authz, &*state.registry, principal, &request).await {
+        return Err(unknown());
+    }
+    // A name means somebody within a tenant alone.
+    if (&request.submitter_id, &request.submitter_tenant_id)
+        == (&principal.subject_id, &principal.tenant_id)
+    {
         let verb = if approve { "approve" } else { "reject" };
         return Err(ApiError::forbidden(format!(
             "Cannot {verb} your own command"
@@ -142,10 +150,13 @@ async fn decide(
             ApiError::detail(StatusCode::BAD_REQUEST, "Approval request is not pending")
         })?;
     let outcome = status.as_str();
+    let session_tenant = state.hub.session_tenant(&request.worker_id).await;
     Audit {
         action: "approval.resolve",
         principal: &principal.subject_id,
+        tenant_id: principal.tenant_id.as_deref(),
         session_id: &request.worker_id,
+        session_tenant_id: session_tenant.as_deref(),
         source,
         detail: json!({"request_id": id, "outcome": outcome}),
     }

@@ -15,9 +15,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 import uvicorn
+from provide.uterm.defaults import TerminalDefaults
 
 from provide.uterm.manager import process_impl
-from provide.uterm.manager.constants import SHUTDOWN_GRACE_S
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -146,7 +146,7 @@ async def _run(fleet: Any, monkeypatch: pytest.MonkeyPatch, *, started: bool) ->
 async def test_it_ends_with_the_server(fleet: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     fleet.manager.term_hub = AsyncMock()
     config = await _run(fleet, monkeypatch, started=True)
-    assert config.timeout_graceful_shutdown == SHUTDOWN_GRACE_S == 10
+    assert config.timeout_graceful_shutdown == TerminalDefaults.SHUTDOWN_LIMIT_S
     assert _saved(fleet)["agents"]["a"]["state"] == "stopped"
     fleet.manager.term_hub.shutdown.assert_awaited_once_with()
 

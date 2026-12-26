@@ -33,9 +33,11 @@ export const INVITE_REDEEM_HEADER = "X-Provide-Uterm-Internal";
 export const INVITE_REDEEM_PROVENANCE = "worker-invite-redemption-v1";
 
 /** What the Worker asks of a session's object, and nobody else. */
-export type InternalAction = "redeem" | "credentials";
+export type InternalAction = "redeem" | "credentials" | "end";
 
-const isAction = (name: unknown): name is InternalAction => name === "redeem" || name === "credentials";
+const ACTIONS: ReadonlySet<unknown> = new Set(["redeem", "credentials", "end"] satisfies InternalAction[]);
+
+const isAction = (name: unknown): name is InternalAction => ACTIONS.has(name);
 
 /** The identity a Durable Object reports when it does not know its own. */
 export const UNKNOWN_WORKER_ID = "default";

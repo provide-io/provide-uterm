@@ -66,32 +66,3 @@ func TestGUIAttachRefusesUnscopedTenant(t *testing.T) {
 		t.Fatalf("attach without a tenant: want 403, got %d %s", rec.Code, rec.Body.String())
 	}
 }
-
-// TestGUIAttachReusesSessionManager proves a re-attach replaces the console
-// behind the existing manager rather than orphaning it, so the hijack routes
-// keep resolving through one manager for the worker's lifetime.
-func TestGUIAttachReusesSessionManager(t *testing.T) {
-	ts := attachTestServer(t, memoryTarget("gt-mem", "acme"))
-	ts.setupWorker(t, "w1")
-	hdr := tenantHeaders("admin", "acme")
-
-	if rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-mem"}`, hdr); rec.Code != http.StatusOK {
-		t.Fatalf("first attach: %d %s", rec.Code, rec.Body.String())
-	}
-	st, err := ts.hub.Registry.Require("w1")
-	if err != nil {
-		t.Fatalf("require worker: %v", err)
-	}
-	first := st.GraphicalSession
-
-	if rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-mem"}`, hdr); rec.Code != http.StatusOK {
-		t.Fatalf("second attach: %d %s", rec.Code, rec.Body.String())
-	}
-	st, err = ts.hub.Registry.Require("w1")
-	if err != nil {
-		t.Fatalf("require worker after re-attach: %v", err)
-	}
-	if st.GraphicalSession != first {
-		t.Fatal("re-attach replaced the graphical session manager instead of reusing it")
-	}
-}

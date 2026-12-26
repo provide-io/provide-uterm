@@ -95,7 +95,7 @@ func TestAPIKeys(t *testing.T) {
 		t.Fatalf("viewer create key: %d", rec.Code)
 	}
 	// Create ok.
-	rec := ts.do("POST", "/api/keys", `{"name":"k","scopes":["viewer","operator"]}`, adminHeaders())
+	rec := ts.do("POST", "/api/keys", `{"name":"k","scopes":["viewer","operator"]}`, adminTenantHeaders("acme"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("create key: %d %s", rec.Code, rec.Body.String())
 	}

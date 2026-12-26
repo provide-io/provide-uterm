@@ -12,8 +12,8 @@ use super::tests::{def, tenant, wants, BROKEN};
 use super::*;
 use crate::controlplane::{
     bootstrap, ApprovalStore, AuditHead, Config, ControlPlaneError, Engine, EngineCapabilities,
-    GraphicalTargetRecord, GraphicalTargetStore, LeaseStore, Result, SessionStore, TokenStore,
-    Transaction,
+    GraphicalTargetRecord, GraphicalTargetStore, LeaseStore, Result, SessionStore, SshKeyStore,
+    TokenStore, Transaction,
 };
 
 /// The operation that fails.
@@ -133,6 +133,9 @@ impl Transaction for FaultyTransaction {
     }
     fn graphical_target_store(&mut self) -> &mut dyn GraphicalTargetStore {
         self
+    }
+    fn ssh_key_store(&mut self) -> &mut dyn SshKeyStore {
+        self.inner().ssh_key_store()
     }
 }
 

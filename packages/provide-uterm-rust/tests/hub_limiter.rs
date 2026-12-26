@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Go `ratelimit_test.go`, the shared `CPython` bucket corpus, the pattern
-//! safety corpus and token-math properties.
+//! Go `ratelimit_test.go`, the shared `CPython` bucket corpus and token-math properties.
 
 #![allow(clippy::float_cmp)] // exact values: the reference arithmetic is what is pinned
 #![allow(clippy::unwrap_used)] // test helpers assert by panicking
@@ -10,20 +9,13 @@
 use std::sync::Arc;
 
 use proptest::prelude::*;
-use provide_uterm::hub::{
-    new_real_clock, validate_pattern_safety, ManualClock, RateError, TokenBucket, MIN_RATE_PER_SEC,
-};
+use provide_uterm::hub::{new_real_clock, ManualClock, RateError, TokenBucket, MIN_RATE_PER_SEC};
 use serde_json::Value;
 
 const BUCKETS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../provide-uterm-ts/testdata/ratelimit_golden.json"
 ));
-const PATTERNS: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../provide-uterm-ts/testdata/pattern_safety_golden.json"
-));
-
 fn bucket(rate: f64, burst: Option<f64>) -> (Arc<ManualClock>, TokenBucket) {
     let clock = Arc::new(ManualClock::new(0.0));
     clock.set_monotonic(100.0);
@@ -48,25 +40,6 @@ fn golden_buckets() {
             }
         }
         assert_eq!(Value::Array(got), case["verdicts"], "{}", case["name"]);
-    }
-}
-
-#[test]
-fn golden_pattern_safety() {
-    let golden: Value = serde_json::from_str(PATTERNS).unwrap();
-    let cases = golden["patterns"].as_array().unwrap();
-    assert!(!cases.is_empty());
-    for case in cases {
-        let got = validate_pattern_safety(case["pattern"].as_str().unwrap());
-        assert_eq!(Value::Bool(got.is_ok()), case["safe"], "{}", case["name"]);
-        if let Err(err) = got {
-            assert_eq!(
-                err.to_string(),
-                case["error"].as_str().unwrap(),
-                "{}",
-                case["name"]
-            );
-        }
     }
 }
 
@@ -157,10 +130,5 @@ proptest! {
             b.tokens() + f64::from(u8::from(admitted))
         };
         prop_assert!(after(a + extra) >= after(a));
-    }
-
-    #[test]
-    fn pattern_validator_is_total(pattern in "\\PC{0,200}") {
-        let _ = validate_pattern_safety(&pattern);
     }
 }

@@ -63,6 +63,9 @@ export const golden = loadGolden<RoutesGolden>("fanout_routes_golden.json");
 /** The caller these fixtures speak for. */
 export const PRINCIPAL = "operator@example.org";
 
+/** They among the people of every tenant, as a group has its maker. */
+export const PERSON = `acme/${PRINCIPAL}`;
+
 /** Somebody else, who created none of it. */
 export const OTHER = "intruder@example.org";
 
@@ -170,6 +173,8 @@ export function harness(
       getDefinition: async (workerId: string) => (known.has(workerId) ? { workerId } : undefined),
     },
     authz: {
+      // Whose tenant a session is of is told by the corpus of the tenants.
+      canKnowOf: async () => true,
       isAdmin: async (principal) => principal.roles.has("admin") && (principal.admin_session_scope ?? null) === null,
       canReadSession: async (_principal, definition) => {
         readChecks.push(definition);
@@ -189,7 +194,7 @@ export function harness(
 /** A request from `principal`, carrying `body`. */
 export function request(principal: string, body?: unknown) {
   return {
-    principal: { subject_id: principal, roles: new Set(["admin"]), scopes: new Set<string>() },
+    principal: { subject_id: principal, tenant_id: "acme", roles: new Set(["admin"]), scopes: new Set<string>() },
     ...(body === undefined ? {} : { body }),
   };
 }

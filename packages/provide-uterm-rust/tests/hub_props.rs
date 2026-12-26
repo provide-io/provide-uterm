@@ -235,7 +235,7 @@ proptest! {
                 Decision::Add(id, ttl) => {
                     let taken = store.get(&id.to_string()).is_some();
                     let added = store.add(ApprovalRequest {
-                        id: id.to_string(), worker_id: String::new(), submitter_id: String::new(),
+                        id: id.to_string(), worker_id: String::new(), submitter_id: String::new(), submitter_tenant_id: None,
                         command: String::new(), status: ApprovalStatus::Pending, created_at: now,
                         expires_at: now + ttl, group_id: None, is_fanout: false, worker_ids: Vec::new(), revision: 0,
                         origin_browser: None, origin_generation: None,

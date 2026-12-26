@@ -94,6 +94,19 @@ pub(super) fn redact_event(event: &Event, redactor: &StreamRedactor) -> Event {
     out
 }
 
+/// `event` for somebody who only watches the session: without who did it, or
+/// `None` if it is not for them. What waits for somebody's decision, and what
+/// became of it, is for the people of the session, as the frames that say so are.
+pub(super) fn without_people(mut event: Event) -> Option<Event> {
+    if matches!(kind(&event), "terminal.fanout.hold" | "approval_resolved") {
+        return None;
+    }
+    if let Some(Value::Object(data)) = event.get_mut("data") {
+        data.retain(|name, _| !matches!(name.as_str(), "owner" | "principal"));
+    }
+    Some(event)
+}
+
 impl TermHub {
     /// The payload of an event as the ring may store it.
     pub(super) fn redact_event_payload(&self, event_type: &str, payload: Event) -> Event {

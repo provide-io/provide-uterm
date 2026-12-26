@@ -11,7 +11,7 @@ mod server_support;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use provide_uterm::server::RegistryError;
+use provide_uterm::server::{is_valid_route_id, RegistryError, SessionLifecycle};
 use provide_uterm::serverconfig::UtermServerConfig;
 use provide_uterm::tunnel::TokenRecord;
 use serde_json::{json, Value};
@@ -367,11 +367,6 @@ async fn a_session_is_changed_and_controlled() {
     }
     let reply = send("POST", "s1/mode", &admin, mode(json!(1))).await;
     assert_eq!(reply.json()["detail"][0]["type"], "string_type");
-    server.registry.fail_next(RegistryError::NoRuntime);
-    let reply = server
-        .send("POST", "/api/sessions/s1/clear", &admin, None)
-        .await;
-    refused(&reply, 404, "no active runtime for session: s1");
     let reply = server
         .send("DELETE", "/api/sessions/s1", &admin, None)
         .await;
@@ -381,9 +376,31 @@ async fn a_session_is_changed_and_controlled() {
     server.stop().await;
 }
 
-/// Three rules, as the reference answered when asked on 2026-12-24: the shared
-/// route table's for sessions and profiles, `^[\w\-]+$` for pages and
-/// previous sessions, and none for fan-out groups.
+#[test]
+fn ids_are_those_of_the_shared_table() {
+    let golden = golden("apiroutes");
+    let mut judged = 0;
+    for row in golden["matches"].as_array().unwrap() {
+        let path = row["path"].as_str().unwrap();
+        for (prefix, name) in [
+            ("/api/sessions/", "session_id"),
+            ("/api/profiles/", "profile_id"),
+        ] {
+            let Some(id) = path.strip_prefix(prefix).filter(|id| !id.contains('/')) else {
+                continue;
+            };
+            // Matched before it is decoded there.
+            let is_valid = is_valid_route_id(name, id);
+            assert_eq!(is_valid, !row["operation"].is_null(), "{path:?}");
+            judged += 1;
+        }
+    }
+    assert_eq!(judged, 26);
+}
+
+/// The shared route table's rule for sessions, which is that of the pages and of
+/// previous sessions too but for its text, the one for profiles, and none for
+/// fan-out groups.
 #[tokio::test]
 async fn each_route_has_the_references_rule_for_ids() {
     let server = TestServer::start(config()).await;
@@ -400,6 +417,8 @@ async fn each_route_has_the_references_rule_for_ids() {
         } else if path.contains("profiles") {
             // There is no store, which is found out once the id is accepted.
             [503, 422, 422, 422, 422]
+        } else if path.starts_with("/api/sessions/") {
+            [404, 404, 404, 422, 422]
         } else {
             [404, 422, 422, 422, 422]
         };
@@ -503,9 +522,6 @@ async fn an_annotation_is_recorded_then_published() {
     }
     let reply = annotate(json!({"label": "x", "severity": "nope"})).await;
     refused(&reply, 400, "invalid severity: nope");
-    server.registry.fail_next(RegistryError::NoRuntime);
-    let reply = annotate(json!({"label": "x"})).await;
-    refused(&reply, 404, "no active runtime for session: s1");
     server.stop().await;
 }
 
@@ -513,42 +529,52 @@ async fn an_annotation_is_recorded_then_published() {
 async fn a_bulk_delete_takes_what_the_filter_names() {
     let server = TestServer::start(config()).await;
     let admin = server.tokens.admin.clone();
-    for id in ["s1", "s2", "s3"] {
-        server.add_session(id, None, "public");
-    }
-    let bulk = |token: &str, body: Value| {
-        let (server, token) = (&server, token.to_owned());
-        async move {
-            server
-                .send("DELETE", "/api/sessions", &token, Some(&body))
-                .await
-        }
-    };
-    server
-        .send("POST", "/api/sessions/s1/connect", &admin, None)
-        .await;
     for token in [&server.tokens.viewer, &server.tokens.operator] {
-        refused(
-            &bulk(token, json!({})).await,
-            403,
-            "insufficient role privileges",
+        let body = json!({"filter": {}});
+        let reply = server.send("DELETE", "/api/sessions", token, Some(&body));
+        refused(&reply.await, 403, "insufficient role privileges");
+    }
+    let golden = golden("bulkdelete");
+    let sessions = golden["sessions"].as_array().unwrap();
+    let cases = golden["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 44);
+    let bearer = format!("Bearer {admin}");
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    for case in cases {
+        let name = &case["name"];
+        let now = std::time::SystemTime::now();
+        let now = now.duration_since(std::time::UNIX_EPOCH).unwrap();
+        let mut order = Vec::new();
+        for session in sessions {
+            let id = session["session_id"].as_str().unwrap();
+            order.push(json!(id));
+            server.add_session(id, None, "public");
+            let state = session["state"].as_str().and_then(SessionLifecycle::parse);
+            server.registry.set_lifecycle(id, state.unwrap());
+            if let Some(ago) = session["stopped_ago_s"].as_f64() {
+                let stopped = now.as_secs_f64() - ago;
+                server.registry.set_stopped_at(id, stopped);
+            }
+        }
+        let body = case["body"].as_str().unwrap();
+        let reply = server.raw("DELETE", "/api/sessions", &headers, body).await;
+        assert_eq!(
+            json!(reply.status),
+            case["status"],
+            "{name}: {}",
+            reply.body
         );
+        if case["detail"].is_string() {
+            assert_eq!(reply.json()["detail"], case["detail"], "{name}");
+        }
+        assert_eq!(reply.json()["deleted"], case["deleted"], "{name}");
+        let left = ids(&server.get("/api/sessions", &admin).await);
+        order.retain(|id| left.iter().any(|left| json!(left) == *id));
+        assert_eq!(json!(order), case["left"], "{name}");
     }
-    for filter in [json!([]), json!("x"), json!(1), Value::Null] {
-        let reply = bulk(&admin, json!({"filter": filter})).await;
-        assert_eq!(reply.status, 422, "{filter}");
-    }
-    for age in [json!("x"), json!("nan"), json!("inf"), json!([]), json!({})] {
-        let reply = bulk(&admin, json!({"filter": {"older_than_s": age}})).await;
-        refused(&reply, 422, "older_than_s must be a finite number");
-    }
-    // None of them has stopped, so none has been stopped for a second.
-    let reply = bulk(&admin, json!({"filter": {"older_than_s": 1}})).await;
-    assert_eq!(reply.json(), json!({"deleted": 0}));
-    let reply = bulk(&admin, json!({"filter": {"state": "stopped"}})).await;
-    assert_eq!(reply.json(), json!({"deleted": 2}));
-    assert_eq!(ids(&server.get("/api/sessions", &admin).await), ["s1"]);
-    assert_eq!(bulk(&admin, json!({})).await.json(), json!({"deleted": 1}));
     server.stop().await;
 }
 
@@ -706,7 +732,7 @@ async fn deleting_a_session_drops_its_tunnel_token() {
         tunnels.put_token("s1", tunnel_token());
         assert!(tunnels.get_token("s1").is_some());
         let (path, body) = if bulk {
-            ("/api/sessions", Some(json!({})))
+            ("/api/sessions", Some(json!({"filter": {}})))
         } else {
             ("/api/sessions/s1", None)
         };

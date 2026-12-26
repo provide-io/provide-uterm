@@ -82,7 +82,7 @@ from fastapi.routing import APIRoute
 from provide.uterm.manager.ext import WebhookAgentSpawnPolicyGate
 from provide.uterm.server import _http, egress, webhooks
 from provide.uterm.server.auth_webhook import WebhookIdentityProvider
-from provide.uterm.server.authorization import WebhookAuthorizationProvider
+from provide.uterm.server.authorization_webhook import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.hub import TermHub, ext
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes.rest_gui import register_gui_routes

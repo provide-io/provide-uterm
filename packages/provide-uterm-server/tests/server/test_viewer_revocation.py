@@ -15,7 +15,6 @@ refuses any share-viewer token issued at or before the cutoff from then on.
 
 from __future__ import annotations
 
-import asyncio
 import time
 from types import SimpleNamespace
 from typing import Any
@@ -34,11 +33,7 @@ from provide.uterm.server.authorization import (
     is_share_viewer,
 )
 from provide.uterm.server.bridge.identity import Principal
-from provide.uterm.server.viewer_revocation import (
-    VIEWER_REVOKED_CLOSE_CODE,
-    VIEWER_REVOKED_REASON,
-    close_revoked_viewers,
-)
+from provide.uterm.server.withdrawal import LINK_ENDED_CLOSE_CODE, LINK_ENDED_REASON
 
 from .viewer_revocation_helpers import JWT_KEY, SESSION, bearer, close_of, make_app, mint_token, wait_for
 
@@ -337,68 +332,13 @@ async def test_a_custom_provider_cannot_readmit_a_revoked_share_viewer() -> None
 
 
 # ---------------------------------------------------------------------------
-# Closing the live sockets
+# How a socket is told
 # ---------------------------------------------------------------------------
 
 
-class _Socket:
-    def __init__(self, principal: Principal | None, *, fail: bool = False) -> None:
-        self.state = SimpleNamespace() if principal is None else SimpleNamespace(uterm_principal=principal)
-        self.closed: list[tuple[int, str]] = []
-        self._fail = fail
-
-    async def close(self, code: int, reason: str) -> None:
-        self.closed.append((code, reason))
-        if self._fail:
-            raise RuntimeError("already gone")
-
-
-def _hub(browsers: dict[Any, str] | None) -> Any:
-    workers = {} if browsers is None else {"s1": SimpleNamespace(browsers=browsers)}
-    return SimpleNamespace(_lock=asyncio.Lock(), registry=SimpleNamespace(get=workers.get))
-
-
-async def test_only_revoked_share_viewer_sockets_are_closed() -> None:
-    service = AuthorizationService()
-    service.revoke_share_viewers("s1", now=500.0)
-    watcher = _Socket(_viewer("s1", iat=100))
-    broken = _Socket(_viewer("s1", iat=101), fail=True)
-    newcomer = _Socket(_viewer("s1", iat=900))
-    # Same token, but the socket holds a non-viewer role (a webhook provider can
-    # resolve one): it is closed too, since the principal is what is revoked.
-    elevated = _Socket(_viewer("s1", iat=100))
-    stranger = _Socket(Principal(subject_id="alice", roles=frozenset({"viewer"})))
-    unauthenticated = _Socket(None)
-    hub = _hub(
-        {
-            watcher: "viewer",
-            broken: "viewer",
-            newcomer: "viewer",
-            elevated: "operator",
-            stranger: "viewer",
-            unauthenticated: "viewer",
-        }
-    )
-
-    closed = await close_revoked_viewers(hub, service, "s1")
-
-    assert closed == 3
-    assert watcher.closed == [(VIEWER_REVOKED_CLOSE_CODE, VIEWER_REVOKED_REASON)]
-    assert broken.closed == [(VIEWER_REVOKED_CLOSE_CODE, VIEWER_REVOKED_REASON)]
-    assert elevated.closed == [(VIEWER_REVOKED_CLOSE_CODE, VIEWER_REVOKED_REASON)]
-    for untouched in (newcomer, stranger, unauthenticated):
-        assert untouched.closed == []
-
-
-async def test_closing_viewers_of_a_session_with_no_hub_state_closes_nothing() -> None:
-    service = AuthorizationService()
-    service.revoke_share_viewers("s1", now=500.0)
-    assert await close_revoked_viewers(_hub(None), service, "s1") == 0
-
-
 def test_the_close_code_is_an_application_code_with_a_generic_reason() -> None:
-    assert VIEWER_REVOKED_CLOSE_CODE == 4410
-    assert VIEWER_REVOKED_REASON == "viewer access revoked"
+    assert LINK_ENDED_CLOSE_CODE == 4410
+    assert LINK_ENDED_REASON == "viewer access revoked"
 
 
 # ---------------------------------------------------------------------------
@@ -443,13 +383,13 @@ def test_revoking_viewers_closes_share_watchers_and_refuses_their_tokens() -> No
             body = response.json()
             assert body["session_id"] == SESSION
             assert body["closed"] == 1
-            assert body["close_code"] == VIEWER_REVOKED_CLOSE_CODE
-            assert body["close_reason"] == VIEWER_REVOKED_REASON
+            assert body["close_code"] == LINK_ENDED_CLOSE_CODE
+            assert body["close_reason"] == LINK_ENDED_REASON
             assert isinstance(body["revoked_at"], float)
 
             closed = close_of(watcher)
-            assert closed.code == VIEWER_REVOKED_CLOSE_CODE
-            assert closed.reason == VIEWER_REVOKED_REASON
+            assert closed.code == LINK_ENDED_CLOSE_CODE
+            assert closed.reason == LINK_ENDED_REASON
 
             # The admin and the ordinary viewer keep their sockets.
             admin.send_json({"type": "ping"})
@@ -527,114 +467,6 @@ def test_forgetting_a_session_drops_only_its_cutoff() -> None:
     assert service.share_viewer_revocation("s2") == 2.0
 
 
-def test_a_socket_is_judged_by_its_own_app_and_principal() -> None:
-    from provide.uterm.server.viewer_revocation import socket_share_viewer_revoked
-
-    service = AuthorizationService()
-    service.revoke_share_viewers("s1", now=500.0)
-    app = SimpleNamespace(state=SimpleNamespace(uterm_authz=service))
-    revoked = SimpleNamespace(scope={"app": app}, state=SimpleNamespace(uterm_principal=_viewer("s1", iat=100)))
-    fresh = SimpleNamespace(scope={"app": app}, state=SimpleNamespace(uterm_principal=_viewer("s1", iat=900)))
-    bare_hub = SimpleNamespace(scope={"app": SimpleNamespace(state=SimpleNamespace())}, state=revoked.state)
-    # A hub mounted with no app in its scope (the quota tests' harness).
-    no_app = SimpleNamespace(scope={}, state=revoked.state)
-    # Stand-in sockets (the hub's own unit tests use MagicMock) are never revoked.
-    from unittest.mock import MagicMock
-
-    stand_in = MagicMock()
-    stand_in.scope = {"app": MagicMock()}
-    assert socket_share_viewer_revoked(MagicMock(), "s1") is False
-    assert socket_share_viewer_revoked(stand_in, "s1") is False
-    assert socket_share_viewer_revoked(revoked, "s1") is True
-    assert socket_share_viewer_revoked(fresh, "s1") is False
-    assert socket_share_viewer_revoked(bare_hub, "s1") is False
-    assert socket_share_viewer_revoked(no_app, "s1") is False
-
-
-async def _items(n: int, gate: asyncio.Event | None = None) -> Any:
-    for index in range(n):
-        yield f"item-{index}"
-    if gate is not None:
-        await gate.wait()
-
-
-async def test_a_stream_that_is_not_a_share_viewers_passes_straight_through() -> None:
-    from provide.uterm.server.viewer_revocation import ShareViewerStreams, stream_until_revoked
-
-    service = AuthorizationService()
-    streams = ShareViewerStreams()
-    alice = Principal(subject_id="alice", roles=frozenset({"viewer"}))
-    out = [item async for item in stream_until_revoked(_items(2), streams, service, alice, "s1")]
-    assert out == ["item-0", "item-1"]
-    assert streams.revoke(service, "s1") == 0
-
-
-async def test_a_share_viewer_stream_ends_when_its_session_is_revoked() -> None:
-    from provide.uterm.server.viewer_revocation import (
-        STREAM_REVOKED_EVENT,
-        ShareViewerStreams,
-        stream_until_revoked,
-    )
-
-    service = AuthorizationService()
-    streams = ShareViewerStreams()
-    gate = asyncio.Event()
-    watcher = _viewer("s1", iat=100)
-    newcomer = _viewer("s1", iat=10_000)
-    stream = stream_until_revoked(_items(1, gate), streams, service, watcher, "s1")
-    other = stream_until_revoked(_items(1, gate), streams, service, newcomer, "s1")
-    assert await stream.__anext__() == "item-0"
-    assert await other.__anext__() == "item-0"
-    pending = asyncio.ensure_future(stream.__anext__())
-    pending_other = asyncio.ensure_future(other.__anext__())
-    await asyncio.sleep(0)
-
-    service.revoke_share_viewers("s1", now=500.0)
-    assert streams.revoke(service, "s1") == 1
-    assert await pending == STREAM_REVOKED_EVENT
-    with pytest.raises(StopAsyncIteration):
-        await stream.__anext__()
-    # The newcomer's token postdates the cutoff: still streaming.
-    assert not pending_other.done()
-    gate.set()
-    with pytest.raises(StopAsyncIteration):
-        await pending_other
-    assert streams.revoke(service, "s1") == 0  # both unregistered
-
-
-async def test_a_share_viewer_stream_opened_after_the_cutoff_with_an_old_token_ends_at_once() -> None:
-    from provide.uterm.server.viewer_revocation import (
-        STREAM_REVOKED_EVENT,
-        ShareViewerStreams,
-        stream_until_revoked,
-    )
-
-    service = AuthorizationService()
-    service.revoke_share_viewers("s1", now=500.0)
-    out = [
-        item
-        async for item in stream_until_revoked(_items(3), ShareViewerStreams(), service, _viewer("s1", iat=1), "s1")
-    ]
-    assert out == [STREAM_REVOKED_EVENT]
-
-
-async def test_a_share_viewer_stream_that_runs_dry_ends_normally() -> None:
-    from provide.uterm.server.viewer_revocation import ShareViewerStreams, stream_until_revoked
-
-    service = AuthorizationService()
-    streams = ShareViewerStreams()
-    out = [item async for item in stream_until_revoked(_items(2), streams, service, _viewer("s1", iat=1), "s1")]
-    assert out == ["item-0", "item-1"]
-
-
-def test_the_app_keeps_one_stream_registry() -> None:
-    from provide.uterm.server.viewer_revocation import share_viewer_streams
-
-    app = SimpleNamespace(state=SimpleNamespace())
-    first = share_viewer_streams(app)
-    assert share_viewer_streams(app) is first
-
-
 def test_a_socket_registered_after_the_revoke_scan_is_closed_on_registration(monkeypatch: pytest.MonkeyPatch) -> None:
     """The race: role resolved before the cutoff, registration after the revoke's scan."""
     app = make_app()
@@ -652,8 +484,8 @@ def test_a_socket_registered_after_the_revoke_scan_is_closed_on_registration(mon
         connect_test_ws(client, f"/ws/browser/{SESSION}/term", headers=bearer(watcher_token)) as watcher,
     ):
         closed = close_of(watcher)
-    assert closed.code == VIEWER_REVOKED_CLOSE_CODE
-    assert closed.reason == VIEWER_REVOKED_REASON
+    assert closed.code == LINK_ENDED_CLOSE_CODE
+    assert closed.reason == LINK_ENDED_REASON
 
 
 def test_an_admin_registered_after_a_revoke_is_not_closed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -729,34 +561,8 @@ def test_the_owner_and_the_hijack_holder_keep_their_sockets_through_a_revoke() -
                 assert wait_for(keeper, "pong")["type"] == "pong"
 
 
-async def test_a_revoked_registration_is_released_and_refused() -> None:
-    from fastapi import WebSocketException
-
-    from provide.uterm.server.viewer_revocation import refuse_revoked_registration
-
-    service = AuthorizationService()
-    service.revoke_share_viewers("s1", now=500.0)
-    app = SimpleNamespace(state=SimpleNamespace(uterm_authz=service))
-    cleaned: list[tuple[str, Any, bool]] = []
-
-    class _Hub:
-        async def cleanup_browser_disconnect(self, worker_id: str, ws: Any, owned: bool) -> None:
-            cleaned.append((worker_id, ws, owned))
-
-    revoked = SimpleNamespace(scope={"app": app}, state=SimpleNamespace(uterm_principal=_viewer("s1", iat=100)))
-    fresh = SimpleNamespace(scope={"app": app}, state=SimpleNamespace(uterm_principal=_viewer("s1", iat=900)))
-    await refuse_revoked_registration(_Hub(), "s1", fresh)
-    assert cleaned == []
-    with pytest.raises(WebSocketException) as caught:
-        await refuse_revoked_registration(_Hub(), "s1", revoked)
-    assert (caught.value.code, caught.value.reason) == (VIEWER_REVOKED_CLOSE_CODE, VIEWER_REVOKED_REASON)
-    assert cleaned == [("s1", revoked, False)]
-
-
 def test_a_live_share_viewer_event_stream_ends_on_revoke() -> None:
     import threading
-
-    from provide.uterm.server.viewer_revocation import share_viewer_streams
 
     app = make_app()
     watcher_token = mint_token(f"share:{SESSION}:blackbetty:7", ["viewer"])
@@ -765,9 +571,8 @@ def test_a_live_share_viewer_event_stream_ends_on_revoke() -> None:
         revoked: list[int] = []
 
         def revoke_soon() -> None:
-            streams = share_viewer_streams(app)
             deadline = time.monotonic() + 10
-            while not streams._open and time.monotonic() < deadline:
+            while not any(visit.watch for visit in app.state.uterm_visits) and time.monotonic() < deadline:
                 time.sleep(0.01)
             revoked.append(client.post(f"/api/sessions/{SESSION}/viewers/revoke", headers=admin).json()["closed"])
             if revoked != [1]:
@@ -847,83 +652,3 @@ def test_a_long_poll_in_flight_when_its_viewer_is_revoked_answers_403() -> None:
         plain = client.get(f"/api/sessions/{SESSION}/events/watch?timeout_ms=100", headers=admin)
         assert plain.status_code == 200
         assert plain.json()["timed_out"] is True
-
-
-async def test_the_watch_guard_passes_other_traffic_through_untouched() -> None:
-    from provide.uterm.server.viewer_revocation import ShareViewerWatchGuard
-
-    sent: list[dict[str, Any]] = []
-
-    async def inner(scope: Any, receive: Any, send: Any) -> None:
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": b"ok"})
-
-    async def collect(message: dict[str, Any]) -> None:
-        sent.append(message)
-
-    guard = ShareViewerWatchGuard(inner)
-    service = AuthorizationService()
-    service.revoke_share_viewers("s1", now=500.0)
-    app = SimpleNamespace(state=SimpleNamespace(uterm_authz=service))
-    revoked_state = {"uterm_principal": _viewer("s1", iat=100)}
-    for scope in (
-        {"type": "websocket", "path": "/api/sessions/s1/events/watch"},
-        {"type": "http", "method": "GET", "path": "/api/sessions/s1/events", "app": app, "state": revoked_state},
-        {"type": "http", "method": "POST", "path": "/api/sessions/s1/events/watch", "app": app, "state": revoked_state},
-        {"type": "http", "method": "GET", "path": "/api/sessions/s1/events/watch", "app": app, "state": {}},
-        {"type": "http", "method": "GET", "path": "/api/sessions/s1/events/watch", "state": revoked_state},
-        {
-            "type": "http",
-            "method": "GET",
-            "path": "/api/sessions/s1/events/watch",
-            "app": app,
-            "state": {"uterm_principal": _viewer("s1", iat=900)},
-        },
-    ):
-        sent.clear()
-        await guard(scope, None, collect)
-        assert [m.get("status", m.get("body")) for m in sent] == [200, b"ok"], scope
-
-
-@pytest.mark.parametrize(
-    ("path", "root_path", "route_path"),
-    [
-        ("/uterm/api/sessions/s1/events/watch", "/uterm", "/api/sessions/s1/events/watch"),
-        ("/api/sessions/s1/events/watch", "/uterm", "/api/sessions/s1/events/watch"),
-        ("/utermx/api/sessions/s1/events/watch", "/uterm", "/utermx/api/sessions/s1/events/watch"),
-        ("/api/sessions/s1/events/watch", "", "/api/sessions/s1/events/watch"),
-    ],
-)
-def test_the_route_path_drops_only_a_root_path_prefix(path: str, root_path: str, route_path: str) -> None:
-    from provide.uterm.server.viewer_revocation import _route_path
-
-    assert _route_path({"path": path, "root_path": root_path}) == route_path
-    if not root_path:
-        assert _route_path({"path": path}) == route_path
-
-
-async def test_the_watch_guard_matches_the_route_under_a_mount_prefix() -> None:
-    """Mounted at ``/uterm``, the path carries the prefix; the route path does not."""
-    from provide.uterm.server.viewer_revocation import ShareViewerWatchGuard
-
-    sent: list[dict[str, Any]] = []
-
-    async def inner(scope: Any, receive: Any, send: Any) -> None:
-        await send({"type": "http.response.start", "status": 200, "headers": []})
-        await send({"type": "http.response.body", "body": b"ok"})
-
-    async def collect(message: dict[str, Any]) -> None:
-        sent.append(message)
-
-    service = AuthorizationService()
-    service.revoke_share_viewers("s1", now=500.0)
-    scope = {
-        "type": "http",
-        "method": "GET",
-        "path": "/uterm/api/sessions/s1/events/watch",
-        "root_path": "/uterm",
-        "app": SimpleNamespace(state=SimpleNamespace(uterm_authz=service)),
-        "state": {"uterm_principal": _viewer("s1", iat=100)},
-    }
-    await ShareViewerWatchGuard(inner)(scope, None, collect)
-    assert [m.get("status", m.get("body")) for m in sent] == [403, b'{"detail": "insufficient privileges"}']

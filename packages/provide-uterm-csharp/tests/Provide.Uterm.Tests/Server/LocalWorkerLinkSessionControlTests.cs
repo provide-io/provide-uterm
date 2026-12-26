@@ -116,7 +116,7 @@ public sealed class LocalWorkerLinkSessionControlTests
     {
         await using var s = await C100Server.StartAsync(new C100Server.Options
         {
-            Configure = cfg => (cfg.Sessions[^1].AutoStart, cfg.Sessions[^1].InputMode) = (true, "hijack"),
+            Configure = cfg => (cfg.Sessions[^1].ConnectorType, cfg.Sessions[^1].AutoStart, cfg.Sessions[^1].InputMode) = ("ushell", true, "hijack"),
         });
         using var http = s.Http(s.AdminToken);
         var lease = $"/worker/{C100Server.Session}/hijack";

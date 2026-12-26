@@ -224,6 +224,9 @@ class _FakeHub:
         self.ws_idle_timeout_s = ws_idle_timeout_s
         self._deregister_result = deregister_result
 
+        # Whoever is not active was replaced by another.
+        self.registry = {WORKER_ID: SimpleNamespace(worker_ws=object())}
+
         self.touch_activity_calls: list[str] = []
         self.register_worker_calls: list[tuple[str, Any]] = []
         self.notify_hijack_changed_calls: list[tuple[str, bool, str | None]] = []

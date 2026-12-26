@@ -22,6 +22,7 @@
 
 mod body;
 mod console;
+mod departure;
 mod frames;
 mod gui;
 mod hijack;
@@ -38,6 +39,7 @@ use std::sync::Arc;
 use axum::routing::{get, post};
 use axum::Extension;
 
+pub(super) use departure::see_through;
 pub(super) use frames::snapshot;
 pub(super) use keepalive::{finish, housekeeping, Activity, Ending};
 

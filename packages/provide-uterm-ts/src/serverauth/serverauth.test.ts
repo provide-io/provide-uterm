@@ -4,13 +4,13 @@
 //
 
 import { describe, expect, it, vi } from "vitest";
+import { canonicalTenantId } from "../auth/tenancy.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   ApiKeyStore,
   type AuthSettings,
   applyCfAccessTeamDomain,
   buildWebhookSignature,
-  canonicalTenantId,
   DEFAULT_ROLE,
   filterKnownRoles,
   INVALID_TENANT_MESSAGE,

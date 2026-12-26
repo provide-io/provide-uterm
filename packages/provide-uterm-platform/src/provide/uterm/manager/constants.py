@@ -12,9 +12,6 @@ HEARTBEAT_TIMEOUT_S: float = 60.0
 # How often the manager persists swarm state to disk.
 SAVE_INTERVAL_S: float = 60.0
 
-# How long a manager that stops waits for open connections before it ends them.
-SHUTDOWN_GRACE_S: int = 10
-
 # Default timeseries sample interval.
 TIMESERIES_INTERVAL_S: int = 20
 

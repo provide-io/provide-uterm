@@ -7,8 +7,8 @@
 # (.github/workflows/ci.yml) runs this script, and developers run it locally
 # to verify a branch is CI-green before pushing. It exists to close the gap
 # where CI-only checks (max-LOC, SPDX headers, codegen-frames drift, event
-# literals, licenses, package artifacts, performance smoke, CF vendor tree)
-# were not reachable from run_all_tests.py / run_pytest_gate.py.
+# literals, licenses of Python and npm packages, package artifacts, performance
+# smoke, CF vendor tree) were not reachable from run_all_tests.py / run_pytest_gate.py.
 #
 # Unlike a fail-fast sequence of separate CI steps (where the first failure
 # hides every later one), this runs EVERY check and prints a per-check
@@ -70,6 +70,7 @@ step "vulture"            uv run vulture packages/provide-uterm/src/ packages/pr
 #   Remove this once a fixed Pillow is out.
 step "pip-audit"          uv run python -m pip_audit --local --ignore-vuln CVE-2026-137940
 step "licenses"           uv run python scripts/check_licenses.py
+step "npm-licenses"       uv run python ci/check_npm_licenses.py
 step "performance-smoke"  uv run python scripts/run_performance_smoke.py --iterations 100000 --enforce
 step "cf-vendor-tree"     bash .ci/check_cf_vendor_tree.sh
 # Re-runs every port's differential generators against the CPython reference; a

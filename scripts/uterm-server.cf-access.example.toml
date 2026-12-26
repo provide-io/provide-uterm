@@ -43,6 +43,8 @@ jwt_algorithms = ["RS256"]
 # Access JWTs typically lack uterm roles — map authenticated users to a role.
 jwt_default_role = "viewer"
 clock_skew_seconds = 15
+# Access puts what your identity provider says below "custom": "custom.roles" is
+# the claim roles there. The same goes for jwt_scopes_claim and jwt_tenant_claim.
 jwt_roles_claim = "roles"
 jwt_scopes_claim = "scope"
 # jwt_jwks_url is optional when cf_access_team_domain is set:

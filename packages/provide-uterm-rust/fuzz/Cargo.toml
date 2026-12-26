@@ -67,13 +67,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "auth_authorized_keys"
-path = "fuzz_targets/auth_authorized_keys.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "auth_key_blob"
 path = "fuzz_targets/auth_key_blob.rs"
 test = false
@@ -179,13 +172,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "deckmux_identity"
-path = "fuzz_targets/deckmux_identity.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "deckmux_message"
 path = "fuzz_targets/deckmux_message.rs"
 test = false
@@ -195,6 +181,13 @@ bench = false
 [[bin]]
 name = "detection_kv"
 path = "fuzz_targets/detection_kv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "caller_pattern"
+path = "fuzz_targets/caller_pattern.rs"
 test = false
 doc = false
 bench = false

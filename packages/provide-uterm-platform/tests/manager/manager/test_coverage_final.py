@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
+from provide.uterm.defaults import TerminalDefaults
 
 from provide.uterm.manager.app import create_manager_app
 from provide.uterm.manager.config import ManagerConfig
@@ -132,8 +133,9 @@ class TestCoreSavePeriodically:
         mock_server = AsyncMock()
         mock_server.serve = serve_until_saved
 
-        with patch("uvicorn.Config", return_value=MagicMock()), patch("uvicorn.Server", return_value=mock_server):
+        with patch("uvicorn.Config") as config, patch("uvicorn.Server", return_value=mock_server):
             await mgr.run()
+        assert config.call_args.kwargs["timeout_graceful_shutdown"] == TerminalDefaults.SHUTDOWN_LIMIT_S
 
         # State file should have been written
         import json

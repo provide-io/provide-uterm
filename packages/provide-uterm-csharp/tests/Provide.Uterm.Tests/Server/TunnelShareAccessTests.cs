@@ -260,7 +260,7 @@ public sealed partial class TunnelShareAccessTests
         var cutoff = server.Deps.Authz.ShareViewerRevocation(tunnel.Id);
 
         var left = server.Server.EnsureTunnelStore().GetToken(tunnel.Id)!;
-        Assert.Equal(200, await StatusAsync(admin, HttpMethod.Delete, how == "all" ? "/api/sessions" : "/api/sessions/" + tunnel.Id, how == "all" ? new { } : null));
+        Assert.Equal(200, await StatusAsync(admin, HttpMethod.Delete, how == "all" ? "/api/sessions" : "/api/sessions/" + tunnel.Id, how == "all" ? new { filter = new { } } : null));
         if (how == "rotated meanwhile")
         {
             // A rotation that was under way when the session went.

@@ -70,13 +70,20 @@ def test_an_outsider_reads_events_without_who(tmp_path: Path, who: dict[str, str
             assert _of(client.get(at, headers=insider).json()) == EVERYTHING
 
 
+def _watching(client: TestClient) -> set[str]:
+    """Who listens to the events of the session now."""
+    hub: TermHub = client.app.state.uterm_hub  # type: ignore[attr-defined]
+    return {one.sub_id for one in hub.event_bus._subs.get(PUBLIC, [])}  # type: ignore[union-attr]
+
+
 def _watched(client: TestClient, who: dict[str, str], query: str = "") -> list[tuple[str, dict[str, Any]]]:
     answers: list[Any] = []
-    path = f"/api/sessions/{PUBLIC}/events/watch?timeout_ms=1500{query}"
+    path = f"/api/sessions/{PUBLIC}/events/watch?timeout_ms=5000{query}"
     thread = threading.Thread(target=lambda: answers.append(client.get(path, headers=who).json()))
+    before = _watching(client)
     thread.start()
-    bus = client.app.state.uterm_hub.event_bus  # type: ignore[attr-defined]
-    while not bus._subs.get(PUBLIC):
+    while _watching(client) <= before:
+        assert thread.is_alive(), f"it ended before it listened: {answers}"
         time.sleep(0.01)
     _write(client)
     thread.join()
@@ -108,9 +115,11 @@ async def _streamed(client: TestClient, who: dict[str, str]) -> list[tuple[str, 
     raw = [(name.encode(), value.encode()) for name, value in who.items()]
     path = f"/api/sessions/{PUBLIC}/events/stream"
     scope = {"type": "http", "method": "GET", "path": path, "query_string": b"", "headers": raw}
+    before = _watching(client)
     stream = asyncio.create_task(app(scope, receive, send))
     hub = app.state.uterm_hub
-    while not hub.event_bus._subs.get(PUBLIC):
+    while _watching(client) <= before:
+        assert not stream.done(), f"it ended before it listened: {stream}"
         await asyncio.sleep(0.01)
     for kind, data in EVERYTHING:
         await hub.append_event(PUBLIC, kind, dict(data))
@@ -138,7 +147,14 @@ def test_an_outsider_is_not_told_what_became_of_a_command(tmp_path: Path, decisi
     async def settle(hub: TermHub) -> None:
         now = time.time()
         request = ApprovalRequest(
-            "r", PUBLIC, "alice", "reboot\n", ApprovalStatus.PENDING, now, now + (60 if decision == "deny" else -1)
+            "r",
+            PUBLIC,
+            "alice",
+            None,
+            "reboot\n",
+            ApprovalStatus.PENDING,
+            now,
+            now + (60 if decision == "deny" else -1),
         )
         assert hub.approval_store.add(request)
         if decision == "deny":

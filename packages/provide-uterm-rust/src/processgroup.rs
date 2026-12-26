@@ -123,7 +123,9 @@ mod group {
     }
 }
 
-#[cfg(all(test, unix))]
+// Two attributes, so that `cargo mutants` knows this for a test.
+#[cfg(test)]
+#[cfg(unix)]
 pub(crate) mod tests {
     use rustix::process::Pid;
 

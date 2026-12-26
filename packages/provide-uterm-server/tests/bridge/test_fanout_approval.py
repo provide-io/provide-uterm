@@ -186,7 +186,9 @@ async def test_fanout_approval_rejects_request_id_collision(controller, hub, gat
     gate.next_decision = PolicyDecision(action="hold")
     monkeypatch.setattr("provide.uterm.server.bridge.fanout._controller.uuid.uuid4", lambda: MagicMock(hex="duplicate"))
     assert hub.approval_store.add(
-        ApprovalRequest("duplicate", "existing", "user", "first", ApprovalStatus.PENDING, time.time(), time.time() + 60)
+        ApprovalRequest(
+            "duplicate", "existing", "user", None, "first", ApprovalStatus.PENDING, time.time(), time.time() + 60
+        )
     )
 
     with pytest.raises(RuntimeError, match="request ID collision"):

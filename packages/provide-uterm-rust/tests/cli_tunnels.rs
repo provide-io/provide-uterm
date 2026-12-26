@@ -229,13 +229,8 @@ async fn a_command_is_shared_until_it_ends() {
         json!({"tunnel_type": "terminal", "display_name": "demo"})
     );
     let mut peer = within(peers.recv()).await.expect("tunnel");
-    // The server sends input unframed.
-    peer.send_bytes(
-        b"keys
-"
-        .to_vec(),
-    )
-    .await;
+    let keys = encode_frame(CHANNEL_DATA, b"keys\n", FLAG_DATA);
+    peer.send_bytes(keys).await;
     let mut seen = Vec::new();
     while !seen.windows(8).any(|w| w == b"got-keys") {
         let frame = peer.frame().await;
@@ -248,6 +243,30 @@ async fn a_command_is_shared_until_it_ends() {
     let want = "Sharing terminal session...\n  View:    https://h/s/t1\n  \
                 Control: https://h/c/t1\n\nConnected. Press Ctrl+C to stop sharing.\n";
     assert_eq!((code, out.as_str(), err.as_str()), (0, want, ""));
+}
+
+/// It is no end like any other when it was the server's doing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tunnel_that_the_server_ends_is_an_error() {
+    for command in ["tunnel", "share"] {
+        if command == "share" && !cfg!(unix) {
+            continue;
+        }
+        let (server, _requests, mut peers) = tunnels(0).await;
+        let port = free_port().await;
+        let subject = if command == "share" {
+            &["--", "/bin/sleep", "60"][..]
+        } else {
+            &[port.as_str()]
+        };
+        let running = start(&[&[command, "-s", &server, "--token", "x"][..], subject].concat());
+        let peer = within(peers.recv()).await.expect("tunnel");
+        running.shows(&running.out, "Connected").await;
+        drop(peer);
+        let (code, _, err) = running.ends().await;
+        let want = "error: the server has ended the tunnel\n";
+        assert_eq!((code, err.as_str()), (1, want), "{command}");
+    }
 }
 
 const ANSWER: &str = "HTTP/1.1 200 OK\r\nset-cookie: a=1; Expires=Wed, 01 Jan 2031\r\n\

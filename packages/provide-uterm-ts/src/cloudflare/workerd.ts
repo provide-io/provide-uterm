@@ -14,8 +14,8 @@ import type { RegistryEnv } from "./registry.ts";
 
 /** One end of a WebSocket that a Durable Object accepted. */
 export interface RuntimeSocket {
-  /** Absent from a socket that cannot say; 1 is open. */
-  readonly readyState?: number;
+  /** 1 is open. */
+  readonly readyState: number;
   send(data: string | Uint8Array): void;
   close(code?: number, reason?: string): void;
   serializeAttachment(attachment: unknown): void;
@@ -25,10 +25,16 @@ export interface RuntimeSocket {
 /** A row, by column. */
 type Row = Record<string, unknown>;
 
+/** What an object's storage holds under names, beside its tables. */
+export interface NamedValues {
+  get(key: string): Promise<unknown>;
+  list(): Promise<Map<string, unknown>>;
+}
+
 /** What a Durable Object is handed when it is started. */
 export interface DurableObjectContext {
   id: { readonly name?: string | undefined };
-  storage: {
+  storage: NamedValues & {
     /** Absent from a class that was not migrated to SQLite. */
     sql?: { exec(query: string, ...bindings: unknown[]): Iterable<Row> };
     getAlarm(): Promise<number | null>;

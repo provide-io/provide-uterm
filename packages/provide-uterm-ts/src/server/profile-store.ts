@@ -28,6 +28,7 @@ export class ProfileValidationError extends Error {}
 
 /** What a profile has that does not say. */
 const DEFAULTS = {
+  tenant_id: null,
   host: null,
   port: null,
   username: null,

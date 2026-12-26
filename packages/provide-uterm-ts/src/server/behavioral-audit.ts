@@ -42,11 +42,14 @@ async function denialOf(
   workerId: string,
   peer: BrowserPeer,
 ): Promise<Denial | undefined> {
-  const { workerId: worker_id, clientId: client_id, metadata } = inputContext(hub, workerId, peer.principal);
+  const context = inputContext(hub, workerId, peer.principal);
+  const { workerId: worker_id, metadata } = context;
   try {
     const answer = await answerTo(service, {
       worker_id,
-      client_id,
+      client_id: context.clientId,
+      tenant_id: context.tenantId,
+      session_tenant_id: context.sessionTenantId,
       heuristics: { ...hub.keystrokes.heuristics(peer), timestamp: hub.wallNow() },
       thresholds: { max_cps: settings.behavioral_max_cps, min_jitter: settings.behavioral_min_jitter },
       metadata,

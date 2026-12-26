@@ -18,7 +18,7 @@ use crate::tunnelclient::{
 
 /// The default of `--token-file`, or a relative path when there is no home
 /// directory.
-fn token_file_default() -> String {
+pub(super) fn token_file_default() -> String {
     token_file().map_or_else(
         |_| ".uterm/session_token".to_owned(),
         |path| path.to_string_lossy().into_owned(),
@@ -37,14 +37,33 @@ pub(super) struct TokenArgs {
     )]
     pub(super) token: String,
     /// path to token file
-    #[arg(long, value_name = "FILE", default_value_t = token_file_default())]
-    pub(super) token_file: String,
+    #[arg(long, value_name = "FILE", help = token_file_help())]
+    pub(super) token_file: Option<String>,
+}
+
+fn token_file_help() -> String {
+    format!("path to token file [default: {}]", token_file_default())
 }
 
 impl TokenArgs {
     /// The token given, else what the token file holds, else empty.
     pub(super) fn read(&self) -> String {
-        read_tunnel_token(&self.token, &self.token_file)
+        self.read_or(&token_file_default())
+    }
+
+    /// As [`read`](Self::read), with another file for when none is given.
+    pub(super) fn read_or(&self, default_file: &str) -> String {
+        let file = self.token_file.as_deref().unwrap_or(default_file);
+        read_tunnel_token(&self.token, file)
+    }
+
+    /// Whether the user said which token to send.
+    pub(super) fn is_given(&self) -> bool {
+        !self.token.is_empty()
+            || self
+                .token_file
+                .as_deref()
+                .is_some_and(|file| !file.is_empty())
     }
 }
 

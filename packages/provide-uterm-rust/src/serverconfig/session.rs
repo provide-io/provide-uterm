@@ -14,6 +14,7 @@ use regex::Regex;
 use super::error::{ConfigError, ErrorDetail, ErrorKind};
 use super::field::{at_least, Field, Read, Reader};
 use super::value::{ConfigValue, ConnectorConfig, Table};
+use crate::people::canonical_tenant_id;
 use crate::pycompat::{str_repr, strip};
 
 /// The longest session id in UTF-8 bytes, the same in every port: a retired
@@ -27,10 +28,11 @@ pub const BUILTIN_CONNECTOR_TYPES: [&str; 5] = ["shell", "ssh", "telnet", "ushel
 /// rights: they fetch whatever address they are told.
 pub const ADMIN_ONLY_CONNECTOR_TYPES: [&str; 1] = ["ushell"];
 
-/// Python's `\w` and `-`: letters, digits and numerals of any script, but no
-/// combining mark.
+/// Letters and digits of any script, `_` and `-`. A combining mark is none of
+/// them, nor is a number that is no digit, such as `²`: the
+/// terminal's routes do not take it.
 static SESSION_ID: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"\A[\p{L}\p{N}_\-]+\z").ok());
+    LazyLock::new(|| Regex::new(r"\A[\p{L}\p{Nd}\p{Nl}_\-]+\z").ok());
 
 literal! {
     /// Who may type into a session.
@@ -129,6 +131,9 @@ pub struct SessionDefinition {
     pub created_at: Timestamp,
     /// Whose it is.
     pub owner: Option<String>,
+    /// The tenant it is of: people of another do not reach it, and an owner is
+    /// somebody of this one. `None` for no tenant.
+    pub tenant_id: Option<String>,
     /// Who may see it.
     pub visibility: Visibility,
     /// Remove it once it stops.
@@ -163,8 +168,21 @@ pub(crate) fn session_id_fault(id: &str) -> Option<String> {
     Some(format!("session_id must {rule}, got: {}", str_repr(id)))
 }
 
+/// The tenant that a setting names, `None` when it names none.
+#[allow(clippy::needless_pass_by_value)] // Reason: the shape of every check.
+pub(super) fn configured_tenant_id(value: Option<String>) -> Result<Option<String>, ErrorDetail> {
+    let given = value.as_deref().unwrap_or_default();
+    match canonical_tenant_id(given) {
+        None if !strip(given).is_empty() => Err(ErrorDetail::value(format!(
+            "tenant_id must match ^[A-Za-z0-9][A-Za-z0-9_.-]{{0,127}}$, got: {}",
+            str_repr(given)
+        ))),
+        tenant => Ok(tenant.map(str::to_owned)),
+    }
+}
+
 /// Every setting of the session, which decides what is a connector's.
-const FIELDS: [&str; 15] = [
+const FIELDS: [&str; 16] = [
     "session_id",
     "display_name",
     "connector_type",
@@ -175,6 +193,7 @@ const FIELDS: [&str; 15] = [
     "recording_enabled",
     "created_at",
     "owner",
+    "tenant_id",
     "visibility",
     "ephemeral",
     "presence",
@@ -285,6 +304,7 @@ impl Field for SessionDefinition {
         let recording_enabled = reader.field("recording_enabled", || None, Ok);
         let created_at = reader.field("created_at", Timestamp::now, Ok);
         let owner = reader.field("owner", || None, Ok);
+        let tenant_id = reader.field("tenant_id", || None, configured_tenant_id);
         let visibility = reader.field(
             "visibility",
             || Quoted::Read(Visibility::Public),
@@ -314,6 +334,7 @@ impl Field for SessionDefinition {
                 recording_enabled: recording_enabled?,
                 created_at: created_at?,
                 owner: owner?,
+                tenant_id: tenant_id?,
                 visibility: visibility?.into_read()?,
                 ephemeral: ephemeral?,
                 presence: presence?,
@@ -336,6 +357,7 @@ impl Field for SessionDefinition {
             self.recording_enabled.dump(),
             self.created_at.dump(),
             self.owner.dump(),
+            self.tenant_id.dump(),
             self.visibility.dump(),
             self.ephemeral.dump(),
             self.presence.dump(),
@@ -377,6 +399,7 @@ impl SessionDefinition {
             recording_enabled: None,
             created_at: Timestamp::now(),
             owner: None,
+            tenant_id: None,
             visibility: Visibility::Public,
             ephemeral: false,
             presence: false,
