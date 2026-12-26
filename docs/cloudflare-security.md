@@ -65,9 +65,14 @@ What is of another tenant answers 404, as an id that nobody has. Both are held
 to the same corpus, `tenantaccess_golden.json`.
 
 The tenant is the claim of the sign-in's token that `JWT_TENANT_CLAIM` names,
-`tenant_id` unless it is set. It is read at the top level of the token. A token
-without it is of no tenant, and one with a value that is no tenant id is refused
-with a 401, because it was meant to be confined.
+`tenant_id` unless it is set. Cloudflare Access puts what an identity provider
+says below `custom`, and only what its settings name there: with it, set
+`JWT_TENANT_CLAIM` to `custom.tenant_id`. `JWT_ROLES_CLAIM` and `JWT_SCOPES_CLAIM`
+may be such a path, too. A claim that has the whole text for its name comes
+first, for a name may have dots of its own. A token without the claim is of no
+tenant, and one with a value that is no tenant id is refused with a 401, because
+it was meant to be confined. Have Access put nothing below `custom` that is not
+needed: what is longer than about 1 KB is cut, and a tenant that is cut off is none.
 
 - **An admin without a tenant administers the whole deployment.** That is
   everybody whose token has the admin role and no tenant: also by

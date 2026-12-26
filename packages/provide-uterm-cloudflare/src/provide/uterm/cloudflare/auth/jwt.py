@@ -392,13 +392,28 @@ def _principal_from_claims(claims: dict[str, Any], config: JwtConfig) -> Princip
     )
 
 
+def _claim(claims: object, name: str) -> Any:
+    """The claim of that *name*, which may be the path to one below others, as ``custom.roles``.
+
+    Cloudflare Access puts what an identity provider says below ``custom``. A
+    name may have dots of its own, as that of ``https://example.com/roles``: a
+    claim whose name is all that is left of the path comes first.
+    """
+    if not isinstance(claims, dict):
+        return None
+    if name in claims:
+        return claims[name]
+    first, dot, below = name.partition(".")
+    return _claim(claims.get(first), below) if dot else None
+
+
 def _tenant(claims: dict[str, Any], config: JwtConfig) -> str | None:
     """The tenant that the token says, ``None`` if it says none.
 
     As on the hosted server. One that cannot be was meant to confine whoever
     holds the token, so the token is refused.
     """
-    raw = claims.get(config.jwt_tenant_claim)
+    raw = _claim(claims, config.jwt_tenant_claim)
     said = "" if raw is None else str(raw).strip()
     tenant = canonical_tenant_id(said)
     if said and tenant is None:
@@ -442,9 +457,9 @@ def _apply_role_map(roles: tuple[str, ...], config: JwtConfig) -> tuple[str, ...
 
 def _extract_roles(claims: dict[str, Any], config: JwtConfig) -> tuple[str, ...]:
     """Extract roles from JWT claims with fallback to scopes."""
-    roles = _parse_roles_claim(claims.get(getattr(config, "jwt_roles_claim", "roles"), []))
+    roles = _parse_roles_claim(_claim(claims, config.jwt_roles_claim))
     if not roles:
-        raw_scope = claims.get(getattr(config, "jwt_scopes_claim", "scope"), "")
+        raw_scope = _claim(claims, config.jwt_scopes_claim)
         if isinstance(raw_scope, str) and raw_scope:
             roles = tuple(part.strip() for part in raw_scope.split() if part.strip())
     return _apply_role_map(roles, config)

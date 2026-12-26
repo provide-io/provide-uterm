@@ -37,6 +37,11 @@ cannot be read was meant to confine too, so the token is refused.
 which one the caller is, as on the hosted server, and one that is no tenant id
 refuses the token.
 
+**A setting may name a claim below others**, as ``custom.roles``: Cloudflare
+Access puts what an identity provider says below ``custom``. At each level a
+claim comes first whose name is all that is left of the path, for a name may
+have dots of its own. Below what is no object there is none.
+
 **A browser WebSocket cannot send headers**, so the token also comes from the
 ``CF_Authorization`` cookie. Both readers are total: anything unreadable
 yields no token rather than raising into the request path.
@@ -285,6 +290,9 @@ ROLES_CLAIM_CASES: list[tuple[str, Any]] = [
     ("a space-separated string", "admin operator"),
 ]
 
+# The name of a claim as Auth0 wants them.
+_URL = "https://claims.example.com/roles"
+
 # (name, claims, config overrides) — what roles a token grants.
 ROLES_CASES: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
     ("roles as a list", {"roles": ["admin"]}, {}),
@@ -300,6 +308,26 @@ ROLES_CASES: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
     ("a mapped group", {"groups": ["eng"]}, {"jwt_roles_claim": "groups", "jwt_role_map": {"eng": "admin"}}),
     ("a group with no mapping", {"groups": ["sales"]}, {"jwt_roles_claim": "groups", "jwt_role_map": {"eng": "admin"}}),
     ("a mapping that empties nothing", {"roles": []}, {"jwt_role_map": {"eng": "admin"}}),
+    ("a role below another claim", {"custom": {"roles": ["admin"]}}, {"jwt_roles_claim": "custom.roles"}),
+    ("a role two levels below", {"a": {"b": {"roles": "admin"}}}, {"jwt_roles_claim": "a.b.roles"}),
+    ("a role below, that no setting names", {"custom": {"roles": ["admin"]}}, {}),
+    ("a role under a name with dots", {_URL: ["admin"]}, {"jwt_roles_claim": _URL}),
+    ("a name with dots below another claim", {"custom": {_URL: ["admin"]}}, {"jwt_roles_claim": f"custom.{_URL}"}),
+    (
+        "a name with dots, and a path of the same text",
+        {"custom.roles": ["viewer"], "custom": {"roles": ["admin"]}},
+        {"jwt_roles_claim": "custom.roles"},
+    ),
+    (
+        "a name with dots that says nothing, and a path of the same text",
+        {"custom.roles": None, "custom": {"roles": ["admin"]}},
+        {"jwt_roles_claim": "custom.roles"},
+    ),
+    ("a path that ends early", {"custom": {}}, {"jwt_roles_claim": "custom.roles"}),
+    ("a path through a list", {"custom": [{"roles": ["admin"]}]}, {"jwt_roles_claim": "custom.0.roles"}),
+    ("a path through a text", {"custom": "roles"}, {"jwt_roles_claim": "custom.roles"}),
+    ("a path that ends with a dot", {"custom": {"": ["admin"]}}, {"jwt_roles_claim": "custom."}),
+    ("a scope below another claim", {"custom": {"scp": "operator"}}, {"jwt_scopes_claim": "custom.scp"}),
     # Roles win over scope: both present means the roles claim is authoritative.
     ("both roles and scope", {"roles": ["viewer"], "scope": "admin"}, {}),
 ]
@@ -352,6 +380,17 @@ PRINCIPAL_CASES: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
     ("the longest tenant", {**_ADMIN, "tenant_id": "a" * 128}, {}),
     ("one character more in a tenant", {**_ADMIN, "tenant_id": "a" * 129}, {}),
     ("a tenant under another claim", {**_ADMIN, "org": "acme", "tenant_id": "globex"}, {"jwt_tenant_claim": "org"}),
+    (
+        "a tenant below another claim",
+        {**_ADMIN, "custom": {"tenant_id": "acme"}, "tenant_id": "globex"},
+        {"jwt_tenant_claim": "custom.tenant_id"},
+    ),
+    (
+        "a tenant below another claim that is no id",
+        {**_ADMIN, "custom": {"tenant_id": "a/b"}},
+        {"jwt_tenant_claim": "custom.tenant_id"},
+    ),
+    ("no tenant below another claim", {**_ADMIN, "custom": {}}, {"jwt_tenant_claim": "custom.tenant_id"}),
     ("a tenant and one session", {**_ADMIN, "tenant_id": "acme", "admin_session_scope": "s1"}, {}),
     ("a service token of a tenant", {"common_name": "ci", "tenant_id": "acme"}, {"jwt_service_token_admin": True}),
 ]

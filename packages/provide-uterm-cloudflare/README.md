@@ -71,7 +71,9 @@ supported value — the worker is always internet-facing, so any other mode
 
 A session belongs to the tenant of whoever makes it. The tenant is the claim that
 `JWT_TENANT_CLAIM` names (`tenant_id` by default); whoever has none and is an admin
-administers the whole deployment. See
+administers the whole deployment. Cloudflare Access puts what an identity provider
+says below `custom`, so the names that `JWT_TENANT_CLAIM`, `JWT_ROLES_CLAIM` and
+`JWT_SCOPES_CLAIM` have may be paths: `custom.tenant_id`. See
 [Sessions belong to a tenant](../../docs/cloudflare-security.md#sessions-belong-to-a-tenant).
 
 `WORKER_BEARER_TOKEN` is also required and must clear a 32-character /

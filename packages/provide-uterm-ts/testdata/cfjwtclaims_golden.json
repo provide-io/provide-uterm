@@ -1272,6 +1272,63 @@
       "tenant_id": "acme"
     },
     {
+      "admin_session_scope": null,
+      "claims": {
+        "custom": {
+          "tenant_id": "acme"
+        },
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1",
+        "tenant_id": "globex"
+      },
+      "config": {
+        "jwt_tenant_claim": "custom.tenant_id"
+      },
+      "name": "a tenant below another claim",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": "acme"
+    },
+    {
+      "claims": {
+        "custom": {
+          "tenant_id": "a/b"
+        },
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_tenant_claim": "custom.tenant_id"
+      },
+      "error": "invalid custom.tenant_id claim",
+      "name": "a tenant below another claim that is no id"
+    },
+    {
+      "admin_session_scope": null,
+      "claims": {
+        "custom": {},
+        "roles": [
+          "admin"
+        ],
+        "sub": "u1"
+      },
+      "config": {
+        "jwt_tenant_claim": "custom.tenant_id"
+      },
+      "name": "no tenant below another claim",
+      "roles": [
+        "admin"
+      ],
+      "subject_id": "u1",
+      "tenant_id": null
+    },
+    {
       "admin_session_scope": "s1",
       "claims": {
         "admin_session_scope": "s1",
@@ -1521,6 +1578,190 @@
       "name": "a mapping that empties nothing",
       "result": [
         "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "roles": [
+            "admin"
+          ]
+        }
+      },
+      "config": {
+        "jwt_roles_claim": "custom.roles"
+      },
+      "name": "a role below another claim",
+      "result": [
+        "admin"
+      ]
+    },
+    {
+      "claims": {
+        "a": {
+          "b": {
+            "roles": "admin"
+          }
+        }
+      },
+      "config": {
+        "jwt_roles_claim": "a.b.roles"
+      },
+      "name": "a role two levels below",
+      "result": [
+        "admin"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "roles": [
+            "admin"
+          ]
+        }
+      },
+      "config": {},
+      "name": "a role below, that no setting names",
+      "result": [
+        "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "https://claims.example.com/roles": [
+          "admin"
+        ]
+      },
+      "config": {
+        "jwt_roles_claim": "https://claims.example.com/roles"
+      },
+      "name": "a role under a name with dots",
+      "result": [
+        "admin"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "https://claims.example.com/roles": [
+            "admin"
+          ]
+        }
+      },
+      "config": {
+        "jwt_roles_claim": "custom.https://claims.example.com/roles"
+      },
+      "name": "a name with dots below another claim",
+      "result": [
+        "admin"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "roles": [
+            "admin"
+          ]
+        },
+        "custom.roles": [
+          "viewer"
+        ]
+      },
+      "config": {
+        "jwt_roles_claim": "custom.roles"
+      },
+      "name": "a name with dots, and a path of the same text",
+      "result": [
+        "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "roles": [
+            "admin"
+          ]
+        },
+        "custom.roles": null
+      },
+      "config": {
+        "jwt_roles_claim": "custom.roles"
+      },
+      "name": "a name with dots that says nothing, and a path of the same text",
+      "result": [
+        "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {}
+      },
+      "config": {
+        "jwt_roles_claim": "custom.roles"
+      },
+      "name": "a path that ends early",
+      "result": [
+        "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "custom": [
+          {
+            "roles": [
+              "admin"
+            ]
+          }
+        ]
+      },
+      "config": {
+        "jwt_roles_claim": "custom.0.roles"
+      },
+      "name": "a path through a list",
+      "result": [
+        "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "custom": "roles"
+      },
+      "config": {
+        "jwt_roles_claim": "custom.roles"
+      },
+      "name": "a path through a text",
+      "result": [
+        "viewer"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "": [
+            "admin"
+          ]
+        }
+      },
+      "config": {
+        "jwt_roles_claim": "custom."
+      },
+      "name": "a path that ends with a dot",
+      "result": [
+        "admin"
+      ]
+    },
+    {
+      "claims": {
+        "custom": {
+          "scp": "operator"
+        }
+      },
+      "config": {
+        "jwt_scopes_claim": "custom.scp"
+      },
+      "name": "a scope below another claim",
+      "result": [
+        "operator"
       ]
     },
     {

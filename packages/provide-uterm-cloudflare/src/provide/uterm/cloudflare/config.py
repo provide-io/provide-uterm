@@ -97,6 +97,8 @@ class JwtConfig:
     clock_skew_seconds: int = 30
     # Parity with provide-uterm AuthConfig: configurable claim keys so that
     # IdP-specific tokens (Auth0, Okta, Azure AD) work without token transforms.
+    # Each may be a path: Cloudflare Access puts them below ``custom``, so that
+    # ``roles`` becomes ``custom.roles`` there.
     jwt_roles_claim: str = "roles"
     jwt_scopes_claim: str = "scope"
     # Which tenant somebody is of. Whoever's token does not say is of none, and
