@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What a tunnel's link is good for: the terminal, beside whatever its holder
-//! may do by himself. The reference's corpus of who may ask what.
+//! may do by himself. And who has to do with a `ushell`: admins, and by no link.
+//! The reference's corpora of who may ask what.
 
 #![cfg(test)]
 // Reason: a test asserts by panicking, in its helpers as in its test functions.
@@ -18,15 +19,25 @@ use provide_uterm::server::{
     MemoryRegistry, ServerBuilder, ServerCore, WebhookOptions, WebhookRegistry,
 };
 use provide_uterm::serverauth::{validate_startup, DevIdpOptions};
+use provide_uterm::serverconfig::{
+    ConfigValue, ConnectionProfile, FileProfileStore, SessionDefinition,
+};
 use provide_uterm::tunnel::{hash_token, MemStore, Store as _, TokenRecord};
 use serde_json::{json, Value};
-use server_support::{config, golden, token, TestServer, WORKER_TOKEN};
+use server_support::{config, golden, session, token, TestServer, WORKER_TOKEN};
 use server_ws_kit::Peer;
 use tokio::net::TcpStream;
 use tokio_tungstenite::WebSocketStream;
 
-/// A server with a session that is shared by a tunnel, and with its worker.
-async fn tunnelled() -> (TestServer, WebSocketStream<TcpStream>) {
+/// A server with a session of `kind` that is shared by a tunnel, and with its
+/// worker.
+struct Tunnelled {
+    server: TestServer,
+    _worker: WebSocketStream<TcpStream>,
+    _profiles: tempfile::TempDir,
+}
+
+async fn tunnelled(kind: &str) -> Tunnelled {
     let mut config = config();
     validate_startup(&mut config, &DevIdpOptions::default()).unwrap();
     let core = ServerCore::new(&config, new_real_clock(), |_| {}).unwrap();
@@ -41,17 +52,43 @@ async fn tunnelled() -> (TestServer, WebSocketStream<TcpStream>) {
     let options = WebhookOptions::for_server(&config, &core, tunnels.clone());
     let webhooks = Arc::new(WebhookRegistry::new(core.hub.clone(), options));
     let registry = Arc::new(MemoryRegistry::new());
+    let directory = tempfile::tempdir().unwrap();
+    let profiles = FileProfileStore::new(directory.path(), new_real_clock());
+    let visibility = if kind == "ushell" {
+        profiles.create_profile(hers(kind)).unwrap();
+        "public"
+    } else {
+        "private"
+    };
     let server = ServerBuilder::new(config, core, registry.clone())
+        .profiles(Arc::new(profiles))
         .webhooks(webhooks)
         .tunnels(tunnels)
         .test_mode(false)
         .build();
     let server = TestServer::run(server, registry).await;
     for id in ["s1", "s2"] {
-        server.add_session(id, Some("alice"), "private");
+        let session = SessionDefinition {
+            connector_type: kind.to_owned(),
+            ..session(id, Some("alice"), visibility)
+        };
+        server.registry.insert(session);
     }
     let worker = server.websocket("/ws/worker/s1/term", WORKER_TOKEN).await;
-    (server, worker.unwrap())
+    Tunnelled {
+        server,
+        _worker: worker.unwrap(),
+        _profiles: directory,
+    }
+}
+
+/// A profile of alice's that everybody may see but for its `kind`.
+fn hers(kind: &str) -> ConnectionProfile {
+    let profile = json!({
+        "profile_id": "p1", "owner": "alice", "name": "hers", "connector_type": kind,
+        "visibility": "shared", "created_at": 1.0, "updated_at": 1.0,
+    });
+    ConnectionProfile::from_value(&ConfigValue::from(&profile)).unwrap()
 }
 
 /// The headers of one who signed in as `who`, or not, and holds `link`.
@@ -75,8 +112,9 @@ fn borrowed<'a>(headers: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a
         .collect()
 }
 
-async fn status(request: &Value, headers: &[(&'static str, String)]) -> u16 {
-    let (server, _worker) = tunnelled().await;
+async fn status(kind: &str, request: &Value, headers: &[(&'static str, String)]) -> u16 {
+    let tunnelled = tunnelled(kind).await;
+    let server = &tunnelled.server;
     let mut path = request["path"].as_str().unwrap().to_owned();
     if path.contains("{lease}") {
         let acquire = "/worker/s1/hijack/acquire";
@@ -95,8 +133,9 @@ async fn status(request: &Value, headers: &[(&'static str, String)]) -> u16 {
 }
 
 /// The role in the `hello` of a browser's socket, if it is let in.
-async fn role(headers: &[(&'static str, String)]) -> Value {
-    let (server, _worker) = tunnelled().await;
+async fn role(kind: &str, headers: &[(&'static str, String)]) -> Value {
+    let tunnelled = tunnelled(kind).await;
+    let server = &tunnelled.server;
     let path = "/ws/browser/s1/term";
     let Ok(browser) = server.websocket_with(path, &borrowed(headers)).await else {
         return Value::Null;
@@ -105,27 +144,69 @@ async fn role(headers: &[(&'static str, String)]) -> Value {
     greeting.map_or(Value::Null, |mut hello| hello["role"].take())
 }
 
-#[tokio::test]
-async fn a_link_is_for_the_terminal_and_stands_beside_the_sign_in() {
-    let corpus = golden("security_requests");
-    let links = &corpus["tunnel_links"];
-    let requests = links["requests"].as_array().unwrap();
-    let cases = links["cases"].as_array().unwrap();
-    assert_eq!((requests.len(), cases.len()), (23, 15));
+/// The ids that a list shows, or null when there is none for this caller.
+async fn listed(kind: &str, headers: &[(&'static str, String)], what: &str, id: &str) -> Value {
+    let tunnelled = tunnelled(kind).await;
+    let path = format!("/api/{what}");
+    let reply = tunnelled
+        .server
+        .raw("GET", &path, &borrowed(headers), "")
+        .await;
+    if reply.status != 200 {
+        return Value::Null;
+    }
+    let shown = reply.json();
+    let ids = shown.as_array().unwrap().iter().map(|one| &one[id]);
+    let mut ids: Vec<_> = ids.map(|id| id.as_str().unwrap().to_owned()).collect();
+    ids.sort();
+    json!(ids)
+}
+
+/// Asks what each caller of a section asked, and says where the answers differ.
+async fn differing(kind: &str, section: &Value) -> Vec<String> {
     let mut differ = Vec::new();
-    for case in cases {
+    for case in section["cases"].as_array().unwrap() {
         let headers = headers(&case["who"], &case["link"]);
         let who = format!("{} with {}", case["who"], case["link"]);
+        let requests = section["requests"].as_array().unwrap();
         for (request, want) in requests.iter().zip(case["statuses"].as_array().unwrap()) {
-            let got = status(request, &headers).await;
+            let got = status(kind, request, &headers).await;
             if *want != got {
                 differ.push(format!("{who}: {request}: {got}, not {want}"));
             }
         }
-        let got = role(&headers).await;
-        if case["role"] != got {
-            differ.push(format!("{who}: {got}, not {}", case["role"]));
+        let mut answers = vec![("role", role(kind, &headers).await)];
+        if case.get("listed").is_some() {
+            let sessions = listed(kind, &headers, "sessions", "session_id").await;
+            let profiles = listed(kind, &headers, "profiles", "profile_id").await;
+            answers.extend([("listed", sessions), ("profiles", profiles)]);
+        }
+        for (what, got) in answers {
+            if case[what] != got {
+                differ.push(format!("{who}: {what}: {got}, not {}", case[what]));
+            }
         }
     }
+    differ
+}
+
+fn sizes(section: &Value) -> (usize, usize) {
+    let size = |name: &str| section[name].as_array().unwrap().len();
+    (size("requests"), size("cases"))
+}
+
+#[tokio::test]
+async fn a_link_is_for_the_terminal_and_stands_beside_the_sign_in() {
+    let section = &golden("security_requests")["tunnel_links"];
+    assert_eq!(sizes(section), (23, 15));
+    let differ = differing("shell", section).await;
+    assert!(differ.is_empty(), "{}: {differ:#?}", differ.len());
+}
+
+#[tokio::test]
+async fn only_admins_have_to_do_with_a_ushell() {
+    let section = &golden("security_requests")["ushell"];
+    assert_eq!(sizes(section), (39, 15));
+    let differ = differing("ushell", section).await;
     assert!(differ.is_empty(), "{}: {differ:#?}", differ.len());
 }

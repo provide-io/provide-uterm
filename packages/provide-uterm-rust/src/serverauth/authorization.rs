@@ -14,7 +14,10 @@ use async_trait::async_trait;
 use super::principal::Principal;
 use super::revocation::Revocations;
 use super::roles::Role;
-use crate::serverconfig::{ConnectionProfile, ProfileVisibility, SessionDefinition, Visibility};
+use crate::pycompat::strip;
+use crate::serverconfig::{
+    ConnectionProfile, ProfileVisibility, SessionDefinition, Visibility, ADMIN_ONLY_CONNECTOR_TYPES,
+};
 
 /// One thing a role can allow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -335,8 +338,26 @@ impl AuthorizationService {
         self.judge_of(principal).is_admin(principal).await
     }
 
+    /// Whether `principal` may have to do with sessions of this kind at all.
+    ///
+    /// Some are for admins alone, whoever owns such a session and whatever its
+    /// visibility, and no link opens one. Asked ahead of the provider, like a
+    /// revoked viewer's cutoff, so that none can let anybody else in.
+    pub async fn can_use_connector(&self, principal: &Principal, connector_type: &str) -> bool {
+        if !ADMIN_ONLY_CONNECTOR_TYPES.contains(&strip(connector_type)) {
+            return true;
+        }
+        !principal.is_only_a_link() && self.is_admin(principal).await
+    }
+
     /// See [`AuthorizationProvider::is_owner`].
     pub async fn is_owner(&self, principal: &Principal, session: &SessionDefinition) -> bool {
+        if !self
+            .can_use_connector(principal, &session.connector_type)
+            .await
+        {
+            return false;
+        }
         self.judge_of(principal).is_owner(principal, session).await
     }
 
@@ -347,6 +368,12 @@ impl AuthorizationService {
         principal: &Principal,
         session: &SessionDefinition,
     ) -> bool {
+        if !self
+            .can_use_connector(principal, &session.connector_type)
+            .await
+        {
+            return false;
+        }
         for one in identities(principal) {
             if self.may_read_session(&one, session).await {
                 return true;
@@ -361,6 +388,12 @@ impl AuthorizationService {
         principal: &Principal,
         session: &SessionDefinition,
     ) -> bool {
+        if !self
+            .can_use_connector(principal, &session.connector_type)
+            .await
+        {
+            return false;
+        }
         match signed_in(principal) {
             Some(own) => self.may_read_session(&own, session).await,
             None => false,
@@ -380,6 +413,12 @@ impl AuthorizationService {
         principal: &Principal,
         session: &SessionDefinition,
     ) -> bool {
+        if !self
+            .can_use_connector(principal, &session.connector_type)
+            .await
+        {
+            return false;
+        }
         for one in identities(principal) {
             if !self.share_viewer_revoked(&one, &session.session_id)
                 && self.provider.can_read_recording(&one, session).await
@@ -403,6 +442,12 @@ impl AuthorizationService {
         session: &SessionDefinition,
         action: Capability,
     ) -> bool {
+        if !self
+            .can_use_connector(principal, &session.connector_type)
+            .await
+        {
+            return false;
+        }
         self.judge_of(principal)
             .can_mutate_session(principal, session, action)
             .await
@@ -419,6 +464,12 @@ impl AuthorizationService {
         session: &SessionDefinition,
         action: Capability,
     ) -> bool {
+        if !self
+            .can_use_connector(principal, &session.connector_type)
+            .await
+        {
+            return false;
+        }
         for one in identities(principal) {
             if self.can_mutate_session(&one, session, action).await {
                 return true;
@@ -433,6 +484,12 @@ impl AuthorizationService {
         principal: &Principal,
         profile: &ConnectionProfile,
     ) -> bool {
+        if !self
+            .can_use_connector(principal, profile.connector_type.as_str())
+            .await
+        {
+            return false;
+        }
         self.judge_of(principal)
             .can_read_profile(principal, profile)
             .await
@@ -444,6 +501,12 @@ impl AuthorizationService {
         principal: &Principal,
         profile: &ConnectionProfile,
     ) -> bool {
+        if !self
+            .can_use_connector(principal, profile.connector_type.as_str())
+            .await
+        {
+            return false;
+        }
         self.judge_of(principal)
             .can_mutate_profile(principal, profile)
             .await
@@ -456,6 +519,12 @@ impl AuthorizationService {
         principal: &Principal,
         session: &SessionDefinition,
     ) -> Role {
+        if !self
+            .can_use_connector(principal, &session.connector_type)
+            .await
+        {
+            return Role::Viewer;
+        }
         let mut highest = Role::Viewer;
         for one in identities(principal) {
             let role = self.provider.resolve_browser_role(&one, session).await;

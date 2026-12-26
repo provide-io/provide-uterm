@@ -96,8 +96,14 @@ pub(super) async fn list(
     let admin = state.authz.is_admin(&principal).await;
     let owner = (!admin).then(|| principal.subject_id.clone());
     let profiles = stored(&state, move |store| store.list_profiles(owner.as_deref())).await?;
-    let profiles: Vec<Value> = profiles.iter().map(document).collect();
-    Ok(json_response(StatusCode::OK, &profiles.into()))
+    let mut shown = Vec::new();
+    for profile in &profiles {
+        let kind = profile.connector_type.as_str();
+        if state.authz.can_use_connector(&principal, kind).await {
+            shown.push(document(profile));
+        }
+    }
+    Ok(json_response(StatusCode::OK, &shown.into()))
 }
 
 pub(super) async fn read(
@@ -163,7 +169,11 @@ pub(super) async fn create(
     body: JsonBody,
 ) -> Result<Response, ApiError> {
     let body = body.object(BodyShape::Dict)?;
-    if !state.authz.can_create_session(&principal).await {
+    let kind = body.get("connector_type").map(str_value);
+    let kind = kind.unwrap_or_default();
+    if !state.authz.can_create_session(&principal).await
+        || !state.authz.can_use_connector(&principal, &kind).await
+    {
         return Err(ApiError::insufficient());
     }
     let profile = described(&body, &principal.subject_id, state.clock.wall())?;

@@ -11,7 +11,9 @@ use proptest::prelude::*;
 
 use super::super::*;
 use super::{profile_of, session_named};
-use crate::serverconfig::{ConnectionProfile, ProfileVisibility, SessionDefinition, Visibility};
+use crate::serverconfig::{
+    ConnectionProfile, ProfileConnector, ProfileVisibility, SessionDefinition, Visibility,
+};
 
 fn session(owner: Option<&str>, visibility: Visibility) -> SessionDefinition {
     SessionDefinition {
@@ -151,7 +153,9 @@ async fn a_link_stands_beside_who_the_caller_is() {
 }
 
 /// A policy engine that lets everybody do everything.
-struct Generous;
+struct Generous {
+    admins: bool,
+}
 
 #[async_trait]
 impl AuthorizationProvider for Generous {
@@ -162,7 +166,7 @@ impl AuthorizationProvider for Generous {
         true
     }
     async fn is_admin(&self, _: &Principal) -> bool {
-        true
+        self.admins
     }
     async fn is_owner(&self, _: &Principal, _: &SessionDefinition) -> bool {
         true
@@ -195,10 +199,67 @@ impl AuthorizationProvider for Generous {
     }
 }
 
+/// Whatever a policy engine says, and whoever owns such a session.
+#[tokio::test]
+async fn only_admins_have_to_do_with_a_ushell() {
+    let bob = who("bob", Role::Operator);
+    let root = who("root", Role::Admin);
+    let confined = Principal {
+        admin_session_scope: Some("s1".to_owned()),
+        ..root.clone()
+    };
+    let control = link(Role::Admin);
+    let held = |own: &Principal| Principal::with_link(Some(own.clone()), control.clone());
+    let link_alone = Principal::with_link(None, control.clone());
+    let ushell = SessionDefinition {
+        connector_type: "ushell".to_owned(),
+        ..session(Some("bob"), Visibility::Public)
+    };
+    let profile = ConnectionProfile {
+        connector_type: ProfileConnector::Ushell,
+        visibility: ProfileVisibility::Shared,
+        ..profile_of("p1", "bob")
+    };
+    let (hijack, update) = (Capability::SessionHijack, Capability::SessionUpdate);
+    for (caller, admin) in [
+        (&bob, false),
+        (&held(&bob), false),
+        (&link_alone, false),
+        (&confined, false),
+        (&root, true),
+        (&held(&root), true),
+    ] {
+        let service = AuthorizationService::default();
+        let answers = [
+            service.can_use_connector(caller, "ushell").await,
+            service.can_use_connector(caller, " ushell\n").await,
+            service.can_read_session(caller, &ushell).await,
+            service.can_read_session_without_link(caller, &ushell).await,
+            service.can_read_recording(caller, &ushell).await,
+            service.can_mutate_session(caller, &ushell, update).await,
+            service.can_drive_session(caller, &ushell, hijack).await,
+            service.can_read_profile(caller, &profile).await,
+            service.can_mutate_profile(caller, &profile).await,
+        ];
+        assert_eq!(answers, [admin; 9], "{caller:?}");
+        let role = service.resolve_browser_role(caller, &ushell).await;
+        assert_eq!(role == Role::Admin, admin, "{caller:?}");
+        assert!(service.can_use_connector(caller, "shell").await);
+        assert!(!service.is_owner(caller, &ushell).await);
+    }
+    // An engine that says yes to all but who is an admin.
+    let service = AuthorizationService::new(Arc::new(Generous { admins: false }));
+    assert!(!service.is_owner(&bob, &ushell).await);
+    assert!(!service.can_read_session(&bob, &ushell).await);
+    assert!(!service.can_mutate_profile(&bob, &profile).await);
+    let role = service.resolve_browser_role(&bob, &ushell).await;
+    assert_eq!(role, Role::Viewer);
+}
+
 /// What is no person is not asked about, least of all by its name.
 #[tokio::test]
 async fn nobody_with_a_link_may_do_nothing_else() {
-    let service = AuthorizationService::new(Arc::new(Generous));
+    let service = AuthorizationService::new(Arc::new(Generous { admins: true }));
     let nobody = Principal::with_link(None, link(Role::Admin));
     let somebody = Principal::with_link(Some(who("eve", Role::Viewer)), link(Role::Admin));
     let mine = session(Some("bob"), Visibility::Private);
