@@ -6,10 +6,9 @@
 /**
  * The console a graphical target describes, whichever protocol it speaks.
  *
- * Port of `make_vnc_upstream_factory` of the Python module
- * `provide.uterm.server.vnc_upstream`, and of `dialLitevirtTarget` of the Go
- * port, which has the protocol that Python lacks. Why there is none is for the
- * operator to know: whoever asked could otherwise probe the network with it.
+ * Port of the Python module `provide.uterm.server.vnc_upstream`. Why there is
+ * none is for the operator to know: whoever asked could otherwise probe the
+ * network with it.
  */
 
 import type { Duplex } from "node:stream";
