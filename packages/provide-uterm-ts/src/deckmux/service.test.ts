@@ -657,6 +657,12 @@ describe("how long somebody is present", () => {
     await service.handleMessage("w1", again, { type: "control_request" }, ALICE);
     expect(hub.drain()).toStrictEqual(golden.last_one_out.broadcast_on_grant);
   });
+
+  it("takes nobody away by leaving a session they never joined", async () => {
+    const { hub, service } = build();
+    await service.onBrowserDisconnect("nobody", socket());
+    expect(hub.drain()).toStrictEqual([]);
+  });
 });
 
 describe("per-session containers", () => {

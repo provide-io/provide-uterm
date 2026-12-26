@@ -25,7 +25,7 @@ import type { ReadableStream } from "node:stream/web";
 import { SERVER_HOST } from "../defaults/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import type { ServerApp } from "./app.ts";
-import { NodeSockets, refuseUpgrade } from "./node-socket.ts";
+import { NodeSockets, type ReadMessage, refuseUpgrade } from "./node-socket.ts";
 
 /** Where a server ended up listening, and how to stop it. */
 export interface RunningServer {
@@ -43,7 +43,12 @@ export interface ListenOptions {
   host?: string | undefined;
   /** Which port to bind. Zero — the operating system's choice — by default. */
   port?: number | undefined;
+  /** What a conversation is given of a message: control-channel text unless this says otherwise. */
+  readMessage?: ReadMessage | undefined;
 }
+
+/** What is served: something that answers requests and holds conversations. */
+export type ServedApp = Pick<ServerApp, "start" | "handle" | "upgrade">;
 
 /** Longest request body that is read, in bytes. */
 export const MAX_BODY_BYTES = 1024 * 1024;
@@ -122,7 +127,7 @@ export async function writeResponse(response: Response, out: ServerResponse): Pr
  * once that is, so a caller can announce the port it was given — which is the
  * whole shape of the conformance protocol's `serve`.
  */
-export async function serveApp(app: ServerApp, options: ListenOptions = {}): Promise<RunningServer> {
+export async function serveApp(app: ServedApp, options: ListenOptions = {}): Promise<RunningServer> {
   const host = options.host ?? SERVER_HOST;
   // An offer of anything but a WebSocket, HTTP/2 say, is answered as if it had not been made.
   const shouldUpgradeCallback = ({ headers }: IncomingMessage) => headers.upgrade?.toLowerCase() === "websocket";
@@ -131,7 +136,7 @@ export async function serveApp(app: ServerApp, options: ListenOptions = {}): Pro
     // caller used is theirs, and nothing here reads it back.
     void handle(app, message, out, `http://${host}`);
   });
-  const sockets = new NodeSockets(getLogger("provide.uterm.server.ws"));
+  const sockets = new NodeSockets(getLogger("provide.uterm.server.ws"), options.readMessage);
   server.on("upgrade", (message, raw, head) => {
     void upgrade(app, sockets, message, raw, head, `http://${host}`);
   });
@@ -166,7 +171,7 @@ export async function serveApp(app: ServerApp, options: ListenOptions = {}): Pro
 }
 
 /** One request, answered — or refused with a 500 nobody has to guess at. */
-async function handle(app: ServerApp, message: IncomingMessage, out: ServerResponse, base: string): Promise<void> {
+async function handle(app: ServedApp, message: IncomingMessage, out: ServerResponse, base: string): Promise<void> {
   try {
     // The socket's own address, not `X-Forwarded-For`: what the rate limit is
     // keyed on has to be something the caller cannot choose for itself.
@@ -192,7 +197,7 @@ async function handle(app: ServerApp, message: IncomingMessage, out: ServerRespo
 
 /** One upgrade: the conversation it asks for, or the refusal. */
 async function upgrade(
-  app: ServerApp,
+  app: ServedApp,
   sockets: NodeSockets,
   message: IncomingMessage,
   raw: Duplex,

@@ -42,6 +42,9 @@ export const HOST_KEY_MODE = 0o600;
 /** How many connections one address may hold at once. */
 export const DEFAULT_MAX_CONNECTIONS_PER_IP = 5;
 
+/** How many connections there may be at once, from anywhere. */
+export const DEFAULT_MAX_CONNECTIONS = 256;
+
 /** The bucket a connection with no peer address is counted under. */
 const UNKNOWN_PEER = "unknown";
 
@@ -136,6 +139,23 @@ export function assertAuthenticationConfigured(options: ServerAuthOptions): void
   );
 }
 
+/** What a connection says about its far end. */
+export interface ConnectionInfo {
+  ip?: string | undefined;
+  port?: number | undefined;
+}
+
+/**
+ * The peer address, or nothing where there is none to read.
+ *
+ * A connection with no address is not exempt from the per-IP limit — the
+ * limiter counts it under its own bucket — but it has no address to report to
+ * a session.
+ */
+export function peerFrom(info: ConnectionInfo | undefined): readonly [string, number] | undefined {
+  return typeof info?.ip === "string" ? [info.ip, info.port ?? 0] : undefined;
+}
+
 /** A connection's claim on a slot, given back when it ends. */
 export interface ConnectionSlot {
   /** Give the slot back. Safe to call twice. */
@@ -153,10 +173,13 @@ export interface ConnectionSlot {
  */
 export class ConnectionLimiter {
   readonly #maxPerIp: number;
+  readonly #max: number;
   readonly #counts = new Map<string, number>();
+  #total = 0;
 
-  constructor(maxPerIp: number = DEFAULT_MAX_CONNECTIONS_PER_IP) {
+  constructor(maxPerIp: number = DEFAULT_MAX_CONNECTIONS_PER_IP, max: number = DEFAULT_MAX_CONNECTIONS) {
     this.#maxPerIp = maxPerIp;
+    this.#max = max;
   }
 
   /**
@@ -168,10 +191,11 @@ export class ConnectionLimiter {
   admit(peer: readonly [string, number] | undefined): ConnectionSlot | undefined {
     const key = peer === undefined ? UNKNOWN_PEER : peer[0];
     const count = this.#counts.get(key) ?? 0;
-    if (count >= this.#maxPerIp) {
+    if (count >= this.#maxPerIp || this.#total >= this.#max) {
       return undefined;
     }
     this.#counts.set(key, count + 1);
+    this.#total += 1;
     let released = false;
     return {
       release: () => {
@@ -197,6 +221,7 @@ export class ConnectionLimiter {
    * that could never be taken.
    */
   #release(key: string): void {
+    this.#total -= 1;
     const count = (this.#counts.get(key) as number) - 1;
     if (count <= 0) {
       // Dropped rather than left at zero, or the table grows without bound

@@ -14,6 +14,7 @@ product line.
 | `server-go` | `Dockerfile.go` | **27781** | Go `uterm server` (SPA at `/frontend`) |
 | `server-csharp` | `Dockerfile.csharp` | **27782** | C# `uterm server` (SPA at `/app/frontend`; **no MCP**) |
 | `server-rust` | `Dockerfile.rust` | **27783** | Rust `uterm server` (SPA at `/frontend`) |
+| `server-typescript` | `Dockerfile.typescript` | **27784** | TypeScript `uterm-ts server` on Node (SPA at `/frontend`) |
 | `cf` | `Dockerfile.cf` | **27788** | Cloudflare Worker |
 | `vnc-lab` | `vnc-lab/Dockerfile` | **5900** plain / **5901** TLS | Lab Xvfb + dual x11vnc (plain + VeNCrypt/ANONTLS) + Chromium |
 
@@ -24,7 +25,7 @@ docker compose -f docker/docker-compose.yml up --build
 # One language only
 docker compose -f docker/docker-compose.yml up --build server-go
 
-# CI/local health smoke (build + curl /healthz for python/go/csharp/rust)
+# CI/local health smoke (build + curl /healthz for every language)
 bash ci/docker_language_smoke.sh
 # Subset:
 bash ci/docker_language_smoke.sh go csharp
@@ -82,6 +83,7 @@ CI workflow **Container Scan** (`container-scan.yml`) builds and Trivy-scans:
 | Go | `ci/build_go_image.sh` |
 | C# | `ci/build_csharp_image.sh` |
 | Rust | `ci/build_rust_image.sh` |
+| TypeScript | `ci/build_typescript_image.sh` |
 | Cloudflare | `ci/build_cf_image.sh` |
 
 HIGH/CRITICAL with available fixes fail the gate (`ignore-unfixed: true`).

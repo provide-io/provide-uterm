@@ -1379,5 +1379,168 @@
         "uterm_surface=operator; HttpOnly; Path=/; SameSite=lax"
       ]
     }
+  ],
+  "terminal": [
+    {
+      "title": "uterm",
+      "assets": "/static",
+      "path": "/ws/terminal",
+      "ui": {},
+      "vanilla": {
+        "src/terminal.ts": {
+          "file": "assets/terminal-1.js"
+        },
+        "terminal.html": {
+          "css": [
+            "assets/t.css",
+            "a'<.css"
+          ]
+        }
+      },
+      "html": "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0, maximum-scale=1.0'><title>uterm</title><link rel='stylesheet' href='/static/assets/t.css'><link rel='stylesheet' href='/static/a&#x27;&lt;.css'><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/static/assets/terminal-1.js'></script></head><body><div id='app'></div><script type='module'>await customElements.whenDefined('uterm-terminal');const terminal = document.createElement('uterm-terminal');terminal.config = {\"wsUrl\": \"/ws/terminal\", \"title\": \"uterm\"};document.getElementById('app').appendChild(terminal);window.demoTerminal = terminal;terminal.connect();</script></body></html>"
+    },
+    {
+      "title": "uterm",
+      "assets": "/static",
+      "path": "/ws/terminal",
+      "ui": {},
+      "vanilla": {
+        "src/terminal.ts": {
+          "file": "assets/terminal-1.js"
+        }
+      },
+      "html": "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0, maximum-scale=1.0'><title>uterm</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/static/assets/terminal-1.js'></script></head><body><div id='app'></div><script type='module'>await customElements.whenDefined('uterm-terminal');const terminal = document.createElement('uterm-terminal');terminal.config = {\"wsUrl\": \"/ws/terminal\", \"title\": \"uterm\"};document.getElementById('app').appendChild(terminal);window.demoTerminal = terminal;terminal.connect();</script></body></html>"
+    },
+    {
+      "title": "uterm",
+      "assets": "/static",
+      "path": "/ws/terminal",
+      "ui": {},
+      "vanilla": {
+        "src/terminal.ts": {
+          "file": "assets/terminal-1.js"
+        },
+        "terminal.html": "text"
+      },
+      "html": "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0, maximum-scale=1.0'><title>uterm</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/static/assets/terminal-1.js'></script></head><body><div id='app'></div><script type='module'>await customElements.whenDefined('uterm-terminal');const terminal = document.createElement('uterm-terminal');terminal.config = {\"wsUrl\": \"/ws/terminal\", \"title\": \"uterm\"};document.getElementById('app').appendChild(terminal);window.demoTerminal = terminal;terminal.connect();</script></body></html>"
+    },
+    {
+      "title": "uterm",
+      "assets": "/static",
+      "path": "/ws/terminal",
+      "ui": {},
+      "vanilla": {
+        "src/terminal.ts": {
+          "file": 7
+        },
+        "terminal.html": {
+          "css": "text"
+        }
+      },
+      "html": "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0, maximum-scale=1.0'><title>uterm</title><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/static/7'></script></head><body><div id='app'></div><script type='module'>await customElements.whenDefined('uterm-terminal');const terminal = document.createElement('uterm-terminal');terminal.config = {\"wsUrl\": \"/ws/terminal\", \"title\": \"uterm\"};document.getElementById('app').appendChild(terminal);window.demoTerminal = terminal;terminal.connect();</script></body></html>"
+    },
+    {
+      "title": "uterm",
+      "assets": "/static",
+      "path": "/ws/terminal",
+      "ui": {},
+      "vanilla": {
+        "src/terminal.ts": {}
+      },
+      "html": null
+    },
+    {
+      "title": "uterm",
+      "assets": "/static",
+      "path": "/ws/terminal",
+      "ui": {},
+      "vanilla": {
+        "src/terminal.ts": "text"
+      },
+      "html": null
+    },
+    {
+      "title": "uterm",
+      "assets": "/static",
+      "path": "/ws/terminal",
+      "ui": {},
+      "vanilla": {
+        "terminal.html": {
+          "css": [
+            "a.css"
+          ]
+        }
+      },
+      "html": null
+    },
+    {
+      "title": "uterm",
+      "assets": "/static",
+      "path": "/ws/terminal",
+      "ui": {},
+      "vanilla": null,
+      "html": null
+    },
+    {
+      "title": "uterm \u2014 <h>:23 & 'co'",
+      "assets": "/static",
+      "path": "/ws/</script>'\"&\u2028",
+      "ui": {},
+      "vanilla": {
+        "src/terminal.ts": {
+          "file": "assets/terminal-1.js"
+        },
+        "terminal.html": {
+          "css": [
+            "assets/t.css",
+            "a'<.css"
+          ]
+        }
+      },
+      "html": "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0, maximum-scale=1.0'><title>uterm \u2014 &lt;h&gt;:23 &amp; &#x27;co&#x27;</title><link rel='stylesheet' href='/static/assets/t.css'><link rel='stylesheet' href='/static/a&#x27;&lt;.css'><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js'></script><script type='module' src='/static/assets/terminal-1.js'></script></head><body><div id='app'></div><script type='module'>await customElements.whenDefined('uterm-terminal');const terminal = document.createElement('uterm-terminal');terminal.config = {\"wsUrl\": \"/ws/\\u003c/script>'\\\"&\\u2028\", \"title\": \"uterm \\u2014 \\u003ch>:23 & 'co'\"};document.getElementById('app').appendChild(terminal);window.demoTerminal = terminal;terminal.connect();</script></body></html>"
+    },
+    {
+      "title": "uterm",
+      "assets": "/a'b",
+      "path": "/ws/terminal",
+      "ui": {
+        "xterm_cdn_integrity": "sha384-abc",
+        "fitaddon_cdn_integrity": "sha384-d'ef"
+      },
+      "vanilla": {
+        "src/terminal.ts": {
+          "file": "assets/terminal-1.js"
+        },
+        "terminal.html": {
+          "css": [
+            "assets/t.css",
+            "a'<.css"
+          ]
+        }
+      },
+      "html": "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0, maximum-scale=1.0'><title>uterm</title><link rel='stylesheet' href='/a&#x27;b/assets/t.css'><link rel='stylesheet' href='/a&#x27;b/a&#x27;&lt;.css'><link rel='stylesheet' href='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/css/xterm.css'><link href='https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&amp;display=swap' rel='stylesheet'><script src='https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/lib/xterm.js' integrity='sha384-abc' crossorigin='anonymous'></script><script src='https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.js' integrity='sha384-d&#x27;ef' crossorigin='anonymous'></script><script type='module' src='/a&#x27;b/assets/terminal-1.js'></script></head><body><div id='app'></div><script type='module'>await customElements.whenDefined('uterm-terminal');const terminal = document.createElement('uterm-terminal');terminal.config = {\"wsUrl\": \"/ws/terminal\", \"title\": \"uterm\"};document.getElementById('app').appendChild(terminal);window.demoTerminal = terminal;terminal.connect();</script></body></html>"
+    },
+    {
+      "title": "uterm",
+      "assets": "/static",
+      "path": "/ws/terminal",
+      "ui": {
+        "xterm_cdn": "",
+        "fitaddon_cdn": "",
+        "fonts_cdn": ""
+      },
+      "vanilla": {
+        "src/terminal.ts": {
+          "file": "assets/terminal-1.js"
+        },
+        "terminal.html": {
+          "css": [
+            "assets/t.css",
+            "a'<.css"
+          ]
+        }
+      },
+      "html": "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0, maximum-scale=1.0'><title>uterm</title><link rel='stylesheet' href='/static/assets/t.css'><link rel='stylesheet' href='/static/a&#x27;&lt;.css'><script type='module' src='/static/assets/terminal-1.js'></script></head><body><div id='app'></div><script type='module'>await customElements.whenDefined('uterm-terminal');const terminal = document.createElement('uterm-terminal');terminal.config = {\"wsUrl\": \"/ws/terminal\", \"title\": \"uterm\"};document.getElementById('app').appendChild(terminal);window.demoTerminal = terminal;terminal.connect();</script></body></html>"
+    }
   ]
 }

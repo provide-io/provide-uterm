@@ -77,7 +77,7 @@ interface Descriptor {
  * goes on writing to the number of a descriptor that is closed, by then
  * perhaps somebody else's.
  */
-class TerminalInput {
+export class TerminalInput {
   readonly #terminal: IPty & Descriptor;
   readonly #logger: Logger;
   #waiting: Uint8Array = new Uint8Array();
