@@ -19,6 +19,16 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 )
 
+// DefaultMaxMessageBytes is the whole-message read limit of a watch or
+// control client. Independent limits apply to decoded control payloads.
+const DefaultMaxMessageBytes = 1 << 20
+
+// MaxMessageBytesLimit is the largest explicit watch or control read limit.
+const MaxMessageBytesLimit = 16 << 20
+
+// ValidMessageLimit reports whether the supplied byte count is in range.
+func ValidMessageLimit(n int) bool { return n >= 1 && n <= MaxMessageBytesLimit }
+
 // Reason is what a connection is closed with, as [websocket.StatusInternalError], when the
 // other end does not answer.
 const Reason = "keepalive ping timeout"

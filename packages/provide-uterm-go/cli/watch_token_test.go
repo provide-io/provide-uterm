@@ -91,7 +91,7 @@ func TestACommandAsksOnceWhereverItIsSent(t *testing.T) {
 		},
 		"watch": func(server string) error {
 			program, ended := runWatchProgram(t, "horizontal")
-			watchWSLoop(context.Background(), server, http.Header{"Authorization": {"Bearer typed"}}, program)
+			watchWSLoop(context.Background(), server, http.Header{"Authorization": {"Bearer typed"}}, program, 1<<20)
 			program.Quit()
 			if model := (<-ended).(watchModel); model.connected {
 				return nil
