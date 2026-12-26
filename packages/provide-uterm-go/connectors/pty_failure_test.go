@@ -31,8 +31,8 @@ func TestPTYConnectSpawnFailure(t *testing.T) {
 }
 
 // TestPTYSendOnClosedMaster writes to a genuinely closed file handle, which is
-// what a Send after the PTY master died looks like: the write fails, the
-// transport tears itself down, and the caller sees the error.
+// what a Send after the PTY master died looks like: the write fails, and the
+// caller sees the error.
 func TestPTYSendOnClosedMaster(t *testing.T) {
 	f, err := os.CreateTemp(t.TempDir(), "pty-master")
 	if err != nil {
@@ -49,8 +49,21 @@ func TestPTYSendOnClosedMaster(t *testing.T) {
 	if err := tr.Send(context.Background(), []byte("x")); err == nil {
 		t.Fatal("Send on a closed master should fail")
 	}
+}
+
+// What a failed Send leaves behind ends its own program, not the one after it.
+func TestAnEarlierTerminalIsNotTheOneToEnd(t *testing.T) {
+	tr := programTransport(t, "/bin/cat")
+	if err := tr.Connect(t.Context(), "", 0, transports.ConnectOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	tr.hangUp(make(chan struct{}))
+	if !tr.IsConnected() {
+		t.Error("the next program was ended")
+	}
+	_ = tr.Disconnect(t.Context())
 	if tr.IsConnected() {
-		t.Fatal("a failed Send must disconnect the transport")
+		t.Error("it was not ended")
 	}
 }
 

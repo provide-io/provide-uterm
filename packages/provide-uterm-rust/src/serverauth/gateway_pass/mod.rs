@@ -41,6 +41,9 @@ pub const PASS_LIFETIME_S: u64 = 30;
 pub const MAX_PASS_LIFETIME_S: u64 = 60;
 /// The most any clock may be off by.
 pub const MAX_PASS_SKEW_S: u64 = 15;
+/// The most a gateway's clock may be ahead, in seconds. For as long after its
+/// start a server takes no pass, so this one is short.
+pub const MAX_PASS_AHEAD_S: u64 = 3;
 /// The longest token that is read at all, in characters.
 pub const MAX_PASS_CHARS: usize = 4096;
 
@@ -125,7 +128,7 @@ pub enum PassRefusal {
     NotYet,
     /// Over.
     Expired,
-    /// It may have been used before the server started.
+    /// It may have been used before the server started. The next one is good.
     BeforeStart,
     /// It opens another door.
     Door,
@@ -214,6 +217,8 @@ pub struct PassRules {
 pub struct PassVerifier {
     rules: PassRules,
     skew: u64,
+    /// By how many seconds a gateway's clock may be ahead.
+    ahead: u64,
     used: Mutex<UsedPasses>,
 }
 
@@ -242,6 +247,7 @@ impl PassVerifier {
         Self {
             rules,
             skew: skew.min(MAX_PASS_SKEW_S),
+            ahead: skew.min(MAX_PASS_AHEAD_S),
             used: Mutex::new(used),
         }
     }
@@ -296,13 +302,13 @@ impl PassVerifier {
             Some(PassRefusal::Audience)
         } else if !lifetime.is_some_and(|s| (1..=MAX_PASS_LIFETIME_S).contains(&s)) {
             Some(PassRefusal::Lifetime)
-        } else if said.issued_at as f64 > now + self.skew as f64 {
+        } else if said.issued_at as f64 > now + self.ahead as f64 {
             Some(PassRefusal::NotYet)
         } else if now >= until as f64 {
             Some(PassRefusal::Expired)
-        } else if (said.issued_at as f64) < self.rules.started_at.floor() {
-            // It may have been used already, and the table of used ones begins
-            // empty.
+        } else if (said.issued_at as f64) < self.rules.started_at + self.ahead as f64 {
+            // By the clock that is furthest ahead it may have been used already,
+            // and the table of used ones begins empty.
             Some(PassRefusal::BeforeStart)
         } else if said.act != request.door {
             Some(PassRefusal::Door)

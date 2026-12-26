@@ -108,7 +108,8 @@ pub(super) async fn quick_connect(
         // Not masked: it is what the connector signs in with. No answer
         // shows it.
         "connector_config": connector.0,
-        "input_mode": given("input_mode", "open"),
+        // Spelled exactly: a mode with blanks around it is none.
+        "input_mode": payload.get("input_mode").map_or_else(|| "open".to_owned(), str_value),
         "tags": tags,
         "auto_start": true,
         "ephemeral": true,

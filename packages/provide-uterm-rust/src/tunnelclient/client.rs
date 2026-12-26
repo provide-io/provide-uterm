@@ -4,6 +4,7 @@
 //! The WebSocket tunnel client. Port of `provide.uterm.tunnel.client`.
 
 use std::fmt;
+use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{MutexGuard, PoisonError};
 use std::time::Duration;
@@ -31,6 +32,10 @@ use crate::serverauth::Route;
 
 /// The reference's reconnect delays in seconds; the last one repeats.
 pub const BACKOFF_SCHEDULE: [u64; 5] = [1, 2, 5, 10, 30];
+/// How long the server has to answer a goodbye.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
+/// Between two looks at whether a connection is still there.
+const LOOK_INTERVAL: Duration = Duration::from_millis(400);
 /// Largest message accepted from the server (the reference client's limit).
 pub const MAX_MESSAGE_BYTES: usize = 1 << 20;
 /// Largest message the client sends.
@@ -110,7 +115,7 @@ pub struct ClientOptions {
     pub open_timeout: Duration,
     /// Bound on one send.
     pub write_timeout: Duration,
-    /// Bound on the closing handshake.
+    /// Bound on ending the connection, with all that this takes.
     pub close_timeout: Duration,
     /// Silence after which a waiting receive pings the server.
     pub ping_interval: Duration,
@@ -125,7 +130,7 @@ impl Default for ClientOptions {
         Self {
             open_timeout: Duration::from_secs_f64(defaults::WS_OPEN_TIMEOUT),
             write_timeout: Duration::from_secs_f64(defaults::WS_OPEN_TIMEOUT),
-            close_timeout: Duration::from_secs(defaults::WS_CLOSE_TIMEOUT),
+            close_timeout: CLOSE_TIMEOUT,
             ping_interval: Duration::from_secs(defaults::WS_PING_INTERVAL),
             ping_timeout: Duration::from_secs(defaults::WS_PING_TIMEOUT),
             max_message_bytes: MAX_MESSAGE_BYTES,
@@ -353,6 +358,19 @@ impl Client {
 
     /// Closes the connection. Safe to call when not connected.
     pub async fn close(&self) {
+        // The peer may be gone, or take nothing any more: closing is best effort.
+        let _ = timeout(self.options.close_timeout, self.say_goodbye()).await;
+        self.connected.store(false, Ordering::SeqCst);
+        self.epoch.send_modify(|e| *e = e.wrapping_add(1));
+        // Nothing is left of it, however far that came.
+        let let_go = async {
+            *self.reader.lock().await = None;
+            *self.writer.lock().await = None;
+        };
+        let _ = timeout(self.options.close_timeout, let_go).await;
+    }
+
+    async fn say_goodbye(&self) {
         let sink = self.writer.lock().await.take();
         self.connected.store(false, Ordering::SeqCst);
         if let Some(mut sink) = sink {
@@ -360,21 +378,17 @@ impl Client {
                 code: CloseCode::Normal,
                 reason: "".into(),
             }));
-            // The peer may already be gone; closing is best effort.
-            let _ = timeout(self.options.close_timeout, sink.send(goodbye)).await;
+            let _ = sink.send(goodbye).await;
         }
         self.epoch.send_modify(|e| *e = e.wrapping_add(1));
         if let Some(mut reader) = self.reader.lock().await.take() {
             // Up to the server's answering close frame; the TCP close that
             // follows it is not worth waiting for.
-            let answer = async {
-                while let Some(Ok(message)) = reader.stream.next().await {
-                    if message.is_close() {
-                        break;
-                    }
+            while let Some(Ok(message)) = reader.stream.next().await {
+                if message.is_close() {
+                    break;
                 }
-            };
-            let _ = timeout(self.options.close_timeout, answer).await;
+            }
         }
     }
 
@@ -498,6 +512,26 @@ impl Client {
                 }
                 None => break self.lost(&mut guard, ClientError::NotConnected),
             }
+        }
+    }
+
+    /// Waits for `work`, or for the loss of the connection, which nobody else
+    /// notices while nothing is received. Then it returns `None`.
+    pub(super) async fn while_connected<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+        let is_lost = async {
+            loop {
+                tokio::time::sleep(LOOK_INTERVAL).await;
+                // Whoever is gone answers the first with a reset, and the next fails.
+                let ping = Message::Ping(Vec::new().into());
+                if self.send_message(ping).await.is_err() {
+                    break;
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            done = work => Some(done),
+            () = is_lost => None,
         }
     }
 

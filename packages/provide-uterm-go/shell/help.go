@@ -43,11 +43,10 @@ var commandHelp = map[string]string{
 	"env":     "env — show available context keys and their types.\r\n",
 	"render": "render [--mode truecolor|256|16] [--cols N] [--rows N] [--fps N] [--loop] <url>\r\n" +
 		"  Render an image as ANSI art in the terminal.\r\n" +
-		"  Supports PNG, JPEG, GIF, APNG, WebP, BMP, TIFF, and more.\r\n" +
+		"  Supports PNG, JPEG, GIF and APNG.\r\n" +
 		"  Supports http:// and https:// URLs.\r\n" +
 		"  At most 1000 columns, 500 rows and 1000 frames per second.\r\n" +
-		"  Animated images stream frames; use --loop to repeat.\r\n" +
-		"  Requires: pip install 'provide-uterm[emulator]'\r\n",
+		"  Animated images stream frames; use --loop to repeat.\r\n",
 	"cast": "cast [--fps N] [--loop] <url>\r\n" +
 		"  Fetch and replay an asciicast v2 (.cast) recording file.\r\n" +
 		"  Supports http:// and https:// URLs.\r\n" +

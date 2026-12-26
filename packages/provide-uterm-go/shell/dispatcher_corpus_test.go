@@ -10,6 +10,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -50,10 +51,17 @@ func TestDispatcherCorpus(t *testing.T) {
 	if len(corpus.Lines) == 0 || len(corpus.Env) == 0 {
 		t.Fatal("no rows")
 	}
+	// Go reads pictures of less kinds, and without another package.
+	pictures := strings.NewReplacer(", GIF, APNG, WebP, BMP, TIFF, and more.", ", GIF and APNG.",
+		"  Requires: pip install 'provide-uterm[emulator]'\r\n", "")
+	corpus.CommandHelp["render"] = pictures.Replace(corpus.CommandHelp["render"])
 	if corpus.Prompt != Prompt || corpus.Help != helpText || !reflect.DeepEqual(corpus.CommandHelp, commandHelp) {
 		t.Errorf("the help is\n%q\n%q", helpText, commandHelp)
 	}
 	for _, row := range corpus.Lines {
+		for i := range row.Output {
+			row.Output[i] = pictures.Replace(row.Output[i])
+		}
 		if got := NewCommandDispatcher(nil).Dispatch(t.Context(), row.Line); !slices.Equal(got.Text, row.Output) {
 			t.Errorf("%s: %q, want %q", row.Name, got.Text, row.Output)
 		}

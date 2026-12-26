@@ -338,13 +338,15 @@ func (s *sendFailTransport) Send(ctx context.Context, data []byte) error {
 	n := len(s.sent)
 	s.mu.Unlock()
 	if n >= s.failAfter {
+		s.inbound <- []byte("last words")
+		s.hangUp()
 		return errResidual
 	}
 	return s.fakeTransport.Send(ctx, data)
 }
 
-// Empty browser frames are skipped, and a remote that refuses input ends the
-// bridge (the browser sees the socket close).
+// Empty browser frames are skipped, and a remote that has gone when somebody types ends
+// the bridge once the browser has what it said last.
 func TestBridgeProxySkipsEmptyFramesAndStopsOnSendFailure(t *testing.T) {
 	tr := &sendFailTransport{fakeTransport: newFakeTransport(), failAfter: 1}
 	url := proxyBridgeServer(t, tr, nil)
@@ -359,6 +361,9 @@ func TestBridgeProxySkipsEmptyFramesAndStopsOnSendFailure(t *testing.T) {
 		if err := c.Write(ctx, websocket.MessageText, []byte(msg)); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, said, err := c.Read(ctx); err != nil || string(said) != "last words" {
+		t.Fatalf("browser read %q, %v", said, err)
 	}
 	if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
 		t.Fatalf("browser read = %v, want the bridge's normal close", err)

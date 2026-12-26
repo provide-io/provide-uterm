@@ -10,7 +10,9 @@ use serde_json::Value;
 
 use super::hijack::{control, note};
 use super::socket::{Browser, Gone};
-use crate::hub::{Event, ResumeSession, ResumeStoreError, ResumeTokenStore, Role};
+use crate::hub::{
+    Event, OwnedInputDenied, ResumeSession, ResumeStoreError, ResumeTokenStore, Role,
+};
 use crate::server::{log_info, log_warn};
 
 /// Why a browser stays what it is. The text is for the log: the peer is not
@@ -21,6 +23,8 @@ enum Refusal {
     Malformed,
     #[error("token_invalid")]
     Invalid,
+    #[error("another_holder")]
+    AnotherHolder,
     #[error("session_gone")]
     SessionGone,
     #[error("competing_owner")]
@@ -57,8 +61,9 @@ impl Browser {
         }
     }
 
-    /// Looks the token up without using it: whoever may not use it must not be
-    /// able to spoil it for its owner.
+    /// Looks the token up without using it: whoever it was given to keeps it
+    /// when they are turned away. Anybody else who shows it has seen it, so from
+    /// then on it is good for nobody.
     async fn session(
         &self,
         token: &str,
@@ -72,16 +77,26 @@ impl Browser {
                 self.worker_id
             ));
         }
-        let session = store.get(token).await?;
-        let session = session
-            .filter(|session| session.worker_id == self.worker_id)
-            .ok_or(Refusal::Invalid)?;
+        let session = store.get(token).await?.ok_or(Refusal::Invalid)?;
+        if session.holder != self.conn().socket().holder() {
+            store.revoke(token).await?;
+            return Err(Refusal::AnotherHolder);
+        }
+        if session.worker_id != self.worker_id {
+            return Err(Refusal::Invalid);
+        }
         // A session of the same name made since is not the one it had.
         let definition = self.state.registry.definition(&self.worker_id).await;
         let definition = definition.ok_or(Refusal::SessionGone)?;
+        // One of the configuration is the same as before a restart, though it
+        // was created anew with this server.
+        let mut configured = self.state.config.sessions.iter();
+        let is_configured = configured.any(|one| {
+            one.session_id == definition.session_id && one.created_at == definition.created_at
+        });
         #[allow(clippy::cast_precision_loss)] // Microseconds fit until the year 2255.
         let created_at = definition.created_at.as_microsecond() as f64 / 1e6;
-        if session.wall_created_at > 0.0 && created_at > session.wall_created_at {
+        if !is_configured && session.wall_created_at > 0.0 && created_at > session.wall_created_at {
             return Err(Refusal::SessionGone);
         }
         Ok(session)
@@ -104,7 +119,7 @@ impl Browser {
         } else {
             Lease::None
         };
-        let new_token = match self.exchange(token, role, store).await {
+        let new_token = match self.exchange(&session, role, store).await {
             Ok(new_token) => new_token,
             Err(refusal) => {
                 if lease == Lease::Reclaimed {
@@ -141,7 +156,8 @@ impl Browser {
         let generation = hub.browser_input_fence(worker_id, self.conn());
         let pause = control("pause", hub.clock().wall());
         let paused = hub.send_browser_owned_input(worker_id, self.conn(), generation, &pause);
-        if paused.await.is_err() {
+        // A tunnel has nobody to pause.
+        if !matches!(paused.await, Ok(()) | Err(OwnedInputDenied::Unsupported)) {
             self.give_up_reclaimed().await;
             return Err(Refusal::ReclaimFailed);
         }
@@ -167,13 +183,15 @@ impl Browser {
     /// same token one wins.
     async fn exchange(
         &self,
-        token: &str,
+        session: &ResumeSession,
         role: Role,
         store: &Arc<dyn ResumeTokenStore>,
     ) -> Result<String, Refusal> {
         let ttl_s = self.state.hub.config().resume_ttl_s;
-        let new_token = store.create(&self.worker_id, role, ttl_s).await?;
-        let refusal = match store.consume(token).await {
+        let holder = session.holder.as_deref();
+        let new_token = store.create(&self.worker_id, role, ttl_s, holder);
+        let new_token = new_token.await?;
+        let refusal = match store.consume(&session.token).await {
             Ok(Some(_)) => return Ok(new_token),
             Ok(None) => Refusal::Invalid,
             Err(error) => error.into(),

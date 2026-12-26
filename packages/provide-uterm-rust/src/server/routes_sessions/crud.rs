@@ -56,7 +56,9 @@ pub(super) async fn create(
         }
         payload.insert("owner".to_owned(), subject);
     }
-    let named = payload.get("session_id").map(str_value).unwrap_or_default();
+    let named = payload.get("session_id").filter(|id| !id.is_null());
+    let named = named.map(str_value);
+    let named = named.ok_or_else(|| ApiError::unprocessable("session_id is required"))?;
     let status = state.registry.create(payload).await;
     let status = status.map_err(|error| not_created(&named, &error))?;
     Audit {

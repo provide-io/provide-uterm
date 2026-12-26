@@ -359,9 +359,9 @@ async fn a_session_is_changed_and_controlled() {
         assert_eq!(reply.json()["lifecycle_state"], state, "{path}");
     }
     let mode = |mode: Value| json!({"input_mode": mode});
-    let reply = send("POST", "s1/mode", &admin, mode(json!(" hijack "))).await;
+    let reply = send("POST", "s1/mode", &admin, mode(json!("hijack"))).await;
     assert_eq!(reply.json()["input_mode"], "hijack");
-    for bad in [mode(json!("bogus")), mode(json!("")), json!({})] {
+    for bad in [mode(json!(" hijack ")), mode(json!("")), json!({})] {
         let reply = send("POST", "s1/mode", &admin, bad).await;
         refused(&reply, 422, "input_mode must be 'open' or 'hijack'");
     }
@@ -518,7 +518,7 @@ async fn an_annotation_is_recorded_then_published() {
     assert_eq!(event["data"]["principal"], "admin1");
     assert!(!event["data"].to_string().contains(secret), "{event:?}");
     for body in [json!({}), json!({"label": "  "}), json!({"label": ""})] {
-        refused(&annotate(body).await, 400, "label is required");
+        refused(&annotate(body).await, 422, "label is required");
     }
     let reply = annotate(json!({"label": "x", "severity": "nope"})).await;
     refused(&reply, 400, "invalid severity: nope");

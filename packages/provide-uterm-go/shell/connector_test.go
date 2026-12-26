@@ -12,14 +12,6 @@ import (
 	"time"
 )
 
-// newTestConnector builds a connector with a no-op poll sleep so tests do not
-// block on the idle back-off.
-func newTestConnector(sessionID string, cfg ConnectorConfig) *UshellConnector {
-	c := NewUshellConnector(sessionID, cfg)
-	c.pollSleep = func(time.Duration) {}
-	return c
-}
-
 func framesData(frames []Frame) string {
 	parts := make([]string, 0, len(frames))
 	for _, f := range frames {
@@ -31,7 +23,7 @@ func framesData(frames []Frame) string {
 }
 
 func TestConnectorLifecycle(t *testing.T) {
-	c := newTestConnector("test-session", ConnectorConfig{})
+	c := NewUshellConnector("test-session", ConnectorConfig{})
 	if c.IsConnected() {
 		t.Fatal("should start disconnected")
 	}
@@ -46,7 +38,7 @@ func TestConnectorLifecycle(t *testing.T) {
 }
 
 func TestConnectorDefaults(t *testing.T) {
-	c := newTestConnector("", ConnectorConfig{})
+	c := NewUshellConnector("", ConnectorConfig{})
 	if c.sessionID != "" || c.displayName != "" {
 		t.Fatalf("defaults = %q / %q", c.sessionID, c.displayName)
 	}
@@ -62,7 +54,7 @@ func TestConnectorDefaults(t *testing.T) {
 }
 
 func TestConnectorConfigParamAccepted(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{ExtraCtx: map[string]any{"unused": true}})
+	c := NewUshellConnector("s1", ConnectorConfig{ExtraCtx: map[string]any{"unused": true}})
 	c.Start()
 	if !c.IsConnected() {
 		t.Fatal("config param should not break connect")
@@ -70,14 +62,14 @@ func TestConnectorConfigParamAccepted(t *testing.T) {
 }
 
 func TestConnectorPollNotConnected(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	if got := c.PollMessages(); len(got) != 0 {
 		t.Fatalf("poll = %v, want empty", got)
 	}
 }
 
 func TestConnectorPollWelcome(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	frames := c.PollMessages()
 	if len(frames) != 2 {
@@ -96,10 +88,10 @@ func TestConnectorPollWelcome(t *testing.T) {
 }
 
 func TestConnectorFlowPause(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	c.PollMessages() // consume welcome
-	c.pending = []Frame{{"type": "term", "data": "x"}}
+	c.pending = []pendingFrame{{Frame: Term("x")}}
 	if got := c.HandleControl("flow_pause"); len(got) != 0 {
 		t.Fatalf("flow_pause returned %v", got)
 	}
@@ -119,7 +111,7 @@ func TestConnectorFlowPause(t *testing.T) {
 }
 
 func TestConnectorHijackActionsNoop(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	for _, a := range []string{"pause", "resume", "step"} {
 		if got := c.HandleControl(a); len(got) != 0 {
 			t.Fatalf("%s returned %v", a, got)
@@ -131,7 +123,7 @@ func TestConnectorHijackActionsNoop(t *testing.T) {
 }
 
 func TestConnectorSnapshotRequest(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	out := c.HandleControl("snapshot_request")
 	if len(out) != 1 || out[0]["type"] != "snapshot" {
 		t.Fatalf("snapshot_request = %v", out)
@@ -139,7 +131,7 @@ func TestConnectorSnapshotRequest(t *testing.T) {
 }
 
 func TestConnectorHandleInputEcho(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	frames := c.HandleInput(context.Background(), "abc")
 	if len(frames) != 1 || frames[0]["data"] != "abc" {
@@ -148,7 +140,7 @@ func TestConnectorHandleInputEcho(t *testing.T) {
 }
 
 func TestConnectorHandleInputDispatch(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	frames := c.HandleInput(context.Background(), "help\r")
 	if len(frames) < 2 {
@@ -160,7 +152,7 @@ func TestConnectorHandleInputDispatch(t *testing.T) {
 }
 
 func TestConnectorHandleInputNoEcho(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	if got := c.HandleInput(context.Background(), "\x01"); len(got) != 0 {
 		t.Fatalf("= %v", got)
@@ -168,7 +160,7 @@ func TestConnectorHandleInputNoEcho(t *testing.T) {
 }
 
 func TestConnectorHandleInputCtrlC(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	frames := c.HandleInput(context.Background(), "\x03")
 	if !strings.Contains(framesData(frames), "^C") {
@@ -177,7 +169,7 @@ func TestConnectorHandleInputCtrlC(t *testing.T) {
 }
 
 func TestConnectorSnapshotStructure(t *testing.T) {
-	c := newTestConnector("my-session", ConnectorConfig{})
+	c := NewUshellConnector("my-session", ConnectorConfig{})
 	c.Start()
 	snap := c.GetSnapshot()
 	if snap["type"] != "snapshot" {
@@ -202,7 +194,7 @@ func TestConnectorSnapshotStructure(t *testing.T) {
 }
 
 func TestConnectorSnapshotCursorUpdates(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	c.HandleInput(context.Background(), "hello")
 	snap := c.GetSnapshot()
@@ -214,8 +206,8 @@ func TestConnectorSnapshotCursorUpdates(t *testing.T) {
 }
 
 func TestConnectorSnapshotHashDiffers(t *testing.T) {
-	c1 := newTestConnector("aaa-session", ConnectorConfig{})
-	c2 := newTestConnector("bbb-session", ConnectorConfig{})
+	c1 := NewUshellConnector("aaa-session", ConnectorConfig{})
+	c2 := NewUshellConnector("bbb-session", ConnectorConfig{})
 	c1.Start()
 	c2.Start()
 	if c1.GetSnapshot()["screen_hash"] == c2.GetSnapshot()["screen_hash"] {
@@ -224,7 +216,7 @@ func TestConnectorSnapshotHashDiffers(t *testing.T) {
 }
 
 func TestConnectorAnalysis(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{ExtraCtx: map[string]any{"k": 1}})
+	c := NewUshellConnector("s1", ConnectorConfig{ExtraCtx: map[string]any{"k": 1}})
 	if got := c.GetAnalysis(); got != "[ushell analysis — session: s1]\nconnected: False\ncurrent_line: ''" {
 		t.Errorf("%q", got)
 	}
@@ -236,7 +228,7 @@ func TestConnectorAnalysis(t *testing.T) {
 }
 
 func TestConnectorClear(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	c.HandleInput(context.Background(), "some text")
 	frames := c.Clear()
@@ -249,7 +241,7 @@ func TestConnectorClear(t *testing.T) {
 }
 
 func TestConnectorSetMode(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	for _, mode := range []string{"hijack", "open"} {
 		frames := c.SetMode(mode)
 		if len(frames) != 1 || frames[0]["type"] != "worker_hello" || frames[0]["input_mode"] != mode {
@@ -259,7 +251,7 @@ func TestConnectorSetMode(t *testing.T) {
 }
 
 func TestConnectorExtraCtxInEnv(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{ExtraCtx: map[string]any{"MY_KEY": "hello"}})
+	c := NewUshellConnector("s1", ConnectorConfig{ExtraCtx: map[string]any{"MY_KEY": "hello"}})
 	c.Start()
 	frames := c.HandleInput(context.Background(), "env\r")
 	if !strings.Contains(framesData(frames), "MY_KEY") {
@@ -268,10 +260,10 @@ func TestConnectorExtraCtxInEnv(t *testing.T) {
 }
 
 func TestConnectorPollReturnsPending(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	c.PollMessages() // consume welcome
-	c.pending = append(c.pending, Frame{"type": "term", "data": "test-pending"})
+	c.pending = append(c.pending, pendingFrame{Frame: Term("test-pending")})
 	frames := c.PollMessages()
 	if len(frames) != 1 || frames[0]["data"] != "test-pending" {
 		t.Fatalf("= %v", frames)
@@ -281,21 +273,8 @@ func TestConnectorPollReturnsPending(t *testing.T) {
 	}
 }
 
-func TestConnectorPollSleepDuration(t *testing.T) {
-	c := NewUshellConnector("s1", ConnectorConfig{})
-	var recorded time.Duration
-	calls := 0
-	c.pollSleep = func(d time.Duration) { recorded = d; calls++ }
-	c.Start()
-	c.PollMessages() // welcome: no sleep
-	c.PollMessages() // idle: sleep
-	if calls != 1 || recorded != defaultPollDelay {
-		t.Fatalf("sleep calls=%d recorded=%v", calls, recorded)
-	}
-}
-
 func TestConnectorAnimationStreams(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	c.PollMessages() // consume welcome
 	c.startAnimation(AnimatedResult{Frames: []string{"frame1\r\n", "frame2\r\n"}, FPS: 1000, Loop: false})
@@ -314,7 +293,7 @@ func TestConnectorAnimationStreams(t *testing.T) {
 }
 
 func TestConnectorAnimationZeroFPS(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	c.PollMessages() // consume welcome so later polls return pending
 	c.startAnimation(AnimatedResult{Frames: []string{"x\r\n"}, FPS: 0, Loop: false})
@@ -325,7 +304,7 @@ func TestConnectorAnimationZeroFPS(t *testing.T) {
 }
 
 func TestConnectorStopCancelsAnimation(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	c.startAnimation(AnimatedResult{Frames: []string{"f1\r\n", "f2\r\n"}, FPS: 1000, Loop: true})
 	done := c.waitAnimDone()
@@ -339,7 +318,7 @@ func TestConnectorStopCancelsAnimation(t *testing.T) {
 }
 
 func TestConnectorReplacesAnimation(t *testing.T) {
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	c.startAnimation(AnimatedResult{Frames: []string{"a\r\n"}, FPS: 50, Loop: true})
 	done1 := c.waitAnimDone()
@@ -355,7 +334,7 @@ func TestConnectorReplacesAnimation(t *testing.T) {
 func TestConnectorHandleInputAnimated(t *testing.T) {
 	// Drive the AnimatedResult branch of HandleInput via a real cast command.
 	_, url := serveText(t, makeCastText(2, [][2]any{{0.0, "castframe\r\n"}, {0.05, "more\r\n"}}))
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	c.PollMessages()
 	frames := c.HandleInput(context.Background(), "cast --fps 1000 "+url+"\r")
@@ -372,7 +351,7 @@ func TestConnectorHandleInputAnimated(t *testing.T) {
 func TestConnectorEmptyFramesLoopCancel(t *testing.T) {
 	// An empty-frame looping animation spins the outer loop until cancelled,
 	// exercising the between-iteration ctx.Done() branch.
-	c := newTestConnector("s1", ConnectorConfig{})
+	c := NewUshellConnector("s1", ConnectorConfig{})
 	c.Start()
 	c.startAnimation(AnimatedResult{Frames: nil, FPS: 1000, Loop: true})
 	done := c.waitAnimDone()

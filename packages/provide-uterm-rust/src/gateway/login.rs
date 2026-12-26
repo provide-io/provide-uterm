@@ -31,11 +31,12 @@ use tokio::time::Instant;
 use super::doorway::{Caller, Doorway};
 use super::iac::derive_colormode;
 use super::pump::{ClientReader, ClientWriter};
-use super::server_client::{GatewayServerError, ServerClient, Visitor};
-use super::visit::{visit, Pace, Terminal, CANNOT_ASK};
+use super::server_client::{GatewayServerError, Refusal, ServerClient, Visitor};
+use super::visit::{visit, Pace, Terminal};
 use super::{bind, serve, GatewayError, GatewayKeys, LOGGER};
 use crate::audit::legible_fingerprints;
 use crate::colors::ColorMode;
+use crate::defaults::SERVER_HOST;
 use crate::hub::RealClock;
 use crate::serverauth::ssh_key_text::{fingerprint, parse_public_key};
 
@@ -56,6 +57,10 @@ const WINDOW_BYTES: u32 = 64 * 1024;
 const MAX_PACKET_BYTES: u32 = 32 * 1024;
 /// Longest description of a terminal that is looked at.
 const MAX_NAME_BYTES: usize = 256;
+/// What a connection may send of its environment: so many variables, and so
+/// many bytes of names and values.
+const MAX_ENVIRONMENT_VARIABLES: usize = 32;
+const MAX_ENVIRONMENT_BYTES: usize = 1024;
 const TOO_MANY_KEYS: &str = "Too many authentication failures";
 
 /// What a gateway allows. Other than the default in tests alone.
@@ -76,6 +81,10 @@ impl Default for Rules {
             pace: Pace::default(),
         }
     }
+}
+
+fn fingerprint_of(key: &russh::keys::PrivateKey) -> String {
+    key.fingerprint(russh::keys::HashAlg::Sha256).to_string()
 }
 
 /// Lets people log in to a server with `ssh`: whoever holds a key that is
@@ -133,6 +142,19 @@ impl SshGateway {
     #[must_use]
     pub fn server_url(&self) -> &str {
         self.shared.server.url()
+    }
+
+    /// Whether the server has an SSH login, by asking it about a key that nobody
+    /// logs in with. One that does not answer may do so later, and counts as one
+    /// that has it.
+    pub async fn has_ssh_login(&self) -> bool {
+        // There is one: see `config`.
+        let host_key = self.shared.config.keys.first();
+        let itself = Visitor {
+            fingerprint: host_key.map(fingerprint_of).unwrap_or_default(),
+            address: SERVER_HOST.to_owned(),
+        };
+        self.shared.server.is_known(&itself).await != Err(Refusal::NoSshLogin)
     }
 
     /// Listens on `host` and `port`; port 0 picks a free one.
@@ -221,6 +243,7 @@ impl Shared {
             known: HashMap::new(),
             guest: None,
             started: HashSet::new(),
+            environment: Allowance::default(),
         };
         let deadline = Instant::now() + self.rules.login_timeout;
         let start = server::start_stream(Arc::clone(&self.config), stream, handler);
@@ -337,6 +360,23 @@ fn is_wanted(name: &str) -> bool {
     name == "COLORTERM"
 }
 
+/// What is left to a connection of its environment, in all its shells together.
+/// A client may send variables at any time.
+#[derive(Default)]
+struct Allowance {
+    variables: usize,
+    bytes: usize,
+}
+
+impl Allowance {
+    /// Whether one more variable is taken; also one that was sent before counts.
+    fn take(&mut self, name: &str, value: &str) -> bool {
+        self.variables = self.variables.saturating_add(1);
+        self.bytes = self.bytes.saturating_add(name.len() + value.len());
+        self.variables <= MAX_ENVIRONMENT_VARIABLES && self.bytes <= MAX_ENVIRONMENT_BYTES
+    }
+}
+
 struct ChannelReader {
     reader: ChannelReadHalf,
     rows: Arc<AtomicU32>,
@@ -377,6 +417,7 @@ struct Handler {
     guest: Option<Guest>,
     /// Channels that have their shell.
     started: HashSet<ChannelId>,
+    environment: Allowance,
 }
 
 impl Handler {
@@ -418,10 +459,13 @@ impl Handler {
             ));
             return false;
         }
-        let Ok(known) = self.shared.server.is_known(visitor).await else {
-            // No other key would be answered either.
-            self.farewell(CANNOT_ASK).await;
-            return false;
+        let known = match self.shared.server.is_known(visitor).await {
+            Ok(known) => known,
+            Err(refusal) => {
+                // No other key would be answered either.
+                self.farewell(refusal.text()).await;
+                return false;
+            }
         };
         if !known {
             log.info(&format!("gateway_key_not_known fingerprint={shown}"));
@@ -539,9 +583,14 @@ impl server::Handler for Handler {
         &mut self,
         channel: ChannelId,
         name: &str,
-        _: &str,
+        value: &str,
         session: &mut server::Session,
     ) -> Result<(), Self::Error> {
+        if !self.environment.take(name, value) {
+            get_logger(Some(LOGGER)).warn("gateway_too_much_environment");
+            // Ends the connection.
+            return Err(russh::Error::RequestDenied);
+        }
         Self::answer(channel, is_wanted(name), session)
     }
 

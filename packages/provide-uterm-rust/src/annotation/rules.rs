@@ -136,7 +136,7 @@ const ROWS: [Row; 20] = [
     (
         "conn.curl",
         "outbound_connection",
-        r"\bcurl\b.*https?://",
+        r"(?P<found>\bcurl\b.*https?://)|\bcurl\b.*",
         "info",
         "curl HTTP request detected: {match}",
         "connections",
@@ -144,7 +144,7 @@ const ROWS: [Row; 20] = [
     (
         "conn.wget",
         "outbound_connection",
-        r"\bwget\b.*https?://",
+        r"(?P<found>\bwget\b.*https?://)|\bwget\b.*",
         "info",
         "wget HTTP request detected: {match}",
         "connections",

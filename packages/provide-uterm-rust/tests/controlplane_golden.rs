@@ -88,6 +88,7 @@ fn resume(value: &str, expires_at: f64, revoked_at: Option<f64>) -> ResumeTokenR
         expires_at,
         was_hijack_owner: false,
         revoked_at,
+        holder: None,
     }
 }
 

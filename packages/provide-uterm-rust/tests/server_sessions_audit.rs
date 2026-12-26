@@ -111,7 +111,7 @@ async fn each_change_is_audited_and_each_refusal_is_not() {
         "fanout.grant_access",
         "fanout.delete_group",
     ];
-    let body = json!({"worker_ids": ["w1"], "quiesce_ms": 1, "max_response_ms": 1});
+    let body = json!({"name": "g", "worker_ids": ["w1"], "quiesce_ms": 1, "max_response_ms": 1});
     let reply = send("POST", "/api/fanout/groups", &admin, body).await;
     let group = format!(
         "/api/fanout/groups/{}",

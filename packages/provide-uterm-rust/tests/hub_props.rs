@@ -155,9 +155,8 @@ async fn run_leases(ops: Vec<Op>) {
                 browsers[n] = (kit.browser("w", role).await.0, role);
             }
             Op::Reconnect => {
-                let rest = before.has_valid_rest_lease(now);
                 hub.register_worker("w", &worker().0, false).await.unwrap();
-                assert_eq!(holder(&kit.state("w"), now), held.clone().filter(|_| rest));
+                assert_eq!(holder(&kit.state("w"), now), held);
             }
             Op::Pass(seconds) => {
                 now += seconds;

@@ -10,12 +10,16 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
+use provide_telemetry::get_logger;
 
 use super::{Connector, ConnectorError, OutputEvent, MAX_EVENTS};
 use crate::emulator::InvalidSize;
 use crate::pty::InputMode;
 use crate::session::Snapshot;
 use crate::termsession::{TransportSession, WatchEvent};
+use crate::transports::TransportError;
+
+const LOGGER: &str = "uterm.connectors";
 
 /// Makes a session that is not yet connected, one for each start.
 pub type SessionFactory = Box<dyn Fn() -> Result<Arc<TransportSession>, InvalidSize> + Send + Sync>;
@@ -129,7 +133,11 @@ impl TransportConnector {
 
     #[cfg(test)]
     pub(super) fn with_build(self, build: SessionFactory) -> Self {
-        Self { build, ..self }
+        Self {
+            build,
+            received: None,
+            ..self
+        }
     }
 
     #[cfg(test)]
@@ -178,9 +186,19 @@ impl Connector for TransportConnector {
     }
 
     async fn handle_input(&self, data: &str) -> Result<(), ConnectorError> {
-        match self.session().filter(|session| session.is_connected()) {
-            Some(session) => Ok(session.send(data).await?),
-            None => Ok(()),
+        let Some(session) = self.session().filter(|session| session.is_connected()) else {
+            return Ok(());
+        };
+        match session.send(data).await {
+            // What the other end said last is still being read. The session is
+            // over once that ends.
+            Err(TransportError::Closed(closed)) => {
+                let warning = format!("{}_connector send failed: {closed}", self.label.kind);
+                get_logger(Some(LOGGER)).warn(&warning);
+                Ok(())
+            }
+            Err(TransportError::NotConnected) => Ok(()),
+            sent => Ok(sent?),
         }
     }
 

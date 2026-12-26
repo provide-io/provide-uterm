@@ -195,6 +195,11 @@ pub(in crate::server) struct Who {
 }
 
 impl Who {
+    fn holder(&self) -> Option<String> {
+        let principal = self.principal.as_ref()?;
+        Some(principal.holder(self.link_token.as_deref()))
+    }
+
     /// Whether they were told of the people in the session, as nobody is who
     /// only watches a public one.
     fn was_among_them(&self) -> bool {
@@ -252,6 +257,11 @@ impl Visit {
 
     fn who(&self) -> Who {
         lock(&self.who).clone()
+    }
+
+    /// See [`BrowserSocket::holder`](crate::hub::BrowserSocket::holder).
+    pub(in crate::server) fn holder(&self) -> Option<String> {
+        lock(&self.who).holder()
     }
 
     /// Notes what has become known of who is there.

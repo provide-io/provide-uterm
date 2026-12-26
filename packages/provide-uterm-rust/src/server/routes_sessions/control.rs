@@ -88,7 +88,7 @@ pub(super) async fn set_mode(
     let set_mode = Capability::SessionMode;
     state.drivable_session(&principal, &id, set_mode).await?;
     let mode = body.get("input_mode").and_then(Value::as_str);
-    let mode = strip(mode.unwrap_or_default());
+    let mode = mode.unwrap_or_default();
     if !matches!(mode, "open" | "hijack") {
         return Err(ApiError::unprocessable(
             "input_mode must be 'open' or 'hijack'",
@@ -112,7 +112,7 @@ pub(super) async fn annotate(
     let label = text("label").unwrap_or_default();
     let label = strip(&label);
     if label.is_empty() {
-        return Err(bad("label is required".to_owned()));
+        return Err(ApiError::unprocessable("label is required"));
     }
     let severity = text("severity").unwrap_or_else(|| "info".to_owned());
     if !SEVERITIES.contains(&severity.as_str()) {
