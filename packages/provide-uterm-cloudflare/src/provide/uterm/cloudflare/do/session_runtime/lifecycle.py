@@ -83,6 +83,7 @@ class _LifecycleMixin:
         send_ws: Any
         _maybe_send_presence_sync: Any
         _meets_people: Any
+        _ensure_entry: Any
         send_hijack_state: Any
         _ushell: Any
         catch_up_shell: Any
@@ -302,10 +303,11 @@ class _LifecycleMixin:
         # the socket arrive does not have it as its worker_ws.
         role = self._socket_role(ws)
         if role == "browser":
-            if self._meets_people(ws) and not deleted:
-                await self.broadcast_to_browsers(
-                    {"type": "presence_leave", "user_id": self.ws_key(ws), "ts": time.time()}
-                )
+            if not deleted:
+                await self._ensure_entry()
+                if self._meets_people(ws):
+                    gone = {"type": "presence_leave", "user_id": self.ws_key(ws), "ts": time.time()}
+                    await self.broadcast_to_browsers(gone)
             if await self.remove_browser_socket(ws):
                 await self.broadcast_hijack_state()
             return

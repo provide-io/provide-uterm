@@ -139,7 +139,6 @@ class SessionRuntime(
         self._alarm_at: float | None = None
         # Which sockets the object ended itself, until it hears that they are closed.
         self._ended_sockets: set[str] = set()
-        self._hung_up: set[asyncio.Task[None]] = set()
         # BLAKE2b digests of the tunnel-issued bearer tokens. The plain
         # values exist only in the JSON response of the create/rotate API;
         # the DO never sees them in cleartext. See provide.uterm.tunnel.
@@ -211,6 +210,8 @@ class SessionRuntime(
             return
         self._entry_due_at = now + _ENTRY_TTL_S
         self._learn_credentials(entry)
+        # Kept nowhere else, and so read with the tokens each time.
+        self.meta["presence"] = bool(entry.get("presence"))
         if is_described(self.meta):
             return
         if not is_described(entry):
@@ -228,6 +229,7 @@ class SessionRuntime(
             "visibility": entry["visibility"],
             "owner": entry.get("owner"),
             "tenant_id": entry.get("tenant_id"),
+            "presence": bool(entry.get("presence")),
         }
 
     def _learn_credentials(self, entry: dict[str, Any]) -> None:

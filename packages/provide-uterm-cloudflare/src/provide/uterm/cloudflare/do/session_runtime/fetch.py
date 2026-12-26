@@ -241,6 +241,10 @@ class _FetchMixin:
         """The answer about a session that was deleted, or that is not there for the caller."""
         return Response.json({"error": "not_found", "path": path}, status=404)
 
+    def _is_known(self) -> bool:
+        """Whether there is this session, as far as its own object can say."""
+        return self._deleted_at is None and self.store.stored_worker_id() is not None
+
     async def fetch(self, request: Any) -> Response:
         with tracer.start_as_current_span("uterm.cloudflare.fetch"):
             return await self._fetch_impl(request)
@@ -267,6 +271,8 @@ class _FetchMixin:
             if parts[4] == "login":
                 return await self._take_login(request)
             if parts[4] == "delete":
+                if not loads(str(await request.text()))["listed"] and not self._is_known():
+                    return self._gone(path)
                 await delete_session(cast("RuntimeProtocol", self))
                 return Response.json({"ok": True})
             return await self._redeem_tunnel_invite(request)

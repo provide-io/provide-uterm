@@ -231,6 +231,9 @@ class RecordingRuntime:
     async def _send_text(self, _ws: Any, text: str) -> None:
         self.actions.append({"kind": "send_text", "text": text})
 
+    async def _ensure_entry(self) -> None:
+        """What the registry says is given with the case."""
+
     def _meets_people(self, _ws: Any) -> bool:
         # Somebody of another tenant does not, which is the tenant corpus's business.
         return bool(self.meta["presence"])
