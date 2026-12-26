@@ -31,6 +31,7 @@ public class ServerIntegrationTests
         cfg.Sessions.Add(new SessionDefinition
         {
             SessionId = "demo",
+            InputMode = "hijack",
             DisplayName = "Demo Session",
             ConnectorType = "shell",
             Visibility = "public",

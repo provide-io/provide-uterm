@@ -123,19 +123,12 @@ func (s *Server) monoToWall(mono float64) float64 {
 // bridgeParams validates the worker_id (+ optional hijack_id) path params,
 // writing a 422 on mismatch. hijackID is "" when the route has no hijack id.
 func bridgeParams(w http.ResponseWriter, r *http.Request, withHijack bool) (workerID, hijackID string, ok bool) {
-	workerID = r.PathValue("worker_id")
-	if !validID(workerID) {
-		write422PathParam(w, "worker_id")
-		return "", "", false
-	}
+	a := asked{r: r}
+	workerID = a.id("worker_id")
 	if withHijack {
-		hijackID = r.PathValue("hijack_id")
-		if !hijackIDPattern.MatchString(hijackID) {
-			write422PathParam(w, "hijack_id")
-			return "", "", false
-		}
+		hijackID = a.lease()
 	}
-	return workerID, hijackID, true
+	return workerID, hijackID, !a.refused(w)
 }
 
 func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
@@ -236,8 +229,9 @@ func (s *Server) handleHijackHeartbeat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHijackSnapshot(w http.ResponseWriter, r *http.Request) {
-	workerID, hijackID, ok := bridgeParams(w, r, true)
-	if !ok {
+	a := asked{r: r}
+	workerID, hijackID, waitMS := a.id("worker_id"), a.lease(), a.number("wait_ms", 1500, 50, maxSnapshotWaitMS)
+	if a.refused(w) {
 		return
 	}
 	if !s.authorizeHubRoute(w, r, workerID, hubRead) {
@@ -250,13 +244,9 @@ func (s *Server) handleHijackSnapshot(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	waitMS, ok := boundedQueryInt(w, r, "wait_ms", 1500, 50, maxSnapshotWaitMS)
-	if !ok {
-		return
-	}
 	snapshot, _ := s.deps.Hub.WaitForSnapshot(ctx, workerID, hs, waitMS)
 	// Holding the lease grants input, not a way around the output policy.
-	snapshot, ok = s.redactedSnapshot(w, r, workerID, snapshot)
+	snapshot, ok := s.redactedSnapshot(w, r, workerID, snapshot)
 	if !ok {
 		return
 	}
@@ -273,8 +263,10 @@ func (s *Server) handleHijackSnapshot(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHijackEvents(w http.ResponseWriter, r *http.Request) {
-	workerID, hijackID, ok := bridgeParams(w, r, true)
-	if !ok {
+	a := asked{r: r}
+	workerID, hijackID := a.id("worker_id"), a.lease()
+	afterSeq, limit := a.number("after_seq", 0, 0, math.MaxInt), a.number("limit", 200, 1, 2000)
+	if a.refused(w) {
 		return
 	}
 	if !s.authorizeHubRoute(w, r, workerID, hubRead) {
@@ -286,17 +278,9 @@ func (s *Server) handleHijackEvents(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotFound, "Invalid or expired hijack session.")
 		return
 	}
-	afterSeq, ok := boundedQueryInt(w, r, "after_seq", 0, 0, math.MaxInt)
-	if !ok {
-		return
-	}
-	limit, ok := boundedQueryInt(w, r, "limit", 200, 1, 2000)
-	if !ok {
-		return
-	}
 	data := s.deps.Hub.GetHijackEventsData(workerID, hijackID, hs, afterSeq, limit)
 	rows, _ := data["rows"].([]map[string]any)
-	rows, ok = s.redactedEvents(w, r, workerID, rows)
+	rows, ok := s.redactedEvents(w, r, workerID, rows)
 	if !ok {
 		return
 	}
@@ -390,7 +374,7 @@ func (s *Server) handleGUIAttach(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "target_id": targetID})
 }
 
-// attachLimit is how long attaching to a console may take from looking up its host until
+// attachLimit is how long attaching to a console, or a person to one, may take from looking up its host until
 // it is ready, over all addresses of the host; shorter in tests.
 var attachLimit = 15 * time.Second
 
@@ -425,7 +409,7 @@ const (
 func (s *Server) buildGraphicalSession(
 	ctx context.Context, target *graphical.Definition,
 ) (gui.GraphicalSession, io.Closer, context.CancelFunc, *consoleRefusal) {
-	switch protocol := protocolOf(target); protocol {
+	switch target.Protocol {
 	case graphical.ProtocolMemory:
 		return gui.NewMemoryGraphicalSession(target.Width, target.Height), nil, nil, nil
 	case graphical.ProtocolLitevirt:
@@ -433,7 +417,7 @@ func (s *Server) buildGraphicalSession(
 	case graphical.ProtocolRfb:
 		return s.buildRfbSession(ctx, target)
 	default:
-		return nil, nil, nil, &consoleRefusal{http.StatusNotImplemented, "graphical protocol not supported: " + protocol}
+		return nil, nil, nil, &consoleRefusal{http.StatusNotImplemented, "graphical protocol not supported: " + target.Protocol}
 	}
 }
 

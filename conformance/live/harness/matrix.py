@@ -79,6 +79,16 @@ class MatrixReport:
     def ok(self) -> bool:
         return not any(cell.counts_against_the_run for cell in self.cells)
 
+    @property
+    def unasked(self) -> tuple[tuple[str, str], ...]:
+        """The scenarios that no client could run on a server, each with that server.
+
+        One client that cannot do a thing leaves the others to ask for it. Where
+        all of them say so, the server was asked nothing.
+        """
+        asked = {(cell.scenario_id, cell.server) for cell in self.cells if cell.status != UNSUPPORTED}
+        return tuple(dict.fromkeys(row for cell in self.cells if (row := (cell.scenario_id, cell.server)) not in asked))
+
     def by_scenario(self, scenario_id: str) -> tuple[Cell, ...]:
         return tuple(cell for cell in self.cells if cell.scenario_id == scenario_id)
 

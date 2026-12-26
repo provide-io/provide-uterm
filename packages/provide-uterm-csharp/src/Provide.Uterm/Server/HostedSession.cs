@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Net.WebSockets;
 using Provide.Uterm.Connectors;
 using Provide.Uterm.Hub;
 
@@ -135,7 +136,8 @@ internal sealed class HostedSession(
                 {
                     return;
                 }
-                catch (Exception refused) when (refused is ArgumentException or NotSupportedException or EgressBlockedException)
+                catch (Exception refused) when (refused is ArgumentException or NotSupportedException or EgressBlockedException
+                    or WebSocketException { InnerException: Transports.UpgradeRefusedException { IsFinal: true } })
                 {
                     // It would be refused again.
                     log($"hosted_session_runtime_permanent_failure error={redact(refused.Message)}");

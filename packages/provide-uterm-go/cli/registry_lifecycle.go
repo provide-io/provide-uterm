@@ -9,7 +9,6 @@ import (
 	"context"
 	"maps"
 	"net/http"
-	"reflect"
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
@@ -18,103 +17,20 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
-// StartSession builds and starts the session's real connector (shell PTY / ssh /
-// telnet / websocket). Unknown id → 404.
+// StartSession has a session brought up, and kept up until it is stopped (see
+// registry_bringup.go). Unknown id → 404.
 //
-// The states follow HostedSessionRuntime: "starting" until the session is dialled
-// and the hub reaches it, then "running" — or, when the dial fails, "stopped" with
-// the reason in last_error and the instant in stopped_at.
-//
-// "stopped", not "error", is where the reference comes to rest. Its _run loop
-// (runtime.py, ~425-482) does assign _state = "error" on a failed run, but that
-// is a state *between retry attempts*: a permanent failure breaks out of the
-// loop and the line after it assigns "stopped" and _stopped_at, while a
-// transient one sleeps a backoff and sets "starting" again at the top. Nothing
-// ever rests at "error". A client tells a session that tried and failed apart
-// from one nobody asked to run by reading last_error, not the state — which is
-// why last_error and stopped_at are both written here.
-//
-// A dial failure is reported on the session rather than as a failed request, so
-// one unreachable target does not turn into an HTTP error for the operator who
-// asked for it — they get a session that says what went wrong.
-//
-// A session is dialled once however many ask for it: the others wait for that
-// dial and answer with what became of it. One that is stopped, or deleted, while
-// it is dialled stays so, and what the dial then brings is hung up.
+// It answers at once, as the reference does: a target that does not answer holds nobody
+// up, and what becomes of it is said by the session. One that runs, or is being brought
+// up, is left alone.
 func (r *SessionRegistryImpl) StartSession(ctx context.Context, id string) (*server.SessionStatus, error) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	e, ok := r.entries[id]
 	if !ok {
-		r.mu.Unlock()
 		return nil, server.ErrSessionNotFound
 	}
-	if dial := e.dialing; dial != nil {
-		r.mu.Unlock()
-		select {
-		case <-dial:
-			return r.GetSession(ctx, id)
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-	if e.conn != nil && e.conn.IsConnected() {
-		defer r.mu.Unlock()
-		return r.snapshotStatus(e), nil
-	}
-	dial := make(chan struct{})
-	defer close(dial)
-	e.dialing = dial
-	def := e.def
-	connect := r.connect
-	// Of a session that ended a moment ago, or whose bridge gave up.
-	old := takeRunning(e)
-	// Published before the lock is dropped, so a concurrent GET during a slow
-	// dial sees "starting" rather than the state the session had before.
-	e.lifecycle = server.LifecycleStarting
-	r.mu.Unlock()
-
-	if old.conn != nil || old.bridge != nil {
-		old.stop(ctx)
-	}
-	conn, err := connect(ctx, def)
-
-	r.mu.Lock()
-	if r.entries[id] != e || e.dialing != dial {
-		r.mu.Unlock()
-		if conn != nil {
-			_ = conn.Stop(ctx)
-		}
-		return r.GetSession(ctx, id)
-	}
-	defer r.mu.Unlock()
-	e.dialing = nil
-	e.stoppedAt = nil
-	if err != nil {
-		e.lastErr = shownError(err)
-		// Where the reference's run loop lands when it gives up: stopped, with
-		// the reason and the instant. See the doc comment above for why this is
-		// not "error".
-		markStopped(e)
-		return r.snapshotStatus(e), nil
-	}
-	e.lastErr = nil
-	e.conn = conn // may be nil for "no live connector" types
-	// A PATCH during the dial stored a config that this was not built from.
-	e.restartOwed = conn != nil && !reflect.DeepEqual(def.ConnectorConfig, e.def.ConnectorConfig)
-	if e.inputMode != def.InputMode {
-		setModeLocked(e, e.inputMode)
-	}
-	e.lifecycle = server.LifecycleRunning
-	if keeper := r.keeperFor(e); keeper != nil {
-		keeper.attach(conn)
-		// Painted back by a connector that started; one that failed left it
-		// for the next start.
-		r.capture.RestoreDone(id)
-	}
-	// Attach the session to the hub, the second half of what the reference's
-	// HostedSessionRuntime does on start: without a worker socket the hub has
-	// nothing to pause, and every hijack acquire is refused "no_worker".
-	r.startWorkerBridge(e)
+	r.startLocked(ctx, e)
 	return r.snapshotStatus(e), nil
 }
 
@@ -124,9 +40,7 @@ func (r *SessionRegistryImpl) StartSession(ctx context.Context, id string) (*ser
 // never-started session to every client while still echoing auto_start: true on
 // the wire.
 //
-// Connector failures are recorded on each session by StartSession (stopped plus
-// last_error) rather than aborting the batch, so one bad session never blocks
-// the others.
+// Each comes up by itself, so one bad session never holds up the others.
 //
 // It runs once, when the server is listening — see server.Deps.OnStarted, which
 // is the single place both `uterm server` and the live-conformance server boot
@@ -134,15 +48,11 @@ func (r *SessionRegistryImpl) StartSession(ctx context.Context, id string) (*ser
 // them until this runs.
 func (r *SessionRegistryImpl) StartAutoStartSessions(ctx context.Context) {
 	r.mu.Lock()
-	ids := make([]string, 0, len(r.order))
+	defer r.mu.Unlock()
 	for _, id := range r.order {
-		if r.entries[id].def.AutoStart {
-			ids = append(ids, id)
+		if e := r.entries[id]; e.def.AutoStart {
+			r.startLocked(ctx, e)
 		}
-	}
-	r.mu.Unlock()
-	for _, id := range ids {
-		_, _ = r.StartSession(ctx, id)
 	}
 }
 
@@ -186,7 +96,6 @@ func (r *SessionRegistryImpl) StopSession(ctx context.Context, id string) (*serv
 		return nil, server.ErrSessionNotFound
 	}
 	old := takeRunning(e)
-	e.dialing = nil // Whoever dials for it finds that it is no longer wanted.
 	markStopped(e)
 	st := r.snapshotStatus(e)
 	r.mu.Unlock()
@@ -207,19 +116,26 @@ type runningSession struct {
 	recorder *sessionRecorder
 	keeper   *captureKeeper
 	conn     connectors.Connector
+	starting *bringUp
+	// before and gone are the entry's gone, from before this and of it.
+	before, gone chan struct{}
 }
 
-// takeRunning detaches what runs of a session, for the caller to stop once r.mu, which
-// it holds, is released: stopping waits for the bridge, which can be in the middle of a
-// dial against this same server.
+// takeRunning detaches what runs of a session, and ends the attempts to bring it up. The
+// caller stops it once r.mu, which it holds, is released: stopping waits for the bridge,
+// which can be in the middle of a dial against this same server.
 func takeRunning(e *sessionEntry) runningSession {
-	old := runningSession{e.bridge, e.recorder, e.keeper, e.conn}
-	e.bridge, e.linked, e.conn, e.restartOwed = nil, false, nil, false
+	old := runningSession{e.bridge, e.recorder, e.keeper, e.conn, e.starting, e.gone, make(chan struct{})}
+	if e.starting != nil {
+		e.starting.cancel()
+	}
+	e.bridge, e.linked, e.conn, e.starting, e.restartOwed, e.gone = nil, false, nil, nil, false, old.gone
 	return old
 }
 
 // stop detaches a session from the hub before its connector goes: a worker whose socket
-// outlived its terminal would still look leasable, and would keep reconnecting.
+// outlived its terminal would still look leasable, and would keep reconnecting. A dial
+// that is under way is not waited for, only by who starts the session again.
 func (old runningSession) stop(ctx context.Context) {
 	if old.bridge != nil {
 		old.bridge.Stop()
@@ -229,6 +145,18 @@ func (old runningSession) stop(ctx context.Context) {
 	if old.conn != nil {
 		_ = old.conn.Stop(ctx)
 	}
+	if old.gone == nil {
+		return
+	}
+	go func() {
+		defer close(old.gone)
+		if old.before != nil {
+			<-old.before
+		}
+		if old.starting != nil {
+			<-old.starting.done
+		}
+	}()
 }
 
 // settleRecording settles a recording the session's last connection could not
@@ -242,8 +170,9 @@ func settleRecording(rec *sessionRecorder) {
 
 // Shutdown stops every session, as the reference's registry shutdown stops
 // every runtime on the way out: each worker bridge detached, each recording
-// its last connection could not close settled, each connector released. Call
-// it once the server has stopped serving.
+// its last connection could not close settled, each connector released, also one
+// that is still starting if it comes up soon. Call it once the server has
+// stopped serving.
 func (r *SessionRegistryImpl) Shutdown(ctx context.Context) {
 	r.mu.Lock()
 	ids := append([]string(nil), r.order...)
@@ -251,6 +180,7 @@ func (r *SessionRegistryImpl) Shutdown(ctx context.Context) {
 	for _, id := range ids {
 		_, _ = r.StopSession(ctx, id)
 	}
+	r.letGo(ids, leavingTimeout())
 }
 
 // RestartSession stops then starts the session.
@@ -312,7 +242,7 @@ func (r *SessionRegistryImpl) ClearSession(_ context.Context, id string) (*serve
 	}
 	if e.conn != nil {
 		_ = e.conn.Clear()
-		if e.bridge != nil {
+		if _, speaks := e.conn.(connectors.Speaker); !speaks && e.bridge != nil {
 			e.bridge.Repaint()
 		}
 	}

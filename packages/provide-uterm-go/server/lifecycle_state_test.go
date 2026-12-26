@@ -8,30 +8,20 @@ package server
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/sharedcorpus"
 )
 
-// The wire vocabulary is the reference's session-runtime one — the four names
-// bridge/contracts.py's SessionLifecycle spells, in its order. It is NOT the
-// control plane's (waiting|running|stopped|error|deleted), which names rows in
-// a persisted record store and never reaches this field.
-func TestSessionLifecycleStatesAreTheReferenceVocabulary(t *testing.T) {
-	want := []SessionLifecycleState{"stopped", "starting", "running", "error"}
-	if len(SessionLifecycleStates) != len(want) {
-		t.Fatalf("SessionLifecycleStates = %v, want %v", SessionLifecycleStates, want)
+// TestLifecycleWordsCorpus replays contracts_golden § session_lifecycles. They are not the
+// control plane's (waiting|running|stopped|error|deleted), which names rows in a persisted
+// record store and never reaches this field.
+func TestLifecycleWordsCorpus(t *testing.T) {
+	var corpus struct {
+		Lifecycles []string `json:"session_lifecycles"`
 	}
-	for i, state := range want {
-		if SessionLifecycleStates[i] != state {
-			t.Fatalf("SessionLifecycleStates[%d] = %q, want %q", i, SessionLifecycleStates[i], state)
-		}
-	}
-	named := []SessionLifecycleState{
-		LifecycleStopped, LifecycleStarting, LifecycleRunning, LifecycleError,
-	}
-	for i, state := range named {
-		if state != want[i] {
-			t.Fatalf("named constant %d = %q, want %q", i, state, want[i])
-		}
-	}
+	sharedcorpus.Read(t, "contracts", &corpus)
+	sharedcorpus.Same(t, "in order", SessionLifecycleStates, corpus.Lifecycles)
+	sharedcorpus.Same(t, "by name", []SessionLifecycleState{LifecycleStopped, LifecycleStarting, LifecycleRunning, LifecycleError}, corpus.Lifecycles)
 }
 
 // "waiting" is the control plane's word. A port reporting it on this field is

@@ -93,7 +93,7 @@ func writePage(w http.ResponseWriter, htmlDoc string) {
 // checks the read capability (403), returning the definition + id on success.
 func (s *Server) readablePageSession(w http.ResponseWriter, r *http.Request) (*serverconfig.SessionDefinition, string, bool) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
+	if !requireID(w, r, "session_id") {
 		return nil, "", false
 	}
 	def, ok := s.definitionOr404(w, r, id)

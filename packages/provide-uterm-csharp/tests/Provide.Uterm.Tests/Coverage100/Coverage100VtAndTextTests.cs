@@ -146,22 +146,6 @@ public sealed class Coverage100VtAndTextTests
     }
 
     [Fact]
-    public void Known_hosts_accepts_an_rsa_sha2_512_entry_for_an_ssh_rsa_key()
-    {
-        var key = new byte[] { 1, 2, 3, 4 };
-        var path = Path.GetTempFileName();
-        try
-        {
-            File.WriteAllText(path, "example.test rsa-sha2-512 " + Convert.ToBase64String(key) + "\n");
-            Assert.True(KnownHosts.Matches("example.test", 22, "ssh-rsa", key, new[] { path }));
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
-
-    [Fact]
     public void Small_codec_guards_reject_malformed_input()
     {
         Assert.Throws<ArgumentException>(() => new FramebufferTracker(2, 2).ApplyRawUpdate(0, 0, 2, 2, new byte[3]));

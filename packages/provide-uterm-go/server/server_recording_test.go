@@ -183,6 +183,19 @@ func TestRecordingNilStoreDefaults(t *testing.T) {
 	}
 }
 
+// A recording that is no file is not there.
+func TestRecordingDownloadOfNoFile(t *testing.T) {
+	dir := t.TempDir()
+	ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, deps *Deps) {
+		cfg.Recording.Directory = dir
+		deps.Recording = fixedPathStore{path: dir}
+	})
+	ts.reg.add("s1", "admin1", "public")
+	if rec := ts.do("GET", "/api/sessions/s1/recording/download", "", adminHeaders()); rec.Code != http.StatusNotFound {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
 // fixedPathStore is a NullStore that returns a fixed GetPath, for the
 // path-confinement test.
 type fixedPathStore struct {

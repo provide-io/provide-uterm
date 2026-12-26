@@ -129,7 +129,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
                 or q_lower in str(s.get("display_name", "")).lower()
                 or any(q_lower in t.lower() for t in s.get("tags", []))
             ]
-        sort_key = sort if sort in {"created_at", "display_name", "session_id"} else "created_at"
+        sort_key = sort if sort in {"display_name", "session_id"} else "created_at"
         reverse = order != "asc"
         results.sort(key=lambda s: s.get(sort_key, ""), reverse=reverse)
         return results[offset : offset + limit]

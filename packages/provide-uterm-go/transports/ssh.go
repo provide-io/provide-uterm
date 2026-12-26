@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"strconv"
 	"sync"
@@ -119,6 +120,9 @@ func hostKeyCallback(o SSHOptions) (ssh.HostKeyCallback, error) {
 	}
 	cb, err := knownhosts.New(o.KnownHostsFiles...)
 	if err != nil {
+		if unread := new(fs.PathError); !errors.As(err, &unread) {
+			err = &SettingsError{Err: err}
+		}
 		return nil, fmt.Errorf("ssh: load known_hosts: %w", err)
 	}
 	return cb, nil
@@ -154,7 +158,8 @@ func authMethods(o SSHOptions) ([]ssh.AuthMethod, error) {
 	return methods, nil
 }
 
-// Connect dials SSH, authenticates, requests a PTY, and starts a shell.
+// Connect dials SSH, authenticates, requests a PTY, and starts a shell, all of it within
+// opts.Timeout: a server that says nothing is given up on too.
 func (t *SSHTransport) Connect(ctx context.Context, host string, port int, opts ConnectOptions) error {
 	logger := ptel.GetLogger(ctx, "provide.uterm.transports.ssh")
 	opts = opts.withDefaults()
@@ -176,45 +181,26 @@ func (t *SSHTransport) Connect(ctx context.Context, host string, port int, opts 
 	}
 
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
+	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
+	defer cancel()
 	netConn, err := dialer(ctx, opts.Timeout).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("failed to connect to %s: %w", addr, err)
 	}
-	sshConn, chans, reqs, err := ssh.NewClientConn(netConn, addr, cfg)
+	release := closeWhenDone(ctx, netConn)
+	shell, err := login(netConn, addr, cfg, opts)
+	if late := release(); late != nil {
+		err = fmt.Errorf("ssh login to %s: %w", addr, late)
+	}
 	if err != nil {
 		_ = netConn.Close()
-		return fmt.Errorf("ssh handshake to %s failed: %w", addr, err)
-	}
-	client := ssh.NewClient(sshConn, chans, reqs)
-
-	session, err := client.NewSession()
-	if err != nil {
-		_ = client.Close()
-		return fmt.Errorf("ssh new session: %w", err)
-	}
-
-	modes := ssh.TerminalModes{ssh.ECHO: 1, ssh.TTY_OP_ISPEED: 14400, ssh.TTY_OP_OSPEED: 14400}
-	if err := session.RequestPty(opts.Term, opts.Rows, opts.Cols, modes); err != nil {
-		_ = session.Close()
-		_ = client.Close()
-		return fmt.Errorf("ssh request pty: %w", err)
-	}
-	stdin, stdout, err := openSessionPipes(session)
-	if err != nil {
-		_ = session.Close()
-		_ = client.Close()
 		return err
-	}
-	if err := session.Shell(); err != nil {
-		_ = session.Close()
-		_ = client.Close()
-		return fmt.Errorf("ssh shell: %w", err)
 	}
 
 	t.mu.Lock()
-	t.client = client
-	t.session = session
-	t.stdin = stdin
+	t.client = shell.client
+	t.session = shell.session
+	t.stdin = shell.stdin
 	t.rxCh = make(chan []byte)
 	t.closed = make(chan struct{})
 	t.quit = make(chan struct{})
@@ -223,10 +209,43 @@ func (t *SSHTransport) Connect(ctx context.Context, host string, port int, opts 
 	rxCh, closed, quit, end := t.rxCh, t.closed, t.quit, t.end
 	t.mu.Unlock()
 
-	go t.readLoop(stdout, session, rxCh, closed, quit, end)
+	go t.readLoop(shell.stdout, shell.session, rxCh, closed, quit, end)
 
 	logger.Debug("ssh_transport connected", "host", host, "port", port, "user", opts.SSH.User)
 	return nil
+}
+
+// sshShell is a shell on an SSH server, and what it is reached by.
+type sshShell struct {
+	client  *ssh.Client
+	session *ssh.Session
+	stdin   io.WriteCloser
+	stdout  io.Reader
+}
+
+// login opens a shell over conn, which is the caller's to close when that fails.
+func login(conn net.Conn, addr string, cfg *ssh.ClientConfig, opts ConnectOptions) (*sshShell, error) {
+	sshConn, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("ssh handshake to %s failed: %w", addr, err)
+	}
+	client := ssh.NewClient(sshConn, chans, reqs)
+	session, err := client.NewSession()
+	if err != nil {
+		return nil, fmt.Errorf("ssh new session: %w", err)
+	}
+	modes := ssh.TerminalModes{ssh.ECHO: 1, ssh.TTY_OP_ISPEED: 14400, ssh.TTY_OP_OSPEED: 14400}
+	if err := session.RequestPty(opts.Term, opts.Rows, opts.Cols, modes); err != nil {
+		return nil, fmt.Errorf("ssh request pty: %w", err)
+	}
+	stdin, stdout, err := openSessionPipes(session)
+	if err != nil {
+		return nil, err
+	}
+	if err := session.Shell(); err != nil {
+		return nil, fmt.Errorf("ssh shell: %w", err)
+	}
+	return &sshShell{client, session, stdin, stdout}, nil
 }
 
 // openSessionPipes wires the session's stdin/stdout pipes. A package variable

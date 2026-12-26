@@ -69,10 +69,9 @@ type Connector interface {
 type Speaker interface {
 	Connector
 	// Listen has say called with the frames that answer what was typed, or what a
-	// hijack or a new input mode did, in their order. say must not wait, nor call the
+	// hijack, a new input mode or Clear did, in their order. say must not wait, nor call the
 	// connector.
 	Listen(say func(frames []map[string]any))
-	// Frame is the snapshot frame of the screen as it is. Clear says nothing, since who
-	// clears a session has it shown.
+	// Frame is the snapshot frame of the screen as it is.
 	Frame() map[string]any
 }

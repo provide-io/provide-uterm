@@ -168,6 +168,9 @@ func TestAUshellSession(t *testing.T) {
 		if cleared := s.do(ask{path: "/api/sessions/u1/clear", method: http.MethodPost}); cleared.status != http.StatusOK {
 			t.Errorf("cleared: %d %s", cleared.status, cleared.body)
 		}
+		if !s.eventually(func() bool { return strings.HasSuffix(page.text(), shell.ClearScreen+shell.Prompt) }) {
+			t.Errorf("cleared, and the page shows %q", page.text())
+		}
 		s.do(ask{path: "/api/sessions/u1", method: http.MethodDelete})
 		select {
 		case <-never:

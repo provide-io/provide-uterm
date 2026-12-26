@@ -44,7 +44,7 @@ internal static partial class ConnectorSecrets
             return Mask;
         }
 
-        return parts["scheme"].Value
+        return parts["scheme"].Value.ToLowerInvariant()
             + (at < 0 ? authority : "//" + userInfo + authority[(at + 1)..])
             + parts["path"].Value
             + (parts["query"].Length > 1 ? query : "")

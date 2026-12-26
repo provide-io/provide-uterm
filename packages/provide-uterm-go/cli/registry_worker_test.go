@@ -34,7 +34,7 @@ func TestStartingASessionAttachesOneWorkerBridge(t *testing.T) {
 	r, _ := hubLinkedRegistry(t)
 	ctx := context.Background()
 
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
 	r.mu.Lock()
@@ -44,7 +44,7 @@ func TestStartingASessionAttachesOneWorkerBridge(t *testing.T) {
 		t.Fatal("a started session must attach a worker bridge")
 	}
 
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("StartSession again: %v", err)
 	}
 	r.mu.Lock()
@@ -68,7 +68,7 @@ func TestStoppingASessionDetachesTheWorkerBridge(t *testing.T) {
 	r, _ := hubLinkedRegistry(t)
 	ctx := context.Background()
 
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
 	if _, err := r.StopSession(ctx, "provide-shell"); err != nil {
@@ -89,7 +89,7 @@ func TestDeletingASessionDetachesTheWorkerBridge(t *testing.T) {
 	r, _ := hubLinkedRegistry(t)
 	ctx := context.Background()
 
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
 	// The entry leaves the map on delete, so hold it to inspect afterwards.
@@ -116,7 +116,7 @@ func TestDeletingASessionDetachesTheWorkerBridge(t *testing.T) {
 // test) gets a live connector and no worker.
 func TestRegistryWithoutAHubLinkAttachesNoWorker(t *testing.T) {
 	r := newTestRegistry(t)
-	if _, err := r.StartSession(context.Background(), "provide-shell"); err != nil {
+	if _, err := startSession(context.Background(), r, "provide-shell"); err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
 	r.mu.Lock()
@@ -146,7 +146,7 @@ func TestWorkersAttachedNeedsBothHalves(t *testing.T) {
 	if r.WorkersAttached() {
 		t.Fatal("a session that has not started is not attached")
 	}
-	if _, err := r.StartSession(ctx, "provide-shell"); err != nil {
+	if _, err := startSession(ctx, r, "provide-shell"); err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
 	if r.WorkersAttached() {
