@@ -5,6 +5,7 @@
 
 /** The commands of the shell, besides those that the dispatcher answers itself. */
 
+import type { LoadCodec } from "../render/codecs.ts";
 import { cast } from "./cast.ts";
 import type { ShellCommand } from "./dispatcher.ts";
 import { fetchCommand } from "./fetch.ts";
@@ -16,7 +17,7 @@ import type { Send } from "./web.ts";
 const without = (what: string) => [errorMsg(`${what} not available`) + PROMPT];
 
 /** Each command by its name. A host that has what they are about puts its own in place of the first three. */
-export function shellCommands(send?: Send): Record<string, ShellCommand> {
+export function shellCommands(send?: Send, codec?: LoadCodec): Record<string, ShellCommand> {
   return {
     kv: () => without("SESSION_REGISTRY KV binding"),
     sessions: (argument) =>
@@ -25,7 +26,7 @@ export function shellCommands(send?: Send): Record<string, ShellCommand> {
         : [errorMsg("list_kv_sessions not available in this context") + PROMPT],
     storage: () => [errorMsg("storage not available in this context") + PROMPT],
     fetch: (argument) => fetchCommand(argument, send),
-    render: (argument) => render(argument, send),
+    render: (argument) => render(argument, send, codec),
     cast: (argument) => cast(argument, send),
   };
 }

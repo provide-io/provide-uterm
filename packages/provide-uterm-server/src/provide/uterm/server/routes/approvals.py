@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 
+from provide.uterm.server.bridge.hub.approval_announcements import is_for_admin
 from provide.uterm.server.bridge.hub.approvals import ApprovalStatus
 from provide.uterm.server.bridge.hub.ext import PolicyDecision
 
@@ -22,14 +23,14 @@ def create_approvals_router() -> APIRouter:
 
     @router.get("")
     async def list_approvals(request: Request) -> list[dict[str, Any]]:
-        await _require_admin(request)
+        admin = await _require_admin(request)
         hub = request.app.state.uterm_hub
         return [
             {
                 "id": req.id,
                 "worker_id": req.worker_id,
-                "group_id": getattr(req, "group_id", None),
-                "is_fanout": getattr(req, "is_fanout", False),
+                "group_id": req.group_id,
+                "is_fanout": req.is_fanout,
                 "submitter_id": req.submitter_id,
                 "command": req.command,
                 "status": req.status.value,
@@ -37,6 +38,7 @@ def create_approvals_router() -> APIRouter:
                 "expires_at": req.expires_at,
             }
             for req in hub.approval_store.pending()
+            if await is_for_admin(request.app.state, admin, req)
         ]
 
     async def _require_admin(request: Request) -> Any:
@@ -54,7 +56,7 @@ def create_approvals_router() -> APIRouter:
         approver = await _require_admin(request)
         hub = request.app.state.uterm_hub
         approval_req = hub.approval_store.get(request_id)
-        if not approval_req:
+        if not approval_req or not await is_for_admin(request.app.state, approver, approval_req):
             raise HTTPException(status_code=404, detail="Approval request not found")
         # require_different_user: the approval gate is a two-person control, so the
         # admin deciding a command, either way, must not be the principal that
@@ -94,7 +96,7 @@ def create_approvals_router() -> APIRouter:
         decider = await _require_admin(request)
         hub = request.app.state.uterm_hub
         approval_req = hub.approval_store.get(request_id)
-        if not approval_req:
+        if not approval_req or not await is_for_admin(request.app.state, decider, approval_req):
             raise HTTPException(status_code=404, detail="Approval request not found")
         if approval_req.submitter_id == getattr(decider, "subject_id", None):
             raise HTTPException(status_code=403, detail="Cannot reject your own command")

@@ -36,6 +36,8 @@ from fastapi import HTTPException
 
 from provide.uterm.server.registry import SessionValidationError
 
+from .tenant_helpers import authz_in_tenant
+
 MODULE = "provide.uterm.server.routes.sessions"
 _SID = "s-1"
 
@@ -47,13 +49,13 @@ def _handler(name: str) -> Any:
 
 
 def _principal(subject_id: str = "alice") -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject_id, roles=set())
+    return SimpleNamespace(tenant_id=None, subject_id=subject_id, roles=set())
 
 
 def _authz(
     *, admin: bool = False, can_create: bool = True, can_mutate: bool = True, can_read: bool = True
 ) -> MagicMock:
-    az = MagicMock(name="authz")
+    az = authz_in_tenant()
     az.is_admin = AsyncMock(return_value=admin)
     az.can_create_session = AsyncMock(return_value=can_create)
     az.can_use_connector = AsyncMock(side_effect=lambda _p, connector_type: connector_type != "ushell")

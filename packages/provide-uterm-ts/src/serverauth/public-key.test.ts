@@ -15,6 +15,8 @@ const base64 = (bytes: readonly number[]): string => Buffer.from(bytes).toString
 const INTEGER = der(0x02, 1);
 const BITS = der(0x03, 0, 1);
 const ALGORITHM = der(0x30, ...der(0x06, 42), ...der(0x05));
+/** A number of 300 bytes, which takes two more to say. */
+const LARGE = [0x02, 0x82, 1, 44, ...Array<number>(300).fill(1)];
 const KEY = der(0x30, ...ALGORITHM, ...BITS);
 
 describe("a base64 text", () => {
@@ -22,6 +24,7 @@ describe("a base64 text", () => {
     ["a key and its algorithm", KEY],
     ["the two numbers of an RSA key", der(0x30, ...INTEGER, ...INTEGER)],
     ["a certificate", der(0x30, ...der(0x30), ...ALGORITHM, ...BITS)],
+    ["two large numbers", [0x30, 0x82, 2, 96, ...LARGE, ...LARGE]],
     ["a length of more than one byte", [0x30, 0x82, 0, KEY.length - 2, ...KEY.slice(2)]],
   ])("is a public key when it spells %s", (_name, bytes) => {
     const text = base64(bytes);

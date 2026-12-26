@@ -5,7 +5,15 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { CommandDispatcher, type CommandOutput, type DispatcherOptions, errorMsg, heading, PROMPT } from "./index.ts";
+import {
+  CommandDispatcher,
+  type CommandOutput,
+  type DispatcherOptions,
+  errorMsg,
+  fmtKv,
+  heading,
+  PROMPT,
+} from "./index.ts";
 
 interface DispatcherGolden {
   prompt: string;
@@ -215,6 +223,9 @@ describe("what the shell was handed", () => {
     const output = (await dispatcher({ context: { zebra: "", apple: "", mango: "" } }).dispatch("env"))[0] as string;
     expect(output.indexOf("apple")).toBeLessThan(output.indexOf("mango"));
     expect(output.indexOf("mango")).toBeLessThan(output.indexOf("zebra"));
+    expect(output).toBe(
+      `${heading("context")}${["apple", "mango", "zebra"].map((name) => fmtKv(name, "")).join("")}${PROMPT}`,
+    );
   });
 
   it("shows what each name is, when the host said", async () => {

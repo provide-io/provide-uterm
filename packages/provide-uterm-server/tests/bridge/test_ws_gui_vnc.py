@@ -119,7 +119,7 @@ def test_authz_requires_principal() -> None:
 
 
 def test_authz_requires_operator() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
     err = check_vnc_relay_authz(
         principal=_principal(roles=frozenset({"viewer"})), hijack_session=hs, hijack_id=HID, may_attach=True
     )
@@ -132,19 +132,19 @@ def test_authz_requires_session() -> None:
 
 
 def test_authz_principal_bind() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
     err = check_vnc_relay_authz(principal=_principal(subject="bob"), hijack_session=hs, hijack_id=HID, may_attach=True)
     assert err == "hijack lease not owned by caller"
 
 
 def test_authz_requires_the_right_to_attach() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
     err = check_vnc_relay_authz(principal=_principal(), hijack_session=hs, hijack_id=HID, may_attach=False)
     assert err == "insufficient privileges"
 
 
 def test_authz_ok_owner() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
     got = check_vnc_relay_authz(
         principal=_principal(subject="alice"), hijack_session=hs, hijack_id=HID, may_attach=True
     )
@@ -228,21 +228,21 @@ def _connect_close_code(client: TestClient, path: str = PATH) -> int | None:
 
 
 def test_ws_closes_upstream_unavailable_after_authz() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
     client = _client(rest_session=hs, principal=_principal(subject="alice"))
     code = _connect_close_code(client)
     assert code == 1013
 
 
 def test_ws_policy_reject_viewer() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
     client = _client(rest_session=hs, principal=_principal(subject="alice", roles=frozenset({"viewer"})))
     code = _connect_close_code(client)
     assert code == 1008
 
 
 def test_ws_policy_reject_non_owner() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
     client = _client(rest_session=hs, principal=_principal(subject="bob"))
     code = _connect_close_code(client)
     assert code == 1008
@@ -255,7 +255,7 @@ def test_ws_policy_reject_missing_session() -> None:
 
 
 def test_ws_policy_reject_unauthenticated() -> None:
-    hs = SimpleNamespace(hijack_id=HID, acquired_by="alice")
+    hs = SimpleNamespace(hijack_id=HID, acquired_by="lab/alice")
     client = _client(rest_session=hs, principal=None)
     code = _connect_close_code(client)
     assert code == 1008
@@ -271,7 +271,7 @@ def test_ws_upstream_factory_relays_bytes() -> None:
         return (up_r, up_w)  # type: ignore[return-value]
 
     hub = SimpleNamespace(registry=WorkerRegistry())
-    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
+    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="lab/alice"))
     hub.vnc_upstream_factory = factory
 
     app = _app()
@@ -292,7 +292,7 @@ def test_ws_upstream_factory_relays_bytes() -> None:
 
 def _relay_hub(factory: Any) -> Any:
     hub = SimpleNamespace(registry=WorkerRegistry())
-    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
+    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="lab/alice"))
     hub.vnc_upstream_factory = factory
     return hub
 
@@ -363,7 +363,7 @@ def _leased_console(*, start: bytes = b"") -> Iterator[tuple[Any, _FakeUpstreamW
             async def acquired() -> bool:
                 return (
                     await hub.try_acquire_rest_hijack(
-                        WID, owner="a", lease_s=60, hijack_id=hijack_id, now=time.monotonic(), acquired_by="alice"
+                        WID, owner="a", lease_s=60, hijack_id=hijack_id, now=time.monotonic(), acquired_by="lab/alice"
                     )
                 )[0]
 
@@ -476,7 +476,7 @@ def test_ws_factory_error_closes_connection() -> None:
 def test_ws_no_factory_configured_closes() -> None:
     """No upstream factory on the hub → upstream unavailable → clean close."""
     hub = SimpleNamespace(registry=WorkerRegistry())
-    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
+    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="lab/alice"))
     # deliberately no vnc_upstream_factory attribute
     client = _relay_client(hub)
     code = _connect_close_code(client, PATH + "?target_id=lab-vnc")
@@ -486,7 +486,7 @@ def test_ws_no_factory_configured_closes() -> None:
 def test_ws_relay_with_explicit_upstream_factory() -> None:
     """upstream_factory passed to the route (not via hub) is used directly."""
     hub = SimpleNamespace(registry=WorkerRegistry())
-    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="alice"))
+    hub.get_rest_session = AsyncMock(return_value=SimpleNamespace(hijack_id=HID, acquired_by="lab/alice"))
     hub.vnc_upstream_factory = None
     app = _app()
     router = APIRouter()

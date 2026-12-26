@@ -124,10 +124,10 @@ NOW = 1_800_000_000
 DAY = 86_400
 BRANCH = {"id": "branch", "public_key": KEYS["branch"]["public_pem"], "allow_admin": True}
 SESSIONS = [
-    {"session_id": "public", "display_name": "Public", "visibility": "public"},
-    {"session_id": "operators", "display_name": "Operators", "visibility": "operator"},
-    {"session_id": "alices", "display_name": "Alice's", "visibility": "private", "owner": "alice"},
-    {"session_id": "nobodys", "display_name": "Nobody's", "visibility": "private"},
+    {"session_id": "public", "display_name": "Public", "visibility": "public", "tenant_id": "acme"},
+    {"session_id": "operators", "display_name": "Operators", "visibility": "operator", "tenant_id": "acme"},
+    {"session_id": "alices", "display_name": "Alice's", "visibility": "private", "owner": "alice", "tenant_id": "acme"},
+    {"session_id": "nobodys", "display_name": "Nobody's", "visibility": "private", "tenant_id": "acme"},
 ]
 
 
@@ -361,6 +361,23 @@ def roles() -> dict[str, Any]:
         return at.said
 
 
+def tenants() -> dict[str, Any]:
+    with Scenario("a key reaches the sessions of its person's tenant") as at:
+        for who in (
+            ALICE,
+            person("alice", tenant="globex"),
+            person("alice", tenant=None),
+            person("boss", "admin", None),
+        ):
+            key = f"{who['subject']} of {who['tenant']}"
+            at.add(who, key)
+            for gateway in ("office", "branch"):
+                at.ask_sessions(key, gateway=gateway)
+                for session in ("public", "operators", "alices", "nosuch"):
+                    at.open(session, key, gateway=gateway)
+        return at.said
+
+
 def idle() -> dict[str, Any]:
     with Scenario("a person who stays away", idle_days=2) as at:
         at.add(ALICE)
@@ -565,7 +582,7 @@ def scenarios() -> list[dict[str, Any]]:
     return [
         make()
         for make in (
-            one_key, roles, idle, expired, follows, spoiled, registering, seeing, closing, without,
+            one_key, roles, tenants, idle, expired, follows, spoiled, registering, seeing, closing, without,
         )
     ]  # fmt: skip
 

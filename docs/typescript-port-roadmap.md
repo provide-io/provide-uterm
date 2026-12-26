@@ -45,7 +45,7 @@ Not served, whether or not a library for it is listed below:
 - PAM logins and their capture;
 - the SQLite control plane, session persistence and previous sessions: state
   other than the recordings, the audit log and the profiles is in memory;
-- recordings delivered to a webhook, their retention, and idle timeouts;
+- recordings delivered to a webhook;
 - litevirt consoles;
 - the External Management Tier (`uterm-manager`);
 - the SSH listener of `listen`, whose login
@@ -142,9 +142,9 @@ module; the Go column names the sibling package for cross-checking.
 |---|---|---|---|
 | `vt` | pyte (dependency) | `vt` | **done** |
 | `emulator` | `emulator` | `emulator` | **done** |
-| `render` | `render` | `render` | **done** — SGR row rendering, the colour palettes with their quantisers, the structured segment stream, and image-to-terminal-art rendering. It reads PNG, APNG and GIF itself and scales them as Pillow does, pixel for pixel (`pictures_golden.json`); JPEG, WebP, BMP and TIFF, which the reference takes from Pillow, are refused as no picture |
+| `render` | `render` | `render` | **done** — SGR row rendering, the colour palettes with their quantisers, the structured segment stream, and image-to-terminal-art rendering. It reads PNG, APNG, GIF, BMP and TIFF itself, JPEG and WebP with the same decoders as Pillow in WebAssembly, and scales them as Pillow does, pixel for pixel (`pictures_golden.json`, `bitmaps_golden.json`, `tiffs_golden.json`, `photos_golden.json`) |
 | `detection` | `detection` | `detection` | **done** — screen buffer, input-type heuristic, prompt detector (compilation, two-pass matching, exclusions, the cursor heuristic and its fallback, fingerprinting), rule schema, key-value extractor, flow controller, rule loader, engine and screen saver |
-| `deckmux` | `deckmux` | `deckmux` | **complete** — protocol, presence store, control transfer, derived names/colours, edge geometry, SSH identity bridge and the presence service. `_hub_mixin.py` is deliberately not ported: it owns no state and exists only to keep Python call sites working (the mixin shape, monkey-patched `deckmux_*` test hooks, and the legacy `hub._transfer_managers` attribute names). Go and C# both skip it too — `packages/provide-uterm-go/deckmux/` is exactly the same seven modules — so a hub composes `DeckMuxPresence` directly |
+| `deckmux` | `deckmux` | `deckmux` | **complete** — protocol, presence store, control transfer, derived names/colours, edge geometry and the presence service. `_hub_mixin.py` is deliberately not ported: it owns no state and exists only to keep Python call sites working (the mixin shape, monkey-patched `deckmux_*` test hooks, and the legacy `hub._transfer_managers` attribute names). Go and C# both skip it too — `packages/provide-uterm-go/deckmux/` has the same modules — so a hub composes `DeckMuxPresence` directly |
 | `annotation` | `provide-uterm-annotation` | `annotation` | **done** — the 20 built-in rules, the detector and the streaming boundary carry |
 
 ### Session and transport
@@ -455,6 +455,10 @@ in a test so it cannot drift silently.
 | `redaction` | `\d` and `\w` are ASCII-only, not Unicode-aware | Host engine semantics; Go's RE2 has the same boundary |
 | `redaction` | A leading `(?i)`/`(?m)`/`(?s)` is translated into RegExp flags | ECMAScript has no inline-flag syntax, so the alternative is a hard compile error |
 | `control-channel` | JSON renders `0.0` as `0` | Go and C# do the same; the canonical-JSON signature path will not |
+| `render` | a JPEG or TIFF with CMYK colours, a TIFF with YCbCr or Lab colours, with a JPEG in it or packed as a fax is refused by name, where the reference draws it | Those are the pictures of presses and fax machines, and each needs a decoder of its own |
+| `render` | grey TIFFs of 16 bits are drawn by their upper byte; those of 12 and 32 bits are refused | Pillow takes all of them for numbers that are no colours, and makes everything from 255 up white |
+| `render` | a TIFF that lacks a part of its pixels is refused, where the reference draws the rest black when nothing is packed | A cut file is refused in every other format, by both |
+| `render` | a moving WebP moves as fast as its first frame says, where the reference shows only the first frame unless `--fps` is given | Pillow knows how long a frame of a WebP is shown only once it is decoded, and is asked before that |
 | `colors` | `rewriteParams` passes a non-digit SGR component through where CPython raises | Unreachable from the SGR scanner; passing through is the safer of the two |
 | `emulator` | `resize` clips at the top deterministically, where the reference varies by whether the screen was read first | The reference buffer materialises rows on read, so a shrink behaves differently; deterministic clipping is what it documents |
 | `vt` | An unhandled C0 control is drawn, where pyte stalls its parser and swallows the rest of the stream | Matches the Go port; a stray byte freezing the display permanently is a bug, not a contract |

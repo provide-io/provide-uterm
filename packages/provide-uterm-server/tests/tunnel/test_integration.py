@@ -14,7 +14,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from provide.uterm.control_channel import ControlFrameDecoder
+from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
 from provide.uterm.server import create_server_app, default_server_config
 from provide.uterm.server.models import ServerConfig, TunnelConfig
 from provide.uterm.tunnel.protocol import CHANNEL_DATA, encode_frame
@@ -112,6 +112,9 @@ class TestFullDataFlow:
             # Drain hello
             hello = _drain_until(browser_ws, "hello")
             assert hello["worker_online"] is True
+            # What is printed before the greeting is over is only in the screen.
+            browser_ws.send_text(encode_control_frame({"type": "ping"}))
+            _drain_until(browser_ws, "pong")
 
             # Agent sends binary data frame
             agent_ws.send_bytes(encode_frame(CHANNEL_DATA, b"Hello from tunnel agent"))

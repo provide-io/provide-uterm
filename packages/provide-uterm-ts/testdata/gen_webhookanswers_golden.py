@@ -163,6 +163,10 @@ IDP_ANSWERS: list[Any] = [
         for scopes in ([], ["*"], None, "read", 7, {"read": True}, ["read", 7], ["read", None], [["read"]])
     ),
     *({"subject_id": "alice", "claims": claims} for claims in ({}, None, [], [["a", 1]], "a", 7)),
+    *(
+        {"subject_id": "alice", "tenant_id": tenant}
+        for tenant in ("acme", "A.c-m_e", "t" * 128, "t" * 129, "", " ", " acme", "acme/x", ".acme", None, 7, ["acme"])
+    ),
     *({"subject_id": "alice", "display_name": name} for name in ("", None, 7, ["Alice"], {"en": "Alice"})),
     [],
     [{"subject_id": "alice"}],
@@ -269,7 +273,12 @@ async def _principal_case(answer: Any) -> dict[str, Any]:
     if who is None:
         return {"answer": answer, "principal": None}
     lists = {"roles": sorted(who.roles), "scopes": sorted(who.scopes)}
-    said = {"subject_id": who.subject_id, "claims": who.claims, "display_name": who.display_name}
+    said = {
+        "subject_id": who.subject_id,
+        "tenant_id": who.tenant_id,
+        "claims": who.claims,
+        "display_name": who.display_name,
+    }
     return {"answer": answer, "principal": {**said, **lists}}
 
 

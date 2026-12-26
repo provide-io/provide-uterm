@@ -6,7 +6,7 @@
 /** What becomes of a recording's odd lines, beyond the reference's rows. */
 
 import { describe, expect, it } from "vitest";
-import { CLEAR_SCREEN, castFrames } from "./index.ts";
+import { CLEAR_SCREEN, cast, castFrames, errorMsg, MAX_CAST_FRAMES, PROMPT } from "./index.ts";
 
 const HEADER = '{"version": 2}';
 const frames = (...lines: string[]) => castFrames(new TextEncoder().encode(lines.join("\n")), 1);
@@ -22,8 +22,9 @@ describe("a recording", () => {
     ["12345678901234567890", "invalid cast header: header is not an object"],
     ["null", "invalid cast header: header is not an object"],
     ["7", "invalid cast header: header is not an object"],
-    ["{", "invalid cast header: "],
-    [`\ufeff${HEADER}`, "invalid cast header: "],
+    ["{", "invalid cast header: Expected property name"],
+    [`\ufeff${HEADER}`, "invalid cast header: Unexpected token"],
+    [`${"[".repeat(65)}`, "invalid cast header: JSON nests deeper than 64"],
   ])("with the header %s", async (header, said) => {
     const read = frames(header, '[0, "o", "a"]');
     await (said === undefined
@@ -47,6 +48,17 @@ describe("a recording", () => {
 
   it("takes a far number for one", async () => {
     await expect(frames(HEADER, '[12345678901234567890, "o", "a"]')).rejects.toThrow("cast file is too long");
+  });
+
+  it("is as long as may be, and no longer", async () => {
+    expect(await frames(HEADER, `[${MAX_CAST_FRAMES - 1}, "o", "a"]`)).toEqual([CLEAR_SCREEN, "a"]);
+    await expect(frames(HEADER, `[${MAX_CAST_FRAMES}, "o", "a"]`)).rejects.toThrow(
+      `cast file is too long (more than ${MAX_CAST_FRAMES} frames)`,
+    );
+  });
+
+  it("has no size and no colours to say", async () => {
+    expect(await cast("--cols 5 http://web.example/")).toEqual([`${errorMsg("unknown flag: --cols")}${PROMPT}`]);
   });
 
   it.each([['{"0": 0, "1": "o", "2": "b"}'], ['[0, "o"]'], ['[0, "i", "b"]'], ['"o"']])(

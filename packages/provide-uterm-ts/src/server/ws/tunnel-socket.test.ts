@@ -153,6 +153,30 @@ describe("what the program sends", () => {
     await agent.leave();
   });
 
+  it("is of its own channel, though a character of another is not whole yet", async () => {
+    const { browser, agent } = await build();
+    await agent.type(encodeFrame(CHANNEL_DATA, Uint8Array.of(0xc3)));
+    await agent.type(encodeFrame(CHANNEL_TCP, bytes("tcp")));
+    await agent.type(encodeFrame(CHANNEL_DATA, Uint8Array.of(0xa9)));
+    expect(browser.news().map(({ data }) => data)).toEqual(["tcp", "é"]);
+    await agent.leave();
+  });
+
+  it("is said to be cut off when a character is never whole", async () => {
+    const { browser, agent } = await build();
+    const begun = bytes("😀").slice(0, 2);
+    await agent.type(encodeFrame(CHANNEL_DATA, begun));
+    await agent.type(encodeFrame(CHANNEL_TCP, begun));
+    expect(browser.news()).toEqual([]);
+    await agent.type(encodeFrame(CHANNEL_TCP, new Uint8Array(), FLAG_EOF));
+    expect(browser.news()).toEqual([{ type: "data", data: "\ufffd" }]);
+    // The channel begins anew.
+    await agent.type(encodeFrame(CHANNEL_TCP, bytes("é")));
+    expect(browser.news()).toEqual([{ type: "data", data: "é" }]);
+    await agent.leave();
+    expect(browser.news()).toMatchObject([{ type: "data", data: "\ufffd" }, { type: "worker_disconnected" }]);
+  });
+
   it("is let go when it says nothing, and the program stays", async () => {
     const { browser, agent, lines } = await build();
     lines.length = 0;

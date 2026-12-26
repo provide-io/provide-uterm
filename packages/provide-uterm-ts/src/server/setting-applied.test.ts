@@ -31,6 +31,7 @@ import { pageProbes } from "../testing/page-setting-probes.ts";
 import { over, recordingProbes, reported, session } from "../testing/recording-setting-probes.ts";
 import { ask } from "../testing/served.ts";
 import { FakeSocket, settled } from "../testing/socket-harness.ts";
+import { sweepProbes } from "../testing/sweep-setting-probes.ts";
 import { tunnelProbes } from "../testing/tunnel-setting-probes.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
 import { EPHEMERAL_GRACE_MS } from "./session-lifecycle.ts";
@@ -201,6 +202,7 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
   ...tunnelProbes,
   ...pageProbes(JWT, bearer),
   ...recordingProbes(directories),
+  ...sweepProbes(directories[0]),
   ...governanceProbes(() => engineUrl),
   ...authProbes(
     () => engineUrl,

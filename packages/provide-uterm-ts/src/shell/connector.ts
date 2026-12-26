@@ -17,6 +17,7 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, PREFERRED_PROTOCOL_VERSION } from "../bridge/contracts.ts";
 import type { SessionConnector, WorkerMessage } from "../connectors/base.ts";
 import { pyRepr } from "../pycompat/index.ts";
+import type { LoadCodec } from "../render/codecs.ts";
 import { shellCommands } from "./commands.ts";
 import { type AnimatedResult, CommandDispatcher, type ShellCommand } from "./dispatcher.ts";
 import { SHELL_COMMAND_HELP, SHELL_HELP } from "./help.ts";
@@ -31,6 +32,8 @@ export const MAX_PENDING = 256;
 export interface UshellOptions {
   /** What makes the requests of `fetch`, `render` and `cast`. The platform's `fetch` unless one is given. */
   send?: Send | undefined;
+  /** Gives the decoders of JPEG and WebP to `render`, which reads none of them without it. */
+  codec?: LoadCodec | undefined;
   /** Commands that only this host has, and those it has in place of the shell's own. */
   commands?: Readonly<Record<string, ShellCommand>> | undefined;
   /** What `env` lists. */
@@ -65,7 +68,7 @@ export class UshellConnector implements SessionConnector {
       help: SHELL_HELP,
       commandHelp: SHELL_COMMAND_HELP,
       context: options.context ?? {},
-      commands: { ...shellCommands(send), ...options.commands },
+      commands: { ...shellCommands(send, options.codec), ...options.commands },
     });
   }
 

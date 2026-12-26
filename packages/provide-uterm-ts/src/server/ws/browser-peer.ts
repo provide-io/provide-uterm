@@ -8,7 +8,7 @@
 import { encodeControlFrame } from "../../control-channel/index.ts";
 import { makeErrorFrame } from "../../frames/index.ts";
 import type { ServerPrincipal } from "../../serverauth/index.ts";
-import type { SocketConnection } from "./connection.ts";
+import type { BrowserConnection } from "./browser-outbox.ts";
 
 /** One browser of one session. The object itself is its identity in the hub. */
 export class BrowserPeer {
@@ -17,9 +17,9 @@ export class BrowserPeer {
   readonly clientAddress: string | undefined;
   /** Where the hub reads whose connections it counts. */
   readonly state: { readonly utermPrincipal: { readonly subjectId: string } };
-  readonly #connection: SocketConnection;
+  readonly #connection: BrowserConnection;
 
-  constructor(connection: SocketConnection, principal: ServerPrincipal, clientAddress?: string) {
+  constructor(connection: BrowserConnection, principal: ServerPrincipal, clientAddress?: string) {
     this.#connection = connection;
     this.principal = principal;
     this.clientAddress = clientAddress;

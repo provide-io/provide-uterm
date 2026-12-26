@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from provide.telemetry import get_logger
 from provide.uterm.json_nesting import loads
+from provide.uterm.server.api_keys import canonical_tenant_id
 from provide.uterm.server.audit import audit_event as _direct_audit_event
 from provide.uterm.server.auth_roles import _DEFAULT_ROLE, _filter_known_roles
 from provide.uterm.server.bridge.identity import IdentityProvider, Principal
@@ -119,8 +120,12 @@ def _principal_in(data: dict[str, Any]) -> Principal:
     display_name = data.get("display_name")
     if not isinstance(display_name, str | None):
         raise ValueError("webhook IdP response display_name must be a string")
+    tenant_id = data.get("tenant_id")
+    if not isinstance(tenant_id, str | None) or (tenant_id is not None and canonical_tenant_id(tenant_id) != tenant_id):
+        raise ValueError("webhook IdP response tenant_id must be the id of a tenant")
     return Principal(
         subject_id=subject,
+        tenant_id=tenant_id,
         # Only roles this server knows: another is no grant.
         roles=_filter_known_roles(_strings(data, "roles", [_DEFAULT_ROLE])),
         scopes=frozenset(_strings(data, "scopes", [])),

@@ -473,6 +473,7 @@ async def _create_notify_session(
     command = cfg.auto_session_command or "/bin/bash"
 
     payload: dict[str, object] = {
+        "tenant_id": pam_cfg.tenant_id,
         "session_id": session_id,
         "display_name": f"{ev.username} ({ev.tty or 'pam'})",
         "connector_type": "pty",
@@ -527,6 +528,7 @@ async def _create_capture_session(
         owner = ev.username
 
     payload: dict[str, object] = {
+        "tenant_id": pam_cfg.tenant_id,
         "session_id": session_id,
         "display_name": f"{ev.username} ({ev.tty or 'pam'}) [live]",
         "connector_type": "pty_capture",

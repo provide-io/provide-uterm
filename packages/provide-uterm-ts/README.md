@@ -81,7 +81,8 @@ it was not running.
 
 A session runs on the `shell`, `telnet`, `ssh`, `websocket`, `pty` or `ushell`
 connector, and reaches only the hosts the egress rules of `[security]` allow.
-`ushell` is for admins alone; its `render` reads PNG, APNG and GIF. The `pty`
+`ushell` is for admins alone; its `render` reads PNG, APNG, GIF, JPEG, WebP, BMP and
+TIFF, but no CMYK, YCbCr or Lab colours, no JPEG inside a TIFF and no fax. The `pty`
 connector starts programs as the server's own user: another account, a PAM
 sign-in and the capture library are refused.
 
@@ -158,14 +159,12 @@ refused:
 
 | Setting | Because the server |
 |---|---|
-| `auth.require_upstream_proxy_secret` | checks no upstream proxy's signature, and neither does another server |
+| `auth.gateways` | lets nobody in through an SSH gateway |
 | `control_plane.backend` | keeps its state in memory only |
 | `recording.store_type` other than `local`, `memory` and `null` | delivers no recording to a webhook |
-| `recording.retention_s` | deletes no old recording |
 | `recording.screen_interval_s` | samples no screens between those a session sends |
 | `session_persistence.persist_capture`, `session_persistence.previous_keep_days` | keeps no captured sessions |
 | `pam.notify_socket` | listens for no logins |
-| `session_idle_timeout_s` | disconnects no idle session |
 
 It starts only with the `[auth]` settings the reference starts with, and says why
 in the same words: a shared secret, for instance, may not be blank or a public

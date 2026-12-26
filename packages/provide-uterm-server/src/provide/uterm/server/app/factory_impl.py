@@ -349,16 +349,20 @@ def create_server_app(
             # No registered SessionDefinition (worker connected ad-hoc). There
             # is no visibility policy to consult, so fail closed: only a global
             # admin may observe an unregistered worker. Operators/viewers are
-            # rejected unless the operator explicitly opts in.
-            if await authz.is_admin(principal):
+            # rejected unless the operator explicitly opts in. It is of no
+            # tenant, so whoever has one at most watches it.
+            here = principal.tenant_id is None
+            if here and await authz.is_admin(principal):
                 return "admin"
             if config.auth.allow_adhoc_browser_observers:
-                if "operator" in principal.roles:
+                ws.state.uterm_only_watches = not here
+                if here and "operator" in principal.roles:
                     return "operator"
                 return "viewer"
             raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION, reason="insufficient privileges")
         if not await authz.can_read_session(principal, session):
             raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION, reason="insufficient privileges")
+        ws.state.uterm_only_watches = not await authz.reaches(principal, session)
         return await policy.role_for(principal, session)
 
     # Choose Identity Provider + governance gates based on config.
@@ -423,7 +427,8 @@ def create_server_app(
         return await registry.get_definition(worker_id) if registry is not None else None
 
     async def _authorize_fanout_session(principal: Principal, session: SessionDefinition) -> bool:
-        return await authz.can_read_session(principal, session)
+        # A group types, which whoever may only watch does not.
+        return await authz.belongs(principal, session) and await authz.can_read_session(principal, session)
 
     async def _authorize_fanout_admin(principal: Principal) -> bool:
         return await authz.is_admin(principal)

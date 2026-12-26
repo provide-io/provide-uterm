@@ -53,7 +53,9 @@ def _viewer(session_id: str = "s1", *, iat: object = 100, roles: frozenset[str] 
 
 
 def _definition(session_id: str = "s1", visibility: str = "public") -> Any:
-    return SimpleNamespace(session_id=session_id, owner=None, visibility=visibility, connector_type="shell")
+    return SimpleNamespace(
+        session_id=session_id, owner=None, tenant_id=None, visibility=visibility, connector_type="shell"
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -8,7 +8,8 @@
 * ``startup_states``: what a browser learns when it is let in of what changed
   since it was registered. ``hijack`` and ``release`` are another browser's, and
   announced. Only the last ``hijack_state`` is kept, and it is made when it is
-  sent: its owner is ``me`` for one browser and ``other`` for the rest.
+  sent: its owner is ``me`` for one browser and ``other`` for the rest. (Output
+  that comes meanwhile is in ``slowbrowser``.)
 * ``startup_window``: frames broadcast while a browser is still starting up are
   held and released to it on activation. A held screen goes through the output
   policy for that browser's role, exactly as a live one does. ``policy`` maps a
@@ -169,7 +170,7 @@ STATE_CASES: list[tuple[str, list[str]]] = [
     ("the input mode changes twice", ["open", "hijack mode"]),
     ("the worker goes", ["worker_disconnected"]),
     ("the worker goes and comes back", ["worker_disconnected", "worker_connected"]),
-    ("what is said again or is of no use later", ["term", "presence_update", "status", "analysis"]),
+    ("what the worker says, but not where a cursor is", ["presence_update", "status", "analysis"]),
 ]
 
 

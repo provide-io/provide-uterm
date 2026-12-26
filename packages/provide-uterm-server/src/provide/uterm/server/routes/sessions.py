@@ -72,6 +72,7 @@ from provide.uterm.server.routes._helpers import (
     bulk_delete_filter,
     finite_number,
     principal,
+    refuse_tenant,
     registry,
     session_definition,
     set_span_attrs,
@@ -143,10 +144,8 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         now = time.time()
         to_delete: list[str] = []
         for status, definition in pairs:
-            if not await az.can_mutate_session(
-                p, definition, "session.control.delete"
-            ):  # pragma: no cover -- admin always passes
-                continue
+            if not await az.can_mutate_session(p, definition, "session.control.delete"):
+                continue  # Another tenant's.
             dumped = model_dump(status)
             if filter_state and dumped.get("lifecycle_state") != filter_state:
                 continue
@@ -173,7 +172,8 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         kind = str(payload.get("connector_type"))
         if not await az.can_create_session(p) or not await az.can_use_connector(p, kind):
             raise HTTPException(status_code=403, detail="insufficient privileges")
-        mutable_payload = dict(payload)
+        refuse_tenant(payload)
+        mutable_payload = {**payload, "tenant_id": p.tenant_id}
         requested_owner = mutable_payload.get("owner")
         if not await az.is_admin(p):
             if requested_owner not in {None, p.subject_id}:
@@ -226,6 +226,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         definition = await session_definition(request, session_id)
         if not await az.can_mutate_session(p, definition, "session.control.update"):
             raise HTTPException(status_code=403, detail="insufficient privileges")
+        refuse_tenant(payload)
         owner_change = "owner" in payload
         if owner_change and not await az.is_admin(p):
             raise HTTPException(status_code=403, detail="admin privileges required to reassign owner")
@@ -398,7 +399,8 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         p = principal(request)
         az = authz(request)
         definition = await session_definition(request, session_id)
-        if not await az.can_read_session(p, definition, by_link=False):
+        # It gives the session's worker something to do, which is more than watching.
+        if not (await az.belongs(p, definition) and await az.can_read_session(p, definition, by_link=False)):
             raise HTTPException(status_code=403, detail="insufficient privileges")
         try:
             analysis = await registry(request).analyze_session(session_id)

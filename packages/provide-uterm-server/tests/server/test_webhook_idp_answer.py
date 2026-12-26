@@ -38,10 +38,18 @@ def _answer(value: Any) -> Any:
 
 
 async def test_everything_it_says() -> None:
-    answer = {**ALICE, "roles": ["Operator", "guest"], "scopes": ["a"], "claims": {"b": 1}, "display_name": "Alice"}
+    answer = {
+        **ALICE,
+        "tenant_id": "acme",
+        "roles": ["Operator", "guest"],
+        "scopes": ["a"],
+        "claims": {"b": 1},
+        "display_name": "Alice",
+    }
     principal, _ = await _who(answer)
     assert principal == Principal(
         subject_id="alice",
+        tenant_id="acme",
         roles=frozenset({"operator"}),
         scopes=frozenset({"a"}),
         claims={"b": 1},
@@ -53,6 +61,13 @@ async def test_everything_it_says() -> None:
 async def test_what_it_does_not_say(answer: dict[str, Any]) -> None:
     principal, _ = await _who(answer)
     assert principal == Principal(subject_id="alice", roles=frozenset({"viewer"}))
+
+
+@pytest.mark.parametrize("tenant", ["", " ", " acme", "acme/x", ".acme", "t" * 129, 7, True, ["acme"], {"id": "acme"}])
+async def test_a_tenant_that_is_none(tenant: Any) -> None:
+    """Taking it for no tenant would let the caller in among those who have none."""
+    answer = {**ALICE, "tenant_id": tenant}
+    assert await _who(answer) == (None, "webhook IdP response tenant_id must be the id of a tenant")
 
 
 @pytest.mark.parametrize("answer", [[], [ALICE], "alice", None, 7])

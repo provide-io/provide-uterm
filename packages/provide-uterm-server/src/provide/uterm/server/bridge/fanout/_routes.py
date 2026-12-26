@@ -30,6 +30,7 @@ from provide.uterm.server.audit import audit_event
 from provide.uterm.server.bridge.fanout._controller import FanOutGroupRejectedError
 from provide.uterm.server.bridge.fanout._models import FanOutGroup, FanOutResult
 from provide.uterm.server.bridge.hub.ext import without_secrets
+from provide.uterm.server.bridge.identity import identity_in
 from provide.uterm.server.bridge.rest_helpers import PromptRegexError
 from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES, is_session_id_text
 from provide.uterm.server.routes._helpers import finite_number, whole_number
@@ -37,6 +38,7 @@ from provide.uterm.server.routes._helpers import finite_number, whole_number
 if TYPE_CHECKING:
     from provide.uterm.server.bridge.fanout._controller import FanOutController
     from provide.uterm.server.bridge.hub import TermHub
+    from provide.uterm.server.bridge.identity import Principal
 
 logger = get_logger(__name__)
 
@@ -105,6 +107,10 @@ def _is_session_id(value: str) -> bool:
     return is_session_id_text(value) and len(value.encode()) <= MAX_SESSION_ID_BYTES
 
 
+def _identity(principal: Principal) -> str:
+    return identity_in(principal.tenant_id, principal.subject_id)
+
+
 def _get_controller(hub: TermHub) -> FanOutController:
     """Retrieve the FanOutController from the hub, raising 501 if absent."""
     ctrl: FanOutController | None = getattr(hub, "fan_out_controller", None)
@@ -168,11 +174,12 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
         authz = request.app.state.uterm_authz
         for worker_id in worker_ids:
             definition = await registry.get_definition(worker_id)
-            if definition is None:
+            # One of another tenant is not there, and a send refuses it (validate_members).
+            if definition is None or not await authz.can_know_of(principal, definition):
                 if not ctrl.allow_unknown_members:
                     return JSONResponse({"error": f"unknown fan-out session: {worker_id}"}, status_code=400)
                 continue
-            if not await authz.can_read_session(principal, definition):
+            if not (await authz.belongs(principal, definition) and await authz.can_read_session(principal, definition)):
                 return JSONResponse(
                     {"error": f"forbidden: no read access to session {worker_id}"},
                     status_code=403,
@@ -182,7 +189,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             group_id=uuid.uuid4().hex,
             name=name,
             worker_ids=list(worker_ids),
-            created_by=principal.subject_id,
+            created_by=_identity(principal),
             created_at=time.time(),
             mode=mode,
             stop_on_first_error=stop_on_first_error,
@@ -208,7 +215,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
     async def list_groups(request: Request) -> Any:
         principal = await _require_global_admin(request)
         ctrl = _get_controller(hub)
-        groups = await ctrl.list_groups(principal.subject_id)
+        groups = await ctrl.list_groups(_identity(principal))
         return [
             {"group_id": g.group_id, "name": g.name, "session_count": len(g.worker_ids), "mode": g.mode} for g in groups
         ]
@@ -217,12 +224,12 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
     async def delete_group(request: Request, group_id: str) -> Any:
         principal = await _require_global_admin(request)
         ctrl = _get_controller(hub)
-        existing = await ctrl.get_group(group_id, principal=principal.subject_id)
+        existing = await ctrl.get_group(group_id, principal=_identity(principal))
         if existing is None:
             return JSONResponse({"error": "group not found"}, status_code=404)
-        if existing.created_by != principal.subject_id:
+        if existing.created_by != _identity(principal):
             return JSONResponse({"error": "only the group creator can delete it"}, status_code=403)
-        await ctrl.delete_group(group_id, principal=principal.subject_id)
+        await ctrl.delete_group(group_id, principal=_identity(principal))
         audit_event("fanout.delete_group", principal=principal.subject_id, detail={"group_id": group_id})
         logger.info("fanout_group_deleted group_id=%s principal=%s", group_id, principal.subject_id)
         return JSONResponse(status_code=204, content=None)
@@ -231,7 +238,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
     async def send_to_group(request: Request, group_id: str) -> Any:
         principal = await _require_global_admin(request)
         ctrl = _get_controller(hub)
-        existing = await ctrl.get_group(group_id, principal=principal.subject_id)
+        existing = await ctrl.get_group(group_id, principal=_identity(principal))
         if existing is None:
             return JSONResponse({"error": "group not found"}, status_code=404)
         body = await _json_object(request)
@@ -263,14 +270,16 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
     async def grant_access(request: Request, group_id: str) -> Any:
         principal = await _require_global_admin(request)
         ctrl = _get_controller(hub)
-        existing = await ctrl.get_group(group_id, principal=principal.subject_id)
+        existing = await ctrl.get_group(group_id, principal=_identity(principal))
         if existing is None:
             return JSONResponse({"error": "group not found"}, status_code=404)
-        if existing.created_by != principal.subject_id:
+        if existing.created_by != _identity(principal):
             return JSONResponse({"error": "only the group creator can grant access"}, status_code=403)
         body = await _json_object(request)
         grantee = _text(body, "grantee", _LONGEST_GRANTEE)
-        await ctrl.grant_access(group_id, grantee, principal=principal.subject_id)
+        # Somebody of the creator's own tenant: a name says nothing about another's.
+        member = identity_in(principal.tenant_id, grantee)
+        await ctrl.grant_access(group_id, member, principal=_identity(principal))
         audit_event(
             "fanout.grant_access",
             principal=principal.subject_id,
